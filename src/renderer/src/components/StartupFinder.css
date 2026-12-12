@@ -77,9 +77,6 @@
   .welcome-finder .finder-empty.composing > .suggestions {
     margin-top: auto;
   }
-  .finder-connect {
-    margin-top: 12px;
-  }
   /* Under a conversation, what sets a model up takes the composer's place. */
   .welcome-finder > .finder-connect {
     flex: none;

@@ -2266,7 +2266,7 @@ function LiveRelayRow({ relay, save }: { relay: string | null; save: (relay: str
   return (
     <InlineRow id="settings-live-relay" controlId="settings-live-relay-input" label="Live session relay" hint={hint} error={problem}>
       <form
-        className="settings-code-editor"
+        className="settings-relay"
         onSubmit={(e) => {
           e.preventDefault();
           void apply(draft);

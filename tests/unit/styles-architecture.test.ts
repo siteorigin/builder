@@ -81,6 +81,28 @@ describe('renderer stylesheet architecture', () => {
     }
   });
 
+  it('defines the colours and shadows used to paint editor surfaces', () => {
+    // A missing property invalidates the entire declaration, including the ring around a selected swatch.
+    const sheets = cssFiles.map((file) => ({ file, css: stripCssComments(readFileSync(file, 'utf8')) }));
+    const defined = new Set<string>();
+    for (const { css } of sheets) {
+      for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1]);
+    }
+    // Per-item colours (a collaborator, a theme preview) can be assigned inline.
+    for (const file of walk(RENDERER_ROOT, '.tsx')) {
+      for (const m of readFileSync(file, 'utf8').matchAll(/['"](--[\w-]+)['"]\s*:/g)) defined.add(m[1]);
+    }
+    const missing = new Set<string>();
+    for (const { file, css } of sheets) {
+      for (const declaration of css.matchAll(/^\s*(?:background(?:-color)?|box-shadow|color)\s*:\s*([^;{}]+)/gm)) {
+        for (const [, name] of declaration[1].matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+          if (!defined.has(name)) missing.add(`${file} uses ${name}`);
+        }
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+
   it('imports every renderer stylesheet from at least one live renderer source file', () => {
     const tsFiles = [...walk(RENDERER_ROOT, '.tsx'), ...walk(RENDERER_ROOT, '.ts')];
     const imported = new Set<string>();

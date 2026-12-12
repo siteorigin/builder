@@ -30,11 +30,11 @@
     min-height: 0;
     padding: 48px 12px 10px;
     overflow: hidden;
-    background: var(--panel);
+    background: var(--panel-2);
     border-inline-end: 1px solid var(--border);
   }
   /* The mark's centre on the icon line and the name on the text line, the size of a row, set like a window's title. */
-  .brand {
+  .welcome-side .brand {
     display: flex;
     flex: none;
     align-items: center;
@@ -88,7 +88,7 @@
   /* A group's title, set as the sidebar's other headings are: small, quiet, on the text line's start. */
   .welcome-rail-title {
     margin: 0 0 4px;
-    padding-left: 8px;
+    padding-inline-start: 8px;
     font-size: 12px;
     font-weight: 600;
     line-height: 16px;
@@ -103,7 +103,8 @@
     gap: 10px;
     width: 100%;
     min-height: 32px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -111,7 +112,7 @@
     font-size: 13px;
     font-weight: 500;
     line-height: 18px;
-    text-align: left;
+    text-align: start;
     transition: background 120ms;
   }
   .welcome-side .welcome-action:hover:not(:disabled, [aria-disabled='true']) {
@@ -182,11 +183,13 @@
       box-shadow: inset 0 0 0 1px var(--border-control);
     }
   }
-  /* The place on show: the rail's selected row, a neutral fill and the heavier weight, as a sidebar marks where you are.
-     The accent is kept for actions. */
+  /* Keep the current destination distinct from the neutral hover on other commands. */
   .welcome-side .welcome-place[aria-current='page'] {
     position: relative;
-    background: var(--active);
+  }
+  .welcome-side .welcome-place[aria-current='page']:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-soft);
+    color: var(--accent-text);
     font-weight: 600;
   }
   /* The place on show is marked at its leading edge too, in the accent, so it reads as where you are at a glance and
@@ -204,7 +207,7 @@
     border-radius: 2px 0 0 2px;
   }
   .welcome-side .welcome-place[aria-current='page'] .ico {
-    color: var(--text);
+    color: inherit;
   }
   /* Waiting is drawn, not faded: a row with no face at rest takes the unavailable ink alone, on no fill (tokens.css);
      New project, which has a face, takes the unavailable face. While an open is on its way no key does anything, so
@@ -286,8 +289,7 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
   }
-  /* In light, a pane of projects is the rail's own panel, so the window reads as one surface split by the rail's edge
-     rather than a pale rail beside a grey well. The rows then sit on a surface every text token holds 4.5:1 on. */
+  /* Project rows sit on a surface every text token holds 4.5:1 on. */
   :where(:root:not([data-appearance='dark'])) .welcome-main:has(.recents) {
     background: var(--panel);
   }
@@ -1456,7 +1458,7 @@
     width: 100%;
   }
   /* Designs, Welcome's other place, fills the pane: the gallery scrolls inside it, under the same drag strip. In light it
-     is the rail's own panel, as Home's projects are, so changing places changes only what the pane shows. */
+     takes the same face as Home's projects, so changing places changes only what the pane shows. */
   .welcome-main.designs {
     --pane-ground: var(--bg);
     position: relative;
@@ -1582,7 +1584,7 @@
   /* ---------- Designs to start from (#5151) ---------- */
   /* First run with the catalogue's designs: no panel. The heading, its one action (the way to every design) and the
      designs sit on the pane itself, so the designs are the only raised things on it and they take its width: two rows of
-     three on a laptop, of four on a large monitor. In light the pane is the rail's own panel, as it is with projects. */
+     three on a laptop, of four on a large monitor. The pane uses the same surface as projects. */
   :where(:root:not([data-appearance='dark'])) .welcome-main:has(> .welcome-hero.has-showcase) {
     background: var(--panel);
   }
@@ -1620,9 +1622,9 @@
   }
   .welcome-hero.has-showcase .hero-pitch {
     grid-area: pitch;
-    max-width: 52ch;
+    max-width: 60ch;
     font-size: 16px;
-    text-wrap: pretty;
+    text-wrap: balance;
   }
   .welcome-hero.has-showcase .hero-copy > .btn {
     grid-area: action;
@@ -1762,8 +1764,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-content: start;
-    gap: 2px 12px;
-    padding: 12px 14px 14px;
+    gap: 4px 12px;
+    padding: 14px 16px 16px;
   }
   .welcome-design .design-copy > * {
     grid-column: 1 / -1;
@@ -1851,8 +1853,8 @@
   }
   /* Its lines in the line boxes of a card's name, kind and theme, so the card that comes is the place's height exactly. */
   .welcome-design-place > .design-copy {
-    gap: 2px;
-    padding: 12px 14px 14px;
+    gap: 4px;
+    padding: 14px 16px 16px;
   }
   .welcome-design-line {
     display: block;
@@ -1970,8 +1972,7 @@
     white-space: nowrap;
     letter-spacing: 0.01em;
   }
-  /* A surface of its own, a step off the pane's and the rail's in both appearances, with a firmer edge: a conversation
-     beside the page, not more page. */
+  /* A firmer edge separates the conversation from the page. */
   .welcome-finder {
     display: flex;
     flex-direction: column;

@@ -3374,22 +3374,39 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 8px;
+    gap: 8px;
     padding: 0 10px;
+  }
+  /* Keep each way to connect beside its own explanation, including when a translation needs two lines. */
+  .chat-empty .chat-connect-start > .btn {
+    flex: 1 1 210px;
+    min-height: 32px;
+    height: auto;
+    padding-block: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .chat-empty .chat-free-tier-note + .btn {
+    margin-top: 8px;
   }
   /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
   .chat-unconfigured-info {
     flex-basis: 100%;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     text-align: start;
   }
-  .chat-examples-label,
+  .chat-examples-label {
+    margin: 6px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
   .chat-byok-note {
     margin: 0;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-3);
   }
   /* What the free tier receives, said under its button before it is chosen (#3865). */
@@ -3397,7 +3414,7 @@
     flex-basis: 100%;
     margin: 0;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-2);
     text-align: start;
     text-wrap: pretty;
@@ -3406,7 +3423,7 @@
     width: 12px;
     height: 12px;
     vertical-align: -2px;
-    color: var(--danger, currentColor);
+    color: var(--red);
   }
   .chat-examples {
     overflow-wrap: anywhere;
@@ -3419,7 +3436,9 @@
   }
   .chat-off-choice {
     flex-basis: 100%;
-    margin: 4px 0 0;
+    margin: 8px 0 0;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);

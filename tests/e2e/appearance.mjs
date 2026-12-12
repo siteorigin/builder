@@ -26,11 +26,11 @@ const editor = () =>
     const root = getComputedStyle(document.documentElement);
     return { scheme: document.documentElement.dataset.appearance, bg: root.getPropertyValue('--bg').trim(), colorScheme: root.colorScheme };
   });
-const native = () =>
-  app.evaluate(({ BrowserWindow, nativeTheme }) => ({
-    themeSource: nativeTheme.themeSource,
-    background: BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase()
-  }));
+// Thumbnail capture can open another hidden window. Check the window that owns the editor page.
+const native = async () => ({
+  themeSource: await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+  background: await (await app.browserWindow(win)).evaluate((w) => w.getBackgroundColor().toLowerCase())
+});
 const drawnIn = async (scheme, what, { previewed = true } = {}) => {
   await eventually(async () =>
     assert.deepEqual(await editor(), { scheme, bg: BG[scheme], colorScheme: scheme }, `${what}: the editor is drawn ${scheme}`)
@@ -46,6 +46,15 @@ await drawnIn(system, 'System');
 step('Light and Dark change the editor only');
 await openAppSettings(win);
 const dialog = win.getByRole('dialog');
+// The relay address used to compete with the hint and the buttons for one line, cutting off even the default.
+const relay = dialog.locator('#settings-live-relay-input');
+await relay.fill('https://relay.example.com');
+await dialog.getByRole('button', { name: 'Use default', exact: true }).waitFor();
+assert.ok(
+  await relay.evaluate((input) => input.scrollWidth <= input.clientWidth),
+  'the address fits with both Save and Use default visible'
+);
+await relay.fill('');
 const choose = async (label) => {
   await dialog.getByRole('radio', { name: label }).click();
   await eventually(async () =>
@@ -53,7 +62,7 @@ const choose = async (label) => {
   );
 };
 const label = (s) => (s === 'dark' ? 'Dark' : 'Light');
-const toggle = () => win.locator('.welcome-main').getByRole('switch', { name: 'Dark appearance' });
+const toggle = () => win.locator('.welcome-foot').getByRole('switch', { name: 'Dark appearance' });
 // One of the editor's own dark rules, beyond its colors: the Developer mode switch's thumb.
 const THUMB = { light: 'rgb(255, 255, 255)', dark: 'rgb(244, 247, 251)' };
 const thumbIn = (scheme) =>
@@ -161,16 +170,20 @@ const toggledTo = async (scheme, what) => {
   assert.equal(await tipOver(toggle()), `Switch to ${scheme === 'dark' ? 'light' : 'dark'}`, `${what}: the toggle says what a click does`);
   assert.equal(await saved(), scheme, `${what}: ${label(scheme)} is the saved Appearance`);
 };
-/** Inside the main pane's window drag strip, top right, and a control there: a press reaches it rather than moving the window. */
-const inTopRight = async (what) => {
+// Settings and the switch share the rail's fixed footer, clear of the scrollable list above it.
+const inRailFooter = async (what) => {
   const box = await toggle().boundingBox();
-  const { width } = win.viewportSize();
-  // Off macOS the window's own controls take the end of the strip (--chrome-end, window-chrome.ts): the toggle sits before them.
-  const right =
-    width - (await win.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chrome-end')) || 0));
+  const foot = await win.locator('.welcome-foot').boundingBox();
+  const settings = await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).boundingBox();
+  const { height } = win.viewportSize();
   assert.ok(
-    box.y >= 0 && box.y + box.height <= 44 && box.x + box.width <= right && box.x + box.width > right - 40,
-    `${what}: the toggle sits in the top right strip (${JSON.stringify(box)}, its end at ${right})`
+    box.x >= settings.x + settings.width &&
+      box.x + box.width <= foot.x + foot.width &&
+      box.y >= foot.y &&
+      box.y + box.height <= height &&
+      box.y > height - 52 &&
+      Math.abs(box.y + box.height / 2 - settings.y - settings.height / 2) <= 1,
+    `${what}: the toggle sits beside App settings at the foot of the rail (${JSON.stringify(box)})`
   );
   assert.equal(
     await toggle().evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
@@ -202,9 +215,11 @@ await eventually(async () =>
     `on System the toggle shows this computer’s ${system}`
   )
 );
-await inTopRight('with recent projects');
-// The page's recent project comes before the appearance switch in keyboard order.
+await inRailFooter('with recent projects');
+// Tab follows the visible order through the rail footer and into the page.
 await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).focus();
+await win.keyboard.press('Tab');
+assert.ok(await toggle().evaluate((el) => el === document.activeElement), 'Tab moves from App settings to the appearance switch');
 await win.keyboard.press('Tab');
 assert.ok(
   await win
@@ -213,15 +228,8 @@ assert.ok(
     .evaluate((el) => el === document.activeElement),
   'Tab moves from the rail into the page'
 );
-let reachedToggle = false;
-for (let i = 0; i < 16; i++) {
-  if (await toggle().evaluate((el) => el === document.activeElement)) {
-    reachedToggle = true;
-    break;
-  }
-  await win.keyboard.press('Tab');
-}
-assert.ok(reachedToggle, 'Tab reaches the appearance switch after the page');
+await win.keyboard.press('Shift+Tab');
+assert.ok(await toggle().evaluate((el) => el === document.activeElement), 'Shift+Tab returns to the appearance switch');
 await win.keyboard.press('Space');
 await toggledTo(other, 'Space');
 await win.keyboard.press('Enter');
@@ -253,9 +261,10 @@ step('a switch draws the editor in what its save answered, one press at a time, 
 // Main's answer is held, and it never sends the appearance event unless the test does: the toggle must not save
 // twice, wait for an event, or let an answer overrule an event that came after it was asked.
 const before = await win.evaluate(() => window.builder.app.getSettings());
-await app.evaluate(({ BrowserWindow }, base) => {
+const editorWindow = await app.browserWindow(win);
+await editorWindow.evaluate((w, base) => {
   globalThis.heldSaves = [];
-  BrowserWindow.getAllWindows()[0].webContents.ipc.handle(
+  w.webContents.ipc.handle(
     'app:setSettings',
     (_e, patch) =>
       new Promise((resolve) =>
@@ -267,8 +276,7 @@ try {
   const held = () => app.evaluate(() => globalThis.heldSaves.map((s) => s.patch));
   /** Answers the newest held save: with what it asked for, or with another Appearance saved meanwhile. */
   const answer = (appearance) => app.evaluate((_, a) => globalThis.heldSaves.at(-1).answer(a), appearance);
-  const event = (appearance) =>
-    app.evaluate(({ BrowserWindow }, a) => BrowserWindow.getAllWindows()[0].webContents.send('appearance', a), appearance);
+  const event = (appearance) => editorWindow.evaluate((w, a) => w.webContents.send('appearance', a), appearance);
   const drawn = (scheme, what) => eventually(async () => assert.equal((await editor()).scheme, scheme, what));
   await toggle().click();
   await toggle().click();
@@ -295,7 +303,7 @@ try {
   await event(other);
   await drawn(other, 'the next event is drawn as always');
 } finally {
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.ipc.removeHandler('app:setSettings'));
+  await editorWindow.evaluate((w) => w.webContents.ipc.removeHandler('app:setSettings'));
 }
 assert.equal(await saved(), other, `${label(other)} is still the saved Appearance`);
 
@@ -309,7 +317,7 @@ for (const r of await win.evaluate(() => window.builder.projects.recents()))
   await win.evaluate((d) => window.builder.projects.removeRecent(d), r.dir);
 await win.reload();
 await win.locator('.welcome-hero').waitFor();
-await inTopRight('on the first-run screen');
+await inRailFooter('on the first-run screen');
 await toggle().click();
 await toggledTo(system, 'first-run screen');
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));

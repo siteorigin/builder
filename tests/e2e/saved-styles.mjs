@@ -28,6 +28,15 @@ const openLibrary = async () => {
   const tab = win.locator('#site-styles-tab-tok-basics');
   await tab.click();
   await eventually(async () => assert.equal(await tab.getAttribute('aria-selected'), 'true'));
+  const variations = win.getByRole('group', { name: 'Style variations' });
+  await variations.waitFor();
+  assert.deepEqual(
+    await variations
+      .locator('.ss-variation-name')
+      .evaluateAll((names) => names.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent)),
+    [],
+    'the default dock shows every variation name in full'
+  );
   await win.locator('[data-saved-styles-open]').click();
   await dialog.waitFor();
 };
