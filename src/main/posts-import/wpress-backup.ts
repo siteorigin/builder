@@ -424,7 +424,8 @@ export async function readWpressBackup(
       if (e instanceof WpressRefusal || e instanceof BackupLocked) throw e;
       // The backup's and the dump's own errors say where it went wrong and never what it held; anything else is never quoted.
       throw new Error(
-        `${label} can’t be read: ${e instanceof WpressError ? e.message : e instanceof DumpError ? `its database can’t be read, because ${e.message}` : 'it is damaged.'}`
+        `${label} can’t be read: ${e instanceof WpressError ? e.message : e instanceof DumpError ? `its database can’t be read, because ${e.message}` : 'it is damaged.'}`,
+        { cause: e }
       );
     }
     if ('sites' in read) return read;

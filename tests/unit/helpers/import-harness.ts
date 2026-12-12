@@ -34,6 +34,7 @@ import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readWebPage } from '../../../src/main/posts-import/web-page';
 import {
   knownPosts,
+  planCheckFailures,
   planOperations,
   planPostImport,
   readerPages,
@@ -81,30 +82,21 @@ function crashed(e: unknown): boolean {
   return false;
 }
 
-/** The problem Import's own check of a plan words for anything that went wrong applying it (checkPlan, plan.ts). */
-const CHECK_REFUSED = 'The posts can’t be imported: ';
-
 /**
- * `source` planned against `state`, as Import's review plans it. Import's check of the plan turns whatever stopped it
- * into a problem, a crash included: a plan it refused is made again unchecked and applied here, and a failure behind
- * the refusal fails the case rather than passing as one (check 1).
+ * `plan`, failing the case when Import's check of it was stopped by a failure rather than refused by the engine: the
+ * check words either as a problem (checkPlan, plan.ts), and keeps the error behind it (check 1).
  */
-function planImport(state: ProjectState, source: ParsedSource, label: string): PostImportPlan {
-  const plan = planPostImport(state, source, today);
-  if (!plan.problems.some((p) => p.startsWith(CHECK_REFUSED))) return plan;
-  try {
-    const raw = planPostImport(state, source, today, { check: false });
-    const ops = planOperations(raw, new Map(), [], { site: state.site });
-    for (const op of ops) if (!validateOperation(op).ok) return plan;
-    applyOperations(state, ops);
-  } catch (e) {
-    if (crashed(e))
-      throw new Error(`${label} crashed Import’s check of its plan: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, {
-        cause: e
-      });
-  }
+export function checkedPlan(plan: PostImportPlan, label: string): PostImportPlan {
+  const e = planCheckFailures.get(plan);
+  if (e !== undefined && crashed(e))
+    throw new Error(`${label} crashed Import’s check of its plan: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, {
+      cause: e
+    });
   return plan;
 }
+
+/** `source` planned against `state`, as Import's review plans it, and checked as it checks the plan. */
+const planImport = (state: ProjectState, source: ParsedSource, label: string) => checkedPlan(planPostImport(state, source, today), label);
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;

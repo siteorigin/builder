@@ -73,7 +73,8 @@ export async function corpusPath(manifest: CorpusManifest, file: CorpusFile): Pr
   if (!suite) throw new Error(`${file.path} names suite ${file.suite}, which the manifest doesn't list.`);
   if (suite.use === 'copy') return join(CORPUS, file.suite, file.path);
   if (!file.sha256) throw new Error(`${file.path} in ${file.suite} has no sha256 to check its download against.`);
-  const local = join(CACHE, file.suite, suite.commit, file.path);
+  // Each file in a folder of its own, so a download of another never appears beside one being read (check 6).
+  const local = join(CACHE, file.suite, suite.commit, file.sha256.slice(0, 16), file.path);
   if (existsSync(local) && sha256(readFileSync(local)) === file.sha256) return local;
   const url = `https://raw.githubusercontent.com/${suite.repo}/${suite.commit}/${file.path}`;
   const res = await fetch(url);

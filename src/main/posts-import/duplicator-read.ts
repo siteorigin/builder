@@ -100,9 +100,12 @@ async function readBackupDump(
     // damaged. Anything else is never quoted, in case it does.
     if (e instanceof ZipError)
       throw new Error(
-        `${label} can’t be read: ${e.message.replace(/ in that ZIP file /, ' in the backup ').replace(/ Download or copy the ZIP file again/, ' Download or copy the backup again')}`
+        `${label} can’t be read: ${e.message.replace(/ in that ZIP file /, ' in the backup ').replace(/ Download or copy the ZIP file again/, ' Download or copy the backup again')}`,
+        { cause: e }
       );
-    throw new Error(`${label} holds a WordPress database that can’t be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
+    throw new Error(`${label} holds a WordPress database that can’t be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`, {
+      cause: e
+    });
   }
 }
 

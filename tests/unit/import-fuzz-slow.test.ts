@@ -37,7 +37,7 @@ const RUN = Number(process.env.IMPORT_FUZZ_SEED ?? 5558);
 const ONLY = process.env.IMPORT_FUZZ_ONLY;
 const ROOT = resolve(__dirname, '..', '..');
 /** This run's mutants, under its seed: a folder of its own, so two runs at once never remove each other's evidence. */
-const OUT = join(ROOT, '.tmp', 'import-fuzz', String(RUN), String(process.pid));
+const OUT = join(ROOT, '.tmp', 'import-fuzz', String(RUN), `${process.pid}-${Date.now().toString(36)}`);
 const SCRATCH = join(ROOT, '.tmp', 'import-fuzz-scratch', String(process.pid));
 
 /** How many mutants each whole file of the corpus gets, and each archive made here. */

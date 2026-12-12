@@ -1137,7 +1137,9 @@ async function readDumpFile(
           )}${e.candidates.length > 3 ? ' and more' : ''}). Import reads one site at a time: make a dump of the one site’s tables, then import that.`
       );
     // A dump's own errors say where it went wrong and never what it held; anything else is never quoted, in case it does.
-    throw new Error(`${label} is not a WordPress database that can be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
+    throw new Error(`${label} is not a WordPress database that can be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`, {
+      cause: e
+    });
   } finally {
     await handle.close().catch(() => undefined);
   }
