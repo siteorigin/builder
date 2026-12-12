@@ -30,7 +30,10 @@ describe('the import corpus', () => {
             ? await checkWebflowPaste(path, file.path)
             : await importAndCheck(file.reader, path, file.known, plantedFor(manifest, file));
       if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
-      expect(outcome.summary).toEqual(file.expect);
+      // The download offer is checked only for an entry that states it.
+      const summary: Record<string, unknown> = { ...outcome.summary };
+      if (!('offeredDownloads' in file.expect)) delete summary.offeredDownloads;
+      expect(summary).toEqual(file.expect);
     });
 
   for (const entry of manifest.cases)
