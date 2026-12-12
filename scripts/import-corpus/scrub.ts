@@ -32,7 +32,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
 /** An address Airtable signs in its path, as written in text, to where an address ends. */
 const PATH_SIGNED_IN_TEXT =
-  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#\d+|#x[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
+  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#(?!38;)\d+|#x(?!26;)[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
@@ -59,6 +59,9 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
     if (!out.has(slashed(from))) out.set(slashed(from), slashed(to));
     const plus = (s: string) => encodeURIComponent(s).replace(/%20/g, '+');
     if (!out.has(plus(from))) out.set(plus(from), plus(to));
+    // And as a page writes it, its ampersands escaped (`&amp;`): an address in a post's HTML.
+    const html = (s: string) => s.replace(/&/g, '&amp;');
+    if (from.includes('&') && !out.has(html(from))) out.set(html(from), html(to));
   }
   return [...out].filter(([f]) => f.length > 0).sort(([a], [b]) => b.length - a.length);
 }
@@ -174,6 +177,8 @@ export interface Scrubber {
   json<T>(v: T): T;
   /** An address as a request asked it, before it is split into its parts: one a reply said expires as it was written there. */
   url(u: string): string;
+  /** The recording account's own values it found and was given, to check what it never writes over (a picture). */
+  personal(): string[];
 }
 
 /** The `n`th stand-in for a value of `value`'s shape: an email for an email, a UUID for a UUID, and so on. */
@@ -305,7 +310,7 @@ export function scrubber(opts: ScrubOptions): Scrubber {
     };
     walk(body);
   };
-  return { discover, discoverText, text, json, url };
+  return { discover, discoverText, text, json, url, personal: () => [...personal.keys()] };
 }
 
 /**
@@ -353,7 +358,7 @@ const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"<>\\]*)/g;
  * A parameter's value as a reader reads it in a page: an apostrophe that opens it (`&#39;`, read) is no part of it, and
  * one that closes a quoted attribute ends it.
  */
-const valueOf = (v: string) => v.replace(/^'/, '').split("'")[0];
+const valuesOf = (v: string) => [v.split("'")[0], v.replace(/^'+/, '').split("'")[0]];
 
 /** A run of escapes as it reads: UTF-8, or, when it is none, each escape a byte of its own (Latin-1). */
 function readEscapes(run: string): string {
@@ -388,8 +393,10 @@ function decodedForms(text: string): string[] {
     }
     return out;
   };
-  // And as a form writes it, a space as `+` (`Ab%2bC+D` is `Ab+C D`).
-  return text.includes('+') ? [...read(text), ...read(text.replace(/\+/g, ' '))] : read(text);
+  // And as a form writes it, a space as `+` (`Ab%2bC+D` is `Ab+C D`), its character references read first
+  // (`Ab%2BC&#43;D` is a form's `Ab%2BC+D`).
+  const referenced = readReferences(text);
+  return referenced.includes('+') ? [...read(text), ...read(referenced.replace(/\+/g, ' '))] : read(text);
 }
 
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
@@ -429,7 +436,7 @@ const STAND_IN_FIELD: Readonly<Record<string, RegExp>> = {
   avatar_url: /^https:\/\/people\.example\.com\/\d+$/,
   workspace_name: /^Person-\d+$/,
   workspace_id: /^(?:00000000-0000-4000-8000-\d{12}|0{20}\d{12})$/,
-  owner_email: /@example\.(?:com|org|net)$/
+  owner_email: STAND_IN_EMAIL
 };
 
 /** The fields of a reply's identities (Notion's users, a workspace) that hold anything but a stand-in. */
@@ -457,7 +464,7 @@ interface CheckedRequest {
  * address a capture asks; any email address that is no stand-in; and any credential a request sends that is not a
  * placeholder. Empty when it is.
  */
-export function replySetProblems(dir: string, secrets: readonly string[] = []): string[] {
+export function replySetProblems(dir: string, secrets: readonly string[] = [], personal: readonly string[] = []): string[] {
   const problems: string[] = [];
   const values = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
   const secretTexts = withLowerEscapes(values.flatMap(textForms));
@@ -493,13 +500,19 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
     const carried = new Set(
       texts.flatMap((t) =>
         [...t.matchAll(PARAMETER)]
-          .filter(([, k, v]) => valueOf(v) && isCredentialName(k) && !PLACEHOLDER.test(valueOf(v)))
+          .filter(([, k, v]) => isCredentialName(k) && valuesOf(v).some((x) => x && !PLACEHOLDER.test(x)))
           .map(([, k]) => k)
       )
     );
     for (const k of carried) problems.push(`${file} holds an address that carries ${k} as something other than a secret’s placeholder`);
     // A picture's bytes are read for an email address only in its metadata.
-    const readable = isText ? texts : metadata.flatMap(decodedForms);
+    // A picture's metadata, and its bytes as they are (a JPEG's comment), are read for email addresses; its metadata for
+    // the account's own values the scrubber found, which it never writes over in a picture.
+    const readable = isText ? texts : [raw, ...metadata.flatMap(decodedForms)];
+    // In a picture's metadata only: a short name is in any picture's bytes by chance.
+    const described = metadata.flatMap(decodedForms);
+    if (personal.some((v) => described.some((t) => t.includes(v))))
+      problems.push(`${file} holds a value of the recording account's own in its metadata`);
     for (const m of new Set(readable.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
     if (!isText) continue;

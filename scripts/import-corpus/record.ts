@@ -130,7 +130,7 @@ async function main() {
       ...(settings.mapping ? { mapping: scrub.json(settings.mapping) } : {})
     };
     const replay = await replayProblems(stage, replaySettings, recorded);
-    const problems = [...replySetProblems(stage, Object.values(secrets)), ...replay.problems];
+    const problems = [...replySetProblems(stage, Object.values(secrets), scrub.personal()), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
     // Two underscores, which no adapter's or set's name holds: `ghost/blog` is never taken for `ghost/blog-fr`.
     publish(stage, dest, a.force, `${a.adapter}__${a.set}`);

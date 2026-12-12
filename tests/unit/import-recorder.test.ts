@@ -337,12 +337,19 @@ describe('recording a connected source’s replies', () => {
     // One Airtable signs that no reply names: its query taken with it, the markup around it kept.
     const direct = 'https://v5.airtableusercontent.com/v3/u/1/9/sig9/photo.png';
     expect(renewed.text(`${direct}?width=640&height=480`)).toBe(renewed.url(`${direct}?width=640&height=480`));
+    // A feed's ampersand written as a number is part of its query.
+    expect(renewed.text(`${direct}?width=640&#38;height=480`)).toBe(renewed.url(`${direct}?width=640&height=480`));
     expect(renewed.text(`&lt;img src=&quot;${direct}&quot;&gt;`)).toMatch(
       /^&lt;img src=&quot;https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/photo\.png&quot;&gt;$/
     );
     // An address a reply says expires, written again elsewhere with a query that is no signature's.
     const notion = scrubber({ secrets: {} });
     notion.discover({ file: { url: 'https://files.example/c.png?ticket=temporary', expiry_time: '2026-12-12T01:00:00.000Z' } });
+    notion.discover({ file: { url: 'https://files.example/d.png?ticket=temporary&download=1', expiry_time: '2026-12-12T01:00:00.000Z' } });
+    // In a page too, its ampersand escaped.
+    expect(notion.text('<a href="https://files.example/d.png?ticket=temporary&amp;download=1">')).toMatch(
+      /^<a href="https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/d\.png">$/
+    );
     expect(notion.text('see https://files.example/c.png?ticket=temporary')).toMatch(
       /^see https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/c\.png$/
     );
@@ -477,19 +484,22 @@ describe('a set of replies safe to commit', () => {
     // A placeholder in a single-quoted attribute is one.
     write('bodies/feed-quoted.xml', "<media:thumbnail url='https://cdn.example.com/photo?token=${secret:feed}'/>");
     // A signed address and an account's email in a PNG's compressed metadata.
-    const chunk = (type: string, data: Buffer) => {
-      const length = Buffer.alloc(4);
-      length.writeUInt32BE(data.length);
-      return Buffer.concat([length, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
-    };
     const meta = Buffer.from(`Source ${SIGNED('https://x')} by owner@realmail.test`, 'latin1');
     write(
       'bodies/meta.png',
       Buffer.concat([
         PNG.subarray(0, 8),
-        chunk('IHDR', Buffer.alloc(13)),
-        chunk('zTXt', Buffer.concat([Buffer.from('Source\u0000\u0000', 'latin1'), deflateSync(meta)]))
+        pngChunk('IHDR', Buffer.alloc(13)),
+        pngChunk('zTXt', Buffer.concat([Buffer.from('Source\u0000\u0000', 'latin1'), deflateSync(meta)]))
       ])
+    );
+    // A token behind two apostrophes; a workspace's owner at an example address, which is a stand-in.
+    write('bodies/doubled.html', `<a href="https://files.example.com/report?token=''sample-value">r</a>`);
+    write('bodies/workspace.json', { owner_email: 'editor@news.example.org' });
+    // An account's email in a JPEG's comment.
+    write(
+      'bodies/photo.jpg',
+      Buffer.concat([Buffer.from('ffd8fffe0018', 'hex'), Buffer.from('by owner@realmail.test', 'latin1'), Buffer.from('ffd9', 'hex')])
     );
     // A user left as the account's own, which no email gives away.
     write('bodies/users.json', { results: [{ object: 'user', id: '9a8b7c6d-1111-4222-8333-444455556666', name: 'Mia' }] });
@@ -596,9 +606,26 @@ describe('a set of replies safe to commit', () => {
         'bodies/meta.png holds an address that carries X-Amz-Signature as something other than a secret’s placeholder',
         'bodies/meta.png holds the email address owner@realmail.test',
         "bodies/users.json holds a user's id that is no stand-in",
-        "bodies/users.json holds a user's name that is no stand-in"
+        "bodies/users.json holds a user's name that is no stand-in",
+        'bodies/doubled.html holds an address that carries token as something other than a secret’s placeholder',
+        'bodies/photo.jpg holds the email address owner@realmail.test'
       ].sort()
     );
+    // A value the scrubber found as the account's own, in a picture's metadata, which it never writes over.
+    const author = tempDir('author-');
+    writeFileSync(
+      join(author, 'cover.png'),
+      Buffer.concat([
+        PNG.subarray(0, 8),
+        pngChunk('IHDR', Buffer.alloc(13)),
+        pngChunk('zTXt', Buffer.concat([Buffer.from('Author\u0000\u0000', 'latin1'), deflateSync(Buffer.from('Mia'))]))
+      ])
+    );
+    expect(replySetProblems(author, [], ['Mia'])).toEqual(["cover.png holds a value of the recording account's own in its metadata"]);
+    // A key in a page's form: a character reference for its `+`, read before the form's spaces.
+    const form = tempDir('form-');
+    writeFileSync(join(form, 'page.html'), 'submitted=Ab%2BC&#43;D');
+    expect(replySetProblems(form, ['Ab+C D'])).toEqual(['page.html holds the key it was recorded with']);
     // Without the key, every other check still refuses it: the committed sets are checked so.
     expect(replySetProblems(dir)).toEqual(
       expect.arrayContaining([
@@ -608,6 +635,13 @@ describe('a set of replies safe to commit', () => {
     );
   });
 });
+
+/** A PNG chunk of `type` holding `data` (its checksum left as zeros, which no reader here checks). */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  return Buffer.concat([length, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+}
 
 /** Every file under `dir`, by its path from there. */
 const filesUnder = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => statSync(join(dir, f)).isFile());
