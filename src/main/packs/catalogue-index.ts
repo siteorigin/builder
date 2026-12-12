@@ -314,6 +314,7 @@ const theme = z
     tags,
     releases: z.array(release).min(1).max(500),
     firstPublishedAt: instant.optional(),
+    rating: z.number().finite().min(0).max(10).optional(),
     kitDebuts: z
       .array(z.strictObject({ kit: CONTENT_ID, firstPublishedAt: instant }))
       .max(1000)

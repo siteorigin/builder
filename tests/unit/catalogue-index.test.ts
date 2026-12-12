@@ -497,6 +497,7 @@ describe('discovery details (#5139)', () => {
     const t = i.themes[0];
     t.firstPublishedAt = '2026-03-01T00:00:00Z';
     t.kitDebuts = [{ kit: 'business', firstPublishedAt: '2026-03-01T09:30:00.250Z' }];
+    t.rating = 8.92;
     t.releases[1].offers.counts = { components: 48, pageLayouts: 0, patterns: 64 };
     // The largest render the limits take, and a smaller one of another page.
     t.releases[1].offers.renders = [
@@ -556,6 +557,11 @@ describe('discovery details (#5139)', () => {
       [edit((i) => (i.themes[0].firstPublishedAt = '2026-02-30T00:00:00Z')), 'themes.0.firstPublishedAt', /not a real date/],
       [edit((i) => (i.themes[0].kitDebuts![0].firstPublishedAt = '2026-03-01')), 'themes.0.kitDebuts.0.firstPublishedAt', /pattern/],
       [edit((i) => i.themes[0].kitDebuts!.push({ ...i.themes[0].kitDebuts![0] })), 'themes.0.kitDebuts', /dates a site kit twice/],
+      // A rating is a number from 0 to 10 (#5566): never above or below, and never words.
+      [edit((i) => (i.themes[0].rating = 10.01)), 'themes.0.rating', /<=10/],
+      [edit((i) => (i.themes[0].rating = -0.5)), 'themes.0.rating', />=0/],
+      [edit((i) => (i.themes[0].rating = '9' as never)), 'themes.0.rating', /expected number/],
+      [edit((i) => (i.themes[0].rating = null as never)), 'themes.0.rating', /expected number/],
       [
         edit((i) => (i.themes[0].kitDebuts![0].kit = 'studio')),
         'themes.0.kitDebuts.0.kit',
@@ -668,6 +674,41 @@ describe('discovery details (#5139)', () => {
       { theme: 'aurora', kit: 'business' },
       { theme: 'aurora', kit: 'studio' }
     ]);
+  });
+});
+
+describe('a theme’s rating (#5566)', () => {
+  const rated = (rating: number | undefined, sequence = 5) => {
+    const i = index({ sequence });
+    if (rating !== undefined) i.themes[0].rating = rating;
+    return i;
+  };
+
+  it('reads back at full precision, from 0 to 10, and is optional', () => {
+    for (const rating of [0, 10, 8.91, 8.92, 7.123456789012345, 1e-7, undefined]) {
+      const v = verify(signed(rated(rating)));
+      expect(v.ok && v.index.themes[0].rating, String(rating)).toBe(rating);
+    }
+    // Two ratings a hundredth apart stay apart.
+    const close = [8.91, 8.92].map((r) => verify(signed(rated(r))));
+    expect(close.map((v) => v.ok && v.index.themes[0].rating)).toEqual([8.91, 8.92]);
+  });
+
+  it('is refused when it is no finite number, as JSON can’t say one: never read as 10 or as none', () => {
+    const base = canonical(rated(8));
+    for (const raw of ['1e999', '-1e999', 'NaN', 'Infinity', '"8.5"', '8.50', '-0']) {
+      const payload = Buffer.from(base.replace('"rating":8', `"rating":${raw}`));
+      expect(verify(signedRaw(payload)).ok, raw).toBe(false);
+    }
+  });
+
+  it('changes with no new release: a later index may rate, re-rate or unrate a theme the app already has', () => {
+    const seen = seenAfter(rated(undefined, 5));
+    const rerated = verify(signed(rated(9.5, 6)), seen);
+    expect(rerated.ok && rerated.index.themes[0].rating).toBe(9.5);
+    if (!rerated.ok) return;
+    const unrated = verify(signed(rated(undefined, 7)), rerated.seen);
+    expect(unrated.ok && unrated.index.themes[0].rating).toBeUndefined();
   });
 });
 

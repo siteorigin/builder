@@ -19,6 +19,8 @@ import { useRefusedStarters } from './starter-refusals';
 export interface WelcomeDesigns {
   /** Every design the Themes view would show, in its Featured order: empty until the catalogue has been read. */
   designs: readonly Design[];
+  /** The designs the catalogue features, by key: those Welcome leads with, in the curated order `designs` has them in. */
+  featured: ReadonlySet<string>;
   /** The designs marked New in the Themes view (newDesignKeys), by key. */
   fresh: ReadonlySet<string>;
   /** Some New design hasn't been shown in the Themes view yet: its entry says so. */
@@ -40,7 +42,7 @@ export function useWelcomeDesigns(): WelcomeDesigns {
   const refused = useRefusedStarters();
   const seen = useSeenDesigns();
   return useMemo(() => {
-    if (!themes) return { designs: NONE, fresh: NO_KEYS, unseen: false, pending: true, blank: null };
+    if (!themes) return { designs: NONE, featured: NO_KEYS, fresh: NO_KEYS, unseen: false, pending: true, blank: null };
     const discovery = designDiscovery(view);
     const offered = designThemes(themes.choices, { refused });
     const designs = sortDesigns(galleryDesigns(offered), 'featured', discovery);
@@ -48,6 +50,7 @@ export function useWelcomeDesigns(): WelcomeDesigns {
     const now = Date.now();
     return {
       designs,
+      featured: new Set(designs.filter((d) => discovery.featured.has(d.key)).map((d) => d.key)),
       fresh: newDesignKeys(designs, discovery, seen, now),
       unseen: hasUnseenDesigns(designs, discovery, seen, now),
       pending: designs.length === 0 && !!view?.unanswered,

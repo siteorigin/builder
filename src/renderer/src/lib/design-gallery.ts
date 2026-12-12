@@ -9,6 +9,7 @@
  * its own, offered apart from the gallery in development runs only.
  */
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@catalogue/kit-covers';
+import { designKey } from '@catalogue/design-priority';
 import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
@@ -94,7 +95,8 @@ export interface Design {
   kit: DesignKit;
 }
 
-export const designKey = (themeId: string, kitId: string) => `${themeId}\n${kitId}`;
+// The key the shared order reads a design by (catalogue/design-priority.ts), so the two never disagree.
+export { designKey };
 
 /** The release of its theme a design is shown from, and made from: the one installed, or the one the catalogue offers. */
 export const designRelease = (theme: Pick<DesignTheme, 'choice'>): string =>

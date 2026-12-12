@@ -291,6 +291,62 @@ describe('checking the catalogue', () => {
     expect(store.record).toMatchObject({ seen: { sequence: 6 }, copy: { etag: '"v2"' } });
   });
 
+  it('takes a newer index that changes only a theme’s rating, at full precision, and keeps it in the saved copy (#5566)', async () => {
+    const rated = (sequence: number, rating?: number) => {
+      const i = index({ sequence });
+      if (rating !== undefined) i.themes[0].rating = rating;
+      return i;
+    };
+    const { net, published } = await publish(rated(5, 8.91));
+    const { service, store } = catalogue({ fetch: net.fetch });
+    await service.check();
+    expect((await service.view()).themes[0].rating).toBe(8.91);
+    // The same releases, a new rating: no new .sopack, only a new index.
+    Object.assign(published, { file: signed(rated(6, 8.92)), etag: '"v2"' });
+    await service.check();
+    const view = await service.view();
+    expect(view).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    expect(view.themes[0].rating).toBe(8.92);
+    expect(view.themes[0].releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
+    // A launch that reads the saved copy reads the same rating.
+    const later = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record!) });
+    expect((await later.service.view()).themes[0].rating).toBe(8.92);
+    // An index that stops rating it says nothing of a rating.
+    Object.assign(published, { file: signed(rated(7)), etag: '"v3"' });
+    await service.check();
+    expect((await service.view()).themes[0]).not.toHaveProperty('rating');
+    expect((await service.view()).ranked).toEqual([{ id: 'aurora' }]);
+  });
+
+  it('ranks every theme the index lists, one this app can’t install too, and none once the index may not be used (#5566)', async () => {
+    const i = index();
+    // Borealis runs only in a later app: none of it is offered, but an installed release of it keeps its place.
+    i.themes.push({
+      ...i.themes[0],
+      id: 'borealis',
+      name: 'Borealis',
+      rating: 9.5,
+      releases: i.themes[0].releases.map((r, n) => ({
+        ...r,
+        digest: digestOf(n ? 'e' : 'f'),
+        compatibility: { ...r.compatibility, app: { min: '99.0.0' } }
+      }))
+    });
+    i.themes[0].rating = 0;
+    const { net } = await publish(i);
+    const { service, clock } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const view = await service.view();
+    expect(view.themes.map((t) => t.id)).toEqual(['aurora']);
+    expect(view.ranked).toEqual([
+      { id: 'aurora', rating: 0 },
+      { id: 'borealis', rating: 9.5 }
+    ]);
+    clock.now = new Date('2026-12-16T00:00:00Z');
+    expect(await service.view()).toMatchObject({ state: 'expired', themes: [], featured: [] });
+    expect((await service.view()).ranked).toBeUndefined();
+  });
+
   it('shows the saved copy at an offline launch, as stale once the check fails', async () => {
     const saved = await savedAfter(index(), '"v1"', new Date(NOW.getTime() - 2 * CATALOGUE_CHECK_INTERVAL_MS).toISOString());
     const offline = testNetwork();
@@ -395,7 +451,7 @@ describe('checking the catalogue', () => {
     expect(view.revoked).toEqual(withdrawn);
     expect(store.record).toMatchObject({ seen: { sequence: 6, revoked: [digestOf('9')] } });
     // Saved, it is expired at the next launch too, and its history still holds the next index to it.
-    const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record) });
+    const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record!) });
     expect(await next.service.view()).toMatchObject({ state: 'expired', index: { sequence: 6 }, revoked: withdrawn });
   });
 
