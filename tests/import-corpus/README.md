@@ -18,6 +18,18 @@ A suite of many small cases (`cases` in the manifest) is checked lighter: each c
 
 The records and feed checks are in `tests/unit/helpers/import-harness-sources.ts`. The test also checks that every csv-spectrum file reads as the suite's own JSON says it does.
 
+## The fuzzer
+
+`tests/unit/import-fuzz-slow.test.ts` reads broken copies of corpus files through each reader, with the lighter checks: a broken file may be refused with a reason, and must never crash a reader or bring in anything that blocks saving. The mutator, `tests/unit/helpers/mutate.ts`, cuts files short, flips and inserts bytes, re-encodes them (Latin-1, UTF-16, a stray byte order mark) and changes line endings. It also breaks what each format's reader leans on: XML and HTML nesting, entities and oversized text; JSON nesting, repeated keys and odd values; CSV quoting and size limits; and Markdown front matter, YAML aliases among them.
+
+Every run uses a fixed seed, so it makes the same cases each time, 40 a seed by default. A failure names the seed, the case, its mutations and the file it wrote, which stays in `.tmp/import-fuzz/` to read. To run more cases, or other ones:
+
+```bash
+IMPORT_FUZZ_RUNS=500 IMPORT_FUZZ_SEED=7 npx vitest run --project slow tests/unit/import-fuzz-slow.test.ts
+```
+
+`fuzz-seeds/` holds the seeds no published suite has: a saved web page and a feed, written for the fuzzer.
+
 ## Suites and their licenses
 
 This repository is Apache-2.0. A published suite whose license allows it is copied in with its license file (`"use": "copy"`). A suite with no license, or under the GPL, is never committed (`"use": "download"`): the test downloads each of its files from GitHub at the pinned commit, checks it against its `sha256`, and keeps it in `.tmp/import-corpus/`, so only the first run needs the network.

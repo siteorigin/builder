@@ -23,7 +23,8 @@ import { MAX_RECORD_FILE_BYTES, readRecordTable, type RecordFormat } from '@shar
 import { effectiveMapping } from '@shared/sources';
 import { runSync, type ImageFetcher } from '../../../src/main/sources/run';
 import { ADAPTERS } from '../../../src/main/sources/adapters';
-import { planIsEmpty, planSourceSync, syncOperations } from '../../../src/main/sources/reconcile';
+import { planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from '../../../src/main/sources/reconcile';
+import { EngineError } from '@engine/tree';
 import { readTextFile } from '../../../src/main/text-file';
 import { cannedWeb } from '../safe-fetch-harness';
 import { isRefusal, READ_LIMIT_MS } from './import-harness';
@@ -158,7 +159,19 @@ export async function feedChecker() {
     })) as EditOperation[];
     const ids = new Map(keys.map((key, i) => [key, `a_feed${i}`]));
     const withPictures = applyOperations(project, checked(assets, label)).state;
-    const after = applyOperations(withPictures, checked(syncOperations(plan, withPictures, ids), label), grant).state;
+    // As the sync checks its operations before writing (sync.ts): an entry the engine refuses stops the sync, with why.
+    let after: ProjectState;
+    try {
+      const ops = syncOperations(plan, withPictures, ids);
+      for (const op of ops) {
+        const v = validateOperation(op);
+        if (!v.ok) return { refused: `a record cannot be written as an entry: ${v.message}` };
+      }
+      after = applyOperations(withPictures, ops, grant).state;
+    } catch (e) {
+      if (e instanceof SyncPlanError || e instanceof EngineError) return { refused: e.message };
+      throw e;
+    }
     noBlocking(withPictures, after, `syncing ${label}`);
     // Check 4: syncing the same feed again plans nothing.
     const again = planSourceSync(after, after.sources!.feed, r.records, SYNCED_AT);

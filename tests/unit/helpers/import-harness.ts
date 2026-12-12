@@ -15,8 +15,9 @@
  * What came in is returned as a summary (counts, and the review's lines on what it leaves out) for the corpus manifest
  * to compare.
  *
- * A suite of many small cases (html5lib's) is checked lighter, by `checkCase`: each is read, planned and applied in
- * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each.
+ * A suite of many small cases (html5lib's), and the fuzzer's broken copies of the corpus, are checked lighter, by
+ * `checkCase` and `checkFile`: each is read, planned and applied in memory, with checks 1 to 3, so a thousand of them
+ * take seconds rather than a project session each.
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,6 +32,7 @@ import { ProjectSession } from '../../../src/main/project/session';
 import { readWordPress } from '../../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readWebPage } from '../../../src/main/posts-import/web-page';
+import { decodePage } from '../../../src/main/posts-import/static-site';
 import {
   knownPosts,
   planOperations,
@@ -80,7 +82,7 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
     case 'markdown-folder':
       return readMarkdownFolder(file, readerPages(state), undefined, undefined, knownPosts(state));
     case 'web-page':
-      return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
+      return readWebPage(decodePage(readFileSync(file)).text, PAGE_URL, readerPages(state));
   }
 }
 
@@ -229,15 +231,28 @@ export async function importAndCheck(
 let caseState: ProjectState | undefined;
 
 /**
- * Read one small case (`text`, as a file of kind `reader` would hold it), plan it and apply it in memory, with checks 1
- * to 3. Says why the reader refused it, if it did.
+ * Read one small case (`text`, as a saved web page would hold it), plan it and apply it in memory, with checks 1 to 3.
+ * Says why the reader refused it, if it did.
  */
-export async function checkCase(reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> {
+export function checkCase(reader: 'web-page', text: string, label: string): Promise<{ refused: string } | { ok: true }> {
+  return checkRead((state) => readWebPage(text, PAGE_URL, readerPages(state)), reader, label);
+}
+
+/** `checkCase` for a file or folder of kind `reader` on disk, as the fuzzer writes each case it makes. */
+export function checkFile(reader: CorpusReader, file: string, label: string): Promise<{ refused: string } | { ok: true }> {
+  return checkRead((state) => read(reader, file, state), reader, label);
+}
+
+async function checkRead(
+  readIt: (state: ProjectState) => Promise<ParsedSource>,
+  reader: CorpusReader,
+  label: string
+): Promise<{ refused: string } | { ok: true }> {
   const state = (caseState ??= createStarterState('business', 'Corpus', false));
   const started = performance.now();
   let source: ParsedSource;
   try {
-    source = await readWebPage(text, PAGE_URL, readerPages(state));
+    source = await readIt(state);
   } catch (e) {
     if (isRefusal(e)) return { refused: e.message };
     throw new Error(`${label} crashed the ${reader} reader: ${String(e)}`, { cause: e });

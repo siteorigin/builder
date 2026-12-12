@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title>Hillside Notes</title>
+  <link>https://corpus.example/notes/</link>
+  <atom:link href="https://feeds.example.com/corpus.xml" rel="self" type="application/rss+xml"/>
+  <description>Notes from a community garden</description>
+  <language>en</language>
+  <lastBuildDate>Sun, 12 Apr 2026 09:00:00 +0000</lastBuildDate>
+  <item>
+    <title>Spring planting at the Hillside garden</title>
+    <link>https://corpus.example/notes/spring-planting/</link>
+    <guid isPermaLink="false">https://corpus.example/?p=101</guid>
+    <pubDate>Sun, 12 Apr 2026 08:30:00 +0100</pubDate>
+    <dc:creator>Ana Ruiz</dc:creator>
+    <category>Vegetables</category>
+    <category>Spring</category>
+    <description><![CDATA[The last frost came late this year, so we planted in <b>two rounds</b>.]]></description>
+    <content:encoded><![CDATA[<p>The last frost came late this year.</p><figure><img src="/images/beds-wide.jpg" srcset="/images/beds-640.jpg 640w, /images/beds-1280.jpg 1280w" alt="Six raised beds"><figcaption>The beds</figcaption></figure><h2>What went in first</h2><ul><li>Peas &amp; beans</li><li>Onion sets</li></ul><p>See <a href="../autumn-cleanup/">last autumn</a>.</p><iframe src="https://www.youtube-nocookie.com/embed/abc123"></iframe>]]></content:encoded>
+    <media:content url="https://corpus.example/images/beds-wide.jpg" medium="image" width="1280" height="720"/>
+  </item>
+  <item>
+    <title>Starting a compost heap</title>
+    <link>https://corpus.example/notes/compost/</link>
+    <guid>https://corpus.example/notes/compost/</guid>
+    <pubDate>Tue, 03 Mar 2026 18:00:00 GMT</pubDate>
+    <dc:creator>Sam Lee</dc:creator>
+    <category>How-to</category>
+    <description>Greens, browns and patience.</description>
+    <enclosure url="https://corpus.example/audio/compost.mp3" length="1234567" type="audio/mpeg"/>
+  </item>
+  <item>
+    <title>Winter hours &amp; the &lt;closed&gt; sign</title>
+    <link>https://corpus.example/notes/winter-hours/</link>
+    <pubDate>Mon, 01 Dec 2025 12:00:00 -0500</pubDate>
+    <description>&lt;p&gt;We open &lt;em&gt;Saturdays only&lt;/em&gt; until March.&lt;/p&gt;</description>
+  </item>
+  <item>
+    <description>A note with no title, as a microblog posts it: thanks to everyone who came to the seed swap!</description>
+    <link>https://corpus.example/notes/seed-swap/</link>
+    <pubDate>Sat, 15 Nov 2025 10:00:00 +0000</pubDate>
+  </item>
+</channel>
+</rss>
