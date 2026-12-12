@@ -625,7 +625,7 @@ function PreviewLayers({ path }: { path: string }) {
         <LayersSubject subject={place.kind === 'index' ? place.name : path} menu={menu} />
       </div>
       <div className="panel-body">
-        <div className="layers-empty">
+        <div className="layers-empty layers-preview-note">
           {design && id && settings ? (
             settings.archiveTemplate ? (
               <>

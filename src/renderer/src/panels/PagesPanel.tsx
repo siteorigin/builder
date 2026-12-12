@@ -14,6 +14,7 @@ import {
   FileText,
   Globe,
   House,
+  LayoutList,
   Library,
   MoreHorizontal,
   PanelTop,
@@ -313,19 +314,13 @@ export function PagesPanel() {
       return !!menus.get(language)?.has(id);
     };
   }, [snap?.state]);
-  // The page under a preview or layout stays the page Edit returns to. Only the page on screen is highlighted.
+  // The page under a preview or layout stays the page Edit returns to. Only a page on screen is highlighted: a listing in
+  // the preview, or the open page. A layout open on the canvas, the entries' or an index design, is marked in
+  // Collections instead, as the toolbar and Layers leave their page menus unchecked then.
   const at = useStore(previewAddress);
   const template = useStore((s) => s.templateMode);
   const preview = snap && at !== null ? previewPlace(snap.state, at) : null;
-  const openId = preview
-    ? preview.kind === 'index'
-      ? indexRowId(preview.collectionId)
-      : null
-    : template
-      ? template.archive
-        ? indexRowId(template.collectionId)
-        : null
-      : pageId;
+  const openId = preview ? (preview.kind === 'index' ? indexRowId(preview.collectionId) : null) : template ? null : pageId;
   const reveal = useStore((s) => s.pageReveal);
   // The open pinned notes on each page (#4041), once read for this opening of the project.
   const notes = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes : null));
@@ -897,7 +892,7 @@ export function PagesPanel() {
   useEffect(() => {
     if (!openId || !listRef.current?.offsetParent) return;
     // The same listing is also a button in Collections. Keep the author beside the one they just used.
-    if (document.activeElement?.closest('.pages-collection.open')) return;
+    if (document.activeElement?.closest('.pages-collections')) return;
     listRef.current.querySelector<HTMLElement>(`[data-row="${openId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [openId, revealed]);
   if (!snap || !indexes) return null;
@@ -1387,8 +1382,8 @@ export function PagesPanel() {
     if (hostOnly && !locked) {
       items.push({
         label: 'Index settings',
-        icon: <Settings2 />,
-        description: 'Layout, sorting and search for the listing page.',
+        icon: <LayoutList />,
+        description: 'Layout, order and filters for this page.',
         onSelect: () => showIndexSettings(collectionId)
       });
       if (st.collections[collectionId].settings.archiveTemplate)
@@ -2271,7 +2266,9 @@ export function PagesPanel() {
                   aria-posinset={siblings.indexOf(id) + 1}
                   aria-setsize={siblings.length}
                   aria-expanded={kids > 0 ? !closed : undefined}
-                  aria-selected={selected}
+                  // Select mode's picks are aria-checked, so the open page there is current, not also selected.
+                  aria-selected={selecting ? undefined : selected}
+                  aria-current={selected ? 'page' : undefined}
                   // Select mode marks each page picked to delete; Home can't be, so it has no mark.
                   aria-checked={selecting && pickable(id) ? picked : undefined}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
@@ -2506,7 +2503,6 @@ export function PagesPanel() {
                     )}
                     {!solo && (
                       <span className="page-meta">
-                        {index && <span className="badge page-index">Collection</span>}
                         {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
                           <Tooltip
@@ -2706,7 +2702,7 @@ function revealOpened(toggle: HTMLElement, region: HTMLElement) {
 
 /**
  * The settings of a collection's index, in four groups, each under a heading like the Inspector's sections: how it looks
- * (the ready-made layout it takes and that layout's options, or its own design, with View index and Design index under
+ * (the ready-made layout it takes and that layout's options, or its own design, with View page and Design index under
  * it), its entries (the order they are listed in, how many to a page, whether each category and tag gets a page of its
  * own), what visitors can do with them (Visitor browsing), and what it tells search engines and link previews
  * (`fallback` while it says nothing of its own). Giving up a design of its own goes through the Layout choice, which
@@ -2756,10 +2752,10 @@ function CollectionArchive(props: {
               <button
                 className="btn btn-sm"
                 onClick={() => void openCollectionPage(collectionId)}
-                aria-label={`View index of ${name}`}
+                aria-label={`View page for ${name}`}
                 data-testid={`view-index-${collectionId}`}
               >
-                <span className="label">View index</span>
+                <span className="label">View page</span>
               </button>
               {/* The index's own layout, designed on the canvas, in place of the ready-made cards. */}
               <button
@@ -2891,7 +2887,7 @@ function CollectionRow({
 }: {
   state: ProjectState;
   id: string;
-  open: 'entry' | 'index' | 'previewed' | null;
+  open: 'entry' | 'index' | null;
   /** Whether its layout and settings are out of reach here. */
   held: boolean;
   /** Whether its index settings are the ones open. */
@@ -2933,7 +2929,7 @@ function CollectionRow({
   const route = c.settings.route;
   const page = collectionPages(state).get(indexRowId(id));
   const count = `${n} ${n === 1 ? 'entry' : 'entries'}`;
-  const status = open === 'previewed' ? 'Index in the preview' : open === 'index' ? 'Index design open' : open ? 'Entry layout open' : null;
+  const status = open === 'index' ? 'Index design open' : open ? 'Entry layout open' : null;
   const summary = (
     <>
       <span className="pages-collection-glyph">
@@ -2959,7 +2955,7 @@ function CollectionRow({
             <span className="pages-collection-route">lists only</span>
           ) : null}
         </span>
-        {status && <span className={open === 'previewed' ? 'sr-only' : 'pages-collection-open'}>{status}</span>}
+        {status && <span className="pages-collection-open">{status}</span>}
       </span>
     </>
   );
@@ -2967,12 +2963,11 @@ function CollectionRow({
     <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       {/* One target for the icon, name, count and address. Design controls are independent buttons alongside it. */}
       {page ? (
-        <Tooltip side="right" label={open === 'previewed' ? 'Index in the preview' : `View ${name} page`} state={page.route}>
+        <Tooltip side="right" label={`View ${name} page`} state={page.route}>
           <button
             type="button"
             className="pages-collection-summary pages-collection-view"
             aria-label={`View ${name} page`}
-            aria-current={open === 'previewed' ? 'page' : undefined}
             aria-description={[count, page.route, status].filter(Boolean).join(', ')}
             onClick={() => void openCollectionPage(id)}
           >
@@ -2986,8 +2981,8 @@ function CollectionRow({
         {!held && paged && (
           <div className="pages-collection-buttons">
             <button
-              className="btn btn-sm"
-              aria-label={`Edit layout of ${name} entries`}
+              className="btn btn-sm btn-ghost pages-collection-action"
+              aria-label={`Entry layout for ${name}`}
               data-testid={`edit-layout-${id}`}
               onClick={() => openLayout(id)}
             >
@@ -2996,7 +2991,7 @@ function CollectionRow({
             {indexed && (
               <button
                 ref={toggleRef}
-                className="btn btn-sm btn-ghost pages-collection-toggle"
+                className="btn btn-sm btn-ghost pages-collection-action pages-collection-toggle"
                 aria-expanded={expanded}
                 aria-controls={regionId}
                 aria-label={`Index settings of ${name}`}
@@ -3077,18 +3072,12 @@ function CollectionLayouts({ state, requested }: { state: ProjectState; requeste
     (a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b)
   );
   if (!ids.length) return null;
-  const openOf = (id: string): 'entry' | 'index' | 'previewed' | null =>
-    previewed
-      ? previewed.kind === 'index' && previewed.collectionId === id
-        ? 'previewed'
-        : null
-      : template?.collectionId === id
-        ? template.archive
-          ? 'index'
-          : 'entry'
-        : null;
+  // A listing in the preview is marked once, in the page list above. Here only a layout open on the canvas is, and not
+  // while the preview covers it.
+  const openOf = (id: string): 'entry' | 'index' | null =>
+    previewed ? null : template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null;
   const current = ids.find((id) => openOf(id));
-  const currentWhat = { entry: 'entry layout open', index: 'index design open', previewed: 'index in the preview' };
+  const currentWhat = { entry: 'entry layout open', index: 'index design open' };
   return (
     <PagesGroup
       group="collections"

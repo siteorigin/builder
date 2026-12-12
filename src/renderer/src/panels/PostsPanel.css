@@ -1021,14 +1021,19 @@
     margin: 0;
   }
   .content-collections > li {
+    position: relative;
     display: flex;
   }
+  /* A collection with a page of its own: its eye sits just inside the row's chevron, a button of its own, so the row
+     still opens the entries and every row ends the same way. */
   .content-collection-view {
-    align-self: center;
-    flex: none;
-    gap: 4px;
-    padding-inline: 5px;
-    color: var(--accent-text);
+    position: absolute;
+    top: 50%;
+    inset-inline-end: 24px;
+    translate: 0 -50%;
+  }
+  .content-collection.has-page .content-collection-go.lucide {
+    margin-inline-start: 30px;
   }
   .content-collection.list-item {
     align-items: flex-start;

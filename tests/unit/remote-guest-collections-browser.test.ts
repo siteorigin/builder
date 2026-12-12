@@ -189,9 +189,9 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await load(role, own);
     const offered = await buttons();
     for (const label of [
-      'Edit layout of News entries',
+      'Entry layout for News',
       'Index settings of News',
-      'Edit layout of Team entries',
+      'Entry layout for Team',
       'Collection settings of Team',
       'Collection settings of Quotes'
     ])
@@ -219,7 +219,7 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
       'A collection’s layout is part of the site’s design. Content mode protects the site’s design: unlock design editing to change it.'
     ]);
     await page.evaluate("window.__setEditingMode('full')");
-    await page.getByRole('button', { name: 'Edit layout of News entries' }).waitFor();
+    await page.getByRole('button', { name: 'Entry layout for News' }).waitFor();
     const offered = await buttons();
     for (const label of ['Index settings of News', 'Collection settings of News', 'Collection settings of Quotes'])
       expect(offered).toContain(label);

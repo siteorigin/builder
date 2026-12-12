@@ -680,7 +680,8 @@ export function CommandMenu() {
         group: 'Page',
         kind: 'Collection page',
         action: 'View page in Preview',
-        icon: <Eye />,
+        // The glyph Pages and the Inspector give a collection page.
+        icon: <Library />,
         run: () => void openCollectionPage(p.collectionId)
       })),
       // What the Insert panel offers, each saying where it would go (#174). Enter places it there again, as it is then.
@@ -1716,8 +1717,19 @@ export function CommandMenu() {
   // The page on screen: none while a workspace or Assets is in front of it, so going to the page under it is offered.
   const at = useStore(previewAddress);
   const previewed = snap && at !== null ? previewPlace(snap.state, at) : null;
+  // A collection's layout open on the canvas covers the page under it: no page is current then, as in Pages, where the
+  // layout is marked under Collections instead.
+  const inLayout = useStore((s) => !!s.templateMode);
   const pageShown =
-    workspace || assetsWide ? null : previewed ? (previewed.kind === 'index' ? indexRowId(previewed.collectionId) : null) : pageId;
+    workspace || assetsWide
+      ? null
+      : previewed
+        ? previewed.kind === 'index'
+          ? indexRowId(previewed.collectionId)
+          : null
+        : inLayout
+          ? null
+          : pageId;
   const readOnly = !!snap?.readOnly;
   const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
@@ -2434,6 +2446,7 @@ export function CommandMenu() {
                     data-index={i}
                     role="option"
                     aria-selected={i === cur}
+                    aria-current={current ? 'page' : undefined}
                     aria-disabled={reason ? true : undefined}
                     // The footer is hidden from assistive technology, so what it says about Enter is said here when the label does not.
                     aria-description={
@@ -2490,7 +2503,8 @@ export function CommandMenu() {
                     ) : keys ? (
                       <kbd className="kbd">{keys.keys.join(keys.join === 'then' ? ' then ' : ' or ')}</kbd>
                     ) : (
-                      c.kind && <span className="hint">{c.kind}</span>
+                      // The page open says so, one hint at the row's end, rather than its kind beside it.
+                      c.kind && !current && <span className="hint">{c.kind}</span>
                     )}
                   </div>
                 );

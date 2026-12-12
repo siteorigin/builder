@@ -2390,7 +2390,7 @@ export function PostsPanel() {
               return (
                 <li key={c.id}>
                   <button
-                    className={`list-item content-collection${current ? ' current' : ''}`}
+                    className={`list-item content-collection${current ? ' current' : ''}${page ? ' has-page' : ''}`}
                     data-collection={c.id}
                     aria-current={current ? 'true' : undefined}
                     onClick={() => void choose(c.id)}
@@ -2409,17 +2409,17 @@ export function PostsPanel() {
                         {facts}
                       </span>
                     </span>
-                    {!page && <ChevronRight className="content-collection-go" aria-hidden="true" />}
+                    <ChevronRight className="content-collection-go" aria-hidden="true" />
                   </button>
                   {page && (
                     <Tooltip side="right" label={`View ${page.title} page`} state={page.route}>
                       <button
                         type="button"
-                        className="btn btn-sm btn-ghost content-collection-view"
+                        className="icon-btn sm content-collection-view"
                         aria-label={`View ${page.title} page`}
                         onClick={() => void openCollectionPage(c.id)}
                       >
-                        <Eye aria-hidden="true" /> View page
+                        <Eye aria-hidden="true" />
                       </button>
                     </Tooltip>
                   )}

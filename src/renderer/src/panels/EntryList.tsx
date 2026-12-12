@@ -775,7 +775,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
               <button
                 type="button"
                 className="btn entry-list-view-page"
-                aria-label={`View ${page.title} page`}
+                aria-label={`View page for ${page.title}`}
                 onClick={() => void openCollectionPage(id)}
               >
                 <Eye aria-hidden="true" /> View page{' '}

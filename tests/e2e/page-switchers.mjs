@@ -203,7 +203,8 @@ const besideCollections = await servicesPosition();
 await servicesTitle.click();
 await onListing('services');
 assert.equal(await servicesPosition(), besideCollections, 'the sidebar stays beside the collection that was clicked');
-assert.equal(await card('services').getByRole('button', { name: 'View Services page' }).getAttribute('aria-current'), 'page');
+assert.equal(await listing('services').getAttribute('aria-current'), 'page', 'the page list marks the listing');
+assert.equal(await card('services').locator('[aria-current]').count(), 0, 'Collections does not mark it a second time');
 await card('people').locator('.pages-collection-glyph').click();
 await onListing('people');
 assert.deepEqual(await win.evaluate(() => window.finishListingTrace()), ['index:people', 'index:services', 'index:people']);
@@ -241,7 +242,7 @@ await browse.getByRole('button', { name: 'View Services page' }).click();
 await onListing('services');
 await listing('people').getByRole('button', { name: 'People collection page options' }).click();
 await win.getByRole('menuitem', { name: /Manage entries/ }).click();
-await win.locator('.entry-list').getByRole('button', { name: 'View People page' }).click();
+await win.locator('.entry-list').getByRole('button', { name: 'View page for People' }).click();
 await onListing('people');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

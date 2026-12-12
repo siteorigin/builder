@@ -145,9 +145,9 @@ export function SitePreviewOverview({ state, place }: { state: ProjectState; pla
         )}
       </Section>
       {design && (
-        <Section title="Listing page" level={LEVEL}>
+        <Section title="Index" level={LEVEL}>
           <p className="insp-note">
-            Index settings control the layout, order and filters for this list. The entry layout applies to individual pages.
+            Index settings choose this page’s layout, order and filters. Each entry’s own page uses the entry layout.
           </p>
           <button className="btn btn-sm" onClick={() => showIndexSettings(id)}>
             Index settings

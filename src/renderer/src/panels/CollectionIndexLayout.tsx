@@ -79,7 +79,7 @@ export async function confirmReadyMade(collectionId: string, name: string, layou
   return null;
 }
 
-/** `actions`: the index's own buttons (View index, Design index), shown under the Layout choice they go with. */
+/** `actions`: the index's own buttons (View page, Design index), shown under the Layout choice they go with. */
 export function CollectionIndexLayout(props: { collectionId: string; name: string; settings: CollectionDoc; actions?: ReactNode }) {
   const { collectionId, name, settings, actions } = props;
   const designed = !!settings.archiveTemplate;
