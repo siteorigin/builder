@@ -232,7 +232,7 @@ function sourceNumber(v: unknown): number {
 }
 
 /** What a source sent as text, or '' for anything `String` cannot read (an object with no usable `toString`). */
-function sourceText(v: unknown): string {
+export function sourceText(v: unknown): string {
   try {
     return String(v);
   } catch {
