@@ -497,8 +497,8 @@ const BREAKOUT = new Set([
   'ul',
   'var'
 ]);
-/** A tag's name, as a browser reads it: to a space, a slash or the tag's end. */
-const TAG_NAME = /[A-Za-z][^\s/>]*/y;
+/** A tag's name, as a browser reads it: to HTML's whitespace, a slash or the tag's end. */
+const TAG_NAME = /[A-Za-z][^\t\n\f\r />]*/y;
 /** A table's own parts, which start where a table is open whatever is left open in it. */
 const TABLE_PARTS = new Set(['caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th']);
 /** Where a table holds its parts: what is written straight into one of these is shown before the table. */
@@ -768,8 +768,9 @@ function parseHtml(
           inner.length = at;
           continue;
         }
-        // In a page's own markup inside a drawing, an end tag of nothing open there is nothing, as a browser ignores it.
-        if (!foreignNode(dropping) && hasDrawing(dropping)) continue;
+        // In a page's own markup inside a drawing, an end tag of nothing open there is nothing, as a browser ignores it:
+        // only a table's, whose reach a drawing doesn't stop, ends what is around it.
+        if (!foreignNode(dropping) && hasDrawing(dropping) && tag !== 'table' && !TABLE_PARTS.has(tag)) continue;
         if (tag === dropping.tag) {
           endDrop();
           continue;
@@ -798,7 +799,7 @@ function parseHtml(
     // A page's own element breaks out of a drawing open in what is dropped (#5561): back to the page's markup within it,
     // or, where there is none, out of the dropped element, which a drawing then ends.
     let brokeOut = false;
-    if (dropping && !templated(dropping) && drawnAt(dropping) && breaksOut(tag, attrs)) {
+    if (dropping && drawnAt(dropping) && breaksOut(tag, attrs)) {
       const keep = pageDepth(dropping);
       if (keep >= 0) dropping.inner.length = keep;
       else brokeOut = true;
