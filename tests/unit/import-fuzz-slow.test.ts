@@ -14,7 +14,8 @@ import { basename, extname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
 import { checkCase, checkFile } from './helpers/import-harness';
-import { checkRecords, feedChecker } from './helpers/import-harness-sources';
+import { checkRecords, checkWebflowCsv, feedChecker } from './helpers/import-harness-sources';
+import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { checkImport, listing } from './helpers/import-harness-files';
 import type { ImportKind } from '../../src/main/import-kind';
 import {
@@ -247,13 +248,14 @@ describe('the import fuzzer', () => {
         if (file.reader === 'markdown-folder') await markdownMutant(t, file, path, id, n);
         else {
           const format = file.reader === 'wxr' ? 'xml' : formatOf(path);
-          await trial(
-            t,
-            id,
-            (rng) => mutate(readFileSync(path), format, rng, nth(format, name, n)),
-            basename(path),
-            (mutant) => checkFile(file.reader, mutant, id)
-          );
+          // A Webflow export goes to Import's records, and a Designer copy to the paste's readers, not a file reader.
+          const check =
+            file.reader === 'webflow-csv'
+              ? (mutant: string) => checkWebflowCsv(mutant, id)
+              : file.reader === 'webflow-paste'
+                ? (mutant: string) => checkWebflowPaste(mutant, id)
+                : (mutant: string) => checkFile(file.reader, mutant, id);
+          await trial(t, id, (rng) => mutate(readFileSync(path), format, rng, nth(format, name, n)), basename(path), check);
         }
       }
     }

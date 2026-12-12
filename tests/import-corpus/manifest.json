@@ -201,6 +201,36 @@
           "1 post (“Old post”) in the trash or never started."
         ]
       }
+    },
+    {
+      "path": "tests/unit/fixtures/webflow/blog-posts.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": true,
+        "entries": 5,
+        "published": 2,
+        "drafts": 3,
+        "richText": 5,
+        "pictures": 2
+      }
+    },
+    {
+      "path": "tests/unit/fixtures/webflow/designer-section.json",
+      "reader": "webflow-paste",
+      "expect": {
+        "elements": 16,
+        "pictures": 1,
+        "skipped": "Left out 2 embeds, 1 symbol, 1 interaction and 1 link block or button."
+      }
+    },
+    {
+      "path": "tests/unit/fixtures/webflow/designer-section.web-custom-data.bin",
+      "reader": "webflow-paste",
+      "expect": {
+        "elements": 16,
+        "pictures": 1,
+        "skipped": "Left out 2 embeds, 1 symbol, 1 interaction and 1 link block or button."
+      }
     }
   ],
   "cases": [

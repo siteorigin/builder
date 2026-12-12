@@ -9,7 +9,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCsvTable } from '@shared/record-table';
 import { checkCase, importAndCheck } from './helpers/import-harness';
-import { checkRecords, feedChecker, type CaseOutcome } from './helpers/import-harness-sources';
+import { checkRecords, checkWebflowCsv, feedChecker, type CaseOutcome } from './helpers/import-harness-sources';
+import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { closeCannedWebs } from './safe-fetch-harness';
 
 const manifest = corpusManifest();
@@ -19,7 +20,12 @@ describe('the import corpus', () => {
   for (const file of manifest.files)
     it(`imports ${file.suite ? `${file.suite}/` : ''}${file.path} as its manifest says`, { timeout: 180_000 }, async () => {
       const path = await corpusPath(manifest, file);
-      const outcome = await importAndCheck(file.reader, path, file.known);
+      const outcome =
+        file.reader === 'webflow-csv'
+          ? await checkWebflowCsv(path, file.path)
+          : file.reader === 'webflow-paste'
+            ? await checkWebflowPaste(path, file.path)
+            : await importAndCheck(file.reader, path, file.known);
       if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
       expect(outcome.summary).toEqual(file.expect);
     });
