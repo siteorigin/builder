@@ -48,7 +48,21 @@ export const SMALL_ATTACHED_CHARS = 4000;
 /** Design branches named together that make a request synthesis (#5178): combining them goes to the frontier model first. */
 export const SYNTHESIS_BRANCHES = 2;
 
-export function preferredTiers(facts: RouteFacts): { order: AiTier[]; reason: RouteReason } {
+/** What routing knows of the local tier's model, beyond its being there. */
+export interface LocalTierProfile {
+  /**
+   * The local model's profile declares native tool calls with the compact tool set (#5501): a fine-tune that can take
+   * a question or one page's edit, not only a small selection, before the larger tiers.
+   */
+  compact?: boolean;
+}
+
+/** Whether a model's profile is one a question or a page's edit can start on locally (LocalTierProfile.compact). */
+export function compactLocalProfile(p: { toolCalling?: string; toolSelection?: string } | null | undefined): boolean {
+  return p?.toolCalling === 'native' && p.toolSelection === 'compact';
+}
+
+export function preferredTiers(facts: RouteFacts, local: LocalTierProfile = {}): { order: AiTier[]; reason: RouteReason } {
   const edit = facts.mode === 'edit';
   const reason: RouteReason = !edit
     ? 'question'
@@ -69,11 +83,10 @@ export function preferredTiers(facts: RouteFacts): { order: AiTier[]; reason: Ro
   const complex =
     reason === 'whole-site' || reason === 'build' || reason === 'code' || reason === 'continue' || reason === 'synthesis' || facts.pictures;
   // A branch's digest and what it changed are more than the smallest model is given to read, for a question too.
-  const small =
-    facts.reach === 'selection' &&
-    facts.selections <= SMALL_SELECTIONS &&
-    facts.attachedChars <= SMALL_ATTACHED_CHARS &&
-    facts.branches === 0;
+  const bounded = facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS && facts.branches === 0;
+  // A local model whose profile is native and compact takes a bounded question, at any reach, and one page's edit too
+  // (#5501); any other takes only a small selection.
+  const small = bounded && (facts.reach === 'selection' || (!!local.compact && (reason === 'question' || reason === 'page')));
   // One that names a branch is more than the smallest model is given: the frontier before it, when the free tier is not offered.
   const order: AiTier[] = complex
     ? ['frontier', 'hosted', 'local']

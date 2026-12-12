@@ -4,9 +4,9 @@
  * reads the request's facts from what the editor sent and the project, never from its words, so the same request
  * routes the same way in any language.
  */
-import { preferredTiers, type RouteFacts, type RouteReason } from '@shared/chat-route';
+import { compactLocalProfile, preferredTiers, type RouteFacts, type RouteReason } from '@shared/chat-route';
 import type { AiTier, FrontierProvider } from '@shared/ai-routing';
-import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
+import { isLocalStudent, STUDENT_PROFILE, studentModel, type LocalStudent } from '@shared/ai-students';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { Recipient } from '@shared/turn-model';
 import { PROVIDER_MODELS } from './models';
@@ -21,6 +21,11 @@ export interface RouteTarget {
 export interface RouteOptions {
   /** An on-device student while the app has its weights loaded. */
   local: Recipient | null;
+  /**
+   * The local model's profile declares native tool calls with the compact tool set (#5501): it may take a bounded question
+   * or one page's edit first, not only a small selection.
+   */
+  localCompact?: true;
   /** The free SiteOrigin AI tier: offered whenever AI features are on. */
   hosted: Recipient | null;
   /** The frontier model Settings name for automatic routing, when its provider has a key. Null: never automatically. */
@@ -49,11 +54,12 @@ export interface TierFacts {
 export function offeredTiers(f: TierFacts): RouteOptions {
   if (!f.on) return { local: null, hosted: null, frontier: null };
   const local: Recipient | null = isLocalStudent(f.local) ? { provider: 'local', model: studentModel(f.local), onDevice: f.local } : null;
+  const compact = local && compactLocalProfile(STUDENT_PROFILE) ? { localCompact: true as const } : {};
   const { provider, key } = f.frontier;
   const chosen = typeof f.frontier.model === 'string' ? f.frontier.model.trim() : '';
   const frontier: Recipient | null = provider && key ? { provider, model: chosen || PROVIDER_MODELS[provider][0].id } : null;
-  if (f.offline) return { local, hosted: null, frontier: null, offline: true };
-  return { local, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier };
+  if (f.offline) return { local, ...compact, hosted: null, frontier: null, offline: true };
+  return { local, ...compact, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier };
 }
 
 export interface Route {
@@ -67,13 +73,14 @@ export interface Route {
  * The tier a request starts on, and where it may escalate. Whole-site work, building or rebuilding a component, code,
  * carrying on what a lower tier left undone, combining design branches the request names (#5178) and a request that
  * shows canvas screenshots (#4538) go to the frontier model when there is one; a bounded edit of a selection that names
- * no branch goes to the fine-tuned local model first; anything else to the free hosted tier. A tier that is not
+ * no branch goes to the fine-tuned local model first, as do a bounded question and one page's edit when its profile is
+ * native and compact (#5501); anything else to the free hosted tier. A tier that is not
  * available gives way to the next in that order. An edit that starts below the frontier may escalate to it (or, from
  * the local model with no frontier, to the free tier); a question never escalates, since it changes nothing to retry.
  * Null when no tier is available.
  */
 export function chooseRoute(facts: RouteFacts, options: RouteOptions): Route | null {
-  const { order, reason } = preferredTiers(facts);
+  const { order, reason } = preferredTiers(facts, { compact: !!options.local && options.localCompact === true });
   const edit = facts.mode === 'edit';
   const target = (tier: AiTier): RouteTarget | null => {
     const recipient = options[tier];

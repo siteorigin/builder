@@ -4,7 +4,8 @@ import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
 import { localModelProfile, localWindow, type PromptProfile } from '@shared/local-models';
 import { isFrontierProvider, modelProfile, type ToolSelection } from '@shared/ai-routing';
-import { preferredTiers, type RouteFacts } from '@shared/chat-route';
+import { compactLocalProfile, preferredTiers, type RouteFacts } from '@shared/chat-route';
+import { STUDENT_PROFILE } from '@shared/ai-students';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { BundledModelStatus } from '@shared/personalize';
 import { nextRecipient, recipientText } from './chatRecipient';
@@ -276,9 +277,9 @@ export function deviceMeter(loaded: BundledModelStatus): (MeterWindow & { model:
     model: `${loaded.model ?? 'the local model'} on this computer`,
     tokens: loaded.windowTokens,
     assumed: false,
-    toolMode: 'native',
-    prompt: 'minimal',
-    toolSelection: 'compact'
+    toolMode: STUDENT_PROFILE.toolCalling,
+    prompt: STUDENT_PROFILE.prompt,
+    toolSelection: STUDENT_PROFILE.toolSelection
   };
 }
 
@@ -290,9 +291,10 @@ export function automaticMeter(
   models: Partial<Record<ProviderId, string>>,
   offline: boolean
 ): (MeterWindow & { model: string }) | null {
-  for (const tier of preferredTiers(facts).order) {
+  // As routing reads the loaded student's profile (offeredTiers), so the meter names the tier a request starts on.
+  const device = deviceMeter(loaded);
+  for (const tier of preferredTiers(facts, { compact: !!device && compactLocalProfile({ ...device, toolCalling: device.toolMode }) }).order) {
     if (tier === 'local') {
-      const device = deviceMeter(loaded);
       if (device) return device;
     } else if (!offline && tier === 'hosted') {
       return {

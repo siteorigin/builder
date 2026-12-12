@@ -272,7 +272,8 @@ import { guestEditProblem } from '@engine/guest-edits';
 import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
 import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
 import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools } from './teacher';
-import { editorRequest } from './editor-message';
+import { editorRequest, recordedEditorContext } from './editor-message';
+import { askToolRouter, TOOL_ROUTER_TIMEOUT_MS, type ToolRouterInput } from './tool-router';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
@@ -3025,6 +3026,13 @@ export class Orchestrator extends ConversationStore {
     };
     /** The groups the model opened with request_tools in this run, with those they bring: never carried to the next request. */
     const requested = new Set<ToolGroup>();
+    /**
+     * Those of them the pre-turn tool router opened before the first step (#5501), which count as the model's own reading
+     * of the request (a write among them asks the author first), kept apart so learning mode can tell them apart.
+     */
+    const routed = new Set<ToolGroup>();
+    /** The router has been asked for this run, or will not be. */
+    let routerAsked = false;
     const macros = newMacroMemory();
     /** The groups request_tools offered on a teacher's first request (#5498): what its recording says the run chose from. */
     let firstMenu: { initialMenu: ToolGroup[]; initialGroupTools: Record<string, string[]> } | undefined;
@@ -6316,6 +6324,61 @@ export class Orchestrator extends ConversationStore {
     const roomToFix = () =>
       turns + 4 <= LIMITS.modelTurns && toolCalls + 6 <= LIMITS.toolCalls && activeMs + (Date.now() - lastResume) < limitMs * 0.75;
 
+    /**
+     * Ask the pre-turn tool router (#5501) which of the groups request_tools offers this request's first step should bring,
+     * and open those with it. Only for a focused run on a native model, the author's own and not a teacher's (whose
+     * recordings teach the choice through request_tools, #5498), and only on the request's first attempt: a handoff's
+     * tier chooses its own. Whatever it answers outside the menu is ignored, and a router that fails or is slow leaves
+     * the first step as it was; either way request_tools still offers every group left closed.
+     */
+    const routeFirstStep = async () => {
+      const router = this.deps.routeToolGroups;
+      if (!router || teacher || ctl.carried || toolCaps.toolCalling !== 'native' || !smallRun()) return;
+      const base = runTools();
+      const menu = offeredGroups(base.tools.find((t) => t.name === 'request_tools'));
+      if (!menu.length) return;
+      const { initialGroupTools } = describeFirstMenu(base, menu);
+      const input: ToolRouterInput = {
+        message: userMsg.text,
+        editorContext: recordedEditorContext([requestItem], userMsg.text) ?? null,
+        toolMode: base.mode,
+        focused: !!base.focused,
+        openGroups: TOOL_GROUPS.filter(groupOpen),
+        tools: wireTools(base).tools.map((t) => t.name),
+        groups: menu.map((g) => ({ name: g, tools: initialGroupTools[g] ?? [] }))
+      };
+      const left = limitMs - (activeMs + Date.now() - lastResume);
+      const decision = await askToolRouter(router, input, signal, Math.max(0, Math.min(TOOL_ROUTER_TIMEOUT_MS, left)));
+      if (decision === 'cancelled') throw new Error('Canceled');
+      // What it chose, with what each brings, that the run could be given and does not have open already.
+      for (const g of decision.chosen.flatMap((c) => [c, ...(GROUP_IMPLIES[c] ?? [])]))
+        if (groupPossible(g) && !groupOpen(g)) routed.add(g);
+      for (const g of routed) requested.add(g);
+      run.learn?.({
+        type: 'tool_router',
+        source: 'pre_turn_router',
+        outcome: decision.outcome,
+        eligible: menu,
+        chosen: decision.chosen,
+        opened: TOOL_GROUPS.filter((g) => routed.has(g)),
+        ignored: decision.ignored,
+        ms: decision.ms,
+        ...(decision.error ? { error: decision.error } : {})
+      });
+    };
+    /**
+     * The first request, with the groups the router opened, is more than the model's window holds: they close again and
+     * the step goes as it would have without the router, request_tools offering them. False when it opened none.
+     */
+    const dropRouted = (why: string): boolean => {
+      if (!routed.size) return false;
+      const groups = TOOL_GROUPS.filter((g) => routed.has(g));
+      for (const g of routed) requested.delete(g);
+      routed.clear();
+      run.learn?.({ type: 'tool_router', source: 'pre_turn_router', discarded: why, groups });
+      return true;
+    };
+
     try {
       outer: while (true) {
         if (signal.aborted) throw new Error('Canceled');
@@ -6335,6 +6398,11 @@ export class Orchestrator extends ConversationStore {
         // Stopped, or the project closed, while they were read: nothing more is sent.
         if (signal.aborted) throw new Error('Canceled');
         hearSteers();
+        // The pre-turn tool router (#5501), once, before the first step's tools are chosen.
+        if (!routerAsked) {
+          routerAsked = true;
+          await routeFirstStep();
+        }
         current = runTools();
         /**
          * The model opened tool groups on the step before (#3863): tools it never had come with this step, so its request
@@ -6352,9 +6420,12 @@ export class Orchestrator extends ConversationStore {
           // The SEO view's note names the post writer once the entries' group brought it.
           const postsNow = !!ctx?.seo && seoPosts() !== seoPostsShown;
           const [nextExamples, nextBlueprints] = [examplesNow(), blueprintsNow()];
-          const fieldsNow = !!selection?.text && !textOnly() && capabilities.toolSelection === 'compact';
+          // The first request has not gone yet (groups the router opened, #5501): it is written again in full.
+          const unsent = turns === 1;
+          const fieldsNow = (unsent || (!!selection?.text && !textOnly())) && capabilities.toolSelection === 'compact';
           if (fieldsNow) selection = selectionNow();
           if (
+            unsent ||
             fieldsNow ||
             historyNow ||
             postsNow ||
@@ -6565,6 +6636,11 @@ export class Orchestrator extends ConversationStore {
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
+          // The groups the router opened go first (#5501): the step is asked again as it would have gone without them.
+          if (turns === 1 && dropRouted('context limit')) {
+            turns--;
+            continue outer;
+          }
           if (changedHere() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
           else await failForContext(system, tools, 'context limit');
           return;
@@ -6704,6 +6780,13 @@ export class Orchestrator extends ConversationStore {
             items.some((i) => i.kind === 'tool_result' && !!i.image);
           // The same step is asked again without the brief, before anything else gives way, as when the app's own
           // estimate finds it too long. It does not count against the step limit, and nothing it showed is kept.
+          // The groups the router opened before the first request go before anything else (#5501).
+          if (tooLong && turns === 1 && dropRouted('context limit')) {
+            turns--;
+            msg.text = finalText;
+            this.emitText(run, msg);
+            continue outer;
+          }
           // The first request goes again without the project's diagnostics, before the brief or any tool.
           if (tooLong && firstFit && diagnosticsRoom > 0 && diagnostics()) {
             diagnosticsRoom = 0;

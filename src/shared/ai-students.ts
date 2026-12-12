@@ -13,4 +13,10 @@ export const TEACHER_TARGETS = Object.keys(STUDENT_MODELS) as TeacherTarget[];
 export const isTeacherTarget = (v: unknown): v is TeacherTarget => typeof v === 'string' && Object.hasOwn(STUDENT_MODELS, v);
 export const studentModel = (target: TeacherTarget): string => STUDENT_MODELS[target];
 
+/**
+ * How Builder's own students take a request, wherever they run on this computer (on-device.ts, the composer's meter):
+ * native tool calls, the short instructions their fine-tune needs and the compact tool set (#3862).
+ */
+export const STUDENT_PROFILE = { toolCalling: 'native', prompt: 'minimal', toolSelection: 'compact' } as const;
+
 export const localStudentName = (target: LocalStudent) => (target === 'local-2b' ? 'Qwen3.5 2B' : 'Qwen3.5 0.8B');
