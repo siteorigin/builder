@@ -112,6 +112,7 @@ import {
   DOMAIN_GROUPS,
   GROUP_IMPLIES,
   GROUP_TOOLS,
+  groupTools,
   offeredGroups,
   groupHint,
   requestToolsTool,
@@ -267,6 +268,7 @@ import { guestEditProblem } from '@engine/guest-edits';
 import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
 import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
 import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools } from './teacher';
+import { editorRequest } from './editor-message';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
@@ -3556,12 +3558,13 @@ export class Orchestrator extends ConversationStore {
       const closed = TOOL_GROUPS.filter((g) => groupPossible(g) && !groupOpen(g));
       if (!closed.length) return { menu: [] };
       const probe = buildTools(groupPossible);
+      const operationGroups = new Set(Object.values(actual.operationGroups ?? {}));
       // A group that changes a tool the run has (its schema, as the page tool's blocks or open_in_editor's import views)
       // is told by that tool's parameters, with that group alone opened: another group may change the same tool.
       const menu = closed.filter((g) => {
         // Several domains extend the same operation union. Compare membership, so a different group changing
         // apply_operations cannot make a group appear, and we never rebuild a full tool list per operation domain.
-        if (actual.operationGroups?.includes(g)) return true;
+        if (operationGroups.has(g)) return true;
         if (g === 'structure' || g === 'site_settings') return false;
         if (g === 'assets') return addsTools(actual, probe, ['search_assets', 'describe_image']);
         if (g === 'components' && actual.progressive)
@@ -3839,7 +3842,7 @@ export class Orchestrator extends ConversationStore {
     const direct = () => textOnly() && !!selection?.text;
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => {
-      const context = `<editor_context>\n${JSON.stringify(
+      const context = JSON.stringify(
         {
           // A request handed on from a smaller model (#3866): what stopped it, so this attempt does not repeat it. The
           // app says it; nothing that model wrote is replayed.
@@ -3977,8 +3980,8 @@ export class Orchestrator extends ConversationStore {
         // Wherever a placement is summarized: the page, a selection, the shared header and footer.
         slotDetails ? undefined : withoutSlotInfo,
         indent
-      ).replace(/<\/editor_context\b/gi, '\\u003c/editor_context')}\n</editor_context>`;
-      return direct() || toolCaps.toolSelection === 'compact' ? `${context}\n\nRequest:\n${userMsg.text}` : `${userMsg.text}\n\n${context}`;
+      );
+      return editorRequest(userMsg.text, context, direct() || toolCaps.toolSelection === 'compact');
     };
     const requestItem: Extract<CanonicalItem, { kind: 'user' }> = {
       kind: 'user',
@@ -4892,11 +4895,7 @@ export class Orchestrator extends ConversationStore {
         const next = runTools();
         // The tools it brings or changes: a group that types a tool the run has names that tool.
         const tools = [
-          ...new Set(
-            groups
-              .flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])])
-              .flatMap((g) => (before.operationGroups?.includes(g) ? [...GROUP_TOOLS[g], 'apply_operations'] : GROUP_TOOLS[g]))
-          )
+          ...new Set(groups.flatMap((g) => [g, ...(GROUP_IMPLIES[g] ?? [])]).flatMap((g) => groupTools(g, before.operationGroups)))
         ].filter((name) => changesTools(before, next, [name]));
         // Offered with the tools the step was sent, but bringing none now: a call before it in the same reply changed what
         // the run may do (the author kept it to a page, say). Nothing is opened, and the model is told so.

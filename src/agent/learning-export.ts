@@ -14,6 +14,7 @@
  */
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import { canonicalJson } from '@catalogue/starter-mark';
+import { recordedEditorContext } from './editor-message';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import {
@@ -24,7 +25,8 @@ import {
   UNAPPLIED_EDIT_CHECK,
   UNAPPLIED_EDIT_NUDGE
 } from './orchestrator-prompts';
-import { GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, TOOL_GROUPS, type ToolGroup } from './tool-groups';
+import { GROUP_IMPLIES, groupTools, offeredGroups, TOOL_GROUPS, type ToolGroup } from './tool-groups';
+import { offeredOperationTypes } from './tool-disclosure';
 import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
@@ -884,26 +886,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (steer) return skip('steered', steer.no, 'The author sent the run more words while it worked, which its first message lacks.');
     const items = first.items ?? [];
     const tools = first.tools ?? [];
-    // The run's own message as the app wraps it (orchestrator.ts requestMessage): the author's words, then the context.
-    const open = `${askedText}\n\n<editor_context>\n`;
-    const close = '\n</editor_context>';
-    const own = askedText.trim()
-      ? items.findLast((it) => it.kind === 'user' && (it.text === askedText || (it.text.startsWith(open) && it.text.endsWith(close))))
-      : undefined;
-    let editorContext: unknown = null;
-    if (own?.kind === 'user' && own.text !== askedText) {
-      try {
-        editorContext = JSON.parse(own.text.slice(open.length, own.text.length - close.length));
-      } catch {
-        editorContext = undefined;
-      }
-    }
-    if (!own || editorContext === undefined)
+    const editorContext = recordedEditorContext(items, askedText);
+    if (editorContext === undefined)
       return skip('no_run_message', first.line.no, "The run's first request does not hold its own message as the app wraps it.");
 
     const menu = offeredGroups(tools.find((t) => t.name === 'request_tools'));
     const had = new Map(tools.map((t) => [t.name, t]));
     const firstOpen = new Set(strings(first.teacher.groups));
+    const domains = isObj(first.teacher.operationGroups) ? first.teacher.operationGroups : undefined;
+    const initialTypes = new Set(offeredOperationTypes(had.get('apply_operations')));
     const used = new Set<string>();
     const opened = new Set<string>();
     /** Each call that needs a group: the ways the steps show it could have had its tool (`fewestGroups`). */
@@ -925,16 +916,33 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         } catch {
           args = undefined;
         }
-        if (tool && isObj(args) && schemas.check(tool.parameters, decodeToolArgs(c.name, args)) === null) continue;
+        const decoded = decodeToolArgs(c.name, args);
+        if (tool && isObj(args) && schemas.check(tool.parameters, decoded) === null) continue;
+        // Multiple groups widen one union. A style and a move can be opened together, but a color change
+        // needs only the style domain. Count each newly required operation from the first offer separately.
+        if (c.name === 'apply_operations' && domains && isObj(decoded) && Array.isArray(decoded.operations)) {
+          const missing = new Set(
+            decoded.operations.flatMap((op) => (isObj(op) && typeof op.type === 'string' && !initialTypes.has(op.type) ? [op.type] : []))
+          );
+          if (missing.size) {
+            for (const type of missing) {
+              const g = domains[type];
+              const known = typeof g === 'string' && isGroup(g) && strings(t.teacher.groups).includes(g) && !firstOpen.has(g);
+              needs.push({ ways: known ? [[g]] : [], name: c.name, line: res.no });
+            }
+            continue;
+          }
+        }
         // Else what the steps show gave it the tool as it needed it: on each step whose tool the call fits, the groups
         // open then that bring or change the tool, beyond those already open on the first. Any one such step's groups,
         // all opened, would have done; one group alone counts only where a step had it so.
         const ways: ToolGroup[][] = [];
         for (const u of turns) {
           const offer = u.tools?.find((x) => x.name === c.name);
-          if (!offer || !isObj(args) || schemas.check(offer.parameters, decodeToolArgs(c.name, args)) !== null) continue;
+          if (!offer || !isObj(args) || schemas.check(offer.parameters, decoded) !== null) continue;
+          const operations = isObj(u.teacher.operationGroups) ? u.teacher.operationGroups : undefined;
           const way = strings(u.teacher.groups).filter(
-            (g): g is ToolGroup => isGroup(g) && GROUP_TOOLS[g].includes(c.name) && !firstOpen.has(g)
+            (g): g is ToolGroup => isGroup(g) && groupTools(g, operations).includes(c.name) && !firstOpen.has(g)
           );
           // A group another of them opens with it gave way to that one (an import opens the editor views).
           const own = way.filter((g) => !way.some((h) => h !== g && GROUP_IMPLIES[h]?.includes(g)));
@@ -962,7 +970,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         focused: first.teacher.focused === true,
         openGroups: strings(first.teacher.groups),
         tools: tools.map((t) => t.name),
-        groups: menu.map((g) => ({ name: g, tools: [...GROUP_TOOLS[g]] }))
+        groups: menu.map((g) => ({ name: g, tools: [...groupTools(g, domains)] }))
       },
       labels: {
         toolsUsed: [...used].sort(),

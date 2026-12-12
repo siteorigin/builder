@@ -232,7 +232,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
       expect(student.outcome?.status).toBe('completed');
       expect(taught.outcome?.status).toBe('completed');
       const recording = { file: 'local.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') };
-      const { examples, report } = exportTeacher([recording], target);
+      const { examples, report, trajectories, routerExamples } = exportTeacher([recording], target);
       expect(report).toMatchObject({ target, studentModel: model, totals: { teacherRequests: 2, exported: 2, rejected: 0 } });
       expect(examples).toHaveLength(2);
       for (const [i, req] of student.requests.entries()) {
@@ -248,14 +248,123 @@ describe('teacher mode on a frontier model (#4919)', () => {
         expect(JSON.stringify(examples[i].tools)).toBe(JSON.stringify(bodies[i].tools));
       }
       expect(examples[1].messages.at(-2)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'text' });
+      expect(trajectories).toHaveLength(1);
+      expect(trajectories[0].messages).toEqual(examples[1].messages);
+      expect(trajectories[0].toolSets[0]).toEqual(bodies[0].tools);
+      expect(routerExamples).toMatchObject([
+        {
+          input: {
+            message: text,
+            editorContext: expect.objectContaining({ selection: expect.anything() }),
+            tools: names(student.requests[0])
+          },
+          labels: { toolsUsed: ['set_selected_text'], groupsNeeded: [], groupsNeededMinimal: true },
+          meta: { studentModel: model }
+        }
+      ]);
       expect(exportTeacher([recording]).examples).toHaveLength(0);
       expect(exportTeacher([recording], target === 'local-2b' ? 'local-0.8b' : 'local-2b').examples).toHaveLength(0);
       const mixed = { ...recording, jsonl: recording.jsonl.replace('"studentModel":"' + model + '"', '"studentModel":"different"') };
       const refusal = exportTeacher([mixed], target);
       expect(refusal.examples).toHaveLength(0);
+      expect(refusal.routerExamples).toHaveLength(0);
+      expect(refusal.trajectories).toHaveLength(0);
       expect(refusal.report.rejectedBy.unsupported_teacher_record).toBe(2);
     }
   );
+
+  it('labels a hosted operation by its domain even when one request opens two domains', async () => {
+    const dir = join(scratch('so-hosted-router'), 'learning');
+    const state = createStarterState('business', 'Test', false);
+    const home = state.pages[state.site.homePageId];
+    const taught = await runOn(
+      state,
+      'openai',
+      FRONTIER,
+      [
+        () => call('a', 'request_tools', { groups: ['advanced_styles', 'structure'] }),
+        () =>
+          call('b', 'apply_operations', {
+            expectedRevision: 0,
+            scope: { kind: 'site', targetIds: [] },
+            operations: [
+              {
+                type: 'node.setStyle',
+                owner: { kind: 'page', id: home.id },
+                nodeId: home.rootIds[0],
+                scope: 'base',
+                property: 'color',
+                value: 'red'
+              }
+            ]
+          }),
+        () => finish('Set the color.')
+      ],
+      'Make the first section red.',
+      { context: { scope: 'site' }, learning: recorder(dir, 'siteorigin') }
+    );
+    expect(taught.outcome?.status).toBe('completed');
+    const recording = { file: 'hosted.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') };
+    const { routerExamples, report } = exportTeacher([recording]);
+    expect(routerExamples, JSON.stringify(report)).toMatchObject([
+      {
+        labels: {
+          toolsUsed: ['apply_operations'],
+          groupsNeeded: ['advanced_styles'],
+          groupsNeededMinimal: true,
+          groupsOpened: ['advanced_styles', 'structure']
+        }
+      }
+    ]);
+    expect(routerExamples[0].input.groups.find((g) => g.name === 'advanced_styles')?.tools).toContain('apply_operations');
+  });
+
+  it.each(['local-0.8b', 'local-2b'] as const)('labels a %s follow-up with the group needed for its selection fields', async (target) => {
+    const dir = join(scratch('so-local-router'), 'learning');
+    const state = createStarterState('business', 'Test', false);
+    const home = state.pages[state.site.homePageId];
+    const context: Partial<ChatContext> = {
+      selection: { owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], instancePath: [] },
+      selectionLabel: 'Hero'
+    };
+    const text = 'Make this an H2.';
+    const taught = await runOn(
+      state,
+      'openai',
+      FRONTIER,
+      [
+        () => call('a', 'request_tools', { groups: ['selection_fields'] }),
+        () => call('b', 'update_selected_props', { props: { headingLevel: 'h2' } }),
+        () => finish('Changed the heading level.')
+      ],
+      text,
+      { context, learning: recorder(dir, target) }
+    );
+    expect(taught.outcome?.status).toBe('completed');
+    const recording = { file: 'student.jsonl', jsonl: readFileSync(join(dir, readdirSync(dir)[0]), 'utf8') };
+    const { routerExamples, trajectories, examples, report } = exportTeacher([recording], target);
+    expect(examples, JSON.stringify(report)).toHaveLength(3);
+    expect(routerExamples, JSON.stringify(report)).toMatchObject([
+      {
+        input: { message: text, tools: names(taught.requests[0]) },
+        labels: {
+          toolsUsed: ['update_selected_props'],
+          groupsNeeded: ['selection_fields'],
+          groupsNeededMinimal: true,
+          groupsOpened: ['selection_fields']
+        },
+        meta: { studentModel: studentModel(target) }
+      }
+    ]);
+    expect(trajectories).toHaveLength(1);
+    for (const [i, step] of trajectories[0].turns.entries()) {
+      expect(trajectories[0].toolSets[step.tools]).toEqual(examples[i].tools);
+    }
+    expect(trajectories[0].messages.filter((m) => m.role === 'tool').map((m) => m.name)).toEqual([
+      'request_tools',
+      'update_selected_props'
+    ]);
+  });
   it('offers the hosted tier exactly what it offers, before and after request_tools, and records the student system message', async () => {
     const state = createStarterState('business', 'Test', false);
     const hostedDir = join(scratch('so-teacher-hosted'), 'learning');
@@ -321,6 +430,7 @@ describe('teacher mode on a frontier model (#4919)', () => {
         toolMode: 'site',
         focused: false,
         groups: i === 0 ? [] : ['collection_schema'],
+        operationGroups: expect.objectContaining({ 'node.setStyle': 'advanced_styles', 'node.rename': 'structure' }),
         toolsDigest: toolsDigest(t.tools),
         wordsOpenedGroups: [],
         branchGroups: [],

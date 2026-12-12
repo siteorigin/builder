@@ -171,6 +171,16 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
   advanced_styles: ['style_selected_element']
 };
 
+/** Different selections can expose different operations through the same group. The recorded menu
+ * and the tools a request opens should name apply_operations only where it can gain a variant. */
+export function groupTools(group: ToolGroup, operations?: Readonly<Record<string, unknown>>): readonly string[] {
+  const names = GROUP_TOOLS[group];
+  if (!operations) return names;
+  const changes = Object.values(operations).includes(group);
+  if (names.includes('apply_operations')) return changes ? names : names.filter((n) => n !== 'apply_operations');
+  return changes ? [...names, 'apply_operations'] : names;
+}
+
 /**
  * Groups that change the schema of a tool the run may already have (the page tool, open_in_editor, the entry tools), so
  * the menu compares each tool's parameters, not only its name, with that group alone opened.

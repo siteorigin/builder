@@ -130,7 +130,7 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
 
 export function discloseTools(run: RunTools, opts: Options): RunTools {
   if (run.task || !['site', 'page', 'general', 'selection', 'ask'].includes(run.mode)) return run;
-  const operations = new Set<ToolGroup>();
+  const operations: Record<string, ToolGroup> = {};
   const tools = run.tools.filter((tool) => {
     if (opts.selected && !opts.definition && tool.name === 'apply_source_patch') return false;
     if (tool.name !== 'apply_operations') {
@@ -151,7 +151,7 @@ export function discloseTools(run: RunTools, opts: Options): RunTools {
       if (opts.selected && !opts.definition && OP_REACH[type] === 'definition') return false;
       const group = operationGroup(type, run.mode === 'selection');
       if (!group) return true;
-      operations.add(group);
+      operations[type] = group;
       return opts.open(group);
     });
     if (!shown.length) return false;
@@ -159,5 +159,5 @@ export function discloseTools(run: RunTools, opts: Options): RunTools {
     else if (items.anyOf) items.anyOf = shown;
     return true;
   });
-  return { ...run, tools, progressive: true, operationGroups: [...operations] };
+  return { ...run, tools, progressive: true, operationGroups: operations };
 }

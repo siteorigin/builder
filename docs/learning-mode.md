@@ -42,7 +42,9 @@ will receive. Pick a target for each recording run. All three use the same edit 
 
 The recording profile uses the student's native window. In the app Builder's loader can supply a smaller
 allocated window. The reply allowances are planning ceilings. The remaining space and the actual provider's
-limits can reduce them. See [hosted AI](hosted-ai.md) for the published model specifications.
+limits can reduce them. See the model cards for [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B),
+[Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) and
+[Qwen4 35B A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B).
 
 Choose `--learning-teacher=<target>` on the command line. Set `SITEORIGIN_LEARNING=1` and give
 `SITEORIGIN_LEARNING_DIR` a separate folder outside all projects and the default recordings folder.
@@ -135,6 +137,7 @@ have been sent instead, made from the same project state, tools, scope and brief
 | `teacher.toolMode`          | The run's tool mode: `page`, `site`, `selection`, `ask`, `layout`, `entry`, `source`, `definition` or `general`.                                                                                                                                                                                                                  |
 | `teacher.focused`           | Whether only the small tool set was offered.                                                                                                                                                                                                                                                                                      |
 | `teacher.groups`            | The tool groups open for the request, sorted, whatever opened them.                                                                                                                                                                                                                                                               |
+| `teacher.operationGroups` | When operations are grouped, the group that opens each optional operation type in this scope. This is recording metadata. The model sees only the schemas it can use. |
 | `teacher.wordsOpenedGroups` | Of those, the ones the request's words opened, sorted: none in teacher mode.                                                                                                                                                                                                                                                      |
 | `teacher.branchGroups`      | The ones the design branches the request names opened (an `@` mention of a branch), sorted.                                                                                                                                                                                                                                       |
 | `teacher.viewGroups`        | The ones the editor view a whole-site request comes from opened, sorted: `seo` from the SEO view, `collection_entries` with a post open, `collection_layouts` with a collection layout open.                                                                                                                                      |

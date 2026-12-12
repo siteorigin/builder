@@ -1948,7 +1948,7 @@ export interface RunTools {
   tools: ToolDefinition[];
   /** The full editor in on-demand groups. Operations use the same tool name in several groups. */
   progressive?: boolean;
-  operationGroups?: ToolGroup[];
+  operationGroups?: Readonly<Record<string, ToolGroup>>;
   /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. source: a code component's own source, on any model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
   mode: ToolMode;
   /** Only the small tool set is offered. */

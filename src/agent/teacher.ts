@@ -98,6 +98,8 @@ export interface TeacherNote {
     focused: boolean;
     /** The tool groups open for the request, sorted, whatever opened them (see the provenance below). */
     groups: string[];
+    /** Which group supplies each optional operation type in this scope, including groups still closed. */
+    operationGroups?: Readonly<Record<string, string>>;
     /** toolsDigest of the request's own tools: the teacher's. */
     toolsDigest: string;
   } & GroupProvenance;
@@ -108,7 +110,7 @@ const sorted = (groups: readonly string[]) => [...new Set(groups)].sort();
 export function teacherNote(
   target: TeacherTarget,
   student: { text: string; stable: number; tools: readonly ToolDefinition[] },
-  run: { mode: string; focused: boolean },
+  run: { mode: string; focused: boolean; operationGroups?: Readonly<Record<string, string>> },
   groups: readonly string[],
   provenance: GroupProvenance,
   tools: readonly ToolDefinition[]
@@ -122,6 +124,7 @@ export function teacherNote(
       toolMode: run.mode,
       focused: run.focused,
       groups: sorted(groups),
+      ...(run.operationGroups ? { operationGroups: run.operationGroups } : {}),
       toolsDigest: toolsDigest(tools),
       wordsOpenedGroups: sorted(provenance.wordsOpenedGroups),
       branchGroups: sorted(provenance.branchGroups),
