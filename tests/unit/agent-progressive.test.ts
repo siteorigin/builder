@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { modelProfile } from '@agent/models';
+import { siteTheme } from '@catalogue/index';
+import { builderHelp, inlineBuilderHelp } from '@agent/builder-help';
 import { offeredGroups, type ToolGroup } from '@agent/tool-groups';
 import { asksToManagePages, MUTATING_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
 import type { CanonicalModelRequest, ModelCapabilities, ToolDefinition } from '@agent/types';
@@ -249,6 +251,49 @@ describe('Frontier tool disclosure', () => {
     expect(result?.status).toBe('completed');
   });
 
+  it('keeps editor instructions on demand and answers about the actual project theme', async () => {
+    const env = await setup(
+      [
+        () => [call('a', 'read_builder_help', { topic: 'themes_and_styles' })],
+        () => [call('b', 'read_builder_help', { topic: 'responsive_preview' })],
+        () => finish('Open Site styles for the shared colors. Choose Phone to edit the small-screen value.')
+      ],
+      frontier
+    );
+    await env.run('How do I change shared colors and check the phone layout?', { mode: 'ask' });
+    const state = env.session.state;
+    const [first, theme, phone] = env.adapter.requests;
+    const help = first.tools.find((t) => t.name === 'read_builder_help')!;
+    const topics = (help.parameters.properties as { topic: { enum: string[] } }).topic.enum;
+    const lookup = [
+      'assistant_scope',
+      'ai_models',
+      'page_navigation',
+      'themes_and_styles',
+      'reusable_components',
+      'responsive_preview',
+      'version_history',
+      'design_variations'
+    ] as const;
+    expect(topics).toEqual(expect.arrayContaining([...lookup]));
+    const answer = (req: CanonicalModelRequest) => {
+      const item = req.items.at(-1);
+      if (item?.kind !== 'tool_result' || item.isError) throw new Error('Expected an answer from Builder');
+      return JSON.parse(item.content).answer as string;
+    };
+    expect(answer(theme)).toContain(siteTheme(state).name);
+    expect(answer(theme)).toContain('Change theme');
+    expect(answer(phone)).toContain('All sizes');
+    expect(answer(phone)).not.toContain('Change theme');
+    for (const topic of lookup) {
+      const text = builderHelp(state, topic);
+      expect(text.length).toBeLessThan(650);
+      expect(first.system).not.toContain(text);
+      expect(inlineBuilderHelp(state, false)).not.toContain(text);
+    }
+    expect(env.session.revision).toBe(0);
+  });
+
   it('can disclose audits in Ask mode without ever offering mutations', async () => {
     const env = await setup([(req) => [group('a', ...menu(req))], () => finish('Here are my suggestions.')], frontier);
     await env.run('What should I check?', { mode: 'ask' });
@@ -258,6 +303,7 @@ describe('Frontier tool disclosure', () => {
     expect(names(more)).toEqual(expect.arrayContaining(['audit_seo', 'audit_performance', 'inspect_layout', 'validate_project']));
     for (const req of [first, more]) expect(names(req).filter((n) => MUTATING_TOOLS.has(n as never))).toEqual([]);
     expect(first.system).toMatch(/read.only/i);
+    for (const step of [first, more]) expect(step.system).not.toMatch(/after structural edits|successful edit|after layout edits/);
   });
 
   it.each([

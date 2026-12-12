@@ -3,11 +3,12 @@
  * needs only one topic, and so a model using the inline instructions gets exactly the same information.
  */
 import type { ProjectState } from '@shared/types';
+import { siteTheme } from '@catalogue/index';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { hasSources } from './source-tools';
 
-export const BUILDER_TOPICS = [
+const INLINE_TOPICS = [
   'sharing',
   'exports',
   'leaving_builder',
@@ -17,6 +18,18 @@ export const BUILDER_TOPICS = [
   'collection_lists',
   'visitor_search',
   'header_notice'
+] as const;
+/** More editor instructions belong in the lookup, without growing every inline prompt. */
+export const BUILDER_TOPICS = [
+  ...INLINE_TOPICS,
+  'assistant_scope',
+  'ai_models',
+  'page_navigation',
+  'themes_and_styles',
+  'reusable_components',
+  'responsive_preview',
+  'version_history',
+  'design_variations'
 ] as const;
 type Topic = (typeof BUILDER_TOPICS)[number];
 
@@ -151,12 +164,28 @@ export function builderHelp(state: ProjectState, topic: Topic, short = false): s
       return short ? COLLECTION_BROWSE_SHORT : COLLECTION_BROWSE_GUIDANCE;
     case 'header_notice':
       return notice(state) || 'The shared header has no built-in notice with an end date.';
+    case 'assistant_scope':
+      return 'Use the Ask or Edit button in the AI message box. Ask answers questions without changing the site. To make a change, switch to Edit. Select the item on the canvas and check the scope beside Edit before sending. For a larger change, choose This page or Whole site where available. A selection stays tied to the item sent with that request. A shared header, a new page or site styles can need Whole site. Declining a wider scope leaves the original limit in place.';
+    case 'ai_models':
+      return 'Open the model menu in the AI message box. Picking a model applies to this conversation. The menu can also make it the default. Manage providers in AI settings. Automatic chooses for each request among available models. It favors a loaded on-device model for small selections and can use a hosted or frontier model for larger jobs or a retry. Automatic does not guarantee that data stays on this computer. Check the recipient before sending. Never ask anyone to paste a key into a conversation.';
+    case 'page_navigation':
+      return 'In Pages, open the page’s menu and choose Add to header menu or Remove from header menu where available. Removing a link leaves the page intact. To change the order or labels, use Edit header menu in the Pages menu. Check the menu in the intended language. For shared navigation edits with AI, use Edit with Whole site. Check the destination in Preview, including the menu on a phone.';
+    case 'themes_and_styles':
+      return `The current theme is ${JSON.stringify(siteTheme(state).name)}. Use Site styles for shared colors and fonts. A change there affects elements using that site style. For one placement, select it and use the Inspector. In Site styles, Change theme shows the options for this project. Use Switch theme only when offered. Create a redesigned copy starts another project. Content mode keeps the design controls out of reach.`;
+    case 'reusable_components':
+      return 'Select a component and use its Inspector to change the content or style of this placement. Edit everywhere opens a shared design where available. That design affects every placement. Make unique creates a copy for this placement where offered. In Component Studio, expose a property for content each placement fills in and a part for an element each placement can style. Code components have separate source controls and can require Developer mode.';
+    case 'responsive_preview':
+      return 'Choose a device or width in the toolbar. Preview lets you try links and menus as a visitor. Return to Edit to select an element. In the style controls, All sizes changes the shared value. Choose Phone to override just the small-screen style. Reset the override to inherit the broader style again. Previewing at phone width alone does not restrict an edit to phones.';
+    case 'version_history':
+      return 'A completed AI edit can offer Undo all and individual changes. Check the result before continuing. Use Version history in the project menu to inspect Changes or Saved versions. Choose Save version and give it a name before trying a larger edit. Review a saved version before restoring it. Saved versions live in the project folder. Keeping a separate backup is still useful.';
+    case 'design_variations':
+      return 'Use Fork from here on a finished AI reply to branch the conversation at that point. With related branches, use Design Variations or type /compare to view them side by side. You can continue a branch from its preview. Compare at the same width before applying a design. Promote applies the selected design to the original conversation. Press Escape to leave the comparison. Inside a preview, the first Escape can move focus back to the comparison.';
   }
 }
 
-/** A model with the complete, inline prompt reads all the applicable topics directly. */
+/** The inline prompt retains the applicable core topics. */
 export function inlineBuilderHelp(state: ProjectState, short: boolean): string {
-  return BUILDER_TOPICS.filter(
+  return INLINE_TOPICS.filter(
     (topic) => (topic !== 'external_sources' || hasSources(state)) && (topic !== 'header_notice' || notice(state))
   )
     .map((topic) => builderHelp(state, topic, short))

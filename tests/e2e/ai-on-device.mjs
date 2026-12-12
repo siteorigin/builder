@@ -34,7 +34,13 @@ try {
                 stopReason: 'tool_use',
                 toolCalls: [{ id: 'edit', name: tool, arguments: JSON.stringify(args) }]
               };
-            else yield { type: 'done', text: 'I updated the heading.', stopReason: 'end', toolCalls: [] };
+            else
+              yield {
+                type: 'done',
+                text: tool === 'read_builder_help' ? 'Open Site styles to change the shared colors.' : 'I updated the heading.',
+                stopReason: 'end',
+                toolCalls: []
+              };
           }
         });
         old?.();
@@ -95,6 +101,27 @@ try {
   await win.screenshot({ path: join(SHOTS, 'on-device.png') });
   await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
   await eventually(async () => assert.deepEqual(await snapshot(), renamed));
+  step('a question about shared colors reads only the relevant Builder guidance on the device');
+  await install('local-2b', 'read_builder_help', { topic: 'themes_and_styles' });
+  await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
+  const help = await send('Where do I change the shared colors in this theme?');
+  assert.equal(help.status, 'no-changes', help.summary);
+  assert.equal(help.canUndo, false);
+  assert.equal((await messages()).at(-1).model.id, 'siteorigin-qwen3.5-2b');
+  const [question, followup] = await app.evaluate(() => globalThis.studentRequests);
+  assert.ok(question.tools.some((t) => t.function.name === 'read_builder_help'));
+  assert.ok(!question.tools.some((t) => /^(update_|set_|apply_|style_|upsert_)/.test(t.function.name)));
+  assert.doesNotMatch(question.messages[0].content, /Create a redesigned copy/);
+  const answer = followup.messages.at(-1);
+  assert.equal(answer.name, 'read_builder_help');
+  assert.match(answer.content, /Site styles/);
+  assert.match(answer.content, /Foundation/);
+  assert.equal(server.requests.length, 0);
+  assert.deepEqual(await snapshot(), renamed);
+  await win.screenshot({ path: join(SHOTS, 'on-device-ask.png') });
+  await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
+  await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
   await app.evaluate(() => globalThis.releaseTestStudent());
   assert.equal((await status()).state, 'unavailable');
   await checkMeter('1M', 'Qwen 4 35B-A3B');
@@ -112,7 +139,7 @@ try {
   );
   await eventually(async () => assert.equal(await heading.innerText(), 'Open doors'));
   assert.deepEqual(errors, []);
-  console.log('Direct native edits, runtime replacement, undo and routing after unloading passed.');
+  console.log('Direct native edits, runtime replacement, undo, local guidance and routing after unloading passed.');
 } finally {
   await app.close();
   await server.stop();
