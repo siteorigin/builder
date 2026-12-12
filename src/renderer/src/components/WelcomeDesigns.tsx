@@ -14,11 +14,9 @@ import { setState } from '../store';
 import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
 import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
-
-/** A kind of site a design is for, as its kit says. */
-type SiteKind = Design['kit']['siteTypes'][number];
 import { CoverNew, designMarks, DesignName, DesignPicture } from './DesignGallery';
 import { CAPTION_DEFAULTS, captionHeight, chooseFirstRunLayout, type CaptionMetrics, type FirstRunLayout } from './first-run-layout';
+import { acrossThemes } from './welcome-picks';
 
 /** The design a card opens on in the Themes view: opened there as its gallery would open it. */
 export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
@@ -148,60 +146,9 @@ export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenD
   setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ?? null });
 }
 
-/** A design Welcome shows, with the kind of site its card says it is for. */
-export interface ShownDesign {
-  design: Design;
-  kind: SiteKind | undefined;
-}
-
-/** Whether `a` sorts before `b`, element by element. */
-const earlier = (a: readonly number[], b: readonly number[]) => {
-  const k = a.findIndex((v, i) => v !== b[i]);
-  return k >= 0 && a[k] < b[k];
-};
-
-/**
- * Up to `max` designs, chosen for the range of sites on offer, one at a time: the next is a design for a kind of site
- * no card has said yet, from the theme with the fewest cards so far (the first in Featured order among equals), its
- * first such design. A short row so shows as many kinds of site, from as many themes, as it has room for, and no theme
- * gets a second card while another with something new to show has none. Once every kind on offer has been said, the
- * kinds start over. Each card says the kind it was chosen for.
- */
-export function acrossThemes(designs: readonly Design[], max: number): ShownDesign[] {
-  const byTheme = new Map<string, Design[]>();
-  for (const d of designs) byTheme.set(d.theme.id, [...(byTheme.get(d.theme.id) ?? []), d]);
-  const queues = [...byTheme.values()];
-  const picks = queues.map(() => 0);
-  const out: ShownDesign[] = [];
-  const kinds = new Set<SiteKind>();
-  const unsaid = (d: Design) => d.kit.siteTypes.find((k) => !kinds.has(k));
-  while (out.length < max && queues.some((q) => q.length > 0)) {
-    // The best candidate: one saying a new kind first, then the theme with fewest cards, then Featured order.
-    let best: { q: number; i: number; kind: SiteKind | undefined; key: number[] } | null = null;
-    queues.forEach((queue, q) =>
-      queue.forEach((d, i) => {
-        const kind = unsaid(d);
-        const key = [kind === undefined ? 1 : 0, picks[q], q, i];
-        if (!best || earlier(key, best.key)) best = { q, i, kind, key };
-      })
-    );
-    const chosen = best as { q: number; i: number; kind: SiteKind | undefined } | null;
-    if (!chosen) break;
-    if (chosen.kind === undefined && kinds.size > 0) {
-      kinds.clear();
-      continue;
-    }
-    const [design] = queues[chosen.q].splice(chosen.i, 1);
-    const kind = chosen.kind ?? design.kit.siteTypes[0];
-    if (kind) kinds.add(kind);
-    picks[chosen.q] += 1;
-    out.push({ design, kind });
-  }
-  return out;
-}
-
 export function WelcomeDesigns({
   designs,
+  featured,
   fresh,
   pending,
   max,
@@ -213,6 +160,8 @@ export function WelcomeDesigns({
   className = ''
 }: {
   designs: readonly Design[];
+  /** The designs the catalogue features, by key: shown first, in its order (acrossThemes). */
+  featured?: ReadonlySet<string>;
   fresh: ReadonlySet<string>;
   /** Designs may still come: their places are kept. */
   pending: boolean;
@@ -238,7 +187,7 @@ export function WelcomeDesigns({
   const grid = useRef<HTMLUListElement>(null);
   const focusedIn = useRef(false);
   const { t } = useI18n('welcome');
-  const picked = acrossThemes(designs, max);
+  const picked = acrossThemes(designs, max, featured);
   const shown = picked.map((p) => p.design);
   const shownKeys = shown.map((d) => d.key).join('\n');
   useEffect(() => {

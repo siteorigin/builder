@@ -16,6 +16,7 @@ import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
+import { designKey, type DesignRanks } from './design-priority';
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from './kit-covers';
 import type { ThemePack } from './pack';
 import { variationFonts, variationSwatches, type StyleFont } from './site-look';
@@ -76,6 +77,13 @@ export interface InventoryTheme {
   description: string;
   /** The catalogue's tags for it, when the catalogue lists it. */
   tags: string[];
+  /**
+   * Its place in the catalogue's index order, and its rating there (#5566), when the catalogue lists it: an installed
+   * theme's too, by its ID, whichever release is installed. What orders it among designs found as closely as each other
+   * (inventoryRanks); never said to the model or the author.
+   */
+  listed?: number;
+  rating?: number;
   availability: DesignAvailability;
   /** The release a site would be made from: the one installed, else the newest the catalogue offers. */
   version: string;
@@ -162,13 +170,18 @@ function installedCollections(kit: SiteKit): InventoryCollection[] {
  * An installed theme, as its own release says: its kits, less any the engine refused to make (`refused`, as the gallery
  * leaves them out), its styles, fonts and counts, whatever the catalogue lists of it.
  */
-function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefined, refused: ReadonlySet<string>): InventoryTheme {
+function installedTheme(
+  theme: ThemePack,
+  listed: { entry: ThemeCatalogueEntry; at: number } | undefined,
+  refused: ReadonlySet<string>
+): InventoryTheme {
   const fonts = theme.fonts ?? [];
   return {
     id: theme.id,
     name: theme.name,
     description: theme.description,
-    tags: [...new Set([...(theme.tags ?? []), ...(listed?.tags ?? [])])],
+    tags: [...new Set([...(theme.tags ?? []), ...(listed?.entry.tags ?? [])])],
+    ...catalogued(listed),
     availability: 'installed',
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
@@ -203,14 +216,24 @@ function installedTheme(theme: ThemePack, listed: ThemeCatalogueEntry | undefine
   };
 }
 
+/** Where the catalogue lists a theme, and its rating there: nothing when it doesn't list it. */
+const catalogued = (listed: { entry: ThemeCatalogueEntry; at: number } | undefined): Pick<InventoryTheme, 'listed' | 'rating'> =>
+  listed ? { listed: listed.at, ...(listed.entry.rating !== undefined ? { rating: listed.entry.rating } : {}) } : {};
+
 /** A theme the catalogue offers, from what the release a site would be made from lists. */
-function catalogueTheme(entry: ThemeCatalogueEntry, release: ThemeCatalogueRelease, availability: DesignAvailability): InventoryTheme {
+function catalogueTheme(
+  entry: ThemeCatalogueEntry,
+  at: number | undefined,
+  release: ThemeCatalogueRelease,
+  availability: DesignAvailability
+): InventoryTheme {
   const { offers } = release;
   return {
     id: entry.id,
     name: entry.name,
     description: entry.description,
     tags: [...entry.tags],
+    ...catalogued(at === undefined ? undefined : { entry, at }),
     availability,
     version: release.version,
     digest: release.digest,
@@ -286,16 +309,17 @@ export function designInventory(
   const checking = options.checking ?? false;
   const none: ReadonlySet<string> = new Set();
   const { choices, canDownload, notice } = inventoryChoices(view, installed, checking);
+  const listed = new Map<string, { entry: ThemeCatalogueEntry; at: number }>();
+  view.themes.forEach((entry, at) => {
+    if (!listed.has(entry.id)) listed.set(entry.id, { entry, at });
+  });
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
-      if (choice.kind === 'available') return [catalogueTheme(choice.theme, choice.release, canDownload ? 'download' : 'saved-only')];
-      return [
-        installedTheme(
-          choice.theme,
-          view.themes.find((t) => t.id === choice.theme.id),
-          options.refused?.get(choice.theme.id) ?? none
-        )
-      ];
+      if (choice.kind === 'available')
+        return [
+          catalogueTheme(choice.theme, listed.get(choice.theme.id)?.at, choice.release, canDownload ? 'download' : 'saved-only')
+        ];
+      return [installedTheme(choice.theme, listed.get(choice.theme.id), options.refused?.get(choice.theme.id) ?? none)];
     })
     .filter((t) => t.kits.length > 0);
   return {
@@ -309,6 +333,25 @@ export function designInventory(
     },
     featured: view.featured.map((f) => ({ ...f }))
   };
+}
+
+/**
+ * The shared order's ranks (catalogue/design-priority.ts) of an inventory's designs: its featured designs, and its
+ * themes' places in the catalogue and ratings there, for an installed theme as for one the catalogue offers.
+ */
+export function inventoryRanks(inventory: Pick<DesignInventory, 'themes' | 'featured'>): DesignRanks {
+  const featured = new Map<string, number>();
+  inventory.featured.forEach((f, i) => {
+    const key = designKey(f.theme, f.kit);
+    if (!featured.has(key)) featured.set(key, i);
+  });
+  const themes = new Map<string, number>();
+  const ratings = new Map<string, number>();
+  for (const t of inventory.themes) {
+    if (t.listed !== undefined && !themes.has(t.id)) themes.set(t.id, t.listed);
+    if (t.rating !== undefined && !ratings.has(t.id)) ratings.set(t.id, t.rating);
+  }
+  return { featured, themes, ratings };
 }
 
 /**

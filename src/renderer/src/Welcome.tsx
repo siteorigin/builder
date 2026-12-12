@@ -1532,6 +1532,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 <WelcomeDesigns
                   className="hero-designs"
                   designs={showcase.designs}
+                  featured={showcase.featured}
                   fresh={showcase.fresh}
                   pending={showcase.pending}
                   max={firstRunMax}
@@ -1731,6 +1732,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   <WelcomeDesigns
                     className="recent-designs"
                     designs={showcase.designs}
+                    featured={showcase.featured}
                     fresh={showcase.fresh}
                     pending={showcase.pending}
                     max={moreMax}

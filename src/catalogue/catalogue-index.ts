@@ -99,6 +99,14 @@ export interface CatalogueTheme {
    */
   firstPublishedAt?: string;
   /**
+   * Its editorial priority (#5566), from 0 to 10, higher first, as builder-themes' `catalogue/ratings.json` gives it:
+   * what orders the catalogue's themes after its featured designs, and settles ties between designs a search finds as
+   * closely. Any finite decimal in that range, kept at full precision. Never a review score, and never shown. Absent
+   * when the index doesn't rate the theme. On the theme rather than a release, so a new index can move a theme without
+   * a new release.
+   */
+  rating?: number;
+  /**
    * When each of its site kits first appeared, each a kit one of its releases offers, at most once (#5139). On the
    * theme rather than its releases, so every release that offers a kit agrees on it. A kit left out has no date.
    */

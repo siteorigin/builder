@@ -60,6 +60,8 @@ export interface ThemeCatalogueEntry {
   installed: ThemeCatalogueInstalled;
   /** When it first appeared in the catalogue, when the index says (#5139). */
   firstPublishedAt?: string;
+  /** Its editorial priority from 0 to 10, when the index rates it (#5566, CatalogueTheme.rating): never shown. */
+  rating?: number;
   /** When each of its site kits first appeared, for the kits the index dates (#5139). */
   kitDebuts?: CatalogueKitDebut[];
 }
@@ -240,6 +242,7 @@ export function catalogueEntries(index: CatalogueIndex, app: AppCompatibility, n
     })),
     installed: installedState(theme.id, releases[0]?.version, loaded),
     ...(theme.firstPublishedAt !== undefined ? { firstPublishedAt: theme.firstPublishedAt } : {}),
+    ...(theme.rating !== undefined ? { rating: theme.rating } : {}),
     ...(theme.kitDebuts ? { kitDebuts: theme.kitDebuts.map((d) => ({ ...d })) } : {})
   }));
 }

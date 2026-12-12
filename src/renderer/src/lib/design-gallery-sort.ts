@@ -3,10 +3,12 @@
  * project's first step list the same designs in the same order under the same Sort control: Featured until another is
  * chosen, once there are two designs to order, and Newest offered while some design has a date. One that goes (the
  * designs changed) is Featured again once no check is under way, so a check that brings it back finds it as it was. A
- * search puts the designs it names first in the Featured order; an order chosen by hand (by name, newest first) is kept
- * as chosen.
+ * search in the Featured order puts the designs it finds the closest first (rankGallery), and among those that match as
+ * well as each other the higher rated theme first (#5566); an order chosen by hand (by name, newest first) is kept as
+ * chosen.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { fold } from '@catalogue/theme-catalogue';
 import { rankGallery, type Design } from './design-gallery';
 import { DESIGN_SORTS, hasDesignDates, sortDesigns, type DesignDiscovery, type DesignSort } from './design-order';
 import { useI18n } from './i18n';
@@ -36,8 +38,9 @@ export function useGallerySort({
   const sort = gone ? 'featured' : chosen;
   const { t } = useI18n('welcome');
   const ordered = useMemo(() => {
-    const sorted = sortDesigns(found, sort, discovery);
-    return sort === 'featured' ? rankGallery(sorted, query, (id) => t(`siteType.${id}`)) : sorted;
+    if (sort !== 'featured') return sortDesigns(found, sort, discovery);
+    const sorted = sortDesigns(found, sort, discovery, { search: fold(query) !== '' });
+    return rankGallery(sorted, query, (id) => t(`siteType.${id}`));
   }, [found, sort, discovery, query, t]);
   return { sort, options, setSort, ordered };
 }
