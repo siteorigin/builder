@@ -1,11 +1,15 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
 import type { PostImportDownloads, PostImportPreview } from '@shared/api';
+import { isConvertedPicture } from '@shared/picture-formats';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 import { pictureFile } from './source';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.filter((m) => !m.file).map(pictureFile)).size;
+/** Of those, the HEIC photos and TIFF images, which come in as the web-sized copy the library makes of each (#5603). */
+const converted = (plan: PostImportPlan) =>
+  new Set(plan.media.flatMap((m) => (!m.file && m.path && isConvertedPicture(m.path) ? [pictureFile(m)] : []))).size;
 /** The files the posts and pages link to that the import brings (#3876), each once. */
 const files = (plan: PostImportPlan) => new Set(plan.media.flatMap((m) => (m.file && m.path ? [pictureFile(m)] : []))).size;
 /** How many pictures `rows` are of: one that several places show is one picture. */
@@ -185,6 +189,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
+    ...(converted(skip) ? { converted: converted(skip) } : {}),
     ...(files(skip) ? { files: files(skip) } : {}),
     ...missing(skip),
     ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
@@ -222,6 +227,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
             pages: update.pages.filter((p) => p.existing).length,
             addresses: updatedAddresses(update.posts.filter((p) => p.existing)),
             pictures: pictures(update),
+            ...(converted(update) ? { converted: converted(update) } : {}),
             ...(files(update) ? { files: files(update) } : {}),
             ...missing(update),
             ...(downloads(update) ? { downloads: downloads(update) } : {}),

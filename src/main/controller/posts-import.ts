@@ -32,6 +32,7 @@ import {
   importAssetBatch,
   importFileBytes,
   importPackageImage,
+  importPhotoBytes,
   libraryFileKind,
   originalNameOf,
   pictureMime,
@@ -68,6 +69,7 @@ import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan 
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
 import { isArchiveOrigin } from '../posts-import/picture-client';
 import { isImageBlock } from '@shared/richtext';
+import { isConvertedPicture } from '@shared/picture-formats';
 import {
   MAX_PICTURE_BYTES,
   MAX_STYLESHEET_BYTES,
@@ -1592,9 +1594,11 @@ export class PostsImport {
             const shown = basename(m.path);
             try {
               const mime = pictureMime(ext);
+              // A HEIC photo or a TIFF image comes in as the web-sized copy the library makes of it (#5603).
+              const photo = !m.file && !mime && isConvertedPicture(ext);
               // A file a post links to (#3876) is a document, video or recording; a picture is an image.
               const kind = libraryFileKind(shown);
-              if (m.file ? !kind || kind === 'image' : !mime)
+              if (m.file ? !kind || kind === 'image' : !mime && !photo)
                 throw new Error(
                   `${shown} was not imported: ${m.file ? 'it is not a kind of file the library takes' : 'it is not a picture the library takes'}.`
                 );
@@ -1612,7 +1616,12 @@ export class PostsImport {
               const { record, existing } =
                 m.file || mime === 'image/svg+xml'
                   ? await importFileBytes(s.dir, got.name, got.bytes, known, this.peers.assets.writeFence(s), stillOpen, createdAt)
-                  : await importPackageImage(
+                  : photo
+                    ? await importPhotoBytes(s.dir, `${name}${ext}`, got.bytes, known, this.peers.assets.writeFence(s), {
+                        decoder: this.peers.assets.photoDecoder,
+                        createdAt
+                      })
+                    : await importPackageImage(
                       s.dir,
                       { name, mime: mime!, ext, bytes: got.bytes },
                       known,

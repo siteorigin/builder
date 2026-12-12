@@ -18,12 +18,14 @@ import { audioInfo } from './audio';
 import {
   CONVERT_LABELS,
   CONVERT_MAX_BYTES,
+  CONVERTED_PICTURE_EXTENSIONS,
   COPY_EXTENSIONS,
   convertTargets,
   copyMime,
   isConvertMime,
   isCopyMime,
   overPixelLimit,
+  TIFF_EXTENSIONS,
   type ConvertMime,
   type CopyMime
 } from '@shared/picture-formats';
@@ -100,10 +102,8 @@ export const FONT_EXTENSIONS = ['woff2', 'woff', ...DESKTOP_FONT_EXTENSIONS];
  */
 const isDesktopFont = (path: string) =>
   [...DESKTOP_FONT_EXTENSIONS, ...FONT_COLLECTION_EXTENSIONS].includes(extname(path).slice(1).toLowerCase());
-/** Scans and exports browsers can't show, converted by the media worker itself (#4639). */
-const TIFF_EXTENSIONS = ['tif', 'tiff'];
 /** Phone photos and TIFF images browsers can't show: the importer stores a web-sized copy of each instead. */
-const PHOTO_EXTENSIONS = ['heic', 'heif', ...TIFF_EXTENSIONS];
+const PHOTO_EXTENSIONS = CONVERTED_PICTURE_EXTENSIONS;
 /** File extensions the import chooser offers: every image the library stores, and the photos it converts. */
 export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS];
 /** Above this a JPEG or PNG is offered a web-sized copy at import: the size Assets flags as a large file. */
@@ -844,6 +844,22 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
   if (stat.size > CONVERT_MAX_BYTES) throw new Error(`${basename(sourcePath)} is larger than 64 MB.`);
   const buf = await fs.readFile(sourcePath);
   countMediaRead(buf.length);
+  return prepareRead(sourcePath, buf, refuse, opts);
+}
+
+/**
+ * Check a file already read (`buf`, the content of the file `sourcePath` names) for the library, as prepareImport does
+ * once it has read it: a HEIC photo or a TIFF image becomes its web-sized copy.
+ */
+async function prepareRead(
+  sourcePath: string,
+  buf: Buffer,
+  refuse: Refusal,
+  opts: ImportOptions
+): Promise<PreparedFile & { note?: string }> {
+  const ext = extname(sourcePath).toLowerCase();
+  const photo = isPhotoToConvert(sourcePath);
+  const copyOf = opts.webCopy && (MIME[ext] === 'image/jpeg' || MIME[ext] === 'image/png') ? MIME[ext] : null;
   if (opts.fingerprint && sha(buf) !== opts.fingerprint) throw refuse('it changed while it was being reviewed. Add it again.');
   if (!photo && !copyOf) {
     // The very bytes the fingerprint held to, never the file read again.
@@ -1511,6 +1527,42 @@ export async function importPackageImage(
   const p = await prepareBytes(shown, image.bytes, image.mime, image.ext, refuse);
   if (image.mime === 'image/svg+xml' && !p.buf.equals(image.bytes))
     throw refuse('it holds scripts, links or other content a site’s images may not have.');
+  return storePicture(projectDir, p, image.name, existing, fence, refuse, createdAt);
+}
+
+/**
+ * Store a HEIC photo or a TIFF image held in memory (a picture an imported post shows, #5603) as the library adds the
+ * file `fileName`: as the web-sized copy it makes of it, `decoder` decoding a HEIC photo (without one, that is refused
+ * with a way forward), and kept as importPackageImage keeps a picture. A .heic file that holds a JPEG or an AVIF is
+ * stored as that picture.
+ */
+export async function importPhotoBytes(
+  projectDir: string,
+  fileName: string,
+  bytes: Buffer,
+  existing: AssetRecord[],
+  fence: WriteFence = unfenced,
+  opts: { decoder?: PhotoDecoder | null; createdAt?: string } = {}
+): Promise<{ record: AssetRecord; existing: boolean }> {
+  const refuse = refusal(fileName, 'was not imported');
+  if (!isPhotoToConvert(fileName)) throw refuse('it is not a picture the library takes.');
+  const p = await prepareRead(fileName, bytes, refuse, { decoder: opts.decoder ?? null });
+  return storePicture(projectDir, p, p.stem, existing, fence, refuse, opts.createdAt);
+}
+
+/**
+ * Store a picture checked for the library (`p`), named `name`: its copies made, and written only while `fence` allows.
+ * The same picture already in the library is that record, and nothing is written over a file that is another's.
+ */
+async function storePicture(
+  projectDir: string,
+  p: PreparedFile,
+  name: string,
+  existing: AssetRecord[],
+  fence: WriteFence,
+  refuse: Refusal,
+  createdAt = new Date().toISOString()
+): Promise<{ record: AssetRecord; existing: boolean }> {
   // The same picture already in the library is that record, while its file is still the picture. One whose file has
   // gone gets a record of its own; one whose file now holds something else is left alone, never written over.
   let changed: AssetRecord | undefined;
@@ -1544,7 +1596,7 @@ export async function importPackageImage(
   if (!(await fence(() => writePlanned(projectDir, stored, pending, existing)))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
     id: newId('a'),
-    name: image.name.trim().slice(0, 200) || 'Image',
+    name: name.trim().slice(0, 200) || 'Image',
     file: stored.file,
     mime: stored.mime,
     bytes: stored.bytes,

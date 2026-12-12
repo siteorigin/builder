@@ -969,6 +969,78 @@ describe('a folder’s picture changed after the review (#3692)', { timeout: 60_
   });
 });
 
+describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 }, () => {
+  const HEIC = readFileSync(join(__dirname, 'fixtures', 'portrait-rotated.heic'));
+  const solid = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } }).tiff().toBuffer();
+  /** A folder of one post showing the photo twice, the scan and a JPEG. */
+  async function seeds(): Promise<string> {
+    const dir = temp('md');
+    writeFileSync(join(dir, 'packet-bean.heic'), HEIC);
+    writeFileSync(join(dir, 'scan.TIF'), await solid(40, 30));
+    writeFileSync(
+      join(dir, 'beds.jpg'),
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: '#406080' } })
+        .jpeg()
+        .toBuffer()
+    );
+    writeFileSync(
+      join(dir, 'seeds.md'),
+      '---\ntitle: Seeds\ndate: 2020-01-01\n---\n![Bean](packet-bean.heic)\n\n![Scan](scan.TIF)\n\n![Beds](beds.jpg)\n\n![Again](./packet-bean.heic)\n'
+    );
+    return dir;
+  }
+
+  it('comes in as the web-sized copy the library makes of it, once however often it is shown, and the review says so', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    // The platform's decoder (sips, only on macOS) stands in: it is handed the photo's bytes and gives a TIFF of its pixels.
+    const decoded: Buffer[] = [];
+    const out = temp('decoded');
+    c.photoDecoder = {
+      async decode(data, use) {
+        decoded.push(data);
+        const at = join(out, `photo-${decoded.length}.tiff`);
+        writeFileSync(at, await solid(60, 80));
+        return use(at);
+      }
+    };
+    const dir = await seeds();
+    const review = async () => {
+      const r = await c.reviewPostImport('markdown', key(), null, dir);
+      if (!r.ok) throw new Error(r.message ?? 'no review');
+      return r.preview;
+    };
+    const p = await review();
+    expect([p.pictures, p.converted, p.missing]).toEqual([3, 2, []]);
+    expect(p.posts[0].notes).toEqual([]);
+    expect(await c.commitPostImport(p.id, key(), false)).toMatchObject({ ok: true, imported: 1 });
+    expect(decoded).toHaveLength(1);
+    expect(decoded[0].equals(HEIC)).toBe(true);
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => [a.originalName, a.name, a.mime, a.width, a.height]).sort()).toEqual([
+      ['beds.jpg', 'beds', 'image/jpeg', 16, 16],
+      ['packet-bean.heic', 'packet bean', 'image/jpeg', 60, 80],
+      ['scan.TIF', 'scan', 'image/jpeg', 40, 30]
+    ]);
+    for (const a of assets) expect(a.file).toMatch(/\.jpg$/);
+    const photo = assets.find((a) => a.originalName === 'packet-bean.heic')!;
+    const shown = posts(c)[0].body.filter((b: { type: string }) => b.type === 'image') as Array<{ assetId: string }>;
+    expect(shown.map((b) => assets.find((a) => a.id === b.assetId)?.originalName)).toEqual([
+      'packet-bean.heic',
+      'scan.TIF',
+      'beds.jpg',
+      'packet-bean.heic'
+    ]);
+    expect(shown[0].assetId).toBe(photo.id);
+    // Imported again and updated, the same copies are the pictures already here.
+    const again = await review();
+    expect(again.existing).toBe(1);
+    expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 1 });
+    expect(Object.keys(c.snapshot()!.state.assets.assets).sort()).toEqual(assets.map((a) => a.id).sort());
+  });
+});
+
 describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () => {
   /** The review Import gives for the file at `path`, into Posts. */
   const reviewed = async (c: InstanceType<typeof Controller>, path: string): Promise<PostImportPreview> => {
