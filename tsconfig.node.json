@@ -19,7 +19,9 @@
     "scripts",
     "tests/driver",
     "tests/coverage",
-    "tests/unit/mock-openai-server.ts"
+    "tests/unit/mock-openai-server.ts",
+    "tests/unit/helpers/import-replay.ts",
+    "tests/unit/safe-fetch-harness.ts"
   ],
   "exclude": ["scripts/perf/render-page.ts"]
 }
