@@ -10,10 +10,11 @@
  * failure names its ID, seed and mutation: `IMPORT_FUZZ_ONLY=<id>` runs that mutant alone.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, resolve } from 'node:path';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
 import { checkCase, checkFile } from './helpers/import-harness';
+import { savedFile } from './helpers/import-harness-address';
 import { checkRecords, checkWebflowCsv, feedChecker, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { checkImport, listing } from './helpers/import-harness-files';
@@ -170,6 +171,29 @@ async function markdownMutant(t: Tally, file: CorpusFile, path: string, id: stri
   );
 }
 
+/**
+ * A copy of a site's saved files with the page at a seed's address mutated (#5608), read by that address: its
+ * stylesheets and pictures fetched and downloaded from the copy as the app fetches them.
+ */
+async function addressMutant(t: Tally, file: CorpusFile, path: string, name: string, id: string, n: number): Promise<void> {
+  const address = file.address!;
+  const page = relative(path, savedFile(path, address));
+  await trial(
+    t,
+    id,
+    (rng) => mutate(readFileSync(join(path, page)), 'html', rng, nth('html', name, n)),
+    'site',
+    (site) => checkFile('web-address', site, `${id} (${page})`, address),
+    // The site, copied, with the mutant in its page's place.
+    (dir, bytes) => {
+      const site = join(dir, 'site');
+      cpSync(path, site, { recursive: true });
+      writeFileSync(join(site, page), bytes);
+      return site;
+    }
+  );
+}
+
 /** A small website, as a ZIP file of one holds it. */
 const SITE: ZipFileEntry[] = [
   {
@@ -240,7 +264,8 @@ describe('the import fuzzer', () => {
   it(`reads ${PER_FILE} mutants of each whole file of the corpus without a crash`, { timeout: 900_000 }, async () => {
     const t = tally();
     for (const file of manifest.files) {
-      const name = `${file.suite ?? 'repo'}/${file.path}`;
+      // Pages read by their address share their site's folder, so each is named by its address too.
+      const name = `${file.suite ?? 'repo'}/${file.path}${file.address ? `@${file.address}` : ''}`;
       if (!wanted(`file:${name}#`)) continue;
       const path = await corpusPath(manifest, file);
       // A Webflow export's mutants keep the fields its collection was made with, so a damaged cell meets its field's check.
@@ -248,6 +273,7 @@ describe('the import fuzzer', () => {
       for (let n = 0; n < PER_FILE; n++) {
         const id = `file:${name}#${n}`;
         if (file.reader === 'markdown-folder') await markdownMutant(t, file, path, id, n);
+        else if (file.reader === 'web-address') await addressMutant(t, file, path, name, id, n);
         else {
           const format = file.reader === 'wxr' ? 'xml' : formatOf(path);
           // A Webflow export goes to Import's records, and a Designer copy to the paste's readers, not a file reader.

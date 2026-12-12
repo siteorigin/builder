@@ -21,20 +21,24 @@ afterAll(() => closeCannedWebs());
 
 describe('the import corpus', () => {
   for (const file of manifest.files)
-    it(`imports ${file.suite ? `${file.suite}/` : ''}${file.path} as its manifest says`, { timeout: 180_000 }, async () => {
-      const path = await corpusPath(manifest, file);
-      const outcome =
-        file.reader === 'webflow-csv'
-          ? await checkWebflowCsv(path, file.path)
-          : file.reader === 'webflow-paste'
-            ? await checkWebflowPaste(path, file.path)
-            : await importAndCheck(file.reader, path, file.known, plantedFor(manifest, file));
-      if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
-      // The download offer is checked only for an entry that states it.
-      const summary: Record<string, unknown> = { ...outcome.summary };
-      if (!('offeredDownloads' in file.expect)) delete summary.offeredDownloads;
-      expect(summary).toEqual(file.expect);
-    });
+    it(
+      `imports ${file.suite ? `${file.suite}/` : ''}${file.path}${file.address ? ` at ${file.address}` : ''} as its manifest says`,
+      { timeout: 180_000 },
+      async () => {
+        const path = await corpusPath(manifest, file);
+        const outcome =
+          file.reader === 'webflow-csv'
+            ? await checkWebflowCsv(path, file.path)
+            : file.reader === 'webflow-paste'
+              ? await checkWebflowPaste(path, file.path)
+              : await importAndCheck(file.reader, path, file.known, plantedFor(manifest, file), file.address);
+        if ('refused' in outcome) throw new Error(`The reader refused ${file.path}: ${outcome.refused}`);
+        // The download offer is checked only for an entry that states it.
+        const summary: Record<string, unknown> = { ...outcome.summary };
+        if (!('offeredDownloads' in file.expect)) delete summary.offeredDownloads;
+        expect(summary).toEqual(file.expect);
+      }
+    );
 
   for (const entry of manifest.cases)
     it(`reads every case of ${entry.suite}/${entry.path} without a crash`, { timeout: 600_000 }, async () => {

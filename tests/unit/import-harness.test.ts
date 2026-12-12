@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -24,6 +24,7 @@ import {
   today
 } from './helpers/import-harness';
 import { readWhole } from './helpers/import-harness-files';
+import { readSavedPage, savedAddresses, savedFile, savedSite } from './helpers/import-harness-address';
 import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
@@ -385,5 +386,160 @@ describe('the import harness’s check 7', () => {
     await expect(importAndCheck('file', EXPORT, {}, ['leak-check@example.com'])).resolves.toMatchObject({
       summary: { posts: 3, pages: 1 }
     });
+  });
+});
+
+describe('pages read by their address (#5608)', () => {
+  const SITE = 'tests/import-corpus/saved-pages/harbour-bakery';
+  const HOME = 'https://harbour-bakery.example.com/';
+  const ABOUT = 'https://harbour-bakery.example.com/about/';
+  const STYLESHEET = '1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it.';
+
+  /** The page at `address` in the site saved in `folder`, read as Import reads it, and planned as its review plans it. */
+  async function planned(folder: string, address: string) {
+    const asked: string[] = [];
+    const source = await readSavedPage(folder, address, readerPages(caseProject()), asked);
+    return { page: JSON.stringify(source.pages), plan: planPostImport(caseProject(), source, today), asked: asked.sort() };
+  }
+
+  it('names each saved file by the address it came from', () => {
+    expect(savedAddresses('studionine.com/work/index.html')).toEqual({
+      addresses: ['https://studionine.com/work/index.html', 'https://studionine.com/work/'],
+      type: 'text/html; charset=utf-8'
+    });
+    // A query kept in the name, encoded as encodeURIComponent writes it: the very address a srcset names.
+    expect(savedAddresses('framerusercontent.com/images/lake.jpg%3Fscale-down-to%3D512')).toEqual({
+      addresses: ['https://framerusercontent.com/images/lake.jpg?scale-down-to=512'],
+      type: 'image/jpeg'
+    });
+    expect(() => savedAddresses('index.html')).toThrow(/<host>\/<path>/);
+    expect(savedFile(SITE, ABOUT)).toMatch(/harbour-bakery\.example\.com[\\/]about[\\/]index\.html$/);
+    // A fragment is never asked for.
+    expect(savedFile(SITE, `${ABOUT}#team`)).toBe(savedFile(SITE, ABOUT));
+  });
+
+  it('answers the addresses its addresses.json names: a page with no extension, a redirect, a type its name doesn’t say', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-harness-address-'));
+    try {
+      mkdirSync(join(dir, 'studio.framer.app', 'about'), { recursive: true });
+      mkdirSync(join(dir, 'framerusercontent.com', 'images'), { recursive: true });
+      const jpeg = readFileSync(join(SITE, 'media.harbourcdn.example.com', 'images', 'loaves.jpg'));
+      writeFileSync(
+        join(dir, 'studio.framer.app', 'about.html'),
+        '<!doctype html><html><head><title>About</title></head><body><h1>About the studio</h1><p>We draw houses by lakes.</p>' +
+          '<img src="https://framerusercontent.com/images/a.png?width=1600&src=/x/y" alt="A house"></body></html>'
+      );
+      // Beside the extensionless page, a file in the folder of its name.
+      writeFileSync(join(dir, 'studio.framer.app', 'about', 'team.html'), '<h1>Team</h1>');
+      writeFileSync(join(dir, 'framerusercontent.com', 'images', 'a-1600.png'), jpeg);
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({
+          'https://studio.framer.app/about': { file: 'studio.framer.app/about.html' },
+          'https://studio.framer.app/about/': { redirect: '/about', status: 308 },
+          // A query with a slash in it, and a CDN sending a JPEG at a .png address.
+          'https://framerusercontent.com/images/a.png?width=1600&src=/x/y': {
+            file: 'framerusercontent.com/images/a-1600.png',
+            type: 'image/jpeg'
+          }
+        })
+      );
+      const site = savedSite(dir);
+      expect(site.get('https://studio.framer.app/about/team.html')).toMatchObject({ type: 'text/html; charset=utf-8' });
+      // A file a named address answers is no address of its own.
+      expect(site.has('https://studio.framer.app/about.html')).toBe(false);
+      for (const address of ['https://studio.framer.app/about', 'https://studio.framer.app/about/']) {
+        const read = await planned(dir, address);
+        expect(read.page).toContain('We draw houses by lakes.');
+        expect(read.plan.media).toHaveLength(1);
+        expect(read.plan.missing).toEqual([]);
+      }
+      // The redirect is followed, by the app's fetch and by a fuzzer finding the page it replaces.
+      expect((await planned(dir, 'https://studio.framer.app/about/')).asked).toEqual([
+        'https://framerusercontent.com/images/a.png?width=1600&src=/x/y',
+        'https://studio.framer.app/about',
+        'https://studio.framer.app/about/'
+      ]);
+      expect(savedFile(dir, 'https://studio.framer.app/about/')).toBe(savedFile(dir, 'https://studio.framer.app/about'));
+      expect(savedFile(dir, 'https://studio.framer.app/about')).toMatch(/about\.html$/);
+      // A redirect safeFetch wouldn't follow, and a link in place of a file, are refused as the folder is read.
+      const names = JSON.parse(readFileSync(join(dir, 'addresses.json'), 'utf8'));
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({ ...names, 'https://studio.framer.app/old': { redirect: '/about', status: 304 } })
+      );
+      expect(() => savedSite(dir)).toThrow(/redirect status safeFetch doesn.t follow \(304\)/);
+      symlinkSync(join(dir, 'studio.framer.app', 'about.html'), join(dir, 'studio.framer.app', 'linked.html'));
+      writeFileSync(
+        join(dir, 'addresses.json'),
+        JSON.stringify({ ...names, 'https://studio.framer.app/linked': { file: 'studio.framer.app/linked.html' } })
+      );
+      expect(() => savedSite(dir)).toThrow(/isn't a file in the folder/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    'imports each page of a saved site through the app’s fetch, stylesheets and picture downloads, with every check',
+    { timeout: 60_000 },
+    async () => {
+      // Importing a page by its address again adds it again (#5617): the harness checks it still does.
+      const known = { reimportDuplicates: 5617 };
+      // The home page's sign isn't saved: it answers 404, as on the web, and the review counts it missing.
+      expect(await importAndCheck('web-address', SITE, known, [], HOME)).toEqual({
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 1, offeredDownloads: 0, skipped: [STYLESHEET] }
+      });
+      expect(await importAndCheck('web-address', SITE, known, [], ABOUT)).toEqual({
+        summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 0, offeredDownloads: 0, skipped: [STYLESHEET] }
+      });
+    }
+  );
+
+  it(
+    'reads the copy of the design its stylesheet shows a large screen, and every copy when the stylesheet is missing',
+    { timeout: 30_000 },
+    async () => {
+      const shown = await planned(SITE, HOME);
+      // Every address asked for is the site's own or its pictures' second host, each answered by the local server.
+      expect(shown.asked).toEqual([
+        'https://harbour-bakery.example.com/',
+        'https://harbour-bakery.example.com/css/site.css',
+        'https://media.harbourcdn.example.com/images/loaves.jpg',
+        'https://media.harbourcdn.example.com/images/old-sign.jpg'
+      ]);
+      expect(shown.page).toContain('baked before dawn');
+      expect(shown.page).not.toContain('on your phone');
+      expect(shown.plan.media.map((m) => basename(m.path ?? ''))).toEqual(['loaves.jpg']);
+      // The picture on the second host that isn't saved, left out because the download failed.
+      expect(shown.plan.missing).toEqual([
+        expect.objectContaining({
+          ref: 'https://media.harbourcdn.example.com/images/old-sign.jpg',
+          problem: 'it could not be downloaded: media.harbourcdn.example.com answered 404',
+          downloadFailed: true
+        })
+      ]);
+
+      const dir = mkdtempSync(join(tmpdir(), 'so-harness-address-'));
+      try {
+        cpSync(SITE, dir, { recursive: true });
+        rmSync(join(dir, 'harbour-bakery.example.com', 'css', 'site.css'));
+        const unstyled = await planned(dir, HOME);
+        // Without it, nothing can be hidden: the phone's copy comes too, with its picture.
+        expect(unstyled.page).toContain('baked before dawn');
+        expect(unstyled.page).toContain('on your phone');
+        expect(unstyled.plan.media.map((m) => basename(m.path ?? '')).sort()).toEqual(['loaves.jpg', 'phone-banner.png']);
+        expect(unstyled.plan.missing).toHaveLength(1);
+        expect(unstyled.asked).toContain('https://media.harbourcdn.example.com/images/phone-banner.png');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('refuses an address with no saved page as Import refuses a page that isn’t there', async () => {
+    const gone = readSavedPage(SITE, 'https://harbour-bakery.example.com/gone/', readerPages(caseProject()));
+    await expect(gone).rejects.toThrow(/answered with an error \(HTTP 404\), so there is no page to import/);
+    expect(isRefusal(await gone.catch((e: unknown) => e))).toBe(true);
   });
 });
