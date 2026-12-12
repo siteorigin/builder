@@ -1445,6 +1445,56 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script goes to a collection or entry from the command menu', owner: 'pages' }]
   },
   {
+    id: 'pages.collection-page',
+    area: 'pages',
+    intent: 'See a collection’s listing page, the way a visitor does, from wherever pages are offered',
+    start: 'Business site with a team and a services collection, each with an index',
+    routes: [
+      'panel:Pages › collection page row',
+      'panel:Pages › Collections › summary',
+      'item:collection-pages:<data>',
+      'item:Pages:View page',
+      'item:Pages:Manage entries',
+      'item:Pages:Index settings',
+      'item:Pages:Edit index design',
+      'item:Posts:View collection page'
+    ],
+    outcome:
+      'Pages lists each index beside the pages and marks the one in the preview once; its row, its Collections summary, the toolbar and Layers switchers, the command menu and Content all open the same listing in Preview without writing to the site, and the row’s menu goes on to its entries, index settings or index design',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'collection pages are destinations in Pages and the switchers, even with a filter left in Pages'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'clicking the collection name or icon goes straight to the next listing, with no flash of the page underneath'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'Layers and Inspector follow the preview, with no editing controls for the page underneath'
+      },
+      {
+        test: 'tests/e2e/page-switchers.mjs',
+        kind: 'e2e',
+        step: 'Content links both ways, saving an entry before showing the updated listing'
+      },
+      { test: 'tests/unit/collection-pages.test.ts', kind: 'unit' },
+      { test: 'tests/unit/preview-place-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'View page, Index settings and Edit index design in a collection page row’s menu are never chosen by a test; the proof reaches them from Collections and the Inspector',
+        owner: 'pages'
+      }
+    ]
+  },
+  {
     id: 'pages.shell',
     area: 'pages',
     intent: 'Leave the site’s header or footer off one landing page',
@@ -6751,7 +6801,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Change the layout every post uses, once',
     start: 'Business site with published posts',
-    routes: ['panel:Pages › Collections › Posts › Edit layout', 'item:Posts:Edit layout'],
+    routes: ['panel:Pages › Collections › Posts › Entry layout', 'item:Posts:Edit entry layout'],
     outcome: 'The posts layout opens on the canvas, shows any post, and an edit to it reaches every post',
     scenario: 'Business starter · none',
     proof: [
@@ -6764,7 +6814,7 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       {
-        missing: 'Edit layout in the Content panel’s options menu is never chosen by a test; the proof opens it from Pages',
+        missing: 'Edit entry layout in the Content panel’s options menu is never chosen by a test; the proof opens it from Pages',
         owner: 'posts'
       }
     ]
