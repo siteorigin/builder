@@ -18,6 +18,7 @@ import {
   type ProjectState
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import type { FontCategory } from '@shared/types';
 import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
@@ -36,7 +37,14 @@ import {
   strongShade
 } from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
-import { FONT_LIBRARY, type LibraryFamily } from '@catalogue/font-library';
+import {
+  closeFamilyNames,
+  FONT_LIBRARY,
+  fontsourceFamilyNamed,
+  type FontsourceListing,
+  type LibraryFamily,
+  type LibraryFontRef
+} from '@catalogue/font-library';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { listThemes, siteTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
@@ -105,14 +113,14 @@ export type BrandArgs = z.infer<typeof BRAND_ARGS>;
  * general tool set stays inside the room its window keeps for reads.
  */
 export const BRAND_DESCRIPTION =
-  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, and the site's public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library's, which choosing adds; an error lists the choices.";
+  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, and the site's public address, language and link preview image. Send only what changes. Fonts are the site's own, its theme's, a system font, or any Fontsource family by its exact name, which choosing adds with its license; an error names close matches.";
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site's public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu's order and the not-found page's wording. Send only what changes. Fonts are the installed ones or the font library's, which choosing adds; an error lists the choices.";
+  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site's public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu's order and the not-found page's wording. Send only what changes. Fonts are the site's own, its theme's, a system font, or any Fontsource family by its exact name, which choosing adds with its license; an error names close matches.";
 
 export const BRAND_BRIEF =
-  'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
+  'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), fonts (any Fontsource family by its exact name, added when chosen), the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
@@ -138,9 +146,11 @@ export function offersLanguageSelector(state: Pick<ProjectState, 'site' | 'pages
 
 /** The tool's schema; the dark palette and site settings only in a focused run's (see BRAND_DESCRIPTION). */
 export function brandToolSchema(state: ProjectState, focused = false): JsonSchema {
-  const fonts = installedFontNames(state);
   const themes = brandThemes(state);
-  const font = (description: string) => ({ type: 'string', enum: fonts, description });
+  // Any family on Fontsource is a choice (#5569), so the fields take any name, checked when the call is made; the site's
+  // own fonts and the library's are named for the model, never Fontsource's whole list.
+  const toAdd = libraryFamiliesToAdd(state).map((f) => f.name);
+  const font = (description: string) => ({ type: 'string', maxLength: 60, description });
   const color = (description: string) => ({ type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$', description });
   return {
     type: 'object',
@@ -159,8 +169,10 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       description: { type: 'string', maxLength: 320, description: 'Search engine description of the site.' },
       brandColor: color('Main brand color as hex. Hover, on-brand text and dark section colors follow it.'),
       accentColor: color('Accent color as hex.'),
-      headingFont: font('Font for headings.'),
-      bodyFont: font('Font for body text.'),
+      headingFont: font(
+        `Font for headings. The site has ${siteFontNames(state).join(', ')}.${toAdd.length ? ` The font library ships ${toAdd.join(', ')}.` : ''} Any other Fontsource family works by its exact name. One the site doesn't have is added with its license when chosen.`
+      ),
+      bodyFont: font('Font for body text, from the same choices as headingFont.'),
       paletteMood: {
         type: 'string',
         enum: [...PALETTE_MOODS],
@@ -231,19 +243,9 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
 /** Always available without loading anything. */
 const SYSTEM_FONTS = ['system-ui', 'Georgia', 'ui-serif', 'ui-monospace'];
 
-/**
- * Every font a brand can use: the fonts installed with the site, the project's imported fonts, system fonts, then the
- * families the font library ships that the project has yet to add (#2284), which choosing adds.
- */
-export function installedFontNames(state: ProjectState): string[] {
-  return [
-    ...new Set([
-      ...installedFonts(state).map((f) => f.name),
-      ...projectFontFamilies(state).map((f) => f.family),
-      ...SYSTEM_FONTS,
-      ...libraryFamiliesToAdd(state).map((f) => f.name)
-    ])
-  ];
+/** The fonts a site has now, by the names a font choice takes (#5569): its theme's, its own and the system's. */
+export function siteFontNames(state: ProjectState): string[] {
+  return [...new Set([...installedFonts(state).map((f) => f.name), ...projectFontFamilies(state).map((f) => f.family), ...SYSTEM_FONTS])];
 }
 
 const fontKey = (name: string) =>
@@ -272,6 +274,62 @@ const libraryFamilyToAdd = (state: ProjectState, name: string): LibraryFamily | 
 const cannotAdd = (f: LibraryFamily) =>
   `${f.name} is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add ${f.name} from the font picker in Site styles.`;
 
+/** A font choice's name as it was meant, without the quotes or spaces around it. */
+const plainName = (name: string) =>
+  name
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
+
+/** A Fontsource category as the project's fonts keep it: display and handwriting families fall back to sans-serif. */
+const fontsourceCategory = (category: string): FontCategory | undefined =>
+  category === 'serif' || category === 'sans-serif' || category === 'monospace' ? category : undefined;
+
+/**
+ * Why a name neither the site, the font library nor Fontsource has can't be a font (#5569): the few Fontsource families
+ * close to it and the fonts the site has, so the model can choose one, never one swapped in for it.
+ */
+function noSuchFont(state: ProjectState, name: string, families: readonly FontsourceListing[]): string {
+  const close = closeFamilyNames(
+    families.map((f) => f.family),
+    name
+  );
+  return `"${plainName(name)}" is not a font this site has, and Fontsource has no family of that name.${close.length ? ` Close matches on Fontsource: ${close.join(', ')}.` : ''} Fonts the site has: ${siteFontNames(state).join(', ')}.`;
+}
+
+/** Why a name the site doesn't have can't be added now: Fontsource couldn't be asked, which says nothing of the font. */
+const cannotDownload = (state: ProjectState, name: string, why: string) =>
+  `"${plainName(name)}" is not a font this site has, and it can't be downloaded from Fontsource right now (${why.replace(/\.$/, '')}). Fonts the site has still work: ${siteFontNames(state).join(', ')}.`;
+
+/** The font stacks an edit batch's font choices name: a site style's (token.set, token.create), or a text style's family. */
+function fontStacksOf(ops: EditOperation[]): string[] {
+  const stacks: string[] = [];
+  for (const op of ops) {
+    if (op.type !== 'token.set' && op.type !== 'token.create') continue;
+    const v: unknown = op.value;
+    if (typeof v === 'string') stacks.push(v);
+    else if (v && typeof v === 'object' && typeof (v as { family?: unknown }).family === 'string')
+      stacks.push((v as { family: string }).family);
+  }
+  return stacks;
+}
+
+/**
+ * Where a family goes that an edit batch refused for naming it (#5569): a site style's own font choice adds only the
+ * families the font library ships, so a run that can add fonts is told that update_site_brand adds any other from
+ * Fontsource. Only a stack's first family, the one meant to show, is about; nothing is asked of Fontsource for it.
+ */
+export function fontsourceHint(ops: EditOperation[], host: ToolHost): string | undefined {
+  if (!host.fontsourceFamilies) return undefined;
+  const state = host.state();
+  const unknown = fontStacksOf(ops)
+    .map((stack) => fontFamilies(stack)[0])
+    .some((name) => !!name && 'error' in fontStackFor(state, name) && !libraryFamilyToAdd(state, name));
+  return unknown
+    ? 'A font style takes only the fonts the site has and the font library ships: to use another family from Fontsource, choose it by its exact name with update_site_brand (headingFont, bodyFont), which adds it to the project.'
+    : undefined;
+}
+
 /**
  * Add the font library's families an edit batch's font choices name (#2284) before the batch is applied, as runs of
  * the run's own: a site style's font stack (token.set, token.create), or a text style's family, naming one the site
@@ -285,14 +343,7 @@ export async function addLibraryFontsFor(
   host: ToolHost
 ): Promise<{ ok: true; revision: number; ops: EditOperation[]; families: string[] } | { ok: false; outcome: ToolOutcome }> {
   const state = host.state();
-  const stacks: string[] = [];
-  for (const op of ops) {
-    if (op.type !== 'token.set' && op.type !== 'token.create') continue;
-    const v: unknown = op.value;
-    if (typeof v === 'string') stacks.push(v);
-    else if (v && typeof v === 'object' && typeof (v as { family?: unknown }).family === 'string')
-      stacks.push((v as { family: string }).family);
-  }
+  const stacks = fontStacksOf(ops);
   const wanted = [
     ...new Map(
       stacks
@@ -327,7 +378,7 @@ export async function addLibraryFontsFor(
   // The families whose files this batch brought, by the name the project gives them.
   const landed: string[] = [];
   for (const f of wanted) {
-    const r = await host.addLibraryFont(f.id);
+    const r = await host.addLibraryFont({ source: 'bundled', id: f.id });
     if (!r.ok)
       return refuse({
         ok: false,
@@ -422,6 +473,8 @@ function resolvedColor(tokens: Map<string, { value: unknown }>, id: string): str
 
 export async function runBrand(args: BrandArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   let state = host.state();
+  // The revision the call is worked out on: Fontsource is asked while it is (#5569), and the call lands only on it.
+  const startRevision = host.revision();
   const issues: FieldIssue[] = [];
   const ops: EditOperation[] = [];
   const warnings: string[] = [];
@@ -568,9 +621,18 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     }
     if (accent) setToken('color.accent', toHex(accent));
   }
-  // The font library's families chosen (#2284): added once the whole call checks out, each token then set to the stack
-  // the project names it by, in its place among the call's changes.
-  const fromLibrary: Array<{ at: number; family: LibraryFamily }> = [];
+  // The font library's families chosen: added once the whole call checks out, each token then set to the stack the
+  // project names it by, in its place among the call's changes. A name is the site's own font, its theme's or a system
+  // font first; then a family the library ships (#2284), which needs no network; then any family Fontsource lists
+  // (#5569), found by its name in Fontsource's own list, so nothing is fetched for a name it doesn't have.
+  const fromLibrary: Array<{ at: number; ref: LibraryFontRef; name: string }> = [];
+  const queue = (tokenId: string, ref: LibraryFontRef, name: string, category: FontCategory | undefined) => {
+    if (!tokens.has(tokenId)) return;
+    fromLibrary.push({ at: ops.length, ref, name });
+    ops.push({ type: 'token.set', tokenId, value: importedFontStack(name, category) });
+  };
+  /** Fontsource's families, asked for once a call, and only for a name nothing nearer has. */
+  let fontsource: ReturnType<NonNullable<ToolHost['fontsourceFamilies']>> | undefined;
   for (const [field, tokenId] of [
     ['headingFont', 'font.display'],
     ['bodyFont', 'font.body']
@@ -579,23 +641,25 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (name === undefined) continue;
     const font = fontStackFor(state, name);
     const current = state.tokens.overrides[tokenId];
-    const unknownKind = projectFontFamilies(state).find(
-      (f) =>
-        !f.category &&
-        f.family.toLowerCase() ===
-          name
-            .trim()
-            .replace(/^['"]|['"]$/g, '')
-            .toLowerCase()
-    );
+    const unknownKind = projectFontFamilies(state).find((f) => !f.category && f.family.toLowerCase() === plainName(name).toLowerCase());
     const library = 'error' in font ? libraryFamilyToAdd(state, name) : undefined;
     if (library && !host.addLibraryFont) issues.push({ field, message: cannotAdd(library) });
-    else if (library) {
-      if (tokens.has(tokenId)) {
-        fromLibrary.push({ at: ops.length, family: library });
-        ops.push({ type: 'token.set', tokenId, value: importedFontStack(library.name, library.category) });
+    else if (library) queue(tokenId, { source: 'bundled', id: library.id }, library.name, library.category);
+    else if ('error' in font) {
+      if (!host.addLibraryFont || !host.fontsourceFamilies) {
+        issues.push({
+          field,
+          message: `${font.error} This request cannot add fonts: the user can add a family from Fontsource with the font picker in Site styles.`
+        });
+        continue;
       }
-    } else if ('error' in font) issues.push({ field, message: font.error });
+      const listed = await (fontsource ??= host.fontsourceFamilies());
+      // A run that may not add a font is refused as adding one would be, before Fontsource is asked.
+      if (!listed.ok && 'error' in listed) return { ok: false, content: { revision: listed.revision, error: listed.error } };
+      const found = listed.ok ? fontsourceFamilyNamed(listed.families, name) : undefined;
+      if (found) queue(tokenId, { source: 'fontsource', id: found.id }, found.family, fontsourceCategory(found.category));
+      else issues.push({ field, message: listed.ok ? noSuchFont(state, name, listed.families) : cannotDownload(state, name, listed.message) });
+    }
     // An imported font of no known kind that the style already uses keeps the fallback the author chose for it (#1490).
     else if (!(unknownKind && typeof current === 'string' && stackLeadsWith(current, unknownKind.family))) setToken(tokenId, font.stack);
   }
@@ -857,36 +921,49 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       ok: true,
       content: { ok: true, revision: host.revision(), note: 'The brand already matches.', ...(warnings.length ? { warnings } : {}) }
     };
+  // Fontsource was asked while the call was worked out (#5569): a project changed meanwhile gets nothing of it.
+  if (host.revision() !== startRevision)
+    return toolError(
+      'STALE_REVISION',
+      `The project changed (revision ${startRevision} to ${host.revision()}) while the fonts were looked up. Nothing in this call was applied: send it again.`,
+      { revision: host.revision() }
+    );
   // Only now the call checks out, its library families are added (#2284), one change of the run's each, before the
   // tokens name them: by the name and stack the project gives each, which may be the author's for matching files.
+  let expected = startRevision;
   const added: EditOperation[] = [];
   const stacks = new Map<string, string>();
   const landed: string[] = [];
-  for (const { at, family } of fromLibrary) {
-    let stack = stacks.get(family.id);
+  for (const { at, ref, name } of fromLibrary) {
+    const key = `${ref.source}:${ref.id}`;
+    let stack = stacks.get(key);
     if (stack === undefined) {
-      const r = await host.addLibraryFont!(family.id);
+      const r = await host.addLibraryFont!(ref);
       if (!r.ok) {
-        const before = added.length ? ' The fonts added before it stay in the project.' : '';
+        const before = landed.length ? ` The fonts added before it (${landed.join(', ')}) stay in the project.` : '';
+        const from = ref.source === 'fontsource' ? 'downloaded from Fontsource' : 'added from the font library';
         return {
           ok: false,
           content: {
             revision: r.revision,
             error: {
               ...r.error,
-              message: `${family.name} could not be added from the font library, so nothing else in this call was applied: ${r.error.message}${before}`
+              message: `${name} could not be ${from}, so nothing else in this call was applied: ${r.error.message}${before}`
             }
           }
         };
       }
       added.push(...r.ops);
       if (r.ops.length) landed.push(r.family);
-      stacks.set(family.id, (stack = r.stack));
+      expected = r.revision;
+      // What a static family arrived without (#5568), as the font picker says it.
+      if (r.note && r.ops.length) warnings.push(r.note);
+      stacks.set(key, (stack = r.stack));
     }
     const op = ops[at] as Extract<EditOperation, { type: 'token.set' }>;
     ops[at] = { ...op, value: stack };
   }
-  const res = await host.apply(ops, host.revision(), 'Update site brand', callId);
+  const res = await host.apply(ops, expected, 'Update site brand', callId);
   if (!res.ok)
     return applyFailure(
       res,

@@ -39,7 +39,7 @@ import type { FigmaImageDownload } from '../figma/client';
 import type { FigmaImages } from '@shared/figma-import';
 import { atomicWrite, sha } from '../project/fsutil';
 import { projectFontStack } from '@shared/fonts';
-import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from '../font-library';
+import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily, untilStopped } from '../font-library';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { loadSettings } from '../settings';
@@ -149,9 +149,12 @@ export class LibraryCoordinator {
       return { ok: false, message: 'That font is not in the font library.' };
     let got: Awaited<ReturnType<typeof acquireFamily>>;
     try {
-      got = await acquireFamily(ref, { resources: resourcesDir() });
+      // A run stopped meanwhile stops its download (#5569).
+      got = await acquireFamily(ref, { resources: resourcesDir(), ...(run ? { signal: run.signal } : {}) });
     } catch (e) {
-      return { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` };
+      return (
+        held() ?? { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` }
+      );
     }
     // One family from two releases would mix their files, an older one winning wherever their characters overlap.
     const pkg = got.files[0]?.fontSource.package;
@@ -218,14 +221,27 @@ export class LibraryCoordinator {
   }
 
   /**
-   * The families the app ships, as an AI request on the project open now reaches them (#2284): one it chose is added as
-   * one of run `runId`'s own changes, as the picker adds it (`signal`: aborted when the run is stopped). Null with no
-   * project open.
+   * The font library, as an AI request on the project open now reaches it: the families the app ships (#2284) and any on
+   * Fontsource (#5569). One it chose is added as one of run `runId`'s own changes, as the picker adds it (`signal`:
+   * aborted when the run is stopped, which stops its download). A Fontsource family is one Fontsource lists, by the ID
+   * it lists it under, so nothing is asked of Fontsource for a name the model made up. Null with no project open.
    */
   agentFontLibrary(): AgentFontLibrary | null {
     const opening = this.peers.lifecycle.workspaceKey;
     if (!opening || !this.peers.lifecycle.openedAs(opening)) return null;
-    return { add: (runId, id, signal) => this.addLibraryFont({ source: 'bundled', id }, opening, { id: runId, signal }) };
+    const listed = (signal: AbortSignal) =>
+      untilStopped(this.fontsourceFamilies(), signal).catch(() => ({ ok: false as const, message: 'Canceled' }));
+    return {
+      fontsource: listed,
+      add: async (runId, ref, signal) => {
+        if (ref.source === 'fontsource') {
+          const families = await listed(signal);
+          if (!families.ok) return families;
+          if (!families.families.some((f) => f.id === ref.id)) return { ok: false, message: 'That font is not on Fontsource.' };
+        }
+        return this.addLibraryFont(ref, opening, { id: runId, signal });
+      }
+    };
   }
 
   /** How a picture the assistant imports from the web is fetched (#3272): the platform's, or a test's. */

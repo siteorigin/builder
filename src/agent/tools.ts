@@ -58,6 +58,7 @@ import { addressSlug, normalizeRoute } from '@shared/routes';
 import { compactPageTool, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, findTheme, listThemes, searchCatalogue, type CatalogueEntry, type ThemePack } from '@catalogue/index';
+import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { altUnchecked } from '@shared/asset-alt';
@@ -118,6 +119,7 @@ import {
 } from './macros';
 import {
   addLibraryFontsFor,
+  fontsourceHint,
   BRAND_ARGS,
   BRAND_BRIEF,
   BRAND_DESCRIPTION,
@@ -3761,14 +3763,26 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
    */
   authorEdits?(): string[];
   /**
-   * Add a family the font library ships (#2284), by its ID, as one of the run's own changes: its files and licence, as
-   * the font picker adds them. The answer names the family and stack the project now has for it, and what landed.
+   * Add a family from the font library as one of the run's own changes: one it ships (#2284), or one Fontsource lists
+   * (#5569), by the ID it lists it under. Its files and licence land as the font picker adds them. The answer names the
+   * family and stack the project now has for it, what landed, and what a static family arrived without (`note`).
    * Absent where the run can't add fonts (a question, a guest's request).
    */
   addLibraryFont?(
-    id: string
+    ref: LibraryFontRef
   ): Promise<
-    { ok: true; family: string; stack: string; ops: EditOperation[]; revision: number } | { ok: false; revision: number; error: ToolError }
+    | { ok: true; family: string; stack: string; ops: EditOperation[]; revision: number; note?: string }
+    | { ok: false; revision: number; error: ToolError }
+  >;
+  /**
+   * Fontsource's families (#5569), to find one by the name the model gives: never sent to the model. `message` says why
+   * they could not be had (offline, Fontsource down); `error` refuses a run that may not add a font, as addLibraryFont
+   * would, before anything is asked of Fontsource. Present only beside addLibraryFont.
+   */
+  fontsourceFamilies?(): Promise<
+    | { ok: true; families: FontsourceListing[] }
+    | { ok: false; message: string }
+    | { ok: false; revision: number; error: ToolError }
   >;
   /**
    * Import the picture at a web address into the library (#3272) as one of the run's own changes, once the author allows
@@ -5292,7 +5306,7 @@ async function runTool(
         const dependent = refersToNewPage(ops, res.error?.message ?? '');
         const hint = dependent
           ? 'Nothing in this batch was applied, including its page.create. A new page cannot be referred to in the batch that creates it: create the page alone, then fill it in your next step with the pageId and revision that call returns.'
-          : undefined;
+          : fontsourceHint(ops, host);
         return applyFailure(res, hint);
       }
       // A component this batch made or changed that every placement would show the same way is said now, while the

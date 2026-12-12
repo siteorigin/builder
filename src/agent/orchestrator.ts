@@ -42,6 +42,7 @@ import { emptyShopifyIssue, emptyShopifyNudge, shopifyGuidance } from './shopify
 import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
+import type { LibraryFontRef } from '@catalogue/font-library';
 import { withoutNoteFeedback } from '@shared/live/notes';
 import {
   entryLabel,
@@ -4478,13 +4479,20 @@ export class Orchestrator extends ConversationStore {
       return result;
     };
     /**
-     * Add a family the app ships to the project (#2284) as one of this run's changes, before a font token names it: its
-     * files and licence, as the font picker adds them. Font tokens are the whole site's, so it needs a run that may
-     * change the whole site.
+     * Why this run can't add a family from the font library now, or null: font tokens are the whole site's, so it needs a
+     * run that may change the whole site, still going, and never one in Content mode, where the site's design is
+     * protected. Asked before Fontsource is (#5569), so a request that can't add a font fetches nothing for it.
      */
-    const addLibraryFont = async (id: string): Promise<Awaited<ReturnType<NonNullable<ToolHost['addLibraryFont']>>>> => {
+    const fontRefusal = () => {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
+      if (contentModeOn(session.state))
+        return refused(
+          'SCOPE_MISMATCH',
+          'Content mode is on: the site’s design is protected, so no font can be added. Nothing was added.',
+          false,
+          'The site’s design is protected in Content mode, so nothing was changed.'
+        );
       if (authority.kind !== 'site') {
         const widen = current.tools.some((t) => t.name === 'request_wider_scope')
           ? 'request_wider_scope'
@@ -4496,10 +4504,27 @@ export class Orchestrator extends ConversationStore {
           'This would change more than the assistant set out to change, so nothing was changed.'
         );
       }
-      const r = await fontLibrary!.add(runId, id, signal);
+      return null;
+    };
+    /**
+     * Add a family from the font library to the project as one of this run's changes, before a font token names it: one
+     * the app ships (#2284), or one Fontsource lists (#5569), downloaded until the run is stopped. Its files and licence
+     * land as the font picker adds them.
+     */
+    const addLibraryFont = async (ref: LibraryFontRef): Promise<Awaited<ReturnType<NonNullable<ToolHost['addLibraryFont']>>>> => {
+      const refusal = fontRefusal();
+      if (refusal) return refusal;
+      const r = await fontLibrary!.add(runId, ref, signal);
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       if (!r.ok || !r.family || !r.stack) return refused('CONFLICT', r.message ?? 'The font could not be added.', false);
-      return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
+      return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision(), ...(r.note ? { note: r.note } : {}) };
+    };
+    /** Fontsource's families (#5569), to find one the model names: asked of Fontsource once a session, until the run stops. */
+    const fontsourceFamilies = async (): ReturnType<NonNullable<ToolHost['fontsourceFamilies']>> => {
+      const refusal = fontRefusal();
+      if (refusal) return refusal;
+      const r = await fontLibrary!.fontsource(signal);
+      return signal.aborted ? refused('CANCELLED', 'Canceled', false) : r;
     };
     /** The addresses the author wrote whole: asking for one sends nowhere anything they did not. */
     const allowedAddresses = new Set(imageLibrary ? authorTexts.flatMap((t) => addressesIn(maskMentions(t))) : []);
@@ -4685,7 +4710,7 @@ export class Orchestrator extends ConversationStore {
           }
         : {}),
       ...libraryWrites,
-      ...(fontLibrary ? { addLibraryFont } : {}),
+      ...(fontLibrary ? { addLibraryFont, fontsourceFamilies } : {}),
       ...(groupPossible('import_images') ? { importImage } : {}),
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,
