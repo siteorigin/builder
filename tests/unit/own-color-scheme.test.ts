@@ -128,12 +128,37 @@ describe('capturing a color scheme', () => {
     const short = captureColorScheme(run(sea, [{ type: 'token.set', tokenId: 'color.brand', value: reads }]))['color.brand'] as string;
     expect(short).toBe(reads.replaceAll('var(--so-color-custom-sea)', '#0a7a8f'));
     expect(short.length).toBeLessThanOrEqual(400);
+    // And one whose first read writes in past the room, when the reads after it give the room back.
+    let big = '#0a7a8f';
+    for (let i = 0; i < 4; i++) big = `color-mix(in srgb, ${big} 50%, white)`;
+    let seas = 'var(--so-color-custom-sea)';
+    for (let i = 0; i < 5; i++) seas = `color-mix(in srgb, ${seas} 50%, var(--so-color-custom-sea))`;
+    const swing = `color-mix(in srgb, var(--so-color-custom-big) 50%, ${seas})`;
+    const swung = run(sea, [
+      { type: 'token.create', group: 'color', label: 'Big', value: big },
+      { type: 'token.set', tokenId: 'color.brand', value: swing }
+    ]);
+    const expected = swing.replace('var(--so-color-custom-big)', big).replaceAll('var(--so-color-custom-sea)', '#0a7a8f');
+    expect(swing.length - 'var(--so-color-custom-big)'.length + big.length).toBeGreaterThan(400);
+    expect(expected.length).toBeLessThanOrEqual(400);
+    expect(captureColorScheme(swung)['color.brand']).toBe(expected);
     // One of the site's own colors reading a variable only this project sets isn't written in anywhere.
     const local = run(site(), [
       { type: 'token.create', group: 'color', label: 'Local', value: 'color-mix(in srgb, var(--project-brand, red) 80%, white)' },
       { type: 'token.set', tokenId: 'color.accent', value: 'color-mix(in srgb, var(--so-color-custom-local) 50%, white)' }
     ]);
     expect(() => captureColorScheme(local)).toThrow(/Accent reads your own color "Local"/);
+    // Nor one reading a variable after one the theme writes: only the theme's colors are every site's.
+    const after = run(site(), [
+      {
+        type: 'token.create',
+        group: 'color',
+        label: 'Local',
+        value: 'color-mix(in srgb, var(--so-color-brand) 50%, var(--project-brand, red))'
+      },
+      { type: 'token.set', tokenId: 'color.accent', value: 'color-mix(in srgb, var(--so-color-custom-local) 50%, white)' }
+    ]);
+    expect(() => captureColorScheme(after)).toThrow(/Accent reads your own color "Local"/);
   });
 
   it('writes in one of the site’s own colors that reads only the theme’s, which every site on the theme has', () => {

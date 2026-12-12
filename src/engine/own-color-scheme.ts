@@ -55,7 +55,7 @@ const PLAIN_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*\)/gi;
  * theme's own styles (every site on the theme has them, so they stay), and the text never grows past
  * SCHEME_VALUE_MAX: how long it will be is worked out before any of it is written. `problem` says why a color can't
  * be kept: it reads one of the site's own colors some other way (with a fallback, or one reading anything but the
- * theme's styles), or is too long.
+ * theme's colors), or is too long.
  */
 function siteColors(state: ProjectState) {
   const theme = siteTheme(state).tokens;
@@ -71,16 +71,19 @@ function siteColors(state: ProjectState) {
     }
     return null;
   };
-  // The variables every site on the theme has: its own styles'. Anything else is this project's, or nothing's.
-  const themeVars = new Set(theme.map((t) => tokenVar(t.id)));
-  /** An own color's text, when it can be written in as it is: it reads only the theme's styles, and fits a scheme. */
+  // The variables every site on the theme has with the same meaning: its colors', each written as `tokenVar` names it.
+  // Anything else is this project's, or nothing's.
+  const themeVars = new Set([...defaults.keys()].map(tokenVar));
+  const plainOf = new Map<string, string | null>();
+  /** An own color's text, when it can be written in as it is: it reads only the theme's colors, and fits a scheme. */
   const plain = (id: string) => {
+    if (plainOf.has(id)) return plainOf.get(id)!;
     const end = follow(id);
-    if (typeof end !== 'string') return null;
-    const text = end.trim();
-    if (!text || text.length > SCHEME_VALUE_MAX) return null;
-    for (const m of text.matchAll(READS_RE)) if (!themeVars.has(m[1])) return null;
-    return text;
+    let text = typeof end === 'string' ? end.trim() : '';
+    if (!text || text.length > SCHEME_VALUE_MAX) text = '';
+    for (const m of text.matchAll(READS_RE)) if (!themeVars.has(m[1])) text = '';
+    plainOf.set(id, text || null);
+    return text || null;
   };
   /** The text at the end of `id`'s links with the site's own colors written in, and what keeps it from a scheme. */
   const written = (id: string): { text: string | null; problem?: string } => {
