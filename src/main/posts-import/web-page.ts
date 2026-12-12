@@ -3,7 +3,7 @@
  * in Framer, Webflow or a hosted builder), fetched once by the main process and read here, in the import reader, as a
  * plain website's page is (static-site.ts): its title, its description, and its text from its `<main>` when it marks
  * one, else its `<body>` less its navigation, less what a browser never shows of it (a responsive design's other copies
- * included). It becomes one new draft page. Its links go where they went, to the old site or another, its addresses read
+ * included). It becomes one new draft page, which an import from the address it ends up at knows again (#5617). Its links go where they went, to the old site or another, its addresses read
  * from where the page was fetched (or its `<base href>`); its pictures are on the web, and are downloaded for the
  * review into its own folder (download.ts) before the import adds them to Assets. A page whose HTML holds no text and no
  * pictures, as one a script draws in the browser sends, is refused, with why: nothing on it is run.
@@ -402,6 +402,16 @@ export function shownAddress(url: string): string {
 }
 
 /**
+ * What a page read by its address is known by import after import (#5617), as importedPageId takes it: its site, by the
+ * origin it was fetched from, and its path and query there. Where it ended up after a redirect, so two addresses that
+ * lead to one page are one; its fragment names a place on it, not another page. Nothing else is made alike: a scheme,
+ * a trailing slash, a path's capitals or a query may each be a page of its own to the server.
+ */
+export function pageIdentity(page: URL): { siteKey: string; postId: string } {
+  return { siteKey: `web:${page.origin}`, postId: `${page.pathname}${page.search}` };
+}
+
+/**
  * Read page `html`, fetched from `url` (where it ended up, after any redirect), as one new draft page linking to the
  * project's `pages` where it links to their addresses.
  */
@@ -515,14 +525,17 @@ export async function readWebPage(
   }
   const heading = firstHeading(parts.body);
   const title = parts.title || (heading ? htmlToPlain(heading, { autop: false }) : '') || page.host || 'Untitled page';
+  const known = pageIdentity(page);
   return {
     kind: 'web-page',
     label,
     pictures: pageLookup.origin,
+    siteKey: known.siteKey,
     posts: [],
     pages: [
       {
         key: 'web:page',
+        postId: known.postId,
         from: label,
         title: title.slice(0, 400),
         slug,
