@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Hillside Notes</title>
+  <subtitle>Notes from a community garden</subtitle>
+  <link href="https://hillside-notes.example.com/feed.xml" rel="self"/>
+  <link href="https://hillside-notes.example.com/"/>
+  <updated>2026-10-05T00:00:00.000Z</updated>
+  <id>https://hillside-notes.example.com/</id>
+  <entry>
+    <title>The polytunnel is up</title>
+    <link href="https://hillside-notes.example.com/notes/polytunnel/"/>
+    <updated>2026-10-05T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/polytunnel/</id>
+    <content type="html">&lt;p&gt;This post names a picture that isn&#39;t there, so every import should say it&#39;s missing:&lt;/p&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/polytunnel.jpg&quot; alt=&quot;The new polytunnel&quot;&gt;&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Été en Fête</title>
+    <link href="https://hillside-notes.example.com/notes/ete-en-fete-2026/"/>
+    <updated>2026-07-14T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/ete-en-fete-2026/</id>
+    <content type="html">&lt;p&gt;A slug with spaces, accents and capitals: each platform makes its own address from it.&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>ملاحظات من الحديقة</title>
+    <link href="https://hillside-notes.example.com/notes/garden-notes-arabic/"/>
+    <updated>2026-06-02T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/garden-notes-arabic/</id>
+    <content type="html">&lt;p&gt;زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت.&lt;/p&gt;
+&lt;p&gt;תודה לכל המתנדבים שעזרו בשבת.&lt;/p&gt;
+&lt;p&gt;The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun.&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Planting day on video</title>
+    <link href="https://hillside-notes.example.com/notes/planting-day-video/"/>
+    <updated>2026-05-20T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/planting-day-video/</id>
+    <content type="html">&lt;p&gt;Kenji filmed the whole of planting day. Here is the short version:&lt;/p&gt;
+&lt;div class=&quot;embed&quot;&gt;&lt;iframe src=&quot;https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ&quot; title=&quot;YouTube video player&quot; width=&quot;560&quot; height=&quot;315&quot; frameborder=&quot;0&quot; allow=&quot;accelerometer; encrypted-media; picture-in-picture&quot; allowfullscreen&gt;&lt;/iframe&gt;&lt;/div&gt;
+&lt;p&gt;And the time-lapse of the beds filling up:&lt;/p&gt;
+&lt;div class=&quot;embed&quot;&gt;&lt;iframe src=&quot;https://player.vimeo.com/video/76979871&quot; title=&quot;Vimeo video player&quot; width=&quot;640&quot; height=&quot;360&quot; frameborder=&quot;0&quot; allow=&quot;fullscreen; picture-in-picture&quot; allowfullscreen&gt;&lt;/iframe&gt;&lt;/div&gt;
+&lt;p&gt;The garden is at the end of Hill Lane, past the allotments:&lt;/p&gt;
+&lt;iframe src=&quot;https://www.openstreetmap.org/export/embed.html?bbox=-0.1300%2C51.5000%2C-0.1200%2C51.5050&amp;amp;layer=mapnik&quot; title=&quot;Map of the garden&quot; width=&quot;600&quot; height=&quot;400&quot;&gt;&lt;/iframe&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Spring planting at the Hillside garden</title>
+    <link href="https://hillside-notes.example.com/notes/spring-planting/"/>
+    <updated>2026-04-12T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/spring-planting/</id>
+    <content type="html">&lt;p&gt;The last frost came late this year, so we planted in &lt;strong&gt;two rounds&lt;/strong&gt;: hardy crops in April, tender ones in May.&lt;/p&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/beds.jpg&quot; alt=&quot;Six raised beds after the first round of planting&quot; title=&quot;The beds after the first round&quot;&gt;&lt;/p&gt;
+&lt;h2&gt;What went in first&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Peas and broad beans, straight into the ground&lt;/li&gt;
+&lt;li&gt;Onion sets, 10 cm apart
+&lt;ul&gt;
+&lt;li&gt;red onions in bed 2&lt;/li&gt;
+&lt;li&gt;white onions in bed 4&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/li&gt;
+&lt;li&gt;Lettuce under fleece&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;The second round&lt;/h2&gt;
+&lt;p&gt;Tomatoes and squash waited in the greenhouse at 18 °C until the middle of May.&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;Harden them off for a week.&lt;/li&gt;
+&lt;li&gt;Plant deep, up to the first leaves.&lt;/li&gt;
+&lt;li&gt;Water in well, then leave them for two days.&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/greenhouse.webp&quot; alt=&quot;Seedlings on the greenhouse bench&quot;&gt;&lt;/p&gt;
+&lt;h3&gt;Spacing&lt;/h3&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;Crop&lt;/th&gt;
+&lt;th style=&quot;text-align:right&quot;&gt;Spacing&lt;/th&gt;
+&lt;th style=&quot;text-align:center&quot;&gt;Rows&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;Tomatoes&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;60 cm&lt;/td&gt;
+&lt;td style=&quot;text-align:center&quot;&gt;2&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Squash&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;90 cm&lt;/td&gt;
+&lt;td style=&quot;text-align:center&quot;&gt;1&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Beans&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;20 cm&lt;/td&gt;
+&lt;td style=&quot;text-align:center&quot;&gt;3&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;blockquote&gt;
+&lt;p&gt;Never trust an April sky.&lt;/p&gt;
+&lt;p&gt;— our neighbour, every year&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;For the watering timer we used this setting:&lt;/p&gt;
+&lt;pre&gt;&lt;code class=&quot;language-ini&quot;&gt;start = 06:00
+every = 48h  ; skip when rain &amp;gt; 5 mm
+&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Everything we dug out went on the heap: see &lt;a href=&quot;/notes/compost-heap/&quot;&gt;Starting a compost heap&lt;/a&gt;.&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>春の種まき</title>
+    <link href="https://hillside-notes.example.com/notes/spring-sowing-japanese/"/>
+    <updated>2026-03-28T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/spring-sowing-japanese/</id>
+    <content type="html">&lt;p&gt;今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。&lt;/p&gt;
+&lt;p&gt;The same words in the other languages our volunteers speak:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Ντομάτες και αγγούρια.&lt;/li&gt;
+&lt;li&gt;Помидоры и огурцы.&lt;/li&gt;
+&lt;li&gt;番茄和黄瓜。&lt;/li&gt;
+&lt;li&gt;토마토와 오이.&lt;/li&gt;
+&lt;/ul&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Starting a compost heap</title>
+    <link href="https://hillside-notes.example.com/notes/compost-heap/"/>
+    <updated>2026-03-03T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/compost-heap/</id>
+    <content type="html">&lt;p&gt;A heap needs three things: &lt;em&gt;greens&lt;/em&gt;, &lt;em&gt;browns&lt;/em&gt; and &lt;s&gt;a lot of&lt;/s&gt; some patience.&lt;sup class=&quot;footnote-ref&quot;&gt;&lt;a href=&quot;#fn1&quot; id=&quot;fnref1&quot;&gt;[1]&lt;/a&gt;&lt;/sup&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/compost-layers.png&quot; alt=&quot;How a heap is layered: greens on top, browns below, compost at the bottom&quot;&gt;&lt;/p&gt;
+&lt;p&gt;Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.&lt;sup class=&quot;footnote-ref&quot;&gt;&lt;a href=&quot;#fn2&quot; id=&quot;fnref2&quot;&gt;[2]&lt;/a&gt;&lt;/sup&gt;&lt;/p&gt;
+&lt;p&gt;Run &lt;code&gt;heap --turn&lt;/code&gt; in your head every Sunday, and the compost is ready by the time we start &lt;a href=&quot;/notes/spring-planting/&quot;&gt;the spring planting&lt;/a&gt;.&lt;/p&gt;
+&lt;hr class=&quot;footnotes-sep&quot;&gt;
+&lt;section class=&quot;footnotes&quot;&gt;
+&lt;ol class=&quot;footnotes-list&quot;&gt;
+&lt;li id=&quot;fn1&quot; class=&quot;footnote-item&quot;&gt;&lt;p&gt;Six months in summer, closer to a year over winter. &lt;a href=&quot;#fnref1&quot; class=&quot;footnote-backref&quot;&gt;↩︎&lt;/a&gt;&lt;/p&gt;
+&lt;/li&gt;
+&lt;li id=&quot;fn2&quot; class=&quot;footnote-item&quot;&gt;&lt;p&gt;A garden fork, not a pitchfork: the tines are shorter and stronger. &lt;a href=&quot;#fnref2&quot; class=&quot;footnote-backref&quot;&gt;↩︎&lt;/a&gt;&lt;/p&gt;
+&lt;/li&gt;
+&lt;/ol&gt;
+&lt;/section&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Nothing to say yet</title>
+    <link href="https://hillside-notes.example.com/notes/nothing-to-say-yet/"/>
+    <updated>2026-02-01T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/nothing-to-say-yet/</id>
+    <content type="html"></content>
+  </entry>
+  <entry>
+    <title>What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a pot of tea and far too many biscuits</title>
+    <link href="https://hillside-notes.example.com/notes/a-year-in-the-shed-notebook/"/>
+    <updated>2026-01-18T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/a-year-in-the-shed-notebook/</id>
+    <content type="html">&lt;p&gt;A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Thank you for the seed swap</title>
+    <link href="https://hillside-notes.example.com/notes/seed-swap/"/>
+    <updated>2025-11-15T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/seed-swap/</id>
+    <content type="html">&lt;p&gt;Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:&lt;/p&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/packet-tomato.jpg&quot; alt=&quot;Tomato seeds&quot;&gt;
+&lt;img src=&quot;/notes/pictures/packet-pea.webp&quot; alt=&quot;Pea seeds&quot;&gt;
+&lt;img src=&quot;/notes/pictures/packet-squash.png&quot; alt=&quot;Squash seeds&quot;&gt;
+&lt;img src=&quot;/notes/pictures/packet-bean.heic&quot; alt=&quot;Bean seeds&quot;&gt;&lt;/p&gt;
+&lt;p&gt;Bring your saved seeds to the next one in March.&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>We have a logo</title>
+    <link href="https://hillside-notes.example.com/notes/new-logo/"/>
+    <updated>2025-10-02T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/new-logo/</id>
+    <content type="html">&lt;p&gt;Our new logo is drawn as an SVG, so it stays sharp at any size:&lt;/p&gt;
+&lt;p&gt;&lt;img src=&quot;/notes/pictures/logo.svg&quot; alt=&quot;The Hillside Notes logo: a hill and a seedling&quot;&gt;&lt;/p&gt;
+</content>
+  </entry>
+  <entry>
+    <title>Tomatoes 🍅, crème brûlée and café at the harvest supper</title>
+    <link href="https://hillside-notes.example.com/notes/harvest-supper/"/>
+    <updated>2025-09-27T00:00:00.000Z</updated>
+    <id>https://hillside-notes.example.com/notes/harvest-supper/</id>
+    <content type="html">&lt;p&gt;The title spells &lt;em&gt;crème&lt;/em&gt;, &lt;em&gt;brûlée&lt;/em&gt; and &lt;em&gt;café&lt;/em&gt; with combining accents; this line spells them with the accented letters themselves.&lt;/p&gt;
+&lt;p&gt;The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽&lt;/p&gt;
+</content>
+  </entry>
+</feed>

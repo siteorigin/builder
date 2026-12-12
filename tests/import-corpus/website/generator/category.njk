@@ -1,0 +1,13 @@
+---
+layout: base.njk
+pagination:
+  data: collections.categories
+  size: 1
+  alias: category
+eleventyComputed:
+  title: "{{ category.name }}"
+permalink: "/notes/category/{{ category.name | slug }}/"
+---
+<h1>Notes filed under {{ category.name }}</h1>
+{%- set posts = category.posts %}
+{% include "post-list.njk" %}

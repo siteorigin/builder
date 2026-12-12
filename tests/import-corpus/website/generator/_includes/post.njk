@@ -1,0 +1,29 @@
+---
+layout: base.njk
+---
+<article class="post" dir="auto">
+  <header>
+    <h1>{{ title }}</h1>
+    <p class="post-meta"><time datetime="{{ page.date | isoDate }}">{{ page.date | readableDate }}</time>{% set by = { author: author, authors: authors } | byline %}{% if by %}, by {{ by }}{% endif %}</p>
+  </header>
+  {%- if image %}
+  <img class="featured" src="/notes/{{ image }}" alt="">
+  {%- endif %}
+{{ content | safe }}
+  <footer class="post-terms">
+    {%- if categories %}
+    <p>Filed under {% for c in categories %}<a href="/notes/category/{{ c | slug }}/" rel="category">{{ c }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    {%- endif %}
+    {%- if tags %}
+    <ul class="tags">{% for t in tags %}<li>#{{ t }}</li>{% endfor %}</ul>
+    {%- endif %}
+  </footer>
+</article>
+{%- set older = collections.posts | getNextCollectionItem(page) %}
+{%- set newer = collections.posts | getPreviousCollectionItem(page) %}
+{%- if older or newer %}
+<nav class="pager" aria-label="More notes">
+  {%- if newer %}<a rel="prev" href="{{ newer.url }}">Newer: {{ newer.data.title }}</a>{% endif %}
+  {%- if older %}<a rel="next" href="{{ older.url }}">Older: {{ older.data.title }}</a>{% endif %}
+</nav>
+{%- endif %}

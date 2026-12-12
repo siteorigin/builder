@@ -5,9 +5,9 @@
  * its review extracts it. A backup or dump of a WordPress network is read for its first site, as if the author chose it.
  * Check 6 applies too: nothing is written beside the file.
  */
-import { lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { identifyImport, type ImportKind } from '../../../src/main/import-kind';
@@ -19,7 +19,7 @@ import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readStaticSite } from '../../../src/main/posts-import/static-site';
 import { extractSiteZip } from '../../../src/main/posts-import/site-zip';
 import { knownPosts, readerPages } from '../../../src/main/posts-import/plan';
-import type { NetworkRead, ParsedSource, SourcePost } from '../../../src/main/posts-import/source';
+import { importedFolderId, type NetworkRead, type ParsedSource, type SourcePost } from '../../../src/main/posts-import/source';
 import { checkRead, HarnessFailure, harnessStep, isRefusal, READ_LIMIT_MS } from './import-harness';
 import { checkRecords } from './import-harness-sources';
 
@@ -63,9 +63,14 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
       return readMarkdownFolder(path, pages, undefined, undefined, known);
     case 'static-site': {
       if (!kind.zip) return readStaticSite(path, pages);
+      // Known by the ZIP file wherever it is extracted to, and what its extraction left out said first, as Import does
+      // (controller/posts-import.ts).
+      const name = basename(path);
+      const from = { key: `zip:${importedFolderId(realpathSync(path))}`, label: name.replace(/\.zip$/i, '') || name, name };
       const site = await extractSiteZip(path, kind.zip, scratch);
       try {
-        return await readStaticSite(site.dir, pages, undefined, { key: 'zip:fuzz', label: 'site', name: 'site.zip' });
+        const read = await readStaticSite(site.dir, pages, undefined, from);
+        return site.skipped.length ? { ...read, skipped: [...site.skipped, ...read.skipped] } : read;
       } finally {
         harnessStep(`Removing what ${path} was extracted to`, () => rmSync(site.dir, { recursive: true, force: true }));
       }
