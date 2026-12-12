@@ -8,7 +8,9 @@
  *    JavaScript's own errors (a TypeError, say), whose text would reach the review as if it were a reason;
  * 2. the read and the plan finish within a time limit;
  * 3. the import adds no diagnostic that blocks saving;
- * 4. importing the same file again and skipping what is there changes nothing, and updating it makes no duplicates;
+ * 4. importing the same file again and skipping what is there changes nothing, and updating it makes no duplicates. A
+ *    file past an import's limits (#3652) is imported again first, as its review says to, until nothing is left out:
+ *    each time brings only posts and pages that aren't there yet;
  * 5. Undo returns the project exactly as it was, and Redo brings the import back;
  * 6. the reader writes nothing beside the file it reads;
  * 7. for a file holding planted secrets (a WordPress seed's leak-check markers and password hashes, #3712), none of them
@@ -218,7 +220,13 @@ export function plantedLeaks(planted: readonly string[], state: ProjectState, di
 /** How many steps the project's History has applied. */
 const applied = (s: ProjectSession) => s.historyInfo().entries.filter((e) => e.applied).length;
 
-export type ImportOutcome = { refused: string } | { summary: ImportSummary };
+/** What came in, and for a file past an import's limits, what each import of it again brought. */
+export type ImportOutcome = { refused: string } | { summary: ImportSummary; rest?: ImportSummary[] };
+
+/** A line of the review saying an import left posts or pages out past its limit, which importing again brings. */
+const OVER_LIMIT = /: an import brings at most [\d,]+ new ones\. Import the same \w+ again afterwards to bring the rest\.$/;
+/** The most times a file past the limits is imported again, so a plan that never runs out stops the test. */
+const MAX_AGAIN = 10;
 
 /**
  * Import `file` into a new project made from a starter, run every check, and say what came in, or why the reader
@@ -256,6 +264,27 @@ export async function importAndCheck(
       { label: 'Import', source: 'user' }
     );
     expect(done, `importing ${file}`).toMatchObject({ ok: true });
+
+    // Past an import's limits, the same file again brings what was left out, and nothing that is already here.
+    const rest: ImportSummary[] = [];
+    for (let last = plan; last.skipped.some((line) => OVER_LIMIT.test(line));) {
+      expect(rest.length, `times ${file} was imported again to bring what its limits left out`).toBeLessThan(MAX_AGAIN);
+      const next = await readAndPlan(reader, file, s.state);
+      if ('refused' in next) throw new Error(`${file} was read once and refused the next time: ${next.refused}`);
+      const more = selectPlan(next.plan, 'skip');
+      expect(more.posts.length + more.pages.length, `posts and pages importing ${file} again brings`).toBeGreaterThan(0);
+      expect(
+        more.posts.filter((p) => p.existing).length + more.pages.filter((p) => p.existing).length,
+        `posts and pages already here that importing ${file} again brings`
+      ).toBe(0);
+      const brought = await s.apply(
+        { operations: planOperations(more, new Map(), [], { site: s.state.site }) },
+        { label: 'Import the rest', source: 'user' }
+      );
+      expect(brought, `importing ${file} again to bring the rest`).toMatchObject({ ok: true });
+      rest.push(summarize(more));
+      last = next.plan;
+    }
     const imported = structuredClone(s.state);
 
     // Check 7.
@@ -305,13 +334,14 @@ export async function importAndCheck(
       expect(s.state).toEqual(imported);
     }
 
-    // Check 5: the import is one History entry, which Undo takes back whole and Redo brings back.
-    expect((await s.undo()).ok).toBe(true);
+    // Check 5: the import is one History entry, which Undo takes back whole and Redo brings back; each import of the
+    // rest is one more.
+    for (let n = 0; n <= rest.length; n++) expect((await s.undo()).ok).toBe(true);
     expect(s.state, `the project after undoing the import of ${file}`).toEqual(before);
-    expect((await s.redo()).ok).toBe(true);
+    for (let n = 0; n <= rest.length; n++) expect((await s.redo()).ok).toBe(true);
     expect(s.state, `the project after redoing the import of ${file}`).toEqual(imported);
 
-    return { summary: summarize(plan) };
+    return rest.length ? { summary: summarize(plan), rest } : { summary: summarize(plan) };
   } finally {
     await s.close();
     rmSync(dir, { recursive: true, force: true });
