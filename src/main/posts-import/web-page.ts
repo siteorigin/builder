@@ -486,8 +486,7 @@ export async function readWebPage(
   if ((!words || LOADING.test(words)) && !media.items.length) {
     // A page with scripts may well be drawn by them (data for one isn't a script), and one that says it is loading is
     // waiting for them; one with neither shows only what was left out.
-    const scripted = files.scripts.length > 0 || /<script\b(?![^>]*\btype\s*=\s*["']?application\/(?:ld\+)?json)/i.test(html);
-    const what = words || scripted ? '' : leftOut(report);
+    const what = words || files.scripts.length || files.inline ? '' : leftOut(report);
     throw new Error(`${label} ${what ? leftOutPage(what) : EMPTY_PAGE}`);
   }
   notes.push(...reportNotes(report), ...links.list());

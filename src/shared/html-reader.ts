@@ -655,7 +655,7 @@ function parseHtml(
   const dropCount = (tag: string, attrs: Record<string, string>) => {
     // What a published page never shows on a large screen (an SVG sprite's icons) is nothing it shows left out.
     if (published && unseen(attrs, published)) return;
-    if (tag === 'button' || tag === 'select' || (tag === 'input' && attrs.type?.trim().toLowerCase() !== 'hidden')) report.forms++;
+    if (tag === 'button' || tag === 'select' || (tag === 'input' && attrs.type?.toLowerCase() !== 'hidden')) report.forms++;
     else if (tag === 'svg' || tag === 'math' || tag === 'canvas') report.drawings++;
     else if (['object', 'video', 'audio', 'embed', 'applet', 'frameset', 'frame'].includes(tag))
       noteEmbed(report, attrs.src ?? attrs.data ?? '');
@@ -687,8 +687,8 @@ function parseHtml(
       i = end < 0 ? n : end + 3;
       continue;
     }
-    // A drawing's CDATA is its text, whatever it holds, up to its own end.
-    if (dropping && FOREIGN.has(dropping.tag) && html.startsWith('<![CDATA[', i)) {
+    // A drawing's CDATA is its text, whatever it holds, up to its own end: never in a page's own markup inside it.
+    if (dropping && FOREIGN.has(dropping.tag) && !dropping.inner.some((t) => INTEGRATION.has(t)) && html.startsWith('<![CDATA[', i)) {
       const end = html.indexOf(']]>', i + 9);
       i = end < 0 ? n : end + 3;
       continue;
@@ -768,8 +768,9 @@ function parseHtml(
           continue;
         }
         // In a drawing, `</p>` and `</br>` end it as their start tags do (below).
-        // A template's content, this one's or one inside it, is kept apart from the page's: nothing in it ends it.
-        const apart = dropping.tag === 'template' || inner.includes('template');
+        // A template's content, this one's or one inside it, is kept apart from the page's: nothing in it ends it. (A
+        // drawing's own `<template>` is no template.)
+        const apart = dropping.tag === 'template' || (!FOREIGN.has(dropping.tag) && inner.includes('template'));
         const breaks = !apart && FOREIGN.has(dropping.tag) && (tag === 'p' || tag === 'br') && !inner.some((t) => INTEGRATION.has(t));
         // A stray end tag is nothing; one of an element around it ends it too, and is read as any other.
         if (!breaks && (apart || indexOfOpen([tag]) < 0)) continue;
@@ -784,8 +785,9 @@ function parseHtml(
       continue;
     }
     if (dropping?.hidden) {
-      // One closed at once (an SVG's own `<title/>`) holds no text.
-      if (RAW.has(tag) && !selfClosing) i = rawEnd(html, tag, i);
+      // One in a drawing closed at once (an SVG's own `<title/>`) holds no text; a page's own element is never closed so.
+      const drawn = dropping.inner.includes('svg') || dropping.inner.includes('math');
+      if (RAW.has(tag) && !(selfClosing && drawn)) i = rawEnd(html, tag, i);
       else if (!VOID.has(tag) && !selfClosing && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
       continue;
     }
@@ -917,12 +919,13 @@ function parseHtml(
  * another button.
  */
 function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, attrs: Record<string, string>, inTable: boolean): boolean {
-  if (dropping.inner.includes('template')) return false;
   if (FOREIGN.has(dropping.tag))
     return (
       !dropping.inner.some((t) => INTEGRATION.has(t)) &&
       (BREAKOUT.has(tag) || (tag === 'font' && ['color', 'face', 'size'].some((a) => Object.hasOwn(attrs, a))))
     );
+  // Nothing in a template inside it ends it.
+  if (dropping.inner.includes('template')) return false;
   if (dropping.tag === 'select')
     return tag === 'select' || tag === 'input' || tag === 'keygen' || tag === 'textarea' || (inTable && TABLE_PARTS.has(tag));
   return dropping.tag === 'button' && tag === 'button';

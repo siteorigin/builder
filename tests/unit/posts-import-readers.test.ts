@@ -175,6 +175,16 @@ describe('the HTML reader', () => {
     expect(plain('<div><template></div>X</template>Y</div>')).toBe('Y');
     // A drawing's CDATA is its text, whatever markup it seems to hold.
     expect(plain('<svg><text><![CDATA[> <p>Drawing label</p>]]></text></svg><p>Article</p>')).toBe('Article');
+    // Only a drawing's own CDATA is read whole, and a drawing's own `<template>` is no template.
+    expect(plain('<svg><foreignObject><div><![CDATA[> </div></foreignObject></svg><p>Article</p>')).toBe('Article');
+    expect(plain('<svg><template><p>Article</p></template></svg>')).toBe('Article');
+    // A page's body breaking out of a drawing is nothing, as its head is.
+    expect(plain('<svg><body></svg><p>Article</p>')).toBe('Article');
+    // A menu ends at a field.
+    expect(plain('<p><select><option>A<keygen>B</p>')).toBe('B');
+    // Table parts with no table around them stay where they are.
+    expect(plain('<p>Article</p><tr><tbody>')).toBe('Article');
+    expect(plain('<p>Article</p><tbody><table>')).toBe('Article');
     // A menu ends at a table's part only in a table.
     expect(plain('<p>Before<select><option>A<td>B</select>After</p>')).toBe('BeforeAfter');
   });

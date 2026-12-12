@@ -366,11 +366,13 @@ export function pageParts(
 
 /**
  * The local files a page names in its markup beside its text: its stylesheets and its scripts, as written; and the
- * address it reads every other one from (`<base href>`), when it sets one.
+ * address it reads every other one from (`<base href>`), when it sets one. `inline`: how many scripts are written into
+ * the page itself (#5561), never data for one (JSON).
  */
-export function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
+export function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; inline: number; base: string | null } {
   const stylesheets: string[] = [];
   const scripts: string[] = [];
+  let inline = 0;
   let base: string | null | undefined;
   // Its tags as they are: comments and the text of scripts and styles are none, and what shows without scripts names files.
   for (const t of tagsOf(html)) {
@@ -382,8 +384,9 @@ export function pageFiles(html: string): { stylesheets: string[]; scripts: strin
     else if (t.name === 'link' && (a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href)
       stylesheets.push(a.href.trim());
     else if (t.name === 'script' && a.src?.trim()) scripts.push(a.src.trim());
+    else if (t.name === 'script' && !/^application\/(?:ld\+)?json$/i.test(a.type?.trim() ?? '')) inline++;
   }
-  return { stylesheets, scripts, base: base ?? null };
+  return { stylesheets, scripts, inline, base: base ?? null };
 }
 
 /**

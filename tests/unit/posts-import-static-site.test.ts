@@ -252,8 +252,11 @@ describe('reading a plain static website (#4562)', () => {
     expect(pageFiles('<script src=a.js></script><link rel=stylesheet href=real.css><script src=b.js></script><base href="/">')).toEqual({
       stylesheets: ['real.css'],
       scripts: ['a.js', 'b.js'],
+      inline: 0,
       base: '/'
     });
+    // A script written into the page counts, data for one never (#5561).
+    expect(pageFiles('<script>go()</script><script type="application/ld+json">{}</script><script type=module>x()</script>').inline).toBe(2);
     // Two navigation bars both go; one never closed stays.
     expect(pageParts('<body><nav>A</nav><p>Text</p><nav>B</nav></body>').body).toBe('<p>Text</p>');
     expect(stylesheetRefs('a { background: url( "x.png" ) } b { background: url(y.png) }').urls).toEqual(['x.png', 'y.png']);

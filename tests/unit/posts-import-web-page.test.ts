@@ -542,6 +542,19 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
     await expect(
       readWebPage('<body><svg></svg><script type="application/ld+json">{}</script></body>', 'https://x.example/a', {})
     ).rejects.toThrow(leftOutPage('a drawing'));
+    // A script named in a comment is no script, and one with a `data-type` attribute is still one.
+    await expect(readWebPage('<body><svg></svg><!-- <script> --></body>', 'https://x.example/a', {})).rejects.toThrow(
+      leftOutPage('a drawing')
+    );
+    await expect(
+      readWebPage(
+        '<body><svg></svg><script data-type="application/json">document.body.append("Hours")</script></body>',
+        'https://x.example/a',
+        {}
+      )
+    ).rejects.toThrow(EMPTY_PAGE);
+    // A hidden element's own text area is text up to its end, whatever it holds.
+    expect(await read('<div hidden><textarea/></div><p>Decoy</p></textarea></div><p>Article</p>')).toBe('Article');
     await expect(readWebPage('<p><button>Go</button><svg></svg><svg></svg></p>', 'https://x.example/a', {})).rejects.toThrow(
       leftOutPage('drawings and a form field or button')
     );
