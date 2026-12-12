@@ -58,7 +58,9 @@ const env = vi.hoisted(() => ({
   /** What each build was asked for, in order. */
   asked: [] as unknown[],
   /** The copy the last build was made from, while it is built. */
-  buildDir: ''
+  buildDir: '',
+  /** Each page's server node and client script, as SvelteKit builds them (#5516). */
+  nodes: false
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -107,6 +109,20 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     }
     mkdirSync(join(out, '_app'), { recursive: true });
     writeFileSync(join(out, '_app/app.js'), `// ${digest(sources.filter((f) => !f.endsWith('+page.svelte')))}\n`);
+    if (env.nodes)
+      filesIn(join(dir, 'src/routes'))
+        .filter((f) => f.endsWith('+page.svelte'))
+        .forEach((f, i) => {
+          const route = dirname(f) === '.' ? '' : `${dirname(f)}/`;
+          const script = `_app/immutable/nodes/${i + 2}.abc.js`;
+          mkdirSync(join(out, '_app/immutable/nodes'), { recursive: true });
+          writeFileSync(join(out, script), `export const words = ${JSON.stringify(`Built ${f}`)};`);
+          mkdirSync(join(dir, '.svelte-kit/output/server/nodes'), { recursive: true });
+          writeFileSync(
+            join(dir, '.svelte-kit/output/server/nodes', `${i + 2}.js`),
+            `export const component = async () => (await import('../entries/pages/${route}_page.svelte.js')).default;\nexport const imports = [${JSON.stringify(script)}];\n`
+          );
+        });
     return { ok: true, logs: [], exited: true };
   }
 }));
@@ -140,7 +156,7 @@ type PublishedAttest = import('../../src/main/editorial/keys').PublishedAttest;
 const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.write'];
 const { fakeCloudflare } = await import('./fake-cloudflare');
 const { hashSitePassword } = await import('@shared/site-visibility');
-const { isWorkerGate } = await import('../../src/main/password-gate-worker');
+const { isPagesRouteGate, isWorkerGate } = await import('../../src/main/password-gate-worker');
 const { builtinFormRuntimeJs, isPagesFormWorker, pagesFormRoutesJson } = await import('@generator/builtin-forms');
 const { withBuiltin } = await import('./helpers/builtin-form');
 type HostingProgress = import('@shared/hosting').HostingProgress;
@@ -160,6 +176,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.duringBuild = null;
   env.builds = 0;
+  env.nodes = false;
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -208,7 +225,16 @@ const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFi
  * under a sub-path, `redirect` keeps an old address working (/old/ to /contact/), and `form` puts a contact form on
  * Contact, posting to an endpoint.
  */
-type SiteOptions = { node?: boolean; base?: string; redirect?: boolean; form?: boolean; password?: string; builtinForm?: boolean };
+type SiteOptions = {
+  node?: boolean;
+  base?: string;
+  redirect?: boolean;
+  form?: boolean;
+  password?: string;
+  builtinForm?: boolean;
+  /** The About page asks for this password, the site staying Public (#5515). */
+  pagePassword?: string;
+};
 async function site(opts: SiteOptions = {}) {
   return open(await created(`site ${JSON.stringify(opts)}`, () => siteState(opts)));
 }
@@ -221,6 +247,13 @@ async function siteState(opts: SiteOptions) {
     state = applyOperations(state, [
       { type: 'site.update', visibility: 'password', password: await hashSitePassword(opts.password) }
     ]).state;
+  if (opts.pagePassword) {
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    state = applyOperations(state, [
+      { type: 'site.update', password: await hashSitePassword(opts.pagePassword) },
+      { type: 'page.update', pageId: about.id, passwordProtected: true }
+    ]).state;
+  }
   if (opts.form) {
     const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
     const node = makeInstance(state.components[installComponent(state, 'contact.form')], {
@@ -2614,6 +2647,110 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('publishing a Public website with password protected pages to Cloudflare Pages (#5516)', () => {
+  const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
+  const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function pagesOnPages() {
+    env.nodes = true;
+    const cf = fakeCloudflare({ token: CF_TOKEN });
+    cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
+    cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-7qx.pages.dev' }]);
+    vi.stubGlobal('fetch', cf.fetch);
+    const at = await site({ pagePassword: 'harbour-pass' });
+    const fresh = new Controller(() => null);
+    controllers.push(fresh);
+    at.c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
+    expect(await at.c.hostingConnect('cloudflare', CF_TOKEN)).toMatchObject({ ok: true });
+    const set = await at.c.hostingSetBinding({
+      provider: 'cloudflare',
+      accountId: ACCOUNT,
+      kind: 'pages',
+      siteId: 'bookshop',
+      siteName: 'bookshop',
+      mode: 'static'
+    });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, cf, binding: set.binding };
+  }
+
+  it('deploys the check of those pages alone, with the project set to fail closed', async () => {
+    const { c, cf } = await pagesOnPages();
+    const r = await publish(c, 'cf-pages');
+    if (!r.ok) throw new Error(r.message);
+    const [deployed] = cf.deployments;
+    const gate = deployed.worker!.modules['_worker.js'].text;
+    expect(isPagesRouteGate(gate)).toBe(true);
+    expect(Object.keys(deployed.manifest)).not.toContain('/_worker.js');
+    expect(cf.projects.get(ACCOUNT)![0].failOpen).toBe(false);
+    expect(JSON.stringify(cf.deployments)).not.toContain('harbour-pass');
+    // As Pages would run it: About asks for the password, Home is the files' own answer.
+    const file = join(temp('gate'), 'worker.mjs');
+    writeFileSync(file, gate);
+    const worker = (await import(pathToFileURL(file).href)) as { default: { fetch: (r: Request, e: unknown) => Promise<Response> } };
+    const files = { ASSETS: { fetch: async () => new Response('<h1>Page</h1>', { headers: { 'content-type': 'text/html' } }) } };
+    expect((await worker.default.fetch(new Request('https://bookshop-7qx.pages.dev/about/'), files)).status).toBe(401);
+    expect((await worker.default.fetch(new Request('https://bookshop-7qx.pages.dev/'), files)).status).toBe(200);
+  });
+
+  it('puts nothing live with a password changed while it was published', async () => {
+    const { c, cf } = await pagesOnPages();
+    let changed = false;
+    let uploaded = false;
+    let reads = 0;
+    cf.hook = async (r) => {
+      if (r.path.startsWith('/pages/assets/upsert-hashes')) uploaded = true;
+      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 2) {
+        changed = true;
+        expect((await c.apply({ operations: [{ type: 'site.update', password: await hashSitePassword('another-pass') }] })).ok).toBe(true);
+      }
+      return undefined;
+    };
+    const r = await publish(c, 'cf-rotated');
+    expect(changed).toBe(true);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('password changed while it was being published') });
+    expect(cf.deployments).toEqual([]);
+  });
+
+  it('puts nothing live open at a page protected while it was published', async () => {
+    const { c, cf } = await pagesOnPages();
+    // Nothing protected as it is built, so the website goes without a check: the first page protected meanwhile stops it.
+    const about = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/about/')!;
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: about.id, passwordProtected: false }] })).ok).toBe(true);
+    const contact = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/contact/')!;
+    let changed = false;
+    let uploaded = false;
+    let reads = 0;
+    cf.hook = async (r) => {
+      if (r.path.startsWith('/pages/assets/upsert-hashes')) uploaded = true;
+      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 1) {
+        changed = true;
+        expect((await c.apply({ operations: [{ type: 'page.update', pageId: contact.id, passwordProtected: true }] })).ok).toBe(true);
+      }
+      return undefined;
+    };
+    const r = await publish(c, 'cf-protected-since');
+    expect(changed).toBe(true);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('password protected while the website was being published') });
+    expect(cf.deployments).toEqual([]);
+  });
+
+  it('makes no preview and offers no rollback while those pages ask for the password', async () => {
+    const { c, cf, binding } = await pagesOnPages();
+    expect(await c.hostingPublish({ bindingId: binding.id, mode: 'static', id: 'pv', intent: { kind: 'preview' } })).toMatchObject({
+      ok: false,
+      code: 'unsupported-target',
+      message: expect.stringContaining('password protected pages can’t be published as a preview')
+    });
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Rolling back isn’t offered while pages are password protected')
+    });
+    expect(cf.deployments).toEqual([]);
   });
 });
 

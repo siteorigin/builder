@@ -5,7 +5,9 @@
  * - A static website: a `_worker.js` at the root of its files (Pages' advanced mode). Pages runs it for every request
  *   when the deployment has no `_routes.json`, and never serves it as a file; it hands what a visitor with a session
  *   asks for to the files (`env.ASSETS`), whose `_redirects` and `_headers` still apply. Publish › Cloudflare Pages
- *   sends it as a part of its own (hosting/cloudflare.ts), as `wrangler pages deploy` does.
+ *   sends it as a part of its own (hosting/cloudflare.ts), as `wrangler pages deploy` does. While the site is Public
+ *   with password protected pages (#5515, #5516), its route variant asks for the password only at those pages'
+ *   addresses and the scripts that hold their words, and hands every other request to the files as it was asked.
  * - A full site on a Worker (adapter-cloudflare): its entry is kept as WORKER_SITE_MODULE and replaced by the check,
  *   which hands a visitor with a session to it, and its wrangler.json runs the Worker before its static assets
  *   (`run_worker_first`), which would otherwise be sent as they are. As with Maintenance (maintenance.ts), the check
@@ -27,6 +29,7 @@ import {
   lockPageFiles,
   lockPageHtml,
   NEXT_MARK,
+  pageClientFiles,
   PasswordBuildError,
   SESSION_COOKIE,
   SESSION_SECONDS,
@@ -44,8 +47,17 @@ export const WORKER_GATE_NOTE =
 /** The files at the root of a static website that would take the gate's place, or route requests around it. */
 export const PAGES_SERVER_FILES = ['_worker.js', '_worker.bundle', '_routes.json'] as const;
 
-/** Whether `text` is a check this module wrote. */
+/**
+ * The first line of the check a Public static website on Cloudflare Pages runs while only some of its pages are
+ * password protected (#5515, #5516): it asks for the password at their addresses alone.
+ */
+export const PAGES_ROUTE_GATE_NOTE =
+  '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
+
+/** Whether `text` is a check this module wrote for a whole site. */
 export const isWorkerGate = (text: string): boolean => text.startsWith(WORKER_GATE_NOTE);
+/** Whether `text` is a check this module wrote for some pages of a static website on Cloudflare Pages (#5516). */
+export const isPagesRouteGate = (text: string): boolean => text.startsWith(PAGES_ROUTE_GATE_NOTE);
 
 /**
  * The first rule of a `_redirects` (`text`) that answers one address with another's content (status 200, Cloudflare's
@@ -83,6 +95,18 @@ export interface WorkerGateOptions {
    * address for a visitor with a session, and a visitor without one is refused before anything they send is read.
    */
   forms?: string;
+  /**
+   * On Pages, only some pages protected (#5516): their routes ("/wholesale/") and the files under the base path that
+   * hold their words ("_app/immutable/nodes/3.abc.js"). Only those ask for the password; every other address goes to
+   * the files as it was asked, without the session being looked at.
+   */
+  guard?: PagesRouteGuard;
+}
+
+/** What a Pages check guards while only some pages are protected (#5516). */
+export interface PagesRouteGuard {
+  routes: readonly string[];
+  files: readonly string[];
 }
 
 /** The check a Cloudflare site runs in front of everything (see the top of this file). */
@@ -91,7 +115,9 @@ export function workerPasswordModule(o: WorkerGateOptions): string {
     throw new PasswordBuildError(
       'The site’s password was kept in a way Cloudflare can’t check. Set it again under Site visibility, then publish again.'
     );
-  return `${WORKER_GATE_NOTE}${o.site ? `import site from ${JSON.stringify(`./${o.site}`)};\n` : ''}
+  if (o.guard && o.site) throw new Error('Only a static website on Cloudflare Pages protects some pages of its own.');
+  const guard = o.guard ?? null;
+  return `${guard ? PAGES_ROUTE_GATE_NOTE : WORKER_GATE_NOTE}${o.site ? `import site from ${JSON.stringify(`./${o.site}`)};\n` : ''}
 const LOCK = ${JSON.stringify(o.lock)};
 const LOCK_HEADERS = ${JSON.stringify(LOCK_HEADERS)};
 const NEXT_MARK = ${JSON.stringify(NEXT_MARK)};
@@ -102,8 +128,38 @@ const BASE = ${JSON.stringify(o.base)};
 const UNLOCK = BASE + ${JSON.stringify(UNLOCK_PATH)};
 const BINDING = ${JSON.stringify(o.binding)};
 // The lock page's own files, by the address each is served at: the only ones sent before the check.
-const OPEN = new Set(${JSON.stringify(o.files.map((f) => `${o.base}/${f}`))});
-// The password's salted PBKDF2-SHA256 hash, and the key sessions are signed with, made for this build.
+const OPEN = new Set(${JSON.stringify(guard ? [] : o.files.map((f) => `${o.base}/${f}`))});
+${
+  guard
+    ? `// Only some pages protected: their routes, and the files that hold their words. Addresses are compared as Pages may
+// serve them, whatever their case, slashes doubled or written backwards.
+const canonical = (address) => address.replace(/\\\\/g, '/').replace(/\\/{2,}/g, '/').toLowerCase();
+// The files sit at the deployment's root, wherever the site's base path puts its links: each is guarded with and
+// without it.
+const GUARDED_ROUTES = new Set(${JSON.stringify(
+        atBoth(
+          o.base,
+          guard.routes.map((r) => r.replace(/\/+$/, ''))
+        )
+      )}.map(canonical));
+const GUARDED_FILES = new Set(${JSON.stringify(
+        atBoth(
+          o.base,
+          guard.files.map((f) => `/${f}`)
+        )
+      )}.map(canonical));
+// Whether an address (decoded) is one a protected page is served at: its route with or without its trailing slash, its
+// page file, its data for client-side navigation, or a file that holds its words.
+const guarded = (address) => {
+	// A compressed copy beside a file holds the same words.
+	const at = canonical(address).replace(/\\.(?:gz|br|zst)$/, '');
+	if (GUARDED_FILES.has(at)) return true;
+	const route = at.replace(/\\/(?:__data\\.json|index(?:\\.html)?(?:\\.md)?)$/, '').replace(/\\.html$/, '').replace(/\\/+$/, '');
+	return GUARDED_ROUTES.has(route);
+};
+`
+    : ''
+}// The password's salted PBKDF2-SHA256 hash, and the key sessions are signed with, made for this build.
 const PASSWORD = ${JSON.stringify({ iterations: o.password.iterations, salt: o.password.salt, hash: o.password.hash })};
 const KEY = ${JSON.stringify(o.key)};
 // Nothing a visitor with a session is sent is kept by a shared cache, or used by the browser without asking again.
@@ -221,7 +277,7 @@ const unlock = async (request) => {
 };
 
 ${
-  o.forms
+  o.forms && !guard
     ? `// A message to the form handler without a session: refused, as JSON to the form's own code (which asks for it).
 const lockedForm = (request) => {
 	if ((request.headers.get('accept') ?? '').includes('application/json'))
@@ -242,7 +298,7 @@ const lockedForm = (request) => {
 `
     : ''
 }// What the site answered, kept private: it may say it can be cached, but not past the password.
-const privately = (response) => {
+const privately = (response, noindex = false) => {
 	// A connection the site took over (a WebSocket) is passed on as it is: it carries nothing to cache.
 	if (response.status === 101 || response.webSocket) return response;
 	const out = new Response(response.body, response);
@@ -251,10 +307,21 @@ const privately = (response) => {
 	out.headers.set('cache-control', type === 'text/html' || !response.ok ? PRIVATE_PAGE : PRIVATE);
 	// Nor may a CDN keep it by a header of its own.
 	for (const name of ['cdn-cache-control', 'cloudflare-cdn-cache-control', 'surrogate-control', 'expires']) out.headers.delete(name);
+	// A protected page of an open site, kept out of search engines as its page says.
+	if (noindex) out.headers.set('x-robots-tag', 'noindex');
 	return out;
 };
 
-export default {
+${guard ? routeFetch(o.forms) : siteFetch(o)}`;
+}
+
+/** `paths` (each from the root, "/x"), under the base path `base` and, when there is one, without it too. */
+const atBoth = (base: string, paths: readonly string[]): string[] => [
+  ...new Set([...paths.map((p) => `${base}${p}`), ...(base ? paths : [])])
+];
+
+/** The handler of a check in front of a whole site (see the top of this file). */
+const siteFetch = (o: WorkerGateOptions) => `export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		let pathname = url.pathname;
@@ -290,7 +357,39 @@ ${
 	}
 };
 `;
-}
+
+/**
+ * The handler of a Pages check while only some pages are protected (#5516): any other address goes to the files (or
+ * the site's form handler, `forms`) as it was asked, without a session looked at or a header changed; a protected one
+ * asks for the password, and is sent privately, kept out of search engines, once it is given.
+ */
+const routeFetch = (forms: string | undefined) => `export default {
+	async fetch(request, env) {
+		const url = new URL(request.url);
+		let pathname = url.pathname;
+		// An address that can't be read is treated as a protected one: it may name one.
+		let unread = false;
+		try {
+			pathname = decodeURIComponent(pathname);
+		} catch {
+			unread = true;
+		}
+		let open = false;
+		try {
+			// The password is taken only at its own address, before any session is looked at, so it never reaches the site.
+			if (url.pathname === UNLOCK) return await unlock(request);
+			open = !unread && !guarded(pathname);
+			if (!open && !(await hasSession(request))) return lockPage(request, within(url.pathname + url.search), false);
+		} catch (e) {
+			// Anything that goes wrong in the check keeps the visitor out.
+			console.error(\`The password check failed, so the visitor was shown the lock page: \${e instanceof Error ? e.message : e}\`);
+			return lockPage(request, \`\${BASE}/\`, false);
+		}
+		if (open) return ${forms ? '(url.pathname === FORM_PATH ? formRoute(request, env) : env[BINDING].fetch(request))' : 'env[BINDING].fetch(request)'};
+		return privately(await env[BINDING].fetch(request), true);
+	}
+};
+`;
 
 const unexpected = (what: string) => () =>
   new PasswordBuildError(
@@ -305,8 +404,20 @@ async function notFoundPage(pagesRoot: string, fail: () => Error): Promise<strin
 }
 
 /**
+ * What a static website built in `out` (its pages at its root) from the staged project `project` guards on Cloudflare
+ * Pages while only the pages at `routes` are protected (#5516): those routes, and the client files that hold their
+ * words, read from the build's server nodes as a Node.js server's are (password-gate.ts guardedClientFiles). Throws
+ * PasswordBuildError when a protected page's own script can't be found, so its words are never left open.
+ */
+export async function pagesRouteGuard(project: string, out: string, routes: readonly string[]): Promise<PagesRouteGuard> {
+  const files = await pageClientFiles(join(project, '.svelte-kit', 'output', 'server', 'nodes'), out, routes, unexpected('static website'));
+  return { routes: [...routes], files };
+}
+
+/**
  * Put the password check in front of the static website built in `out` (its pages at its root) for Cloudflare Pages:
- * PAGES_GATE_FILE beside them, with the site's built-in form handler past it while `forms` (#5509). Throws
+ * PAGES_GATE_FILE beside them, with the site's built-in form handler past it while `forms` (#5509). With `guard`, only
+ * some pages are protected (#5516), and the check asks for the password at their addresses alone. Throws
  * PasswordBuildError when the website already has a file Pages would run or route by in its place. Returns the session
  * key, for the export's own checks.
  */
@@ -315,7 +426,8 @@ export async function protectPagesSite(
   base: string,
   state: ProjectState,
   password: SitePassword,
-  forms = false
+  forms = false,
+  guard: PagesRouteGuard | null = null
 ): Promise<{ key: string }> {
   for (const name of PAGES_SERVER_FILES)
     if (await fs.lstat(join(out, name)).catch(() => null))
@@ -325,8 +437,9 @@ export async function protectPagesSite(
   const proxied = rewriteRule(await fs.readFile(join(out, '_redirects'), 'utf8').catch(() => ''));
   if (proxied) throw rewriteStop(proxied, 'Cloudflare Pages');
   const fail = unexpected('static website');
-  const lock = lockPageHtml(state, base, await notFoundPage(out, fail));
-  const files = await lockPageFiles([out], base, lock, fail);
+  const lock = lockPageHtml(state, base, await notFoundPage(out, fail), guard ? 'page' : 'site');
+  // Only some pages protected (#5516): the rest of the site, the lock page's own files among it, is sent as it is.
+  const files = guard ? [] : await lockPageFiles([out], base, lock, fail);
   const key = randomBytes(32).toString('base64url');
   await fs.writeFile(
     join(out, PAGES_GATE_FILE),
@@ -338,7 +451,8 @@ export async function protectPagesSite(
       key,
       binding: 'ASSETS',
       site: null,
-      ...(forms ? { forms: pagesFormRouteJs(base) } : {})
+      ...(forms ? { forms: pagesFormRouteJs(base) } : {}),
+      ...(guard ? { guard } : {})
     })
   );
   return { key };

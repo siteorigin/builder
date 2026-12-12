@@ -120,6 +120,7 @@ import { PublishScripts } from './PublishScripts';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishPreview } from './PublishPreview';
 import { PublishDestinations } from './PublishDestinations';
+import { pagesRouteGated } from '@shared/route-protection';
 import { passwordProtected } from '@shared/site-visibility';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 import { PublishRollback } from './PublishRollback';
@@ -1321,6 +1322,8 @@ export function PublishPanel({
   );
   // Password protected makes no preview (#3882).
   const siteSettings = useStore((s) => s.snapshot?.state.site);
+  // A Pages project's website with password protected pages (#5516): no preview is made of it.
+  const pagesProtected = useStore((s) => !!s.snapshot && pagesRouteGated(s.snapshot.state, binding?.kind));
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
   useLayoutEffect(() => {
     if (hosting.busy && document.activeElement === document.body) document.querySelector<HTMLElement>('.modal .export-cancel')?.focus();
@@ -2179,6 +2182,7 @@ export function PublishPanel({
               // Discarding builds nothing: only what holds the target, never a setting the next publish needs first.
               discardDisabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget || hosting.held}
               protectedSite={!!siteSettings && passwordProtected(siteSettings)}
+              protectedPages={pagesProtected}
               discarding={hosting.discarding}
               onPreview={() => onPublish({ intent: { kind: 'preview' } })}
               onPromote={(deployId) => onPublish({ intent: { kind: 'promote', deployId } })}

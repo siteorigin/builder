@@ -2478,8 +2478,10 @@ export const PAGE_PASSWORD_CODE = 'PAGE_PASSWORD_UNCHECKED';
 
 /**
  * The password protected pages and collections of a Public site (#5515) whose password the website, as it is built,
- * can't check: a static website is plain files, and a full site published to `host` (when given) runs on the host's own
- * server code, where SiteOrigin Builder adds no check yet; only a Node.js server export does. Each goes out open to
+ * can't check: a static website is plain files, unless it goes to Cloudflare Pages (`host` 'cloudflare': published to
+ * a Pages project, or exported for one), whose `_worker.js` checks it (#5516); and a full site published to `host`
+ * (when given) runs on the host's own server code, where SiteOrigin Builder adds no check yet; only a Node.js server
+ * export does. Each goes out open to
  * anyone with its address, though still left out of search engines, the sitemap, the feeds and site search. A warning,
  * never a stop, as the author may protect it at the host. A Node.js server with no password set is warned of too, as
  * its export stops; and a protected page whose version in another language is public, which gives it away.
@@ -2495,24 +2497,29 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
     ...pages.map((p) => ({ name: `“${p.title || p.route}”`, owner: { kind: 'page', id: p.id } })),
     ...shown.map((c) => ({ name: `The “${c.name || c.id}” collection`, owner: { kind: 'collection', id: c.id } }))
   ];
-  const checked = runsOnNode(state.site) && !host;
+  const node = runsOnNode(state.site);
+  const checked = node ? !host : host === 'cloudflare';
   if (!checked)
     for (const { name, owner } of named)
       out.push({
         severity: 'warning',
         code: PAGE_PASSWORD_CODE,
         message: `${name} asks for a password, but ${
-          host && runsOnNode(state.site)
+          host && node
             ? `SiteOrigin Builder can’t check one on ${HOSTING_PROVIDER_LABELS[host]} yet`
             : 'a static website is plain files that can’t check one'
-        }, so anyone with its address can open it. It is still left out of search engines, the sitemap, the feeds and site search. To check the password, choose Site with server in Site settings, under Deployment, and export the site as a Node.js server.`,
+        }, so anyone with its address can open it. It is still left out of search engines, the sitemap, the feeds and site search. To check the password, ${
+          node
+            ? 'export the site as a Node.js server.'
+            : 'publish the site to Cloudflare Pages or export it for Cloudflare Pages, or choose Site with server in Site settings, under Deployment, and export the site as a Node.js server.'
+        }`,
         owner
       });
   else if (!sitePassword(state.site))
     out.push({
       severity: 'warning',
       code: PAGE_PASSWORD_CODE,
-      message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be exported. Set one in Site settings, under Site visibility.`,
+      message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be published or exported. Set one in Site settings, under Site visibility.`,
       site: 'visibility'
     });
   // A protected page or collection whose version in another language is public shows its words there: each such

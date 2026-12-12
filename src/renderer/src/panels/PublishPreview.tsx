@@ -21,6 +21,7 @@ export function PublishPreview({
   disabled,
   discardDisabled,
   protectedSite,
+  protectedPages = false,
   discarding,
   onPreview,
   onPromote,
@@ -35,6 +36,8 @@ export function PublishPreview({
   discardDisabled: boolean;
   /** Password protected: no preview is made of it. */
   protectedSite: boolean;
+  /** Password protected pages on a Cloudflare Pages project (#5516): no preview is made of it either. */
+  protectedPages?: boolean;
   discarding: boolean;
   onPreview(): void;
   onPromote(deployId: string): void;
@@ -53,7 +56,7 @@ export function PublishPreview({
     }
   };
   const off = disabled || discarding;
-  const newOff = off || protectedSite;
+  const newOff = off || protectedSite || protectedPages;
   const discardOff = discardDisabled || discarding;
   const said = copied && preview && copied.url === preview.url ? copied : null;
   return (
@@ -130,9 +133,11 @@ export function PublishPreview({
           </button>
         </p>
       )}
-      {protectedSite && (
+      {(protectedSite || protectedPages) && (
         <p className="faint" data-testid="publish-preview-protected">
-          A Password protected website can’t be published as a preview.
+          {protectedSite
+            ? 'A Password protected website can’t be published as a preview.'
+            : 'A website with password protected pages can’t be published as a preview on Cloudflare Pages.'}
         </p>
       )}
     </div>

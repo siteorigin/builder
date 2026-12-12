@@ -768,6 +768,8 @@ export interface DeployBuiltOptions {
   netlifyForms?: boolean;
   /** Handed to the adapter (DeployRequest.pagesForms): the website carries the handler of its built-in forms for Pages. */
   pagesForms?: boolean;
+  /** Handed to the adapter (DeployRequest.pagesRouteGate): the website carries the check for its protected pages on Pages. */
+  pagesRouteGate?: boolean;
   /** What the adapter says the author has to do at the host (DeployRequest.warn), with no secret in it. */
   warn?(message: string): void;
   /** What earlier listings learnt of the contents they read (DeployMemo): the app's own unless a test gives one. */
@@ -905,6 +907,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),
     ...(opts.netlifyForms ? { netlifyForms: true as const } : {}),
     ...(opts.pagesForms ? { pagesForms: true as const } : {}),
+    ...(opts.pagesRouteGate ? { pagesRouteGate: true as const } : {}),
     ...(opts.warn ? { warn: (message: string) => opts.warn!(redact(message)) } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);

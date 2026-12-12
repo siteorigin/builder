@@ -11,6 +11,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { ExportNote } from '@shared/api';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { HandoverPublication, ProjectState } from '@shared/types';
+import { publishedState } from '@engine/published-state';
 import type { WebServerHostReport } from '@shared/web-server-app';
 import { formPrint, formTestPage, formTestPages, websiteForms } from '@pipeline/website-forms';
 import { isHoldingWebsite } from '@generator/holding';
@@ -39,6 +40,14 @@ import {
   sitePassword,
   type PasswordHost
 } from '@shared/site-visibility';
+import {
+  PAGES_PREVIEW_ROUTES_PROTECTED,
+  PAGES_PROTECTED_SINCE,
+  PAGES_ROLLBACK_ROUTES_PROTECTED,
+  pagesRouteGated,
+  protectedRoutes,
+  routeProtectionApplies
+} from '@shared/route-protection';
 import { ProjectSession } from '../project/session';
 import { opaqueOk, readRemoteState, writeRemoteState, type RemoteState } from '../remote/binding';
 import {
@@ -308,6 +317,16 @@ const ADDRESS_MS = 20_000;
 
 /** The longest a host is given to remove a preview (#3882). */
 const PREVIEW_DISCARD_MS = 30_000;
+/**
+ * Whether `now` protects an address the website built from `built` doesn't (#5516): one turned on while it was built
+ * or sent, which would go live open. The whole site made Password protected meanwhile is one too.
+ */
+function newlyProtected(built: ProjectState, now: ProjectState): boolean {
+  if (passwordProtected(now.site) && !passwordProtected(built.site)) return true;
+  if (!routeProtectionApplies(now.site)) return false;
+  const before = new Set(protectedRoutes(publishedState(built)));
+  return protectedRoutes(publishedState(now)).some((route) => !before.has(route));
+}
 /** A Password protected website as a preview (#3882): none is made. */
 const PREVIEW_PROTECTED =
   'A Password protected website can’t be published as a preview, so nothing was published. Publish it to the live site, or turn Password protected off in Site settings › Visibility to publish a preview.';
@@ -3473,7 +3492,8 @@ export class HostingPublishing {
         checkPages,
         sent,
         netlifyForms,
-        pagesForms
+        pagesForms,
+        pagesRouteGate
       }) => {
         let browserCheck = checkedBuilt;
         let brokenPages: BrokenPagesStop | null = null;
@@ -3579,6 +3599,7 @@ export class HostingPublishing {
           // Its own Netlify site's form detection is its own to turn on; an alias leaves Production's site as it is.
           ...(netlifyForms && t.via === 'site' ? { netlifyForms: true, warn: (message: string) => warn(message) } : {}),
           ...(pagesForms ? { pagesForms: true } : {}),
+          ...(pagesRouteGate ? { pagesRouteGate: true } : {}),
           ...pagesChecked,
           uploadToken: async () => {
             const renewed = await this.hostingAccess(t.provider, {
@@ -3616,6 +3637,14 @@ export class HostingPublishing {
             const clash = hostSaid ? gitClash(hostSaid, t.via === 'alias' ? aliasMeets : ownMeets) : null;
             if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
             if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
+            // Some pages protected (#5516): never put live with a password changed since the build, or open at a page
+            // protected since.
+            if (pagesRouteGate && sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash)
+              throw new HostingError(
+                'failed',
+                'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.'
+              );
+            if (t.kind === 'pages' && newlyProtected(state, s.state)) throw new HostingError('failed', PAGES_PROTECTED_SINCE);
           },
           beforeRetry: () => {
             if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
@@ -3933,6 +3962,8 @@ export class HostingPublishing {
       // A preview (#3882) of a Password protected website would be one without its password asked, or a password check
       // set up in the live site's settings: none is made.
       if (preview && passwordProtected(s.state.site)) return fail('unsupported-target', PREVIEW_PROTECTED);
+      // Nor of a Pages project's website with password protected pages (#5516): fail closed covers its live site alone.
+      if (preview && pagesRouteGated(s.state, binding.kind)) return fail('unsupported-target', PAGES_PREVIEW_ROUTES_PROTECTED);
       // Published live, a preview is the target's own, as it was kept: never one replaced or discarded since.
       const promoted = promote && binding.preview?.deployId === promote ? binding.preview : null;
       // Said as a failure of its own: the target is still there (not-found would have it looked for again).
@@ -4181,7 +4212,8 @@ export class HostingPublishing {
         checkPages,
         sent,
         netlifyForms,
-        pagesForms
+        pagesForms,
+        pagesRouteGate
       }) => {
         // Unattended (#4341), only a website built from exactly the approved capture: what the project's documents make
         // of it, and its hand-written files as they were when it was last published. Anything else waits for the author.
@@ -4287,6 +4319,7 @@ export class HostingPublishing {
             packaging: app.getVersion(),
             preview: true,
             ...(pagesForms ? { pagesForms: true } : {}),
+            ...(pagesRouteGate ? { pagesRouteGate: true } : {}),
             ...pagesChecked,
             ...renewed,
             // Still this app's open project, still bound to the same site, and still not Password protected.
@@ -4307,6 +4340,7 @@ export class HostingPublishing {
             },
             beforeLive: async () => {
               if (passwordProtected(s.state.site)) throw new HostingError('failed', PREVIEW_PROTECTED);
+              if (pagesRouteGated(s.state, bound.kind)) throw new HostingError('failed', PAGES_PREVIEW_ROUTES_PROTECTED);
             },
             beforeRetry: () => {
               if (passwordProtected(s.state.site)) throw new HostingError('failed', PREVIEW_PROTECTED);
@@ -4399,6 +4433,7 @@ export class HostingPublishing {
           ...(promoted ? { expectDigest: promoted.digest } : {}),
           ...(locked ? { passwordGate: true } : {}),
           ...(pagesForms ? { pagesForms: true } : {}),
+          ...(pagesRouteGate ? { pagesRouteGate: true } : {}),
           // A page with a form for Netlify Forms (#2991): Netlify's adapter turns the site's form detection on before the
           // deployment, and says so only when it could not.
           ...(netlifyForms ? { netlifyForms: true, warn: (message: string) => warn(message) } : {}),
@@ -4474,13 +4509,21 @@ export class HostingPublishing {
             // Looked at after that wait, as the last thing before the request that can put it live.
             const unconfirmed = passwordStop(s.state.site);
             if (unconfirmed) throw new HostingError('failed', unconfirmed);
-            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
-            // say) never goes live with the one it replaced. Read last, once nothing else is awaited before the deployment.
-            if (!changed && locked && (this.context.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
+            // Password protected (#2619), or some pages (#5516): a password changed or taken off since the build (one given
+            // to the wrong person, say) never goes live with the one it replaced. Read last, once nothing else is awaited
+            // before the deployment.
+            if (
+              !changed &&
+              (locked || pagesRouteGate) &&
+              (this.context.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash)
+            )
               throw new HostingError(
                 'failed',
                 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.'
               );
+            // Nor open at a page or collection protected since the build (#5516).
+            if (!changed && !locked && bound.kind === 'pages' && this.context.session === s && newlyProtected(state, s.state))
+              throw new HostingError('failed', PAGES_PROTECTED_SINCE);
             if (!changed) return;
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
@@ -6130,6 +6173,8 @@ export class HostingPublishing {
       const target: EnvTarget = { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId };
       const key = `${owner.projectId}:${HostingPublishing.targetKey(bound)}`;
       // An earlier deployment may not ask for the password a Password protected site's visitors are asked for now.
+      // Nor while a Pages project's pages are password protected (#5516).
+      if (!passwordProtected(s.state.site) && pagesRouteGated(s.state, bound.kind)) return fail('invalid', PAGES_ROLLBACK_ROUTES_PROTECTED);
       if (passwordProtected(s.state.site) || bound.receipt?.hostProtected || bound.receipt?.smoke?.expect === 'locked')
         return fail(
           'invalid',
@@ -6173,6 +6218,8 @@ export class HostingPublishing {
         );
       // Still the project's writer, as a publish is before it uploads: one that lost its lock could not record what it changed.
       if (s.readOnly || !(await s.stillOwner())) return fail('read-only', READ_ONLY);
+      // Read once that wait is over, as the last thing before the host is asked (#5516).
+      if (pagesRouteGated(s.state, bound.kind)) return fail('invalid', PAGES_ROLLBACK_ROUTES_PROTECTED);
       if (run.abort.signal.aborted || this.context.closing || this.context.session !== s) return stopped();
       // Asked of the host from here: only the project closing stops what follows, and the rollback is looked for by
       // Check what's live if its outcome is unknown.

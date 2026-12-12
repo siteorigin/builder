@@ -8,11 +8,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
-import { isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
+import { isPagesRouteGate, isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
 import { partOf } from './controller-parts';
 import type { EditOperation } from '@shared/ops';
 
@@ -21,7 +22,9 @@ const env = vi.hoisted(() => ({
   served: [] as string[],
   unstartable: false,
   handoff: false as boolean | 'bypass',
-  oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page'
+  oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page',
+  /** A static build writes each page's server node and client script, as SvelteKit does (#5516). */
+  nodes: false
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -137,6 +140,21 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
         `<!doctype html><html><head><meta charset="utf-8">${holding ? `<link rel="stylesheet" href="${paths.base}/_app/immutable/assets/0.abc.css">` : ''}</head><body><main id="main">${holding ? '<section class="so-holding">' : ''}<p>Built ${f}</p></main></body></html>`
       );
     }
+    if (!node && env.nodes) {
+      const pagesDirs = filesIn(join(dir, 'src/routes'))
+        .filter((f) => f.endsWith('+page.svelte') && !unprerendered.has(dirname(f)))
+        .map((f) => (dirname(f) === '.' ? '' : `${dirname(f)}/`));
+      pagesDirs.forEach((route, i) => {
+        const script = `_app/immutable/nodes/${i + 2}.abc.js`;
+        mkdirSync(join(assets, '_app/immutable/nodes'), { recursive: true });
+        writeFileSync(join(assets, script), `export const words = ${JSON.stringify(`Built ${route}`)};`);
+        mkdirSync(join(dir, '.svelte-kit/output/server/nodes'), { recursive: true });
+        writeFileSync(
+          join(dir, '.svelte-kit/output/server/nodes', `${i + 2}.js`),
+          `export const index = ${i + 2};\nlet c;\nexport const component = async () => c ??= (await import('../entries/pages/${route}_page.svelte.js')).default;\nexport const imports = [${JSON.stringify(script)}];\nexport const stylesheets = [];\n`
+        );
+      });
+    }
     if (node && env.handoff) {
       mkdirSync(join(assets, '_app', 'immutable', 'assets'), { recursive: true });
       writeFileSync(join(assets, '_app', 'immutable', 'assets', '0.abc.css'), 'main{color:red}');
@@ -198,6 +216,7 @@ beforeEach(() => {
   env.unstartable = false;
   env.handoff = false;
   env.oldAddress = 'redirected';
+  env.nodes = false;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -222,6 +241,8 @@ async function site(
     calls?: string;
     /** A contact form on Home that sends with the site's built-in form handler (#5503, #5509). */
     builtinForm?: boolean;
+    /** The first page after Home asks for the password (#5515). */
+    protect?: boolean;
   } = {}
 ) {
   const dir = temp('project');
@@ -238,6 +259,10 @@ async function site(
       { type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' },
       { type: 'page.update', pageId: 'pg_staff001', draft: true }
     ]).state;
+  if (opts.protect) {
+    const pageId = state.site.pageOrder.find((id) => id !== state.site.homePageId)!;
+    state = applyOperations(state, [{ type: 'page.update', pageId, passwordProtected: true }]).state;
+  }
   if (opts.calls) {
     const owner = { kind: 'page' as const, id: state.site.homePageId };
     state = applyOperations(state, [
@@ -692,6 +717,63 @@ describe('a static website with built-in forms exported for Cloudflare Pages (#5
       });
       expect(existsSync(dest)).toBe(false);
     }
+  });
+});
+
+describe('a Public static website with password protected pages exported for Cloudflare Pages (#5516)', () => {
+  it('goes with the check of those pages alone, and without it for any other host', async () => {
+    env.nodes = true;
+    const { c } = await site('static', { protect: true, password: 'harbour-pass' });
+    const state = c.snapshot()!.state;
+    const page = state.pages[state.site.pageOrder.find((id) => id !== state.site.homePageId)!];
+    const dest = join(temp('out'), 'site');
+    const r = await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES);
+    expect(r).toMatchObject({ ok: true });
+    const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
+    expect(isPagesRouteGate(gate)).toBe(true);
+    expect(isWorkerGate(gate)).toBe(false);
+    expect(gate).not.toContain('harbour-pass');
+    // It guards the page's address and the script its words are built into, and nothing else of the site.
+    const dirOf = page.route.replace(/^\/+|\/+$/g, '');
+    const index = filesIn(join(dest, '_app/immutable/nodes')).find((f) =>
+      readFileSync(join(dest, '_app/immutable/nodes', f), 'utf8').includes(`Built ${dirOf}/`)
+    )!;
+    const worker = (await import(pathToFileURL(join(dest, PAGES_GATE_FILE)).href + `?${Math.random()}`)) as {
+      default: { fetch: (r: Request, env: unknown) => Promise<Response> };
+    };
+    const asked: string[] = [];
+    const files = { ASSETS: { fetch: async (q: Request) => (asked.push(new URL(q.url).pathname), new Response('file')) } };
+    for (const path of [page.route, `${page.route}index.html`, `/_app/immutable/nodes/${index}`])
+      expect([path, (await worker.default.fetch(new Request(`https://harbour.pages.dev${path}`), files)).status]).toEqual([path, 401]);
+    expect(asked).toEqual([]);
+    expect((await worker.default.fetch(new Request('https://harbour.pages.dev/'), files)).status).toBe(200);
+    expect(asked).toEqual(['/']);
+    const note = r.notes?.find((n) => n.message.includes('_worker.js'))?.message;
+    expect(note).toContain('asks for the password at their addresses on Cloudflare Pages');
+    expect(note).toContain('Fail closed');
+    // Exported for any other host, the files carry no check.
+    const other = join(temp('out'), 'plain');
+    expect(await c.buildStaticTo(other)).toMatchObject({ ok: true });
+    expect(existsSync(join(other, PAGES_GATE_FILE))).toBe(false);
+  });
+
+  it('stops, delivering nothing, while no password is set, or when a protected page’s script can’t be found', async () => {
+    env.nodes = true;
+    const unset = await site('static', { protect: true });
+    const dest = join(temp('out'), 'site');
+    expect(await unset.c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Some pages are password protected, but no password is set')
+    });
+    expect(existsSync(dest)).toBe(false);
+    for (const ctl of controllers.splice(0)) await ctl.close();
+    env.nodes = false;
+    const unbuilt = await site('static', { protect: true, password: 'harbour-pass' });
+    expect(await unbuilt.c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('could not be added')
+    });
+    expect(existsSync(dest)).toBe(false);
   });
 });
 
