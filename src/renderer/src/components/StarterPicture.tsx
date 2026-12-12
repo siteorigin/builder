@@ -246,6 +246,7 @@ export function StarterPicture({
   themeId,
   variation,
   covers,
+  flick,
   nameStyle = true,
   homeOnly = false
 }: {
@@ -254,6 +255,7 @@ export function StarterPicture({
   themeId: string;
   variation?: string;
   covers: readonly KitCoverPage[];
+  flick?: boolean;
   nameStyle?: boolean;
   homeOnly?: boolean;
 }) {
@@ -264,6 +266,7 @@ export function StarterPicture({
     <KitCoverCard
       className="starter-art cover"
       pages={covers}
+      flick={flick}
       variation={nameStyle ? installedVariation(theme, variation) : undefined}
       fallback={art}
     />

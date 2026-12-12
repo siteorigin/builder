@@ -8,6 +8,7 @@
 // as a dialog, and closing it leaves the project as it was.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { chooseMenu, eventually, launch, MOD, scratch, step } from './harness.mjs';
 
@@ -28,10 +29,20 @@ const { app, win, errors } = await launch(WORK, { SITEORIGIN_CATALOGUE_FIXTURE: 
 const themes = win.locator('.themes-view');
 const cards = themes.locator('.design-grid .design-card');
 const focusedDesign = () => win.evaluate(() => document.activeElement?.getAttribute('data-design') ?? null);
+const assertFlicking = (card) =>
+  eventually(async () => {
+    const moving = await card.evaluate((el) => {
+      const frame = el.querySelector('.kit-flick[data-visible]');
+      const page = frame?.querySelector('canvas');
+      if (!page || !frame) return false;
+      const top = frame.getBoundingClientRect().top;
+      return page.getBoundingClientRect().top < top - 20 && page.width < 2560;
+    });
+    assert.ok(moving, 'the card-sized copy moves up inside the cover');
+  });
 
 step('Welcome leads with the catalogue’s designs, and one opens its preview in place, Back going Home (#5151)');
 const showcase = win.locator('.welcome-hero .welcome-design');
-await eventually(async () => assert.ok((await showcase.count()) >= 3, 'a row of designs leads the first run'), 30000);
 // In the catalogue's Featured order, passing over the featured design no release on offer has (Harbor's Gallery): as
 // many of them as the pane has rows for.
 const featured = [
@@ -42,16 +53,48 @@ const featured = [
   'cinder\nphotographer',
   'juniper\narchitect'
 ];
-const leading = await showcase.evaluateAll((els) => els.map((el) => el.getAttribute('data-design')));
-assert.deepEqual(leading, featured.slice(0, leading.length), 'the featured designs lead, in their order');
+// Wait for Welcome to measure the grid and for the cover we're about to hover to be on screen.
+await eventually(async () => {
+  const leading = await showcase.evaluateAll((els) => els.map((el) => el.getAttribute('data-design')));
+  assert.ok(leading.length >= 3, 'a row of designs leads the first run');
+  assert.deepEqual(leading, featured.slice(0, leading.length), 'the featured designs lead, in their order');
+  assert.ok(await showcase.nth(1).evaluate((el) => el.querySelector('.kit-cover img')?.naturalWidth));
+}, 30000);
 await win.screenshot({ path: join(SHOTS, 'welcome-showcase.png') });
 const welcomeKey = await showcase.nth(1).getAttribute('data-design');
 const welcomeName = await showcase.nth(1).locator('strong').innerText();
+step('hovering the caption on Home browses just this design, then a click uses the same download');
+await win.emulateMedia({ reducedMotion: 'no-preference' });
+assert.equal(await win.locator('.kit-flick').count(), 0);
+await showcase.nth(1).locator('.design-copy').hover();
+await assertFlicking(showcase.nth(1));
+assert.equal(await win.locator('.kit-flick').count(), 1);
+// The fixture serves each request from disk. Removing this picture means the stage can only draw it from cache.
+const home = await win.evaluate(async () => {
+  const catalogue = await window.builder.app.themeCatalogue();
+  const offers = catalogue.themes.find((t) => t.id === 'harbor').releases[0].offers;
+  return offers.renders.find((r) => r.kit === 'restaurant' && r.page === 'home' && r.viewport === 'desktop').sha256;
+});
+unlinkSync(join(fixture, 'images', home));
 await showcase.nth(1).click();
 await themes.getByRole('heading', { name: welcomeName, level: 3 }).waitFor();
+await themes.locator('.kit-stage-full').waitFor();
 assert.equal(await themes.getAttribute('data-step'), 'preview', 'it opens on the design’s preview');
 assert.equal(await win.locator('.welcome-side').isVisible(), true, 'beside the rail, which stays');
 assert.equal(await themes.getByRole('button', { name: 'Back to Home' }).count(), 1, 'Back says it goes Home');
+// In a narrower pane the related designs are folded under the stage.
+const details = themes.getByRole('button', { name: 'Design details' });
+if (await details.isVisible()) await details.click();
+const bakery = themes.locator('.np-more-card', { hasText: 'Bakery' });
+await bakery.hover();
+await assertFlicking(bakery);
+assert.equal(
+  await themes.getByRole('heading', { name: welcomeName, level: 3 }).count(),
+  1,
+  'hovering a related design leaves the stage alone'
+);
+await win.mouse.move(10, 200);
+await bakery.locator('.kit-flick').waitFor({ state: 'detached' });
 // Escape goes back to where it was opened: Home, on the design.
 await win.keyboard.press('Escape');
 await themes.waitFor({ state: 'detached' });
@@ -106,6 +149,14 @@ await eventually(async () => assert.equal(await focusedDesign(), catalogueKey, '
 step('a design rendered whole is shown on a stage, its page scrolled under a bar that stays, its pages and devices by keyboard');
 const rendered = cards.filter({ has: win.locator('strong', { hasText: /^Garden club$/ }) });
 const renderedKey = await rendered.getAttribute('data-design');
+await rendered.locator('.kit-cover').hover();
+await assertFlicking(rendered);
+await win.emulateMedia({ reducedMotion: 'reduce' });
+await rendered.locator('.kit-flick').waitFor({ state: 'detached' });
+await win.mouse.move(10, 200);
+await rendered.hover();
+assert.equal(await rendered.locator('.kit-flick').count(), 0, 'reduced motion leaves the cover still');
+await win.emulateMedia({ reducedMotion: 'no-preference' });
 await rendered.click();
 await themes.getByRole('heading', { name: 'Garden club', level: 3 }).waitFor();
 const bar = themes.locator('.np-stage-bar');

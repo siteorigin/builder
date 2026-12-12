@@ -14,7 +14,7 @@ import { setState } from '../store';
 import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
 import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
-import { CoverNew, designMarks, DesignName, DesignPicture } from './DesignGallery';
+import { CoverNew, DesignCard, designMarks, DesignName } from './DesignGallery';
 import { CAPTION_DEFAULTS, captionHeight, chooseFirstRunLayout, type CaptionMetrics, type FirstRunLayout } from './first-run-layout';
 import { acrossThemes } from './welcome-picks';
 
@@ -244,8 +244,10 @@ export function WelcomeDesigns({
           const isNew = markNew && fresh.has(d.key);
           return (
             <li key={d.key}>
-              <button
-                type="button"
+              <DesignCard
+                theme={d.theme}
+                starter={d.kit.id}
+                variation={d.kit.variation}
                 className="design-card welcome-design"
                 data-design={d.key}
                 disabled={disabled}
@@ -253,7 +255,6 @@ export function WelcomeDesigns({
                 aria-describedby={[isNew && `${uid}-${i}-new`, kind && `${uid}-${i}-kind`, `${uid}-preview`].filter(Boolean).join(' ')}
                 onClick={(e) => browseDesigns(e, welcomeDesignChoice(d))}
               >
-                <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 {isNew && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
                   {/* The gallery's own name, then the kind of site the design is for: what a newcomer chooses by. Its
@@ -271,7 +272,7 @@ export function WelcomeDesigns({
                     <ArrowRight />
                   </span>
                 </span>
-              </button>
+              </DesignCard>
             </li>
           );
         })}

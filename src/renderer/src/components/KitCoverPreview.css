@@ -51,6 +51,34 @@
     border-radius: 0;
     box-shadow: none;
   }
+  /* The whole page lies over its first screen. Its wrapper never takes a click or adds to the gallery's scroll. */
+  .kit-flick {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+  }
+  .kit-flick[data-visible] {
+    opacity: 1;
+  }
+  .kit-flick > canvas {
+    display: block;
+    width: 100%;
+  }
+  .kit-flick-track {
+    position: absolute;
+    inset-block: 5px;
+    inset-inline-end: 3px;
+    width: 3px;
+  }
+  .kit-flick-track > span {
+    display: block;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 48%);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 52%);
+  }
   .kit-cover-card > .kit-variation {
     position: absolute;
     inset-inline-start: 8px;

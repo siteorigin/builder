@@ -35,6 +35,23 @@ export function prefetchCatalogueImage(sha256: string): () => void {
   return covers.ask(sha256, () => undefined, 'gallery');
 }
 
+/** A card showing the whole page needs the bytes to draw a small bitmap. Share the stage's cache and any
+ * request already in flight, so opening the design doesn't download the page a second time. */
+export function requestCataloguePicture(sha256: string, draw: (picture: Blob) => void): () => void {
+  const kept = covers.take(sha256);
+  if (kept) {
+    draw(kept);
+    return () => undefined;
+  }
+  return covers.ask(
+    sha256,
+    (answer) => {
+      if (answer.state === 'ready') draw(answer.blob);
+    },
+    'open'
+  );
+}
+
 /**
  * The cover with SHA-256 `sha256` (null for none), drawn and asked for as `active` says (true when not given), at
  * `priority` (a gallery card's unless said), and a way to ask for it again.

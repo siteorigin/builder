@@ -32,6 +32,8 @@ import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-imag
 import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import type { CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
+import { flickPicture } from '../lib/flick-scroll';
+import { FlickPreview } from './FlickPreview';
 import { useNearView } from '../lib/near-view';
 import { variationSwatches } from '@catalogue/site-look';
 import { Modal, Spinner } from './ui';
@@ -78,7 +80,7 @@ interface CoverProps {
    * At a glance, inside a card that names the kit: the picture is decorative (no alt text, no Try again), drawn in a
    * frame with this class and the variation beside it.
    */
-  card?: { className?: string; variation?: ShownVariation };
+  card?: { className?: string; variation?: ShownVariation; preview?: ReactNode };
   /** The design a person has open or chose, not one card among many: its picture is fetched ahead of the gallery's. */
   open?: boolean;
   /** Called once the picture is drawn, or there is a note to show in its place: the stage holds a page until then. */
@@ -190,6 +192,7 @@ function CoverFrame({
   return (
     <span className={`kit-cover-card${card.className ? ` ${card.className}` : ''}`} aria-hidden="true">
       {frame}
+      {card.preview}
       {card.variation && <VariationNote variation={card.variation} />}
     </span>
   );
@@ -236,18 +239,22 @@ export function KitCoverCard({
   variation,
   fallback,
   className,
+  flick,
   open
 }: {
   pages: readonly KitCoverPage[];
   variation?: ShownVariation;
   fallback: ReactNode;
   className?: string;
+  flick?: boolean;
   open?: boolean;
 }) {
   const lead = leadCover(pages);
   if (!lead) return <>{fallback}</>;
+  const full = flick !== undefined && flickPicture(lead.page);
+  const preview = full && <FlickPreview key={full.sha256} {...full} hovered={!!flick} />;
   // Keyed by the picture, so one that couldn't be drawn is never held against the next kit's.
-  return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation }} open={open} />;
+  return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation, preview }} open={open} />;
 }
 
 /**
