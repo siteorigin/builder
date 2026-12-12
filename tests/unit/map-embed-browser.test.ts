@@ -272,6 +272,91 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
   });
 
+  it('sizes the map and embed frames by the frame’s own class, before and after they load, else as the placement chose (#5626)', async () => {
+    // A theme's rule on the class it passes (two classes, as its scoped styles weigh), and a placement's override
+    // (the class three times, important, as the site stylesheet writes a code part's).
+    const CSS = `#app { width: var(--w); }
+      .t-ratio.t-ratio { aspect-ratio: 3 / 1; }
+      .t-height.t-height.t-height { height: 300px !important; }
+      .t-outer.t-outer { outline: 1px solid red; }`;
+    const at = (width: number) =>
+      `document.documentElement.style.setProperty('--w', '${width}px'); document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${CSS}</style>`)});`;
+    const cases: Array<{ props: Record<string, unknown>; width: number; height: number; dev?: boolean }> = [
+      // Nothing on the frame: the map's 16:10 over its content width, never under 220px, and the embed's own size.
+      { props: { kind: 'map', ...PLACE }, width: 480, height: (478 * 10) / 16 + 2 },
+      { props: { kind: 'map', ...PLACE }, width: 240, height: 222 },
+      { props: { kind: 'embed', url: BOOKING }, width: 480, height: 270 },
+      { props: { kind: 'embed', url: BOOKING, size: '4:3' }, width: 480, height: 360 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650 }, width: 480, height: 650 },
+      { props: { kind: 'embed', url: BOOKING, size: '16:9' }, width: 120, height: 100 },
+      // A shape or height on the frame wins over the helper's, under its floors too.
+      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio', class: 't-outer' }, width: 480, height: 160 },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-ratio' }, width: 240, height: 80 },
+      { props: { kind: 'map', ...PLACE, frameClass: 't-height' }, width: 240, height: 300 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 240, height: 80 },
+      { props: { kind: 'embed', url: BOOKING, size: '16:9', frameClass: 't-height' }, width: 480, height: 300 },
+      { props: { kind: 'embed', url: BOOKING, size: 'fixed', height: 650, frameClass: 't-ratio' }, width: 480, height: 160, dev: true }
+    ];
+    for (const { props, width, height, dev } of cases) {
+      const label = `${JSON.stringify(props)} at ${width}px${dev ? ' in the editor' : ''}`;
+      const { page, site } = await open({ ...props, ...(dev ? { variant: 'dev' } : {}) }, { before: at(width) });
+      try {
+        const root = props.kind as string;
+        const frame = site.locator(`.so-${root}__frame`);
+        const box = async () => (await frame.boundingBox())!;
+        await settle(site);
+        expect(Math.abs((await box()).height - height), label).toBeLessThan(1);
+        if (props.frameClass) expect(await frame.getAttribute('class'), label).toContain(props.frameClass as string);
+        // The outer class stays on the box that holds the links too.
+        if (props.class) expect(await site.locator(`.so-${root}.${props.class as string} > .so-${root}__frame`).count(), label).toBe(1);
+        // What the frame shows fills it, its words in the middle where they fit.
+        const shows = (await site.locator(`.so-${root}__show`).boundingBox())!;
+        const outer = await box();
+        expect(Math.abs(shows.height - (outer.height - 2)), label).toBeLessThan(1);
+        const gaps = await site.evaluate<{ fits: boolean; above: number; below: number }>(
+          `(() => { const b = document.querySelector('.so-${root}__show'); const r = b.getBoundingClientRect(); const shown = [...b.children].filter((c) => c.getClientRects().length); const first = shown[0].getBoundingClientRect(); const last = shown.at(-1).getBoundingClientRect(); return { fits: b.scrollHeight <= b.clientHeight, above: first.top - r.top, below: r.bottom - last.bottom }; })()`
+        );
+        if (gaps.fits) expect(Math.abs(gaps.above - gaps.below), label).toBeLessThan(2);
+        else expect(gaps.above, label).toBeGreaterThanOrEqual(0);
+        if (dev) continue;
+        // Loaded, the content fills the same frame, which keeps its size.
+        await site.locator(`.so-${root}__show`).click();
+        await expect.poll(() => frames(site), label).toBe(1);
+        const loaded = (await site.locator('iframe').boundingBox())!;
+        expect(Math.abs((await box()).height - height), label).toBeLessThan(1);
+        expect(Math.abs(loaded.height - (height - 2)), label).toBeLessThan(1);
+        // Taken off, the frame is the helper's size again.
+        if (props.frameClass) {
+          await site.evaluate(`window.setProps({ frameClass: '' })`);
+          await settle(site);
+          expect((await box()).height, label).not.toBeCloseTo(height, 0);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  it('lets the map grow taller for large text when nothing sizes its frame', async () => {
+    const { page, site } = await open(
+      { kind: 'map', ...PLACE, title: 'Our studio on Harbour Street, by the old swing bridge' },
+      {
+        before: `document.head.insertAdjacentHTML('beforeend', '<style>#app { width: 240px; font-size: 40px; }</style>')`
+      }
+    );
+    try {
+      await settle(site);
+      const frame = (await site.locator('.so-map__frame').boundingBox())!;
+      const scroll = await site.evaluate<{ client: number; scroll: number }>(
+        `(() => { const b = document.querySelector('.so-map__show'); return { client: b.clientHeight, scroll: b.scrollHeight }; })()`
+      );
+      expect(frame.height).toBeGreaterThan(400);
+      expect(scroll.scroll).toBeLessThanOrEqual(scroll.client);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('keeps the Loads from line inside a short fixed-height embed, and the icon in a tall one', async () => {
     for (const [height, icon] of [
       [152, false],

@@ -701,6 +701,30 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     expect(await look(true, 1024, PAGE)).toBe(inherited.replace('{size}', '32px 38.4px'));
   });
 
+  it('gives a featured card’s picture frame and text box the classes a theme names, so it can style each column (#5626)', async () => {
+    // A theme's own rule for the two columns: the text first.
+    const css = '.theme-frame { order: 2; } .theme-body { order: 1; }';
+    const { page, errors } = await open(
+      'card',
+      { product: NAMES[0], featured: true, frameClass: 'theme-frame', bodyClass: 'theme-body', imageClass: 'theme-image' },
+      () => null,
+      { prepare: `document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>${css}</style>`)})` }
+    );
+    try {
+      await page.setViewportSize({ width: 1024, height: 800 });
+      await expect.poll(() => page.locator('.shop-card__title').count()).toBe(1);
+      expect(errors).toEqual([]);
+      expect(await page.locator('.shop-card > .shop-card__frame.theme-frame').count()).toBe(1);
+      expect(await page.locator('.shop-card > .shop-card__body.theme-body').count()).toBe(1);
+      expect(await page.locator('.shop-card__frame > .shop-card__image.theme-image').count()).toBe(1);
+      const frame = (await page.locator('.shop-card__frame').boundingBox())!;
+      const body = (await page.locator('.shop-card__body').boundingBox())!;
+      expect(frame.x).toBeGreaterThan(body.x);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('quick adds a product of one variant, and opens one with a choice to make', async () => {
     const prepare = `${CART_CONFIG} document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); window.went = a.getAttribute('href'); } });`;
     const variant = (n: number) => ({ id: `gid://shopify/ProductVariant/${n}`, availableForSale: true });

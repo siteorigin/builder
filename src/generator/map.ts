@@ -233,13 +233,15 @@ export function mapFrameSvelte(instrument = false): string {
 		align-self: start;
 	}
 	/* A 16:10 frame as wide as its column, drawn as a street plan in the page's own colours until the map loads, so
-	   nothing is fetched to fill it. It grows taller when large text needs it. */
+	   nothing is fetched to fill it. It grows taller when large text needs it. The shape is the spacer's below: a height
+	   or aspect ratio a theme or the author sets on the frame itself (its frameClass) wins, and the button or the map
+	   fills that instead. */
 	.so-map__frame {
 		position: relative;
 		box-sizing: border-box;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		min-height: 220px;
+		grid-template-rows: minmax(0, 1fr);
 		overflow: hidden;
 		border-radius: var(--so-radius-lg, 0);
 		border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
@@ -268,12 +270,15 @@ export function mapFrameSvelte(instrument = false): string {
 		grid-area: 1 / 1;
 		width: 100%;
 		min-width: 0;
+		min-height: 0;
 		border: 0;
 		overflow-wrap: anywhere;
+		/* In a frame sized shorter than its words, they start at its top and scroll. */
+		overflow: auto;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		justify-content: safe center;
 		gap: 0.35rem;
 		padding: 1rem;
 		background: transparent;
@@ -347,7 +352,9 @@ export function mapFrameSvelte(instrument = false): string {
 	   over the address. The directions link prints where it leads. A map the visitor showed keeps its frame. */
 	@media print {
 		.so-map__frame:has(> .so-map__show) {
-			min-height: 0;
+			aspect-ratio: auto !important;
+			height: auto !important;
+			min-height: 0 !important;
 			border: 0;
 			background: none;
 		}
