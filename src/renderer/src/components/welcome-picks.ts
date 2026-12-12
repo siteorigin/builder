@@ -39,10 +39,12 @@ export function acrossThemes(designs: readonly Design[], max: number, featured: 
   const curated = designs.filter((d) => featured.has(d.key)).slice(0, Math.max(0, max));
   for (const d of curated) take(d, unsaid(d));
   const taken = new Set(curated.map((d) => d.key));
+  // The themes in the order of what is left, not of the featured cards already shown: a theme featured first doesn't
+  // lead the rest too, where a higher rated one would.
   const byTheme = new Map<string, Design[]>();
-  for (const d of designs) byTheme.set(d.theme.id, [...(byTheme.get(d.theme.id) ?? []), d]);
+  for (const d of designs) if (!taken.has(d.key)) byTheme.set(d.theme.id, [...(byTheme.get(d.theme.id) ?? []), d]);
   const themeIds = [...byTheme.keys()];
-  const queues = themeIds.map((id) => byTheme.get(id)!.filter((d) => !taken.has(d.key)));
+  const queues = themeIds.map((id) => byTheme.get(id)!);
   // A theme a featured card came from has had its turn.
   const picks = themeIds.map((id) => curated.filter((d) => d.theme.id === id).length);
   while (out.length < max && queues.some((q) => q.length > 0)) {

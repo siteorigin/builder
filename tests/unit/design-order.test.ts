@@ -190,6 +190,15 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     expect(then.slice(0, 2)).toEqual(['lumen', 'tidal']);
   });
 
+  it('lets the ratings, not the featured order, settle a search among designs that match as well as each other', () => {
+    // Every publication kit is found by its kind of site alike; Quill's Magazine is featured, Tidal rated.
+    const found = filterGallery(designs, { query: 'publication', typeLabel });
+    const d = rated({ tidal: 9 });
+    expect(keys(rankGallery(sortDesigns(found, 'featured', d, { search: true }), 'publication', typeLabel))[0]).toBe('tidal/travel-blog');
+    // Browsing, the featured design leads.
+    expect(keys(sortDesigns(found, 'featured', d))[0]).toBe('quill/magazine');
+  });
+
   it('ranks a search by how well each design matches, the higher rated first only among equal matches', () => {
     // As the gallery's Featured order searches (design-gallery-sort.ts): sorted as a search, then ranked.
     const search = (query: string, d: ReturnType<typeof rated>) =>

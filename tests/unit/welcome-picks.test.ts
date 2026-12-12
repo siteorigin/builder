@@ -41,6 +41,18 @@ describe('the designs Welcome shows', () => {
     expect(acrossThemes(list, 2, featured).map((p) => p.kind)).toEqual(['business', 'business']);
   });
 
+  it('orders the rest by what is left, not by which theme was featured first', () => {
+    // A and B each have a featured kit, A's first, and a portfolio kit left; B is rated higher, so its leads the rest.
+    const list = [
+      design('a', 'f', ['business']),
+      design('b', 'f', ['hospitality']),
+      design('b', 'p', ['portfolio']),
+      design('a', 'p', ['portfolio'])
+    ];
+    const featured = new Set([list[0].key, list[1].key]);
+    expect(keys(acrossThemes(list, 3, featured))).toEqual(['a/f', 'b/f', 'b/p']);
+  });
+
   it('leads the rest with the higher rated themes where variety doesn’t tell them apart', () => {
     const list = [design('low', 'one', ['business']), design('high', 'one', ['business']), design('own', 'one', ['business'])];
     const pick = (ratings: Record<string, number>) => {

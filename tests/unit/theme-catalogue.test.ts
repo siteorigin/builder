@@ -315,6 +315,36 @@ describe('checking the catalogue', () => {
     Object.assign(published, { file: signed(rated(7)), etag: '"v3"' });
     await service.check();
     expect((await service.view()).themes[0]).not.toHaveProperty('rating');
+    expect((await service.view()).ranked).toEqual([{ id: 'aurora' }]);
+  });
+
+  it('ranks every theme the index lists, one this app can’t install too, and none once the index may not be used (#5566)', async () => {
+    const i = index();
+    // Borealis runs only in a later app: none of it is offered, but an installed release of it keeps its place.
+    i.themes.push({
+      ...i.themes[0],
+      id: 'borealis',
+      name: 'Borealis',
+      rating: 9.5,
+      releases: i.themes[0].releases.map((r, n) => ({
+        ...r,
+        digest: digestOf(n ? 'e' : 'f'),
+        compatibility: { ...r.compatibility, app: { min: '99.0.0' } }
+      }))
+    });
+    i.themes[0].rating = 0;
+    const { net } = await publish(i);
+    const { service, clock } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const view = await service.view();
+    expect(view.themes.map((t) => t.id)).toEqual(['aurora']);
+    expect(view.ranked).toEqual([
+      { id: 'aurora', rating: 0 },
+      { id: 'borealis', rating: 9.5 }
+    ]);
+    clock.now = new Date('2026-12-16T00:00:00Z');
+    expect(await service.view()).toMatchObject({ state: 'expired', themes: [], featured: [] });
+    expect((await service.view()).ranked).toBeUndefined();
   });
 
   it('shows the saved copy at an offline launch, as stale once the check fails', async () => {

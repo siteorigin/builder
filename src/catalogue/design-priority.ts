@@ -32,9 +32,19 @@ export interface DesignRanks {
   ratings: ReadonlyMap<string, number>;
 }
 
-/** The ranks of a catalogue as it was read (its themes in index order, and its featured designs), or none without one. */
+/**
+ * The ranks of a catalogue as it was read (ThemeCatalogueView: its featured designs, and every theme its index lists in
+ * its order with its rating, `ranked`, else the themes it offers), or none without one.
+ */
 export function designRanks(
-  view: { themes: readonly { id: string; rating?: number }[]; featured: readonly CatalogueFeatured[] } | null | undefined
+  view:
+    | {
+        themes: readonly { id: string; rating?: number }[];
+        featured: readonly CatalogueFeatured[];
+        ranked?: readonly { id: string; rating?: number }[];
+      }
+    | null
+    | undefined
 ): DesignRanks {
   const featured = new Map<string, number>();
   const themes = new Map<string, number>();
@@ -44,7 +54,7 @@ export function designRanks(
       const key = designKey(f.theme, f.kit);
       if (!featured.has(key)) featured.set(key, i);
     });
-    view.themes.forEach((t, i) => {
+    (view.ranked ?? view.themes).forEach((t, i) => {
       if (themes.has(t.id)) return;
       themes.set(t.id, i);
       if (typeof t.rating === 'number' && Number.isFinite(t.rating)) ratings.set(t.id, t.rating);

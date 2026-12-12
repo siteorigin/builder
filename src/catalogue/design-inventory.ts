@@ -16,7 +16,7 @@ import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
 import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
-import { designKey, type DesignRanks } from './design-priority';
+import { designKey, designRanks, type DesignRanks } from './design-priority';
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from './kit-covers';
 import type { ThemePack } from './pack';
 import { variationFonts, variationSwatches, type StyleFont } from './site-look';
@@ -172,7 +172,8 @@ function installedCollections(kit: SiteKit): InventoryCollection[] {
  */
 function installedTheme(
   theme: ThemePack,
-  listed: { entry: ThemeCatalogueEntry; at: number } | undefined,
+  listed: ThemeCatalogueEntry | undefined,
+  ranks: DesignRanks,
   refused: ReadonlySet<string>
 ): InventoryTheme {
   const fonts = theme.fonts ?? [];
@@ -180,8 +181,8 @@ function installedTheme(
     id: theme.id,
     name: theme.name,
     description: theme.description,
-    tags: [...new Set([...(theme.tags ?? []), ...(listed?.entry.tags ?? [])])],
-    ...catalogued(listed),
+    tags: [...new Set([...(theme.tags ?? []), ...(listed?.tags ?? [])])],
+    ...catalogued(ranks, theme.id),
     availability: 'installed',
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
@@ -216,14 +217,17 @@ function installedTheme(
   };
 }
 
-/** Where the catalogue lists a theme, and its rating there: nothing when it doesn't list it. */
-const catalogued = (listed: { entry: ThemeCatalogueEntry; at: number } | undefined): Pick<InventoryTheme, 'listed' | 'rating'> =>
-  listed ? { listed: listed.at, ...(listed.entry.rating !== undefined ? { rating: listed.entry.rating } : {}) } : {};
+/** Where the catalogue lists a theme, and its rating there, by its ID (designRanks): nothing when it doesn't list it. */
+function catalogued(ranks: DesignRanks, id: string): Pick<InventoryTheme, 'listed' | 'rating'> {
+  const listed = ranks.themes.get(id);
+  const rating = ranks.ratings.get(id);
+  return { ...(listed !== undefined ? { listed } : {}), ...(rating !== undefined ? { rating } : {}) };
+}
 
 /** A theme the catalogue offers, from what the release a site would be made from lists. */
 function catalogueTheme(
   entry: ThemeCatalogueEntry,
-  at: number | undefined,
+  ranks: DesignRanks,
   release: ThemeCatalogueRelease,
   availability: DesignAvailability
 ): InventoryTheme {
@@ -233,7 +237,7 @@ function catalogueTheme(
     name: entry.name,
     description: entry.description,
     tags: [...entry.tags],
-    ...catalogued(at === undefined ? undefined : { entry, at }),
+    ...catalogued(ranks, entry.id),
     availability,
     version: release.version,
     digest: release.digest,
@@ -309,15 +313,20 @@ export function designInventory(
   const checking = options.checking ?? false;
   const none: ReadonlySet<string> = new Set();
   const { choices, canDownload, notice } = inventoryChoices(view, installed, checking);
-  const listed = new Map<string, { entry: ThemeCatalogueEntry; at: number }>();
-  view.themes.forEach((entry, at) => {
-    if (!listed.has(entry.id)) listed.set(entry.id, { entry, at });
-  });
+  // The same ranks the gallery reads (design-order.ts), so the finder and the gallery order a theme alike.
+  const ranks = designRanks(view);
   const themes = choices
     .flatMap((choice): InventoryTheme[] => {
       if (choice.kind === 'available')
-        return [catalogueTheme(choice.theme, listed.get(choice.theme.id)?.at, choice.release, canDownload ? 'download' : 'saved-only')];
-      return [installedTheme(choice.theme, listed.get(choice.theme.id), options.refused?.get(choice.theme.id) ?? none)];
+        return [catalogueTheme(choice.theme, ranks, choice.release, canDownload ? 'download' : 'saved-only')];
+      return [
+        installedTheme(
+          choice.theme,
+          view.themes.find((t) => t.id === choice.theme.id),
+          ranks,
+          options.refused?.get(choice.theme.id) ?? none
+        )
+      ];
     })
     .filter((t) => t.kits.length > 0);
   return {

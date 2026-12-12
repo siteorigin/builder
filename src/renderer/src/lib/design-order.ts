@@ -22,7 +22,7 @@
  */
 import type { CatalogueFeatured } from '@catalogue/catalogue-index';
 import { compareDesigns, designRanks, type DesignRanks } from '@catalogue/design-priority';
-import type { ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
+import type { CatalogueThemeRank, ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import { designKey, type Design } from './design-gallery';
 
 /** How the gallery orders its designs. */
@@ -67,7 +67,10 @@ const time = (iso: string | undefined): number | undefined => {
  * none without one: the gallery then keeps the order its designs come in, and marks nothing New.
  */
 export function designDiscovery(
-  view: { themes: readonly ThemeCatalogueEntry[]; featured: readonly CatalogueFeatured[] } | null | undefined
+  view:
+    | { themes: readonly ThemeCatalogueEntry[]; featured: readonly CatalogueFeatured[]; ranked?: readonly CatalogueThemeRank[] }
+    | null
+    | undefined
 ): DesignDiscovery {
   const debuts = new Map<string, number>();
   const themeDebuts = new Map<string, number>();

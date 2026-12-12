@@ -685,10 +685,13 @@ Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it
 first, then the index's order, installed or not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last) and Name, with
 Newest offered only while some design has a date. Featured is the order every surface that offers designs shares
 (`src/catalogue/design-priority.ts`): New project, Welcome (which shows the featured designs first, then a range of
-kinds of site from as many themes as fit) and the startup finder's `search_designs`, whose installed themes take the
-catalogue's rating by their ID. A search ranks by how well each design matches first, and only among designs that
-match as well as each other by rating, then the index's order; a theme with no rating follows the rated ones in the
-index's order and stays on offer. Name and Newest leave ratings out. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
+kinds of site from as many themes as fit) and the startup finder's `search_designs`. The view's `ranked` lists every
+theme the index does, in its order with its rating, also one with no release this app can use, so an installed
+release of it keeps its place; the finder's inventory reads it as the gallery does. A search ranks by how well each
+design matches first (named for it, then the rest of its kit, then only its theme's words), and only among designs
+that match as well as each other by rating, then the index's order; in the finder a filter asks for something too, so
+only browsing everything leads with the featured designs. A theme with no rating follows the rated ones in the index's
+order and stays on offer. Name and Newest leave ratings out. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
 when it wasn't among the catalogue's designs the Themes view showed the last time it was open (kept on this computer,
 `design-seen.ts`); before the view has first shown any, only the recent rule applies, so a fresh install doesn't mark
 the whole catalogue New. Welcome's Themes entry says when there are New designs the view hasn't shown yet. Counts and

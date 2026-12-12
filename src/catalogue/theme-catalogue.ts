@@ -81,6 +81,16 @@ export type ThemeCatalogueState =
   | { state: 'expired'; reason: string }
   | { state: 'unavailable'; reason: string };
 
+/** A theme of the index, by its ID, and its rating there when it has one. */
+export interface CatalogueThemeRank {
+  id: string;
+  rating?: number;
+}
+
+/** Every theme an index lists, in its order, with its rating: ThemeCatalogueView's `ranked`. */
+export const catalogueRanks = (index: Pick<CatalogueIndex, 'themes'>): CatalogueThemeRank[] =>
+  index.themes.map((t) => ({ id: t.id, ...(t.rating !== undefined ? { rating: t.rating } : {}) }));
+
 /** What the editor is sent: the catalogue's state, the index it shows, and the themes on offer (none unless fresh or stale). */
 export type ThemeCatalogueView = ThemeCatalogueState & {
   /** The index shown, while there is one. */
@@ -98,6 +108,12 @@ export type ThemeCatalogueView = ThemeCatalogueState & {
    * five minutes before it was issued).
    */
   featured: CatalogueFeatured[];
+  /**
+   * Every theme the index shown lists, in its order, with its rating (#5566), while themes are offered from it: also a
+   * theme none of whose releases this app can use, so an installed release of it keeps its place and rating
+   * (catalogue/design-priority.ts). Absent, the order of `themes` is the index's, and their ratings theirs.
+   */
+  ranked?: CatalogueThemeRank[];
   /**
    * Whether asking for the catalogue again can fetch it (BuilderApi.app.checkThemeCatalogue, #4991): false for a launch
    * that names no catalogue, and for one that reads only a test's fixture, so a picker offers no Try again that can't work.

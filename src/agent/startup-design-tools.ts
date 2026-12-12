@@ -425,29 +425,48 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
   }
   let partial = false;
   const words = a.query ? fold(a.query).split(' ').filter(Boolean) : [];
+  /** The words of `of` that `fields` (folded) hold. */
+  const found = (fields: readonly string[], of: readonly string[]) => {
+    const whole = new Set(fields.flatMap((f) => f.split(WORD_BREAK)));
+    return of.filter((w) => (SHORT_WORD.test(w) ? whole.has(w) : fields.some((f) => f.includes(w))));
+  };
+  const hits = (row: (typeof rows)[number], of: readonly string[]) => found(searchFields(row.theme, row.kit), of).length;
+  // The words a design was found by: every word, or the telling ones when none has them all.
+  let sought = words;
   if (words.length) {
-    const hits = (row: (typeof rows)[number], of: readonly string[]) => {
-      const fields = searchFields(row.theme, row.kit);
-      const whole = new Set(fields.flatMap((f) => f.split(WORD_BREAK)));
-      return of.filter((w) => (SHORT_WORD.test(w) ? whole.has(w) : fields.some((f) => f.includes(w)))).length;
-    };
     const every = rows.filter((row) => hits(row, words) === words.length);
     if (every.length) rows = every;
     else {
       // None has every word: a model's query is likely padded, so the designs with the most of its telling words.
-      const telling = words.filter((w) => !FILLER.has(w));
-      const scored = rows.map((row) => ({ row, hits: hits(row, telling) }));
+      sought = words.filter((w) => !FILLER.has(w));
+      const scored = rows.map((row) => ({ row, hits: hits(row, sought) }));
       const best = Math.max(0, ...scored.map((s) => s.hits));
       rows = best ? scored.filter((s) => s.hits === best).map((s) => s.row) : [];
       partial = best > 0;
     }
   }
-  // Every design left matches as well as the next, so the order every surface shares settles theirs before a page is
-  // taken (#5566): browsing leads with the catalogue's featured designs, a search with the higher rated themes; then the
-  // catalogue's order, and the themes it doesn't list as they come. Never said: the model sees only the order.
+  // The order every surface shares settles the designs that match as well as each other, before a page is taken
+  // (#5566): browsing everything leads with the catalogue's featured designs; a search or a filter, which asks for
+  // something, with the higher rated themes. Then the catalogue's order, and the themes it doesn't list as they come.
+  // Never said: the model sees only the order.
+  const browsing = !words.length && !a.siteType && !a.theme && !a.font && !a.tags?.length;
   rows = sortByPriority(rows, inventoryRanks(inventory), ({ theme, kit }) => ({ theme: theme.id, kit: kit.id }), {
-    featured: !words.length
+    featured: browsing
   });
+  if (words.length) {
+    // Then how closely each matches, as the gallery ranks a search (rankGallery): found by its kit's name, then by the
+    // rest of its kit, then only with its theme's words. A rating never lifts a weaker match over a closer one.
+    const tier = ({ theme, kit }: (typeof rows)[number]) => {
+      const matched = found(searchFields(theme, kit), sought);
+      const kitFields = [kit.name, kit.description, ...kit.tags, ...kit.siteTypes, ...kit.pages.map((p) => p.title)].map(fold);
+      if (found([fold(kit.name)], matched).length === matched.length) return 0;
+      return found(kitFields, matched).length === matched.length ? 1 : 2;
+    };
+    rows = rows
+      .map((row, i) => ({ row, i, tier: tier(row) }))
+      .sort((x, y) => x.tier - y.tier || x.i - y.i)
+      .map((r) => r.row);
+  }
   const total = rows.length;
   const offset = Math.min(a.offset ?? 0, total);
   const limit = a.limit ?? SEARCH_LIMIT;

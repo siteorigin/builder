@@ -26,7 +26,13 @@ import {
   type CatalogueRelease,
   type CatalogueReleaseProblem
 } from '@catalogue/catalogue-index';
-import { catalogueEntries, type LoadedThemes, type ThemeCatalogueState, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import {
+  catalogueEntries,
+  catalogueRanks,
+  type LoadedThemes,
+  type ThemeCatalogueState,
+  type ThemeCatalogueView
+} from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
   CATALOGUE_INDEX_LIMITS,
@@ -241,7 +247,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     ...(canCheck && lastCheck === null ? { unanswered: true } : {})
   });
 
-  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked' | 'featured'> {
+  function shownAt(at: Date): ThemeCatalogueState & Pick<ThemeCatalogueView, 'index' | 'themes' | 'revoked' | 'featured' | 'ranked'> {
     const none = missing();
     if (none || !shown) return { state: 'unavailable', reason: none ?? '', index: null, themes: [], revoked: [], featured: [] };
     const { index } = shown.verified;
@@ -256,12 +262,15 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     const themes = catalogueEntries(index, app, at, loaded());
     // In SiteOrigin's order, whatever this app can offer of it: a picker passes over a design it doesn't show.
     const featured = (index.featured ?? []).map((f) => ({ ...f }));
+    // Every theme it lists, in its order, with its rating (#5566): one this app can't install keeps its place for a
+    // release of it installed already.
+    const ranked = catalogueRanks(index);
     const checkedAt = shown.checkedAt;
-    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured };
-    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes, revoked, featured };
+    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured, ranked };
+    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes, revoked, featured, ranked };
     // Not checked yet this launch: a copy confirmed within the last interval is as fresh as a check would make it.
     const age = at.getTime() - Date.parse(checkedAt);
-    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured };
+    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes, revoked, featured, ranked };
     return {
       state: 'stale',
       checkedAt,
@@ -269,7 +278,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       index: head,
       themes,
       revoked,
-      featured
+      featured,
+      ranked
     };
   }
 
