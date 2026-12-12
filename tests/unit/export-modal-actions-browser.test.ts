@@ -7645,9 +7645,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('opens the destinations over the dialog, every one in full, without scrolling the dialog away from its select (#3774)', async () => {
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
-    // A short window, where the list hangs below the dialog's fold.
+    // A short window, where the list hangs below the dialog's fold. In Developer mode the site type is chosen above the
+    // host picker, so the select is brought up to the top of the body, just under the tab band that stays in view, as
+    // an author scrolling to it would: there the window has room below it for the whole list.
     await page.setViewportSize({ width: 1100, height: 640 });
-    await destinationSelect(page).scrollIntoViewIfNeeded();
+    await destinationSelect(page).evaluate((el) =>
+      (el as unknown as { scrollIntoView(o: { block: string }): void }).scrollIntoView({ block: 'start' })
+    );
     const scrolled = () => page.evaluate<number>(`document.querySelector('[role="dialog"] .modal-body').scrollTop`);
     const before = await scrolled();
     await destinationSelect(page).click();

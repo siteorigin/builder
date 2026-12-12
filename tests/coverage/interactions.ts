@@ -6513,7 +6513,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'categories and tags added in the manager' },
-      { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'the list narrowed by category, by Published or Drafts, and by its words' },
+      { test: 'tests/e2e/post-taxonomy.mjs', kind: 'e2e', step: 'the list narrowed by category, by Ready or Drafts, and by its words' },
       {
         test: 'tests/e2e/post-taxonomy.mjs',
         kind: 'e2e',
@@ -6625,6 +6625,10 @@ export const INTERACTIONS: Interaction[] = [
       'command:import:*',
       'command:import:figma',
       'command:import:webflow-paste',
+      // Insert's Import menu: a Figma frame, a Webflow section or HTML markup where a section goes.
+      'item:Insert:Import from Figma',
+      'item:Insert:Paste from Webflow',
+      'item:Insert:Paste HTML',
       'command:import:tokens',
       'item:Toolbar:Import…'
     ],

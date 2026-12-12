@@ -511,20 +511,15 @@
     padding: 0 2px;
   }
   /* Content mode (#2403), beside the editable project it travels with: the open project's own setting, so it stands
-     apart from the export's options under a divider and a heading of its own. */
+     apart from the export's options under a divider. Its heading names the group for assistive technology only: a
+     visible one would push the export cards out of reach in a short window (#1112), and the switch's own label and hint
+     already say it is this project's setting. */
   .export-content-mode {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin-top: 4px;
-    padding-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid var(--border);
-  }
-  .export-content-mode h4 {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-2);
   }
   .export-choice-head {
     display: flex;
@@ -1752,8 +1747,14 @@
     outline-offset: -7px;
     border-radius: var(--r-sm);
   }
-  .modal:has(> .modal-body > .export-dialog) > .modal-body {
+  .modal:has(> .modal-body > .export-dialog:not([data-tab='files'])) > .modal-body {
     scroll-padding-top: 48px;
+  }
+  /* Export files is the exception: its two export cards stay in reach however far the body scrolls (#1112), and a band
+     stuck over them would cover them, so there the band scrolls away with what is above the cards, as it used to. */
+  .export-dialog[data-tab='files'] > .publish-tab-band {
+    position: relative;
+    top: auto;
   }
   .export-dialog > .publish-tab-band .tab[aria-disabled='true'] {
     color: var(--text-3);

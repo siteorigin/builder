@@ -463,6 +463,9 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const more = page.getByRole('option', { name: /^Show \d+ more to insert$/ });
     const settled = () => page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
     await page.evaluate('window.__reopen()');
+    // The menu may still be open on the last test's search (reopening an open menu keeps it): start with nothing typed.
+    await box.fill('');
+    await expect.poll(() => box.inputValue()).toBe('');
     await expect.poll(() => options.count()).toBeGreaterThan(0);
     await settled();
     const unfiltered = await options.allTextContents();

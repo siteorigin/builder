@@ -63,7 +63,8 @@ export function noteNewEntryFormShown(): () => void {
 const watchForms = (fn: () => void) => (formWatchers.add(fn), () => void formWatchers.delete(fn));
 /** Whether a new entry form is on screen now. */
 export function useNewEntryFormShown(): boolean {
-  return useSyncExternalStore(watchForms, () => formsShown > 0);
+  const shown = () => formsShown > 0;
+  return useSyncExternalStore(watchForms, shown, shown);
 }
 
 /** The new entry being named in the project open now, if one is. */

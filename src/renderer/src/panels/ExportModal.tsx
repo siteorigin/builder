@@ -2733,9 +2733,11 @@ export function ExportModal() {
           />
           {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
               opening it will have. Unlike the options above, it is the open project's own setting, changed the moment it
-              is switched, exported or not (#5249): set apart under a heading of its own, in Project settings' words. */}
+              is switched, exported or not (#5249): set apart under a divider, in Project settings' words. */}
           <div className="export-content-mode" role="group" aria-labelledby="export-content-mode-title">
-            <h4 id="export-content-mode-title">Content mode for this project</h4>
+            <h4 id="export-content-mode-title" className="sr-only">
+              Content mode for this project
+            </h4>
             <ContentModeSetting
               disabled={!!busy || sideBusy}
               label="Lock design (Content mode)"
@@ -3264,7 +3266,7 @@ export function ExportModal() {
         </>
       }
     >
-      <div className="export-dialog" ref={rootRef}>
+      <div className="export-dialog" data-tab={tab} ref={rootRef}>
         {/* Always mounted, so the start of a job is announced. It stays in view while the body scrolls. */}
         <div className="sr-only" role="status">
           {announced}

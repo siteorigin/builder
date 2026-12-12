@@ -145,6 +145,9 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
           })
     );
     await page.goto(`${SITE}/`);
+    // The menu's anchor placed as the app places it (styles/primitives.css), so Import's menu opens at its button
+    // rather than below the unstyled panel, out of the viewport.
+    await page.addStyleTag({ content: '.menu-anchor { position: fixed; pointer-events: none; visibility: hidden; }' });
   });
   afterEach(async () => {
     await context?.close();

@@ -525,8 +525,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe('harbor\ncafe');
     // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
     expect(await card('Café').locator('.badge').count()).toBe(0);
-    // Read after the theme line with a pause before it (#5146).
-    expect(await card(kitNames[0]).locator('.badge').textContent()).toBe(', Installed');
+    // Read first, before the theme line, with a pause after it, so a theme name cut short never hides it (#5146).
+    expect(await card(kitNames[0]).locator('.badge').textContent()).toBe('Installed, ');
+    expect(await card(kitNames[0]).locator('.design-theme > :first-child').getAttribute('class')).toContain('design-installed');
     // The blank site is an action of its own beside the search; the showcase is not offered outside development.
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
@@ -974,7 +975,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await name.waitFor();
     await expect.poll(focused).toBe('');
     expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
-    expect(await page.getByText('Saved on this computer.', { exact: false }).count()).toBe(1);
+    // The name is said as the site's own, which visitors see; where the project is kept is said with its folder.
+    expect(await page.getByText('Visitors will see this name on your site.', { exact: false }).count()).toBe(1);
     expect(await page.locator('.np-summary-name').innerText()).toBe(kitNames[0]);
     const options = page.getByRole('button', { name: 'Project options' });
     expect(await options.getAttribute('aria-expanded')).toBe('false');
@@ -982,6 +984,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await options.click();
     expect(await page.getByRole('button', { name: 'Choose…' }).isVisible()).toBe(true);
     expect(await page.getByRole('switch', { name: 'Include sample images' }).isVisible()).toBe(true);
+    expect(await page.locator('#new-project-path-hint').innerText()).toBe('Builder will create your project here.');
     // Change design goes back to the gallery as it was left.
     await page.getByRole('button', { name: 'Change design' }).click();
     await page.locator('.design-grid').waitFor();

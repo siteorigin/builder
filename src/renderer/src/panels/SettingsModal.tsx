@@ -164,8 +164,7 @@ function revealProvider(p: ProviderId) {
     // panel shows its start, the heading then its status and that status's action (#5304). Its nearest edge can be its
     // bottom one (a row opened from the keyboard while scrolled out of sight above), which would leave the status cut
     // off above the panel, and aligning the setup alone would leave the focused heading cropped above it.
-    const toggle = document.getElementById(`settings-provider-${p}-toggle`);
-    const row = toggle?.closest<HTMLElement>('.settings-provider-row') ?? body;
+    const row = document.getElementById(`settings-provider-${p}-row`) ?? body;
     const panel = body.closest('.settings-panel');
     const pad = panel ? getComputedStyle(panel) : null;
     const room =
@@ -1538,7 +1537,12 @@ export function SettingsModal() {
         const state: { text: string; problem?: boolean; action?: string } = known ? providerState(known) : { text: 'Checking…' };
         const open = viewed === p.id;
         return (
-          <div key={p.id} className={`settings-provider-row${open ? ' open' : ''}`} data-provider={p.id}>
+          <div
+            key={p.id}
+            id={`settings-provider-${p.id}-row`}
+            className={`settings-provider-row${open ? ' open' : ''}`}
+            data-provider={p.id}
+          >
             {/* The whole head is the fold's one button (APG disclosure): its name, what is true now, and while closed
                 the next step, in the words a chat's model menu uses for the same state. */}
             <button

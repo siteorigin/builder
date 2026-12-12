@@ -157,10 +157,10 @@
     inset-inline: auto;
   }
   .frame-width-label.beside-right {
-    left: calc(100% + 12px);
+    left: calc(100% + 12px); /* physical: placed by the canvas side the frame is measured against */
   }
   .frame-width-label.beside-left {
-    right: calc(100% + 12px);
+    right: calc(100% + 12px); /* physical: placed by the canvas side the frame is measured against */
   }
   .frame-width-label b {
     color: var(--text);

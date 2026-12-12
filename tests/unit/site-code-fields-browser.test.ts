@@ -550,8 +550,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
   });
 
-  /** The services shown, by name, in the order they are listed. */
-  const listed = () => page.locator('.site-integration:visible .site-integration-name > span:first-child').allTextContents();
+  /** The services shown, by name, in the order they are listed: each name is its row's link to the service's site. */
+  const listed = () =>
+    page.locator('.site-integration:visible .site-integration-name > .site-integration-service > span[id]').allTextContents();
   const headings = () => page.locator('.site-integration-group:visible h4').allTextContents();
   const searchBox = () => page.getByRole('searchbox', { name: 'Search integrations' });
   const ALL = [

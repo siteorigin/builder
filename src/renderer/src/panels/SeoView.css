@@ -772,7 +772,7 @@
   }
   /* A document's own exclusion under the whole site's (listing): aligned with the words above it, past their glyph. */
   .seo-ov-why > .seo-ov-status.ok {
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
   /* Squeezed between the sidebar and the dock: the sharing image's column goes (a missing one still leads its row), and
      the name and status columns keep room for whole words. */

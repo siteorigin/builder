@@ -101,7 +101,7 @@ import { placementMap } from '../lib/placement-map';
 import { documentOrder, whereIn } from '../lib/removal-review';
 import { ownerLabel, treeFor } from '@shared/model';
 import { narrowLayout } from '../lib/layout';
-import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
+import { afterOverlaysClose, gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { pageShowing, partName } from '@shared/page-shell';
 import { usePackPreview, usePreviewExtent } from '../components/PackPreview';
@@ -2725,7 +2725,12 @@ export function InsertPanel() {
             label: 'Import from Figma',
             icon: <Frame />,
             hint: 'By link or saved JSON',
-            onSelect: () => setFigmaFor(snap.workspaceKey)
+            // Once the menu has gone: a dialog opened under it has its first field's focus taken back by the menu,
+            // and then lost with the menu, rather than starting on Frame link.
+            onSelect: () => {
+              const key = snap.workspaceKey;
+              afterOverlaysClose(() => setFigmaFor(key));
+            }
           }
         ]
       : []),

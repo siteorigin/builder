@@ -672,7 +672,9 @@ describe('placed section names (#4171)', () => {
       label: 'Testimonials “What clients say once the doors open…”',
       kind: 'Testimonials',
       excerpt: 'What clients say once the doors open…',
-      full: `Testimonials: ${heading}`
+      full: `Testimonials: ${heading}`,
+      // The whole heading, for the breadcrumb and a menu's heading, which shorten it to their own width.
+      long: `Testimonials “${heading}”`
     });
     expect(label(t, second).label).toBe('Testimonials “Kind words”');
     const crumb = breadcrumb(t.s, t.at(first)).at(-1)!;
