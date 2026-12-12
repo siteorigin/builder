@@ -109,6 +109,15 @@ try {
   assert.equal(help.status, 'no-changes', help.summary);
   assert.equal(help.canUndo, false);
   assert.equal((await messages()).at(-1).model.id, 'siteorigin-qwen3.5-2b');
+  const byline = await win.locator('.turn-model').last().innerText();
+  assert.match(byline, /Qwen3\.5 2B on this computer/);
+  assert.doesNotMatch(byline, /Local model|tier/);
+  await win
+    .getByText(
+      'Automatic routing may send your next message and recent chat with Qwen3.5 2B and Qwen3.5 0.8B to a hosted model. Those messages leave this computer.',
+      { exact: true }
+    )
+    .waitFor();
   const [question, followup] = await app.evaluate(() => globalThis.studentRequests);
   assert.ok(question.tools.some((t) => t.function.name === 'read_builder_help'));
   assert.ok(!question.tools.some((t) => /^(update_|set_|apply_|style_|upsert_)/.test(t.function.name)));

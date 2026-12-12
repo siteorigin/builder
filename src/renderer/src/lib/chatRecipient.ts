@@ -50,10 +50,13 @@ export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'loc
 
 /** Whether two recipients are the same provider and, for a local provider, the same server. */
 function sameServer(
-  a: { provider: ProviderId; localServer?: string | null },
-  b: { provider: ProviderId; localServer?: string | null }
+  a: { provider: ProviderId; localServer?: string | null; onDevice?: TurnModel['onDevice'] },
+  b: { provider: ProviderId; localServer?: string | null; onDevice?: TurnModel['onDevice'] }
 ): boolean {
-  return a.provider === b.provider && (a.provider !== 'local' || (a.localServer ?? null) === (b.localServer ?? null));
+  return (
+    a.provider === b.provider &&
+    (a.provider !== 'local' || (a.onDevice === b.onDevice && (a.localServer ?? null) === (b.localServer ?? null)))
+  );
 }
 
 /** The model a turn went to, or null for a user message, a turn that never reached a model, or an old transcript. */
@@ -168,6 +171,8 @@ function names(list: string[]): string {
 
 /** The notice in plain words: who gets what, and which models the conversation was with until now. */
 export function switchNoticeText(n: SwitchNotice): string {
+  if (n.routed && !n.unknown && n.earlier.length && n.earlier.every((t) => t.onDevice))
+    return `Automatic routing may send your next message and recent chat with ${names(n.earlier.map((t) => t.label))} to a hosted model. Those messages leave this computer.`;
   const [to, ...from] = turnModelTexts([n.next, ...n.earlier]);
   if (n.routed)
     return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;

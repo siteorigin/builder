@@ -305,6 +305,24 @@ describe('the notice in a chat that routes automatically (#3866)', () => {
       'Automatic routing may send your next message to a hosted model with recent messages from your conversation with builder-2b (Local model). Those messages leave this computer.'
     );
   });
+
+  it('names each loaded model once and warns before routing its recent chat off the computer', () => {
+    const small: TurnModel = {
+      provider: 'local',
+      id: 'siteorigin-qwen3.5-0.8b',
+      label: 'Qwen3.5 0.8B',
+      tier: 'local',
+      onDevice: 'local-0.8b'
+    };
+    const larger: TurnModel = { ...small, id: 'siteorigin-qwen3.5-2b', label: 'Qwen3.5 2B', onDevice: 'local-2b' };
+    const n = chatNotice([...exchange(small), ...exchange(larger), ...exchange(larger)], free, true)!;
+    expect(n).toMatchObject({ routed: true, leavesComputer: true });
+    expect(switchNoticeText(n)).toBe(
+      'Automatic routing may send your next message and recent chat with Qwen3.5 2B and Qwen3.5 0.8B to a hosted model. Those messages leave this computer.'
+    );
+    expect(switchNoticeText(chatNotice([...exchange(small), ...exchange(onHere)], free, true)!)).toContain('builder-2b (Local model)');
+    expect(sameRecipient(larger, toLocal(larger.id))).toBe(false);
+  });
 });
 
 describe('where a turn says its model under it', () => {

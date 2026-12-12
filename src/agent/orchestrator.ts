@@ -2548,7 +2548,7 @@ export class Orchestrator extends ConversationStore {
     }
     // A model on a server of the author's own (this computer or their network) may still answer offline.
     run.remote = ad.provider !== 'local';
-    const label = ad.onDevice ? `${localStudentName(ad.onDevice)} on this computer` : modelInfo(ad.provider, ad.model).label;
+    const label = ad.onDevice ? localStudentName(ad.onDevice) : modelInfo(ad.provider, ad.model).label;
     /**
      * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
      * contract. Every reading of what the model can do reads the target's capabilities, so its tools, editor context,
@@ -2592,6 +2592,7 @@ export class Orchestrator extends ConversationStore {
       provider: ad.provider,
       id: ad.model,
       label,
+      ...(ad.onDevice ? { onDevice: ad.onDevice } : {}),
       ...(ad.auto ? { auto: true } : {}),
       ...(server ? { localServer: server } : {}),
       ...(ctl.target ? { tier: ctl.target.tier } : {}),

@@ -1,7 +1,7 @@
 import type { ProviderId } from './api';
 import { ESCALATION_REASONS, ESCALATION_TEXT, TIER_LABELS, type AiTier, type EscalationReason } from './ai-routing';
 import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
-import type { LocalStudent } from './ai-students';
+import { isLocalStudent, studentModel, type LocalStudent } from './ai-students';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -13,6 +13,8 @@ export interface TurnModel {
   id: string;
   /** The model's name as Settings showed it then: the ID for a custom model, `localModelName` for a local one. */
   label: string;
+  /** The weights Builder used directly. A user-configured server can offer the same model ID. */
+  onDevice?: LocalStudent;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
   /** Local only: the server the request went to, as `localServerKey` gives it. It says whether that is this computer. */
@@ -131,10 +133,20 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
   const tier = readTier(m.tier);
   const escalatedFrom = tier ? readEscalatedFrom(m.escalatedFrom) : null;
+  const onDevice =
+    m.provider === 'local' &&
+    tier === 'local' &&
+    m.localServer === undefined &&
+    m.auto !== true &&
+    isLocalStudent(m.onDevice) &&
+    studentModel(m.onDevice) === m.id
+      ? m.onDevice
+      : undefined;
   return {
     provider: m.provider as ProviderId,
     id: m.id,
     label,
+    ...(onDevice ? { onDevice } : {}),
     ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}),
     ...(localServer ? { localServer } : {}),
     ...(m.unanswered === true ? { unanswered: true as const } : {}),
@@ -174,6 +186,13 @@ export function turnTierText(t: Pick<TurnModel, 'tier' | 'escalatedFrom'>): stri
   const from = t.escalatedFrom;
   if (!from) return tier;
   return `${tier}, escalated from ${turnModelText(from)} on the ${TIER_LABELS[from.tier]} tier after ${ESCALATION_TEXT[from.reason]}`;
+}
+
+/** A direct local reply names its location once. The details keep the full routing decision. */
+export function turnByline(t: TurnModel, view: 'message' | 'details'): string {
+  const tier = turnTierText(t);
+  if (t.onDevice && !t.escalatedFrom) return view === 'details' && tier ? `${t.label} on the ${tier}` : `${t.label} on this computer`;
+  return turnModelText(t) + (tier ? ` on the ${tier}` : '');
 }
 
 /** "studio-a (Local model)" or "studio-a (Remote server at 10.0.0.5:8080)": the model, then where the request went. */

@@ -11,7 +11,15 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { readRecipient, readTurnModel, replayedHistory, REPLAYED_MESSAGES, turnModelText, turnTierText } from '@shared/turn-model';
+import {
+  readRecipient,
+  readTurnModel,
+  replayedHistory,
+  REPLAYED_MESSAGES,
+  turnByline,
+  turnModelText,
+  turnTierText
+} from '@shared/turn-model';
 
 /** Answers each request with `reply`, after `gate` opens when one is set: a reply held while Settings change. */
 class HeldAdapter implements AgentModelAdapter {
@@ -412,6 +420,21 @@ describe('the model that handled each turn', () => {
 });
 
 describe('readTurnModel', () => {
+  it('keeps the direct runtime distinct from a server offering the same model ID', () => {
+    const model = { provider: 'local', id: 'siteorigin-qwen3.5-2b', label: 'Qwen3.5 2B', onDevice: 'local-2b', tier: 'local' };
+    const saved = readTurnModel(model)!;
+    expect(saved).toEqual(model);
+    expect(turnByline(saved, 'message')).toBe('Qwen3.5 2B on this computer');
+    expect(turnByline(saved, 'details')).toBe('Qwen3.5 2B on the Fine-tuned local tier');
+    for (const changes of [{ id: 'other' }, { onDevice: undefined }, { tier: 'frontier' }, { auto: true }, { localServer: 'invalid' }]) {
+      expect(readTurnModel({ ...model, ...changes })?.onDevice).toBeUndefined();
+    }
+    const remote = readTurnModel({ ...model, localServer: 'http://10.0.0.5:8080/v1' })!;
+    expect(remote.onDevice).toBeUndefined();
+    expect(turnByline(remote, 'message')).toContain('Remote server at 10.0.0.5:8080');
+    expect(readRecipient({ provider: 'local', model: model.id, onDevice: model.onDevice })?.onDevice).toBeUndefined();
+  });
+
   it('reads a stored model and refuses anything malformed', () => {
     expect(readTurnModel({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' })).toEqual({
       provider: 'anthropic',
