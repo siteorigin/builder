@@ -10,20 +10,12 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
-import {
-  fitRecordText,
-  knownHashes,
-  planIsEmpty,
-  planSourceSync,
-  SyncPlanError,
-  syncedEntryId,
-  syncOperations
-} from '../../src/main/sources/reconcile';
+import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '@engine/sources';
 import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '../../src/agent/context';
 import { recordHash } from '../../src/main/sources/hash';
-import type { NormalizedRecord } from '../../src/main/sources/protocol';
+import { fitRecordText, isCutText, type NormalizedRecord } from '../../src/main/sources/protocol';
 
 const AT = '2026-11-20T10:00:00.000Z';
 const LATER = '2026-11-21T10:00:00.000Z';
@@ -495,10 +487,24 @@ describe('cutting a record’s text to what an entry holds (#5577)', () => {
     const long = rec('2', { body: [para(100_000), para(40_000), para(20_000), para(5)] });
     const many = rec('3', { body: Array.from({ length: 2001 }, () => para(1)) });
     const out = fitRecordText([fits, long, many]);
-    expect(out.cut).toBe(2);
-    expect(out.first).toEqual([1, 2]);
+    expect(out.cut).toEqual({ records: 2, first: [1, 2] });
+    expect(isCutText(out.cut, 3)).toBe(true);
     expect(out.records[0]).toBe(fits);
     expect(out.records[1].body).toHaveLength(2);
     expect(out.records[2].body).toHaveLength(2000);
+    expect(fitRecordText([fits]).cut).toBeUndefined();
+  });
+
+  it('counts text a converter gave as a bare string or string spans, and the cut text syncs into an entry', () => {
+    const huge = rec('1', { body: ['z'.repeat(150_001)] as never });
+    const spans = rec('2', { body: [{ type: 'p', spans: ['short'] }] as never });
+    const out = fitRecordText([huge, spans]);
+    expect(out.cut).toEqual({ records: 1, first: [0] });
+    expect(out.records[0].body).toEqual([]);
+    expect(out.records[1]).toBe(spans);
+    const { next } = sync(project(), [
+      rec('3', { body: fitRecordText([rec('3', { body: [para(100_000), para(100_000)] })]).records[0].body })
+    ]);
+    expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
   });
 });

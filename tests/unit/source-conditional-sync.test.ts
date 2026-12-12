@@ -119,6 +119,22 @@ describe('a conditional read, as the worker runs it', () => {
     expect(changed.ok && changed.records.map((r) => r.title)).toEqual(['Ana']);
   });
 
+  it('cuts a record’s text to what an entry holds before it is read out, and says so (#5577)', async () => {
+    const para = (n: number) => `<p>${'x'.repeat(n)}</p>`;
+    const api = await server((_req, res) =>
+      send(res, {
+        items: [
+          { id: 1, name: 'Ana', text: para(100_000) + para(100_000) },
+          { id: 2, name: 'Ben', text: para(10) }
+        ]
+      })
+    );
+    const config = { url: `${api.origin}/people`, itemsPath: 'items' };
+    const r = await run({ adapter: 'rest', config, mapping: { ...mapping, body: 'text', bodyFormat: 'html' } });
+    expect(r).toMatchObject({ ok: true, cutText: { records: 1, first: [0] } });
+    expect(r.ok && r.records.map((x) => x.body?.length)).toEqual([1, 1]);
+  });
+
   it('asks a Sanity query conditionally', async () => {
     const api = await server((req, res) =>
       req.headers['if-none-match'] === ETAG
@@ -320,20 +336,19 @@ describe('a conditional sync of a project', () => {
     { externalId: '2', title: 'Ben' }
   ];
 
-  it('syncs a record whose text is over an entry’s limit with its text cut, says so, and syncs the rest (#5577)', async () => {
+  it('names the records whose text a read cut to fit an entry, never a secret, and syncs them all (#5577)', async () => {
     const { s, deps, answers } = await setup();
-    const long = (n: number) => ({ type: 'p', spans: [{ text: 'x'.repeat(n) }] });
     answers.push(async () => ({
       records: [
-        { externalId: '1', title: 'Ana', body: [long(100_000), long(100_000)] },
-        { externalId: '2', title: 'Ben', body: [long(10)] }
+        { externalId: '1', title: 'Ana', body: [{ type: 'p', spans: [{ text: 'x'.repeat(10) }] }] },
+        { externalId: '2', title: 'Ben', body: [] }
       ] as NormalizedRecord[],
-      images: []
+      images: [],
+      cutText: { records: 1, first: [0] }
     }));
     const r = await syncSource(deps, 'people');
     expect(r).toMatchObject({ ok: true, created: 2, cutText: { records: 1, titles: ['Ana'] } });
-    const bodies = Object.values(s.state.collections.team.entries).map((e) => (Array.isArray(e.body) ? e.body.length : 0));
-    expect(bodies.sort()).toEqual([1, 1]);
+    expect(Object.keys(s.state.collections.team.entries)).toHaveLength(2);
   });
 
   it('keeps a read’s validators, asks with them next time, and lands a 304 as a sync that changed nothing', async () => {

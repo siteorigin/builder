@@ -11,6 +11,7 @@ import { copyTable, isSourceTable, type SourceTable } from '@shared/csv-source';
 import { copyFeedChoice, isFeedChoice, type FeedChoice } from '@shared/feed-source';
 import { SHEET_PRIVATE_REASON } from '@shared/sources';
 import {
+  isCutText,
   isDroppedLinks,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
@@ -18,6 +19,7 @@ import {
   MAX_RECORDS,
   recordProblem,
   SAMPLE_SIZE,
+  type CutText,
   type DroppedLinks,
   type NormalizedRecord,
   type SyncFailure,
@@ -137,6 +139,8 @@ export interface SyncResult {
   total?: number;
   /** The links in the records' text that kept only their words, when there were any. */
   droppedLinks?: DroppedLinks;
+  /** The records whose text was cut to fit an entry (#5577). */
+  cutText?: CutText;
   /** The source answered `304 Not Modified` to the request's validators (#4558): it has what the last sync read. */
   notModified?: true;
   /** The validators the source's one reply came with (#4558), to send on the next sync. */
@@ -406,6 +410,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               // Only records read into entries have links that were dropped.
               (m.droppedLinks !== undefined &&
                 (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
+              (m.cutText !== undefined && (inspected || !isCutText(m.cutText, m.records.length))) ||
               // Not modified only answers a sync sent validators, and brings nothing.
               (m.notModified !== undefined &&
                 (m.notModified !== true || !request.conditional || m.records.length || m.images.length || m.validators !== undefined)) ||
@@ -425,6 +430,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                   ...(m.droppedLinks
                     ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
                     : {}),
+                  ...(m.cutText ? { cutText: { records: m.cutText.records, first: [...m.cutText.first] } } : {}),
                   ...(m.notModified ? { notModified: true as const } : {}),
                   ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators),
                   ...(m.table ? { table: copyTable(m.table) } : {}),

@@ -43,3 +43,6 @@ export const TEXT_LIMITS = {
 export function tooLongMessage(length: number, limit: number): string {
   return `${length} characters is longer than the ${limit} allowed.`;
 }
+
+/** What a collection entry's text holds: a whole article, so room for a long read of 20,000 words and more, with its pictures. */
+export const ENTRY_TEXT_LIMITS = { chars: 150_000, blocks: 2000 } as const;

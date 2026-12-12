@@ -38,7 +38,7 @@ import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
 import { SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
-import { fitRecordText, knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
+import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
 import { pngTextValues } from '../project/photo-metadata';
 import type { SourceTable } from '@shared/csv-source';
@@ -108,10 +108,11 @@ export function droppedLinksOf(
   return { droppedLinks: holdsSecret(droppedLinksText(named), values) ? { ...named, titles: [] } : named };
 }
 
-/** The records whose text was cut to fit an entry (fitRecordText), by the titles of the first few: none named when they would spell a secret. */
-function cutTextOf(fit: ReturnType<typeof fitRecordText>, values: readonly string[]): { cutText?: SourceCutText } {
-  if (!fit.cut) return {};
-  const named: SourceCutText = { records: fit.cut, titles: fit.first.map((i) => fit.records[i]?.title ?? '').filter(Boolean) };
+/** The records whose text was cut to fit an entry (#5577), by the titles of the first few: none named when they would spell a secret. */
+export function cutTextOf(result: Pick<SyncResult, 'records' | 'cutText'>, values: readonly string[]): { cutText?: SourceCutText } {
+  const c = result.cutText;
+  if (!c) return {};
+  const named: SourceCutText = { records: c.records, titles: c.first.map((i) => result.records[i]?.title ?? '').filter(Boolean) };
   return { cutText: holdsSecret(cutTextText(named), values) ? { ...named, titles: [] } : named };
 }
 
@@ -457,8 +458,7 @@ async function readSample(
       message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.`
     };
   const now = (deps.now ?? (() => new Date()))().toISOString();
-  const fit = fitRecordText(result.records);
-  const problem = syncPreflight(state, source, fit.records, now, values);
+  const problem = syncPreflight(state, source, result.records, now, values);
   if (problem === SECRET_IN_RECORDS)
     return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: ${SECRET_IN_RECORDS}.` };
   if (problem)
@@ -470,7 +470,7 @@ async function readSample(
       ...shownTable(result.table, values),
       ...shownFeeds(result.feeds, values)
     };
-  const plan = planSourceSync(state, source, fit.records, now);
+  const plan = planSourceSync(state, source, result.records, now);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
   return {
     ok: true,
@@ -484,7 +484,7 @@ async function readSample(
     removed: c.removed,
     kept: c.kept,
     ...droppedLinksOf(result, values),
-    ...cutTextOf(fit, values),
+    ...cutTextOf(result, values),
     ...shownTable(result.table, values),
     ...shownFeeds(result.feeds, values)
   };
@@ -785,12 +785,11 @@ async function syncWithSpool(
   };
   if (holdsSecret(textOf(result.records), values)) return leaked;
   // Put in words before anything is written, so a sync that lands always says it.
-  const fit = fitRecordText(result.records);
-  const links = { ...droppedLinksOf(result, values), ...cutTextOf(fit, values) };
+  const links = { ...droppedLinksOf(result, values), ...cutTextOf(result, values) };
   const now = (deps.now ?? (() => new Date()))();
   let plan: SyncPlan;
   try {
-    plan = planSourceSync(state, source, fit.records, now.toISOString());
+    plan = planSourceSync(state, source, result.records, now.toISOString());
   } catch (e) {
     if (e instanceof SyncPlanError) return { ok: false, message: e.message };
     throw e;
@@ -799,7 +798,7 @@ async function syncWithSpool(
   if (planIsEmpty(plan)) return { ...counts(plan, revision, 0, links), ...nextCache(state) };
   // Checked as written before any picture is brought into the library: a record its collection cannot hold stops the
   // sync with nothing imported.
-  const refused = syncPreflight(state, source, fit.records, now.toISOString(), values);
+  const refused = syncPreflight(state, source, result.records, now.toISOString(), values);
   if (refused === SECRET_IN_RECORDS) return leaked;
   if (refused) return { ok: false, code: 'invalid', message: `“${source.name}” was not synced: ${redactSecrets(refused, values)}` };
   const grant: SourceSyncGrant = { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance };

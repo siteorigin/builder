@@ -21,7 +21,7 @@ import {
   type StoryblokRegion
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceDroppedLinks, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import type { SourceCutText, SourceDroppedLinks, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import {
   cutTextText,
   droppedLinksText,
@@ -58,6 +58,8 @@ export interface SourceTestCounts {
   kept: number;
   /** The links in the records' text that keep only their words, when there are any. */
   droppedLinks?: SourceDroppedLinks;
+  /** The records whose text was cut to fit an entry, when there are any. */
+  cutText?: SourceCutText;
 }
 
 export type SourceVerifyResult =
@@ -637,7 +639,8 @@ export async function runWriteSource(args: WriteSourceArgs, host: ToolHost, call
         wouldUnpublish: tested.unpublished,
         wouldRemove: tested.removed,
         kept: tested.kept,
-        ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {})
+        ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {}),
+        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {})
       },
       entries: fitSample(tested.records, 4000).records,
       note: `Saved: “${source.name}” reads its records this way from its next sync, which the author starts with Sync now. Its entries have not changed yet.${approved ? '' : " It signs in with the user's secrets only once the author saves its settings again in Connect external source."}`
@@ -851,7 +854,8 @@ async function connectSource(args: ConnectSourceArgs, host: ToolHost, callId: st
         wouldUnpublish: tested.unpublished,
         wouldRemove: tested.removed,
         kept: tested.kept,
-        ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {})
+        ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {}),
+        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {})
       },
       entries: fitSample(tested.records, 4000).records,
       note: `Saved: ${collection} is connected to “${(tested.operation as { name?: string }).name ?? tested.sourceId}”. Its entries have not changed yet: call sync_external_source when the author asked for them to be synced.${approved ? '' : ' Its settings could not be recorded as allowed on this computer, so it is not synced from here until the author saves it in Connect external source.'}`

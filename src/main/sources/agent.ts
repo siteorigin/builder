@@ -247,7 +247,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       unpublished: r.unpublished,
       removed: r.removed,
       kept: r.kept,
-      ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {})
+      ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {}),
+      ...(r.cutText ? { cutText: r.cutText } : {})
     };
   };
 
@@ -508,7 +509,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       unpublished: r.unpublished,
       removed: r.removed,
       kept: r.kept,
-      ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {})
+      ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {}),
+      ...(r.cutText ? { cutText: r.cutText } : {})
     };
   };
 

@@ -10,7 +10,7 @@ import type { FeedChoice } from '@shared/feed-source';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
 import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
-import { TEXT_LIMITS } from '@shared/text-limits';
+import { ENTRY_TEXT_LIMITS, TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
 import type { Validators } from './transport';
 import { createHash } from 'node:crypto';
@@ -199,6 +199,67 @@ export interface DroppedLinks {
 /** How many records a report of dropped links names. */
 export const DROPPED_LINK_RECORDS = 3;
 
+/**
+ * The records whose text was longer than an entry holds and was cut to fit (#5577): how many, and the places in the
+ * list of the first few. Said beside the records, as DroppedLinks are.
+ */
+export interface CutText {
+  records: number;
+  first: number[];
+}
+
+/** How long one block of a record's text is, as an entry's limit counts it, whatever shape a converter gave it. */
+function blockChars(b: unknown): number {
+  if (typeof b === 'string') return b.length;
+  if (!b || typeof b !== 'object') return 0;
+  const o = b as { type?: unknown; alt?: unknown; caption?: unknown; spans?: unknown; items?: unknown };
+  if (o.type === 'image') return String(o.alt ?? '').length + String(o.caption ?? '').length;
+  // Every string in the block, nested lists and tables included: never fewer than the entry will count.
+  let n = 0;
+  const walk = (v: unknown, depth: number): void => {
+    if (typeof v === 'string') n += v.length;
+    else if (depth < 12 && v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) if (k !== 'type' && k !== 'link' && k !== 'assetId') walk(x, depth + 1);
+  };
+  walk(b, 0);
+  return n;
+}
+
+/**
+ * `records` with each one's text cut to the leading blocks an entry holds, as the posts import cuts a long post, so one
+ * record's long read never stops every other from syncing (#5577). Done where the records are finished, before their
+ * pictures are fetched and their content is hashed, so what is hashed and fetched is what the entry keeps.
+ */
+export function fitRecordText(records: NormalizedRecord[]): { records: NormalizedRecord[]; cut: CutText | undefined } {
+  const cut: CutText = { records: 0, first: [] };
+  const fitted = records.map((r, i) => {
+    const body = r.body;
+    if (!Array.isArray(body)) return r;
+    let chars = 0;
+    let n = 0;
+    for (const b of body) {
+      const w = blockChars(b);
+      if (n >= ENTRY_TEXT_LIMITS.blocks || chars + w > ENTRY_TEXT_LIMITS.chars) break;
+      chars += w;
+      n++;
+    }
+    if (n === body.length) return r;
+    cut.records++;
+    if (cut.first.length < DROPPED_LINK_RECORDS) cut.first.push(i);
+    return { ...r, body: body.slice(0, n) };
+  });
+  return { records: fitted, cut: cut.records ? cut : undefined };
+}
+
+/** Whether a worker's report of cut text is one, for a reply of `total` records: its places ascending, the first few named. */
+export function isCutText(v: unknown, total: number): v is CutText {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const { records, first } = v as Partial<CutText>;
+  if (!Number.isSafeInteger(records) || (records as number) < 1 || (records as number) > total) return false;
+  if (!Array.isArray(first) || first.length !== Math.min(records as number, DROPPED_LINK_RECORDS)) return false;
+  return first.every((i, n) => Number.isSafeInteger(i) && i >= (n ? first[n - 1] + 1 : 0) && i < total);
+}
+
 export type SyncReply =
   | {
       id: number;
@@ -208,6 +269,8 @@ export type SyncReply =
       raw?: unknown[];
       total?: number;
       droppedLinks?: DroppedLinks;
+      /** The records whose text was cut to fit an entry (#5577). */
+      cutText?: CutText;
       /** The source answered `304 Not Modified` to the request's `conditional` (#4558): no records, nothing read. */
       notModified?: true;
       /** The validators of a sync read with one request (#4558), to send on the next. */

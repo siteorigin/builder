@@ -41,6 +41,7 @@ import {
   withoutSignedUrls,
   withoutTextSignatures,
   type DroppedLinks,
+  fitRecordText,
   type NormalizedRecord,
   type SourceImage,
   type SyncFailure,
@@ -484,6 +485,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (ids.has(r.externalId)) return failed('invalid', 'two records have the same ID');
     ids.add(r.externalId);
   }
+  // A record's text longer than an entry holds is cut here, before anything is hashed or fetched for it (#5577).
+  const fit = fitRecordText(records);
+  records = fit.records;
+  const cutText = fit.cut;
   let size: number;
   try {
     size = Buffer.byteLength(JSON.stringify(records));
@@ -514,6 +519,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         images: [],
         raw: (raw ?? []).map(sampleView),
         ...(dropped.count ? { droppedLinks: dropped } : {}),
+        ...(cutText ? { cutText } : {}),
         ...tableView()
       };
     } catch {
@@ -586,6 +592,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     records,
     images,
     ...(dropped.count ? { droppedLinks: dropped } : {}),
+    ...(cutText ? { cutText } : {}),
     ...(replied ? { validators: replied } : {})
   };
 }

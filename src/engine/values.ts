@@ -68,7 +68,7 @@ import { unknownIconMessage } from '@shared/icon-suggest';
 import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/asset-icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
-import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { ENTRY_TEXT_LIMITS, TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 import { siteKeyTooLong } from '@shared/form-contract';
@@ -442,8 +442,8 @@ export const MAX_RICH_CHARS = 20000;
 export const DEFAULT_TEXT_MAX = 2000;
 export const MAX_RICH_BLOCKS = 500;
 /** A collection entry's text is a whole article, so it has room for one: a long read of 20,000 words and more, with its pictures. */
-export const MAX_ENTRY_CHARS = 150_000;
-export const MAX_ENTRY_BLOCKS = 2000;
+export const MAX_ENTRY_CHARS = ENTRY_TEXT_LIMITS.chars;
+export const MAX_ENTRY_BLOCKS = ENTRY_TEXT_LIMITS.blocks;
 /** The longest caption a picture in an article has. */
 export const MAX_CAPTION = 300;
 
