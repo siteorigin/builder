@@ -4,16 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ChatContext } from '@shared/api';
-import {
-  chooseRoute,
-  offeredTiers,
-  routeFacts,
-  SMALL_ATTACHED_CHARS,
-  SMALL_SELECTIONS,
-  SYNTHESIS_BRANCHES,
-  type RouteFacts,
-  type RouteOptions
-} from '@agent/routing';
+import { chooseRoute, offeredTiers, type RouteOptions } from '@agent/routing';
+import { routeFacts, SMALL_ATTACHED_CHARS, SMALL_SELECTIONS, SYNTHESIS_BRANCHES, type RouteFacts } from '@shared/chat-route';
 import { PROVIDER_MODELS } from '@agent/models';
 import type { Recipient } from '@shared/turn-model';
 

@@ -11,6 +11,7 @@ export interface BundledModelRuntime {
   state(): BundledModelState;
   /** The model it runs, when it knows. */
   model(): string | undefined;
+  windowTokens?(): number | undefined;
   /** The adapter for its model while it is ready, else null. */
   open(): { adapter: AgentModelAdapter; model: string } | null;
   /** Told of every change of its state; returns the way to stop. */
@@ -44,7 +45,8 @@ export function createBundledModel(): BundledModel {
     if (!runtime) return UNAVAILABLE;
     const state = runtime.state();
     const model = runtime.model();
-    return model ? { state, model } : { state };
+    const windowTokens = state === 'ready' ? runtime.windowTokens?.() : undefined;
+    return { state, ...(model ? { model } : {}), ...(windowTokens ? { windowTokens } : {}) };
   };
   const changed = () => {
     gen++;

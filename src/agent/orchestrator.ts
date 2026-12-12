@@ -313,12 +313,13 @@ import {
 } from './alt-text';
 import { describedBy } from './describe-tool';
 import { modelInfo } from './models';
-import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
+import { chooseRoute, type Route, type RouteTarget } from './routing';
+import { CONTINUE, continuesLowerTier, routeFacts } from '@shared/chat-route';
 import { laneOf, planRuns, type RunLane } from './run-scheduler';
 import { localStudentName } from '@shared/ai-students';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
 import { asksAboutTasks, ticksOff, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks } from './task-tools';
-import { MAX_REPLAYED_ANSWER, readRecipient, readTurnModel, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
+import { MAX_REPLAYED_ANSWER, readRecipient, turnModelText, turnModelTexts, type EscalatedFrom } from '@shared/turn-model';
 import {
   compactionBoundary,
   planReplay,
@@ -331,7 +332,6 @@ import {
 import {
   type ActiveRun,
   type AuthorSave,
-  CONTINUE,
   LIMITS,
   NO_SPAN,
   type OpenedAdapter,
@@ -2235,11 +2235,8 @@ export class Orchestrator extends ConversationStore {
     const codeComponent = mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
     // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
     // round again.
-    const last = [...earlier].reverse().find((m) => m.role === 'assistant' && !m.guest);
-    const lastTier = last ? readTurnModel(last.model)?.tier : undefined;
-    const unfinished = last?.result?.status === 'failed' || last?.result?.status === 'partial' || last?.result?.incomplete === true;
-    const continuesLowerTier = CONTINUE.test(userMsg.text) && !!lastTier && lastTier !== 'frontier' && unfinished;
-    const route = chooseRoute(routeFacts(context, { codeComponent, continuesLowerTier, conversationId }), options);
+    const facts = routeFacts(context, { codeComponent, continuesLowerTier: continuesLowerTier(userMsg.text, earlier), conversationId });
+    const route = chooseRoute(facts, options);
     return route ?? (options.offline ? 'offline' : null);
   }
 

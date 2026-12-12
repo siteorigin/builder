@@ -7,10 +7,11 @@ const MODEL_STATES: readonly string[] = ['unavailable', 'warming', 'ready'] sati
 /** A status as main sends it, else none: a bridge with no answer (a test's stand-in for main) is no model. */
 export function readBundledStatus(s: unknown): BundledModelStatus {
   if (!s || typeof s !== 'object') return { state: 'unavailable' };
-  const { state, model } = s as { state?: unknown; model?: unknown };
+  const { state, model, windowTokens } = s as { state?: unknown; model?: unknown; windowTokens?: unknown };
   if (typeof state !== 'string' || !MODEL_STATES.includes(state)) return { state: 'unavailable' };
   if (model !== undefined && typeof model !== 'string') return { state: 'unavailable' };
-  return model ? { state: state as BundledModelState, model } : { state: state as BundledModelState };
+  const allocated = state === 'ready' && typeof windowTokens === 'number' && Number.isSafeInteger(windowTokens) && windowTokens > 0;
+  return { state: state as BundledModelState, ...(model ? { model } : {}), ...(allocated ? { windowTokens } : {}) };
 }
 
 /**

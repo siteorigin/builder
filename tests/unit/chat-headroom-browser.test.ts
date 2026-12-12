@@ -114,12 +114,15 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
     return { state, definitionId: def.id };
   };
 
-  // This page in a small native window takes the page tool's compact form (#3862), which leaves a message room; the
-  // whole site does not.
+  // Page and site both use compact page tools in a small native window. A site defers more groups.
+  // Check both sides of each boundary, then make the draft itself overflow the remaining space.
   it.each([
-    ['page', 0],
-    ['site', 1]
-  ] as const)('warns a %s request in a 12,288-token native window as its tools leave room', async (scope, warned) => {
+    ['page', 12_288, 0],
+    ['site', 12_288, 0],
+    ['page', 10_240, 1],
+    ['site', 10_240, 0],
+    ['site', 9_216, 1]
+  ] as const)('warns a %s request in a %i-token native window as its tools leave room', async (scope, tokens, warned) => {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     try {
       context.setDefaultTimeout(5_000);
@@ -135,14 +138,20 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
             })
       );
       await page.goto(`${SITE}/`);
-      await page.evaluate(([s, sc]) => (globalThis as unknown as { mount(s: unknown, w: number, sc: string): void }).mount(s, 12_288, sc), [
-        project().state as unknown,
-        scope
-      ] as const);
+      await page.evaluate(
+        ([s, sc, size]) => (globalThis as unknown as { mount(s: unknown, w: number, sc: string): void }).mount(s, size, sc),
+        [project().state as unknown, scope, tokens] as const
+      );
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Tighten the wording of the hero');
       const warning = page.locator('.composer .headroom-note, .headroom-live .headroom-note');
       await expect.poll(() => warning.count()).toBe(warned);
-      if (warned) expect(await warning.textContent()).toContain("fill most of the local model's 12,288-token context");
+      const windowLabel = `the local model's ${tokens.toLocaleString('en-US')}-token context`;
+      if (warned) expect(await warning.textContent()).toContain(`fill most of ${windowLabel}`);
+      else {
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A paragraph to edit. '.repeat(900));
+        await expect.poll(() => warning.count()).toBe(1);
+        expect(await warning.textContent()).toContain(`longer than ${windowLabel} leaves room for`);
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();

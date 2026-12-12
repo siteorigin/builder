@@ -1,4 +1,15 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -178,7 +189,10 @@ import { CHAT_FOCUS_WAIT_MS, chatFocusStep, draftFirstResets } from '../lib/page
 import { chatSuggestions, workspaceStarters, type FormDestination } from '@shared/chatSuggestions';
 import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { useSeoReport } from '../lib/seo-report-cache';
-import { estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
+import { continuesLowerTier, routeFacts } from '@shared/chat-route';
+import { useBundledModel } from '../lib/bundled-model';
+import { isRemoteShell } from '../lib/remote-session';
+import { automaticMeter, estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
@@ -321,6 +335,15 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 const aiAdmitted = () => {
   const s = getState();
   return !!s.runStatus || Object.keys(s.aiRuns ?? {}).length > 0;
+};
+
+const watchNetwork = (changed: () => void) => {
+  window.addEventListener('online', changed);
+  window.addEventListener('offline', changed);
+  return () => {
+    window.removeEventListener('online', changed);
+    window.removeEventListener('offline', changed);
+  };
 };
 
 export function Chat() {
@@ -529,6 +552,13 @@ export function Chat() {
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
   /** This chat routes automatically (#3866): each request goes to the tier that suits it, so no one model is named. */
   const routed = !!chatModel?.routed;
+  const localEditor = useStore((s) => !isRemoteShell(s));
+  const [loaded] = useBundledModel(routed && localEditor);
+  const offline = useSyncExternalStore(
+    watchNetwork,
+    () => navigator.onLine === false,
+    () => false
+  );
   /** The paid model routing could send this chat's next message to, which a queued message holds for if it changes. */
   const paidFrontier = settings ? routingFrontier(settings.ai, providers) : null;
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
@@ -1485,8 +1515,40 @@ export function Chat() {
           selection: smallSelection
         })
       : null;
-  // How full the next request leaves the model's context window (#4543): the ring at the composer's foot.
-  const meterOn = configured && settings && !!conversation ? meterWindow(next, provider, settings.ai.local, reportedWindow) : null;
+  // Use one context for the estimate, sending now and the queue.
+  const draftContext = (mentions: ReturnType<typeof messageMentions>) =>
+    chatContextFor(st, scope, {
+      enabled: ctxOn,
+      viewport,
+      assetIds: images,
+      textFiles,
+      screenshots: shots,
+      mentions,
+      copiedComponent: attachedCopy,
+      ask: askMode,
+      wide
+    });
+  // Estimate the first recipient of this draft. The actual turn records the model main chose at send time.
+  const forecast =
+    routed && localEditor && configured && settings && conversation && !asking
+      ? automaticMeter(
+          routeFacts(draftContext(messageMentions(draft)), {
+            codeComponent: !askMode && !!component && !!settings.developerMode && !!codeDesign(st, component.id),
+            continuesLowerTier: continuesLowerTier(draft, conversation.messages),
+            conversationId: conversation.id
+          }),
+          loaded,
+          providers.find((p) => p.id === settings.ai.frontier),
+          settings.ai.models,
+          offline
+        )
+      : null;
+  const meterOn =
+    routed && localEditor
+      ? forecast
+      : configured && settings && conversation
+        ? meterWindow(next, provider, settings.ai.local, reportedWindow)
+        : null;
   const meterUsed = meterOn
     ? estimatedContext({
         window: meterOn,
@@ -3070,19 +3132,7 @@ export function Chat() {
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext =
-      context ??
-      chatContextFor(st, scope, {
-        enabled: ctxOn,
-        viewport,
-        assetIds: images,
-        textFiles,
-        screenshots: shots,
-        mentions: named,
-        copiedComponent: attachedCopy,
-        ask: askMode,
-        wide
-      });
+    const ctx: ChatContext = context ?? draftContext(named);
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
     // where the author has it.
     if (!opts?.keepFocus) taRef.current?.focus();
@@ -3271,17 +3321,7 @@ export function Chat() {
     if (named.length > MAX_MENTIONS)
       return fail(`A message can name up to ${MAX_MENTIONS} items with @. Remove some and ${verb} it again.`);
     if (codeDraftTooLong(draft)) return fail(CODE_DRAFT_TOO_LONG);
-    const ctx = chatContextFor(st, scope, {
-      enabled: ctxOn,
-      viewport,
-      assetIds: images,
-      textFiles,
-      screenshots: shots,
-      mentions: named,
-      copiedComponent: attachedCopy,
-      ask: askMode,
-      wide
-    });
+    const ctx = draftContext(named);
     return { text: draft, ctx };
   };
   /** The message, its images and its files leave the box together, as a sent one does; anything added since stays. */
@@ -5831,7 +5871,7 @@ export function Chat() {
                 used={meterUsed}
                 total={meterOn.tokens}
                 assumed={meterOn.assumed}
-                model={!next ? 'the model' : routed ? `${recipientText(next)}, where automatic routing starts` : recipientText(next)}
+                model={forecast?.model ?? (next ? recipientText(next) : 'the model')}
                 conversationId={conversation.id}
                 compacting={compacting}
                 compactBlocked={

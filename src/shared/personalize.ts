@@ -20,6 +20,8 @@ export interface BundledModelStatus {
   state: BundledModelState;
   /** The model's name, while main knows it. */
   model?: string;
+  /** The context actually allocated for this load, for automatic chats. */
+  windowTokens?: number;
 }
 
 /** The fields of the lead section a draft writes, in the order the card and the prompt name them. */

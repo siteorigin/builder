@@ -4,14 +4,17 @@ import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS 
 import type { CanonicalModelRequest, ModelCapabilities } from '@agent/types';
 import { runCase, ScriptedAdapter, type EvalCase } from '../../scripts/eval/harness';
 import type { ChatMessage } from '@shared/api';
+import type { RouteFacts } from '@shared/chat-route';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { selectionTarget, selectionTools } from '@agent/selection';
 import type { ElementRef, InstanceNode } from '@shared/types';
 import { LOCAL_MODEL_PROFILES, localModelProfile } from '@shared/local-models';
 import { siteOriginCapabilities } from '@agent/siteorigin';
+import { deviceCapabilities } from '@agent/on-device';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import {
+  automaticMeter,
   estimatedContext,
   FULL_OVERHEAD_TOKENS,
   headroomWarning,
@@ -493,6 +496,26 @@ describe("the context ring's estimate (#4543)", () => {
     expect(estimatedContext({ window: tier, pageTools: true, pageOnly: true, history: [], draft: '' })).toBe(MINIMAL_OVERHEAD_TOKENS.page);
   });
 
+  it.each([
+    deviceCapabilities(12_288),
+    deviceCapabilities(),
+    { ...deviceCapabilities(12_288), prompt: 'full' as const },
+    { ...deviceCapabilities(32_768), prompt: 'full' as const },
+    { ...deviceCapabilities(16_384), prompt: 'full' as const, toolCalling: 'constrained-json' as const }
+  ])('uses the compact menus in the meter and warning for $prompt $toolCalling at $contextWindowTokens', async (caps) => {
+    const { contextWindowTokens: tokens, toolCalling: mode, prompt } = caps;
+    for (const route of ['/', '*', 'selection']) {
+      const selected = route === 'selection';
+      const used = await overhead(caps, route, selected);
+      const estimated = requestOverhead(tokens, mode, !selected, route === '/', route === '*', selected, prompt, 'compact');
+      expect(estimated, route).toBeGreaterThanOrEqual(used);
+      expect(estimated - used, route).toBeLessThan(512);
+      expect(messageRoom(tokens, mode, !selected, route === '/', selected, route === '*', prompt, 'compact')).toBe(
+        Math.min(tokens / 2, tokens - estimated - 1024)
+      );
+    }
+  });
+
   it.each(['openai', 'siteorigin'] as const)('estimates what %s gets on its first step in each scope', async (provider) => {
     const local = { contextWindow: null, toolMode: 'auto' as const };
     const caps =
@@ -517,6 +540,48 @@ describe("the context ring's estimate (#4543)", () => {
       expect(estimated, route).toBeGreaterThanOrEqual(used);
       expect(estimated - used, route).toBeLessThan(1024);
     }
+  });
+
+  it('follows automatic routing, including a smaller allocation, an unloaded student and offline work', () => {
+    const selection: RouteFacts = {
+      mode: 'edit',
+      reach: 'selection',
+      selections: 1,
+      attachedChars: 0,
+      build: false,
+      code: false,
+      continuesLowerTier: false,
+      pictures: false,
+      branches: 0
+    };
+    const device = { state: 'ready' as const, model: 'Qwen3.5 2B', windowTokens: 16_384 };
+    const paid = {
+      id: 'openai' as const,
+      configured: true,
+      models: [
+        { id: 'default', label: 'Default', contextWindow: 400_000 },
+        { id: 'chosen', label: 'Chosen', contextWindow: 272_000 }
+      ]
+    };
+    const models = { openai: 'chosen' };
+    const meter = (changes: Partial<RouteFacts>, offline = false) =>
+      automaticMeter({ ...selection, ...changes }, device, paid, models, offline);
+    expect(meter({})).toMatchObject({
+      model: 'Qwen3.5 2B on this computer',
+      tokens: 16_384,
+      prompt: 'minimal',
+      toolSelection: 'compact',
+      assumed: false
+    });
+    expect(meter({ reach: 'page' })).toMatchObject({ tokens: 1_048_576, prompt: 'minimal', toolSelection: 'progressive' });
+    expect(meter({ attachedChars: 5000 })?.tokens).toBe(1_048_576);
+    expect(meter({ reach: 'site' })).toMatchObject({ tokens: 272_000, toolSelection: 'progressive' });
+    expect(meter({ pictures: true })?.tokens).toBe(272_000);
+    expect(meter({ continuesLowerTier: true })?.tokens).toBe(272_000);
+    expect(meter({ reach: 'site' }, true)?.tokens).toBe(16_384);
+    expect(automaticMeter(selection, { state: 'unavailable' }, paid, models, false)?.tokens).toBe(1_048_576);
+    expect(automaticMeter(selection, { state: 'warming' }, paid, models, true)).toBeNull();
+    expect(automaticMeter({ ...selection, reach: 'site' }, device, { ...paid, configured: false }, models, false)?.tokens).toBe(1_048_576);
   });
 
   it('measures against the window of the model the next message goes to', () => {

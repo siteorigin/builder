@@ -1,5 +1,6 @@
 import { modelInfo } from '@agent/models';
-import { chooseRoute, type RouteFacts, type RouteOptions } from '@agent/routing';
+import { chooseRoute, type RouteOptions } from '@agent/routing';
+import type { RouteFacts } from '@shared/chat-route';
 import type { AgentModelAdapter } from '@agent/types';
 import type { AiRouting } from '@shared/ai-routing';
 import type { ProviderId } from '@shared/api';

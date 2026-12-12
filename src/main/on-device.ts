@@ -17,6 +17,9 @@ export class DeviceModels implements BundledModelRuntime {
   model() {
     return this.current ? localStudentName(this.current.target) : undefined;
   }
+  windowTokens() {
+    return this.current?.adapter.capabilities().contextWindowTokens;
+  }
   open() {
     return this.current ? { adapter: this.current.adapter, model: studentModel(this.current.target) } : null;
   }
