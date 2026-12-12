@@ -27,9 +27,22 @@ try {
         id: 'box',
         tag: 'section',
         children: ['heading', 'notes'],
-        styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }]
+        styles: [
+          { property: 'paddingBlock', value: { token: 'space.xl' } },
+          { property: 'paddingInline', value: { token: 'space.xl' } },
+          { property: 'background', value: { token: 'color.surface-alt' } }
+        ]
       },
-      { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'title' } },
+      {
+        kind: 'text',
+        id: 'heading',
+        tag: 'h2',
+        text: { $prop: 'title' },
+        styles: [
+          { property: 'textStyle', value: { token: 'text.h2' } },
+          { property: 'color', value: { token: 'color.brand' } }
+        ]
+      },
       { kind: 'slot', id: 'notes', slot: 'notes' }
     ],
     slots: [{ name: 'notes', label: 'Notes', primitives: ['text', 'link'], max: 2 }],
@@ -109,6 +122,18 @@ try {
   assert.equal(Object.values(changed.pages[initial.site.homePageId].nodes).filter((n) => n.definitionId === made.id).length, 1);
   assert.equal(server.requests.length, 0);
   await eventually(async () => assert((await heading.evaluate((el) => el.ownerDocument.body.innerText)).includes(sentence)));
+  await eventually(async () => {
+    const styled = await heading.evaluate((el, text) => {
+      const doc = el.ownerDocument;
+      const notice = [...doc.querySelectorAll('h2')].find((h) => h.textContent === text);
+      if (!notice) return false;
+      const title = doc.defaultView.getComputedStyle(notice);
+      const body = doc.defaultView.getComputedStyle(doc.body);
+      notice.scrollIntoView({ block: 'center', behavior: 'instant' });
+      return parseFloat(title.fontSize) > parseFloat(body.fontSize) && title.color !== body.color;
+    }, sentence);
+    assert(styled, 'The new heading should use the theme’s heading size and brand color');
+  });
   await win.screenshot({ path: join(SHOTS, 'device-component.png'), animations: 'disabled' });
   await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
   await eventually(async () => assert.deepEqual(await snapshot(), initial));

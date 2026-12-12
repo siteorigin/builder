@@ -2090,6 +2090,39 @@ describe('update_site_brand', () => {
       expect(fontAssets(session.state)).toEqual([]);
     });
 
+    it.each([
+      ['progressive', 'full'],
+      ['progressive', 'minimal'],
+      ['compact', 'minimal']
+    ] as const)('opens Fontsource only with the brand tools (%s, %s)', async (toolSelection, prompt) => {
+      const env = await setup(
+        [
+          () => [call('open', 'request_tools', { groups: ['brand'] })],
+          () => [call('set', 'update_site_brand', { headingFont: 'Montserrat' })],
+          () => finish()
+        ],
+        { toolCalling: 'native', contextWindowTokens: 262_144, toolSelection, prompt },
+        'business',
+        undefined,
+        withFontsource()
+      );
+      holder.session = env.session;
+      await env.run('Use Montserrat for the headings.', null, { scope: 'site' });
+      const [before, opened] = env.adapter.requests;
+      expect(before.tools.some((t) => t.name === 'update_site_brand')).toBe(false);
+      expect(before.system).not.toContain('Fontsource');
+      const schema = opened.tools.find((t) => t.name === 'update_site_brand')!;
+      expect(schema.description).toContain('Fontsource');
+      expect(schema.parameters.properties).toHaveProperty('headingFont');
+      expect(JSON.stringify(env.adapter.requests)).not.toContain('Montserrat Alternates');
+      expect(asked.lookups).toBe(1);
+      expect(asked.added).toEqual(['fontsource:montserrat']);
+      expect(env.session.state.tokens.overrides['font.display']).toBe("'Montserrat', system-ui, sans-serif");
+      await env.session.undo();
+      expect(env.session.state.tokens.overrides).toEqual({});
+      expect(fontAssets(env.session.state)).toEqual([]);
+    });
+
     it('uses a family the project already has, or its theme’s, and never asks Fontsource for it', async () => {
       const own = {
         id: 'own_montserrat',
