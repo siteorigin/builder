@@ -501,7 +501,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => focused(page)).toMatch(/^Browse (all )?themes$/);
       expect(await page.locator('.hero-finder').count()).toBe(0);
       // The finder is beside the hero from the start, on the ways to set a model up, and leaves the focus where it was.
-      await finder(page).getByRole('heading', { name: 'Connect an AI provider' }).waitFor();
+      await finder(page).getByRole('heading', { name: 'Get help choosing a design' }).waitFor();
       expect(await entry(page).count()).toBe(0);
       expect(await box(page).count()).toBe(0);
       expect(await focused(page)).toMatch(/^Browse (all )?themes$/);
@@ -510,7 +510,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await entry(page).waitFor();
       expect(await page.locator('.hero-finder').count()).toBe(0);
       await entry(page).click();
-      await finder(page).getByRole('heading', { name: 'Connect an AI provider' }).waitFor();
+      await finder(page).getByRole('heading', { name: 'Get help choosing a design' }).waitFor();
       await expect
         .poll(() => page.evaluate(`document.activeElement?.tagName + ' ' + document.activeElement?.textContent?.trim()`))
         .toBe('H2 Find a theme with AI');

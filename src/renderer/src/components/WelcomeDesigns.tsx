@@ -353,7 +353,8 @@ export function WelcomeDesigns({
             '--designs': count,
             '--designs-3': Math.min(count, 3),
             '--designs-4': Math.min(count, 4),
-            ...(cols ? { '--cols': cols } : {})
+            // Never more columns than cards (a catalogue of three keeps a row of three), and never fewer than three.
+            ...(cols ? { '--cols': Math.min(cols, Math.max(3, count)) } : {})
           } as CSSProperties
         }
       >

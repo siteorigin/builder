@@ -214,15 +214,21 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       expect(await hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
       await answer(page, view());
-      // A row of three: the pane is too short for a second under the heading with the way to a blank site in sight.
-      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      // Two rows of three: the window has room for both above the foot, the way to a blank site and to the rest.
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
       expect(await hero.locator('.welcome-design-place').count()).toBe(0);
       expect(await hero.getByRole('heading', { name: 'Make your first website' }).count()).toBe(1);
+      // The foot counts the designs not shown, and the pitch counts them all.
+      const total = (await cardKeys(page)).length + Number((await hero.locator('.welcome-designs-more').innerText()).match(/\d+/)?.[0]);
+      expect(await hero.locator('.welcome-designs-more').innerText()).toMatch(/^View \d+ more designs?$/);
+      expect(await hero.locator('.hero-copy p').first().innerText()).toContain(`any of ${total} designs`);
       // Their arrival leaves focus where it was, the button now saying there are more designs than those shown.
       expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse all themes');
-      // A window tall enough for two rows shows the next three in Featured order too.
-      await page.setViewportSize({ width: 1280, height: 1200 });
-      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      // A window too short for a second row keeps one, with the foot still in sight.
+      await page.setViewportSize({ width: 1280, height: 600 });
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      const foot = await hero.locator('.welcome-designs-more').boundingBox();
+      expect(foot && foot.y + foot.height).toBeLessThanOrEqual(600);
       expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse all themes');
       expect(errors).toEqual([]);
     } finally {
@@ -261,9 +267,9 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       await hero.locator('svg.sketch-pic').waitFor();
       expect(await hero.locator('.welcome-designs').count()).toBe(0);
       expect(await hero.locator('.first-steps').count()).toBe(1);
-      // A later check that finds it brings the designs: a row of three, as the window has room for.
+      // A later check that finds it brings the designs: two rows of three, as the window has room for.
       await emit(page, view());
-      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
     } finally {
       await close();
@@ -368,10 +374,10 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       expect(await gallery.getAttribute('data-step')).toBe('gallery');
       expect(await page.evaluate(`document.activeElement?.getAttribute('data-design')`)).toBe(FEATURED[1]);
       expect(await browse.getAttribute('aria-current')).toBe('page');
-      // The rail's Home goes back, to the same one row of designs it had in this window before Themes was on show.
+      // The rail's Home goes back, to the same two rows of designs it had in this window before Themes was on show.
       await home.click();
       await gallery.waitFor({ state: 'detached' });
-      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
       expect(errors).toEqual([]);
     } finally {
       await close();
