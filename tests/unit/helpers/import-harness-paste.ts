@@ -77,10 +77,10 @@ export async function checkWebflowPaste(
   const got = await readWebflowClipboard(clipboardOf(clipboardKind(file), new Uint8Array(readFileSync(file))), READ_LIMIT_MS);
   // Check 1: the reader answers "unread" for whatever it threw, which a stand-in clipboard never throws of its own.
   if (got.stamp === WEBFLOW_UNREAD) throw new HarnessFailure(`${label} crashed the clipboard’s reader, or it never answered.`);
+  // An HTML snippet, whatever its size, is pasted by its own reader (#5512), only when no entry holds Designer's copy.
+  if (got.kind === 'html') return refused('The clipboard holds an HTML snippet rather than Designer’s copy.');
   if (got.tooLarge) return refused(WEBFLOW_TOO_LARGE);
   if (got.text === null) return refused('The clipboard holds nothing copied from Webflow’s Designer.');
-  // An HTML snippet is pasted by its own reader (#5512), only when no entry holds Designer's copy.
-  if (got.kind === 'html') return refused('The clipboard holds an HTML snippet rather than Designer’s copy.');
   const read = readWebflow(got.text);
   if (!read.ok) return refused(read.error);
   const state = caseProject();
@@ -89,7 +89,7 @@ export async function checkWebflowPaste(
   const ids = new Map(urls.map((url, i) => [url, `a_paste${i}`]));
   const withPictures = applyOperations(
     state,
-    urls.map((_, i) => standInPicture('paste', i, SYNCED_AT))
+    urls.map((_, i) => standInPicture(`paste${i}`, SYNCED_AT))
   ).state;
   const placed = placeWebflowImages(read.blocks, (url) => ids.get(url));
   expect(placed.missing, `pictures of ${label} with no library image`).toBe(0);

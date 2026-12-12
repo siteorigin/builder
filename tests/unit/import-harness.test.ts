@@ -12,8 +12,9 @@ import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { XmlError } from '../../src/main/posts-import/xml';
 import { readCsvTable, RecordFileError } from '@shared/record-table';
 import { caseProject, checkedPlan, checkRead, crashed, HarnessFailure, isRefusal, today } from './helpers/import-harness';
-import { checkWebflowCsv } from './helpers/import-harness-sources';
+import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
+import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
 
 const EXPORT = 'tests/unit/fixtures/posts-import/wordpress/export.xml';
 
@@ -189,21 +190,60 @@ describe('the import harness’s Webflow readers (#5609)', () => {
     // The HTML as formatted text, its bold kept; the picture as the library image standing in for its download.
     expect(JSON.stringify(entry('planting-a-winter-garden').values[body])).toContain('little');
     expect(Array.isArray(entry('planting-a-winter-garden').values[body])).toBe(true);
-    const picture = entry('planting-a-winter-garden').values[image] as { assetId: string };
-    expect(picture.assetId).toMatch(/^a_record\d$/);
-    expect(r.state.assets.assets[picture.assetId]?.kind).toBe('image');
+    const picture = (slug: string) => (entry(slug).values[image] as { assetId: string }).assetId;
+    expect(r.state.assets.assets[picture('planting-a-winter-garden')]?.kind).toBe('image');
+    expect(r.state.assets.assets[picture('tomatoes-on-a-balcony')]?.kind).toBe('image');
+    // Each picture its own library image.
+    expect(picture('tomatoes-on-a-balcony')).not.toBe(picture('planting-a-winter-garden'));
+    // Webflow's own columns are the items' details, never fields of the collection.
+    expect(Object.values(records.settings.fields ?? {}).map((f) => f.label)).toEqual([
+      'Post Body',
+      'Post Summary',
+      'Main Image',
+      'Featured?'
+    ]);
   });
 
   it('refuses a damaged picture address in a column of pictures as Import does, rather than taking the column as text', async () => {
     const dir = scratch();
     try {
       const file = join(dir, 'damaged.csv');
-      const csv = readFileSync(join(WEBFLOW, 'blog-posts.csv'), 'utf8').replace(
-        'https://cdn.prod.website-files.com/6571d2a0e4b0c1a2f3d4e4ff/6571d2c1_tomato.jpg',
-        'htps:/cdn'
-      );
-      writeFileSync(file, csv);
-      expect(await checkWebflowCsv(file, 'damaged.csv')).toEqual({ refused: expect.stringMatching(/Main Image: .*htps:\/cdn/) });
+      const csv = readFileSync(join(WEBFLOW, 'blog-posts.csv'), 'utf8');
+      // The damaged address after a good one, and before it.
+      for (const picture of ['6571d2c1_tomato.jpg', '6571d2c1_winter.jpg']) {
+        writeFileSync(file, csv.replace(`https://cdn.prod.website-files.com/6571d2a0e4b0c1a2f3d4e4ff/${picture}`, 'htps:/cdn'));
+        expect(await checkWebflowCsv(file, 'damaged.csv'), picture).toEqual({ refused: expect.stringMatching(/Main Image: .*htps:\/cdn/) });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('gives a mutant its seed’s fields, so a damaged picture or yes-or-no cell meets its own field’s check', async () => {
+    const dir = scratch();
+    try {
+      const seed = join(WEBFLOW, 'blog-posts.csv');
+      const fields = await webflowCsvFields(seed);
+      const csv = readFileSync(seed, 'utf8');
+      const file = join(dir, 'mutant.csv');
+      // Its pictures' addresses without their extensions: text, by the mutant's own cells; still pictures, by its seed's.
+      writeFileSync(file, csv.replaceAll('.jpg,', ','));
+      expect(await checkWebflowCsv(file, 'mutant.csv')).toMatchObject({ ok: true, summary: { pictures: 0 } });
+      expect(await checkWebflowCsv(file, 'mutant.csv', fields)).toMatchObject({ ok: true, summary: { pictures: 2 } });
+      // A yes or no that is neither.
+      writeFileSync(file, csv.replace('6571d2c1_winter.jpg,true', '6571d2c1_winter.jpg,vrue'));
+      expect(await checkWebflowCsv(file, 'mutant.csv', fields)).toEqual({ refused: expect.stringMatching(/Featured\?: .*vrue/) });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('adds an item with no slug again on a second import, its picture the library image the first one added', async () => {
+    const dir = scratch();
+    try {
+      const file = join(dir, 'unnamed.csv');
+      writeFileSync(file, readFileSync(join(WEBFLOW, 'blog-posts.csv'), 'utf8').replace(',planting-a-winter-garden,', ',,'));
+      expect(await checkWebflowCsv(file, 'unnamed.csv')).toMatchObject({ ok: true, summary: { entries: 5, pictures: 2 } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -248,6 +288,7 @@ describe('the import harness’s Webflow readers (#5609)', () => {
               : v;
       return inline(page.rootIds);
     };
+    expect(JSON.stringify(tree(json.state))).toContain('Gardens that grow with you');
     expect(tree(entry.state)).toEqual(tree(json.state));
   });
 
@@ -259,7 +300,8 @@ describe('the import harness’s Webflow readers (#5609)', () => {
       expect(await checkWebflowPaste(other, 'other.json')).toEqual({ refused: expect.stringMatching(/nothing copied from Webflow/) });
       const cut = join(dir, 'cut.bin');
       writeFileSync(cut, readFileSync(join(WEBFLOW, 'designer-section.web-custom-data.bin')).subarray(0, 300));
-      expect(await checkWebflowPaste(cut, 'cut.bin')).toHaveProperty('refused');
+      // Designer's copy by its start, the rest of it cut off: too large to have been read whole.
+      expect(await checkWebflowPaste(cut, 'cut.bin')).toEqual({ refused: WEBFLOW_TOO_LARGE });
       const broken = join(dir, 'broken.json');
       writeFileSync(broken, '{"type":"@webflow/XscpData","payload":{"nodes":[]}}');
       expect(await checkWebflowPaste(broken, 'broken.json')).toEqual({ refused: 'The copied Webflow content holds no elements.' });

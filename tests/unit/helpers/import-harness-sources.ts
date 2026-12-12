@@ -12,6 +12,7 @@
  *    slug cell (a title alone never names an entry: record-import.ts), so this check is that importing it again adds
  *    each record with no slug again, as the review says it will, and no other.
  */
+import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import type { CollectionFieldSchema, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -72,39 +73,43 @@ async function readTable(format: RecordFormat, file: string, label: string): Pro
 const recordsProject = (fields: Record<string, CollectionFieldSchema>): ProjectState =>
   applyOperations(createStarterState('business', 'Corpus', false), [
     { type: 'collection.create', collectionId: 'records', name: 'Records', kind: 'structured', hasBody: false, route: '/records/', fields }
-  ] as EditOperation[]).state;
+  ] as unknown as EditOperation[]).state;
 
-/** A stand-in library image for picture `i` of an import, as the app adds a downloaded one before its entries. */
-export const standInPicture = (prefix: string, i: number, at: string) =>
+/** A stand-in library image, `a_<key>`, as the app adds a downloaded picture before the entries or section showing it. */
+export const standInPicture = (key: string, at: string) =>
   ({
     type: 'asset.add',
     asset: {
-      id: `a_${prefix}${i}`,
-      name: `picture-${i}.jpg`,
-      file: `static/assets/picture-${i}-1a2b3c4d.jpg`,
+      id: `a_${key}`,
+      name: `picture-${key}.jpg`,
+      file: `static/assets/picture-${key}-1a2b3c4d.jpg`,
       mime: 'image/jpeg',
       bytes: 10,
-      hash: `h${prefix}${i}`,
+      hash: `h${key}`,
       kind: 'image',
       createdAt: at
     }
   }) as EditOperation;
 
+/** The stand-in library image of the picture at `url`: the same one each time an import gives that address. */
+const recordPictureKey = (url: string) => `record${createHash('sha256').update(url).digest('hex').slice(0, 16)}`;
+
 /**
- * `plan`'s operations as the app lands them once its pictures are in the library (controller/sources.ts): each picture's
- * address standing in as a library image of its own, added first, and each record's picture field naming it.
+ * `plan`'s operations as the app lands them on `state` once its pictures are in the library (controller/sources.ts):
+ * each picture's address standing in as a library image of its own, added first unless an earlier import added it (the
+ * app's download of the same picture is that image again), and each record's picture field naming it.
  */
-function landedOperations(plan: RecordImportPlan): EditOperation[] {
+function landedOperations(state: ProjectState, plan: RecordImportPlan): EditOperation[] {
   const urls = [...new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url))];
-  const ids = new Map(urls.map((url, i) => [url, `a_record${i}`]));
   const records = plan.records.map(({ op, pictures }) => {
     if (!pictures?.length) return op;
     const out = { ...op } as Record<string, unknown>;
     out.values = { ...((out.values as Record<string, unknown> | undefined) ?? {}) };
-    for (const p of pictures) (out.values as Record<string, unknown>)[p.field] = ids.get(p.url);
+    for (const p of pictures) (out.values as Record<string, unknown>)[p.field] = `a_${recordPictureKey(p.url)}`;
     return out as EditOperation;
   });
-  return [...urls.map((_, i) => standInPicture('record', i, SYNCED_AT)), ...records];
+  const added = urls.map(recordPictureKey).filter((key) => !Object.hasOwn(state.assets.assets, `a_${key}`));
+  return [...added.map((key) => standInPicture(key, SYNCED_AT)), ...records];
 }
 
 /**
@@ -131,7 +136,7 @@ function importTable(
       }
     );
   if (plan.problems.length) return { refused: plan.problems.join(' ') };
-  const after = applyOperations(state, checked(landedOperations(plan), label)).state;
+  const after = applyOperations(state, checked(landedOperations(state, plan), label)).state;
   noBlocking(state, after, `importing ${label}`);
   // Check 4: the same file again, skipping what is here. A record is only known again by its slug cell: each one with
   // none (or with no column mapped to the slug) is added again, as the review says it will be, and no other is.
@@ -141,7 +146,7 @@ function importTable(
   const unnamed = (row: number) => slugAt < 0 || !String(table.rows[row]?.[slugAt] ?? '').trim();
   const creates = (p: RecordImportPlan) => p.records.filter((r) => r.op.type === 'entry.create').map((r) => r.row);
   expect(creates(again), `records importing ${label} again adds`).toEqual(creates(plan).filter(unnamed));
-  const twice = applyOperations(after, checked(landedOperations(again), label)).state;
+  const twice = applyOperations(after, checked(landedOperations(after, again), label)).state;
   expect(entryCount(twice, 'records') - entryCount(after, 'records'), `entries importing ${label} again added`).toBe(
     creates(plan).filter(unnamed).length
   );
@@ -204,13 +209,39 @@ const PICTURE_ADDRESS = /^https?:\/\/\S+\.(?:avif|gif|jpe?g|png|svg|webp)(?:[?#]
 function fieldFor(cells: string[], column: string, at: number): CollectionFieldSchema {
   const label = column.trim() || `Column ${at + 1}`;
   const filled = cells.map((c) => c.trim()).filter(Boolean);
-  if (filled.some(isHtmlCell)) return { type: 'richtext', label, default: [] } as CollectionFieldSchema;
+  if (filled.some(isHtmlCell)) return { type: 'richtext', label, default: [] } as unknown as CollectionFieldSchema;
   // Any one picture's address makes it a picture's column: a damaged address in another row is then refused as a
   // picture's, as Import refuses it, rather than taken in as text.
-  if (filled.some((c) => PICTURE_ADDRESS.test(c))) return { type: 'image', label, default: { src: '', alt: '' } } as CollectionFieldSchema;
+  if (filled.some((c) => PICTURE_ADDRESS.test(c)))
+    return { type: 'image', label, default: { src: '', alt: '' } } as unknown as CollectionFieldSchema;
   if (filled.length && filled.every((c) => /^(?:true|false)$/i.test(c)))
-    return { type: 'boolean', label, default: false } as CollectionFieldSchema;
-  return { type: 'string', label, default: '' } as CollectionFieldSchema;
+    return { type: 'boolean', label, default: false } as unknown as CollectionFieldSchema;
+  return { type: 'string', label, default: '' } as unknown as CollectionFieldSchema;
+}
+
+/** The fields a collection made for Webflow export `table` has: one for each of its collection's own columns (fieldFor). */
+export function webflowFields(table: RecordTable): Record<string, CollectionFieldSchema> {
+  const own = table.columns
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !WEBFLOW_DETAILS.has(c.trim()))
+    .slice(0, MAX_RECORD_FIELDS);
+  return Object.fromEntries(
+    own.map(({ c, i }, n) => [
+      `f${n + 1}`,
+      fieldFor(
+        table.rows.map((r) => (typeof r[i] === 'string' ? r[i] : '')),
+        c,
+        i
+      )
+    ])
+  );
+}
+
+/** The fields a collection made for Webflow export file `file` has (webflowFields), for its mutants to keep. */
+export async function webflowCsvFields(file: string): Promise<Record<string, CollectionFieldSchema>> {
+  const read = await readTable('csv', file, file);
+  if ('refused' in read) throw new Error(`${file} can’t be read as a Webflow export: ${read.refused}`);
+  return webflowFields(read.table);
 }
 
 /** What importing a Webflow CMS export brought, as the corpus manifest records it. */
@@ -234,7 +265,13 @@ export interface RecordsSummary {
  */
 export async function checkWebflowCsv(
   file: string,
-  label: string
+  label: string,
+  /**
+   * The collection's fields, as webflowFields made them for the file a mutant was made from: the fuzzer's mutants keep
+   * their seed's fields, so a damaged cell meets the check of the field its column really is (a picture's, a yes or
+   * no's) rather than turning the column into text. Without them, they are made for `file` itself.
+   */
+  fields?: Record<string, CollectionFieldSchema>
 ): Promise<{ refused: string } | { ok: true; summary: RecordsSummary; state: ProjectState }> {
   const started = performance.now();
   const refused = (why: string) => {
@@ -244,22 +281,7 @@ export async function checkWebflowCsv(
   const read = await readTable('csv', file, label);
   if ('refused' in read) return refused(read.refused);
   const { table } = read;
-  const own = table.columns
-    .map((c, i) => ({ c, i }))
-    .filter(({ c }) => !WEBFLOW_DETAILS.has(c.trim()))
-    .slice(0, MAX_RECORD_FIELDS);
-  const state = recordsProject(
-    Object.fromEntries(
-      own.map(({ c, i }, n) => [
-        `f${n + 1}`,
-        fieldFor(
-          table.rows.map((r) => (typeof r[i] === 'string' ? r[i] : '')),
-          c,
-          i
-        )
-      ])
-    )
-  );
+  const state = recordsProject(fields ?? webflowFields(table));
   const collection = state.collections.records;
   const r = importTable(state, table, suggestMapping(collection, table.columns), label, started);
   if ('refused' in r) return refused(r.refused);
@@ -337,7 +359,7 @@ export async function feedChecker() {
     const grant = { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } };
     // Each picture stands in as a library image of its own, as the sync adds them before its entries.
     const keys = [...plan.images.keys()];
-    const assets = keys.map((_, i) => standInPicture('feed', i, SYNCED_AT));
+    const assets = keys.map((_, i) => standInPicture(`feed${i}`, SYNCED_AT));
     const ids = new Map(keys.map((key, i) => [key, `a_feed${i}`]));
     const withPictures = applyOperations(project, checked(assets, label)).state;
     const ops = checked(syncOperations(plan, withPictures, ids), label);

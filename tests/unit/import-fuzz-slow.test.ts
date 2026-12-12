@@ -14,7 +14,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
 import { checkCase, checkFile } from './helpers/import-harness';
-import { checkRecords, checkWebflowCsv, feedChecker } from './helpers/import-harness-sources';
+import { checkRecords, checkWebflowCsv, feedChecker, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { checkImport, listing } from './helpers/import-harness-files';
 import type { ImportKind } from '../../src/main/import-kind';
@@ -243,6 +243,8 @@ describe('the import fuzzer', () => {
       const name = `${file.suite ?? 'repo'}/${file.path}`;
       if (!wanted(`file:${name}#`)) continue;
       const path = await corpusPath(manifest, file);
+      // A Webflow export's mutants keep the fields its collection was made with, so a damaged cell meets its field's check.
+      const seedFields = file.reader === 'webflow-csv' ? await webflowCsvFields(path) : undefined;
       for (let n = 0; n < PER_FILE; n++) {
         const id = `file:${name}#${n}`;
         if (file.reader === 'markdown-folder') await markdownMutant(t, file, path, id, n);
@@ -251,7 +253,7 @@ describe('the import fuzzer', () => {
           // A Webflow export goes to Import's records, and a Designer copy to the paste's readers, not a file reader.
           const check =
             file.reader === 'webflow-csv'
-              ? (mutant: string) => checkWebflowCsv(mutant, id)
+              ? (mutant: string) => checkWebflowCsv(mutant, id, seedFields)
               : file.reader === 'webflow-paste'
                 ? (mutant: string) => checkWebflowPaste(mutant, id)
                 : (mutant: string) => checkFile(file.reader, mutant, id);
