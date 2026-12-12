@@ -597,7 +597,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       pictures: folderLookup(dir, realpathSync(dir)),
       pages,
       withPages: true,
-      postTypes: ['post', 'project']
+      postTypes: ['post', 'project'],
+      // The same words on both sides: only what was read may differ.
+      readFrom: 'export' as const
     };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
     const { settings, wordpressFolders, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
@@ -682,7 +684,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
 
   it('keeps each archive at the address the site’s settings give it: its own bases, a category’s parents, the structure’s front (#4103)', async () => {
     const dir = uploadsFolder();
-    const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true };
+    const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, readFrom: 'dump' as const };
     const site = { home: 'https://riverside.example', siteurl: 'https://riverside.example' };
     const redirectsOf = async (structure: string, options: Array<[string, string]>) => {
       // No posts page, whose address goes to the index too (#4102): only the archives' are told of here.
@@ -1040,7 +1042,8 @@ describe('what a dump keeps private (#3700)', () => {
       pictures: folderLookup(dir, realpathSync(dir)),
       pages,
       withPages: true,
-      postTypes: ['post', 'project']
+      postTypes: ['post', 'project'],
+      readFrom: 'dump'
     });
     const stored = await storePlan(planPostImport(state, source, '2026-12-06'), join(scratch, 'reviews'));
     try {
@@ -1194,7 +1197,8 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
       pictures: folderLookup(dir, realpathSync(dir)),
       pages,
       withPages: true,
-      postTypes: ['post']
+      postTypes: ['post'],
+      readFrom: 'dump'
     });
   };
   /** `into` with plan `plan` imported, each picture a library image by its key, as checkPlan stands them in. */
@@ -1330,7 +1334,8 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
       pictures: folderLookup(scratch, realpathSync(scratch)),
       pages,
       withPages: true,
-      postTypes: ['post']
+      postTypes: ['post'],
+      readFrom: 'export'
     });
     const wxr = planPostImport(state, fromExport, undefined, { content: false });
     expect([wxr.posts.length > 0, wxr.settings, postImportPreview('w', wxr).settings, postImportPreview('w', wxr).content]).toEqual([
@@ -1421,7 +1426,8 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
       pictures: folderLookup(scratch, realpathSync(scratch)),
       pages,
       withPages: true,
-      postTypes: ['post']
+      postTypes: ['post'],
+      readFrom: 'dump'
     });
     expect([pdf.settings?.icon, pdf.settings?.logo]).toEqual([undefined, expect.any(String)]);
     expect(pdf.skipped).toContain('The site icon: its file is not a picture.');
@@ -1635,7 +1641,8 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
       pictures: folderLookup(dir, realpathSync(dir)),
       pages: into,
       withPages,
-      postTypes: ['post']
+      postTypes: ['post'],
+      readFrom: 'dump'
     });
   };
   const blank = createStarterState('blank', 'Café', false);

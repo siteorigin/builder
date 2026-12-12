@@ -6,9 +6,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { identifyImport } from '../../src/main/import-kind';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
-import { importedFolderId, importedPageId, type KnownPosts } from '../../src/main/posts-import/source';
+import { readWpressBackup } from '../../src/main/posts-import/wpress-backup';
+import { readDuplicator } from '../../src/main/posts-import/duplicator-read';
+import { importedFolderId, importedPageId, type KnownPosts, type ParsedSource } from '../../src/main/posts-import/source';
+import { siteFiles, wpress } from './fixtures/wpress';
+import { duplicatorZip } from './duplicator-fixture';
 
 const dirs: string[] = [];
 const temp = () => {
@@ -115,6 +120,39 @@ describe('a WordPress export past the limits (#3652)', () => {
     const source = await readWordPress(file, {}, undefined, known({}));
     expect(source.posts).toHaveLength(1000);
     expect(source.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones.']);
+  });
+});
+
+describe('a WordPress backup past the limits (#3652)', () => {
+  const site = (read: Awaited<ReturnType<typeof readWpressBackup>>): ParsedSource => {
+    if ('sites' in read) throw new Error('read for its sites, not a site');
+    return read;
+  };
+
+  it('says to import the same All-in-One WP Migration backup again, not an export (#5614)', async () => {
+    // 202 pages: About us, Team and 200 more.
+    const file = join(temp(), 'riverside.wpress');
+    writeFileSync(file, wpress(siteFiles({}, { morePages: 200 })));
+    const source = site(await readWpressBackup(file, {}, undefined, undefined, true));
+    expect(source.pages).toHaveLength(200);
+    expect(source.skipped).toContain(
+      '2 more pages: an import brings at most 200 new ones. Import the same backup again afterwards to bring the rest.'
+    );
+    for (const line of source.skipped) expect(line).not.toMatch(/\bexport\b/);
+  });
+
+  it('says to import the same Duplicator backup again, not an export (#5614)', async () => {
+    // 201 pages: About us and 200 more.
+    const file = join(temp(), 'riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip');
+    writeFileSync(file, await duplicatorZip({ morePages: 200 }));
+    const kind = await identifyImport(file);
+    if (kind.kind !== 'wordpress' || !kind.backup) throw new Error(`not a backup: ${JSON.stringify(kind)}`);
+    const source = site(await readDuplicator(file, {}, undefined, undefined, true, undefined, undefined, undefined, kind.backup.stamp));
+    expect(source.pages).toHaveLength(200);
+    expect(source.skipped).toContain(
+      '1 more page: an import brings at most 200 new ones. Import the same backup again afterwards to bring the rest.'
+    );
+    for (const line of source.skipped) expect(line).not.toMatch(/\bexport\b/);
   });
 });
 

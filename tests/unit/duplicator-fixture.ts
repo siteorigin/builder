@@ -71,6 +71,8 @@ export interface DuplicatorFixture {
    * `subsites`: what the description lists in place of the two sites; `mainSite`, its `main_site_id`.
    */
   network?: { legacy?: boolean; subsites?: unknown; mainSite?: unknown };
+  /** This many more pages beside About us, each its own (`page-1`, `page-2`…): a backup past the import's limits (#5614). */
+  morePages?: number;
 }
 
 export const HASH = '7d1b8c0e4f2a6e3d_20261201100000';
@@ -146,7 +148,10 @@ function tables(f: DuplicatorFixture): Table[] {
         post(10, 'post', 'summer-loaf', 'Summer loaf', `<p>Fresh bread.</p><img src="${uploads}/2026/03/loaf-300x200.jpg" alt="A loaf" />`),
         post(11, 'post', 'gone', 'Gone', `<p>Missing.</p><img src="${uploads}/2026/03/missing.jpg" alt="Missing" />`),
         post(12, 'attachment', 'snow', 'Snow', '', { parent: 10, mime: 'image/jpeg' }),
-        post(20, 'page', 'about', 'About us', '<p>Baking since 1990.</p>')
+        post(20, 'page', 'about', 'About us', '<p>Baking since 1990.</p>'),
+        ...Array.from({ length: f.morePages ?? 0 }, (_, i) =>
+          post(1001 + i, 'page', `page-${i + 1}`, `Page ${i + 1}`, `<p>Page ${i + 1}.</p>`)
+        )
       ]
     },
     {

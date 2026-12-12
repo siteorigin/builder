@@ -459,7 +459,8 @@ export async function readWpressBackup(
       withPages,
       postTypes,
       consume: true,
-      progress
+      progress,
+      readFrom: 'backup'
     });
     signal?.throwIfAborted();
     return kept ? { ...converted, kept } : converted;

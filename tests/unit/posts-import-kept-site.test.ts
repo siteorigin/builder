@@ -224,7 +224,8 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
         pictures: folderLookup(dirname(file), dirname(file)),
         pages,
         withPages,
-        postTypes: ['post', 'portfolio']
+        postTypes: ['post', 'portfolio'],
+        readFrom: 'export'
       });
     }
     // Each one read is kept of a post that can be imported, of whatever plugin; the alternative text of an attachment.

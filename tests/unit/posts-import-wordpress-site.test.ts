@@ -181,7 +181,8 @@ describe('the WordPress site model (#3696)', () => {
         label: 'export.xml',
         pictures: folderLookup(dir, realpathSync(dir)),
         pages,
-        withPages
+        withPages,
+        readFrom: 'export'
       });
       expect(fromModel).toEqual(fromExport);
       // The export is read for what it holds, not as an empty source matching an empty one.
@@ -198,9 +199,25 @@ describe('the WordPress site model (#3696)', () => {
     }
   });
 
+  it('says why a featured picture was left out in the words of what the site was read from (#5614)', async () => {
+    const dir = wordpressFolder();
+    const notes = async (readFrom: 'export' | 'dump' | 'backup') => {
+      const site = riverside();
+      const pictured = site.items.find((i) => i.id === '12')!;
+      site.items = [{ ...pictured, meta: postMeta([['_thumbnail_id', '99']]) }];
+      const source = await wordpressSource(site, { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, readFrom });
+      return source.posts[0].notes;
+    };
+    expect(await notes('export')).toContain(
+      'Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.'
+    );
+    expect(await notes('dump')).toContain('Its featured picture was left out: the database does not hold it.');
+    expect(await notes('backup')).toContain('Its featured picture was left out: the backup’s database does not hold it.');
+  });
+
   it('leaves the site as it was to be converted again, unless it is to be consumed', async () => {
     const dir = wordpressFolder();
-    const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true };
+    const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, readFrom: 'export' as const };
     const site = riverside();
     const first = await wordpressSource(site, at);
     expect(first.posts).toHaveLength(3);
@@ -250,7 +267,7 @@ describe('the WordPress site model (#3696)', () => {
 
   it('knows a site whose reader gave no site key by its address', async () => {
     const dir = wordpressFolder();
-    const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages };
+    const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, readFrom: 'export' as const };
     const { siteKey: _, ...keyless } = { ...riverside(), home: 'https://riverside.example/blog/' };
     expect(await wordpressSource(keyless, at)).toMatchObject({ siteKey: 'https://riverside.example/blog' });
   });

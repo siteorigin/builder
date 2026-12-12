@@ -1039,7 +1039,7 @@ export async function readWordPressDump(
     postTypes,
     consume: true,
     progress,
-    dump: true
+    readFrom: 'dump'
   });
   return kept ? { ...source, kept } : source;
 }

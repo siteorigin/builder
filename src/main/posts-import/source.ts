@@ -562,7 +562,7 @@ export function overLimit(
   n: number,
   [one, many]: [string, string],
   max: number,
-  source: 'export' | 'dump' | 'folder' | null,
+  source: 'export' | 'dump' | 'backup' | 'folder' | null,
   here = false
 ): string {
   const what = `${n.toLocaleString('en')} more ${n === 1 ? one : many}`;

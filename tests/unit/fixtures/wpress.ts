@@ -191,6 +191,8 @@ export interface SiteShape {
   primaryCategory?: boolean;
   /** The featured picture's file under the uploads folder, when not `2019/03/snow.jpg` (a phone's `snow.heic`, #5603). */
   snowFile?: string;
+  /** This many more pages beside About us and Team, each its own (`page-1`, `page-2`…): a backup past the import's limits (#5614). */
+  morePages?: number;
 }
 
 interface Post {
@@ -215,7 +217,7 @@ const TERMS: Array<[number, string, string, string]> = [
 ];
 
 /** The site's database tables, with something private in each a database has. */
-export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false, snowFile = '2019/03/snow.jpg' }: SiteShape = {}): Table[] {
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false, snowFile = '2019/03/snow.jpg', morePages = 0 }: SiteShape = {}): Table[] {
   const folder = uploadsConstant || uploadPath;
   const uploads = postedUploads ?? (uploadUrl || (folder ? `${home}/${folder}` : `${home}/wp-content/uploads`));
   const posts: Post[] = [
@@ -266,7 +268,8 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
     { id: 11, type: 'post', status: 'publish', slug: 'spring-menu', title: 'Spring menu', date: '2019-04-02 08:30:00', content: '<p>Asparagus tart.</p>', terms: [2] },
     { id: 20, type: 'page', status: 'publish', slug: 'about', title: 'About us', date: '2019-01-01 00:00:00', content: '<p>Copy the builder keeps of its text.</p>', meta: [['panels_data', PANELS]] },
     { id: 21, type: 'page', status: 'publish', slug: 'team', title: 'Team', date: '2019-01-02 00:00:00', content: `<p>${teamText}</p>`, parent: 20 },
-    { id: 50, type: 'revision', status: 'inherit', slug: '10-revision-v1', title: 'Winter', date: '2019-03-01 10:00:00', content: PRIVATE.option, parent: 10 }
+    { id: 50, type: 'revision', status: 'inherit', slug: '10-revision-v1', title: 'Winter', date: '2019-03-01 10:00:00', content: PRIVATE.option, parent: 10 },
+    ...Array.from({ length: morePages }, (_, i): Post => ({ id: 1001 + i, type: 'page', status: 'publish', slug: `page-${i + 1}`, title: `Page ${i + 1}`, date: '2019-01-03 00:00:00', content: `<p>Page ${i + 1}.</p>` }))
   ];
   const base: Array<[string, string]> = [
     ['siteurl', home],

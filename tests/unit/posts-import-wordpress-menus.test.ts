@@ -26,7 +26,8 @@ async function source(state: ProjectState, site: WordPressSite = readWxr(menuExp
     label: 'export.xml',
     pictures: folderLookup('/nowhere', '/nowhere'),
     pages: pagesOf(state),
-    withPages: true
+    withPages: true,
+    readFrom: 'export'
   });
 }
 
