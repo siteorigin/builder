@@ -21,7 +21,7 @@
  * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each. The fuzzer's
  * mutants are checked the same way, by `checkRead` and `checkFile`.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
@@ -174,6 +174,22 @@ async function readAndPlan(
   return { plan };
 }
 
+/**
+ * Check 7: where each of the `planted` values reached a project, in its `state` or in a file in its folder `dir`, as
+ * `<where>: <value>`. None for a project they never reached.
+ */
+export function plantedLeaks(planted: readonly string[], state: ProjectState, dir: string): string[] {
+  if (!planted.length) return [];
+  const leaks: string[] = [];
+  const reached = (where: string, text: string) => {
+    for (const v of planted) if (text.includes(v)) leaks.push(`${where}: ${v}`);
+  };
+  reached('the project', JSON.stringify(state));
+  for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort())
+    if (lstatSync(join(dir, written)).isFile()) reached(written.split('\\').join('/'), readFileSync(join(dir, written), 'latin1'));
+  return leaks;
+}
+
 /** How many steps the project's History has applied. */
 const applied = (s: ProjectSession) => s.historyInfo().entries.filter((e) => e.applied).length;
 
@@ -216,13 +232,7 @@ export async function importAndCheck(
     const imported = structuredClone(s.state);
 
     // Check 7.
-    if (planted.length) {
-      const reached = (text: string) => planted.filter((v) => text.includes(v));
-      expect(reached(JSON.stringify(imported)), `planted secrets in the project ${file} was imported into`).toEqual([]);
-      for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }))
-        if (statSync(join(dir, written)).isFile())
-          expect(reached(readFileSync(join(dir, written), 'latin1')), `planted secrets in ${written} after importing ${file}`).toEqual([]);
-    }
+    expect(plantedLeaks(planted, imported, dir), `planted secrets in the project ${file} was imported into`).toEqual([]);
 
     // Check 3.
     const blocking = introducedDiagnostics(diagnosticsBefore, validateState(imported)).filter(blocksSaving);

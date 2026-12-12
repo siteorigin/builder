@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CORPUS, corpusManifest } from './helpers/import-corpus';
+import { CORPUS, corpusManifest, type CorpusPlanted } from './helpers/import-corpus';
 
 const ROOT = resolve(CORPUS, '..', '..');
 const MANIFEST = 'tests/import-corpus/manifest.json';
@@ -17,8 +17,11 @@ const SHAPES: Record<string, RegExp> = {
   'a leak-check marker': /leak-check@example\.com|sk-leakcheck-123/g,
   // WordPress's own ($wp$2y$, since 6.8), bcrypt's, phpass's ($P$) and Argon2's.
   'a password hash': /\$(?:wp\$)?2[aby]\$\d\d\$[./A-Za-z0-9]{53}|\$[PH]\$[./A-Za-z0-9]{31}|\$argon2(?:id|i|d)\$[^\s'"]+/g,
-  'a wp-config salt': /planted-[a-z-]+-hillside-seed|define\(\s*['"](?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)['"]\s*,\s*['"](?!put your unique phrase here)[^'"]+/g,
-  'a key': /sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}/g
+  // A wp-config line's value alone, so a planted salt in a seed's wp-config is the planted value it is.
+  'a wp-config salt':
+    /planted-[a-z-]+-hillside-seed|(?<=define\(\s*['"](?:AUTH|SECURE_AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)['"]\s*,\s*['"])(?!put your unique phrase here)[^'"]+/g,
+  'a key':
+    /sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}/g
 };
 
 /** Every file under the corpus folder, by its path from the repository's root. */
@@ -29,20 +32,26 @@ function corpusFiles(): string[] {
     .map((p) => relative(ROOT, p).split('\\').join('/'));
 }
 
+/**
+ * The secrets in `text`, the content of corpus file `file`, that may not be committed there: anything of a secret's
+ * shape but a planted value in the seed or the manifest, and a planted value anywhere else, whatever its shape.
+ */
+function secretsIn(file: string, text: string, planted: CorpusPlanted): string[] {
+  // The manifest lists them, so it holds them too.
+  const allowed = file.startsWith(planted.in) || file === MANIFEST ? planted.values : [];
+  const hits = new Map<string, string>();
+  for (const [shape, pattern] of Object.entries(SHAPES))
+    for (const hit of text.match(pattern) ?? []) if (!allowed.includes(hit) && !hits.has(hit)) hits.set(hit, shape);
+  if (!allowed.length) for (const value of planted.values) if (text.includes(value) && !hits.has(value)) hits.set(value, 'a planted value');
+  return [...hits].map(([hit, shape]) => `${file}: ${shape}, ${hit.slice(0, 12)}…`);
+}
+
 describe('the import corpus', () => {
   const { planted } = corpusManifest();
   const files = corpusFiles();
 
   it('commits no secret but the ones planted in the WordPress seed, and only there', () => {
-    const found: string[] = [];
-    for (const file of files) {
-      const text = readFileSync(join(ROOT, file)).toString('latin1');
-      // The manifest lists them, so it holds them too.
-      const allowed = file.startsWith(planted.in) || file === MANIFEST ? planted.values : [];
-      for (const [shape, pattern] of Object.entries(SHAPES))
-        for (const hit of new Set(text.match(pattern)))
-          if (!allowed.includes(hit)) found.push(`${file}: ${shape}, ${hit.slice(0, 12)}…`);
-    }
+    const found = files.flatMap((file) => secretsIn(file, readFileSync(join(ROOT, file)).toString('latin1'), planted));
     expect(found).toEqual([]);
   });
 
@@ -54,5 +63,30 @@ describe('the import corpus', () => {
       const holding = seeds.filter((f) => readFileSync(join(ROOT, f)).toString('latin1').includes(marker));
       expect(holding, `seeds holding ${marker}`).not.toEqual([]);
     }
+  });
+});
+
+describe('the corpus scrub', () => {
+  const planted: CorpusPlanted = {
+    in: 'tests/import-corpus/wordpress/',
+    values: ['planted-auth-key-hillside-seed', 'leak-check@example.com', 'planted-without-a-shape']
+  };
+  const config = `define( 'AUTH_KEY', 'planted-auth-key-hillside-seed' );\ndefine('NONCE_SALT', 'q!Zr7#a real salt');\n`;
+
+  it('takes a planted salt in a seed’s wp-config as the planted value, and finds any other salt there', () => {
+    expect(secretsIn('tests/import-corpus/wordpress/wp-config.php', config, planted)).toEqual([
+      'tests/import-corpus/wordpress/wp-config.php: a wp-config salt, q!Zr7#a real…'
+    ]);
+    expect(secretsIn('tests/import-corpus/wordpress/wp-config.php', "define('AUTH_KEY', 'put your unique phrase here');", planted)).toEqual(
+      []
+    );
+  });
+
+  it('finds a planted value anywhere outside the seed, whatever its shape, once each', () => {
+    expect(secretsIn('tests/import-corpus/notes.md', 'leak-check@example.com and planted-without-a-shape', planted)).toEqual([
+      'tests/import-corpus/notes.md: a leak-check marker, leak-check@e…',
+      'tests/import-corpus/notes.md: a planted value, planted-with…'
+    ]);
+    expect(secretsIn('tests/import-corpus/wordpress/site.sql', 'leak-check@example.com and planted-without-a-shape', planted)).toEqual([]);
   });
 });

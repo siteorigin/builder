@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +11,17 @@ import { checkPlan, planCheckFailures, planPostImport, readerPages } from '../..
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { XmlError } from '../../src/main/posts-import/xml';
 import { readCsvTable, RecordFileError } from '@shared/record-table';
-import { caseProject, checkedPlan, checkRead, crashed, HarnessFailure, isRefusal, today } from './helpers/import-harness';
+import {
+  caseProject,
+  checkedPlan,
+  checkRead,
+  crashed,
+  HarnessFailure,
+  importAndCheck,
+  isRefusal,
+  plantedLeaks,
+  today
+} from './helpers/import-harness';
 import { checkWebflowCsv, webflowCsvFields } from './helpers/import-harness-sources';
 import { checkWebflowPaste } from './helpers/import-harness-paste';
 import { WEBFLOW_TOO_LARGE } from '@engine/webflow-paste';
@@ -308,5 +318,33 @@ describe('the import harness’s Webflow readers (#5609)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the import harness’s check 7', () => {
+  it('finds each planted value in the project or in any file written to its folder, and nothing else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-harness-planted-'));
+    try {
+      mkdirSync(join(dir, '.siteorigin', 'history'), { recursive: true });
+      writeFileSync(join(dir, '.siteorigin', 'history', 'entry.json'), '{"note":"sk-leakcheck-123"}');
+      writeFileSync(join(dir, 'site.json'), '{}');
+      const state = { ...caseProject(), site: { ...caseProject().site, name: 'Hillside leak-check@example.com' } };
+      expect(plantedLeaks(['leak-check@example.com', 'sk-leakcheck-123', 'never-there'], state, dir)).toEqual([
+        'the project: leak-check@example.com',
+        '.siteorigin/history/entry.json: sk-leakcheck-123'
+      ]);
+      expect(plantedLeaks(['never-there'], state, dir)).toEqual([]);
+      expect(plantedLeaks([], state, dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails an import that brings a planted value into the project', { timeout: 60_000 }, async () => {
+    // The fixture's post title stands in for a secret its reader lets through.
+    await expect(importAndCheck('wxr', EXPORT, {}, ['Spring menu'])).rejects.toThrow(
+      /planted secrets in the project .*export\.xml was imported into/
+    );
+    await expect(importAndCheck('wxr', EXPORT, {}, ['leak-check@example.com'])).resolves.toMatchObject({ summary: { posts: 3, pages: 1 } });
   });
 });
