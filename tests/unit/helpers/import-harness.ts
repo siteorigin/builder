@@ -44,6 +44,7 @@ import {
   selectPlan,
   type PostImportPlan
 } from '../../../src/main/posts-import/plan';
+import { offeredDownloads } from '../../../src/main/posts-import/preview';
 import type { ParsedSource } from '../../../src/main/posts-import/source';
 
 /**
@@ -63,6 +64,8 @@ export interface ImportSummary {
   /** The pictures the plan would copy in, and those it found missing. */
   pictures: number;
   missingPictures: number;
+  /** The addresses the review offers to download the missing pictures from (#2131), each once. Recorded only where an entry states it. */
+  offeredDownloads?: number;
   /** What the review says it leaves out, line by line. */
   skipped: string[];
 }
@@ -159,6 +162,7 @@ function summarize(plan: PostImportPlan): ImportSummary {
     pages: plan.pages.length,
     pictures: plan.media.length,
     missingPictures: plan.missing.length,
+    offeredDownloads: offeredDownloads(plan).length,
     skipped: [...plan.skipped]
   };
 }
