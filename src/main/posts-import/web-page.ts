@@ -10,7 +10,16 @@
  */
 import type { LinkValue, RichText } from '@shared/types';
 import { linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
-import { displayOf, emptyReport, htmlToPlain, htmlToRichText, unseenOnPage, type Display, type HtmlImage } from '@shared/html-reader';
+import {
+  displayOf,
+  emptyReport,
+  htmlToPlain,
+  htmlToRichText,
+  unseenOnPage,
+  type Display,
+  type HtmlImage,
+  type HtmlReport
+} from '@shared/html-reader';
 import { downloadAddress, MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { firstHeading, pageFiles, pageParts, pageStyles } from './static-site';
@@ -26,6 +35,23 @@ export const PAGE_PLACE = 'the page';
 /** Said of a page whose HTML holds nothing to import: its content is likely drawn in the browser by a script. */
 export const EMPTY_PAGE =
   'has no text or pictures in its HTML that Import can bring. Its content is likely drawn by JavaScript in the browser, which Import doesn’t run. Import the site’s own export instead, if it offers one, or copy its text into a new page.';
+
+/**
+ * Said of a page with no scripts whose only content is what Import leaves out (#5561), `what` naming it: nothing on it
+ * is drawn by a script.
+ */
+export const leftOutPage = (what: string) =>
+  `shows only ${what}, which Import leaves out, so it has no text or pictures to bring. Copy any words you need into a new page instead.`;
+
+/** What a page's reading left out that a large screen shows, as the review names it, or '' for nothing. */
+function leftOut(report: HtmlReport): string {
+  const parts = [
+    report.drawings ? (report.drawings === 1 ? 'a drawing' : 'drawings') : '',
+    report.forms ? (report.forms === 1 ? 'a form field or button' : 'form fields and buttons') : '',
+    report.embeds.length ? (report.embeds.length === 1 ? 'an embedded frame or player' : 'embedded frames and players') : ''
+  ].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
 
 /** The screen width a page is read at: a large screen's, whose design is the one a site is made for first. */
 export const READ_WIDTH = 1440;
@@ -457,7 +483,11 @@ export async function readWebPage(
   const body: RichText = htmlToRichText(parts.body, { image, link, published }, report);
   report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
   const words = richTextToPlain(body).trim();
-  if ((!words || LOADING.test(words)) && !media.items.length) throw new Error(`${label} ${EMPTY_PAGE}`);
+  if ((!words || LOADING.test(words)) && !media.items.length) {
+    // A page with scripts may well be drawn by them; one with none shows only what was left out.
+    const what = files.scripts.length || report.scripts ? '' : leftOut(report);
+    throw new Error(`${label} ${what ? leftOutPage(what) : EMPTY_PAGE}`);
+  }
   notes.push(...reportNotes(report), ...links.list());
   if (inline)
     notes.push(

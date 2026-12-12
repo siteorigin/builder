@@ -148,18 +148,20 @@ describe('the HTML reader', () => {
     ).toEqual([...quote('Words'), { type: 'image', assetId: 'm:b.jpg', alt: '' }]);
   });
 
-  it('drops scripts, styles, frames, forms and event handlers, and counts them', () => {
+  it('drops scripts, styles, frames, form controls and event handlers, and counts them', () => {
     const report = emptyReport();
     const blocks = htmlToRichText(
       '<p onload="steal()">Safe</p><script>alert(1)</script><style>p{}</style><iframe src="https://evil.example/x"></iframe><form><input name=a>Pay</form><object data="https://x/y.swf"><p>no</p></object><p><a href="javascript:alert(1)">click</a></p><svg><script>x</script></svg>',
       opts(),
       report
     );
+    // A form's own words stay (#5561): only its field is left out.
     expect(blocks).toEqual([
       { type: 'p', spans: [{ text: 'Safe' }] },
+      { type: 'p', spans: [{ text: 'Pay' }] },
       { type: 'p', spans: [{ text: 'click' }] }
     ]);
-    expect(report).toMatchObject({ scripts: 2, forms: 1, droppedLinks: 1 });
+    expect(report).toMatchObject({ scripts: 2, forms: 1, drawings: 1, droppedLinks: 1 });
     expect(report.embeds.sort()).toEqual(['https://evil.example/x', 'https://x/y.swf']);
   });
 

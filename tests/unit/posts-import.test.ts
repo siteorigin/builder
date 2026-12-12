@@ -2164,7 +2164,7 @@ describe('reading footnotes (#1505)', () => {
     expect(links).toContain('"target":"contact"');
     // A link dropped for its address is still said as one.
     expect(post.notes).toEqual([
-      'Removed a form.',
+      'Left out a form field or button.',
       'A superscript or subscript became ordinary text on the line.',
       '3 links to places in the post itself (its note numbers, say) are plain words now: an imported post can’t link within itself.',
       'Kept the words of 2 links whose address could not be kept.'
