@@ -6,7 +6,7 @@ import { PACK_FILE_RE, type ThemePack } from '@catalogue/pack';
 import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { safeEntryPath } from '../../src/main/unzip';
-import { createStarterState } from '../../src/pipeline/site-kits';
+import { createStarterState } from '@catalogue/starters';
 import { rmSync } from 'node:fs';
 import { bundlePages, coverSiteName, coverStyles, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
