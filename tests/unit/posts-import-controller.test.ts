@@ -1039,6 +1039,40 @@ describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 
     expect(await c.commitPostImport(again.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 1 });
     expect(Object.keys(c.snapshot()!.state.assets.assets).sort()).toEqual(assets.map((a) => a.id).sort());
   });
+
+  it('refuses a HEIC photo where this computer has no converter, saying why, and takes a .heic that holds a JPEG', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    c.photoDecoder = null;
+    const dir = await seeds();
+    // A phone app's export: a JPEG under a .heic name.
+    writeFileSync(
+      join(dir, 'exported.heic'),
+      await sharp({ create: { width: 24, height: 18, channels: 3, background: '#80a040' } })
+        .jpeg()
+        .toBuffer()
+    );
+    appendFileSync(join(dir, 'seeds.md'), '\n![Exported](exported.heic)\n');
+    const r = await c.reviewPostImport('markdown', key(), null, dir);
+    if (!r.ok) throw new Error(r.message ?? 'no review');
+    // Found, and only the TIFF image said to be converted: whether a .heic is a photo to convert is known from its bytes.
+    expect([r.preview.pictures, r.preview.converted, r.preview.missing]).toEqual([4, 1, []]);
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 1 });
+    expect(done.notes).toEqual([
+      {
+        file: 'packet-bean.heic',
+        posts: ['Seeds'],
+        reason: expect.stringMatching(/^it is a HEIC photo, which browsers can’t show, and this computer has no converter for it\. .*JPEG/)
+      }
+    ]);
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => [a.originalName, a.mime, a.width]).sort()).toEqual([
+      ['beds.jpg', 'image/jpeg', 16],
+      ['exported.heic', 'image/jpeg', 24],
+      ['scan.TIF', 'image/jpeg', 40]
+    ]);
+  });
 });
 
 describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () => {

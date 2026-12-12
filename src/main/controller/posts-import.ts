@@ -1273,7 +1273,10 @@ export class PostsImport {
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
       // With posts or pages already in the project, skipping them and updating them are each checked, the second spending them.
-      const preview: PostImportPreview = { ...postImportPreview(id, plan), ...(backup ? { backup: true as const } : {}) };
+      const preview: PostImportPreview = {
+        ...postImportPreview(id, plan, !!this.peers.assets.photoDecoder),
+        ...(backup ? { backup: true as const } : {})
+      };
       const skip = selectPlan(plan, 'skip');
       const update = preview.update ? selectPlan(plan, 'update') : null;
       // The addresses the review offers to download for each way of importing, and only those (#2131).

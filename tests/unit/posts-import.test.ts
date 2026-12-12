@@ -6770,6 +6770,8 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const preview = postImportPreview('r', plan);
     // The photo shown twice is one picture, and one copy.
     expect([preview.pictures, preview.converted]).toEqual([3, 2]);
+    // Where this computer has no converter for HEIC photos, only the TIFF image is said to be converted.
+    expect([postImportPreview('r', plan, false).pictures, postImportPreview('r', plan, false).converted]).toEqual([3, 1]);
   });
 });
 

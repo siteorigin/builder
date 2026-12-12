@@ -10,7 +10,7 @@ import { extname } from 'node:path';
 import type { ReportProgress, SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
-import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS } from '@shared/picture-formats';
+import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
@@ -40,8 +40,9 @@ export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, wh
 export const oversizeProblem = (size: number, ext: string) => {
   const mb = Math.ceil(size / (1024 * 1024));
   const head = `it is ${mb} MB, and an import takes pictures up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
-  // Assets reads a JPEG, PNG, HEIC or TIFF up to 64 MB and keeps a web-sized copy of it.
-  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png', ...CONVERTED_PICTURE_EXTENSIONS].includes(ext)
+  // Assets reads a JPEG, PNG or TIFF up to 64 MB and keeps a web-sized copy of it. A HEIC photo needs a converter
+  // this computer may not have, so it is never sent there without one.
+  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png', ...TIFF_EXTENSIONS].includes(ext)
     ? `${head}: add it in Assets`
     : `${head}: make it smaller, then add it in Assets`;
 };
