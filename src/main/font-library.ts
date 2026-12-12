@@ -233,34 +233,84 @@ export function weightPriority(weights: readonly number[]): number[] {
   return [...weights].sort((a, b) => near(a) - near(b) || a - b);
 }
 
+/** A static family's faces cut to the library's caps, and what was kept: each weight's upright, and its italic. */
+export interface FittedFaces {
+  faces: LibraryFace[];
+  upright: number[];
+  italic: number[];
+  /** Whether a face of the family was left out. */
+  cut: boolean;
+}
+
 /**
- * The whole weights of a static family that fit the library's caps, in `weightPriority` order (each with its italic),
- * and those left out: none when every one fits. `size` is a file's size in bytes, as its package lists it.
+ * The faces of a static family that fit the library's caps (`MAX_FILES` files, `FAMILY_MAX` bytes), every subset of a
+ * weight and style together: all of them when they fit; otherwise the uprights of the two weights nearest Regular and
+ * Bold, then their italics, then each other weight by `weightPriority`, upright before italic. An italic comes only
+ * with its upright, when the family has one. `size` is a file's size in bytes, as its package lists it.
  */
-export function fitWeights(
-  faces: readonly LibraryFace[],
-  size: (file: string) => number
-): { faces: LibraryFace[]; kept: number[]; dropped: number[] } {
-  const byWeight = new Map<number, LibraryFace[]>();
+export function fitFaces(faces: readonly LibraryFace[], size: (file: string) => number): FittedFaces {
+  const groups = new Map<string, LibraryFace[]>();
+  const key = (w: number, style: string) => `${w} ${style}`;
   for (const f of faces) {
     const w = Number(f.weight);
-    byWeight.set(w, [...(byWeight.get(w) ?? []), f]);
+    if (!Number.isInteger(w)) continue;
+    groups.set(key(w, f.style), [...(groups.get(key(w, f.style)) ?? []), f]);
   }
-  const kept: number[] = [];
-  const dropped: number[] = [];
+  const order = weightPriority([...new Set([...groups.keys()].map((k) => Number(k.split(' ')[0])))]);
+  const units: Array<[number, 'normal' | 'italic']> = [
+    ...order.slice(0, 2).map((w): [number, 'normal'] => [w, 'normal']),
+    ...order.slice(0, 2).map((w): [number, 'italic'] => [w, 'italic']),
+    ...order.slice(2).flatMap((w): Array<[number, 'normal' | 'italic']> => [
+      [w, 'normal'],
+      [w, 'italic']
+    ])
+  ];
+  const kept = new Set<string>();
   let files = 0;
   let bytes = 0;
-  for (const w of weightPriority([...byWeight.keys()])) {
-    const group = byWeight.get(w)!;
+  let cut = false;
+  for (const [w, style] of units) {
+    const group = groups.get(key(w, style));
+    if (!group) continue;
     const more = group.reduce((n, f) => n + size(f.file), 0);
-    if (files + group.length <= MAX_FILES && bytes + more <= FAMILY_MAX) {
-      kept.push(w);
+    const orphan = style === 'italic' && groups.has(key(w, 'normal')) && !kept.has(key(w, 'normal'));
+    if (!orphan && files + group.length <= MAX_FILES && bytes + more <= FAMILY_MAX) {
+      kept.add(key(w, style));
       files += group.length;
       bytes += more;
-    } else dropped.push(w);
+    } else cut = true;
   }
-  // The stylesheets' order (lightest first, upright before italic) is kept for the weights that came.
-  return { faces: faces.filter((f) => kept.includes(Number(f.weight))), kept: kept.sort((a, b) => a - b), dropped: dropped.sort((a, b) => a - b) };
+  const weightsOf = (style: string) =>
+    [...kept]
+      .filter((k) => k.endsWith(` ${style}`))
+      .map((k) => Number(k.split(' ')[0]))
+      .sort((x, y) => x - y);
+  return {
+    // The stylesheets' order is kept for the faces that came.
+    faces: faces.filter((f) => kept.has(key(Number(f.weight), f.style))),
+    upright: weightsOf('normal'),
+    italic: weightsOf('italic'),
+    cut: cut || faces.some((f) => !Number.isInteger(Number(f.weight)))
+  };
+}
+
+/** Weights by number, as a sentence holds them: "weight 400", "weights 400 and 700", "weights 300, 400 and 700". */
+const listWeights = (ws: readonly number[]) =>
+  ws.length > 1 ? `weights ${ws.slice(0, -1).join(', ')} and ${ws[ws.length - 1]}` : `weight ${ws[0]}`;
+
+/** What the author is told of a static family cut to the caps: the faces it came with. */
+function cutNote(family: string, fit: FittedFaces, italic: boolean): string {
+  const uprights = fit.upright.length ? listWeights(fit.upright) : '';
+  const italics = !fit.italic.length
+    ? italic && uprights
+      ? ', without italics'
+      : ''
+    : !uprights
+      ? `italic ${listWeights(fit.italic)}`
+      : fit.italic.length < fit.upright.length
+        ? `, with italics for ${fit.italic.join(', ').replace(/, (\d+)$/, ' and $1')} only`
+        : ', with italics';
+  return `${family} came with ${uprights}${italics}: its other faces are more than the font library adds at once.`;
 }
 
 /** The size of each file of a package, by its path in the package (`files/lato-latin-400-normal.woff2`). */
@@ -341,20 +391,18 @@ export async function planFamily(
   if (fixed) {
     // Every weight comes when they all fit; otherwise those nearest Regular and Bold, and the author is told which.
     const sizes = await packageSizes(pkg, fetcher, signal);
-    const fit = fitWeights(faces, (file) => sizes.get(`files/${file}`) ?? FILE_MAX);
+    const missing = faces.find((f) => !sizes.has(`files/${f.file}`));
+    if (missing) throw new FontLibraryError(`Fontsource does not say how large ${missing.file} is. Try again later.`);
+    const fit = fitFaces(faces, (file) => sizes.get(`files/${file}`)!);
     if (!fit.faces.length) throw new FontLibraryError(`${meta.family} is larger than the font library adds at once.`);
     faces = fit.faces;
-    if (fit.dropped.length)
-      note = `${meta.family} came with ${listWeights(fit.kept)}. Its ${listWeights(fit.dropped)} ${fit.dropped.length > 1 ? 'weights are' : 'weight is'} more than the font library adds at once.`;
+    if (fit.cut) note = cutNote(meta.family, fit, italic);
   }
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
   const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
   const subsets = Array.isArray(meta.subsets) ? meta.subsets.filter((s): s is string => typeof s === 'string').slice(0, 64) : [];
   return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, subsets, ...(note ? { note } : {}) };
 }
-
-/** Weights by number, as a list a sentence can hold: "400", "400 and 700", "300, 400 and 700". */
-const listWeights = (ws: readonly number[]) => (ws.length > 1 ? `${ws.slice(0, -1).join(', ')} and ${ws[ws.length - 1]}` : String(ws[0]));
 
 const sourceOf = (plan: { package: string; license: string }, notice: string, face: LibraryFace): FontSource => ({
   package: plan.package,
