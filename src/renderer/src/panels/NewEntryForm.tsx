@@ -2,9 +2,10 @@ import { useEffect, useId, useRef } from 'react';
 import type { Collection } from '@shared/types';
 import { collectionKind } from '@shared/collections';
 import { entryNounLower } from '@shared/content';
+import { usePanelAway } from '../lib/hideable';
 import { isImeComposing } from '../lib/ime';
 import { MAX_POST_TITLE } from '../lib/posts';
-import { createNewEntry, moveNewEntry, setNewEntryTitle, type NewEntryDraft } from '../lib/new-entry';
+import { createNewEntry, moveNewEntry, noteNewEntryFormShown, setNewEntryTitle, type NewEntryDraft } from '../lib/new-entry';
 
 /** The last New whose form took focus: a form shown again only because it moved (its list gone) never takes it. */
 let focusedAsk = 0;
@@ -45,6 +46,12 @@ export function NewEntryForm({
     });
     return () => cancelAnimationFrame(raf);
   }, [draft.seq, draft.at, place]);
+  // Create draft is the one filled action while the form shows (the writer's and the toolbar's step back). Only while it
+  // is in sight: the sidebar keeps an unfinished form, title and all, while another view or workspace has put it away,
+  // or focus writing has put the sidebar out of sight around the writer, and the primary goes back to the writer's and
+  // the toolbar's the moment it is out of sight, and to the form again when it shows.
+  const away = usePanelAway();
+  useEffect(() => (away ? undefined : noteNewEntryFormShown()), [away]);
   const noun = entryNounLower(target);
   const busy = draft.busy;
   const list = place === 'list';

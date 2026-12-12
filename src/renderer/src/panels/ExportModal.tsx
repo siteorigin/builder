@@ -50,7 +50,7 @@ import {
   type State
 } from '../store';
 import { contentMode } from '../lib/content-mode';
-import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
+import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, ignoreHeldKey, openSection } from '../components/ui';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
 import { ExportPath } from './ExportPath';
 import {
@@ -105,6 +105,7 @@ import {
   publishChecksText,
   sampleContactsLine,
   sampleItemsText,
+  SEO_UNCHECKED,
   siteOwnRoutes,
   storePagesOf,
   uncheckedAddresses,
@@ -485,6 +486,7 @@ function VisitorReview({
                 usable('.export-samples-list .btn')[0]
             )
           )}
+          {...ignoreHeldKey}
         >
           {/* Says what it does: the choice to keep is undone, and the details are listed to decide again. */}
           {kept.length === 1 ? 'Stop keeping it' : 'Stop keeping them'}
@@ -638,6 +640,7 @@ function VisitorReview({
                               disabled={disabled || readOnly}
                               aria-describedby={nameId}
                               onClick={() => (keepSamples([g.value], true), settle(() => keepAt(row)))}
+                              {...ignoreHeldKey}
                             >
                               Keep it
                             </button>
@@ -854,7 +857,8 @@ function FailedSyncs({
 function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: boolean }) {
   const lineId = useId();
   const sampleId = useId();
-  const text = healthNotesText(notes);
+  // A search and AI audit that failed is said after the counts, so a count of the rest never reads as all of it.
+  const text = [healthNotesText(notes), notes.seoUnchecked ? SEO_UNCHECKED : ''].filter(Boolean).join(' ');
   const samples = sampleItemsText(notes.samples);
   if (!text && !samples) return null;
   const due = notes.problems + notes.warnings > 0;
@@ -1063,7 +1067,8 @@ function listedFixes(
     seo: notes.seo,
     problems: notes.problems,
     warnings: notes.warnings,
-    content: notes.samples
+    content: notes.samples,
+    seoUnchecked: notes.seoUnchecked
   });
 }
 
@@ -1082,6 +1087,8 @@ function healthNotesOf(
   const audit = seo?.report.audit;
   return healthNotes({
     seo: audit?.ok ? audit.findings : [],
+    // A report that came back failed is not a clean one: said as unchecked, never counted as nothing found.
+    seoUnchecked: !!audit && !audit.ok,
     diagnostics: applyHealthRules(diagnostics, healthRulesOf(state.manifest)),
     shown: websiteFormProblems(state),
     review: (d) => reviewBeforePublishing(d, state, unpublished)
@@ -1673,8 +1680,32 @@ export function ExportModal() {
     [state, readiness?.held, protectedHost]
   );
   const tabsId = useId();
+  // Each tab keeps its own place in the body they share, so a long checklist scrolled through never drops the author
+  // partway into the other tab, past its first decision: a tab not yet seen starts at its beginning, just under the
+  // stuck band (or where the body is, while the band hasn't reached the top), and one seen before comes back where it
+  // was left. Only a tab the author chooses: what takes the dialog to something it asked for scrolls there itself.
+  const tabScroll = useRef<Partial<Record<PublishTab, number>>>({});
+  const tabScrollTo = useRef<number | null>(null);
   // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
-  const chooseTab = (next: PublishTab) => void (!locked && ((focusAsked.current = null), setTab(next)));
+  const chooseTab = (next: PublishTab) => {
+    if (locked) return;
+    focusAsked.current = null;
+    const body = rootRef.current?.parentElement;
+    const band = rootRef.current?.querySelector<HTMLElement>(':scope > .publish-tab-band');
+    const panel = document.getElementById(`${tabsId}-panel-${tab}`);
+    if (next !== tab && body && band && panel) {
+      tabScroll.current[tab] = body.scrollTop;
+      // Where the panels begin, less the band that stands over them once it sticks.
+      const start = body.scrollTop + panel.getBoundingClientRect().top - body.getBoundingClientRect().top - band.offsetHeight;
+      tabScrollTo.current = tabScroll.current[next] ?? Math.min(body.scrollTop, Math.max(0, Math.floor(start)));
+    }
+    setTab(next);
+  };
+  useLayoutEffect(() => {
+    const top = tabScrollTo.current;
+    tabScrollTo.current = null;
+    if (top !== null) rootRef.current?.parentElement?.scrollTo({ top });
+  }, [tab]);
   // Asked again while open (Publish changes stopped at something once this dialog was already up): focus goes there.
   const askedNow = useStore((s) => (s.modal?.kind === 'export' ? s.modal.focus : undefined));
   useEffect(() => {
@@ -1984,7 +2015,8 @@ export function ExportModal() {
     warnings: health?.warnings ?? 0,
     seo: health?.seo ?? 0,
     other: health?.other ?? 0,
-    samples: health?.samples ?? 0
+    samples: health?.samples ?? 0,
+    seoUnchecked: !!health?.seoUnchecked
   });
   const backToOptions = (contacts = false) => {
     settle.current = contacts ? 'contacts' : 'setup';
@@ -2048,9 +2080,13 @@ export function ExportModal() {
     // Not shown yet (a tab put away, a list still folded): it waits until it is.
     if (!item || item.offsetParent === null) return;
     focusAsked.current = null;
+    // An outcome that asks something consequential marks its safe answer, and opening on it from the toolbar lands
+    // there as the settle effect does, never on the action being asked about.
     const control = item.matches('button')
       ? item
-      : (item.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]):not([hidden] *)') ?? item);
+      : (item.querySelector<HTMLElement>('[data-autofocus]') ??
+        item.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]):not([hidden] *)') ??
+        item);
     if (control === item && !item.matches('button, input, [tabindex]')) item.tabIndex = -1;
     control.focus();
     control.scrollIntoView({ block: 'nearest' });
@@ -2238,8 +2274,11 @@ export function ExportModal() {
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does. Refused
     // the token: to the host's account row, which says so in place of a result (#3073). A result: its first control
-    // (Open live site, View details…), whose words its own regions announce; a status message is never focused.
+    // (Open live site, View details…), whose words its own regions announce; a status message is never focused. A
+    // result that asks something consequential (replace the live site, trust a server's new identity) marks its safe
+    // answer instead, as Delete and Discard do, so Enter never does the thing being asked about.
     (
+      publishOutcomeRef.current?.querySelector<HTMLElement>('[data-autofocus]') ??
       publishOutcomeRef.current?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]), a[href]') ??
       publishOutcomeRef.current ??
       refusedRow(rootRef.current) ??
@@ -2685,19 +2724,23 @@ export function ExportModal() {
               </span>
             </label>
           )}
+          <SwitchRow
+            checked={publishedOnly}
+            onChange={setPublishedOnly}
+            label="Published content only"
+            hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken."
+            disabled={!!busy || sideBusy || blocked}
+          />
           {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
-          opening it will have. Unlike the switch above, it is the open project's own setting, so its hint says it locks
-          this project now, exported or not (#5249). */}
-          <div className="export-content-mode">
-            <SwitchRow
-              checked={publishedOnly}
-              onChange={setPublishedOnly}
-              label="Published content only"
-              hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken."
-              disabled={!!busy || sideBusy || blocked}
-            />
+              opening it will have. Unlike the options above, it is the open project's own setting, changed the moment it
+              is switched, exported or not (#5249): set apart under a divider, in Project settings' words. */}
+          <div className="export-content-mode" role="group" aria-labelledby="export-content-mode-title">
+            <h4 id="export-content-mode-title" className="sr-only">
+              Content mode for this project
+            </h4>
             <ContentModeSetting
               disabled={!!busy || sideBusy}
+              label="Lock design (Content mode)"
               hint="Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable."
             />
           </div>
@@ -2953,6 +2996,17 @@ export function ExportModal() {
   // On Publish to web the task leads (#2866): the address question and what is worth checking follow the target card, or
   // the destination being set up, instead of standing above the tabs before it. Blockers stay above: they stop Publish.
   const targetFirst = tab === 'publish';
+  // The Public URL a publish just set, said with the receipt of that publish rather than among the notes under it, so
+  // what changed with it reads as one result: while that receipt is the one shown, for the target it went to.
+  const urlSetInReceipt =
+    tab === 'publish' &&
+    !!publicAddress.told &&
+    publicAddress.told === (state?.site.baseUrl ?? '') &&
+    hosting.outcome?.kind === 'live' &&
+    hosting.outcome.bindingId === hosting.binding?.id &&
+    hosting.outcome.mode === mode
+      ? publicAddress.told
+      : null;
   const afterTarget = (
     <>
       {/* The Public URL to set before a publish builds (#2641): a step, not a suggestion, so never folded away. */}
@@ -2961,6 +3015,7 @@ export function ExportModal() {
         editable={!readOnly && !aiBusy}
         disabled={locked || hosting.held || domainRemoving}
         publishing={tab === 'publish'}
+        inReceipt={!!urlSetInReceipt}
         onPublish={(resume) => publishLatest.current({}, resume)}
         onChangeAddress={() => setChangeAddress((n) => n + 1)}
       />
@@ -2995,13 +3050,29 @@ export function ExportModal() {
                         ? 'Nothing left to check. Sample contact details are kept as you chose.'
                         : 'Nothing left to check.')}
                 </span>
+                {/* A failed search and AI check behind another finding is still said, in the lead's ink, before the
+                    quieter count: it was not a choice, so it is never folded into what is optional. */}
+                {checks.unchecked && (
+                  <>
+                    {' '}
+                    <span className="publish-checks-unchecked" data-testid="publish-checks-unchecked">
+                      {checks.unchecked}
+                    </span>
+                  </>
+                )}
                 {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
                         author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
-                {checks.lead && ' '}
-                {checks.lead && (
-                  <span className="publish-checks-also" data-testid="publish-checks-optional">
-                    {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
-                  </span>
+                {/* A failed search and AI check alone is not called optional: it is the one thing said, and it was not
+                    a choice. With the sample count, the quieter line starts a line of its own, so its number never runs
+                    on from what visitors would meet. */}
+                {checks.lead && (checks.lead !== SEO_UNCHECKED || checks.also.length > 0) && (
+                  <>
+                    {' '}
+                    <span className={`publish-checks-also${checks.sample ? ' is-own-line' : ''}`} data-testid="publish-checks-optional">
+                      {checks.sample && `${checks.sample} `}
+                      {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
+                    </span>
+                  </>
                 )}
               </span>
             </span>
@@ -3162,7 +3233,12 @@ export function ExportModal() {
               off or saved, so the focus on it stays put. Escape does the same. */}
           {busy === 'static' ? (
             <Tooltip side="top" state={stopping ? 'Stopping…' : stage?.phase === 'save' ? 'Too late to cancel: it is saving' : undefined}>
-              <button className="btn export-cancel" aria-disabled={stopping || stage?.phase === 'save' || undefined} onClick={cancel}>
+              <button
+                className="btn export-cancel"
+                aria-disabled={stopping || stage?.phase === 'save' || undefined}
+                {...ignoreHeldKey}
+                onClick={cancel}
+              >
                 Cancel export
               </button>
             </Tooltip>
@@ -3174,6 +3250,9 @@ export function ExportModal() {
               <button
                 className="btn export-cancel"
                 aria-disabled={hosting.stopping || hosting.finalizing || undefined}
+                // Focus comes here as Publish steps aside: the Enter that started the publish, still held, never
+                // calls it off. Only a fresh press does.
+                {...ignoreHeldKey}
                 onClick={hosting.cancel}
               >
                 Cancel publish
@@ -3187,7 +3266,7 @@ export function ExportModal() {
         </>
       }
     >
-      <div className="export-dialog" ref={rootRef}>
+      <div className="export-dialog" data-tab={tab} ref={rootRef}>
         {/* Always mounted, so the start of a job is announced. It stays in view while the body scrolls. */}
         <div className="sr-only" role="status">
           {announced}
@@ -3410,6 +3489,7 @@ export function ExportModal() {
           onChange={chooseTab}
           label="Publish your website"
           idBase={tabsId}
+          bar="publish-tab-band"
           keepMounted
           disabled={locked}
           panelClassName="publish-tab-panel"
@@ -3430,6 +3510,8 @@ export function ExportModal() {
                   )}
                   <PublishPanel
                     hosting={hosting}
+                    address={publicAddress.live}
+                    urlSet={urlSetInReceipt}
                     env={env}
                     envDisabled={readOnly || modeSaving}
                     domains={{

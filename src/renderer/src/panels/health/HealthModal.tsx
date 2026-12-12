@@ -57,12 +57,12 @@ import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '..
 import { diagnosticAltField } from '../../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../../lib/open-destination';
-import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere } from '../../lib/sample-review';
+import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
-import { Facts, Modal, Spinner, dialogFocusClaimed } from '../../components/ui';
+import { Facts, Modal, Spinner, dialogFocusClaimed, ignoreHeldKey } from '../../components/ui';
 import { needsFixing } from '../../lib/seo-health';
 import { useSeoReport } from '../../lib/seo-report-cache';
 import { plural, runtimeInfo, useHealthAnnouncement } from './status';
@@ -254,11 +254,12 @@ function SampleActions({
   const g = sampleGroups(state).find((x) => x.kind === kind);
   if (!g) return null;
   const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
+  // Keeping one detail hands focus to the next one's first choice: a key still held from Keep it never makes that choice.
   return (
     <>
       {/* First: entering the detail in Site details also gives it to search engines (#4114). */}
       {g.unset && identity && (
-        <button className="btn btn-sm" onClick={() => openPublisherField(g.unset!)}>
+        <button className="btn btn-sm" onClick={() => openPublisherField(g.unset!)} {...ignoreHeldKey}>
           {GO_TO_SITE_DETAILS}
         </button>
       )}
@@ -266,19 +267,20 @@ function SampleActions({
         <button
           className="btn btn-sm"
           onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, ...(readOnly ? {} : { replace: true }) } })}
+          {...ignoreHeldKey}
         >
           {/* A project that can't be edited now (locked, or a guest's) finds it on the pages: Find and replace replaces nothing. */}
           {readOnly ? 'Find on pages…' : g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
         </button>
       )}
       {g.identity && identity && (
-        <button className="btn btn-sm" onClick={() => openEditorDestination(identity)}>
+        <button className="btn btn-sm" onClick={() => openEditorDestination(identity)} {...ignoreHeldKey}>
           {destinationLabel(identity)}
         </button>
       )}
       {/* A read-only project keeps nothing: the group's note says when it can. */}
       {!role && !readOnly && (
-        <button className="btn btn-sm btn-ghost" onClick={() => (keepSamples([g.value], true), onKept(g.value))}>
+        <button className="btn btn-sm btn-ghost" onClick={() => (keepSamples([g.value], true), onKept(g.value))} {...ignoreHeldKey}>
           Keep it
         </button>
       )}
@@ -839,6 +841,10 @@ export function HealthModal() {
   const seoDue = seoFindings.filter(needsFixing);
   // Search & AI readiness is still being worked out (#4300): nothing is said to check out until it is.
   const seoPending = !!projectState && !seoAudit;
+  // Nor once it couldn't be worked out: a check that failed found nothing, which is not the same as finding nothing
+  // wrong, so the summary never gives the all-clear over it and says it in its own line.
+  const seoFailed = !!seoAudit && !seoAudit.ok;
+  const seoUnchecked = seoFailed ? ' Search and AI readiness couldn’t be checked.' : '';
   const perfWarnings = performanceWarnings(performance ?? null);
   // The last export's warnings are checked before publishing while they still measure the project; once it has changed
   // since, the report is for reference until it is measured again.
@@ -849,8 +855,12 @@ export function HealthModal() {
   const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0;
   const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue].filter((n) => n > 0).length;
   const checkBelow = beforePublishing ? ` Check ${toCheck === 1 ? 'the list' : 'the lists'} below before you publish.` : '';
+  // What visitors would meet that the starter put there (its contact details, its sample content, an empty Home page):
+  // said in so many words, since nothing in the project is wrong but the website isn't ready for them yet.
+  const visitorsSee = visitorsWouldSee(reviewItems, samples.length);
   // The headline answers whether anything is wrong; how many of each is said once, by the Go to buttons (or the one
-  // list's heading), never again here.
+  // list's heading), never again here. With things still to review, it says only that none of them blocks publishing:
+  // the checks are advisory, and "no problems" would read as ready for visitors.
   const headline = problems
     ? problems === 1
       ? 'One problem to fix'
@@ -861,37 +871,39 @@ export function HealthModal() {
         : 'Warnings to check'
       : starting || seoPending
         ? 'No problems so far'
-        : beforePublishing
-          ? 'No problems in the project'
+        : beforePublishing || seoFailed
+          ? 'No blocking problems'
           : 'No problems found';
-  // With problems, the lists' order says where to start: the line says only that there is more after them.
+  // With problems, the lists' order says where to start: the line says only that there is more after them. A failed
+  // Search & AI check is said behind them too, so problems or warnings never hide that it found nothing.
   const guidance = problems
     ? warned || beforePublishing
-      ? 'Fix the problems first, then check the rest before you publish.'
-      : ''
+      ? `Fix the problems first, then check the rest before you publish.${seoUnchecked}`
+      : seoUnchecked.trim()
     : warned
       ? beforePublishing
-        ? 'Check the warnings first, then the rest before you publish.'
-        : 'Worth checking before you publish.'
+        ? `Check the warnings first, then the rest before you publish.${seoUnchecked}`
+        : `Worth checking before you publish.${seoUnchecked}`
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'
         : seoPending && !beforePublishing
           ? 'Search and AI readiness is still being checked. This list updates once it’s done.'
           : phase === 'unavailable'
-            ? `The preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${checkBelow}`
+            ? `The preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${checkBelow}${seoUnchecked}`
             : phase === 'stopped'
-              ? `The preview is paused; it starts again when you edit a page.${checkBelow}`
+              ? `The preview is paused; it starts again when you edit a page.${checkBelow}${seoUnchecked}`
               : beforePublishing
-                ? checkBelow.trim()
-                : updatesListed || saved.length || seoFindings.length || perfStale
-                  ? `Everything below is optional${notes.length ? ', or for your information' : ''}.`
-                  : notes.length
-                    ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
-                    : 'Every page, component and style in this project checks out.';
+                ? `${visitorsSee ? `${visitorsSee} ` : ''}${checkBelow.trim()}${seoUnchecked}`
+                : seoFailed
+                  ? seoUnchecked.trim()
+                  : updatesListed || saved.length || seoFindings.length || perfStale
+                    ? `Everything below is optional${notes.length ? ', or for your information' : ''}.`
+                    : notes.length
+                      ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
+                      : 'Every page, component and style in this project checks out.';
   // The summary also leads to each list, in the order they are listed: first what to fix or check (one family of
   // controls: how urgent a list is is said by its heading and its rows, not by its way there), then, quieter, what is
   // there for reference or recovery. A lone list the summary sits right above gets no way there.
-  const seoFailed = !!seoAudit && !seoAudit.ok;
   // A check that couldn't run (Search & AI's) is still a place to go: listed by name, with no count.
   const checks: Array<{ key: string; label: string; count: number | null }> = [
     { key: 'problems', label: 'Problems', count: problems },
@@ -926,7 +938,10 @@ export function HealthModal() {
   // row only when it is counted and the summary doesn't sit right above it. The tools join the row, never make it.
   const dests = [...checks, ...jumpsAfter.filter((j) => j.count !== 0)];
   const lone = dests.length === 1 ? dests[0] : null;
-  const showJumps = dests.length > 1 || (!!lone && lone.count !== null && !['problems', 'warnings', 'review'].includes(lone.key));
+  // A Search & AI check that couldn't run keeps its way there even alone: the summary names it, and why is said there.
+  const showJumps =
+    dests.length > 1 ||
+    (!!lone && (lone.count !== null || (lone.key === 'seo' && seoFailed)) && !['problems', 'warnings', 'review'].includes(lone.key));
   const references = [
     ...jumpsAfter.filter((j) => j.count !== 0),
     ...(snap?.backup && !snap.backup.checking && !role ? [{ key: 'backup', label: 'Backup', count: null }] : []),
@@ -1334,7 +1349,8 @@ export function HealthModal() {
               the next one, here or after reopening. */}
           <div className="health-receipt">
             {/* Each receipt's text is its own live region, said as it changes and only then; its buttons sit beside it,
-                described by it, so two Undos say which is which. Kept mounted while empty, so the first one is said. */}
+                described by it, so two Undos say which is which. Kept mounted while empty, so the first one is said.
+                A bulk keep hands focus to the first of them, so each acts on a fresh press only. */}
             <span className={`health-receipt-item${status ? '' : ' empty'}`}>
               {status && !status.endsWith('…') && <Check aria-hidden="true" />}
               {/* The actions follow the text on its last line, so a receipt that wraps keeps them with it. */}
@@ -1343,13 +1359,23 @@ export function HealthModal() {
                   {status}
                 </span>
                 {status && statusSaved && saved.some((c) => c.path === statusSaved) && (
-                  <button className="btn btn-sm btn-ghost" aria-describedby={`${summaryId}-did`} onClick={() => showSaved(statusSaved)}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    aria-describedby={`${summaryId}-did`}
+                    onClick={() => showSaved(statusSaved)}
+                    {...ignoreHeldKey}
+                  >
                     Show in Saved copies
                     <ArrowDown aria-hidden="true" />
                   </button>
                 )}
                 {status && statusUndo && (
-                  <button className="btn btn-sm btn-ghost" aria-describedby={`${summaryId}-did`} onClick={statusUndo.run}>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    aria-describedby={`${summaryId}-did`}
+                    onClick={statusUndo.run}
+                    {...ignoreHeldKey}
+                  >
                     Undo
                   </button>
                 )}
@@ -1368,6 +1394,7 @@ export function HealthModal() {
                     aria-describedby={`${summaryId}-kept`}
                     disabled={undoingRule}
                     onClick={() => void undoRule(ruleReceipt)}
+                    {...ignoreHeldKey}
                   >
                     Undo
                   </button>
@@ -1385,6 +1412,7 @@ export function HealthModal() {
                         (bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current)?.focus()
                       );
                     }}
+                    {...ignoreHeldKey}
                   >
                     Undo
                   </button>
@@ -1422,7 +1450,17 @@ export function HealthModal() {
           <div className="health-summary-text">
             <p>
               <strong id={`${summaryId}-head`}>{headline}</strong>
-              <span id={`${summaryId}-text`}>{guidance}</span>
+              {/* Nothing wrong but something to review: the line that says so carries the summary, not the headline. */}
+              <span
+                id={`${summaryId}-text`}
+                className={
+                  !problems && !warned && beforePublishing && !starting && phase !== 'unavailable' && phase !== 'stopped'
+                    ? 'health-review-line'
+                    : undefined
+                }
+              >
+                {guidance}
+              </span>
             </p>
             {showJumps && (
               <div className="health-jumps" role="group" aria-label="Go to">

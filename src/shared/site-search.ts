@@ -72,6 +72,12 @@ export function searchService(site: SiteDoc): SearchSocketSettings | null {
   return searchProvider(site) === 'searchsocket' ? searchSocketSettings(site) : null;
 }
 
+/**
+ * Why a search address can't be cleared while Upstash search is on: the website would have nowhere to send searches,
+ * and the editor's preview, which searches the site's own index, would hide that until the site is exported.
+ */
+export const SEARCH_ENDPOINT_REQUIRED = 'Enter a search address or choose This site’s own index.';
+
 /** A setting as checked: the value to store ("" when none is set), or why it can't be used. */
 export type SearchSettingCheck = { ok: true; value: string } | { ok: false; message: string };
 

@@ -168,7 +168,9 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON
 /** What a cell says: the value as the entry's page shows it, a passage's text, or how many photos or rows a field holds. */
 export function cellText(state: ProjectState, collection: Collection, entry: EntryDoc, column: EntryColumn): string {
   if (column.kind === 'title') return typeof entry.title === 'string' && entry.title ? entry.title : 'Untitled';
-  if (column.kind === 'status') return entry.draft !== false ? 'Draft' : isScheduledEntry(entry) ? 'Scheduled' : 'Published';
+  // Ready, as the posts list's filter says it: out of drafts is not the same as on the website, which only the post
+  // bar's status can say.
+  if (column.kind === 'status') return entry.draft !== false ? 'Draft' : isScheduledEntry(entry) ? 'Scheduled' : 'Ready';
   if (column.kind === 'author') return entryByline(state, entry);
   if (column.kind === 'terms') return entryTermLabels(collection, entry, column.taxonomy!).join(', ');
   const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };
@@ -374,11 +376,11 @@ export function cellPlan(
       return done({ title: t }, t === before);
     }
     case 'status': {
-      if (input !== 'draft' && input !== 'published') return { ok: false, reason: 'Choose Draft or Published.' };
+      if (input !== 'draft' && input !== 'published') return { ok: false, reason: 'Choose Draft or Ready.' };
       const draft = input === 'draft';
       return {
         ...(done({ draft }, (entry.draft !== false) === draft) as Extract<CellPlan, { ok: true }>),
-        label: draft ? 'Move to drafts' : 'Publish'
+        label: draft ? 'Move to drafts' : 'Add to next publish'
       };
     }
     case 'date': {

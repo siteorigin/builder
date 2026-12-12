@@ -237,7 +237,8 @@ await win.waitForSelector('.editor');
 const ro = await snapshot();
 if (!ro.readOnly) throw new Error('the project did not open read-only');
 await pause(2500);
-await rail('seo').click();
+// The sidebar may come back on SEO, which a second press would hide: pressed only when it isn't already.
+if ((await rail('seo').getAttribute('aria-pressed')) !== 'true') await rail('seo').click();
 await win.locator(`${view} .seo-ov`).waitFor();
 await pause(600);
 await shot('readonly-overview', `${view} .seo-ov-table`, { themes: ['light'] });

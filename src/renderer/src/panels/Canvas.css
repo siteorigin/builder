@@ -82,7 +82,9 @@
   /* A 24px-wide target (WCAG 2.5.8) around a grip of two short ridges, centred in the gutter beside the page: a
      splitter's grip, not the single long pill of the page's scrollbar thumb beside it. Pointed at or focused it takes
      the accent and grows; held, it grows further, so a drag is drawn apart from a hover. Focus rings the grip itself,
-     so the ring stays in the gutter, clear of the page's edge and the selection on it. */
+     so the ring stays in the gutter, clear of the page's edge and the selection on it. At Fit the gutter is 28px and a
+     panel's splitter reaches 8px into it from the canvas's edge: the grip stands over the splitter, so all 24px of its
+     target resize the preview, and the splitter keeps the rest of the edge, its grip and its keyboard stop. */
   .frame-handle {
     position: absolute;
     top: 50%;
@@ -93,7 +95,7 @@
     cursor: ew-resize;
     display: grid;
     place-items: center;
-    z-index: 4;
+    z-index: var(--z-frame-grip);
     color: var(--text-3);
     outline: none;
   }
@@ -147,6 +149,18 @@
     color: var(--text-2);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+  }
+  /* The size styled alone, where the strip has no room for it beside the selection's toolbar: on the pasteboard beside
+     the page, at the strip's height, 12px out from the page's corner (Canvas.tsx, SCOPE_BESIDE_GAP). Placed by the
+     sides of the canvas the frame is measured against, so physical. */
+  .frame-width-label:is(.beside-right, .beside-left) {
+    inset-inline: auto;
+  }
+  .frame-width-label.beside-right {
+    left: calc(100% + 12px); /* physical: placed by the canvas side the frame is measured against */
+  }
+  .frame-width-label.beside-left {
+    right: calc(100% + 12px); /* physical: placed by the canvas side the frame is measured against */
   }
   .frame-width-label b {
     color: var(--text);
@@ -223,12 +237,16 @@
     pointer-events: none;
     z-index: 3;
   }
-  /* Outlines are clipped to the page so they never spill onto the pasteboard. */
+  /* Outlines are clipped to the page's height, and across to a gutter on the pasteboard as wide as a part's room
+     (PAGE_GUTTER in lib/thin-outline.ts), so an outline round something flush with the page's side keeps its whole ring
+     outside the words there, rather than losing it at the page's edge. Clipped (not only cut by the clip path), so
+     nothing drawn past the page, such as the outline of an element far below what shows, makes the canvas scroll. */
   .overlay-clip {
     position: absolute;
     inset: 0;
-    overflow: hidden;
-    border-radius: 6px;
+    overflow: clip;
+    overflow-clip-margin: 6px;
+    clip-path: inset(0 -6px round 6px);
   }
   /* The column grid (#4514), under everything else drawn on the page: tinted bands the height of the frame, in the
      author's colour whatever the system's colours, and a number at the top of each when asked for. */

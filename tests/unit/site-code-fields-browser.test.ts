@@ -185,8 +185,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       ['app.openExternal', 'https://analytics.google.com/'],
       ['app.openExternal', 'https://support.google.com/analytics/answer/9539598']
     ]);
-    // A service not added links to its own site too, for an author yet to sign up, and says what it needs once it is being added.
+    // A service not added links to its own site too, for an author yet to sign up, by its name; where its setting is
+    // found shows once it is being added, beside the setting.
     await page.getByRole('button', { name: 'Open Fathom Analytics' }).click();
+    expect(await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Add Fathom Analytics' }).click();
     await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).click();
     expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal").slice(-2)')).toEqual([
       ['app.openExternal', 'https://app.usefathom.com/'],
@@ -547,8 +550,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
   });
 
-  /** The services shown, by name, in the order they are listed. */
-  const listed = () => page.locator('.site-integration:visible .site-integration-name > span:first-child').allTextContents();
+  /** The services shown, by name, in the order they are listed: each name is its row's link to the service's site. */
+  const listed = () =>
+    page.locator('.site-integration:visible .site-integration-name > .site-integration-service > span[id]').allTextContents();
   const headings = () => page.locator('.site-integration-group:visible h4').allTextContents();
   const searchBox = () => page.getByRole('searchbox', { name: 'Search integrations' });
   const ALL = [

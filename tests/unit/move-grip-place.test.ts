@@ -98,6 +98,22 @@ describe('the grip on the selection’s outline', () => {
     expect(placeMoveGrip(tall, view, false, [header])).toEqual({ left: 300 - S, top: 80, side: 'start' });
   });
 
+  it('keeps off the page’s words, taking another place rather than one on a line of text', () => {
+    const header = { left: 0, top: 0, width: 1000, height: 80 };
+    const b = { left: 0, top: -200, width: 1000, height: 600 };
+    // A heading's first line just under the header, where the grip would hang inside: under the bottom edge instead.
+    const heading = { left: 10, top: 84, width: 400, height: 26 };
+    expect(placeMoveGrip(b, view, false, [header], [heading])).toEqual({ left: 0, top: 400, side: 'below' });
+    // Words elsewhere leave it inside, past the header.
+    expect(placeMoveGrip(b, view, false, [header], [{ ...heading, left: 600 }])).toEqual({ left: 0, top: 116, side: 'inside' });
+    // Words just above a box: off the corner past them, rather than on the top edge over them.
+    const box = { left: 100, top: 300, width: 400, height: 60 };
+    const eyebrow = { left: 90, top: 280, width: 300, height: 16 };
+    expect(placeMoveGrip(box, view, false, [], [eyebrow])).toEqual({ left: 500, top: 300 - S, side: 'corner' });
+    // With words everywhere it could go, none: the toolbar's grip still moves it.
+    expect(placeMoveGrip(box, view, false, [], [{ left: 0, top: 200, width: 1000, height: 300 }])).toBeNull();
+  });
+
   it('keeps off the selection’s Add buttons', () => {
     // An inside + hung off the leading top corner of a box with no room elsewhere (see placeAdd).
     const b = { left: 100, top: 300, width: 400, height: 60 };
@@ -167,7 +183,9 @@ describe('the grip on the selection’s outline', () => {
     // so the drop targets, refusals, Escape and the one undo step are the toolbar's own.
     const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
     const chrome = readFileSync('src/renderer/src/panels/canvas/SelectionChrome.tsx', 'utf8');
-    expect(chrome).toMatch(/\{!gripless && gripOffered\(structure, snapState, selection, sib, canMove, group\) && \(/);
+    // The chip's grip is drawn by that offer, read once (it also sizes the chip's most compact form).
+    expect(chrome).toMatch(/const gripShown = !gripless && gripOffered\(structure, snapState, selection, sib, canMove, group\);/);
+    expect(chrome).toMatch(/\{gripShown && \([\s\S]{0,400}?<span className="icon-btn grip" aria-hidden="true" onPointerDown=\{onGrip\}>/);
     expect(canvas).toMatch(
       /gripOffered\(\s*structure,\s*state,\s*selection,\s*siblings\(state, structuralTarget\(selection\)\),\s*canMoveSelection,/
     );

@@ -6,9 +6,9 @@
  */
 import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
-import { entryRoute, orderedEntries } from '@shared/collections';
+import { entryRoute, isScheduledEntry, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
-import { thisDay } from '@shared/generation-day';
+import { eachStateDay } from '@shared/generation-day';
 import { publishedState } from '@engine/published-state';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
@@ -34,6 +34,13 @@ export interface SeoDocument {
   address: string;
   /** Left out of the website: a draft page (never Home) or a draft entry. */
   draft: boolean;
+  /**
+   * Out of drafts but left out of the website until its scheduled time (#5504): an entry only. Said as Scheduled, never
+   * as Hidden, which is for a document asked to be left out of search.
+   */
+  scheduled?: boolean;
+  /** A scheduled entry's stored time (`publishAt`), so what it says of it names the moment the writer does. */
+  publishAt?: string;
   home: boolean;
   /** An archive's first page, as the website publishes it; absent for a page or an entry. */
   archive?: ArchivePage;
@@ -99,33 +106,32 @@ function entryDocument(collection: Collection, entry: EntryDoc): SeoDocument | u
     title: titled(entry.title, 'Untitled'),
     address,
     draft: entry.draft !== false,
+    scheduled: isScheduledEntry(entry),
+    ...(isScheduledEntry(entry) ? { publishAt: entry.publishAt } : {}),
     home: false
   };
 }
 
-const archivesByState = new WeakMap<ProjectState, { day: string; found: ArchivePage[] }>();
+/**
+ * Kept for each state, day and scheduled moment (eachStateDay): an index listing entries by date (#4227) has other
+ * archives on another day, and a category's archive starts once its first scheduled entry's time has come (#5504).
+ */
+const archivesByState = eachStateDay<ArchivePage[]>();
 
 /**
  * The first page of every archive series the website publishes (each collection's index, each term's archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
  * An author's archive (#4333) says what its author's profile says, which the view has no settings for, and is not listed.
  */
 function publishedArchives(state: ProjectState): ArchivePage[] {
-  // Once for each state and day: an index listing entries by date (#4227) has other archives on another. The day a
-  // report is worked out for (lib/seo-report.ts), else this computer's.
-  const day = thisDay();
-  const kept = archivesByState.get(state);
-  let found = kept?.day === day ? kept.found : undefined;
-  if (!found) {
+  return archivesByState(state, () => {
     try {
       // Read as the overview and the audit read it: a record too damaged to read (a page with no address) never hides the rest.
-      found = archivePages(publishedState(readableState(state))).filter((p) => p.page === 1 && !p.authorId);
+      return archivePages(publishedState(readableState(state))).filter((p) => p.page === 1 && !p.authorId);
     } catch {
       // A project too damaged to work out its archives (written by hand) lists its pages and entries still.
-      found = [];
+      return [];
     }
-    archivesByState.set(state, { day, found });
-  }
-  return found;
+  });
 }
 
 function archiveDocument(state: ProjectState, archive: ArchivePage): SeoDocument {

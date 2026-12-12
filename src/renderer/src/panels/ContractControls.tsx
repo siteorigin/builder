@@ -519,11 +519,16 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
     ([prop], i) => (i > 0 && !movePropOp(def, prop, -1)) || (i < entries.length - 1 && !movePropOp(def, prop, 1))
   );
   return (
+    // With none yet, the section starts folded and forgets being opened, so an empty contract never pushes the design's
+    // content and style down; it opens as usual (keyed afresh) once it has something to list.
     <Section
+      key={entries.length ? 'some' : 'none'}
       title="Properties"
       id="def-properties"
       level={level}
-      scope={entries.length ? tally(entries.length, 'property', 'properties') : undefined}
+      defaultOpen={entries.length > 0}
+      remember={entries.length > 0}
+      scope={entries.length ? tally(entries.length, 'property', 'properties') : 'None'}
     >
       {entries.length === 0 ? (
         <p className="insp-note muted">
@@ -1098,12 +1103,16 @@ export function SlotsSection({ def, node, level }: { def: ComponentDefinition; n
   // Shown on every element of the design, the slots are still the whole component's, not the selected element's.
   const inner = !!node && def.tree.rootIds[0] !== node.id;
   return (
+    // Folded while there are none, as Properties is: adding one is still a press away.
     <Section
+      key={names.length ? 'some' : 'none'}
       title="Slots"
       id="def-slots"
       level={level}
       keepMounted
-      scope={names.length ? `${tally(names.length, 'slot', 'slots')}${inner ? ' in the component' : ''}` : undefined}
+      defaultOpen={names.length > 0}
+      remember={names.length > 0}
+      scope={names.length ? `${tally(names.length, 'slot', 'slots')}${inner ? ' in the component' : ''}` : 'None'}
     >
       {names.length === 0 && (
         <p className="insp-note muted">

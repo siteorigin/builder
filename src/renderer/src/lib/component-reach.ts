@@ -21,6 +21,17 @@ function listed(names: string[]): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/**
+ * Every placement of a design placed more than once, as a sentence names them: "both placements" for two, "all 3
+ * placements" from three on, capitalised when it opens the sentence (`lead`). Shared, so the mode band, the
+ * Inspector's scope line and the edit dialogs never count "all 2".
+ */
+export const everyPlacement = (n: number, lead = false) =>
+  n === 2 ? `${lead ? 'Both' : 'both'} placements` : `${lead ? 'All' : 'all'} ${n} placements`;
+
+/** The same count where an action's words leave "placements" out: "Switch both and edit", "Switch all 3 to a copy…". */
+export const everyCount = (n: number) => (n === 2 ? 'both' : `all ${n}`);
+
 /** The pages each collection's layouts show on, by collection ID: its entries' own pages, and its archive pages. Each worked out once a state, when first asked for. */
 const layoutPages = eachStateDay<{ template?: Map<string, string[]>; archive?: Map<string, string[]> }>();
 /** The addresses of the pages a collection's entry layout (`template`) or archive layout (`archive`) shows on. */

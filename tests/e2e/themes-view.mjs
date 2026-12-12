@@ -175,7 +175,7 @@ await newProject.waitFor({ state: 'detached' });
 await themes.getByRole('heading', { name: installedName, level: 3 }).waitFor();
 await themes.getByRole('button', { name: `Start with ${installedName}` }).click();
 await newProject.waitFor();
-await newProject.getByLabel('Project name').fill('Harbour Rooms');
+await newProject.getByLabel('Site name').fill('Harbour Rooms');
 await newProject.getByRole('button', { name: 'Create project' }).click();
 await win.waitForSelector('.editor', { timeout: 180000 });
 await themes.waitFor({ state: 'detached', timeout: 60000 });

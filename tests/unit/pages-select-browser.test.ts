@@ -160,6 +160,12 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       await modClick(page, ABOUT);
       expect(await bar(page).isVisible()).toBe(true);
       expect(await checked(page)).toEqual([ABOUT]);
+      // A picked page other than the one open draws its tick in the box's colour, not a list row's quiet icon colour,
+      // which on the blue face would leave it barely there.
+      const box = row(page, ABOUT).locator('.page-check');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the unit tsconfig has no DOM types
+      const color = (el: any): string => el.ownerDocument.defaultView.getComputedStyle(el).color;
+      expect(await box.locator('svg').evaluate(color)).toBe(await box.evaluate(color));
       // Nothing opened: Select mode picks pages instead.
       expect(await page.evaluate('window.store.getState().pageId')).toBe(HOME);
       // A range from About to Garden design picks every page shown between them.

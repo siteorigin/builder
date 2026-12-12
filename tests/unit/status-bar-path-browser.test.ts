@@ -116,7 +116,9 @@ function deep(): { state: ProjectState; selection: ElementRef; labels: string[] 
     }
   ]);
   const selection: ElementRef = { owner, instancePath: [], nodeId: nodes()[parent].children!.at(-1)! };
-  return { state: s, selection, labels: breadcrumb(s, selection).map((c) => c.label) };
+  // The selection's own item says its excerpt unshortened; the ancestors keep Layers' short names.
+  const crumbs = breadcrumb(s, selection);
+  return { state: s, selection, labels: crumbs.map((c, i) => (i === crumbs.length - 1 ? (c.long ?? c.label) : c.label)) };
 }
 
 describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeout: 60_000 }, () => {
@@ -200,6 +202,17 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     expect(await whole()).toEqual({ others: true, path: true });
   });
 
+  it('draws the selection’s whole name, past the width its measure is capped at, while the bar has room for it', async () => {
+    // A window wide enough for the whole excerpt beside the bar's other items.
+    await resize(2400);
+    await fold(labels);
+    const last = path().locator(':scope > li:last-child');
+    // The excerpt is wider than the cap the fold is decided with, so a capped item would cut it here.
+    expect(await last.evaluate(on((el) => el.getBoundingClientRect().width))).toBeGreaterThan(360);
+    expect(await cut()).toEqual([]);
+    expect(await whole()).toEqual({ others: true, path: true });
+  });
+
   it('draws no path while Assets is widened over the page, and draws it again as Assets goes back (#5228)', async () => {
     const set = (patch: Record<string, unknown>) => page.evaluate(`window.set(${JSON.stringify(patch)})`);
     await set({ leftTab: 'assets', assetsExpanded: 'w1' });
@@ -222,7 +235,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       if (items[1] === '…') {
         expect(items.slice(2)).toEqual(labels.slice(labels.length - (items.length - 2)));
         // Short of the narrowest fold, the ancestors it keeps fit whole: none is cut short by an ellipsis. (The selection
-        // has its own 360px cap, which its measure counts too, and a long name meets it on some fonts.)
+        // fills only the room they leave, so a long name is cut where the bar ends.)
         if (items.length > 3) expect({ width, cut: (await cut()).filter((t) => t !== labels.at(-1)) }).toEqual({ width, cut: [] });
       } else expect(items).toEqual(labels);
     }

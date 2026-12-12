@@ -331,7 +331,7 @@ await openInsert();
 await manage('Exhibitor card').click();
 await menu.getByRole('menuitem', { name: 'Duplicate…', exact: true }).click();
 assert.equal(await nameField.inputValue(), 'Exhibitor card copy', 'the dialog suggests a name');
-assert.match(await dialog.innerText(), /All 2 placements keep following Exhibitor card\./, 'and says the placements stay');
+assert.match(await dialog.innerText(), /Both placements keep following Exhibitor card\./, 'and says the placements stay');
 await dialog.getByRole('button', { name: 'Duplicate', exact: true }).click();
 await dialog.waitFor({ state: 'detached' });
 await eventually(async () =>

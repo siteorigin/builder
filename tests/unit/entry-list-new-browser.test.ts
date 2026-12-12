@@ -349,7 +349,13 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     expect((await sidebar().locator('.panel-body').innerText()).trim()).toBe('No events yet.');
     expect(await sidebar().locator('.posts-empty').count()).toBe(0);
     expect(await main().locator('.entry-list-empty').innerText()).toContain('Add the fields first');
-    expect((await actions(main(), '.entry-list-empty')).map((t) => t.trim())).toEqual(['Add fields', 'Add the first event', 'Import…']);
+    // A one-time copy and a connected source side by side, after the first entry (#5458).
+    expect((await actions(main(), '.entry-list-empty')).map((t) => t.trim())).toEqual([
+      'Add fields',
+      'Add the first event',
+      'Import…',
+      'Connect external source…'
+    ]);
     expect((await primaries()).map((t) => t.trim())).toEqual(['Add fields']);
     // It opens the collection's settings, at its fields.
     await main().getByTestId('entry-list-add-fields').click();
@@ -363,7 +369,12 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: Add the first event');
     // With no main list on screen, the sidebar's own empty state says it all, in the same order.
     await so('writer', false);
-    expect((await actions(sidebar(), '.posts-empty')).map((t) => t.trim())).toEqual(['Add fields', 'Add the first event', 'Import…']);
+    expect((await actions(sidebar(), '.posts-empty')).map((t) => t.trim())).toEqual([
+      'Add fields',
+      'Add the first event',
+      'Import…',
+      'Connect external source…'
+    ]);
     expect((await primaries()).map((t) => t.trim())).toEqual(['Add fields']);
     await so('writer', true);
     // A collection with fields, or of articles, leads with its first entry, and offers no Add fields.
@@ -388,7 +399,7 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await main().getByRole('button', { name: 'New team member', exact: true }).click();
     await expect.poll(focused).toBe('main: New team member title');
     await page.keyboard.type('Ada Lovelace');
-    await sidebar().getByRole('button', { name: 'Back to Content' }).click();
+    await sidebar().getByRole('button', { name: 'Browse collections' }).click();
     await sidebar().locator('[data-collection="events"]').click();
     await main().locator('.entry-list-empty').waitFor();
     expect(await main().getByLabel('New team member title').inputValue()).toBe('Ada Lovelace');

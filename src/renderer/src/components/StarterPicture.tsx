@@ -157,21 +157,28 @@ function PageSheet({
 /**
  * What a starter makes, drawn as its pages in the site's own colours: Home as a tall sheet built from the theme's
  * real section thumbnails in the order the starter builds it, and each other page beside it, showing its top. A
- * blank site is its one empty page, at the same scale.
+ * blank site is its one empty page, at the same scale. `homeOnly`: a kit on a card, where the picture is the card's
+ * own (tokens.css), is its Home alone, edge to edge from the top, as a cover would show it; its header still lists
+ * every page.
  */
 function StarterArt({
   starter,
   siteName,
   themeId,
-  variation
+  variation,
+  homeOnly = false
 }: {
   starter: StarterId;
   siteName: string;
   themeId: string;
   variation?: string;
+  homeOnly?: boolean;
 }) {
   // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
-  const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
+  const all = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
+  const single = homeOnly && starter !== 'blank' && starter !== 'showcase';
+  // Only the pages drawn are waited for.
+  const pages = single ? all.slice(0, 1) : all;
   const keys = () => pages.flatMap((p, at) => p.sections.map((s, i) => `${at}:${i}:${s.componentId}`));
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
   const onReady = useRef((key: string, ready: boolean) =>
@@ -185,10 +192,10 @@ function StarterArt({
   ).current;
   const [home, ...rest] = pages;
   const name = siteName.trim() || 'Your site';
-  const nav = pages.map((p) => p.name);
+  const nav = all.map((p) => p.name);
   return (
     <div
-      className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`}
+      className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}${single ? ' home-only' : ''}`}
       aria-hidden="true"
       data-loading={waiting.size ? '' : undefined}
       data-theme={themeId}
@@ -231,7 +238,7 @@ function StarterArt({
  * (#4990, #5133), from `covers`, the kit's pictures in that style as the catalogue lists them for the installed
  * release (design-gallery.ts coversIn), that style named beside it unless `nameStyle` is false (a gallery card, whose
  * picture is always in the style it is offered in); the blank site, the showcase and a kit the catalogue has no covers
- * of in that style by StarterArt.
+ * of in that style by StarterArt, `homeOnly` on a card.
  */
 export function StarterPicture({
   starter,
@@ -239,7 +246,8 @@ export function StarterPicture({
   themeId,
   variation,
   covers,
-  nameStyle = true
+  nameStyle = true,
+  homeOnly = false
 }: {
   starter: StarterId;
   siteName: string;
@@ -247,8 +255,9 @@ export function StarterPicture({
   variation?: string;
   covers: readonly KitCoverPage[];
   nameStyle?: boolean;
+  homeOnly?: boolean;
 }) {
-  const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} />;
+  const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} homeOnly={homeOnly} />;
   const theme = findTheme(themeId);
   if (!theme || starter === 'blank' || starter === 'showcase' || !hasCovers(covers)) return art;
   return (

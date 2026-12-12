@@ -181,11 +181,30 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
+  /* A list's items are rows, not cards (tokens.css): flat, with a straight rule between them in the gap that touches
+     neither row's corners. The open item is one shape, its row and its fields on a quiet fill inside a full hairline
+     ring, so its fields read as its own; the fields keep their 3:1 edges. */
   .list-editor-item {
-    border: 1px solid var(--border-control);
+    position: relative;
     border-radius: var(--r-sm);
-    background: var(--raised);
-    overflow: hidden;
+  }
+  .list-editor-item + .list-editor-item::before {
+    content: '';
+    position: absolute;
+    top: -3px;
+    inset-inline-start: 8px;
+    inset-inline-end: 8px;
+    height: 1px;
+    background: var(--border);
+    pointer-events: none;
+  }
+  .list-editor-item[data-open]::before,
+  .list-editor-item[data-open] + .list-editor-item::before {
+    visibility: hidden;
+  }
+  .list-editor-item[data-open] {
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   /* A menu link shown under the link above it, in that link’s submenu. */
   .list-editor-item.nested {
@@ -196,7 +215,8 @@
   }
   /* The row being dragged stays in place, drawn as a slot, until it lands. */
   .list-editor-item[data-dragging] {
-    border-style: dashed;
+    outline: 1px dashed var(--border-control);
+    outline-offset: -1px;
     background: var(--panel-2);
   }
   /* Where a dragged row will land: the accent line with its dot, as Layers draws one, in the 4px between rows. */
@@ -230,13 +250,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* On the open item's own fill, under its row. */
   .list-editor-body {
     padding: 4px 10px 10px;
     display: flex;
     flex-direction: column;
     gap: 9px;
-    border-top: 1px solid var(--border);
-    background: var(--panel-2);
   }
   .list-editor :is(.btn, .icon-btn)[aria-disabled='true'] {
     cursor: not-allowed;

@@ -31,8 +31,6 @@ import {
   getState,
   KEYBOARD_SHORTCUTS,
   leaveContent,
-  leaveSeoView,
-  leaveSiteSettings,
   projectHistory,
   noteInput,
   RIGHT_TABS,
@@ -81,6 +79,7 @@ import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { closeComponentPreview, componentPreviewShown } from './lib/component-open';
+import { everyPlacement } from './lib/component-reach';
 import { assetsCollapsing, assetsExpandedShown } from './lib/asset-view';
 import { designVariationsShown } from './lib/design-variations';
 import { DesignVariations } from './panels/DesignVariations';
@@ -161,6 +160,7 @@ import {
   claimWriterPane,
   closeDesignVariations,
   closeOpenEntry,
+  closeWorkspace,
   deleteLayers,
   duplicateLayers,
   leaveLayout,
@@ -443,10 +443,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     // The SEO view: Escape steps from a document to the overview, then leaves the view. Not over an open menu.
     else if (s.workspace === 'seo' && !openMenus.count && !openDialogs.length) {
       if (s.seoSubject) setState({ seoSubject: null });
-      else leaveSeoView();
+      else closeWorkspace('seo');
     }
-    // Site settings is left the same way, back to where it was opened from (#2894).
-    else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
+    // Site settings is left the same way, back to where it was opened from (#2894). Both leave as their Close does,
+    // focus included (closeWorkspace).
+    else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) closeWorkspace('site');
     // Content (#5233) is stepped out of the same way: an open entry's preview goes back to writing it, an open entry
     // closes to its collection's list once what it holds is saved (it stays open when that can't be), and with none
     // open, Content is left for the page, as its Close does. Focus writing mode takes its own Escape first (Editor's key
@@ -711,7 +712,14 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
         hint: `${PANEL_DEFAULTS[panel]} px`,
         onSelect: reset,
         disabled: preferred === PANEL_DEFAULTS[panel],
-        description: preferred === PANEL_DEFAULTS[panel] ? 'It is at the default width now.' : undefined
+        // The default kept but the window too narrow to draw it (fitPanels): the heading's width is the drawn one, so
+        // this says the default is held and comes back, rather than that the panel is at it now.
+        description:
+          preferred !== PANEL_DEFAULTS[panel]
+            ? undefined
+            : w === PANEL_DEFAULTS[panel]
+              ? 'It is at the default width now.'
+              : `It goes back to ${PANEL_DEFAULTS[panel]} px when the window has room.`
       },
       { separator: true },
       {
@@ -1287,9 +1295,9 @@ export function Editor() {
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
       const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey });
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
-      // Escape in a checkbox or other button-like input (or Site settings' closed select, whose open list keeps the key) is
-      // no typing: it leaves the SEO view or Site settings all the same. Held down, it
-      // acts once, so the repeats never reach the page the view has just given back.
+      // Escape in a checkbox or other button-like input (or a closed select of the SEO view or Site settings, whose open
+      // list keeps the key) is no typing: it leaves the SEO view or Site settings all the same. Held down, it acts once,
+      // so the repeats never reach the page the view has just given back.
       if (e.key === 'Escape' && e.repeat) return;
       // Escape in the writer leaves focus writing mode (#3028), once nothing in it took the key first: a tooltip, a field
       // putting its saved text back, a popover or menu (above), a dialog (above), an input method. With nothing focused
@@ -1318,7 +1326,18 @@ export function Editor() {
           e.key === 'Escape' &&
           (getState().workspace === 'seo' || getState().workspace === 'site') &&
           ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) ||
-            (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))
+            e.target instanceof HTMLSelectElement)
+        ) &&
+        // Nor in a workspace's empty search or closed list filter marked for it (data-escape-exits: the SEO view's,
+        // Content's, a collection's, Integrations'): a search's own Escape empties it first, so once empty the next one
+        // steps back or leaves, as from anywhere else in the workspace. Never while an input method composes.
+        !(
+          e.key === 'Escape' &&
+          !e.isComposing &&
+          e.keyCode !== 229 &&
+          !!getState().workspace &&
+          ((e.target instanceof HTMLInputElement && e.target.value === '') || e.target instanceof HTMLSelectElement) &&
+          e.target.hasAttribute('data-escape-exits')
         ) &&
         !(
           e.key === 'Escape' &&
@@ -1781,16 +1800,16 @@ export function Editor() {
           <p className="mode-band-text">
             <Component aria-hidden="true" />
             <strong>{studio ? `${defInfo.name} in Component Studio` : `Editing ${defInfo.name} everywhere`}</strong>
-            {/* Design changes reach every placement; what a placement changes on its own (its text, a part restyled
-                there) still wins, as the Inspector says beside the fields. */}
+            {/* Design changes reach every placement; what a placement keeps of its own (what it fills in, a part
+                restyled there) is said once, by the Inspector beside the fields. */}
             <span>
               {defInfo.template
                 ? `Design changes reach every ${defInfo.template} page of the store.`
                 : defInfo.uses === 0
                   ? 'Not placed anywhere yet. Design changes reach wherever you add it.'
                   : defInfo.uses === 1
-                    ? `Design changes reach its one placement, on ${defInfo.places}. Its own changes there still win.`
-                    : `Design changes reach all ${defInfo.uses} placements, on ${defInfo.places}. A placement’s own changes still win.`}
+                    ? `Design changes reach its one placement, on ${defInfo.places}.`
+                    : `Design changes apply to ${everyPlacement(defInfo.uses)} on ${defInfo.places}.`}
             </span>
           </p>
           {!studio && studied?.owner === 'project' && (

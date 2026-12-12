@@ -306,6 +306,11 @@ export interface HealthNotes {
    * above them. With a problem too, it opens at the summary, which leads to both.
    */
   atWarnings: boolean;
+  /**
+   * The search and AI audit failed: it found nothing, which is not the same as finding nothing wrong, so nothing that
+   * reads these counts may give the all-clear over it.
+   */
+  seoUnchecked?: boolean;
 }
 
 /**
@@ -317,9 +322,12 @@ export function healthNotes({
   seo,
   diagnostics,
   shown,
-  review
+  review,
+  seoUnchecked = false
 }: {
   seo: readonly SeoFinding[];
+  /** The search and AI audit couldn't be worked out, so `seo` is empty for want of an answer. */
+  seoUnchecked?: boolean;
   diagnostics: readonly Diagnostic[];
   shown: readonly Diagnostic[];
   /**
@@ -344,12 +352,16 @@ export function healthNotes({
     problems,
     warnings,
     samples: listed.length - rest.length,
-    atSeo: !problems && !warnings && (due > 0 || rest.length === 0),
-    atWarnings: !problems && warnings > 0
+    atSeo: !problems && !warnings && (due > 0 || seoUnchecked || rest.length === 0),
+    atWarnings: !problems && warnings > 0,
+    ...(seoUnchecked ? { seoUnchecked: true } : {})
   };
 }
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A search and AI audit that failed, said as Project health says it. */
+export const SEO_UNCHECKED = 'Search and AI readiness couldn’t be checked.';
 
 /** "105 sample items to replace or keep.": the sample content the website still shows, as Project health counts it. */
 export function sampleItemsText(n: number): string {
@@ -381,7 +393,14 @@ export function healthNotesText({ seo, other, problems, warnings }: Pick<HealthN
  * and warnings in Project health. Suggestions are not something to fix, so an export's result says "Nothing to fix."
  * over them, and only when this is empty.
  */
-export function dialogFixes(listed: { samples: string[]; seo: number; problems?: number; warnings?: number; content?: number }): string[] {
+export function dialogFixes(listed: {
+  samples: string[];
+  seo: number;
+  problems?: number;
+  warnings?: number;
+  content?: number;
+  seoUnchecked?: boolean;
+}): string[] {
   return dialogFixLines(listed).map((l) => l.text);
 }
 
@@ -401,13 +420,16 @@ export function dialogFixLines({
   seo,
   problems = 0,
   warnings = 0,
-  content = 0
+  content = 0,
+  seoUnchecked = false
 }: {
   samples: string[];
   seo: number;
   problems?: number;
   warnings?: number;
   content?: number;
+  /** The search and AI audit failed: said as a line of its own, so the result never reads as nothing to fix over it. */
+  seoUnchecked?: boolean;
 }): FixLine[] {
   const inHealth = (n: number) => (n === 1 ? 'is' : 'are') + ' in Project health.';
   // The project's own, called what the status bar and Project health call them (#4050).
@@ -415,6 +437,7 @@ export function dialogFixLines({
   return [
     ...(samples.length ? [{ kind: 'contacts' as const, text: sampleContactsLine(samples) }] : []),
     ...(seo ? [{ kind: 'seo' as const, text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}` }] : []),
+    ...(seoUnchecked ? [{ kind: 'seo' as const, text: SEO_UNCHECKED }] : []),
     ...(due ? [{ kind: 'warnings' as const, text: `${due} to check ${inHealth(problems + warnings)}` }] : []),
     // Sample content last, in the words Project health and the status bar count it in.
     ...(content ? [{ kind: 'samples' as const, text: `${count(content, 'sample item')} to replace or keep ${inHealth(content)}` }] : [])
@@ -649,26 +672,32 @@ export interface PublishChecks {
   seo: number;
   other: number;
   samples: number;
+  /** The search and AI audit failed, so its findings are not counted for want of an answer, not for want of any. */
+  seoUnchecked?: boolean;
 }
 
 /**
  * The folded summary of what to check before publishing: a lead sentence for what visitors would meet (#4050): the
- * project's own problems and warnings, what keeps visitors from reaching the author, and the sample content the pages
- * still show; else the first thing listed. The rest is counted on a quieter line. `kinds` is how many kinds there are;
- * `text` is both, for a reader that takes one line. `advisory` is whether the lead carries a warning's weight: sample
- * content alone does not, as the status bar sets it apart from its warnings.
+ * project's own problems and warnings and what keeps visitors from reaching the author; else the sample content the
+ * pages still show; else the first thing listed. The rest is counted on a quieter line. `sample` is the sample content
+ * when something else leads: said on that quieter line, so a long count of sample items never outweighs the fact that
+ * visitors would reach nobody. `kinds` is how many kinds there are; `text` is all of it, for a reader that takes one
+ * line. `advisory` is whether the lead carries a warning's weight: sample content alone does not, as the status bar sets
+ * it apart from its warnings.
  */
 export function publishChecksText(c: PublishChecks): {
   kinds: number;
   lead: string;
+  sample: string;
   also: string[];
+  unchecked: string;
   text: string;
   advisory: boolean;
 } {
   const due = [c.problems ? count(c.problems, 'problem') : '', c.warnings ? count(c.warnings, 'warning') : ''].filter(Boolean);
   const reach = [
     c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '',
-    c.sampleContacts ? `${count(c.sampleContacts, 'contact detail')} ${c.sampleContacts === 1 ? 'is' : 'are'} still from the starter` : '',
+    c.sampleContacts ? `visitors using ${count(c.sampleContacts, 'starter contact detail')} won’t reach you` : '',
     c.search ? 'site search doesn’t work yet' : '',
     c.localUrls
       ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach`
@@ -688,15 +717,27 @@ export function publishChecksText(c: PublishChecks): {
     c.seo ? count(c.seo, 'search suggestion') : '',
     c.other ? count(c.other, 'note') : ''
   ].filter(Boolean);
-  const named = [...due, ...reach, ...(c.samples ? [`${count(c.samples, 'sample item')} to replace or keep`] : [])];
-  const head = named.length ? joinAnd(named) : (rest[0] ?? '');
-  const also = named.length ? rest : rest.slice(1);
-  const lead = head ? `${head[0].toUpperCase()}${head.slice(1)}.` : '';
+  // The sample content is a sentence of its own, never joined to what keeps visitors from reaching the author: the two
+  // are different kinds of thing to do, and one sentence joining them reads as one list. It leads only when nothing
+  // else visitors would meet does.
+  const sample = c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : '';
+  const named = [...due, ...reach];
+  const sentence = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}.`;
+  const heads = named.length ? [joinAnd(named)] : sample ? [sample] : rest.slice(0, 1);
+  const also = named.length || sample ? rest : rest.slice(1);
+  // A search and AI audit that failed leads only when nothing else does: the line then says so rather than giving the
+  // all-clear. Behind anything else it is still said, as `unchecked`, a sentence of its own after the lead: it was not a
+  // choice, so it is never folded into the optional count.
+  const lead = heads.length ? heads.map(sentence).join(' ') : c.seoUnchecked ? SEO_UNCHECKED : '';
+  const unchecked = heads.length && c.seoUnchecked ? SEO_UNCHECKED : '';
+  const quiet = named.length && sample ? sentence(sample) : '';
   return {
-    kinds: named.length + rest.length,
+    kinds: named.length + (sample ? 1 : 0) + rest.length + (c.seoUnchecked ? 1 : 0),
     lead,
+    sample: quiet,
     also,
-    text: [lead, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '),
+    unchecked,
+    text: [lead, unchecked, quiet, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '),
     advisory: due.length + reach.length > 0
   };
 }

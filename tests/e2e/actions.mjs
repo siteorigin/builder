@@ -133,7 +133,7 @@ try {
   await eventually(async () => assert.ok(await find({ role: 'heading', name: 'Business', within: form.ref }), 'Business is previewed'));
   await eventually(async () => click((await find({ role: 'button', name: 'Use this design', within: form.ref })).ref));
   // Fill replaces what a field holds; typing into it adds at the caret.
-  const nameField = await eventually(async () => find({ role: 'textbox', name: 'Project name', within: form.ref }));
+  const nameField = await eventually(async () => find({ role: 'textbox', name: 'Site name', within: form.ref }));
   await act('ui.fill', { target: { ref: nameField.ref }, text: 'A placeholder name' });
   await act('ui.fill', { target: { ref: nameField.ref }, text: 'Harbour Lane' });
   await act('ui.type', { target: { ref: nameField.ref }, text: ' Studio' });

@@ -21,10 +21,12 @@ import { vercelProjectName } from '@shared/vercel-name';
 import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
+import { ignoreHeldKey } from '../components/ui';
 import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import type { HostPanelProps } from './PublishPanel';
 import {
+  CREATE_THEN_PUBLISH,
   connectedHow,
   HeadMark,
   HostBlocked,
@@ -626,7 +628,7 @@ export function VercelHost({
               />
             }
             testing={work === 'connect'}
-            submitDisabled={off || signingIn || !token.trim()}
+            submitDisabled={off || signingIn}
             secondary={signIn && !tokenFirst && !replacing}
             problem={said('connect', 'disconnect')}
             token={<HostLink url={VERCEL_TOKENS_URL}>Create an access token in Vercel</HostLink>}
@@ -753,7 +755,7 @@ export function VercelHost({
                 </div>
               )}
               {said('use')}
-              <form className="host-panel-create" onSubmit={create} noValidate>
+              <form className="host-panel-create" onSubmit={create} noValidate {...ignoreHeldKey}>
                 <div className="field">
                   <label htmlFor={`${ids}-name`}>Your website’s address</label>
                   <div className="host-panel-row">
@@ -792,11 +794,11 @@ export function VercelHost({
                     ) : typed.trim() && vercelProjectName(typed) !== typed.trim() ? (
                       // Said only where Vercel will make it differ from what was typed.
                       <>
-                        Free address from Vercel: <bdi dir="ltr">{vercelProjectName(typed)}.vercel.app</bdi>, if the name isn’t taken. You
-                        can add your own domain after publishing.
+                        Free address from Vercel: <bdi dir="ltr">{vercelProjectName(typed)}.vercel.app</bdi>, if the name isn’t taken.{' '}
+                        {CREATE_THEN_PUBLISH}
                       </>
                     ) : (
-                      'Free address from Vercel, if the name isn’t taken. You can add your own domain after publishing.'
+                      `Free address from Vercel, if the name isn’t taken. ${CREATE_THEN_PUBLISH}`
                     )}
                   </span>
                 </div>

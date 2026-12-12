@@ -330,6 +330,12 @@
     line-height: 1.4;
     color: var(--text);
   }
+  /* Nothing blocks publishing, but visitors would still meet something to review: the line saying so reads as the
+     summary's point, in full ink, not as a footnote to the headline. */
+  .health-summary .health-review-line {
+    font-weight: 500;
+    color: var(--text);
+  }
   /* With several lists, the summary leads to each: a control, so it takes the 3:1 control edge. */
   .health-jumps {
     display: flex;
@@ -1245,6 +1251,11 @@
     padding-block: 4px;
     padding-inline: 6px 14px;
     background: var(--panel);
+  }
+  /* An item Tab reaches in an open place (Shift+Tab back up a long one too) stops below the place's stuck row, with room
+     for its focus ring, never behind it. The row's height, a wrapped name included, is measured by SampleContent. */
+  .sample-area-body :is(button, a[href], input, select, textarea, [tabindex]) {
+    scroll-margin-top: calc(var(--sample-head-h, 38px) + 4px);
   }
   /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
   .health-samples > .health-group-head > .btn {

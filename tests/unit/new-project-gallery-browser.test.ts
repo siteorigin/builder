@@ -83,11 +83,20 @@ const BRIDGE = `
         return window.__hold ? new Promise((done) => window.__held.push(() => done(reply))) : reply;
       }
       case 'dialogs.chooseFolder': return window.__folder ?? null;
-      case 'projects.checkCreateDestination': window.__checks.push(args); return window.__destination ?? null;
+      case 'projects.checkCreateDestination':
+        window.__checks.push(args);
+        // Held until the test answers it or makes it fail, as a check of a slow or unreachable folder.
+        if (window.__holdDestination)
+          return new Promise((done, fail) => {
+            window.__answerDestination = () => done(window.__destination ?? null);
+            window.__failDestination = () => fail(new Error('The folder could not be checked.'));
+          });
+        return window.__destination ?? null;
       case 'app.installCatalogueTheme': {
         const r = args[0];
         emit('packs:installProgress', { requestId: r.requestId, theme: r.theme, version: r.version, phase: 'downloading', received: 512, total: 2048 });
-        return new Promise((done) => { window.__finishInstall = () => done({ ok: true, id: r.theme, name: 'Harbor', version: r.version, replaced: null }); });
+        // Answered by the test: installed, or with the failure it is given.
+        return new Promise((done) => { window.__finishInstall = (result) => done(result || { ok: true, id: r.theme, name: 'Harbor', version: r.version, replaced: null }); });
       }
       case 'projects.create': return new Promise((done) => { window.__finishCreate = (r) => done(r || { ok: true, workspaceKey: '/w#1' }); });
       default: return null;
@@ -516,12 +525,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe('harbor\ncafe');
     // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
     expect(await card('Café').locator('.badge').count()).toBe(0);
-    // Read after the theme line with a pause before it (#5146).
-    expect(await card(kitNames[0]).locator('.badge').textContent()).toBe(', Installed');
+    // Read first, before the theme line, with a pause after it, so a theme name cut short never hides it (#5146).
+    expect(await card(kitNames[0]).locator('.badge').textContent()).toBe('Installed, ');
+    expect(await card(kitNames[0]).locator('.design-theme > :first-child').getAttribute('class')).toContain('design-installed');
     // The blank site is an action of its own beside the search; the showcase is not offered outside development.
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
-    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Site name' }).count()).toBe(0);
   });
 
   it('filters by kind of site and searches names, tags and themes, and offers the way back when nothing matches', async () => {
@@ -789,13 +799,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await calls('app.catalogueImage')).toHaveLength(asked);
     expect(await page.getByText('pictures show', { exact: false }).count()).toBe(0);
     expect(await page.getByText('The Harbor theme downloads when you create your site.', { exact: false }).count()).toBe(1);
-    // Escape steps back to the gallery, as Back to designs does, on the card it was opened from (#5147).
+    // Escape closes New project from its preview, as from any of its steps: the preview is a step of the one dialog,
+    // and Back to designs is the way back to the gallery.
+    expect(await page.evaluate(`!!window.__closed`)).toBe(false);
     await page.keyboard.press('Escape');
-    await page.locator('.design-grid').waitFor();
-    await expect.poll(focused).toBe('CaféPreviewHarbor theme, 2 pages.');
-    expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(1);
-    await card('Café').click();
-    await page.getByRole('heading', { name: 'Café' }).waitFor();
+    await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
     // Back to the gallery, on the card it was opened from.
     await page.getByRole('button', { name: 'Back to designs' }).click();
     await page.locator('.design-grid').waitFor();
@@ -944,15 +952,31 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);
   });
 
+  it('pictures a design with no cover in its style by a preview of that style as the site is named, never a sketched page', async () => {
+    await open({ installed: [coverless] });
+    const kit = foundation.siteKits![0];
+    await card(kit.name).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await page.locator('#new-project-name').waitFor();
+    await page.locator('.np-summary > .starter-art.style-preview').waitFor();
+    expect(await page.locator('.np-summary .sheet').count()).toBe(0);
+    expect(await page.locator('.np-summary .style-preview-label').innerText()).toMatch(/style preview/i);
+    // The style it previews is the one named beside it.
+    expect(await page.locator('.np-summary .style-preview-heading').innerText()).toBe(
+      await page.locator('.np-summary-copy .kit-variation-name').innerText()
+    );
+  });
+
   it('carries the design to the name, and keeps the folder and sample images under Project options', async () => {
     await open();
     await card(kitNames[0]).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
-    const name = page.getByRole('textbox', { name: 'Project name' });
+    const name = page.getByRole('textbox', { name: 'Site name' });
     await name.waitFor();
     await expect.poll(focused).toBe('');
     expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
-    expect(await page.getByText('Saved on this computer.', { exact: false }).count()).toBe(1);
+    // The name is said as the site's own, which visitors see; where the project is kept is said with its folder.
+    expect(await page.getByText('Visitors will see this name on your site.', { exact: false }).count()).toBe(1);
     expect(await page.locator('.np-summary-name').innerText()).toBe(kitNames[0]);
     const options = page.getByRole('button', { name: 'Project options' });
     expect(await options.getAttribute('aria-expanded')).toBe('false');
@@ -960,6 +984,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await options.click();
     expect(await page.getByRole('button', { name: 'Choose…' }).isVisible()).toBe(true);
     expect(await page.getByRole('switch', { name: 'Include sample images' }).isVisible()).toBe(true);
+    expect(await page.locator('#new-project-path-hint').innerText()).toBe('Builder will create your project here.');
     // Change design goes back to the gallery as it was left.
     await page.getByRole('button', { name: 'Change design' }).click();
     await page.locator('.design-grid').waitFor();
@@ -980,9 +1005,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await options.getAttribute('aria-expanded')).toBe('true');
     expect(await page.evaluate(`window.__checks.at(-1).slice(0, 2)`)).toEqual(['Riverside', '/Users/test/Sites']);
     expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
+    // The same folder chosen again is checked again, and the clash stays, with Create held, until the check answers: a
+    // check that fails leaves it standing.
+    await page.evaluate(`window.__holdDestination = true; window.__folder = '/Users/test/Sites'`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`typeof window.__failDestination`)).toBe('function');
+    expect(await page.locator('#new-project-error').textContent()).toBe(taken);
+    expect(await create.isDisabled()).toBe(true);
+    await page.evaluate(`window.__failDestination()`);
+    await expect.poll(() => page.locator('[role="status"]', { hasText: 'the problem still stands' }).count()).toBe(1);
+    expect(await page.locator('#new-project-error').textContent()).toBe(taken);
+    expect(await create.isDisabled()).toBe(true);
     // Emptied meanwhile, and the same folder chosen again: checked afresh.
+    await page.evaluate(`window.__holdDestination = false; window.__failDestination = undefined`);
     const asked = await page.evaluate(`window.__checks.length`);
-    await page.evaluate(`window.__destination = null; window.__folder = '/Users/test/Sites'`);
+    await page.evaluate(`window.__destination = null`);
     await page.getByRole('button', { name: 'Choose…' }).click();
     await expect.poll(() => page.evaluate(`window.__checks.length`)).toBeGreaterThan(asked as number);
     await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
@@ -990,13 +1027,155 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Closed again, a folder that can't take it opens it once more, with the problem beside the folder.
     await options.click();
     expect(await options.getAttribute('aria-expanded')).toBe('false');
-    const denied =
-      'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+    const denied = 'Builder can’t save here. Choose a folder you can write to.';
     await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
     await page.locator('#new-project-name').fill('Riverside Bakers');
     await expect.poll(() => page.locator('#new-project-options #new-project-error').textContent()).toBe(denied);
     expect(await options.getAttribute('aria-expanded')).toBe('true');
     expect(await create.isDisabled()).toBe(true);
+  });
+
+  it('keeps a folder problem while Check again asks, says what it found, and never clears it on a check that fails', async () => {
+    await open();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const create = page.getByRole('button', { name: 'Create project' });
+    const error = page.locator('#new-project-options #new-project-error');
+    const hint = page.locator('#new-project-path-hint');
+    const said = (text: string) => page.locator('[role="status"]', { hasText: text });
+    const denied = 'Builder can’t save here. Choose a folder you can write to.';
+    await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => error.textContent()).toBe(denied);
+    // While it asks, the button says so and keeps focus, and the problem and Create's hold stay.
+    await page.evaluate(`window.__holdDestination = true`);
+    await page.getByRole('button', { name: 'Check again' }).click();
+    const checking = page.getByRole('button', { name: 'Checking…' });
+    await checking.waitFor();
+    expect(await checking.getAttribute('aria-disabled')).toBe('true');
+    expect(await page.evaluate(`document.activeElement.textContent`)).toBe('Checking…');
+    expect(await error.textContent()).toBe(denied);
+    expect(await create.isDisabled()).toBe(true);
+    // A check that fails says nothing about the folder: the problem stays, and so does Create's hold.
+    await expect.poll(() => page.evaluate(`typeof window.__failDestination`)).toBe('function');
+    await page.evaluate(`window.__failDestination()`);
+    await page.getByRole('button', { name: 'Check again' }).waitFor();
+    expect(await error.textContent()).toBe(denied);
+    expect(await create.isDisabled()).toBe(true);
+    expect(await hint.textContent()).toBe('The folder couldn’t be checked just now. Check again in a moment.');
+    expect(await said('the problem still stands').count()).toBe(1);
+    // Still failing, it is said afresh.
+    await page.evaluate(`window.__answerDestination = undefined`);
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => page.evaluate(`typeof window.__answerDestination`)).toBe('function');
+    await page.evaluate(`window.__answerDestination()`);
+    await expect.poll(() => said('Checked again just now, and the folder still can’t be used.').count()).toBe(1);
+    expect(await hint.textContent()).toBe('Checked again just now: the folder still can’t be used.');
+    expect(await create.isDisabled()).toBe(true);
+    // The same folder chosen again is checked again the same way: the problem stays until the answer clears it.
+    await page.evaluate(`window.__answerDestination = undefined; window.__folder = '/Users/test/Sites'; window.__destination = null`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`typeof window.__answerDestination`)).toBe('function');
+    expect(await error.textContent()).toBe(denied);
+    expect(await create.isDisabled()).toBe(true);
+    await page.evaluate(`window.__answerDestination()`);
+    await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
+    expect(await said('the project can be created in this folder now').count()).toBe(1);
+    expect(await create.isDisabled()).toBe(false);
+  });
+
+  it('keeps Check again, and the focus on it, when a folder readable again holds one of the name, and moves focus to Choose… once it passes', async () => {
+    await open();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const create = page.getByRole('button', { name: 'Create project' });
+    const error = page.locator('#new-project-error');
+    const denied = 'Builder can’t save here. Choose a folder you can write to.';
+    const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
+    await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => error.textContent()).toBe(denied);
+    // Readable again, the folder turns out to hold one of the project's name: by keyboard, Check again finds that.
+    await page.evaluate(`window.__holdDestination = true; window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.getByRole('button', { name: 'Check again' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Checking…' }).waitFor();
+    await expect.poll(() => page.evaluate(`typeof window.__answerDestination`)).toBe('function');
+    await page.evaluate(`window.__answerDestination()`);
+    await expect.poll(() => error.textContent()).toBe(taken);
+    // The button stays for the new problem, with the focus where it was and what the check found beside the folder.
+    await page.getByRole('button', { name: 'Check again' }).waitFor();
+    expect(await page.evaluate(`document.activeElement.textContent`)).toBe('Check again');
+    expect(await page.locator('#new-project-path-hint').textContent()).toBe('Checked again just now: the folder still can’t be used.');
+    expect(await create.isDisabled()).toBe(true);
+    // Emptied elsewhere, and checked again from the same key: the button goes, and the focus moves to Choose….
+    await page.evaluate(`window.__answerDestination = undefined; window.__destination = null`);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Checking…' }).waitFor();
+    await expect.poll(() => page.evaluate(`typeof window.__answerDestination`)).toBe('function');
+    await page.evaluate(`window.__answerDestination()`);
+    await expect.poll(() => error.count()).toBe(0);
+    await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
+    expect(await create.isDisabled()).toBe(false);
+  });
+
+  it('offers Check again afresh on returning to a taken name whose check was left unanswered for another name', async () => {
+    await open();
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const error = page.locator('#new-project-error');
+    const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
+    await page.evaluate(`window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => error.textContent()).toBe(taken);
+    // Checked again, and the name changed to a free one before the check answers.
+    await page.evaluate(`window.__holdDestination = true`);
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await page.getByRole('button', { name: 'Checking…' }).waitFor();
+    await expect.poll(() => page.evaluate(`typeof window.__answerDestination`)).toBe('function');
+    await page.evaluate(`window.__holdDestination = false; window.__destination = null`);
+    await page.locator('#new-project-name').fill('Riverside Rooms');
+    await expect.poll(() => error.count()).toBe(0);
+    // Back to the taken name: the canceled check is not left waiting, and Check again works.
+    await page.evaluate(`window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => error.textContent()).toBe(taken);
+    await page.getByRole('button', { name: 'Check again' }).waitFor();
+    expect(await page.getByRole('button', { name: 'Checking…' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect
+      .poll(() => page.locator('[role="status"]', { hasText: 'Checked again just now, and the folder still can’t be used.' }).count())
+      .toBe(1);
+    expect(await page.getByRole('button', { name: 'Check again' }).getAttribute('aria-disabled')).toBe(null);
+  });
+
+  it('holds Create for a folder of the name found after a download failed, saying the clash over the failure until it is answered', async () => {
+    await open();
+    await card('Café').click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const create = page.getByRole('button', { name: 'Create project' });
+    const error = page.locator('#new-project-error');
+    await page.locator('#new-project-name').fill('Harbour Rooms');
+    await page.locator('#new-project-name').press('Enter');
+    await page.getByRole('dialog', { name: 'Creating Harbour Rooms' }).waitFor();
+    const failed = 'The theme could not be downloaded. Check your connection and try again.';
+    await page.evaluate(`window.__finishInstall({ ok: false, reason: 'failed', message: ${JSON.stringify(failed)} })`);
+    await expect.poll(() => error.textContent()).toBe(failed);
+    expect(await create.isDisabled()).toBe(false);
+    // Another name, whose folder is already there: the clash is said, Create is held and the folder is shown, with no
+    // promise under it that the project will be made there.
+    const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
+    await page.evaluate(`window.__destination = { about: 'name', message: ${JSON.stringify(taken)} }`);
+    await page.locator('#new-project-name').fill('Riverside');
+    await expect.poll(() => error.textContent()).toBe(taken);
+    expect(await create.isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Project options' }).getAttribute('aria-expanded')).toBe('true');
+    expect(await page.locator('#new-project-path-hint').count()).toBe(0);
+    // A name that is free again: what the failed attempt said is the word again, and Create can try once more.
+    await page.evaluate(`window.__destination = null`);
+    await page.locator('#new-project-name').fill('Riverside Rooms');
+    await expect.poll(() => error.textContent()).toBe(failed);
+    expect(await create.isDisabled()).toBe(false);
   });
 
   it('downloads a catalogue theme first, then makes the project once, saying each step', async () => {
@@ -1085,6 +1264,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await open({ installed: [], catalogue: offline, check: offline });
     await expect.poll(() => page.locator('.np-offline').getAttribute('data-notice')).toBe('no-theme');
     expect(await cards()).toEqual([]);
+    // Focus starts on the first way on, not on the gallery that held it, unseen, while the designs loaded.
+    await expect
+      .poll(() =>
+        page.evaluate<boolean>(`document.activeElement === document.querySelector('[data-notice="no-theme"] .np-offline-actions button')`)
+      )
+      .toBe(true);
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(0);
     await page.getByRole('button', { name: 'Install theme from file…' }).click();
     await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
@@ -1441,7 +1626,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       back: true
     });
     // The engine's check of the kit is made as the project is, never while the step opens (#5142): no wait for it.
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.getByText(WAITING).count()).toBe(0);
     expect(await page.getByText('Step 2 of 2: Name your site').count()).toBe(1);
     expect(await page.locator('.design-grid').count()).toBe(0);
@@ -1452,22 +1637,28 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     expect(await backed()).toBe(1);
     expect(await page.evaluate(`!!window.__closed`)).toBe(false);
-    // Change design goes to the gallery; from there a design is one picked in it, and Back goes to the gallery.
+    // Change design goes to the gallery; from there a design is one picked in it, and Back goes to its preview.
     await page.locator('#new-project-name').fill('Studio Nine');
     await page.getByRole('button', { name: 'Change design' }).click();
     await page.locator('.design-grid').waitFor();
+    // Another design of the same theme opens in the style its card pictures, not in the Night chosen for Studio.
+    expect(kitNames[0]).not.toBe(studio.name);
     await card(kitNames[0]).click();
+    await page.getByRole('heading', { name: kitNames[0] }).waitFor();
+    expect(await chosenStyle(night.name).count()).toBe(0);
     await page.getByRole('button', { name: 'Use this design' }).click();
     expect(await page.locator('#new-project-name').inputValue()).toBe('Studio Nine');
+    expect(await page.locator('.np-summary-name').innerText()).toBe(kitNames[0]);
+    expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe(`${foundation.name} default`);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.locator('.design-grid').waitFor();
-    expect(await page.getByRole('button', { name: 'Back to designs' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Back to designs' }).waitFor();
+    expect(await page.locator('.design-grid').count()).toBe(0);
     expect(await backed()).toBe(1);
   });
 
   it('names an installed design without waiting on the editor’s code, which may never load (#5141)', async () => {
     await open({ props: { design: { themeId: 'foundation', starter: 'studio' } }, back: true });
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.getByText(WAITING).count()).toBe(0);
     await expect.poll(() => page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
   });
@@ -1483,7 +1674,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.design-grid').count()).toBe(0);
     expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
     await page.evaluate(`window.__finishCheck()`);
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.locator('.np-summary-name').innerText()).toBe('Café');
     // The theme is in the copy saved, but the kit only in the release the check finds: it waits for that too.
     await context.close();
@@ -1507,13 +1698,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
     expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
     await page.evaluate(`window.__finishCheck()`);
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
     // In the copy saved: named at once, its download held until the check finds the catalogue (#5137), and gone, saying
     // so, when the check finds it withdrawn.
     await context.close();
     await open({ catalogue: saved([HARBOR]), check: view([MORE[0]]), holdCheck: true, props: { design }, back: true });
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.getByText(WAITING).count()).toBe(0);
     expect(await page.locator('.np-download-blocked').innerText()).toContain('Downloading the Harbor theme needs a connection.');
     await page.locator('#new-project-name').fill('Harbour Rooms');
@@ -1521,7 +1712,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(async () => (await calls('app.checkThemeCatalogue')).length).toBe(1);
     await page.evaluate(`window.__finishCheck()`);
     await expect.poll(() => page.getByRole('status').filter({ hasText: LOST }).count()).toBe(1);
-    expect(await page.getByRole('textbox', { name: 'Project name' }).count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Site name' }).count()).toBe(0);
   });
 
   it('keeps waiting through a view the catalogue sends before its opening read answers (#5141)', async () => {
@@ -1540,7 +1731,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('status').filter({ hasText: LOST }).count()).toBe(0);
     expect(await page.getByText(WAITING).count()).toBe(1);
     await page.evaluate(`window.__finishRead()`);
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.locator('.np-summary-name').innerText()).toBe('Café');
   });
 
@@ -1562,7 +1753,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('heading', { name: 'Theme styles only' }).waitFor();
     await page.getByRole('button', { name: 'Use this design' }).click();
     expect(await page.locator('.np-summary-name').innerText()).toBe('Theme styles only');
-    expect(await page.getByRole('textbox', { name: 'Project name' }).inputValue()).toBe('Old Site');
+    expect(await page.getByRole('textbox', { name: 'Site name' }).inputValue()).toBe('Old Site');
     await page.locator('#new-project-name').press('Enter');
     await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
     const [[, made]] = (await calls('projects.create')) as [[string, Record<string, unknown>]];
@@ -1583,7 +1774,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       props: { design: { themeId: 'harbor', starter: 'gallery', variation: 'night', release: '1.0.0' } },
       back: true
     });
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     expect(await page.locator('.design-grid').count()).toBe(0);
     expect(await page.locator('.np-summary-name').innerText()).toBe('Gallery');
     expect(await page.locator('.np-summary-copy .kit-variation-name').innerText()).toBe('Night');
@@ -1640,20 +1831,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       // A plain notice, not an alert.
       await expect.poll(() => page.getByRole('status').filter({ hasText: LOST }).count(), { message: c.about }).toBe(1);
       expect(await page.getByText('Step 1 of 2: Choose a design').count(), c.about).toBe(1);
-      expect(await page.getByRole('textbox', { name: 'Project name' }).count(), c.about).toBe(0);
+      expect(await page.getByRole('textbox', { name: 'Site name' }).count(), c.about).toBe(0);
       expect(await calls('app.installCatalogueTheme'), c.about).toEqual([]);
     }
-    // Picked again in the gallery, the design is the gallery's: Back goes to it, not to where the lost one was chosen.
+    // Picked again in the gallery, the design is the gallery's: Back goes to its preview, not to where the lost one was
+    // chosen.
     await card(kitNames[0]).click();
     await page.getByRole('button', { name: 'Use this design' }).click();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.locator('.design-grid').waitFor();
+    await page.getByRole('button', { name: 'Back to designs' }).waitFor();
     expect(await backed()).toBe(0);
   });
 
   it('closes on Back from a design chosen elsewhere when there is nowhere else to go back to (#5141)', async () => {
     await open({ props: { design: { themeId: 'harbor', starter: 'cafe', release: '1.0.0' } } });
-    await page.getByRole('textbox', { name: 'Project name' }).waitFor();
+    await page.getByRole('textbox', { name: 'Site name' }).waitFor();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect.poll(() => page.evaluate(`!!window.__closed`)).toBe(true);
   });

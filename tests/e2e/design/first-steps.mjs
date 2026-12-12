@@ -98,7 +98,7 @@ await pause(1200);
 // Preview, then back to Edit.
 await win.locator('.gs-step', { hasText: 'Preview your site' }).click();
 await pause(1200);
-await win.getByRole('button', { name: 'Edit', exact: true }).first().click();
+await win.getByRole('radio', { name: 'Edit', exact: true }).first().click();
 await pause(800);
 await shot('three-done', list, { text: '3 of 5' });
 await shot('list-three-done', list, { crop: true, text: '3 of 5' });
@@ -147,7 +147,7 @@ const src = await withTimeout(
 if (!src.ok) throw new Error(`source export failed: ${src.message}`);
 await pause(800);
 if (!(await win.locator('.get-started-count').innerText()).includes('4 of 5'))
-  throw new Error('a source export ticked Put your site online');
+  throw new Error('a source export ticked Publish or export your site');
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 const ex = await withTimeout(
   win.evaluate(() => window.builder.project.exportStatic()),
@@ -157,6 +157,9 @@ const ex = await withTimeout(
 if (!ex.ok) throw new Error(`export failed: ${ex.message}`);
 await pause(1200);
 await shot('all-done', list, { crop: true, text: '5 of 5' });
+// An export alone is no site online: the finished list says its files still go to a host.
+if (!(await win.locator('.get-started-done').innerText()).includes('upload them to a host'))
+  throw new Error('the finished list after a website export did not say the files still need a host');
 
 // Folded when finished: Hide stays on the heading.
 await win.locator('.get-started-toggle').click();

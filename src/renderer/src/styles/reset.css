@@ -97,6 +97,13 @@
       transition: none !important;
       animation: none !important;
     }
+    /* A native progress bar's fill is a pseudo-element of its own, which the selectors above don't reach, so its width
+       moves at once too. A rule of its own: a browser that doesn't know the pseudo-element drops only this one. */
+    progress::-webkit-progress-value,
+    progress::-webkit-progress-bar {
+      transition: none !important;
+      animation: none !important;
+    }
   }
 }
 

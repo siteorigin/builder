@@ -101,16 +101,6 @@
     flex-wrap: wrap;
     gap: 8px 20px;
   }
-  /* Which screen the sample shows is chosen as the toolbar's preview width is (Toolbar.css): the chosen face ringed at
-     3:1 on the tray a step lighter, so the choice reads by more than its weight. */
-  .serp-controls .segmented {
-    background: var(--seg-tray-ringed);
-  }
-  .serp-controls .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--border-control);
-  }
   .serp-theme {
     display: inline-flex;
     align-items: center;
@@ -343,6 +333,44 @@
     width: 0;
     min-width: 100%;
     margin-top: 8px;
+  }
+  /* Compact, the one result takes the whole width: no other result to tell it from, so no marker's margin. A short
+     caption over it, in the marker's ink, says whose it is. */
+  .serp-fit[data-compact='true'] .serp-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .serp-fit[data-compact='true'] .serp-mark {
+    display: none;
+  }
+  .serp-fit[data-compact='true'] .serp-row > .serp-note {
+    grid-column: 1;
+  }
+  .serp-compact-label {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--accent-text);
+  }
+  /* A description left to the site's, said by its field (DescriptionHint): the overview's finding, kept where it is fixed,
+     amber only where the overview warns of it, in quiet ink as its note otherwise. */
+  .seo-inherited {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 4px;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .seo-inherited > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: max(0px, calc((1lh - 13px) / 2));
+    color: var(--text-3);
+  }
+  .seo-inherited[data-tone='warn'] > svg {
+    color: var(--amber);
   }
   /* The bar level with the first line of its words, which may wrap in a narrow column. */
   .seo-meter {
@@ -628,25 +656,25 @@
     z-index: 1;
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
+    align-items: center;
+    gap: 0 8px;
     margin: 0 -4px;
-    padding: 2px 4px 3px;
+    padding: 0 4px 1px;
     /* Out over the scroller's padding, so cards scrolling under it never show at its ends; its rule is as wide as the
        column, level with the tabs' above. */
     background:
       linear-gradient(var(--border), var(--border)) 4px 100% / calc(100% - 8px) 1px no-repeat,
       var(--bg);
   }
-  /* A platform's name is a target of a control's size, however short ("X"). */
-  /* A 24px-tall target, and as wide as the gaps allow, without spacing a short name (X) wider than the rest. */
+  /* A platform's name is a real target of at least 24 by 24 pixels, however short ("X"), clear of its neighbours': its own
+     box, not a halo over the gap that a short name's would overlap. The gap and padding keep the names 12px apart. */
   .share-jumps .link-btn {
-    position: relative;
-  }
-  .share-jumps .link-btn::before {
-    content: '';
-    position: absolute;
-    inset: -4px -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    padding-inline: 2px;
   }
   /* A card jumped to lands under the row of jumps, not behind it. */
   .share-preview:has(.share-jumps) .share-sample {

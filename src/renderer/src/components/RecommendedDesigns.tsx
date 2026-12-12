@@ -19,7 +19,7 @@ import { chosenDesignTheme, designDownloadsFirst } from '../lib/design-gallery';
 import type { ChosenDesign } from '../lib/design-gallery-state';
 import { useProjectThemes } from '../lib/project-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
-import { DesignName, DesignPicture, DownloadBlocked, StyleMini, ThemeLine, shownVariation } from './DesignGallery';
+import { DesignName, DesignPicture, DownloadBlocked, StyleSwatches, ThemeLine, shownVariation } from './DesignGallery';
 import { Spinner } from './ui';
 
 /**
@@ -199,7 +199,10 @@ function RecommendedCard({
   }
 
   const variation = d.variation ? shownVariation(theme, kit, d.variation) : undefined;
-  const preview = (e: MouseEvent<HTMLButtonElement>) => setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: choice });
+  // Each press is a request of its own, given as a fresh copy: pressed again after another style or design was looked at
+  // in the preview, it shows the recommendation again rather than being taken for the request already open.
+  const preview = (e: MouseEvent<HTMLButtonElement>) =>
+    setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: { ...choice } });
   const described = [themeId, variation ? styleId : '', d.rationale ? whyId : ''].filter(Boolean).join(' ');
   return (
     <li
@@ -212,13 +215,13 @@ function RecommendedCard({
       aria-describedby={described}
       data-design={`${d.themeId}/${d.kitId}`}
     >
-      <DesignPicture theme={theme} starter={kit.id} variation={d.variation ?? kit.variation} anyStyle />
+      <DesignPicture theme={theme} starter={kit.id} variation={d.variation ?? kit.variation} anyStyle stylePreview />
       <div className="design-copy finder-rec-copy">
         <DesignName name={kit.name} id={nameId} newId={`${id}-new`} />
         <ThemeLine theme={theme} id={themeId} />
         {variation && (
           <span className="finder-rec-style" id={styleId}>
-            <StyleMini swatches={variation.swatches} className="finder-rec-swatch" />
+            <StyleSwatches swatches={variation.swatches} />
             <span className="finder-rec-style-name">In its {variation.name} style</span>
           </span>
         )}

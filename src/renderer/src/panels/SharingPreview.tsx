@@ -3,7 +3,8 @@ import { Image as ImageIcon, ImageOff } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { useStore } from '../store';
 import { AssetImage } from '../components/AssetImage';
-import { openSiteSettings } from '../lib/site-settings';
+import { contentMode } from '../lib/content-mode';
+import { openSiteSettings, siteSettingsGroupShown } from '../lib/site-settings';
 import type { LinkCard } from '../lib/seo-preview';
 import {
   cropWarning,
@@ -19,6 +20,40 @@ import { missingKey } from './ImagesPicker';
 /** Site details, in Site settings, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */
 export function openSiteSharing(field: 'socialImage' | 'baseUrl') {
   openSiteSettings(field);
+}
+
+/** The site-wide setting a way to Site details is for, as said when it can't be taken. */
+const SITE_SETTING_NAMES = { socialImage: 'the site’s sharing image', baseUrl: 'the public URL' } as const;
+
+/**
+ * The way to the site's sharing image or public URL from a page's, an entry's or the SEO view's own place: a link where
+ * Site details is offered now, and otherwise why it is not (Content mode closes Site details, or it is the host's), so
+ * nothing offers a destination that would only refuse it. Content mode leaves Site settings open (its Project group
+ * stays), so the reason names the group it closes and the way to open it, never Site settings as a whole.
+ */
+export function SiteSettingLink({
+  field,
+  label,
+  className = 'link-btn'
+}: {
+  field: 'socialImage' | 'baseUrl';
+  label: string;
+  className?: string;
+}) {
+  const offered = useStore((s) => siteSettingsGroupShown('details', s));
+  const designLocked = useStore((s) => contentMode(s.snapshot));
+  if (offered)
+    return (
+      <button type="button" className={className} onClick={() => openSiteSharing(field)}>
+        {label}
+      </button>
+    );
+  const what = SITE_SETTING_NAMES[field];
+  return (
+    <span className="site-setting-why">
+      {designLocked ? `Unlock design editing to change ${what} in Site details.` : `The host sets ${what}.`}
+    </span>
+  );
 }
 
 /** `cropWarning` of the library picture a Sharing image field shows, its own or the one standing in. */
@@ -188,18 +223,19 @@ function PlatformCard({ platform, card, gone }: { platform: (typeof SHARE_PLATFO
  * lib/share-card-layout). It reads what the generator writes into the document's `<head>` (see lib/seo-preview
  * `previewDocument`). Every platform shows, each named (the SEO view, #708).
  */
-export function SharingPreview({ card }: { card: LinkCard }) {
+export function SharingPreview({ card, cropBeside = false }: { card: LinkCard; cropBeside?: boolean }) {
   const snapshot = useStore((s) => s.snapshot);
   // Which card a jump brought into view, said to screen readers, since focus stays on the jump.
   const [jumped, setJumped] = useState('');
   const gone = !!card.image && !!snapshot?.missingAssets.some((m) => m.assetId === card.image!.id && m.original);
-  const warning = pictureWarning(card.image, gone) ?? cropWarning(card.image, gone);
+  // A missing picture is said here as well as by its picker, since the cards below can't draw it. How it crops is said
+  // once, by the picker, where the picture is chosen (`cropBeside`); a preview with no picker beside it (an archive's,
+  // with the site's picture) says it here. The missing public URL is the view's to say, once, over the previews.
+  const warning = pictureWarning(card.image, gone) ?? (cropBeside ? null : cropWarning(card.image, gone));
   return (
     <div className="share-preview">
       <p className="field-hint share-preview-image">
         {card.imageSaid}
-        {/* The cards below draw the picture so its crop can be judged; without a public URL no shared link carries it yet. */}
-        {card.image && card.addressNote && ' Shared links show it once the site has a public URL.'}
         {warning && ` ${warning}`}
       </p>
       {/* A way straight to each platform's card, for a view too short to show them all at once: it stays at the top of

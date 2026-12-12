@@ -180,7 +180,7 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
       .locator('.section-head', { hasText: /^Component/ })
       .first()
       .click();
-    const all = actions.getByRole('button', { name: `Switch all ${count} to a copy…` });
+    const all = actions.getByRole('button', { name: `Switch ${count === 2 ? 'both' : `all ${count}`} to a copy…` });
     await expect.poll(() => all.count()).toBe(1);
     // A copy made from a placement switches it: a copy that moves nothing is made from Insert, not offered here.
     expect(await actions.getByRole('button', { name: /Duplicate component…|Make an editable copy…/ }).count()).toBe(0);
@@ -232,9 +232,12 @@ describe.skipIf(!browserInstalled)('an editable copy of a theme code component (
 
   it('names how many placements switch to a copy for every placement, then opens it in the code workspace', async () => {
     await show({ selection, modal: { kind: 'edit-definition', ref: selection } });
-    const dialog = page.getByRole('dialog', { name: `Switch all ${count} placements to a copy of ${name}?` });
-    await expect.poll(() => dialog.getByText(`All ${count} placements switch to it.`, { exact: false }).count()).toBe(1);
-    await dialog.getByRole('button', { name: `Switch all ${count} and edit` }).click();
+    // Two are "both", never "all 2".
+    const every = count === 2 ? 'both' : `all ${count}`;
+    const dialog = page.getByRole('dialog', { name: `Switch ${every} placements to a copy of ${name}?` });
+    const lead = `${every.charAt(0).toUpperCase()}${every.slice(1)} placements switch to it.`;
+    await expect.poll(() => dialog.getByText(lead, { exact: false }).count()).toBe(1);
+    await dialog.getByRole('button', { name: `Switch ${every} and edit` }).click();
     await expect.poll(async () => (await view()).modal?.kind).toBe('source');
     const { modal, state } = await view();
     const copy = state.components[modal!.definitionId!];

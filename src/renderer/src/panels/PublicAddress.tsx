@@ -425,6 +425,7 @@ export function PublicUrlNotes({
   editable,
   disabled,
   publishing,
+  inReceipt = false,
   onPublish,
   onChangeAddress
 }: {
@@ -432,6 +433,8 @@ export function PublicUrlNotes({
   editable: boolean;
   disabled: boolean;
   publishing: boolean;
+  /** The address just set is said with the receipt of the publish that set it: here it is only heard. */
+  inReceipt?: boolean;
   onPublish: (resume: PublishResume) => void;
   /** Open the web server's controls on Website address, for a folder saved at a stand-in address (#4728). */
   onChangeAddress?: () => void;
@@ -451,7 +454,7 @@ export function PublicUrlNotes({
   // Said while it is still the Public URL: an Undo takes it back.
   // Shown once nothing runs (a publish that set it says it when it has gone live); heard as it happens.
   const said = !asking && !other && !!told && told === saved;
-  const saidShown = said && !disabled;
+  const saidShown = said && !disabled && !inReceipt;
   const folder = other ? folderOf(saved) : '';
   // Built for a folder the host doesn't serve the website from (#2916): kept, its pages would load from neither address.
   const moves = other && !!live && folder !== folderOf(live);
@@ -550,7 +553,11 @@ export function PublicUrlNotes({
         </div>
       )}
       {/* Always there, so what it says is announced: the address just set, or (heard only) that the two differ. */}
-      <p className={saidShown ? 'export-url-set' : 'sr-only'} role="status" data-testid={said ? 'publish-url-set' : undefined}>
+      <p
+        className={saidShown ? 'export-url-set' : 'sr-only'}
+        role="status"
+        data-testid={said && !inReceipt ? 'publish-url-set' : undefined}
+      >
         {said ? (
           <>
             <CircleCheck aria-hidden />

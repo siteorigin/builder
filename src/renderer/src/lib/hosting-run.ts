@@ -38,7 +38,7 @@ import { api, getState, setState } from '../store';
 import { settleEdits } from './leave';
 import { afterEditsSettle } from './pending';
 import type { PublishFocus } from './publish-readiness';
-import { noteSiteOnline } from '../panels/FirstSteps';
+import { noteSitePublished } from '../panels/FirstSteps';
 
 /**
  * What a publish came to. `replace`: the site serves a deployment this project did not put there, and the author is
@@ -500,7 +500,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     }
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
-    if (r.ok) noteSiteOnline(j.opening);
+    if (r.ok) noteSitePublished(j.opening, 'live');
     const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({
       kind: 'live' as const,
       receipt: l.receipt,

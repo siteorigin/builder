@@ -861,7 +861,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     const lock = () => page.locator('[role="menu"] [role="menuitemcheckbox"]', { hasText: 'Lock design (Content mode)' });
     await openMenu(projectMenu());
     expect(await lock().getAttribute('aria-checked')).toBe('false');
-    expect(await lock().innerText()).toContain('Words, pictures, SEO and posts stay editable; styles, layout and sections are protected.');
+    expect(await lock().innerText()).toContain('Saves this restriction with the project. Words, pictures, SEO and posts stay editable.');
     await page.evaluate('window.calls.length = 0');
     await lock().click();
     await expect

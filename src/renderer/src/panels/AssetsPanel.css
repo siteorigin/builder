@@ -2418,10 +2418,13 @@
     gap: 6px;
     margin-top: 14px;
   }
-  .asset-place-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+  /* Using it with the AI is apart from placing it, under the line that says where the picture goes. */
+  .asset-place > .asset-to-chat {
+    margin-top: 4px;
+  }
+  /* What the file's tools reach, on a line of its own over them. */
+  .asset-edit-row > .asset-edit-scope {
+    flex-basis: 100%;
   }
   .asset-place b {
     color: var(--text);

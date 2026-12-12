@@ -1189,6 +1189,8 @@ export { ownerLabel };
 export interface Crumb {
   /** The short name shown. */
   label: string;
+  /** The name with its excerpt unshortened, for the breadcrumb to shorten to the width it has (LayerLabel's `long`). */
+  long?: string;
   /** The whole description, for the tooltip and the accessible name. */
   full: string;
   /** What selecting the crumb selects; null for the page (or component) the path starts at. */
@@ -1231,17 +1233,19 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
     // A part is named by its component; anything else as Layers names it (in the component being edited
     // everywhere, within that component: the settings its text shows, say).
     const part = res.def && r.partId ? (res.def.parts[r.partId]?.label ?? 'Part') : undefined;
-    const l = part
+    const l: { label: string; full: string; long?: string } = part
       ? { label: part, full: `${part}, part of ${res.def!.name}` }
       : res.node
         ? layerLabel(state, res.tree!, res.node, res.def ?? (r.owner.kind === 'component' ? own(state.components, r.owner.id) : undefined))
         : { label: 'Element', full: 'Element' };
     // A placed component (also one that is a part of another) is marked as one.
     const def = res.node?.kind === 'instance' ? own(state.components, res.node.definitionId) : undefined;
-    if (!def) return { label: l.label, full: l.full, ref: r };
+    const long = l.long ? { long: l.long } : {};
+    if (!def) return { label: l.label, ...long, full: l.full, ref: r };
     const custom = def.owner === 'project';
     return {
       label: l.label,
+      ...long,
       full: `${l.full}, ${custom ? 'component made in this project' : 'component'}`,
       ref: r,
       component: custom ? 'custom' : 'theme'

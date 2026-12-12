@@ -1,7 +1,15 @@
 import './FirstSteps.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { firstStepsDone, firstStepsFolded, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
+import {
+  firstStepsDone,
+  firstStepsFolded,
+  furtherOutcome,
+  headingTarget,
+  type FirstStepId,
+  type FirstStepsOutcome,
+  type FirstStepsRecord
+} from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -11,7 +19,7 @@ import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingRef, requestHeadingEdit } from '../lib/first-heading';
-import { sameRef } from '@shared/types';
+import { sameRef, type ElementRef } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -28,9 +36,9 @@ import { Tooltip } from '../components/Tooltip';
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Selects the home page heading on the page, ready to type over.' },
   style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
-  page: { title: 'Add a page', hint: 'Opens Add page at the top of this list.' },
+  page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
-  publish: { title: 'Put your site online', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
+  publish: { title: 'Publish or export your site', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
 const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
@@ -96,6 +104,18 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
   if (!requestHeadingEdit({ opening, ref, code, fallback })) field();
 }
 
+/**
+ * Whether what a step opened is still open, as the store shows it: Site styles, Preview, Export. Add a page's form
+ * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected.
+ */
+function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null): boolean | null {
+  if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
+  if (id === 'preview') return s.mode === 'preview';
+  if (id === 'publish') return s.modal?.kind === 'export';
+  if (id === 'heading') return !!selected && sameRef(s.selection, selected);
+  return null;
+}
+
 function go(id: FirstStepId) {
   const s = getState();
   const snap = s.snapshot;
@@ -126,8 +146,8 @@ function go(id: FirstStepId) {
 /**
  * Notes what the project's own content cannot show: that the author has seen the site in Preview, once its preview is
  * ready (not a loading or failed one), and that a website export finished (an export of the editable project still has
- * to be built, so it is not the step); a publish is noted as it succeeds (noteSiteOnline). Mounted with the editor, so neither is missed while the list is folded or the
- * sidebar shows another view.
+ * to be built, so it is not the step); a publish or a push is noted as it succeeds (noteSitePublished). Mounted with the
+ * editor, so neither is missed while the list is folded or the sidebar shows another view.
  */
 export function useFirstStepsTracking() {
   useEffect(
@@ -146,16 +166,32 @@ export function useFirstStepsTracking() {
           !canvasCovered(activeWorkspace(s))
         )
           update({ previewed: true });
-        if (!r.online && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true });
+        if (!r.outcome && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true, outcome: 'exported' });
       }),
     []
   );
 }
 
-/** A publish to a host or a Git repository succeeded for the project opened as `opening`: its site is online. */
-export function noteSiteOnline(opening: string | undefined) {
+/**
+ * A publish succeeded for the project opened as `opening`: `live` for a host that put the site live, `pushed` for a Git
+ * repository that a host still has to build. Either finishes the step; only `live` lets the finished list say the site
+ * is online.
+ */
+export function noteSitePublished(opening: string | undefined, outcome: Exclude<FirstStepsOutcome, 'exported'>) {
   const s = getState();
-  if (opening && s.snapshot?.workspaceKey === opening && s.firstSteps && !s.firstSteps.online) update({ online: true });
+  const r = s.firstSteps;
+  if (!opening || s.snapshot?.workspaceKey !== opening || !r) return;
+  const next = furtherOutcome(r.outcome, outcome);
+  if (!r.online || next !== r.outcome) update({ online: true, outcome: next });
+}
+
+/** What the finished list says is left, by how far the site got. */
+function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string {
+  const all = `You’ve done all ${COUNT_WORDS[steps]} steps`;
+  if (outcome === 'live') return `${all}, and your site is online.`;
+  if (outcome === 'pushed')
+    return `${all}. Your site is in its Git repository: connect a host that builds from it so visitors can reach it.`;
+  return `${all}. Your site’s files are exported: upload them to a host so visitors can reach it.`;
 }
 
 /** Show Get started again (the command menu): here, and for the projects made after this one. */
@@ -242,9 +278,41 @@ export function FirstSteps() {
     const lost = active === document.body || (folded && !!bodyRef.current?.contains(active));
     if (focusWasHere && lost) toggleRef.current?.focus({ preventScroll: true });
   }, [shownKey]);
+  // The step the author started from the list, while what it opened is open: it is the one highlighted, rather than the
+  // first step still to do, so the list never points at another task while this one is under way. Done, or what it
+  // opened closed without it, and the next step to do is suggested again.
+  const [underway, setUnderway] = useState<FirstStepId | null>(null);
+  useEffect(() => {
+    if (!underway) return;
+    // Seen open, then closed: the step was left. One whose place never opened (refused, say) lets go after a moment.
+    let seen = false;
+    let selected: ElementRef | null = null;
+    const check = (s: ReturnType<typeof getState>) => {
+      if (underway === 'heading' && !selected && s.selection) selected = s.selection;
+      const open = stepOpen(underway, s, selected);
+      if (open === null) return;
+      if (open) seen = true;
+      else if (seen) setUnderway(null);
+    };
+    check(getState());
+    const stop = useStore.subscribe(check);
+    const closed = () => underway === 'page' && setUnderway(null);
+    window.addEventListener('builder-add-page-closed', closed);
+    const unseen = setTimeout(() => underway !== 'page' && !seen && setUnderway(null), 1500);
+    return () => {
+      stop();
+      window.removeEventListener('builder-add-page-closed', closed);
+      clearTimeout(unseen);
+    };
+  }, [underway]);
+  const underwayDone = !!underway && !!done?.[underway];
+  useEffect(() => {
+    if (underwayDone) setUnderway(null);
+  }, [underwayDone]);
   if (!record || record.hidden || !done) return null;
-  const next = steps.find((id) => !done[id]);
-  const all = !next;
+  const suggested = steps.find((id) => !done[id]);
+  const next = underway && steps.includes(underway) && !done[underway] ? underway : suggested;
+  const all = !suggested;
 
   const hide = () => {
     update({ hidden: true });
@@ -299,10 +367,9 @@ export function FirstSteps() {
       <div ref={bodyRef} id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
-            <p>
-              You’ve done all {COUNT_WORDS[steps.length]} steps, including putting your site online. Hiding this list also hides it in new
-              projects.
-            </p>
+            {/* A website export or a push to a repository ticks the step too, but neither puts the site where visitors
+                can reach it: said, so nobody sends a client to a site that was never deployed. */}
+            <p>{doneText(record.outcome, steps.length)} Hiding this list also hides it in new projects.</p>
             <button ref={closeRef} type="button" className="btn btn-sm get-started-close" onClick={hide}>
               Hide this list
             </button>
@@ -317,7 +384,10 @@ export function FirstSteps() {
                   <button
                     type="button"
                     className={`gs-step${isDone ? ' done' : ''}${isNext ? ' next' : ''}`}
-                    onClick={() => go(id)}
+                    onClick={() => {
+                      setUnderway(id);
+                      go(id);
+                    }}
                     disabled={id === 'page' && held}
                     aria-labelledby={`${listId}-${id}`}
                     aria-describedby={isNext ? `${listId}-${id}-hint` : undefined}

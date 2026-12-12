@@ -107,6 +107,7 @@ import {
 } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
+import { whereName } from '../StyleProvenance';
 import { designLayerInfo } from './definition-parts';
 import { appearSummary, EntranceField } from '../EntranceControls';
 import { FormToolFields } from '../FormToolFields';
@@ -115,7 +116,7 @@ import { useStyleCopyItems, useGroupStyleItems } from '../StylePaste';
 import { layerRef } from '../../lib/layer-set';
 import { useCopyPasteItems } from '../CopyPaste';
 import { copyComponent } from '../../lib/clipboard';
-import { editReach, sharedReach, placementReach, emptyContentWays, emptyContentNote } from '../../lib/component-reach';
+import { editReach, everyCount, sharedReach, placementReach, emptyContentWays, emptyContentNote } from '../../lib/component-reach';
 import { slotOverviews } from '../../lib/slot-overview';
 import { isRemoteShell } from '../../lib/remote-session';
 import { treeFor, createComponentTarget } from '@shared/model';
@@ -153,9 +154,10 @@ import { FormEndpointPicks } from '../FormEndpointPicks';
 import { ListSourceSwitch } from '../CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@pipeline/website-forms';
-import { placementOrder, isHeadingLevel } from '../../lib/component-contract';
+import { placementOrder, isHeadingLevel, motionLast } from '../../lib/component-contract';
 import {
   CodeImportantNote,
+  codeDefault,
   contentEntries,
   Header,
   LEVEL,
@@ -563,7 +565,7 @@ export function InstanceInspector({
     [
       ...(def.kind === 'managed' ? [{ label: 'Edit everywhere…', icon: <Pencil />, onSelect: editEverywhere }] : []),
       ...(switchAll > 1
-        ? [{ label: `Switch all ${switchAll} to a copy…`, icon: <Pencil />, hint: needsDev, onSelect: editEverywhere }]
+        ? [{ label: `Switch ${everyCount(switchAll)} to a copy…`, icon: <Pencil />, hint: needsDev, onSelect: editEverywhere }]
         : []),
       ...(swappable
         ? [
@@ -679,11 +681,14 @@ export function InstanceInspector({
   // no value of its own, the rule that chose it, and the fields they require now.
   const ruled = placementRuleFields(def, node);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
-  // heading and the words under it.
+  // heading and the words under it. A motion setting (a heading's entrance) comes after both, in a Motion group.
   const fields = groupFields(
     contentEntries(
       def.properties,
-      placementOrder(def).filter((key) => !hidden.includes(key)),
+      motionLast(
+        def.properties,
+        placementOrder(def).filter((key) => !hidden.includes(key))
+      ),
       true
     )
   );
@@ -937,8 +942,10 @@ export function InstanceInspector({
                 )}
                 {!styleHidden && (
                   <Tooltip state="Go to Style">
+                    {/* While one size alone is styled (the preview size chose it), the jump names it, so a change made
+                        there is known to reach that size only before it is made. */}
                     <button className="insp-mini" onClick={() => openSection('style')}>
-                      Style <ArrowDown aria-hidden="true" />
+                      {scope === 'base' ? 'Style' : `${whereName(scope)} styles`} <ArrowDown aria-hidden="true" />
                     </button>
                   </Tooltip>
                 )}
@@ -1440,11 +1447,14 @@ export function InstanceInspector({
             variables={partVariables(def, styledPart)}
             stacksInCode={partStacksInCode(def, styledPart)}
             laidOutInCode={def.kind === 'code'}
+            defaultLabel={def.kind === 'code' ? codeDefault(def) : undefined}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             gridAreas={styledPart === 'root' ? gridAreasAround(state, selection, scope) : undefined}
             orderedChild={styledPart === 'root' && isOrderedChild(state, selection, scope)}
             measured={styledPart === 'root'}
+            // A code component's stylesheet is its code: what it gives the placement's box is measured on the page.
+            measureDefaults={def.kind === 'code' && styledPart === 'root'}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
             image={styledImage}
@@ -1501,7 +1511,7 @@ export function InstanceInspector({
             {switchAll > 1 && (
               <Tooltip state={`Every placement switches to one copy of its code${needsDev ? '. Needs Developer mode' : ''}`}>
                 <button className="btn btn-sm" onClick={editEverywhere}>
-                  <Pencil /> Switch all {switchAll} to a copy…
+                  <Pencil /> Switch {everyCount(switchAll)} to a copy…
                 </button>
               </Tooltip>
             )}

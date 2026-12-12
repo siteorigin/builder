@@ -225,7 +225,7 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
 
   it('offers no change to a synced entry it previews', async () => {
     expect(await show({ postView: 'preview', mode: 'preview', leftTab: null, post: REFS.property })).toEqual({
-      kind: 'Published property (preview)',
+      kind: 'Ready property (preview)',
       note: 'Showing the property as visitors see it.'
     });
   });
@@ -238,9 +238,9 @@ describe.skipIf(!browserInstalled)('the Inspector names an entry by its collecti
     });
     // The destination is named by its own collection, and the note names the entry the writer has open.
     const onward = { note: 'A visitor’s link went on from “Town hall”. Back to writing returns to it.' };
-    expect(await show({ ...preview, postPreviewAt: '/blog/winter-hours/' })).toEqual({ kind: 'Published post (preview)', ...onward });
+    expect(await show({ ...preview, postPreviewAt: '/blog/winter-hours/' })).toEqual({ kind: 'Ready post (preview)', ...onward });
     expect(await show({ ...preview, postPreviewAt: '/properties/harbour-loft/' })).toEqual({
-      kind: 'Published property (preview)',
+      kind: 'Ready property (preview)',
       ...onward
     });
   });

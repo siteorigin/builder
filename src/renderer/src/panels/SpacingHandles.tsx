@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import type { ElementRef, ProjectState, ResponsiveScope, StyleValue, TokenGroup } from '@shared/types';
 import { isContainerScope } from '@shared/types';
 import { gridTemplateShares, scopeForWidth } from '@shared/styles';
@@ -19,6 +20,7 @@ import {
 import type { SplitHandle } from '@shared/types';
 import { snapVariable } from '@shared/part-variables';
 import { trackApply } from '../lib/pending';
+import { CANVAS_KEYS, selectionToolbarStop } from '../lib/selection-focus';
 import { forLabel, partName, refTo } from '../lib/edit-label';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import {
@@ -68,6 +70,8 @@ import {
   heightTravel,
   hitHalves,
   LONG_HALF,
+  reachableClearOf,
+  type HandleView,
   planCorner,
   planGap,
   planRatio,
@@ -256,7 +260,9 @@ export function SpacingHandles({
   adds = [],
   snapGrid = null,
   handleParts = null,
-  splitsOnly = false
+  splitsOnly = false,
+  view,
+  pasteboard
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -288,6 +294,12 @@ export function SpacingHandles({
   /** The page measured no spacing for the box (a code placement's own, whose wrapper lays out none): only its splits'
    *  dividers are drawn, and `spacing` stands for nothing. */
   splitsOnly?: boolean;
+  /** Where a handle can be pressed: what the canvas shows of the page, less a header that stays in view over the
+   *  selection (whose outline it hides too). A handle outside it slides along its edge into it, or is not drawn. */
+  view?: HandleView;
+  /** What the canvas shows across, from the page's left on screen, the pasteboard beside the page included (short of
+   *  the open panels' seams): where a readout too wide for the page goes instead, so it never covers its own handle. */
+  pasteboard?: { left: number; right: number };
 }) {
   // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
   const chosen = useStore((s) => s.styleScope);
@@ -302,6 +314,14 @@ export function SpacingHandles({
     null
   );
   const hudRef = useRef<HTMLDivElement>(null);
+  /** The canvas's overlay, outside the page's clip, where the readout is drawn so it can take the pasteboard beside a
+   *  page too narrow for it. Found from the handles once drawn; without one (drawn on its own) the readout stays here. */
+  const groupRef = useRef<HTMLDivElement>(null);
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const found = groupRef.current?.closest<HTMLElement>('.overlay-layer') ?? null;
+    if (found !== layer) setLayer(found);
+  });
   /** A pointed-at handle's readout stays while the pointer crosses to it (WCAG 1.4.13): leaving clears it after this. */
   const leaving = useRef(0);
   const descId = useId();
@@ -1314,7 +1334,9 @@ export function SpacingHandles({
     const st = s.snapshot?.state;
     // Read again now: the card's reach may have been chosen in the inspector since this was drawn.
     const own = st ? ownTarget(st) : null;
-    const grip = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    const found = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    // Held where it was drawn, which may have slid along its edge into view, so it stays under the pointer.
+    const grip = found && { ...found, at: drawn.at };
     const t = grip?.target ?? own;
     if (!st || !t || !grip || !s.snapshot) return;
     const el = e.currentTarget;
@@ -1422,7 +1444,10 @@ export function SpacingHandles({
     const s = getState();
     const st = s.snapshot?.state;
     const own = st ? ownTarget(st) : null;
-    const grip = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    const found = st ? allGrips(own).find((g) => g.id === drawn.id) : undefined;
+    // Stepped from where it was drawn, which may have slid along its edge into view, not from where the box alone
+    // would put it (perhaps off the canvas).
+    const grip = found && { ...found, at: drawn.at };
     const t = grip?.target ?? own;
     if (!st || !t || !grip || !s.snapshot) return null;
     const d: Drag = {
@@ -1624,15 +1649,63 @@ export function SpacingHandles({
   // It is drawn first, so React never moves its element (a moved element loses the pointer it holds), whatever the
   // others do.
   const dragged = drag.current?.grip;
-  const shownDragged = dragged ? (grips.find((g) => g.id === dragged.id) ?? dragged) : null;
+  // Each handle where it can be pressed, in the part of the page the canvas shows and off a header over the selection,
+  // as the selection's outline is: slid along its own edge to where its whole target shows, or left out where none of
+  // that edge does, so no handle floats on something it doesn't belong to. The one the pointer holds stays where it is,
+  // so the pointer is not dropped; one stepped from the keyboard slides with the rest, so it never steps out of sight
+  // while part of its edge shows. One with keyboard
+  // focus whose edge has gone out of sight (scrolled under the header or off the canvas) stays only until focus is
+  // handed to the selection's toolbar (below), never left focused where it can't be seen. Slid along its edge, a handle
+  // also keeps clear of the canvas's Add buttons, which are drawn over it and would take its press, and of the handles
+  // already placed; where its edge has no such place in sight, it keeps clear of the header alone, as before.
+  const focusedGrip =
+    typeof document === 'undefined' ? null : document.activeElement?.closest('.ov-space-handle')?.getAttribute('data-testid');
+  let focusLost = false;
+  const targetOf = (g: { at: { x: number; y: number }; kind: HandleKind; axis: 'x' | 'y' }) => {
+    const { hx, hy } = hitHalves(g);
+    return { left: g.at.x - hx, top: g.at.y - hy, width: hx * 2, height: hy * 2 };
+  };
+  const addCovers = adds.map((a) => targetOf({ at: { x: a.left, y: a.top }, kind: 'add', axis: 'x' }));
+  // The one the pointer holds stays where it is, so the rest keep off it from the start.
+  const taken = dragged && !drag.current?.keyboard ? grips.filter((g) => g.id === dragged.id).map(targetOf) : [];
+  const reachable = !view
+    ? grips
+    : grips.flatMap((g) => {
+        if (g.id === dragged?.id && !drag.current?.keyboard) return [g];
+        const ys = g.bands.length ? g.bands : [box];
+        const slide =
+          g.kind === 'corner'
+            ? null
+            : g.axis === 'x'
+              ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
+              : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
+        const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken]);
+        if (at) {
+          const shown = at === g.at ? g : { ...g, at };
+          taken.push(targetOf(shown));
+          return [shown];
+        }
+        if (g.id !== focusedGrip && g.id !== dragged?.id) return [];
+        if (g.id === focusedGrip) focusLost = true;
+        return [g];
+      });
+  const shownDragged = dragged ? (reachable.find((g) => g.id === dragged.id) ?? dragged) : null;
   // From the keyboard the handles keep their order, so Tab goes on from the one adjusted; a pointer holds no capture there.
   const held = !shownDragged
-    ? grips
+    ? reachable
     : drag.current?.keyboard
-      ? grips.some((g) => g.id === shownDragged.id)
-        ? grips
-        : [...grips, shownDragged]
-      : [shownDragged, ...grips.filter((g) => g.id !== shownDragged.id)];
+      ? reachable.some((g) => g.id === shownDragged.id)
+        ? reachable
+        : [...reachable, shownDragged]
+      : [shownDragged, ...reachable.filter((g) => g.id !== shownDragged.id)];
+  // A focused handle whose edge went out of sight hands the keyboard to the selection's toolbar, which always shows
+  // beside the selection (or, without one, to the canvas, which draws its own focus): leaving the handle saves a step
+  // from the keyboard as it always does, and the handle then goes with the rest of its edge.
+  useLayoutEffect(() => {
+    if (!focusLost) return;
+    const canvas = document.querySelector<HTMLElement>(CANVAS_KEYS) ?? document.querySelector<HTMLElement>('main.canvas');
+    (selectionToolbarStop(canvas ?? document) ?? canvas)?.focus({ preventScroll: true });
+  });
   // A handle pointed at is described over one with keyboard focus (whose ring stays); a readout put away with Escape
   // stays away for that handle, pointed at or focused, until focus moves.
   const hotShown = hot && !(quiet && hot === focused) ? hot : null;
@@ -1670,21 +1743,33 @@ export function SpacingHandles({
   };
 
   if (!held.length && !live) return null;
+  const fw = frame?.width ?? Infinity;
+  const fh = frame?.height ?? Infinity;
+  // Across, the part of the page in view; or, for a readout wider than that (a phone at a small zoom), the part of the
+  // canvas in view, pasteboard and all, so its value and its Enter and Escape are read in full beside the page rather
+  // than wrapped over the handle being adjusted.
+  const pageAcross = { left: Math.max(0, view?.left ?? 0), right: Math.min(fw, view?.right ?? fw) };
+  const pageRoom = pageAcross.right - pageAcross.left;
+  const across =
+    pasteboard && hudSize.w + 2 * HUD_INSET > pageRoom && pasteboard.right - pasteboard.left > pageRoom ? pasteboard : pageAcross;
+  const hudMaxW = across.right - across.left - 2 * HUD_INSET;
   /**
    * Where the readout goes: the first place, in the handle's own order, that is on the page and off what the handle
    * measures. A padding handle with room keeps it in its own band; otherwise it goes outside the selected box on the
    * handle's side, then beside the handle. A place along a row slides along it to stay on the page before it is given
-   * up. Failing all, the first place, kept on the page.
+   * up. Failing all, just under or over the handle, past its focus ring, so the readout never covers what it adjusts.
+   * "On the page" is the part the canvas shows (`view`), off a header that stays in view there, as for the handles
+   * themselves: a handle slid into sight at the canvas's edge keeps its value and its Enter and Escape in sight too.
    */
   const hudAt = (g: Grip): { left: number; top: number; stacked: boolean } => {
     const { w: wide, h: high, hint } = hudSize;
-    // Two lines, the hint under the value: narrower, for a place that is deep enough but not wide enough.
+    // Two lines, the hint under the value: narrower, for a place that is deep enough but not wide enough. Wider than
+    // the room across even so, every place takes it on two lines, as it is then drawn.
     const tall = { w: Math.max(wide - HINT_GAP - hint, hint + 16), h: high + 22 };
+    const cramped = !!hint && wide > hudMaxW;
     let w = wide;
     let h = high;
     const { x, y } = g.at;
-    const fw = frame?.width ?? Infinity;
-    const fh = frame?.height ?? Infinity;
     type Spot = { left: number; top: number; slide: 'x' | 'y'; stacked?: boolean };
     // Overlay pixels between the handle's centre and the readout beside it: past its target and focus ring each way.
     const { hx, hy } = hitHalves(g);
@@ -1774,8 +1859,15 @@ export function SpacingHandles({
     };
     const key = g.kind === 'split' ? 'split' : g.kind === 'gap' ? `gap ${g.axis}` : `${g.kind} ${g.where.split(' ')[0]}`;
     const spots = order[key] ?? [right, left, below, above];
-    const clampX = (l: number) => Math.max(HUD_INSET, Math.min(l, fw - HUD_INSET - w));
-    const clampY = (t: number) => Math.max(HUD_INSET, Math.min(t, fh - HUD_INSET - h));
+    const shown = {
+      left: across.left,
+      top: Math.max(0, view?.top ?? 0),
+      right: across.right,
+      bottom: Math.min(fh, view?.bottom ?? fh)
+    };
+    const covers = view?.covers ?? [];
+    const clampX = (l: number) => Math.max(shown.left + HUD_INSET, Math.min(l, shown.right - HUD_INSET - w));
+    const clampY = (t: number) => Math.max(shown.top + HUD_INSET, Math.min(t, shown.bottom - HUD_INSET - h));
     // Never over its own handle and focus ring. At rest, never over another handle either: the readout would hide
     // it, and a pointed-at one (which takes the pointer) would block it. During a drag the others cannot be used.
     const keep = [
@@ -1791,30 +1883,47 @@ export function SpacingHandles({
     ];
     const clear = (at: { left: number; top: number }) =>
       keep.every(({ at: o, rx, ry }) => o.x + rx <= at.left || o.x - rx >= at.left + w || o.y + ry <= at.top || o.y - ry >= at.top + h);
+    const covered = (at: { left: number; top: number }) =>
+      covers.some((c) => c.left < at.left + w && c.left + c.width > at.left && c.top < at.top + h && c.top + c.height > at.top);
     const onPage = (at: { left: number; top: number }) =>
-      at.left >= HUD_INSET && at.top >= HUD_INSET && at.left + w <= fw - HUD_INSET && at.top + h <= fh - HUD_INSET;
-    // A place along a row slides along it, to stay on the page and then to step round a handle in the way.
+      at.left >= shown.left + HUD_INSET &&
+      at.top >= shown.top + HUD_INSET &&
+      at.left + w <= shown.right - HUD_INSET &&
+      at.top + h <= shown.bottom - HUD_INSET &&
+      !covered(at);
+    // A place along a row slides along it, to stay on the page and then to step round a handle or a header in the way.
     const along = (p: Spot) => {
       const base = p.slide === 'x' ? clampX(p.left) : clampY(p.top);
-      const steps = keep.flatMap(({ at: o, rx, ry }) =>
-        p.slide === 'x' ? [o.x + rx + 4, o.x - rx - 4 - w] : [o.y + ry + 4, o.y - ry - 4 - h]
-      );
+      const steps = [
+        ...keep.flatMap(({ at: o, rx, ry }) => (p.slide === 'x' ? [o.x + rx + 4, o.x - rx - 4 - w] : [o.y + ry + 4, o.y - ry - 4 - h])),
+        ...covers.flatMap((c) => (p.slide === 'x' ? [c.left + c.width + 4, c.left - 4 - w] : [c.top + c.height + 4, c.top - 4 - h]))
+      ];
       return [base, ...steps.sort((m, n) => Math.abs(m - base) - Math.abs(n - base))].map((v) =>
         p.slide === 'x' ? { left: v, top: p.top } : { left: p.left, top: v }
       );
     };
     for (const p of spots) {
-      w = p.stacked ? tall.w : wide;
-      h = p.stacked ? tall.h : high;
-      for (const at of along(p)) if (onPage(at) && clear(at)) return { ...at, stacked: !!p.stacked };
+      const stacked = !!p.stacked || cramped;
+      w = stacked ? tall.w : wide;
+      h = stacked ? tall.h : high;
+      for (const at of along(p)) if (onPage(at) && clear(at)) return { ...at, stacked };
     }
-    w = wide;
-    h = high;
+    w = cramped ? tall.w : wide;
+    h = cramped ? tall.h : high;
     // Nowhere off the content: by the handle, kept on the page and clear of the handles.
     for (const p of [below, above, right, left])
       for (const at of along({ ...p, left: clampX(p.left), top: clampY(p.top) }))
-        if (onPage(at) && clear(at)) return { ...at, stacked: false };
-    return { left: clampX(spots[0].left), top: clampY(spots[0].top), stacked: false };
+        if (onPage(at) && clear(at)) return { ...at, stacked: cramped };
+    // Nowhere on the page clear of everything: just under its handle or just over it, past its focus ring, so the
+    // handle being adjusted always shows. Off a header where either is; else on whichever side has more of the page.
+    const under = { left: clampX(x - w / 2), top: y + offY };
+    const over = { left: clampX(x - w / 2), top: y - offY - h };
+    const fits = (at: { top: number }) => at.top >= shown.top + HUD_INSET && at.top + h <= shown.bottom - HUD_INSET;
+    const pick =
+      [under, over].find((at) => fits(at) && !covered(at)) ??
+      [under, over].find((at) => !covered(at)) ??
+      (shown.bottom - y >= y - shown.top ? under : over);
+    return { ...pick, stacked: cramped };
   };
   // While dragging: the value it has got to, what it was, and how to get exact values. At rest, pointed at or
   // focused: its name and value now, and how to change it.
@@ -1851,7 +1960,7 @@ export function SpacingHandles({
           <div key={`band-${i}`} className={`ov-space-band ${active.kind}${edge ? ' edge' : ''}`} style={edge ?? b} aria-hidden="true" />
         );
       })}
-      <div className="ov-space-group" role="group" aria-label="Spacing handles">
+      <div ref={groupRef} className="ov-space-group" role="group" aria-label="Spacing handles">
         {held.map((g) => {
           const keyed = live?.keyboard && live.id === g.id;
           return (
@@ -1926,60 +2035,71 @@ export function SpacingHandles({
           cancels.
         </span>
       </div>
-      {active && hudPlace && (
-        <div
-          ref={hudRef}
-          className={`ov-space-hud${peek ? ` peek ${peek}` : ''}${hudPlace.stacked ? ' stacked' : ''}`}
-          // No wider than the page: a long readout wraps rather than running off it.
-          style={{ left: hudPlace.left, top: hudPlace.top, ...(frame ? { maxWidth: frame.width - 2 * HUD_INSET } : {}) }}
-          // Pointed at, it can be moved onto and read; it goes when the pointer leaves both it and its handle.
-          {...(peek === 'hover' ? { onPointerEnter: stay, onPointerLeave: () => leave(active.id) } : {})}
-          // A pointer drag is announced as it goes; a focused handle announces its own value.
-          {...(live && !live.keyboard ? { role: 'status' } : { 'aria-hidden': true })}
-          data-testid="spacing-hud"
-        >
-          <span className="main">
-            <span className="what">{active.label}</span>
-            <span className="val">{live ? live.text : active.rest}</span>
-            {moved && <span className="was">was {live!.was}</span>}
-          </span>
-          {live && !live.keyboard && !active.share && (
-            <span className={`hint${live.exact || live.free ? ' on' : ''}`}>
-              {/* A corner whose shape Shift frees says so first. */}
-              {active.free &&
-                (live.free ? (
-                  'Any shape, '
+      {active &&
+        hudPlace &&
+        // Drawn in the canvas's overlay, outside the page's clip, so a readout placed beside a narrow page still shows.
+        portalTo(
+          layer,
+          <div
+            ref={hudRef}
+            className={`ov-space-hud${peek ? ` peek ${peek}` : ''}${hudPlace.stacked ? ' stacked' : ''}`}
+            // No wider than the room it is placed in (the page, or the canvas beside a narrow one): a long readout wraps
+            // rather than running off it. Its own width otherwise, not what is left of the overlay to its right: placed
+            // on the pasteboard past a narrow page's edge, it would wrap to a height its place was not chosen for.
+            style={{ left: hudPlace.left, top: hudPlace.top, ...(frame ? { width: 'max-content', maxWidth: hudMaxW } : {}) }}
+            // Pointed at, it can be moved onto and read; it goes when the pointer leaves both it and its handle.
+            {...(peek === 'hover' ? { onPointerEnter: stay, onPointerLeave: () => leave(active.id) } : {})}
+            // A pointer drag is announced as it goes; a focused handle announces its own value.
+            {...(live && !live.keyboard ? { role: 'status' } : { 'aria-hidden': true })}
+            data-testid="spacing-hud"
+          >
+            <span className="main">
+              <span className="what">{active.label}</span>
+              <span className="val">{live ? live.text : active.rest}</span>
+              {moved && <span className="was">was {live!.was}</span>}
+            </span>
+            {live && !live.keyboard && !active.share && (
+              <span className={`hint${live.exact || live.free ? ' on' : ''}`}>
+                {/* A corner whose shape Shift frees says so first. */}
+                {active.free &&
+                  (live.free ? (
+                    'Any shape, '
+                  ) : (
+                    <>
+                      <kbd>Shift</kbd> for any shape,{' '}
+                    </>
+                  ))}
+                {live.exact ? (
+                  active.kind === 'split' ? (
+                    'Any split'
+                  ) : active.free ? (
+                    'exact pixels'
+                  ) : (
+                    'Exact pixels'
+                  )
                 ) : (
                   <>
-                    <kbd>Shift</kbd> for any shape,{' '}
+                    <kbd>{altName}</kbd> for {exactKey}
                   </>
-                ))}
-              {live.exact ? (
-                active.kind === 'split' ? (
-                  'Any split'
-                ) : active.free ? (
-                  'exact pixels'
-                ) : (
-                  'Exact pixels'
-                )
-              ) : (
-                <>
-                  <kbd>{altName}</kbd> for {exactKey}
-                </>
-              )}
-            </span>
-          )}
-          {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
-          {peek === 'focus' && active.kind === 'span' && <span className="hint">Arrow keys move the edge a track</span>}
-          {peek === 'focus' && active.share && <span className="hint">Arrow keys move the divider a share</span>}
-          {peek === 'focus' && active.kind !== 'span' && !active.share && (
-            <span className="hint">
-              Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
-            </span>
-          )}
-          {peek === 'hover' && <span className="hint">Drag to change</span>}
-        </div>
-      )}
+                )}
+              </span>
+            )}
+            {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
+            {peek === 'focus' && active.kind === 'span' && <span className="hint">Arrow keys move the edge a track</span>}
+            {peek === 'focus' && active.share && <span className="hint">Arrow keys move the divider a share</span>}
+            {peek === 'focus' && active.kind !== 'span' && !active.share && (
+              <span className="hint">
+                Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
+              </span>
+            )}
+            {peek === 'hover' && <span className="hint">Drag to change</span>}
+          </div>
+        )}
     </>
   );
+}
+
+/** `node` drawn in `into` where there is one, else where it stands. */
+function portalTo(into: HTMLElement | null, node: React.ReactElement) {
+  return into ? createPortal(node, into) : node;
 }

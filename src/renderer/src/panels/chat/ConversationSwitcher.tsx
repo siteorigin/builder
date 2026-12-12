@@ -21,7 +21,7 @@ import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui'
 import { isImeComposing } from '../../lib/ime';
 import { activityHint, runLabel } from '../../lib/conversations';
 import { unsentDrafts } from '../../lib/chatDrafts';
-import { afterOrganizing } from '../Conversations';
+import { afterOrganizing, branchCanvasNote } from '../Conversations';
 import { RunBadge } from './RunBadge';
 import { DesignGlance, designSummary } from '../../components/DesignGlance';
 import {
@@ -218,6 +218,9 @@ function SwitcherPopover({
   }, [opening, edited, ended]);
   const list = listed && 'list' in listed ? listed.list : null;
   const organization = listed && 'list' in listed ? listed.organization : null;
+  // Once the project has branches, opening a row can change the canvas as well as the chat: said before a row is picked,
+  // as the conversation manager says it, rather than only by the notice after.
+  const branched = !!open.lineage || !!list?.some((c) => !!c.lineage);
   // The open conversation as the tree knows it: listed, or, new and unsaved, as it is.
   const openRow = useMemo(
     () =>
@@ -369,7 +372,12 @@ function SwitcherPopover({
   };
 
   const now = new Date();
-  const renderRow = (r: BranchRow<ConversationSummary>) => {
+  /**
+   * Whether one tree's rows keep a column for the branch toggle: only when a row in it has branches to fold. A tree of
+   * conversations with none gives that room back to their titles; one with branches keeps every title aligned.
+   */
+  const hasToggles = (shown: BranchRow<ConversationSummary>[]) => shown.some((r) => r.node.children.length > 0);
+  const renderRow = (r: BranchRow<ConversationSummary>, toggleRoom: boolean) => {
     const c = r.node.c;
     const listedC = byId.get(c.id);
     const current = c.id === open.id;
@@ -390,20 +398,25 @@ function SwitcherPopover({
     const glance = listedC?.design ? designSummary(listedC.design) : null;
     const isPinned = pinned.has(c.id);
     const about = relation || glance;
-    // Named by its title (and how many branches it holds), described by its state, whether it is pinned, when it was
-    // last active and how it is related: never by the hand-off button's words, which are that button's own.
+    // Named by its state, then its title (and how many branches it holds), so one waiting for an answer says so before
+    // a long title does; described by whether it is pinned, when it was last active and how it is related: never by the
+    // hand-off button's words, which are that button's own.
     const rowId = `${id}-row-${c.id}`;
     return (
       // The design's breakdown opens for the keyboard's focus on the row (the pointer's is the design line's own, so
       // moving on to the hand-off button and back brings it again).
-      <Tooltip key={c.id} label={glance?.full} side="right" skip={(el) => !el.matches(':focus-visible') || el.matches(':hover')}>
+      // The keyboard's tooltip also says the title whole when the row cuts it short; the pointer's is the title's own.
+      <Tooltip
+        key={c.id}
+        clipped=".branch-title"
+        state={glance?.full}
+        side="right"
+        skip={(el) => !el.matches(':focus-visible') || el.matches(':hover')}
+      >
         <div
           role="treeitem"
-          aria-labelledby={has ? `${rowId}-t ${rowId}-k` : `${rowId}-t`}
-          aria-describedby={
-            [badge ? `${rowId}-s` : '', isPinned ? `${rowId}-p` : '', `${rowId}-w`, about ? `${rowId}-a` : ''].filter(Boolean).join(' ') ||
-            undefined
-          }
+          aria-labelledby={[badge ? `${rowId}-s` : '', `${rowId}-t`, has ? `${rowId}-k` : ''].filter(Boolean).join(' ')}
+          aria-describedby={[isPinned ? `${rowId}-p` : '', `${rowId}-w`, about ? `${rowId}-a` : ''].filter(Boolean).join(' ')}
           aria-level={r.depth + 1}
           aria-setsize={kin.get(c.id)?.size}
           aria-posinset={kin.get(c.id)?.pos}
@@ -413,7 +426,7 @@ function SwitcherPopover({
           tabIndex={c.id === focused ? 0 : -1}
           className={`branch-row${current ? ' current' : ''}`}
           data-branch-row={c.id}
-          style={{ paddingInlineStart: 2 + indentLevel(r.depth) * INDENT }}
+          style={{ paddingInlineStart: (toggleRoom ? 2 : 8) + indentLevel(r.depth) * INDENT }}
           onClick={() => pick(c.id)}
           onFocus={() => setFocus(c.id)}
         >
@@ -431,31 +444,42 @@ function SwitcherPopover({
               {r.expanded ? <ChevronDown /> : <ChevronRight />}
             </button>
           ) : (
-            <span className="branch-toggle" aria-hidden="true" />
+            toggleRoom && <span className="branch-toggle" aria-hidden="true" />
           )}
           <span className="branch-text">
-            <span className="branch-title-row">
-              <span className="branch-title" id={`${rowId}-t`}>
-                {c.title}
-              </span>
-              {has && (
-                <span className="badge branch-kids" id={`${rowId}-k`} aria-label={plural(r.node.descendants, 'branch', 'branches')}>
-                  <GitBranch aria-hidden="true" />
-                  {r.node.descendants}
+            <span className={`branch-title-row${badge ? ' has-status' : ''}`}>
+              {/* Status first, so a title cut short never hides that a request works or waits in it. */}
+              {badge && (
+                <span className="branch-status" id={`${rowId}-s`}>
+                  {badge}
                 </span>
               )}
-              {badge && <span id={`${rowId}-s`}>{badge}</span>}
-              {isPinned && (
-                <span className="branch-pinned" data-branch-pinned>
-                  <Pin aria-hidden="true" />
-                  <span className="sr-only" id={`${rowId}-p`}>
-                    Pinned
+              {/* A title cut short is said whole under the pointer. */}
+              <Tooltip label={c.title} clipped side="right">
+                <span className="branch-title" id={`${rowId}-t`}>
+                  {c.title}
+                </span>
+              </Tooltip>
+              {/* What else the row says, together, so a row with a status can move it all under the title at once. */}
+              <span className="branch-meta">
+                {has && (
+                  <span className="badge branch-kids" id={`${rowId}-k`} aria-label={plural(r.node.descendants, 'branch', 'branches')}>
+                    <GitBranch aria-hidden="true" />
+                    {r.node.descendants}
                   </span>
+                )}
+                {isPinned && (
+                  <span className="branch-pinned" data-branch-pinned>
+                    <Pin aria-hidden="true" />
+                    <span className="sr-only" id={`${rowId}-p`}>
+                      Pinned
+                    </span>
+                  </span>
+                )}
+                {/* When it was last active, so conversations named alike can be told apart. */}
+                <span className="branch-when" id={`${rowId}-w`}>
+                  {activityHint(c.updatedAt ?? c.createdAt, now)}
                 </span>
-              )}
-              {/* When it was last active, so conversations named alike can be told apart. */}
-              <span className="branch-when" id={`${rowId}-w`}>
-                {activityHint(c.updatedAt ?? c.createdAt, now)}
               </span>
             </span>
             {about && (
@@ -547,6 +571,8 @@ function SwitcherPopover({
       { heading: 'Every conversation in this project' },
       {
         label: 'Clear history…',
+        // Its scope is in its name, so it is heard with it whichever way the keyboard reaches it.
+        ariaLabel: 'Clear history for all AI conversations in this project',
         icon: <Trash2 />,
         danger: true,
         disabled: !!clearBlocked,
@@ -594,6 +620,7 @@ function SwitcherPopover({
       className="menu branch-switcher"
       role="dialog"
       aria-labelledby={`${id}-title`}
+      aria-describedby={branched ? `${id}-canvas` : undefined}
       tabIndex={-1}
       style={{
         position: 'fixed',
@@ -642,6 +669,11 @@ function SwitcherPopover({
       <h3 id={`${id}-title`} className="branch-switcher-head">
         Conversations and branches
       </h3>
+      {branched && (
+        <p className="branch-switcher-canvas" id={`${id}-canvas`} data-testid="switcher-canvas-note">
+          {branchCanvasNote()}
+        </p>
+      )}
       {!listed ? (
         <div className="branch-switcher-note">
           <Spinner decorative /> Listing conversations…
@@ -669,7 +701,6 @@ function SwitcherPopover({
                     data-unsent-draft={d.id}
                     onClick={() => recover(d.id)}
                   >
-                    <span className="branch-toggle" aria-hidden="true" />
                     <span className="branch-text">
                       <span className="branch-title">{w.label}</span>
                       <span className="branch-about" id={`${id}-draft-${d.id}`}>
@@ -681,10 +712,11 @@ function SwitcherPopover({
               })}
             </div>
           )}
-          {groupRows.map(({ group, rows: shown }) =>
-            group.name === null ? (
+          {groupRows.map(({ group, rows: shown }) => {
+            const toggled = hasToggles(shown);
+            return group.name === null ? (
               <div key="all" role="tree" aria-label="Conversations and branches" onKeyDown={treeKeys}>
-                {shown.map(renderRow)}
+                {shown.map((r) => renderRow(r, toggled))}
               </div>
             ) : (
               <div key={group.id ?? ''} className="branch-group">
@@ -692,11 +724,11 @@ function SwitcherPopover({
                   {group.name}
                 </h4>
                 <div role="tree" aria-labelledby={`${id}-group-${group.id ?? ''}`} onKeyDown={treeKeys} data-branch-group={group.id ?? ''}>
-                  {shown.map(renderRow)}
+                  {shown.map((r) => renderRow(r, toggled))}
                 </div>
               </div>
-            )
-          )}
+            );
+          })}
         </div>
       )}
       <div className="branch-actions" role="group" aria-label="Conversation actions">
@@ -789,7 +821,8 @@ export function ConversationSwitcher({
   onRecoverDraft: (id: string) => void;
   onFork: () => void;
   onNew: () => void;
-  onManage: () => void;
+  /** Open Find, rename or delete; it gives focus back to `opener`, the switcher's title, as Clear history's question does. */
+  onManage: (opener: HTMLElement | null) => void;
   /** Copy the open conversation as Markdown (#4541). */
   onCopyChat: () => void;
   /** Ask, then delete every conversation of the project; the question gives focus back to `opener`, the switcher's title. */
@@ -974,7 +1007,7 @@ export function ConversationSwitcher({
           }}
           onManage={() => {
             setShown(false);
-            onManage();
+            onManage(trigger.current);
           }}
           onCopyChat={onCopyChat}
           onClearHistory={onClearHistory}

@@ -373,7 +373,7 @@ await longForm.getByRole('button', { name: 'Project options' }).click();
 await eventually(async () =>
   assert.match((await longForm.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
 );
-await longForm.getByLabel('Project name').fill(longName);
+await longForm.getByLabel('Site name').fill(longName);
 await longForm.getByRole('button', { name: 'Choose…' }).click();
 const shownPath = (scope) => scope.locator('.path-text').first().textContent();
 await eventually(async () =>

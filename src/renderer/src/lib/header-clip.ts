@@ -154,3 +154,51 @@ export function tagBeside(
   });
   return found ?? placed;
 }
+
+/**
+ * Where the name a tall container carries inside it goes when its usual corner (`top` from the box's top, at its left,
+ * or its right with `right`) would cover the container's own words or pictures (`within`): that edge's other corner,
+ * then either corner of the foot of the part that shows, whichever first covers nothing, keeps clear of the headers and
+ * of a control drawn over it. With none clear, null: the outline stands without its name. `width`: the name's own
+ * width, cut to the room inside the box; `frame`: the page's view.
+ */
+export function tagInside(
+  b: AddBox,
+  width: number,
+  place: { top: number; right: boolean },
+  frame: { width: number; height: number },
+  headers: AddBox[],
+  within: AddBox[],
+  controls: AddBox[] = []
+): { top: number; right: boolean } | null {
+  const span = Math.min(b.left + b.width, frame.width) - Math.max(b.left, 0) - 2;
+  const w = Math.min(width, span);
+  const box = (top: number, right: boolean): AddBox => ({
+    left: right ? Math.min(b.left + b.width, frame.width) - 1 - w : Math.max(b.left + 1, 1),
+    top: b.top + top,
+    width: w,
+    height: TAG_H
+  });
+  const covers = (t: AddBox, what: AddBox[]) => crosses(t.left + 1, t.width - 2, t.top + 1, t.top + t.height - 1, what);
+  // The foot of the part that shows, the name standing a little clear of it; only when it is below the top's corners.
+  const foot = Math.min(b.top + b.height, frame.height) - b.top - TAG_H - TAG_INSET;
+  const spots = [
+    { top: place.top, right: place.right },
+    { top: place.top, right: !place.right },
+    ...(foot > place.top + TAG_H
+      ? [
+          { top: foot, right: place.right },
+          { top: foot, right: !place.right }
+        ]
+      : [])
+  ];
+  return (
+    spots.find((s, i) => {
+      const t = box(s.top, s.right);
+      if (t.left < 0 || t.left + t.width > frame.width) return false;
+      // The usual corner already keeps off the headers (tagPlace); the others are checked here.
+      if (i > 0 && crosses(t.left, t.width, t.top, t.top + t.height, headers)) return false;
+      return !covers(t, within) && !covers(t, controls);
+    }) ?? null
+  );
+}

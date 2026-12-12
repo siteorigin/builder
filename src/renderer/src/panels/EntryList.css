@@ -359,11 +359,9 @@
     display: flex;
     justify-content: flex-end;
   }
-  /* On an opaque ground, as the sidebar's, so a hovered row's tint cannot thin it below 4.5:1. */
-  .entry-list-status .badge.amber {
-    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
-  }
-  /* A published row holds Draft's room unseen, so the column is as wide whichever rows the long list has drawn. */
+  /* Draft is the neutral badge, as the sidebar draws it: a status, not a warning, so it takes no hue, and its ink-tint
+     ground reads on a hovered row's grey alike. A ready row holds Draft's room unseen, so the column is as wide
+     whichever rows the long list has drawn. */
   .entry-list-status .badge.held {
     visibility: hidden;
   }

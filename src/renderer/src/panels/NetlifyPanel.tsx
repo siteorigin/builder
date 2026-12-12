@@ -24,11 +24,13 @@ import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
+import { ignoreHeldKey } from '../components/ui';
 import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
 import { RefreshCw } from 'lucide-react';
 import { disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import type { HostPanelProps } from './PublishPanel';
 import {
+  CREATE_THEN_PUBLISH,
   connectedHow,
   HeadMark,
   HostBlocked,
@@ -810,7 +812,13 @@ export function NetlifyPanel({
             </div>
           )}
           {teams.length > 0 && !refusedShown && (
-            <form className="host-panel-create" aria-labelledby={`${ids}-new`} onSubmit={(e) => void create(e)} noValidate>
+            <form
+              className="host-panel-create"
+              aria-labelledby={`${ids}-new`}
+              onSubmit={(e) => void create(e)}
+              noValidate
+              {...ignoreHeldKey}
+            >
               <div className="field">
                 <label htmlFor={`${ids}-name`} id={`${ids}-new`}>
                   Your website’s address
@@ -859,10 +867,10 @@ export function NetlifyPanel({
                       <bdi dir="ltr" data-testid="netlify-new-address">
                         {address}.netlify.app
                       </bdi>
-                      . You can add your own domain after publishing.
+                      . {CREATE_THEN_PUBLISH}
                     </>
                   ) : (
-                    'Free address from Netlify. Leave it empty and Netlify chooses one. You can add your own domain after publishing.'
+                    `Free address from Netlify. Leave it empty and Netlify chooses one. ${CREATE_THEN_PUBLISH}`
                   )}
                 </span>
               </div>

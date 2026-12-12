@@ -313,7 +313,6 @@ export function Modal({
   describedBy,
   busy,
   onBusyEscape,
-  onEscape,
   dismissOnBackdrop = true,
   actions,
   closeLabel = 'Close',
@@ -331,8 +330,6 @@ export function Modal({
   describedBy?: string;
   busy?: boolean;
   onBusyEscape?: () => void;
-  /** What Escape does when it doesn't close the dialog: a step back (New project's preview goes back to its gallery). */
-  onEscape?: () => void;
   dismissOnBackdrop?: boolean;
   /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode;
   closeLabel?: string;
@@ -343,7 +340,8 @@ export function Modal({
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
   const close = () => !busy && onClose();
   const handoff = useContext(DialogHandoff);
-  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : (onEscape ?? onClose)()), handoff ?? opener);
+  // Escape closes the dialog, whatever step it shows: a dialog that changes its content in place is still one dialog.
+  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()), handoff ?? opener);
   // A dialog is on screen whatever opened it: one opened from a hidden panel (lib/hideable) still reads the store as
   // it is now.
   return createPortal(
@@ -427,6 +425,8 @@ export interface MenuItem {
   checked?: boolean;
   /** With `checked`, an independent on/off item (menuitemcheckbox) instead: any number of them can be on. */
   toggle?: boolean;
+  /** Run when the item is chosen. A command whose focus afterwards depends on whether a key or the pointer chose it
+   *  reads `lastInputWasKey()` here: that can differ from how the menu was opened. */
   onSelect?: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -480,6 +480,13 @@ if (typeof window !== 'undefined') {
 /** Pointer input this window cannot see (a click in the page preview frame) reported by whoever saw it. */
 export function notePointerInput() {
   keyboardInput = false;
+}
+/**
+ * Whether the last press was a key rather than the pointer: read in a menu item's `onSelect`, it is how that item was
+ * chosen (Enter or Space, or a click), which can differ from how its menu was opened.
+ */
+export function lastInputWasKey(): boolean {
+  return keyboardInput;
 }
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -781,25 +788,56 @@ export function Menu({
             closeRef.current();
           }}
         >
-          {radioRuns(items, body, keys)}
+          {headedGroups(items, body, keys, (i) => headId(items[i], i))}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
 }
 
-/** Wrap each run of consecutive radio items in its own radio group, each with its own chosen item; everything else
- *  (a toggle included) stays a plain item. */
-function radioRuns(items: MenuItem[], body: ReactNode[], keys: string[]): ReactNode[] {
+/**
+ * A heading and the items under it, up to the next heading or separator, as one group the heading names, so a screen
+ * reader moving from item to item hears what the group is about ("Every conversation in this project") and not only
+ * the item's own words. A heading with no items under it, and items under no heading, stay as they are.
+ */
+function headedGroups(items: MenuItem[], body: ReactNode[], keys: string[], headId: (i: number) => string): ReactNode[] {
   const out: ReactNode[] = [];
   for (let i = 0; i < items.length;) {
+    const start = i;
+    if (!items[i].heading) {
+      while (i < items.length && !items[i].heading) i++;
+      out.push(...radioRuns(items, body, keys, start, i));
+      continue;
+    }
+    i++;
+    while (i < items.length && !items[i].heading && !items[i].separator) i++;
+    const chosen = items.slice(start + 1, i).some((it) => !it.info);
+    if (!chosen) {
+      out.push(...body.slice(start, i));
+      continue;
+    }
+    out.push(
+      <DropdownMenu.Group key={`group-${keys[start]}`} aria-labelledby={headId(start)}>
+        {body[start]}
+        {radioRuns(items, body, keys, start + 1, i)}
+      </DropdownMenu.Group>
+    );
+  }
+  return out;
+}
+
+/** Wrap each run of consecutive radio items in its own radio group, each with its own chosen item; everything else
+ *  (a toggle included) stays a plain item. Only the items from `from` up to `to` are taken. */
+function radioRuns(items: MenuItem[], body: ReactNode[], keys: string[], from = 0, to = items.length): ReactNode[] {
+  const out: ReactNode[] = [];
+  for (let i = from; i < to;) {
     if (items[i].checked === undefined || items[i].toggle) {
       out.push(body[i]);
       i++;
       continue;
     }
     const start = i;
-    while (i < items.length && items[i].checked !== undefined && !items[i].toggle) i++;
+    while (i < to && items[i].checked !== undefined && !items[i].toggle) i++;
     const checked = items.findIndex((it, j) => j >= start && j < i && it.checked);
     out.push(
       // Keyed by its first row, so a row added above it (a live menu) leaves the group, and focus in it, in place.
@@ -855,6 +893,18 @@ export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((k
   'aria-expanded': false,
   'data-menu-trigger': key
 }));
+
+/**
+ * Where a sidebar row's menu opens with useMenu's `open(x, y, …, { beside: true })`: past the sidebar's canvas-side
+ * edge, its top level with the row (`row`, the closest match of `el`), so it can use the window's whole height and
+ * covers none of the rows it acts on, from the pointer, a right-click or the keyboard alike (Layers, Pages).
+ */
+export function besideSidebar(el: HTMLElement, row: string): { x: number; y: number } {
+  const r = (el.closest<HTMLElement>(row) ?? el).getBoundingClientRect();
+  const panel = el.closest('.side-panel')?.getBoundingClientRect() ?? r;
+  // The sidebar's canvas-side edge: its left as the editor reads right to left (#4564).
+  return el.matches(':dir(rtl)') ? { x: panel.left - 6, y: r.top } : { x: panel.right + 6, y: r.top };
+}
 
 /**
  * Hook that shows a menu at a position, or below its trigger. A button that opens it spreads `triggerProps(key)`:
@@ -1525,12 +1575,16 @@ export function Segmented<T extends string>({
   onRefused,
   reselect,
   narrowed,
-  ringed
+  ringed,
+  locked
 }: {
   value: T | null;
   options: Array<SegmentedOption<T>>;
   onChange: (v: T) => void;
   full?: boolean;
+  /** Read, never changed (inside LockedFields, through ChoiceField): every option is held but stays focusable, the
+   *  chosen one the tab stop, so the choice can still be reached and read from the keyboard. */
+  locked?: boolean;
   /** A click on the chosen option chooses it again: for a choice that does more than show it (a preview size that
    *  also says which size is styled). */
   reselect?: boolean;
@@ -1556,6 +1610,7 @@ export function Segmented<T extends string>({
   // With none available, the chosen one (its reason is in its title), or the first.
   const current = chosen >= 0 && !options[chosen].disabled ? chosen : firstOn >= 0 ? firstOn : Math.max(0, chosen);
   const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (locked) return;
     const buttons = [...e.currentTarget.querySelectorAll('button')];
     // From the focused option, since a saved value can lag behind quick presses.
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -1594,7 +1649,7 @@ export function Segmented<T extends string>({
         const state = tabs
           ? { role: 'tab', id: o.controls && `${o.controls}-tab`, 'aria-selected': on, 'aria-controls': o.controls }
           : { role: 'radio', 'aria-checked': on };
-        const off = o.disabled ? (o.title ? { 'aria-disabled': true } : { disabled: true }) : {};
+        const off = locked ? { 'aria-disabled': true } : o.disabled ? (o.title ? { 'aria-disabled': true } : { disabled: true }) : {};
         // The option's own words (`tip`) when it has them, else its `title` split into a name and what follows it.
         const tip = o.tip ? { label: o.label ? undefined : o.name, shortcut: o.shortcut, state: o.tip } : optionTip(o);
         if (cards)
@@ -1605,7 +1660,7 @@ export function Segmented<T extends string>({
                 {...state}
                 {...off}
                 tabIndex={i === current ? 0 : -1}
-                onClick={() => !on && !o.disabled && onChange(o.value)}
+                onClick={() => !on && !o.disabled && !locked && onChange(o.value)}
                 aria-labelledby={`${cardId}-${i}`}
                 aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}
               >
@@ -1636,7 +1691,7 @@ export function Segmented<T extends string>({
               {...state}
               {...off}
               tabIndex={i === current ? 0 : -1}
-              onClick={() => (o.disabled ? onRefused?.(o.value) : (!on || reselect) && onChange(o.value))}
+              onClick={() => (locked ? undefined : o.disabled ? onRefused?.(o.value) : (!on || reselect) && onChange(o.value))}
               aria-label={o.name ?? (o.label ? undefined : o.title)}
             >
               {o.icon}
@@ -1681,6 +1736,8 @@ export function ChoiceField<T extends string>({
   full?: boolean;
 }) {
   const id = useId();
+  // Inside LockedFields (a project open read-only) the choice is read, never changed, as a field's text is.
+  const locked = useContext(LockedFieldsContext);
   const describedBy = [error ? `${id}-error` : hint ? `${id}-hint` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined;
   const name = (
     <div className="field-label" id={`${id}-label`}>
@@ -1705,6 +1762,7 @@ export function ChoiceField<T extends string>({
         value={value}
         options={options}
         onChange={onChange}
+        locked={locked}
       />
       {error ? (
         <div className="field-error" id={`${id}-error`}>
@@ -3307,6 +3365,23 @@ export const enterOnKeyUp = {
   }
 };
 
+/**
+ * A consequential button (an answer to a question, Publish, Cancel publish) acts on a fresh press only. Enter or Space
+ * held down on the control before it, whose press moved focus here, repeats onto this one, and would answer a question
+ * nobody read or start or stop work nobody chose. The first press still acts as it goes down, unlike enterOnKeyUp.
+ * On a form it also stops a held Enter submitting from a field that focus was handed to (a suggested address after
+ * connecting), while held Space still types and Enter in a multi-line field still breaks lines.
+ */
+export const ignoreHeldKey = {
+  onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!e.repeat) return;
+    const t = e.target as HTMLElement;
+    const typing = t instanceof HTMLTextAreaElement || t.isContentEditable;
+    if (e.key === 'Enter' && !typing) e.preventDefault();
+    else if (e.key === ' ' && !typing && !(t instanceof HTMLInputElement)) e.preventDefault();
+  }
+};
+
 /** A decision row going with focus in it (answered, discarded) hands focus to the next kept edit's first answer, then to
  *  any other notice with an answer, then back where it came from: never onto the page. */
 export function useHandOffWhenGone(row: RefObject<HTMLElement | null>) {
@@ -3322,11 +3397,14 @@ export function useHandOffWhenGone(row: RefObject<HTMLElement | null>) {
   );
 }
 
-/** Copy text that says whether it worked, for three seconds, so nobody discards wording they believe they kept. */
-export function useCopyText(): ['yes' | 'no' | null, (text: string) => void] {
+/**
+ * Copy text that says whether it worked, for three seconds, so nobody discards wording they believe they kept.
+ * `holdFailure` keeps a refusal said until the next copy: what to do instead stays in view as long as it is needed.
+ */
+export function useCopyText({ holdFailure = false }: { holdFailure?: boolean } = {}): ['yes' | 'no' | null, (text: string) => void] {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   useEffect(() => {
-    if (!copied) return;
+    if (!copied || (holdFailure && copied === 'no')) return;
     const timer = setTimeout(() => setCopied(null), 3000);
     return () => clearTimeout(timer);
   }, [copied]);
@@ -4015,7 +4093,8 @@ export function Toasts() {
             if (!el) return;
             // From the keyboard, focus goes to the first notice as it comes into view.
             if (e.detail === 0) el.querySelector<HTMLElement>('.toast button:not(:disabled)')?.focus({ preventScroll: true });
-            el.scrollTo({ top: 0, behavior: 'smooth' });
+            // Reduced motion turns every animation off (reset.css), but a scroll asked of script isn't one CSS reaches.
+            el.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
           }}
           // Enter acts as it is let go, as Dismiss's does: focus moves on to the first notice, whose Undo a held
           // key's repeats would otherwise press.
@@ -4220,3 +4299,35 @@ export const openRecentDir = (detail: unknown): string | null =>
 
 export const sendCommand = (detail: BuilderCommand) =>
   afterOverlaysClose(() => window.dispatchEvent(new CustomEvent('builder-command', { detail })));
+
+/**
+ * A workspace's Close (Content, the SEO view, Site settings), at the top end of its bar: one button and one tooltip
+ * for all three, so they read as one way out. The tooltip names what it closes, shows Escape as a keycap while Escape
+ * does the same (`escape`: not while Escape steps back inside the workspace first, from an SEO document or an open
+ * entry), and says where it goes back to (`destination`) as its muted line. `wordsClassName` lets a bar hide the word
+ * while it is narrow, leaving the glyph and the name.
+ */
+export function WorkspaceClose({
+  name,
+  destination,
+  escape,
+  className,
+  wordsClassName,
+  onClose
+}: {
+  name: string;
+  destination: string;
+  escape: boolean;
+  className: string;
+  wordsClassName?: string;
+  onClose: () => void;
+}) {
+  return (
+    <Tooltip label={`Close ${name}`} keys={escape ? '⎋' : undefined} state={destination}>
+      <button type="button" className={`btn btn-sm ${className}`} aria-label={`Close ${name}`} onClick={onClose}>
+        <X aria-hidden="true" />
+        <span className={wordsClassName}>Close</span>
+      </button>
+    </Tooltip>
+  );
+}

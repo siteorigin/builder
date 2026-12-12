@@ -145,6 +145,9 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
           })
     );
     await page.goto(`${SITE}/`);
+    // The menu's anchor placed as the app places it (styles/primitives.css), so Import's menu opens at its button
+    // rather than below the unstyled panel, out of the viewport.
+    await page.addStyleTag({ content: '.menu-anchor { position: fixed; pointer-events: none; visibility: hidden; }' });
   });
   afterEach(async () => {
     await context?.close();
@@ -159,9 +162,14 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
       const st = (globalThis as unknown as Win).view();
       return st.pages[st.site.homePageId].rootIds.length;
     });
+  /** Import from Figma, from Insert's Import menu beside search. */
+  const chooseFigma = async () => {
+    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Import from Figma/ }).click();
+  };
   const open = async () => {
     await page.evaluate((state) => (globalThis as unknown as Win).show(state), s as unknown);
-    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
+    await chooseFigma();
     return page.getByRole('dialog', { name: 'Import from Figma' });
   };
 
@@ -262,7 +270,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
 
     // Closed and opened again on the same project, the link typed is still there.
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
+    await chooseFigma();
     expect(await page.getByRole('dialog', { name: 'Import from Figma' }).getByRole('textbox', { name: 'Frame link' }).inputValue()).toBe(
       LINK
     );
@@ -284,7 +292,7 @@ describe.skipIf(!browserInstalled)('Import from Figma by link (#5378)', { timeou
 
     await answer('dialogs.chooseFigmaFile', { ok: true, name: 'pricing.json', text: JSON.stringify(FRAME) });
     const before = await roots();
-    await page.locator('#dock-panel-insert').getByRole('button', { name: 'Import from Figma' }).click();
+    await chooseFigma();
     dialog = page.getByRole('dialog', { name: 'Import from Figma' });
     await dialog.getByRole('button', { name: 'Choose a saved JSON file…' }).click();
     await expect.poll(roots).toBe(before + 1);

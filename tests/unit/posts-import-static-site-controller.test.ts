@@ -5,6 +5,7 @@
  * come. The folder itself never changes. New project's destination check refuses a project inside the folder.
  */
 import {
+  chmodSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -214,6 +215,36 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     expect(await c.checkCreateDestination('Riverside', `${site}-copy`, site)).toBeNull();
     expect(await c.checkCreateDestination('', parent)).toBeNull();
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'checks the folder of the project’s name itself when it is already there, and never passes one it can’t look inside',
+    async () => {
+      const { c } = await open();
+      const parent = temp('parent');
+      const dir = join(parent, 'harbour-lane-studio');
+      mkdirSync(dir);
+      try {
+        // An empty folder of the project's name is where Create writes: one that can't be written fails as Create
+        // would, however writable the folder it is in.
+        chmodSync(dir, 0o555);
+        expect(await c.checkCreateDestination('Harbour Lane Studio', parent)).toMatchObject({
+          about: 'location',
+          message: 'Builder can’t save here. Choose a folder you can write to.'
+        });
+        // One that can't be looked inside can't be shown to be empty: the check fails rather than passing it.
+        chmodSync(dir, 0o000);
+        expect(await c.checkCreateDestination('Harbour Lane Studio', parent)).toMatchObject({
+          about: 'location',
+          message: `Builder can’t look inside ${dir}. Choose another name or folder.`
+        });
+        // Once it can be written again, it passes.
+        chmodSync(dir, 0o755);
+        expect(await c.checkCreateDestination('Harbour Lane Studio', parent)).toBeNull();
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+    }
+  );
 
   it('refuses to make a project inside the folder it starts from, writing nothing there', async () => {
     const site = await bakery();

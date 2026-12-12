@@ -17,7 +17,7 @@
   .insert-search.search {
     margin-inline-end: 21px;
   }
-  /* Search, with Paste from Webflow (#5385) beside it, lined up with the palette's right edge. */
+  /* Search, with the Import menu beside it, lined up with the palette's right edge. */
   .insert-search-row {
     display: flex;
     align-items: center;
@@ -31,18 +31,21 @@
     margin-block-end: 0;
     margin-inline-end: 0;
   }
-  .insert-search-row .insert-webflow {
+  .insert-search-row .insert-import {
     flex: none;
-    width: 28px;
-    padding: 0;
     color: var(--text-2);
   }
-  .insert-search-row .insert-webflow svg {
-    width: 14px;
-    height: 14px;
+  .insert-search-row .insert-import svg {
+    width: 13px;
+    height: 13px;
   }
-  .insert-search-row .insert-webflow:hover {
-    color: var(--text);
+  /* A narrow sidebar keeps Import whole as an icon (named by aria-label and tooltip), as it does the header's actions. */
+  .insert-panel.narrow .insert-search-row .insert-import {
+    width: 28px;
+    padding: 0;
+  }
+  .insert-panel.narrow .insert-search-row .insert-import .lbl {
+    display: none;
   }
   .insert-search .input:not(:placeholder-shown) {
     padding-inline-end: 30px;
@@ -99,22 +102,11 @@
     height: 13px;
   }
   /* A narrow sidebar keeps both header actions whole as icons (named by aria-label and tooltip). */
-  /* Import from Figma is an icon at every width (named by aria-label and tooltip), so the header keeps its two labels. */
-  .insert-panel .panel-head .insert-figma {
-    flex: none;
-    width: 28px;
-    padding: 0;
-    color: var(--text-2);
-  }
-  .insert-panel .panel-head .insert-figma svg {
-    width: 13px;
-    height: 13px;
-  }
   .insert-panel.narrow .panel-head :is(.insert-variants, .insert-jump) .lbl {
     display: none;
   }
   /* The quiet ink is for rest: pointed at, pressed or open, an action takes the full ink (above the primitive's layer). */
-  :is(.insert-jump, .insert-variants, .insert-figma, .insert-lib-new, .insert-more):is(
+  :is(.insert-jump, .insert-variants, .insert-import, .insert-lib-new, .insert-more):is(
     :hover,
     [aria-pressed='true'],
     [aria-expanded='true']
@@ -150,7 +142,19 @@
   .insert-tile.section .sketch {
     height: auto;
     aspect-ratio: 16 / 10;
-    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  /* A section's tile is its picture (tokens.css): the artwork, or its sketch, runs to the card's top and side edges in
+     the page's 16:10, rounded with the card's own corners, and with no inset or ring of its own inside the card's
+     ring. Only the name keeps its padding, where the tile's padding used to put it. */
+  .insert-tile.section {
+    padding: 0 0 8px;
+  }
+  .insert-tile.section :is(.insert-shot, .sketch) {
+    border-radius: var(--r-md) var(--r-md) 0 0;
+    box-shadow: none;
+  }
+  .insert-tile.section > .insert-label {
+    padding-inline: 6px;
   }
   /* The destination strip: a fixed height, so the list never moves when its wording changes. Normally one line of up
      to two rows (what goes where); after an insert, the confirmation with its Undo above the next destination. */

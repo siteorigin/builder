@@ -146,7 +146,19 @@ import {
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
 import { quietTrace, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
-import { readComputedStyle } from '../lib/computed-style';
+import { readComputedReading, readComputedStyle } from '../lib/computed-style';
+import { useCanvasScheme } from '../lib/appearance';
+import {
+  MEASURED_NAMES,
+  TEXT_STYLE_SETS,
+  measuredAt,
+  measuredDefault,
+  readingShows,
+  sampleKey,
+  setsStyle,
+  type Measured,
+  type MeasuredSample
+} from '../lib/measured-default';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
 import { styleRowGroups, withChildProps } from '../lib/grid-child';
@@ -691,9 +703,11 @@ export function StyleControls({
   layers,
   layerInfo,
   inheritedFrom = 'the design',
+  defaultLabel = 'Theme default',
   stored,
   states = true,
   measured = false,
+  measureDefaults = false,
   grouped,
   ownStates,
   statePart,
@@ -775,6 +789,11 @@ export function StyleControls({
   layerInfo?: Array<ProvenanceLayerInfo | undefined>;
   /** Where `inherited` values come from, as a sentence names it ("From the design"); "a style preset" for an element's (#5388). */
   inheritedFrom?: string;
+  /**
+   * What a row with no value here and nothing under it shows in place of a value: where its look comes from, since the
+   * value itself can't be known here. The theme's by default; a code component of the project's own says its own.
+   */
+  defaultLabel?: string;
   /** With `designSizesWin`, when `styles` hold only a design's changes: its rules as stored, which the CSS is written from. */
   stored?: ResponsiveStyles;
   /** False where these styles are not the selected element's own (Column layout edits a part inside it): no states. */
@@ -784,6 +803,15 @@ export function StyleControls({
    * what the page measures of it holds for them: whether a container width chosen reaches it at this preview (#4139).
    */
   measured?: boolean;
+  /**
+   * These are the selected canvas element's own styles, and what they inherit comes from rules the panel cannot read (a
+   * code component's stylesheet): a row with nothing set or showing through shows the value the page computes for it
+   * in place of `defaultLabel` (32px, a colour's swatch and hex), where it can be measured for the size being edited,
+   * and names `defaultLabel` as its source in its tooltip, its list and its reset. All sizes is measured at the
+   * previewed width, which the source names; another size than the preview's, a state or a container width keeps
+   * `defaultLabel` alone.
+   */
+  measureDefaults?: boolean;
   /**
    * Whether an interaction group encloses the element these styles are for, so its group hover and group focus states
    * can show: they are offered there, and wherever such changes are already set (so they can be seen and reset).
@@ -1018,6 +1046,58 @@ export function StyleControls({
     measured && !range && traceSelection && traceQuery?.key === queryKey(traceSelection) && typeof traceQuery.width === 'number'
       ? containerScopeAt(traceQuery.width)
       : undefined;
+  // What the page computes for the rows that fall back to `defaultLabel` (measureDefaults): measured for the selection
+  // at the previewed size, when that is the size being edited or All sizes, at rest, and again a moment after each
+  // change to the project, the preview's width or the website's palette, once the canvas has drawn it. Each reading is
+  // tagged with the revision, width and palette it was taken at, so one taken before a change (an override since reset)
+  // is never read as after. A page still drawing an earlier revision is asked again a moment later, a few times; until
+  // it shows this one, nothing it answers counts.
+  const scheme = useCanvasScheme();
+  const measureAt =
+    measureDefaults && traceSelection && !state && !range && (scope === 'base' || scope === preview)
+      ? measuredAt(`${queryKey(traceSelection)}|${preview}`, viewport, scheme)
+      : null;
+  const revision = useStore((s) => (measureDefaults ? (s.snapshot?.revision ?? null) : null));
+  const sampleFor = measureAt ? sampleKey(measureAt, revision) : null;
+  const [measuredNow, setMeasuredNow] = useState<MeasuredSample | null>(null);
+  useEffect(() => {
+    if (!sampleFor) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (tries: number) => {
+      timer = setTimeout(() => {
+        void readComputedReading(MEASURED_NAMES).then((got) => {
+          if (!live) return;
+          if (got && !readingShows(got.revision, revision)) return void (tries > 1 && read(tries - 1));
+          setMeasuredNow(got ? { key: sampleFor, values: got.values } : null);
+        });
+      }, 300);
+    };
+    read(5);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [sampleFor, revision]);
+  // The values measured while nothing set a property, kept for its reset once something does: what the reset brings
+  // back. Site styles changing, which may change any of them, forgets them all.
+  const tokensKey = useMemo(() => (measureDefaults ? JSON.stringify(tokens.map((t) => [t.id, t.value])) : ''), [measureDefaults, tokens]);
+  const remembered = useRef<{ tokens: string; values: Map<string, Measured> }>({ tokens: '', values: new Map() });
+  if (remembered.current.tokens !== tokensKey) remembered.current = { tokens: tokensKey, values: new Map() };
+  /**
+   * The value the page computes for `p` where it is the theme's alone: nothing here, under it or as the element started
+   * sets the property at any size or state (nor, for type, a text style), which the page's value would include. With a
+   * value set here, or no reading yet of the page as it is now, the one measured before, if any.
+   */
+  const measuredFor = (p: StylePropDef): Measured | undefined => {
+    if (!measureAt || !sampleFor) return undefined;
+    const ruled = (id: string) => setsStyle([styles, inherited, start], id);
+    const theirs = !ruled(p.id) && !(TEXT_STYLE_SETS.has(p.id) && ruled('textStyle'));
+    return measuredDefault(p, { at: measureAt, current: sampleFor, sample: measuredNow, theirs, baseline: remembered.current.values });
+  };
+  // Where a measured value comes from, as its row's description and its list's heading say: All sizes names the size
+  // it was measured at.
+  const measuredFrom = scope === 'base' ? `${defaultLabel} on ${SCOPE_LABEL[preview]}` : defaultLabel;
   // A property to focus, from a provenance row here or one that opened this layer: the Style section that offers it
   // opens its group to show it, and focuses its control.
   const styleFocus = useStore((s) => s.styleFocus);
@@ -1139,6 +1219,8 @@ export function StyleControls({
           : showsThrough(p.id);
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
+    // Where nothing shows through: the theme's value, where the page measures it.
+    const rowMeasured = under === undefined ? measuredFor(p) : undefined;
     const underFrom =
       shows.from === 'shorthand'
         ? 'From Corner radius'
@@ -1179,6 +1261,10 @@ export function StyleControls({
     // A background image showing through says where it comes from inside its own card.
     if (value === undefined && underFrom && p.kind !== 'media')
       lines.push({ text: underFrom, quiet: underFrom === `From ${inheritedFrom}` });
+    // The theme is where anything not changed here is expected to come from, as the design is: the control shows its
+    // measured value (its own or its field's placeholder, which a screen reader reads with it), and its source is named
+    // for screen readers here and in the control's tooltip and list.
+    if (value === undefined && rowMeasured) lines.push({ text: measuredFrom, quiet: true });
     for (const s of exceptions) lines.push(insteadAt(s) ?? uses(s, read.styles![at(s)]![p.id]!));
     // At one size, a value set here that a rival set here outranks.
     const outranked = scope !== 'base' && value !== undefined ? rivalAt(scope) : undefined;
@@ -1354,12 +1440,15 @@ export function StyleControls({
     // that starting value back (#4172).
     const startValue = start?.[at(scope)]?.[p.id];
     const changed = start ? styleRuleChanged(styles, start, at(scope), p.id) : value !== undefined;
+    // What a reset brings back: the value, where it is known, else where the look comes from.
     const resetTo =
       startValue !== undefined
         ? ` to ${describeStyleValue(p, startValue, tokens, properties)}`
         : underText
           ? ` to ${underText} ${shows.from === 'shorthand' ? 'from Corner radius' : underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : `from ${inheritedFrom}`}`
-          : '';
+          : p.id === 'hidden'
+            ? ' to Visible'
+            : ` to ${defaultLabel.charAt(0).toLowerCase()}${defaultLabel.slice(1)}${rowMeasured ? ` (${scope === 'base' ? `${rowMeasured.text} on ${SCOPE_LABEL[preview]}` : rowMeasured.text})` : ''}`;
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
       <div
@@ -1591,6 +1680,9 @@ export function StyleControls({
               under={under}
               underText={underText}
               underFrom={underFrom}
+              defaultLabel={defaultLabel}
+              measuredDefault={value === undefined ? rowMeasured : undefined}
+              measuredFrom={measuredFrom}
               seedFrom={SIDES[p.id]?.pair === 'border' ? { here: own.border, under: shownUnder('border') } : undefined}
               tokens={tokens}
               properties={properties}
@@ -2099,6 +2191,9 @@ function Control({
   under: below,
   underText,
   underFrom,
+  defaultLabel = 'Theme default',
+  measuredDefault,
+  measuredFrom,
   seedFrom,
   tokens,
   properties,
@@ -2118,6 +2213,16 @@ function Control({
   underText: string;
   /** Where the value showing through comes from, named in the open menu. */
   underFrom?: string;
+  /** What shows with no value here and nothing under it (see StyleControls' `defaultLabel`). */
+  defaultLabel?: string;
+  /**
+   * With no value here and nothing under it, the theme's value as the page computes it (see StyleControls'
+   * `measureDefaults`): shown on the control's face in place of `defaultLabel`, a colour with its swatch, and named as
+   * coming from `measuredFrom` ("Theme default on Desktop") in its tooltip and over it in the open list. The face stays
+   * one line: the source never joins the value there.
+   */
+  measuredDefault?: Measured;
+  measuredFrom?: string;
   /**
    * For a side of the border: the whole Border set here and the one showing through. A side with no value of its own
    * starts its custom fields from the one here, which draws over a side value from elsewhere, else from the side's, else
@@ -2408,20 +2513,50 @@ function Control({
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
   const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
   // With nothing under it, a property that names what CSS starts it at says so (Back face: Visible).
+  // A value measured on the page is what is in effect, so it is named before what CSS would start the property at.
+  const measuredHere = !set && !underText && !underTok ? measuredDefault : undefined;
   const ghostText = underTok
     ? tokenText(def, tokens, underTok.token)
-    : underText || (def.kind === 'enum' && def.options?.find((o) => o.value === def.placeholder)?.label) || 'Default';
+    : underText ||
+      measuredHere?.text ||
+      (def.kind === 'enum' && def.options?.find((o) => o.value === def.placeholder)?.label) ||
+      defaultLabel;
+  const ghostFrom = underFrom ?? (measuredHere ? measuredFrom : undefined);
   // The "not changed here" choice, grouped under its source so it never reads as picking that value.
-  const ghost = underFrom ? (
-    <optgroup label={underFrom}>
+  const ghost = ghostFrom ? (
+    <optgroup label={ghostFrom}>
       <option value="">{ghostText}</option>
     </optgroup>
   ) : (
     <option value="">{ghostText}</option>
   );
+  if (def.id === 'hidden') {
+    // Whether it shows is always known, so the two answers are offered as they are, with the one in effect chosen:
+    // never a "not set here" choice that reads as a third. Visible takes this rule's own choice away unless something
+    // underneath hides it, so nothing that changes nothing is saved; the row's reset does the same.
+    const hiddenNow = set ? value === true : under === true;
+    return (
+      <span className={`style-pointer${state}`}>
+        <Segmented<'visible' | 'hidden'>
+          full
+          label={label}
+          describedBy={describedBy}
+          value={hiddenNow ? 'hidden' : 'visible'}
+          onChange={(v) => {
+            if ((v === 'hidden') === hiddenNow) return;
+            onSet(v === 'hidden' ? true : under === true ? false : null);
+          }}
+          options={[
+            { value: 'visible', label: 'Visible' },
+            { value: 'hidden', label: 'Hidden' }
+          ]}
+        />
+      </span>
+    );
+  }
   if (def.kind === 'boolean') {
-    const yes = def.id === 'hidden' ? 'Hidden' : 'Yes';
-    const no = def.id === 'hidden' ? 'Visible' : 'No';
+    const yes = 'Yes';
+    const no = 'No';
     return (
       <select
         className={`select sm grow style-select${state}`}
@@ -2504,27 +2639,29 @@ function Control({
     // Its presets, pointed at, show before one is chosen.
     const presets = pointing((v) => (def.options!.some((o) => o.value === v) ? v : undefined));
     return (
-      <select
-        className={`select sm grow style-select style-pick${state}`}
-        value={set ? String(value) : ''}
-        onChange={(e) => {
-          onSet(e.target.value === '' ? null : e.target.value);
-          presets.end();
-        }}
-        {...presets.events}
-        aria-label={label}
-        aria-describedby={describedBy}
-      >
-        {ghost}
-        {set && !def.options!.some((o) => o.value === String(value)) && (
-          <option value={String(value)}>{def.kind === 'focus' ? focusWords(String(value)) : String(value)}</option>
-        )}
-        {def.options!.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <Tooltip state={measuredHere ? measuredFrom : undefined}>
+        <select
+          className={`select sm grow style-select style-pick${state}`}
+          value={set ? String(value) : ''}
+          onChange={(e) => {
+            onSet(e.target.value === '' ? null : e.target.value);
+            presets.end();
+          }}
+          {...presets.events}
+          aria-label={label}
+          aria-describedby={describedBy}
+        >
+          {ghost}
+          {set && !def.options!.some((o) => o.value === String(value)) && (
+            <option value={String(value)}>{def.kind === 'focus' ? focusWords(String(value)) : String(value)}</option>
+          )}
+          {def.options!.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </Tooltip>
     );
   }
   if (def.kind === 'number') {
@@ -2535,7 +2672,7 @@ function Control({
     const unit = shownSet ? unitText(def) : '';
     // Unset, the field's end says what it takes: its unit ("ms"), or for a bare number its range ("0–1").
     const takes =
-      shownSet || underText
+      shownSet || underText || measuredHere
         ? ''
         : unitText(def).trim() ||
           (def.min !== undefined && def.max !== undefined ? (def.min < 0 ? `${def.min} to ${def.max}` : `${def.min}–${def.max}`) : '');
@@ -2548,7 +2685,7 @@ function Control({
         <DraftInput
           className={`input sm grow style-input${scrubbed !== null ? ' is-set' : state}`}
           value={scrubShown}
-          placeholder={underText || 'Default'}
+          placeholder={underText || measuredHere?.text || defaultLabel}
           ariaLabel={`${label}${range}`}
           aria-describedby={describedBy}
           onCommit={(t) => {
@@ -2580,7 +2717,7 @@ function Control({
         multiline
         rows={3}
         value={set ? String(value) : ''}
-        placeholder={underText || (def.placeholder ? `For example: ${def.placeholder}` : 'Default')}
+        placeholder={underText || (def.placeholder ? `For example: ${def.placeholder}` : defaultLabel)}
         ariaLabel={label}
         aria-describedby={describedBy}
         onCommit={(t) => onSet(t.trim() ? t.trim() : null)}
@@ -2620,30 +2757,33 @@ function Control({
     groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
   const carried = creatable && set ? carriedStyleToken(def.id, value) : null;
   // A length with nothing to choose from is its value field: a menu would only be a step on the way to it. A link set
-  // here keeps the menu, which names it.
+  // here keeps the menu, which names it. A value measured on the page names where it comes from in its tooltip, as a
+  // menu's does.
   if (def.kind === 'length' && !def.options?.length && !tokOpts.length && !followable.length && !creatable && !linked && !bound)
     return (
-      <div className="style-typed" {...scrub}>
-        <TokenValueInput
-          // Each size and state has its own field: text refused in one never shows, or saves, in another.
-          key={`${scope}:${styleState ?? ''}`}
-          def={def}
-          className={`input sm style-input${scrubbed !== null ? ' is-set' : state}`}
-          value={scrubShown}
-          placeholder={underText || 'Default'}
-          clearable
-          onSet={onSet}
-          ariaLabel={label}
-          describedBy={describedBy}
-          index={refIndex}
-          info={refInfo}
-          words={(t) => refWords(t, tokens, refIndex)}
-          exprRef={expr}
-          onChip={openChip}
-        />
-        {connectButton()}
-        {pickerShown()}
-      </div>
+      <Tooltip state={measuredHere ? measuredFrom : undefined}>
+        <div className="style-typed" {...scrub}>
+          <TokenValueInput
+            // Each size and state has its own field: text refused in one never shows, or saves, in another.
+            key={`${scope}:${styleState ?? ''}`}
+            def={def}
+            className={`input sm style-input${scrubbed !== null ? ' is-set' : state}`}
+            value={scrubShown}
+            placeholder={underText || measuredHere?.text || defaultLabel}
+            clearable
+            onSet={onSet}
+            ariaLabel={label}
+            describedBy={describedBy}
+            index={refIndex}
+            info={refInfo}
+            words={(t) => refWords(t, tokens, refIndex)}
+            exprRef={expr}
+            onChip={openChip}
+          />
+          {connectButton()}
+          {pickerShown()}
+        </div>
+      </Tooltip>
     );
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue =
@@ -2747,10 +2887,12 @@ function Control({
         describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
       />
     );
+  // A colour the theme gives, measured on the page, reads as a colour does: its swatch, then its hex.
+  const measuredSwatch = !chipped && !lead && def.kind === 'color' ? measuredHere?.color : undefined;
   return (
     <>
-      <Tooltip state={chipped ? undefined : linkedName}>
-        <span className={`style-field${chipped ? ' is-linked' : lead ? ' has-lead' : ''}`}>
+      <Tooltip state={chipped ? undefined : (linkedName ?? (measuredHere ? measuredFrom : undefined))}>
+        <span className={`style-field${chipped ? ' is-linked' : lead || measuredSwatch ? ' has-lead' : ''}`}>
           {chipped ? (
             // A link set here, as a chip of its style (#4530): a press chooses another, Backspace removes it.
             <Tooltip state={chipTip}>
@@ -2779,8 +2921,10 @@ function Control({
                 <span className="ellipsis">{describeStyleValue(def, value, tokens)}</span>
               </button>
             </Tooltip>
+          ) : lead ? (
+            <Lead def={def} v={lead} tokens={tokens} />
           ) : (
-            lead && <Lead def={def} v={lead} tokens={tokens} />
+            measuredSwatch && <ColorChip className="style-lead" color={measuredSwatch} />
           )}
           {lead && !chipped && (
             <span id={linkId} className="sr-only">

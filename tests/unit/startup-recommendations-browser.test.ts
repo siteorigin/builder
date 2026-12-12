@@ -378,20 +378,25 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     expect(await studio.locator('.design-installed').innerText()).toContain('Installed');
     expect(await studio.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
     expect(await studio.locator('.finder-rec-why').innerText()).toBe(STUDIO.rationale);
-    // The installed kit is drawn as New project draws it, in the style recommended.
-    await studio.locator('.starter-art').first().waitFor();
-    // The style by its colours, beside its name.
-    expect(await studio.locator('.finder-rec-swatch').count()).toBe(1);
+    // The installed kit has no cover in the style recommended: it is shown by a preview of that style, labelled so, in
+    // its own colours, never by a page sketched from the theme's section thumbnails.
+    await studio.locator('.starter-art.style-preview').waitFor();
+    expect(await studio.locator('.style-preview-label').innerText()).toMatch(/style preview/i);
+    expect(await studio.locator('.style-preview-heading').innerText()).toBe('Night');
+    expect(await studio.locator('.sheet').count()).toBe(0);
+    // The style by its colours, beside its name, as the preview's style choices show it: separate squared chips.
+    expect(await studio.locator('.finder-rec-style .np-swatches').count()).toBe(1);
+    expect(await studio.locator('.finder-rec-style .np-swatches i').count()).toBeGreaterThan(0);
 
     const cafe = card('Café');
     // A theme to download: no Installed mark.
     await expect.poll(() => cafe.locator('.design-theme-name').innerText()).toBe('Harbor theme');
     expect(await cafe.locator('.design-installed').count()).toBe(0);
     expect(await cafe.locator('.finder-rec-style-name').innerText()).toBe('In its Night style');
-    // The style's own colours: its surface behind the type, its ink for it.
+    // The style's own colours, in its picker's order: its surface, then its ink.
     expect(
       await page.evaluate<string>(
-        `(() => { const s = getComputedStyle(document.querySelector('[data-design="harbor/cafe"] .finder-rec-swatch')); return s.backgroundColor + ' ' + s.color; })()`
+        `[...document.querySelectorAll('[data-design="harbor/cafe"] .finder-rec-style .np-swatches i')].slice(0, 2).map((i) => getComputedStyle(i).backgroundColor).join(' ')`
       )
     ).toBe('rgb(16, 16, 16) rgb(250, 250, 250)');
     expect(await cafe.locator('.finder-rec-why').innerText()).toBe(CAFE.rationale);
@@ -573,6 +578,105 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await nameField().press('Enter');
     await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
     expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('previews a catalogue design at the release recommended when Browse themes is already open beside it', async () => {
+    // The gallery is up first, showing Harbor's newer release: Preview beside it still opens the release recommended.
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await page.getByRole('navigation', { name: 'Welcome' }).getByRole('button', { name: 'Browse themes', exact: true }).click();
+    await page.locator('.themes-view').waitFor();
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    const preview = themes('Café');
+    await preview.waitFor();
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    await preview.getByRole('button', { name: 'Start with Café', exact: true }).click();
+    await newProject().waitFor();
+    await nameField().fill('Harbour Rooms');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('keeps the release recommended when another of its designs is opened from its preview', async () => {
+    // The release recommended has a Bistro the newer one retired: opened from the Café's preview, it is that release's.
+    const older = HARBOR.releases[0];
+    const offers = older.offers as unknown as { siteKits: Array<Record<string, unknown>>; covers: Array<Record<string, unknown>> };
+    const withBistro = {
+      ...older,
+      offers: {
+        ...offers,
+        siteKits: [...offers.siteKits, { ...offers.siteKits[0], id: 'bistro', name: 'Bistro', description: 'Bistro, on Harbor.' }],
+        covers: [
+          ...offers.covers,
+          ...offers.covers.map((c, i) => ({
+            ...c,
+            kit: 'bistro',
+            url: `${c.url}`.replace('/home-', '/bistro-home-'),
+            sha256: HASH(40 + i)
+          }))
+        ]
+      }
+    };
+    const harbor = { ...HARBOR, releases: [{ ...older, version: '1.3.0', digest: HASH(2) }, withBistro] } as unknown as ThemeCatalogueEntry;
+    await open({ catalogue: view({ themes: [harbor] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    await themes('Café').waitFor();
+    const fold = page.getByRole('button', { name: 'Design details' });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    await page.getByRole('group', { name: 'More designs from Harbor' }).getByRole('button', { name: 'Bistro' }).click();
+    const preview = themes('Bistro');
+    await preview.waitFor();
+    await preview.getByRole('button', { name: 'Start with Bistro', exact: true }).click();
+    await newProject().waitFor();
+    await nameField().fill('Harbour Rooms');
+    await nameField().press('Enter');
+    await expect.poll(async () => (await calls('app.installCatalogueTheme')).length).toBe(1);
+    expect((await calls('app.installCatalogueTheme'))[0].args[0]).toMatchObject({ theme: 'harbor', version: '1.2.0', digest: HASH(1) });
+  });
+
+  it('shows the recommendation again, focus on its heading, when its Preview is pressed again after another style was chosen', async () => {
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    const preview = themes('Café');
+    await preview.waitFor();
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    // Another style chosen in the preview stays until the recommendation is asked for again.
+    await preview.getByRole('radio', { name: /default/i }).click();
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('false');
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    await expect.poll(() => preview.getByRole('radio', { name: 'Night' }).getAttribute('aria-checked')).toBe('true');
+    await expect
+      .poll(() =>
+        page.evaluate<boolean>('!!document.activeElement?.matches("h1, h2, h3") && !!document.activeElement.closest(".themes-view")')
+      )
+      .toBe(true);
+  });
+
+  it('keeps focus on the style chosen as the preview’s details move beside its stage and back under it', async () => {
+    await open({ catalogue: view({ themes: [HARBOR_NEWER] }) });
+    await answer('Café fits.', [CAFE]);
+    await card('Café').getByRole('button', { name: 'Preview' }).click();
+    const preview = themes('Café');
+    await preview.waitFor();
+    const night = preview.getByRole('radio', { name: 'Night' });
+    await expect.poll(() => night.getAttribute('aria-checked')).toBe('true');
+    await night.focus();
+    const onNight = () =>
+      page.evaluate<boolean>(
+        `(() => { const a = document.activeElement; return !!a && a.getAttribute('role') === 'radio' && a.getAttribute('aria-checked') === 'true' && a.textContent.includes('Night') && !!a.closest('.themes-view'); })()`
+      );
+    expect(await page.locator('.np-preview[data-aside]').count()).toBe(0);
+    // Wide enough for the details beside the stage: the style list there takes the focus the folded picker had.
+    await page.setViewportSize({ width: 2560, height: 860 });
+    await page.locator('.np-preview[data-aside]').waitFor();
+    await expect.poll(onNight).toBe(true);
+    // And back under the stage.
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.locator('.np-preview:not([data-aside])').waitFor();
+    await expect.poll(onNight).toBe(true);
   });
 
   it('keeps Preview for a design a saved catalogue lists, and starts from it once Try again finds the catalogue', async () => {

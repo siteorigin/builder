@@ -91,7 +91,10 @@ const ENTRY = [
   // A row that acts on a press, with a control inside it; a handle that keeps the press from Radix; a control with its own description.
   '      h("div", { id: "owner", onClick: () => window.clicks.push("owner"), style: { padding: "4px" } }, h(Tooltip, { label: "Inside a row" }, button("inrow", "Inside a row"))),',
   '      h(Tooltip, { label: "Drag", state: "Drag, or use the arrow keys" }, button("grip", "Drag", { onPointerDown: (e) => e.preventDefault() })),',
-  '      h(Tooltip, { label: "Eye", state: "Hidden on tablet" }, button("eye", "Eye", { "aria-description": "Hidden on tablet. Show it." }))),',
+  '      h(Tooltip, { label: "Eye", state: "Hidden on tablet" }, button("eye", "Eye", { "aria-description": "Hidden on tablet. Show it." })),',
+  // Rows named only by a part of their own words (the AI's conversation list): one cuts its title short, one shows it whole.
+  '      h(Tooltip, { clipped: ".part" }, h("div", { id: "partcut", tabIndex: 0, style: { width: "40px" } }, h("span", { className: "part", style: { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, "A title that is cut short"))),',
+  '      h(Tooltip, { clipped: ".part" }, h("div", { id: "partfits", tabIndex: 0, style: { width: "120px" } }, h("span", { className: "part", style: { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, "Fits")))),',
   // Beside the pane, out of the rows above.
   '    h("div", { style: { position: "fixed", right: "10px", bottom: "10px", display: "flex", gap: "6px" } },',
   // Nothing to say, and unavailable: it stays natively disabled, not kept focusable for a reason it has none of.
@@ -870,6 +873,25 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await wait(times.delay * 2);
     expect(await tip().count()).toBe(0);
     expect(await page.locator('#quiet').getAttribute('aria-description')).toBeNull();
+  });
+
+  it('says a part cut short whole for a control with no name of its own, from the keyboard too, and nothing when it fits', async () => {
+    await page.locator('#eye').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('partcut');
+    expect(await tipText()).toBe('A title that is cut short');
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('partfits');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await hover('partcut');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('A title that is cut short');
+    await rest();
+    await hover('partfits');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
   });
 
   it('takes the bubble down when what is cut short is changed, under focus, to something that fits', async () => {

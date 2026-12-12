@@ -37,7 +37,8 @@ import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
 import { graphScriptText } from '@generator/seo-graph';
 import { publishedState } from '@engine/published-state';
-import { entryNounLower } from '@shared/collections';
+import { entryNounLower, isScheduledEntry } from '@shared/collections';
+import { scheduledMoment } from './posts';
 import { nameOf } from './sharing';
 import { siteNameIn } from '@shared/site-text';
 import { summarizeGraph, type GraphSection } from './structured-summary';
@@ -323,7 +324,12 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   // The whole site hidden from search engines (Site visibility): every page says noindex, and there is no sitemap or llms.txt.
   const hidden = siteNoindex(state.site);
   const siteWide = 'No: Site visibility hides the whole site from search engines';
-  const offSite = meta.draft ? 'Not while it is a draft' : 'Not on the website';
+  // An entry out of drafts but scheduled (#5504) is left out as a draft is, but it is no draft: it is said by when it
+  // arrives, in the first publish after its time, as the writer says.
+  const entry = subject.kind === 'entry' ? state.collections[subject.collectionId]?.entries[subject.entryId] : undefined;
+  const after =
+    entry && isScheduledEntry(entry) ? `the first publish after ${scheduledMoment(entry.publishAt, state.site.language)}` : null;
+  const offSite = after ? `Not until ${after}` : meta.draft ? 'Not while it is a draft' : 'Not on the website';
   /** Why it is not in an output that lists what search engines may list; `last` when nothing else stands in the way. */
   const why = (last: string) =>
     !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : !meta.url ? 'No: the site has no public URL' : last;
@@ -338,9 +344,11 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
       id: 'search',
       label: 'Search engines',
       value: !v.website
-        ? meta.draft
-          ? 'Not while it is a draft: the export leaves drafts out'
-          : offSite
+        ? after
+          ? `Not until ${after}: the website leaves it out until then`
+          : meta.draft
+            ? 'Not while it is a draft: the export leaves drafts out'
+            : offSite
         : meta.noindex
           ? 'Asked not to list it'
           : hidden
@@ -383,9 +391,11 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
     graph = {
       kind: 'none',
       reason: !v.website
-        ? meta.draft
-          ? `Drafts carry no structured data. ${meta.noindex ? `Once published, the ${what} is still hidden from search engines, so it carries none then either.` : !publicUrl(state.site) ? `Once the ${what} is published and the site has a public URL, its page carries the site’s connected graph.` : `Once the ${what} is published, its page carries the site’s connected graph.`}`
-          : `This ${what} is not on the website, so it carries no structured data.`
+        ? after
+          ? `It is scheduled, so it is not on the website yet and carries no structured data. ${meta.noindex ? `Once included, the ${what} is still hidden from search engines, so it carries none then either.` : !publicUrl(state.site) ? `From ${after}, once the site has a public URL, its page carries the site’s connected graph.` : `From ${after}, its page carries the site’s connected graph.`}`
+          : meta.draft
+            ? `Drafts carry no structured data. ${meta.noindex ? `Once published, the ${what} is still hidden from search engines, so it carries none then either.` : !publicUrl(state.site) ? `Once the ${what} is published and the site has a public URL, its page carries the site’s connected graph.` : `Once the ${what} is published, its page carries the site’s connected graph.`}`
+            : `This ${what} is not on the website, so it carries no structured data.`
         : meta.noindex
           ? `This ${what} is hidden from search engines, so its page carries no structured data.`
           : 'Structured data names everything by its public URL, so pages carry none until the site has one.'

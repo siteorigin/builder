@@ -2,7 +2,7 @@ import { startingVariants, designLayers, selectedVariantStyles, designStyles } f
 import { structuralLooks, structuralResets } from '../../lib/structural-styles';
 import { propBindingSchema } from '@shared/bindings';
 import { useMemo } from 'react';
-import { Component, FileCode2, Repeat, SquareDashed } from 'lucide-react';
+import { ArrowDown, Component, FileCode2, Repeat, SquareDashed } from 'lucide-react';
 import type {
   ProjectState,
   ComponentDefinition,
@@ -34,7 +34,8 @@ import { styleWords, subjectWords, refTo, styleLabel, forLabel } from '../../lib
 import { useStore, getState, applyOps, setState, commitOps } from '../../store';
 import { layoutItems } from '../LayoutItems';
 import { Tooltip } from '../../components/Tooltip';
-import type { MenuItem } from '../../components/ui';
+import { openSection, type MenuItem } from '../../components/ui';
+import { whereName } from '../StyleProvenance';
 import { isGridChild, isOrderedChild, designGridRef, gridAreasAround } from '../../lib/grid-child';
 import { StyleControls } from '../StyleControls';
 import { ConditionControls } from '../ConditionControls';
@@ -395,9 +396,18 @@ export function DefinitionNodeInspector({
           state={state}
           def={def}
           aside={
-            designParts.length > 1 && (
+            // The same way down to Style a placement's header has: in a design, Style is below the contract's sections.
+            (designParts.length > 1 || (node.kind !== 'repeat' && node.kind !== 'slot')) && (
               <span className="insp-mini-row">
-                <PartsButton title={def.name} parts={designParts} />
+                {designParts.length > 1 && <PartsButton title={def.name} parts={designParts} />}
+                {node.kind !== 'repeat' && node.kind !== 'slot' && (
+                  <Tooltip state="Go to Style">
+                    {/* While one size alone is styled, the jump names it, as a placement's does. */}
+                    <button className="insp-mini" onClick={() => openSection('def-style')}>
+                      {scope === 'base' ? 'Style' : `${whereName(scope)} styles`} <ArrowDown aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                )}
               </span>
             )
           }

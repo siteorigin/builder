@@ -9,8 +9,10 @@
   .ps-entry > .btn {
     flex: 1 0 auto;
   }
-  .ps-entry > .ps-hint {
-    flex-basis: 100%;
+  /* After the colors and fonts in Basics, across a divider: taking styles to or from elsewhere is occasional. */
+  .ss-pane-body > .ps-entry {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
   .ps-hint {
     unicode-bidi: plaintext;

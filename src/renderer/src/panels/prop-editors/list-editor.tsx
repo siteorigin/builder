@@ -661,7 +661,12 @@ export function ListEditor({
             : undefined;
           const isOpen = openId === it.id;
           return (
-            <div key={it.id} className={`list-editor-item${underOf[i] ? ' nested' : ''}`} data-dragging={drag?.id === it.id || undefined}>
+            <div
+              key={it.id}
+              className={`list-editor-item${underOf[i] ? ' nested' : ''}`}
+              data-open={isOpen || undefined}
+              data-dragging={drag?.id === it.id || undefined}
+            >
               <div
                 className="list-editor-head"
                 draggable={canDrag}

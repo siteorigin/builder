@@ -135,6 +135,20 @@ export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | unde
 }
 
 /**
+ * What visitors would still meet of the starter's, in a sentence, from what is set apart to review before publishing
+ * (`review`) and the count of its sample content: its placeholders, an empty Home page, or both. Said from what was
+ * found, so a new Blank site, whose only finding is its empty Home page, is never said to show placeholders. '' when
+ * there is nothing of the kind.
+ */
+export function visitorsWouldSee(review: readonly Diagnostic[], samples: number): string {
+  const emptyHome = review.some((d) => d.code === 'PAGE_EMPTY');
+  const placeholders = samples > 0 || review.some((d) => d.code !== 'PAGE_EMPTY');
+  if (placeholders && emptyHome) return 'Your home page is still empty, and visitors would still see some of the starter’s placeholders.';
+  if (placeholders) return 'Visitors would still see some of the starter’s placeholders.';
+  return emptyHome ? 'Your home page is still empty.' : '';
+}
+
+/**
  * The status bar's tallies from Project health's findings (#3763): its warnings, leaving out what it sets apart as
  * review before publishing, and whether there is any of that to review.
  */

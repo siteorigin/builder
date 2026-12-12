@@ -66,7 +66,7 @@ import {
   toast,
   useStore
 } from '../store';
-import { dialogOpener, Facts, Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
+import { dialogOpener, Facts, Field, ignoreHeldKey, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import {
   BlockedNote,
@@ -84,7 +84,7 @@ import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-feature
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
-import { editReach, reachOf, shellTitles } from '../lib/component-reach';
+import { editReach, everyCount, everyPlacement, reachOf, shellTitles } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
@@ -106,7 +106,7 @@ import {
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
-import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen } from '../lib/when';
+import { clock, clockSeconds, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
 import { shownPublishTarget } from '../lib/published-changes';
 import { publishedDay } from '../lib/publish-state';
@@ -1679,7 +1679,7 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
                 kind: 'keep',
                 icon: <ShieldCheck />,
                 text: count
-                  ? `${count === 1 ? 'Its placement keeps' : `All ${count} placements keep`} following ${def.name}.`
+                  ? `${count === 1 ? 'Its placement keeps' : `${everyPlacement(count, true)} keep`} following ${def.name}.`
                   : `${def.name} stays as it is.`
               },
               ...(editable
@@ -3482,7 +3482,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
   };
   const title = isTheme
     ? code && count > 1
-      ? `Switch all ${count} placements to a copy of ${def.name}?`
+      ? `Switch ${staying ? `these ${count} placements` : everyPlacement(count)} to a copy of ${def.name}?`
       : wide
         ? `Edit a copy of ${def.name} everywhere?`
         : `Edit a copy of ${def.name}?`
@@ -3493,13 +3493,13 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
   const lead =
     isTheme && code
       ? count > 1
-        ? `You edit a copy of its Svelte source, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it.`
+        ? `You edit a copy of its Svelte source, added to Your components. ${staying ? `These ${count} placements` : everyPlacement(count, true)} switch to it.`
         : wide
           ? 'You edit a copy of its Svelte source, added to Your components. This placement switches to it, so the copy shows everywhere it shows, below.'
           : 'You edit a copy of its Svelte source, added to Your components. This placement switches to it.'
       : isTheme
         ? count > 1
-          ? `You edit a copy, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it and follow its layout, styles and starting content.`
+          ? `You edit a copy, added to Your components. ${staying ? `These ${count} placements` : everyPlacement(count, true)} switch to it and follow its layout, styles and starting content.`
           : wide
             ? 'You edit a copy, added to Your components. This placement switches to it, so its layout, styles and starting content apply everywhere it shows, below.'
             : 'You edit a copy, added to Your components. This placement switches to it and follows its layout, styles and starting content.'
@@ -3515,14 +3515,20 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
         ? `Used once, inside ${once.label}`
         : `Used once, on ${once ? placeName(once) : 'this page'}`
       : reach.text.replace(/^./, (c) => c.toUpperCase());
+  // Only a component with properties lets a placement fill in text or images of its own; without any, every placement
+  // shows the design's own text, and only changes made separately on a page stay that placement's.
+  const fills = Object.keys(def.properties).length > 0;
   const details: Detail[] = [
     {
       kind: 'keep',
       icon: <ShieldCheck />,
-      text:
-        count > 1
-          ? 'Each placement keeps its own text, images and changes made on the page.'
-          : 'This placement keeps its own text, images and changes made on the page.'
+      text: fills
+        ? count > 1
+          ? 'Each placement keeps what is filled in on it, and changes made separately on the page.'
+          : 'This placement keeps what is filled in on it, and changes made separately on the page.'
+        : count > 1
+          ? `${everyPlacement(count, true)} use this design and its text. Changes made separately on the page are kept.`
+          : 'Changes made separately on the page are kept.'
     }
   ];
   if (isTheme)
@@ -3562,7 +3568,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
                 ? 'Making a copy…'
                 : isTheme
                   ? code && count > 1
-                    ? `Switch all ${count} and edit`
+                    ? `Switch ${staying ? `these ${count}` : everyCount(count)} and edit`
                     : 'Make a copy and edit'
                   : wide
                     ? 'Edit everywhere'
@@ -3687,7 +3693,7 @@ function TurnReview({
       aria-labelledby={headId}
       aria-busy={!current || undefined}
       // A key held down from the card that opened History repeats here too: only a fresh press acts.
-      onKeyDown={(e) => e.repeat && (e.key === 'Enter' || e.key === ' ') && e.preventDefault()}
+      {...ignoreHeldKey}
     >
       <h3 id={headId} ref={head} tabIndex={-1} data-autofocus>
         <Sparkles aria-hidden="true" />{' '}
@@ -4012,14 +4018,6 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const listRef = useRef<HTMLDivElement>(null);
   // Where History stands stays in sight: when its row is scrolled away, the line above the list offers to show it.
   const [nowSeen, setNowSeen] = useState(true);
-  // A name too long for its two lines can be focused, so the keyboard reaches its tooltip; one that fits takes no stop.
-  const nowWhat = useRef<HTMLParagraphElement>(null);
-  const [nowClamped, setNowClamped] = useState(false);
-  const nowLabel = all[cursor - 1]?.label;
-  useLayoutEffect(() => {
-    const el = nowWhat.current;
-    setNowClamped(!!el && el.scrollHeight > el.clientHeight + 1);
-  }, [nowLabel, active]);
   const [scrolled, setScrolled] = useState(false);
   const nowRow = useRef<HTMLLIElement | null>(null);
   const nowRef = useCallback((el: HTMLLIElement | null) => {
@@ -4161,19 +4159,15 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   // A row is aimed at by the pointer, or by focus the keyboard moved there: focus put on a row when History opens
   // marks nothing, so the list opens calm.
   const aimAt = (el: HTMLElement, key: string) => el.matches(':focus-visible') && setAim({ key, by: 'keys' });
-  // Where History stands: the change by its whole name, then when it was made and what is undone after it.
-  const undoneCount = all.length - cursor;
-  const nowName = cursor === 0 ? null : all[cursor - 1].label;
-  const nowWhere = [
-    cursor > 0 ? dayAndTime(all[cursor - 1].time) : null,
+  // Where History stands is the Current row; above the list goes what choosing a row does, which a list of names
+  // alone doesn't say: choosing a change takes back every change after it too, and an undone one brings back those
+  // before it.
+  const howTo =
     cursor === all.length
-      ? cursor > 0
-        ? 'the latest change'
-        : null
+      ? 'Choose a change to undo it and every change after it.'
       : cursor === 0
-        ? `${undoneCount === 1 ? 'the change' : `all ${undoneCount} changes`} undone`
-        : `${undoneCount} newer ${undoneCount === 1 ? 'change' : 'changes'} undone`
-  ].filter((w): w is string => !!w);
+        ? 'Choose a change to redo it and every change before it.'
+        : 'Choose a change to undo it and every change after it, or an undone one to redo it and every change before it.';
   // Who made a change is said only when someone other than you has made one; a run's chevron, or another's glyph,
   // takes a slot at the row's start, kept on every row so the names line up.
   const others = all.some((e) => e.source !== 'user' || !!e.guestName);
@@ -4203,14 +4197,9 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const who = whoOf(e);
     // Inside an open run, every change is told to the second once any two of them share a minute.
     const sameMinute = !!inRun && new Set(all.slice(inRun.from, inRun.to + 1).map((n) => clock(n.time))).size < inRun.size;
-    // A short comma list; a change from outside the app reads as words after "Undone", where a name keeps its capital.
-    const when = [
-      !e.applied && 'Undone',
-      !e.applied && e.source === 'system' ? 'outside the app' : who,
-      whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)
-    ]
-      .filter(Boolean)
-      .join(', ');
+    // Who and when, a short comma list after the name: secondary, so the preview of what choosing the row does takes
+    // its place. Whether it is undone is a status, said before the name with Current's badge, so it stays in view.
+    const when = [who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)].filter(Boolean).join(', ');
     const said = `${whole ? `${whole.size} changes, ${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : fullWhen(e.time)}${e.applied ? '' : ', undone'}`;
     return (
       <button
@@ -4227,22 +4216,31 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
         data-stop={id}
         onFocus={(ev) => ((focusedRow.current = ev.currentTarget), setStop(id), aimAt(ev.currentTarget, id))}
         onBlur={(ev) => (ev.relatedTarget && (focusedRow.current = null), setAim((a) => (a?.key === id && a.by === 'keys' ? null : a)))}
-        onMouseEnter={() => !locked && setAim({ key: id, by: 'pointer' })}
+        // The keyboard's row keeps the preview while its focus shows, so what the preview says and what Enter does
+        // never part: the pointer passing over another row doesn't take it, a press on one does.
+        onMouseEnter={() => !locked && !keyRow() && setAim({ key: id, by: 'pointer' })}
+        onPointerDown={() => !locked && setAim({ key: id, by: 'pointer' })}
         onMouseLeave={() => setAim((a) => (a?.key === id && a.by === 'pointer' ? (keyRow() ? { key: keyRow()!, by: 'keys' } : null) : a))}
         onClick={() => go(step.index, whole)}
       >
         {slot && <span className="history-step-slot">{!whole && !inRun && <ChangeGlyph e={e} />}</span>}
+        {/* A plain status, so the neutral badge, and first: a long name gives way before it does. */}
+        {current && (
+          <span className="badge" aria-hidden="true">
+            Current
+          </span>
+        )}
+        {!e.applied && (
+          <span className="badge" aria-hidden="true">
+            Undone
+          </span>
+        )}
         <Tooltip label={e.label} skip={untruncated}>
           <span className="history-step-label ellipsis">{e.label}</span>
         </Tooltip>
         {whole && (
           <span className="history-run-count" aria-hidden="true">
             ×{whole.size}
-          </span>
-        )}
-        {current && (
-          <span className="badge accent" aria-hidden="true">
-            Current
           </span>
         )}
         <span className="history-step-end" aria-hidden="true">
@@ -4327,23 +4325,10 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
         )}
         {entries.length > 0 && (
           <div className="history-now">
-            <Tooltip label={nowName ?? undefined} skip={untruncated}>
-              <p ref={nowWhat} className="history-now-what" tabIndex={nowClamped ? 0 : undefined}>
-                {nowName ? (
-                  <>
-                    Now at <strong>{nowName}</strong>
-                  </>
-                ) : (
-                  <strong>Before these changes</strong>
-                )}
-              </p>
-            </Tooltip>
-            <p className="history-now-where">
-              <Facts>{nowWhere.map((w, i) => (i ? w : w.charAt(0).toUpperCase() + w.slice(1)))}</Facts>
-              <button type="button" className="history-now-go" hidden={nowSeen} onClick={showNow}>
-                Show current position
-              </button>
-            </p>
+            <p className="history-now-what">{howTo}</p>
+            <button type="button" className="history-now-go" hidden={nowSeen} onClick={showNow}>
+              Show current position
+            </button>
           </div>
         )}
       </div>
@@ -4455,8 +4440,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                       onFocus={() => setStop('start')}
                     >
                       {slot && <span className="history-step-slot" />}
+                      <span className="badge">Current</span>
                       <span className="grow">Before these changes</span>
-                      <span className="badge accent">Current</span>
                     </li>
                   )}
                 </ol>

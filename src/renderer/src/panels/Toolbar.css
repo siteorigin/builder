@@ -873,14 +873,22 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /* Wide enough for "125%" with its insets, so the hover and open tiles hold any scale. The chevron keeps one place at
-     the button's end and the scale is set against it, as a column of figures is, so a scale changing with the window
-     (Fit) never moves the chevron, and the air the narrower scales leave falls between the width field and the
+  /* Wide enough for "125%" with its insets, or Fit's glyph and "100%" (Fit never draws larger), so the hover and open
+     tiles hold any scale and choosing Fit or a fixed scale never moves the controls beside it. The chevron keeps one
+     place at the button's end and the scale is set against it, as a column of figures is, so a scale changing with the
+     window (Fit) never moves the chevron, and the air the narrower scales leave falls between the width field and the
      figures. */
   .toolbar .zoom-btn {
-    width: 61px;
+    width: 72px;
     justify-content: flex-end;
     padding-inline: 4px 5px;
+  }
+  /* Fit to window's glyph, before the scale it works out: quiet, like the chevron, so the figures still lead. */
+  .toolbar .zoom-btn .zoom-fit {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--text-3);
   }
   /* While the canvas is shown other than as it would be by default, a dot at Zoom's corner says so, without moving the
      scale: reduced motion (#3491), and in the More trigger, a palette chosen in its menu, which has no glyph of its own

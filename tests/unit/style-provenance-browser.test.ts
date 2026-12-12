@@ -29,7 +29,7 @@ const ENTRY = [
   'window.store = useStore;',
   'window.opened = [];',
   'window.asked = [];',
-  "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve({ opacity: '0.8' })));",
+  "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve({ values: { opacity: '0.8' }, revision: null })));",
   'const design = { base: { opacity: 0.5 }, desktop: { opacity: 0.6 } };',
   'function Host() {',
   "  const [styles, setStyles] = useState({ base: { opacity: 0.8 }, phone: { opacity: 0.3 }, 'base:hover': { opacity: 0.9 } });",

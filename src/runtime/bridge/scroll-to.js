@@ -180,7 +180,7 @@ let smoothUntil = 0;
 let padSheet = null;
 /**
  * Scrolls `target` into view where landsAt says (`show`: asked for in so many words), noting a scroll that may
- * animate (`auto` follows the site's CSS), which endScrolling can then end. The browser's own scroll, which also
+ * animate (anything but `instant`), which endScrolling can then end. The browser's own scroll, which also
  * brings it into view inside a box that scrolls (a carousel's slide). Under the site's header the page's scroll
  * padding is set for the moment of the call, from a sheet of the bridge's that the page's own markup never shows:
  * the browser takes where the scroll ends as it starts.
@@ -276,7 +276,8 @@ export function scrollToDesc(desc, show, waiting = false, moved = false, instant
     scheduleRects();
   }
   if (fits) return true;
-  scrollShown(target, show, instant ? 'instant' : matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  // Reduced motion is 'instant', not 'auto': a site's own smooth scrolling would otherwise animate it.
+  scrollShown(target, show, instant || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
   return true;
 }
 /**
@@ -432,7 +433,8 @@ export function showChange(descs, change, waiting = false) {
     const clear = clearTop(target);
     bridge.shownHold = { desc, show: true, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: null, clear, change };
     scheduleRects();
-    scrollShown(target, true, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+    // Reduced motion is 'instant', not 'auto': a site's own smooth scrolling would otherwise animate it.
+    scrollShown(target, true, matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
     revealUntil = smoothUntil;
     return true;
   }

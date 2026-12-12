@@ -38,10 +38,12 @@ const overlaps = (a: AddBox, b: AddBox) =>
  * edge, then the trailing one, at the top of what shows of a box tall enough; off the box's top corners, then its
  * bottom ones; or under its bottom edge. Each place is taken only wholly within the page in view (`view`) and clear of
  * `avoid` (the site's header where it covers the page, the spacing handles as drawn, the selection's Add buttons); one
- * on the top or bottom edge moves along it past what is in its way, and one inside or beside the box down it. Null when
- * no place has room, or the box has no size: the toolbar's own grip still moves it.
+ * on the top or bottom edge moves along it past what is in its way, and one inside or beside the box down it. `words`
+ * are the page's lines of text in and around the box: a place on any of them is not taken at all, where moving it on
+ * would only take it onto the next line (and past what the page measured of them). Null when no place has room, or
+ * the box has no size: the toolbar's own grip still moves it.
  */
-export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: AddBox[] = []): MoveGripAt | null {
+export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: AddBox[] = [], words: AddBox[] = []): MoveGripAt | null {
   const S = MOVE_GRIP;
   const right = b.left + b.width;
   const bottom = b.top + b.height;
@@ -92,6 +94,7 @@ export function placeMoveGrip(b: AddBox, view: GripView, rtl = false, avoid: Add
       : [...avoid, ...edgeMids];
     let spot = at;
     for (let i = 0; i <= obstacles.length; i++) {
+      if (hit(spot, words).length) return null;
       const over = hit(spot, obstacles);
       if (!over.length) return inView(spot) && (!down || spot.top + S <= bottom) ? spot : null;
       if (along) {

@@ -50,7 +50,7 @@ import { checkSiteUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchCrawlerPolicy, blocksAiReaders, crawlerRules } from '@shared/crawler-policy';
 import { isSitePassword, shownPageMode } from '@shared/site-visibility';
-import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
+import { checkSearchEndpoint, checkSearchPathPrefix, SEARCH_ENDPOINT_REQUIRED } from '@shared/site-search';
 import { hasCode, headCodeProblem, codeProblemText, globalCssProblem } from '@shared/site-code';
 import { isIntegrationId, integration, integrationFieldProblem } from '@shared/integrations';
 import { VERIFICATION_SERVICES, readVerification, verificationService } from '@shared/site-verification';
@@ -807,6 +807,8 @@ function setSiteSearch(s: ProjectState['site'], patch: NonNullable<Op<'site.upda
   if (patch.endpoint !== undefined) {
     const check = checkSearchEndpoint(patch.endpoint);
     if (!check.ok) fail(check.message);
+    // Clearing the address while SearchSocket stays chosen would leave every search on the website failing.
+    if (!check.value && next.provider === 'searchsocket') fail(SEARCH_ENDPOINT_REQUIRED);
     if (check.value) next.endpoint = check.value;
     else delete next.endpoint;
   }

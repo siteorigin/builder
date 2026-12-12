@@ -112,7 +112,8 @@ export function DesignPicture({
   siteName = '',
   open,
   anyStyle,
-  nameStyle = !anyStyle
+  nameStyle = !anyStyle,
+  stylePreview
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -129,8 +130,23 @@ export function DesignPicture({
    * another of its theme's styles, named on the picture, rather than by no picture at all.
    */
   anyStyle?: boolean;
+  /**
+   * The design pictured alone, in the style it would be made in (a recommendation, the naming summary): a kit with no
+   * cover in that style is shown by a sheet of the style, said to be a style preview, rather than by another style's
+   * covers, a page sketched from the theme's small section thumbnails enlarged past what they were drawn for, or a
+   * blank mark.
+   */
+  stylePreview?: boolean;
 }) {
   const kit = theme.kits.find((k) => k.id === starter);
+  if (stylePreview && kit && !hasCovers(kit.coversIn(variation))) {
+    const styleId = variation || kit.variation;
+    const own = styleId ? theme.variations.find((v) => v.id === styleId) : undefined;
+    const style = shownVariation(theme, kit, variation ?? '') ?? { name: `${theme.name} default`, swatches: theme.swatches };
+    const type = own ? own.type : theme.type;
+    // A style with nothing to show (a catalogue default that lists no colours) keeps the picture there was.
+    if (style.swatches.length > 0 || type?.length) return <StylePreview name={style.name} swatches={style.swatches} type={type} />;
+  }
   if (!theme.download)
     return (
       <StarterPicture
@@ -140,6 +156,8 @@ export function DesignPicture({
         variation={variation}
         covers={kit?.coversIn(variation) ?? []}
         nameStyle={nameStyle}
+        // A card's picture is the card (tokens.css): a kit with no cover is drawn as its Home alone, edge to edge.
+        homeOnly={anyStyle}
       />
     );
   const none = (
@@ -186,19 +204,20 @@ export function ThemeLine({
   /** How many pages the design makes, said after its theme where its card has no description to say what it is. */
   pages?: number;
 }) {
+  // The status first, so a theme name cut short never hides it (docs/ui-copy.md).
   return (
     <span className="design-theme" id={id}>
+      {mark && designInstalled(theme) && (
+        <span className="badge design-installed">
+          <Check aria-hidden="true" />
+          Installed
+          <span className="sr-only">, </span>
+        </span>
+      )}
       <span className="design-theme-name">
         {theme.name} theme
         {pages ? `, ${pages === 1 ? '1 page' : `${pages} pages`}` : ''}
       </span>
-      {mark && designInstalled(theme) && (
-        <span className="badge design-installed">
-          <span className="sr-only">, </span>
-          <Check aria-hidden="true" />
-          Installed
-        </span>
-      )}
       {/* A pause before a description read after it. */}
       <span className="sr-only">.</span>
     </span>
@@ -220,19 +239,20 @@ export function designMarks(designs: readonly Design[], fresh?: ReadonlySet<stri
 }
 
 /**
- * A design's name on its card, with New beside it when it appeared since the Themes view was last opened, or recently
- * (#5149): the one mark meant to catch the eye, so it takes the accent, as the rail's New on Themes does.
+ * A design's name on its card, with New before it when it appeared since the Themes view was last opened, or recently
+ * (#5149): a plain status, the neutral badge, as the rail's New on Themes is, first so a name cut short never hides it.
+ * The accent stays for selection and the primary action.
  */
 export function DesignName({ name, id, newId, isNew }: { name: string; id: string; newId: string; isNew?: boolean }) {
   return (
     <span className="design-name">
-      <strong id={id}>{name}</strong>
       {isNew && (
-        <span className="badge accent design-new" id={newId}>
+        <span className="badge design-new" id={newId}>
           New
           <span className="sr-only">, </span>
         </span>
       )}
+      <strong id={id}>{name}</strong>
     </span>
   );
 }
@@ -243,7 +263,7 @@ export function DesignName({ name, id, newId, isNew }: { name: string; id: strin
  */
 export function CoverNew({ id }: { id: string }) {
   return (
-    <span className="badge accent design-new design-cover-new" id={id}>
+    <span className="badge design-new design-cover-new" id={id}>
       New
       <span className="sr-only">, </span>
     </span>
@@ -252,12 +272,18 @@ export function CoverNew({ id }: { id: string }) {
 
 /**
  * Where keyboard focus starts in a gallery inside `within`: its search when it offers one, else its first design, else
- * (its designs still loading, or none) the gallery itself, which hands focus on as soon as it has somewhere to start.
+ * (no design to show, the catalogue out of reach) the first way on its notice offers, Try again or a theme file, else
+ * (its designs still loading) the gallery itself, which hands focus on as soon as it has somewhere to start, else
+ * (loaded with no design, only themes without one) the host's way to start a blank site, marked `data-gallery-blank`
+ * wherever the host puts it, so focus never rests on a gallery that draws no ring for it.
  */
 export function galleryStart(within: ParentNode | null | undefined): HTMLElement | null {
   return (
     within?.querySelector<HTMLElement>('.np-gallery .np-search input') ??
     within?.querySelector<HTMLElement>('.np-gallery .design-card') ??
+    within?.querySelector<HTMLElement>('.np-gallery .np-offline-actions button:not(:disabled)') ??
+    within?.querySelector<HTMLElement>('.np-gallery[data-loading]') ??
+    within?.querySelector<HTMLElement>('[data-gallery-blank]:not(:disabled)') ??
     within?.querySelector<HTMLElement>('.np-gallery') ??
     null
   );
@@ -278,17 +304,57 @@ function DesignStyles({ design, id }: { design: Design; id: string }) {
     ...theme.variations.filter((v) => v.id !== kit.variation).map((v) => ({ key: v.id, name: v.name, swatches: v.swatches }))
   ];
   if (styles.length < 2) return null;
-  // Each style by the design's Home drawn in it (#5133), light or dark and its colours at a glance, or by its colours in
-  // small where it has no picture; named in words for a screen reader. A theme with many styles shows its first few, so
-  // none is drawn too small to read, and the count says how many there are.
+  // Each style by the design's Home drawn in it (#5133), light or dark and its colours at a glance, named in words for a
+  // screen reader. A theme with many styles shows its first few, and the count says how many there are. Where any of
+  // them has no picture, or the card is too narrow for a picture to be read (DesignGallery.css), each is its colours
+  // instead, as separate squared chips: a page drawn smaller than that is only a smudge.
+  const shown = styles.slice(0, STYLE_PICS_MAX).map((v) => ({ ...v, home: kit.coversIn(v.key || kit.variation)[0] }));
+  const pictured = shown.every((v) => v.home);
+  // As chips, the groups that don't fit the card wrap onto a line that is cut away (DesignGallery.css): how many are on
+  // the first line is measured, so those cut away are counted beside the rest (+2) rather than missed.
+  const lineRef = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState(shown.length);
+  useLayoutEffect(() => {
+    const line = lineRef.current;
+    if (!line) return;
+    const measure = () => {
+      const groups = [...line.children] as HTMLElement[];
+      const onFirstLine = () => {
+        const top = groups[0]?.offsetTop ?? 0;
+        return groups.filter((g) => g.offsetTop === top).length;
+      };
+      // Whether every group fits is asked of the whole width, with the count of those cut away (+1) set aside: the room
+      // it takes would otherwise keep the last group wrapped once the card is wide enough again, and so keep itself.
+      const rest = line.parentElement?.querySelector<HTMLElement>('.design-styles-rest') ?? null;
+      if (rest) rest.style.display = 'none';
+      let n = onFirstLine();
+      if (rest) rest.style.display = '';
+      if (rest && n < groups.length) n = onFirstLine();
+      setFit(n);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    return () => watch.disconnect();
+  }, [shown.length]);
+  const rest = fit < shown.length ? styles.length - fit : 0;
   return (
     <span className="design-styles" id={id}>
-      <span className="design-styles-pics" aria-hidden="true">
-        {styles.slice(0, STYLE_PICS_MAX).map((v) => {
-          const home = kit.coversIn(v.key || kit.variation)[0];
-          const mini = <StyleMini swatches={v.swatches} className="design-style-pic" />;
-          return <span key={v.key}>{home ? <KitCoverCard className="design-style-pic" pages={[home]} fallback={mini} /> : mini}</span>;
-        })}
+      <span className="design-styles-pics" aria-hidden="true" data-mode={pictured ? 'pics' : 'chips'} data-count={shown.length}>
+        <span ref={lineRef} className="design-styles-line">
+          {shown.map((v) => (
+            <span key={v.key} className="design-style">
+              {pictured && v.home && <KitCoverCard className="design-style-pic" pages={[v.home]} fallback={null} />}
+              <span className="np-swatches design-style-chips">
+                {v.swatches.slice(0, 3).map((c, k) => (
+                  <i key={k} style={{ background: c }} />
+                ))}
+              </span>
+            </span>
+          ))}
+        </span>
+        {rest > 0 && <span className="design-styles-rest">+{rest}</span>}
       </span>
       <span className="design-styles-count">
         {styles.length} styles<span className="sr-only">: {styles.map((v) => v.name).join(', ')}</span>
@@ -546,15 +612,42 @@ export function DesignGallery({
     onTheme(null);
   };
   // Focus left with what held it (a search or a card taken away as the designs changed), or held by the gallery itself
-  // while it had nothing to start on: it goes where the gallery starts. Focus anywhere else stays put, the dialog
-  // around the gallery included (a click on its other content).
+  // while it had nothing to start on: it goes where the gallery starts, as the designs change and as loading settles
+  // into a notice whose actions are the way on. Focus anywhere else stays put, the dialog around the gallery included
+  // (a click on its other content).
   const empty = found.length === 0 && !controls.search;
   useEffect(() => {
     const root = rootRef.current;
     const active = root?.ownerDocument.activeElement;
     if (!root || (active && active !== root.ownerDocument.body && active !== root)) return;
     galleryStart(root.parentElement)?.focus({ preventScroll: true });
-  }, [controls.search, found]);
+  }, [controls.search, found, notice, installing]);
+  // How many designs are in sight, in words a sighted person can read too (the status below says it aloud).
+  const countShown = !!notice && designs.length > 0 && (filtered || !showcase);
+  const countEl = (
+    <span className="np-gallery-count" aria-hidden="true">
+      {filtered ? `${found.length} of ${designs.length} designs` : designs.length === 1 ? '1 design' : `${designs.length} designs`}
+    </span>
+  );
+  // The second line: the theme, the order, the count and the starting points that are no design. Without a theme or an
+  // order to choose, there is no second line: the count and the other ways to start end the first line instead, so a
+  // small catalogue never has a line holding only a button.
+  const filterRow = controls.themes || sorting;
+  const otherStarts = others && (
+    <div className="np-other-starts">
+      {onBlank && (
+        // Outlined, as the Themes view's is: a way to start, not a filter, and plainly a button.
+        <button type="button" className="btn btn-sm" data-gallery-blank onClick={onBlank}>
+          Start from a blank site
+        </button>
+      )}
+      {onShowcase && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onShowcase}>
+          Component showcase
+        </button>
+      )}
+    </div>
+  );
   // The kinds of site to narrow the designs by, each a toggle.
   const kinds =
     controls.types && types.length > 0 ? (
@@ -581,14 +674,17 @@ export function DesignGallery({
       className="np-gallery"
       ref={rootRef}
       data-layout={controls.layout}
+      data-loading={notice ? undefined : ''}
       tabIndex={empty ? -1 : undefined}
       // A showcase is as wide as all its designs make it, whatever a search leaves of them, so its tools and its cards
       // share their edges and a narrowed showcase never moves.
       style={showcase ? ({ '--designs': Math.max(1, designs.length) } as CSSProperties) : undefined}
     >
-      {/* The tools over the designs, together, so a host can keep them in sight while the designs scroll under them. */}
+      {/* The tools over the designs, together, so a host can keep them in sight while the designs scroll under them. The
+          first line is what a newcomer knows: the words they have in mind and the kind of site they need. Which theme, and
+          the order, follow under it, with how many designs are in sight at its end. */}
       <div className="np-gallery-tools">
-        {(controls.search || controls.themes || sorting || others) && (
+        {(controls.search || (kinds && kindsRow) || (!filterRow && (countShown || others))) && (
           <div className="np-gallery-head">
             {controls.search && (
               <div className="search np-search">
@@ -628,6 +724,38 @@ export function DesignGallery({
                 )}
               </div>
             )}
+            {kinds && kindsRow && (
+              <KindsRow
+                count={types.length}
+                select={
+                  <label className="np-kind-field">
+                    <span className="field-label">Kind of site</span>
+                    <select
+                      className="select"
+                      aria-controls={`${uid}-designs`}
+                      value={type ?? ''}
+                      onChange={(e) => onType((e.target.value || null) as SiteType | null)}
+                    >
+                      <option value="">Any kind</option>
+                      {types.map((id) => (
+                        <option key={id} value={id}>
+                          {t(`siteType.${id}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                }
+              >
+                {kinds}
+              </KindsRow>
+            )}
+            {!filterRow && countShown && countEl}
+            {!filterRow && otherStarts}
+          </div>
+        )}
+        {kinds && !kindsRow && kinds}
+        {filterRow && (
+          <div className="np-gallery-filters">
             {controls.themes && (
               <select
                 className="select np-theme-filter"
@@ -662,61 +790,10 @@ export function DesignGallery({
                 </select>
               </label>
             )}
-            {/* How many designs are in sight, in words a sighted person can read too (the status below says it aloud). */}
-            {notice && designs.length > 0 && (filtered || !showcase) && (
-              <span className="np-gallery-count" aria-hidden="true">
-                {filtered
-                  ? `${found.length} of ${designs.length} designs`
-                  : designs.length === 1
-                    ? '1 design'
-                    : `${designs.length} designs`}
-              </span>
-            )}
-            {others && (
-              <div className="np-other-starts">
-                {onBlank && (
-                  // Outlined, as the Themes view's is: a way to start, not a filter, and plainly a button.
-                  <button type="button" className="btn btn-sm" onClick={onBlank}>
-                    Start from a blank site
-                  </button>
-                )}
-                {onShowcase && (
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={onShowcase}>
-                    Component showcase
-                  </button>
-                )}
-              </div>
-            )}
+            {countShown && countEl}
+            {otherStarts}
           </div>
         )}
-        {kinds &&
-          (kindsRow ? (
-            <KindsRow
-              count={types.length}
-              select={
-                <label className="np-kind-field">
-                  <span className="field-label">Kind of site</span>
-                  <select
-                    className="select"
-                    aria-controls={`${uid}-designs`}
-                    value={type ?? ''}
-                    onChange={(e) => onType((e.target.value || null) as SiteType | null)}
-                  >
-                    <option value="">Any kind</option>
-                    {types.map((id) => (
-                      <option key={id} value={id}>
-                        {t(`siteType.${id}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              }
-            >
-              {kinds}
-            </KindsRow>
-          ) : (
-            kinds
-          ))}
       </div>
       <GalleryNotice
         notice={notice}
@@ -729,6 +806,9 @@ export function DesignGallery({
       <div className="sr-only" role="status">
         {notice && narrowed ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
       </div>
+      <span className="sr-only" id={`${uid}-opens-preview`}>
+        {t('designs.opensPreview')}
+      </span>
       {found.length > 0 ? (
         <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs" data-layout={controls.layout}>
           {found.map((d, i) => (
@@ -741,7 +821,9 @@ export function DesignGallery({
                 aria-describedby={[
                   marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
                   `${uid}-${i}-theme`,
-                  showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : ''
+                  showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : '',
+                  // The visible Preview cue is hidden from a screen reader, so what a card does is said as Home's cards say it.
+                  `${uid}-opens-preview`
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -793,7 +875,7 @@ export function DesignGallery({
         </div>
       ) : notice && notice.kind !== 'no-theme' ? (
         <p className="np-empty" id={`${uid}-designs`}>
-          No site kits are available yet.{onBlank && ' Start from a blank site instead.'}
+          No ready-made designs are available yet.{onBlank && ' Start from a blank site instead.'}
         </p>
       ) : null}
     </div>
@@ -920,6 +1002,12 @@ const STACKED_BAR = 800;
  * height in New project. A host adds its own actions to the bar (`actions`), as the Themes view does with Back to
  * designs and Start with this design; New project keeps its own in its footer.
  */
+/** Where a preview was left: the kit's page looked at and the device chosen (null for its own). */
+export interface PreviewPlace {
+  page: { kit: string; page: string } | null;
+  device: StageDevice | null;
+}
+
 export function DesignPreview({
   theme,
   starter,
@@ -937,7 +1025,9 @@ export function DesignPreview({
   revealDetails,
   aside,
   asideActions,
-  blankAs
+  blankAs,
+  place,
+  onPlace
 }: {
   theme: DesignTheme;
   starter: StarterId;
@@ -978,6 +1068,10 @@ export function DesignPreview({
   asideActions?: ReactNode;
   /** What the blank site is called, and what it is said to be, where it has another name (THEME_SHELL, #5311). */
   blankAs?: BlankName;
+  /** Kept by the host, for a preview it shows again after a step away (New project's Back from naming the site): the
+   *  page and device it was left on. Without them the preview keeps its own. */
+  place?: PreviewPlace;
+  onPlace?: (place: PreviewPlace) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -1008,8 +1102,15 @@ export function DesignPreview({
   const covers = kit?.coversIn(drawnIn) ?? [];
   // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through, and
   // let go of once another starter is shown, so a kit chosen again opens on its Home as it did.
-  const [looked, setLooked] = useState<{ kit: string; page: string } | null>(null);
-  if (looked && looked.kit !== kit?.id) setLooked(null);
+  const [ownLooked, setOwnLooked] = useState<{ kit: string; page: string } | null>(null);
+  const looked = place ? place.page : ownLooked;
+  const setLooked = (page: { kit: string; page: string } | null) => (place && onPlace ? onPlace({ ...place, page }) : setOwnLooked(page));
+  if (!place && ownLooked && ownLooked.kit !== kit?.id) setOwnLooked(null);
+  // A host's page is let go of the same way, once the preview has drawn: the host's state is not set while this draws.
+  const lookedKit = looked?.kit;
+  useEffect(() => {
+    if (place && onPlace && lookedKit && lookedKit !== kit?.id) onPlace({ ...place, page: null });
+  }, [lookedKit, kit?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of kit lets the page go
   const coverPage = looked && looked.kit === kit?.id ? looked.page : null;
   // The pages the Page control offers: every page pictured in any of the design's styles, its own style's first, so the
   // control is the same whichever style is shown. The page looked at is chosen by its key (the first, Home, until
@@ -1027,7 +1128,9 @@ export function DesignPreview({
   const missingPage = pageKey && !page ? pageChoices.find((p) => p.key === pageKey) : undefined;
   // The device chosen, kept while other pages, styles and kits of the theme are looked at, and shown wherever the page
   // on show has a picture on it; elsewhere the page's own, until a page that has one is shown again.
-  const [device, setDevice] = useState<StageDevice | null>(null);
+  const [ownDevice, setOwnDevice] = useState<StageDevice | null>(null);
+  const device = place ? place.device : ownDevice;
+  const setDevice = (d: StageDevice | null) => (place && onPlace ? onPlace({ ...place, device: d }) : setOwnDevice(d));
   const has = (p: KitCoverPage, v: 'desktop' | 'phone') => !!(p[v] || p.full?.[v]);
   const shows = (p: KitCoverPage | undefined, d: StageDevice) => !!p && (d === 'both' ? has(p, 'desktop') && has(p, 'phone') : has(p, d));
   // With no picture of the page at all, the device chosen is kept as it was (the desktop until one is), none chosen anew.
@@ -1088,14 +1191,7 @@ export function DesignPreview({
     onVariation(next);
     styleGroup.current?.querySelectorAll<HTMLElement>('[role="radio"]')[ids.indexOf(next)]?.focus();
   };
-  const swatchRow = (swatches: readonly string[]) =>
-    swatches.length > 0 && (
-      <span className="np-swatches" aria-hidden="true">
-        {swatches.map((c, k) => (
-          <i key={k} style={{ background: c }} />
-        ))}
-      </span>
-    );
+  const swatchRow = (swatches: readonly string[]) => <StyleSwatches swatches={swatches} />;
   // A design's styles are chosen in sight of its pages, with the details folded: the one shown is checked.
   const stylePicker = !aside && styles.length > 1 && (
     <div className="np-details-styles">
@@ -1382,8 +1478,32 @@ export function DesignPreview({
     const at = rootRef.current?.ownerDocument.activeElement;
     if (!at || at === rootRef.current?.ownerDocument.body) headingRef.current?.focus();
   }, [designKeyNow, headingRef]);
+  // What last held focus in the preview, and whether it was one of its styles: the details moving beside the stage or
+  // under it as the room changes draw them anew, and focus taken with them goes to the same style chosen in the other
+  // layout, or from anything else that went (Design details, a section folded under the stage) to the design's name.
+  // Focus anywhere else stays put.
+  const held = useRef<{ el: HTMLElement; style: boolean } | null>(null);
+  const wasAside = useRef(!!aside);
+  useLayoutEffect(() => {
+    if (wasAside.current === !!aside) return;
+    wasAside.current = !!aside;
+    const doc = rootRef.current?.ownerDocument;
+    const was = held.current;
+    if (!doc || !was || was.el.isConnected) return;
+    const at = doc.activeElement;
+    if (at && at !== doc.body) return;
+    const style = was.style ? styleGroup.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') : null;
+    (style ?? headingRef.current)?.focus();
+  }, [aside, headingRef]);
   return (
-    <div className="np-preview" ref={rootRef} data-aside={aside ? '' : undefined}>
+    <div
+      className="np-preview"
+      ref={rootRef}
+      data-aside={aside ? '' : undefined}
+      onFocus={(e) => {
+        held.current = { el: e.target, style: !!styleGroup.current?.contains(e.target) };
+      }}
+    >
       <div
         ref={barRef}
         className={`np-stage-bar${barClassName ? ` ${barClassName}` : ''}`}
@@ -1511,19 +1631,64 @@ export function DesignPreview({
   );
 }
 
-/** A style with no picture of the page, in small: its surface, a line of type in its ink, and its accent. */
+/**
+ * A style by its colours, as separate squared chips in its picker's order (tokens.css): how the preview's style choices
+ * and a recommendation's style show it. Nothing for a style that lists no colours.
+ */
+export function StyleSwatches({ swatches }: { swatches: readonly string[] }) {
+  if (swatches.length === 0) return null;
+  return (
+    <span className="np-swatches" aria-hidden="true">
+      {swatches.map((c, k) => (
+        <i key={k} style={{ background: c }} />
+      ))}
+    </span>
+  );
+}
+
+/** A style with no picture of the page, in small: its surface, a line of type in its ink, and its brand colour. */
 export function StyleMini({ swatches, className = 'np-style-pic' }: { swatches: readonly string[]; className?: string }) {
-  const [surface, ink, accent] = swatches;
+  const [surface, ink, brand] = swatches;
   return (
     <span className={`${className} np-style-mini`} aria-hidden="true" style={{ background: surface, color: ink } as CSSProperties}>
       <span className="np-style-mini-type">Aa</span>
-      {accent && <i style={{ background: accent }} />}
+      {brand && <i style={{ background: brand }} />}
+    </span>
+  );
+}
+
+/**
+ * A design's picture in a style it has no cover in, where it is pictured alone (a recommendation, the naming summary):
+ * a compact sheet in the style's own background and ink, its name in its heading font, a line in its text font, and its
+ * colours as squared chips, labelled a style preview so it never reads as a page that failed to draw. Decorative: the
+ * style is named in words beside it.
+ */
+function StylePreview({ name, swatches, type }: { name: string; swatches: readonly string[]; type?: readonly StyleFont[] }) {
+  const [surface, ink] = swatches;
+  const display = type?.find((f) => f.role === 'display' || f.role === 'both');
+  const body = type?.find((f) => f.role === 'body' || f.role === 'both');
+  return (
+    <span className="starter-art style-preview" aria-hidden="true" style={{ '--sheet-bg': surface, '--sheet-ink': ink } as CSSProperties}>
+      <span className="style-preview-label">Style preview</span>
+      <span className="style-preview-heading" style={{ fontFamily: display?.stack }}>
+        {name}
+      </span>
+      <span className="style-preview-text" style={{ fontFamily: body?.stack }}>
+        {type?.length ? 'Your pages in its colors and type.' : 'Your pages in its colors.'}
+      </span>
+      {swatches.length > 0 && (
+        <span className="style-preview-swatches">
+          {swatches.map((c, i) => (
+            <i key={i} style={{ background: c }} />
+          ))}
+        </span>
+      )}
     </span>
   );
 }
 
 /** What each colour a style shows stands for, in its picker's order (variationSwatches). */
-const SWATCH_ROLES = ['Background', 'Text', 'Accent'];
+const SWATCH_ROLES = ['Background', 'Text', 'Brand', 'Accent'];
 /** What a style's font is set for, as a heading over its name. */
 const FONT_FOR: Record<StyleFont['role'], string> = { display: 'Headings', body: 'Text', both: 'Headings and text' };
 
@@ -1545,7 +1710,7 @@ function StyleSheet({
   fonts: readonly string[];
   note: string;
 }) {
-  const [surface, ink, accent] = swatches;
+  const [surface, ink, brand, accent = brand] = swatches;
   const display = type?.find((f) => f.role === 'display' || f.role === 'both');
   const body = type?.find((f) => f.role === 'body' || f.role === 'both');
   return (
@@ -1618,26 +1783,40 @@ export const THEME_SHELL: BlankName = {
   about: 'The theme’s styles and its shared header and footer, with no starter pages or sample pictures. Your website’s pages fill it.'
 };
 
-/** The design chosen, carried to the second step: its picture and names, and the way back to change it. */
+/**
+ * The design chosen, carried to the second step: its picture and names, and the way back to change it. Without
+ * `onChange` (the project being made from it) it only says which design it is, and `siteName` is drawn on a starter
+ * the app pictures itself.
+ */
 export function DesignSummary({
   theme,
   starter,
   variation,
   onChange,
-  blankAs
+  blankAs,
+  siteName
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation: string;
-  onChange: () => void;
+  onChange?: () => void;
   blankAs?: BlankName;
+  siteName?: string;
 }) {
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
   const name = kit?.name ?? (starter === 'blank' ? (blankAs?.name ?? 'Blank site') : 'Component showcase');
   const style = starter === 'showcase' ? undefined : shownVariation(theme, kit, variation);
   return (
     <div className="np-summary">
-      <DesignPicture theme={theme} starter={starter} variation={variation || kit?.variation || undefined} open nameStyle={false} />
+      <DesignPicture
+        theme={theme}
+        starter={starter}
+        variation={variation || kit?.variation || undefined}
+        siteName={siteName}
+        open
+        nameStyle={false}
+        stylePreview
+      />
       <div className="np-summary-copy">
         <span className="field-label">Design</span>
         <strong className="np-summary-name">{name}</strong>
@@ -1652,9 +1831,11 @@ export function DesignSummary({
             <span className="kit-variation-name">{style.name}</span>
           </span>
         )}
-        <button type="button" className="link-btn np-change" onClick={onChange}>
-          Change design
-        </button>
+        {onChange && (
+          <button type="button" className="link-btn np-change" onClick={onChange}>
+            Change design
+          </button>
+        )}
       </div>
     </div>
   );

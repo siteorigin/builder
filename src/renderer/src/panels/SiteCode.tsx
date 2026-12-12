@@ -37,7 +37,7 @@ import {
   type VerificationService
 } from '@shared/site-verification';
 import { customCssField, htmlField } from '../components/CodePaint';
-import { ChoiceField, DraftInput, Field, goToCode, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
+import { ChoiceField, DraftInput, Field, goToCode, Segmented, SwitchRow, useLockedFields, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { api, setState } from '../store';
@@ -350,22 +350,19 @@ function typedProblem({ fields }: Integration, field: IntegrationField, value: s
 }
 
 /**
- * An integration's way to its service (#3616): its site, to sign up or open the dashboard, and the docs page that says
- * where its setting is found. `setup`: it is added or being added, so it also says anything the service needs set on its
- * side to count properly.
+ * An integration's setup help (#3616), shown only while it is added or being added, next to its settings: anything the
+ * service needs set on its side to count properly, and the docs page that says where its setting is found. Its own site
+ * is its name's link, in every row.
  */
-function IntegrationLinks({ integration: { id, name, fields, links, setup }, setup: shown }: { integration: Integration; setup: boolean }) {
+function IntegrationLinks({ integration: { id, name, fields, links, setup } }: { integration: Integration }) {
   return (
     <div className="site-integration-links">
-      {shown && setup && (
+      {setup && (
         <p className="site-integration-setup" id={`integration-${id}-setup`}>
           {setup}
         </p>
       )}
       <div className="site-integration-link-row">
-        <button type="button" className="link-btn site-integration-link" onClick={() => void api.app.openExternal(links.service)}>
-          Open {name} <ExternalLink size={12} aria-hidden />
-        </button>
         <button type="button" className="link-btn site-integration-link" onClick={() => void api.app.openExternal(links.setting)}>
           Where to find the {settingName(fields[0])}
           <span className="sr-only"> for {name}</span> <ExternalLink size={12} aria-hidden />
@@ -417,6 +414,8 @@ export function IntegrationFields({
   onChange: (patch: Record<string, unknown>) => unknown;
 }) {
   const added = addedIntegrations(site);
+  // Read-only (a project open to read only): services are searched and their settings read, never added or removed.
+  const locked = useLockedFields();
   // The integration being added, and what is typed for it, by setting.
   const [adding, setAdding] = useState<string | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -514,6 +513,8 @@ export function IntegrationFields({
             autoComplete="off"
             spellCheck={false}
             value={query}
+            // Emptied, its Escape leaves Site settings, as from any other field there (Editor's key handler).
+            data-escape-exits
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
               // Escape clears what is typed; with nothing typed it goes on, as from any other field.
@@ -609,7 +610,16 @@ export function IntegrationFields({
               >
                 <div className="site-integration-head">
                   <div className="site-integration-name">
-                    <span id={`integration-${id}`}>{name}</span>
+                    {/* The name is the way to the service's site, to sign up or open its dashboard: one quiet link a row
+                        rather than a second line of them, so the list reads as its services and their Add buttons. */}
+                    <button
+                      type="button"
+                      className="link-btn site-integration-service"
+                      onClick={() => void api.app.openExternal(integration.links.service)}
+                    >
+                      <span className="sr-only">Open </span>
+                      <span id={`integration-${id}`}>{name}</span> <ExternalLink size={12} aria-hidden />
+                    </button>
                     <span className="site-integration-summary" id={`integration-${id}-summary`}>
                       {usable
                         ? `${integrationStatus(site)}${integration.status ? ` ${integration.status(usable)}` : ''}`
@@ -627,6 +637,7 @@ export function IntegrationFields({
                       type="button"
                       className="btn btn-sm site-integration-toggle"
                       aria-describedby={`integration-${id}-summary`}
+                      disabled={locked}
                       onClick={() =>
                         void (async () => {
                           const to = { id, added: false };
@@ -645,7 +656,7 @@ export function IntegrationFields({
                         type="button"
                         className="btn btn-sm site-integration-toggle"
                         aria-describedby={`integration-${id}-summary`}
-                        disabled={saving}
+                        disabled={saving || locked}
                         onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}
                       >
                         Add<span className="sr-only"> {name}</span>
@@ -653,7 +664,7 @@ export function IntegrationFields({
                     )
                   )}
                 </div>
-                <IntegrationLinks integration={integration} setup={on || adding === id} />
+                {(on || adding === id) && <IntegrationLinks integration={integration} />}
                 {on &&
                   fields.map((field) => {
                     const stored = raw(field);

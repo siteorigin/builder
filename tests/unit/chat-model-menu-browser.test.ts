@@ -397,9 +397,12 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // Offered to everyone, it is not a provider set up: the chat still leads with connecting, and offers it first.
     await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
     const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
-    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-note');
-    expect(await page.locator('#chat-free-tier-note').innerText()).toBe('SiteOrigin receives your messages.');
-    await page.getByRole('button', { name: 'Connect a provider', exact: true }).waitFor();
+    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-note chat-free-tier-disclosure');
+    expect(await page.locator('#chat-free-tier-note').innerText()).toBe('No key needed. The free tier has usage limits.');
+    expect(await page.locator('#chat-free-tier-disclosure').innerText()).toBe(
+      'If you choose free SiteOrigin AI, SiteOrigin receives your messages.'
+    );
+    await page.getByRole('button', { name: 'Use your own key or local model', exact: true }).waitFor();
     // Showing the offer asks the service for nothing.
     expect(await calls('ai.testProvider')).toEqual([]);
     await use.click();
@@ -428,7 +431,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
     const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
-    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-problem chat-free-tier-note');
+    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-problem chat-free-tier-note chat-free-tier-disclosure');
     expect((await page.locator('#chat-free-tier-problem').innerText()).trim()).toBe(
       'Your free SiteOrigin AI allowance is used up for now.'
     );

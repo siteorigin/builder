@@ -11,7 +11,8 @@ import {
   isEntryStructuredType
 } from '@shared/entry-structured-data';
 import { hasDetailPages } from '@shared/collections';
-import { entryRoute } from '@shared/collections';
+import { entryRoute, isScheduledEntry } from '@shared/collections';
+import { entryProtected } from '@shared/route-protection';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -21,11 +22,11 @@ import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
 import { getState, useStore } from '../store';
 import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-session';
 import { ImageEditor } from './PropEditors';
-import { openSiteSharing, useCropWarning } from './SharingPreview';
+import { SiteSettingLink, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { entryNounLower } from '@shared/content';
 import { postSeoEdit, type PostSeoChange, type PostSeoEdit } from '../lib/post-seo';
-import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
+import { DescriptionHint, LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 import type { SeoFieldSection } from './PageSearchFields';
 
 /**
@@ -85,6 +86,9 @@ export function PostSearchFields({
   const route = entryRoute(collection, entry);
   const ownUrl = base && route !== undefined ? base + routeUrl(route) : null;
   const published = entry.draft === false;
+  // Out of drafts but waiting for its time (#5504): the website leaves it out until the first publish after then.
+  const scheduled = isScheduledEntry(entry);
+  const passworded = entryProtected(state, collection.settings.id);
   // What one entry is called in a sentence: "post", or the collection's own noun.
   const noun = entryNounLower(collection);
   const isImage = (id: string | null | undefined): id is string =>
@@ -168,7 +172,7 @@ export function PostSearchFields({
             <Field
               label="Description"
               action={aiFor('description')}
-              hint={<LengthMeter kind="description" doc={doc} />}
+              hint={<DescriptionHint doc={doc} docKey={home} inherited={!entry.excerpt?.trim() && !!siteDescription} noun={noun} />}
               info={`What search results and link previews show under the title. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} ${
                 entry.excerpt?.trim() ? `the ${noun}’s excerpt` : `the site’s description (this ${noun} has no excerpt)`
               }.${guestNote}`}
@@ -215,9 +219,7 @@ export function PostSearchFields({
             {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
             {!seo.socialImage && !featured && !hostLocked && (
               <div className="field-hint seo-image-status">
-                <button type="button" className="link-btn" onClick={() => openSiteSharing('socialImage')}>
-                  {siteImage ? 'Change site image' : 'Set a site image'}
-                </button>
+                <SiteSettingLink field="socialImage" label={siteImage ? 'Change site image' : 'Set a site image'} />
               </div>
             )}
             {crop && (
@@ -236,9 +238,17 @@ export function PostSearchFields({
             checked={!!seo.noindex}
             onChange={(v) => void change({ kind: 'noindex', on: v })}
             label="Hide from search engines"
-            hint={seo.noindex && published ? 'Anyone with the address can still open it' : undefined}
+            hint={
+              // A password protected collection's entries (#5515) are left out whatever the switch says. A scheduled
+              // entry is not on the website yet, so nobody can open it at its address until its first publish.
+              passworded
+                ? 'Its collection requires a password, so search engines are asked not to list it whatever this says.'
+                : seo.noindex && published && !scheduled
+                  ? 'Anyone with the address can still open it'
+                  : undefined
+            }
             info={
-              published
+              published && !scheduled
                 ? 'When on, search engines are asked not to list it, and the sitemap leaves it out. Anyone with the address can still open it.'
                 : 'When on, once it is published, search engines are asked not to list it, and the sitemap leaves it out.'
             }

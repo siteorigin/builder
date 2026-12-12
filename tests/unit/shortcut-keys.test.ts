@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composerKeyHint, sendKeyDetail, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
+import { composerKeyHint, queueKeyLabel, sendKeyDetail, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
 
 describe('shortcut hints for each platform', () => {
   it('keeps the Mac glyphs on a Mac', () => {
@@ -63,5 +63,15 @@ describe('shortcut hints for each platform', () => {
     // With Enter starting a new line, it never steers: only the queue key is said.
     expect(composerKeyHint('darwin', false, 'steer')).toBe('⌘↩ to queue');
     expect(composerKeyHint('linux', false, 'steer')).toBe('Ctrl+Enter to queue');
+    // A message the request can't take is queued by Enter too, and the hint says so where it would say steer.
+    expect(composerKeyHint('darwin', true, 'queue')).toBe('↩ to queue');
+    expect(composerKeyHint('win32', true, 'queue')).toBe('Enter to queue');
+  });
+
+  it('names the key that queues a message the running request can’t take, as the Enter choice sets it', () => {
+    expect(queueKeyLabel('darwin', true)).toBe('↩');
+    expect(queueKeyLabel('win32', true)).toBe('Enter');
+    expect(queueKeyLabel('darwin', false)).toBe('⌘↩');
+    expect(queueKeyLabel('linux', false)).toBe('Ctrl+Enter');
   });
 });

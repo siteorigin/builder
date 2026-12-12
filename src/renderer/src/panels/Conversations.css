@@ -61,7 +61,27 @@
     gap: 2px;
     min-width: 0;
   }
+  /* Status leads the name (a request working or waiting, Unread), as in the switcher: the name shrinks, the badges
+     never do. */
+  .conversation-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .conversation-status {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .conversation-status .badge {
+    height: 18px;
+    padding: 0 6px;
+  }
   .conversation-title {
+    min-width: 0;
     font-weight: 500;
   }
   .conversation-prompt {

@@ -30,6 +30,8 @@ import {
   setEditorOpener,
   setPageOpener,
   getState,
+  leaveSeoView,
+  leaveSiteSettings,
   inspectorFocusRequest,
   noteDeletion,
   ownSince,
@@ -3089,6 +3091,24 @@ export async function openFromSeoView(
     const tab = s.leftTab;
     if (s.snapshot?.workspaceKey === workspaceKey && tab && s.workspace !== 'seo')
       document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+  });
+}
+
+/**
+ * Close the SEO view or Site settings, by its Close button and by Escape alike: leave it for where it was opened from
+ * (closeDestination), and leave focus where the author can carry on. A destination that puts focus somewhere itself
+ * (the SEO overview's last row) keeps it; otherwise focus lands on the closed workspace's rail button, where it opens
+ * from, never on nothing.
+ */
+export function closeWorkspace(w: 'seo' | 'site') {
+  const from = typeof document === 'undefined' ? null : document.activeElement;
+  if (w === 'seo') leaveSeoView();
+  else leaveSiteSettings();
+  if (typeof document === 'undefined') return;
+  requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now !== document.body && now !== from && now.isConnected && !now.closest('[hidden]')) return;
+    document.querySelector<HTMLElement>(`.rail [data-rail="${w}"]`)?.focus();
   });
 }
 

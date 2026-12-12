@@ -10,7 +10,7 @@ import { placeGhost } from './ghost.js';
 import { handlePartsReport, layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
-import { nearbyBoxes } from './nearby.js';
+import { nearbyBoxes, ownBoxes } from './nearby.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
 import { reconcileHidden } from './hidden-reveal.js';
@@ -151,6 +151,8 @@ export function sendRects() {
   const hov = shown ? [shown.box] : [];
   // What the element's name would cover, above or below it: none for a placement's empty slot, whose name is inside it.
   const nearby = shown && typeof bridge.hovered.slot !== 'string' ? nearbyBoxes(shown.el, shown.box) : [];
+  // What the name would cover inside it, where a tall container carries it.
+  const within = shown && typeof bridge.hovered.slot !== 'string' ? ownBoxes(shown.el, shown.box) : [];
   // A divider between items is not part of the item it follows.
   const rev = revealRoots()
     .filter((el) => !isSeparator(el))
@@ -218,6 +220,12 @@ export function sendRects() {
   const queryWidth = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined ? queryWidthOf(selEls[first]) : undefined;
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
+  // The lines of text around the selection and inside it, near its top and foot, while editing: the grip on its outline
+  // keeps off them, and so does the outline of a design's root no taller than a line or two. Text alone: a grip over a
+  // picture still leaves it seen. Measured on its first box, as the grip and the spacing handles are.
+  const selWords = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined;
+  const selNearby = selWords ? nearbyBoxes(selEls[first], selBoxes[first], false) : [];
+  const selWithin = selWords ? ownBoxes(selEls[first], selBoxes[first], false) : [];
   const report = {
     selected: [...sel, ...anchors],
     selectedDesc: bridge.selected,
@@ -225,6 +233,9 @@ export function sendRects() {
     hovered: hov,
     hoveredDesc: bridge.hovered,
     ...(nearby.length ? { nearby } : {}),
+    ...(within.length ? { within } : {}),
+    ...(selNearby.length ? { selNearby } : {}),
+    ...(selWithin.length ? { selWithin } : {}),
     revealed: rev,
     spacing,
     ...(queryWidth !== undefined ? { queryWidth } : {}),

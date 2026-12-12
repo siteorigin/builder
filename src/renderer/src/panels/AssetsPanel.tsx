@@ -67,6 +67,8 @@ import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { useAltWriter } from '../components/AltWriter';
+import { setOpenAsset } from '../lib/open-asset';
+import { usePanelAway } from '../lib/hideable';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
@@ -1163,6 +1165,19 @@ const lineText = (t: string) => t.replace(/\r\n?/g, '\n').trim();
 /** The most images selected at once (#4636): Select all, Convert… and Remove each work on up to this many. */
 const BATCH_CAP = 100;
 
+/**
+ * Holds the toolbar's Publish outlined while placing the image shown is the filled action here (`on`), and lets it go
+ * when that changes, the panel goes out of sight or the image's details go: one filled action at a time.
+ */
+function PlacePrimary({ on: shown }: { on: boolean }) {
+  const on = shown && !usePanelAway();
+  useEffect(() => {
+    if (getState().assetPrimary !== on) setState({ assetPrimary: on });
+  }, [on]);
+  useEffect(() => () => void (getState().assetPrimary && setState({ assetPrimary: false })), []);
+  return null;
+}
+
 /** `narrow`: the sidebar is drawn under 240px wide, so the header drops the image count. */
 export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const snap = useStore((s) => s.snapshot);
@@ -1471,6 +1486,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const hostShown =
     !remoteShell && !choosing && !picking && shownSource !== PROJECT_SOURCE && !!mediaHosts.connections?.some((c) => c.id === shownSource);
   const widens = !replacing && !choosing && section === 'images' && !hostShown;
+  // The project's file open here is offered first in an image field's chooser while its details stay open, and no
+  // longer once they close or the panel goes (lib/open-asset).
+  const openId = sel && !hostShown && !picking ? sel.id : null;
+  useEffect(() => {
+    setOpenAsset(openId);
+    return () => setOpenAsset(null);
+  }, [openId]);
   useEffect(() => {
     if (wide && !widens) setState({ assetsExpanded: null });
   }, [wide, widens]);
@@ -3339,6 +3361,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     // Copies that are there but can't be shown (#1459), named so the author knows which file it is.
     const broken = gone?.damaged ?? [];
     const placement = imagePlacement();
+    // Placed straight on the page, the picture comes in a section of its own (elementWhere), and the button says so.
+    const newSection = !!placement.at && placement.at.owner.kind === 'page' && !placement.at.parentId;
     const offer = webPlan && 'format' in webPlan ? webPlan : null;
     // Only a picture copies are made of, of a known size, can be cropped or turned (#1932).
     const editSource = editSourceOf(sel);
@@ -3489,6 +3513,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </p>
           {(editable || !gone?.original) && (
             <div className="asset-edit-row">
+              {/* What the file's tools reach is said where they are, not only in their tooltips: every place it is used. */}
+              {used > 0 && (
+                <p className="asset-meta asset-edit-scope" data-testid="asset-edit-scope">
+                  Changes to the file show in {onePlace ? 'the place' : `all ${places.length || used} places`} it is used.
+                </p>
+              )}
               {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
               {!gone?.original && (
                 <Tooltip
@@ -3806,32 +3836,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </p>
         )}
         <div className="asset-place">
-          {/* The two ways to use the picture, sharing the one line under them. It is placed only once its files are whole,
-              as Replace everywhere and the gallery picker require; while a missing file or an alt text check asks for
-              something, placing it again is not the next step, so it gives up the primary. */}
-          <div className="asset-place-actions">
-            <button
-              className={`btn btn-sm${gone || altToCheck.length ? '' : ' btn-primary'}`}
-              disabled={!placement.at || !!gone}
-              aria-describedby="asset-place-where"
-              onClick={() => void place()}
-            >
-              <ImageDown /> {placing ? 'Placing…' : 'Place on page'}
-            </button>
-            {/* Only the image's ID and name go to the AI; the picture stays on this computer. */}
-            {aiOn && (
-              <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
-                <button
-                  className="btn btn-sm btn-ghost asset-to-chat"
-                  disabled={!!gone?.original}
-                  aria-describedby={gone?.original ? 'asset-place-where' : undefined}
-                  onClick={() => attachToChat(snap.workspaceKey, sel.id)}
-                >
-                  <Sparkles /> Use in AI chat
-                </button>
-              </Tooltip>
-            )}
-          </div>
+          <PlacePrimary on={!!placement.at && !gone && !altToCheck.length} />
+          {/* Placing the picture, with where it goes right under the button. The button says when it makes a section of
+              its own, so it is never mistaken for filling a picture field the Inspector shows. It is placed only once its
+              files are whole, as Replace everywhere and the gallery picker require; while a missing file or an alt text
+              check asks for something, placing it again is not the next step, so it gives up the primary. */}
+          <button
+            className={`btn btn-sm${gone || altToCheck.length ? '' : ' btn-primary'}`}
+            disabled={!placement.at || !!gone}
+            aria-describedby="asset-place-where"
+            onClick={() => void place()}
+          >
+            <ImageDown /> {placing ? 'Placing…' : newSection ? 'Add as new section' : 'Place on page'}
+          </button>
           <p className="asset-why" id="asset-place-where" data-testid="asset-place-where">
             {gone?.original ? (
               'Locate the file to place this image or use it in AI chat.'
@@ -3839,7 +3856,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               `Make the missing ${copies === 1 ? 'copy' : 'copies'} again to place this image.`
             ) : placement.at ? (
               <>
-                Goes {placement.where.lead} <b>{placement.where.target}</b>
+                {capitalize(newSection ? placement.where.lead.replace(/^in a new section /, '') : placement.where.lead)}{' '}
+                <b>{placement.where.target}</b>
                 {placement.where.within ? (
                   <>
                     {' in '}
@@ -3852,6 +3870,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               placement.reason
             )}
           </p>
+          {/* Only the image's ID and name go to the AI; the picture stays on this computer. Apart from placing it, so the
+              line above is about the primary alone. */}
+          {aiOn && (
+            <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
+              <button
+                className="btn btn-sm btn-ghost asset-to-chat"
+                disabled={!!gone?.original}
+                aria-describedby={gone?.original ? 'asset-place-where' : undefined}
+                onClick={() => attachToChat(snap.workspaceKey, sel.id)}
+              >
+                <Sparkles /> Use in AI chat
+              </button>
+            </Tooltip>
+          )}
         </div>
         <section className="asset-fields" aria-labelledby="asset-fields-title">
           <h5 id="asset-fields-title">Details</h5>

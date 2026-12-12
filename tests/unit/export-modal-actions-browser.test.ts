@@ -778,9 +778,12 @@ const addAccountSteps = async (card: Locator, host: string, field: string, make:
 
 /** Cancel beside Test and connect closes the steps, with nothing typed kept, and focus goes back to what opened them. */
 const cancelAddAccount = async (card: Locator, field: string) => {
-  // Tested empty first: what that says is of the account being added, and goes with it.
-  await card.locator('.host-panel-row').getByRole('button', { name: 'Test and connect', exact: true }).click();
-  await expect.poll(() => card.getByRole('alert').count()).toBe(1);
+  // With nothing pasted, Test and connect waits for a token instead of answering the empty field with an error.
+  const test = card.locator('.host-panel-row').getByRole('button', { name: 'Test and connect', exact: true });
+  expect(await test.getAttribute('aria-disabled')).toBe('true');
+  // Enter in the empty field asks nothing either.
+  await card.getByLabel(field, { exact: true }).press('Enter');
+  expect(await card.getByRole('alert').count()).toBe(0);
   await card.getByLabel(field, { exact: true }).fill('token-typed-then-cancelled');
   await card.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect.poll(() => card.getByLabel(field, { exact: true }).count()).toBe(0);
@@ -1247,7 +1250,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
     // not on the line (#2866): the notice is behind the fold.
     expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ contact details are still from the starter\.$/
+      /^Visitors using \d+ starter contact details? won’t reach you\.$/
     );
     expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
     await openChecks(page);
@@ -1798,7 +1801,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // behind it.
     const checks = page.getByTestId('publish-checks');
     expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^\d+ contact details are still from the starter\.$/
+      /^Visitors using \d+ starter contact details? won’t reach you\.$/
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
@@ -1862,10 +1865,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const toggle = checks.locator('.publish-checks-toggle');
     const lead = checks.locator('#publish-checks-line .publish-checks-lead');
     const mark = checks.locator('.publish-checks-mark');
-    // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark in amber.
-    await expect.poll(() => lead.innerText()).toBe('3 warnings and 1 sample item to replace or keep.');
+    // Folded, the line leads with the warnings, with a warning's mark in amber, and names the sample content after them.
+    await expect.poll(() => lead.innerText()).toBe('3 warnings.');
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
+      '1 sample item to replace or keep. Optional, with more suggestions inside.'
+    );
     expect(await checks.getAttribute('class')).toContain('is-advisory');
     expect(await mark.getAttribute('class')).toContain('lucide-triangle-alert');
     expect(await ink('.publish-checks-mark')).toBe(await amber());
@@ -1888,7 +1893,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
     // export the result calls them problems and warnings, as the status bar and Project health do.
     await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
-    await expect.poll(() => lead.textContent()).toBe('1 problem, 3 warnings and 1 sample item to replace or keep.');
+    await expect.poll(() => lead.textContent()).toBe('1 problem and 3 warnings.');
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
     await page.evaluate(
@@ -4993,6 +4998,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
     expect(await outcome.getByRole('button', { name: 'Try it in a subfolder' }).count()).toBe(0);
     expect(await outcome.getByRole('button', { name: 'Back up and replace the site' }).getAttribute('class')).toContain('btn-primary');
+    // Focus comes to the safe answer, so an Enter never replaces the app already there.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Keep existing site');
   });
 
   it('gives the Setup Node.js App values for an app under a path that an FTP account limited to its folder reaches, and says why a server can’t run one (#3343)', async () => {
@@ -5413,6 +5420,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     );
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    // Focus comes to the safe answer: trusting a server is never what Enter does.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Don’t publish');
     // The fingerprint is part of what the button is described by.
     const describedBy = (await outcome
       .getByRole('button', { name: 'Trust this server and publish' })
@@ -6238,6 +6247,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => announced()).toBe(message);
     expect(await alerted()).toBe('');
     expect(await outcome.innerText()).toContain(message);
+    // Focus comes to the safe answer, never to the one that replaces what visitors see.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Keep live site');
     // What it serves can be opened first.
     await outcome.getByRole('button', { name: 'Open live site' }).click();
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', live.url]]);
@@ -7634,9 +7645,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('opens the destinations over the dialog, every one in full, without scrolling the dialog away from its select (#3774)', async () => {
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
-    // A short window, where the list hangs below the dialog's fold.
+    // A short window, where the list hangs below the dialog's fold. In Developer mode the site type is chosen above the
+    // host picker, so the select is brought up to the top of the body, just under the tab band that stays in view, as
+    // an author scrolling to it would: there the window has room below it for the whole list.
     await page.setViewportSize({ width: 1100, height: 640 });
-    await destinationSelect(page).scrollIntoViewIfNeeded();
+    await destinationSelect(page).evaluate((el) =>
+      (el as unknown as { scrollIntoView(o: { block: string }): void }).scrollIntoView({ block: 'start' })
+    );
     const scrolled = () => page.evaluate<number>(`document.querySelector('[role="dialog"] .modal-body').scrollTop`);
     const before = await scrolled();
     await destinationSelect(page).click();
@@ -8965,7 +8980,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const hint = () => netlify().locator('.host-panel-create .field-hint').innerText();
     expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
     expect(await hint()).toBe(
-      'Free address from Netlify. Leave it empty and Netlify chooses one. You can add your own domain after publishing.'
+      'Free address from Netlify. Leave it empty and Netlify chooses one. Creating it publishes nothing yet: you publish to it next, then can add your own domain.'
     );
     await newSite().fill('');
     expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
@@ -8977,7 +8992,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await newSite().inputValue()).toBe('m-m-villas-');
     // Netlify will drop the hyphen it ends in: the address it makes is said, as it differs from what was typed.
     expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
-    expect(await hint()).toBe('Free address from Netlify: m-m-villas.netlify.app. You can add your own domain after publishing.');
+    expect(await hint()).toBe(
+      'Free address from Netlify: m-m-villas.netlify.app. Creating it publishes nothing yet: you publish to it next, then can add your own domain.'
+    );
     // A long name pasted is made an address before it is cut to the 63 characters an address's label may have.
     await newSite().fill(`${' '.repeat(62)}M&M Villas`);
     expect(await newSite().inputValue()).toBe('m-m-villas');

@@ -13,6 +13,7 @@ import {
   firstStepsDone,
   firstStepsFolded,
   firstStepsStart,
+  furtherOutcome,
   headingTarget,
   readFirstSteps,
   type FirstStepsRecord
@@ -264,6 +265,20 @@ describe('Get started', () => {
     expect(firstStepsDone(s, { ...recordOf(s), previewed: true }).publish).toBe(false);
     expect(firstStepsDone(s, { ...recordOf(s), online: true }).publish).toBe(true);
     expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), online: true })))?.online).toBe(true);
+  });
+
+  it('keeps the furthest outcome, so a push or an export is never taken for a site that went live', () => {
+    // A push still waits for a host to build it: only a host that went live is live.
+    expect(furtherOutcome(undefined, 'pushed')).toBe('pushed');
+    expect(furtherOutcome('exported', 'pushed')).toBe('pushed');
+    expect(furtherOutcome('pushed', 'live')).toBe('live');
+    // A later export or push never takes back what went further.
+    expect(furtherOutcome('live', 'exported')).toBe('live');
+    expect(furtherOutcome('live', 'pushed')).toBe('live');
+    expect(furtherOutcome('pushed', 'exported')).toBe('pushed');
+    const s = fresh();
+    expect(readFirstSteps(JSON.parse(JSON.stringify({ ...recordOf(s), online: true, outcome: 'pushed' })))?.outcome).toBe('pushed');
+    expect(readFirstSteps({ ...recordOf(s), outcome: 'online' })?.outcome).toBeUndefined();
   });
 
   it('folds itself once the site grows past its start, until the author chooses (#5315)', () => {

@@ -40,11 +40,12 @@ export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
 type OtherSiteField = Exclude<Extract<EditorDestination, { kind: 'site' }>['field'], SiteDetailsField>;
 
 /** The section each other site setting is in, and the control inside it that the setting is reached by (see the sections). */
-export const SITE_SECTION_CONTROLS: Record<OtherSiteField, { section: SiteSettingsSection; focus: string }> = {
+export const SITE_SECTION_CONTROLS: Record<OtherSiteField, { section: SiteSettingsSection; focus: string | string[] }> = {
   privacyConsent: { section: 'site-integrations', focus: '#site-privacy-consent' },
   llmsTxt: { section: 'site-agents', focus: '#site-llms-txt' },
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
-  noindex: { section: 'site-visibility', focus: '#site-noindex' },
+  // The switch, or its row while the switch is held (a project open read-only).
+  noindex: { section: 'site-visibility', focus: ['#site-noindex:not(:disabled)', '#site-noindex-row'] },
   // The chosen mode's option: the radio group's one tab stop.
   visibility: { section: 'site-visibility', focus: '#site-visibility-mode [aria-checked="true"]' },
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },

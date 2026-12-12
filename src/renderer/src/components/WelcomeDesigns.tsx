@@ -141,9 +141,12 @@ export function useFirstRunLayout(active: boolean): FirstRunLayout {
   return layout;
 }
 
-/** Opens the Themes view from `e`'s button: on `design`'s preview, or on the gallery. */
-export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenDesign | null) {
-  setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ?? null });
+/**
+ * Opens the Themes view from `e`'s button: on `design`'s preview, or on the gallery; `after`, the designs Home showed,
+ * for a gallery that carries on from them, the first design after them in sight and focused.
+ */
+export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenDesign | null, after?: readonly string[]) {
+  setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ?? null, themesAfter: after ?? null });
 }
 
 export function WelcomeDesigns({

@@ -184,7 +184,9 @@ import { componentPreviewShown } from '../lib/component-open';
 import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
+import { lineShown, seenAcross, sidewaysReveal } from '../lib/selection-view';
 import { EMPTY_LABEL, MOVE_GRIP, emptyLabelAvoid, placeMoveGrip } from '../lib/move-grip-place';
+import { pastPageSides, thinOutline } from '../lib/thin-outline';
 import { selectedFrameLabel } from '@engine/card-links';
 import {
   setShownPageReturn,
@@ -232,7 +234,7 @@ import { SpacingHints } from './SpacingHints';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
-import { headerClip, inHeader, outsideRoom, TAG_H, tagBeside, tagPlace } from '../lib/header-clip';
+import { headerClip, inHeader, outsideRoom, shownTop, TAG_H, tagBeside, tagInside, tagPlace } from '../lib/header-clip';
 import { PasteHere } from './CopyPaste';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { shownView, templateOwner, viewAt, viewKey } from '@shared/template-view';
@@ -381,11 +383,30 @@ export function Canvas() {
   // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
   // Up and down too, for the grip on the selection's outline (#4074), which keeps to what the canvas shows.
   const [scrollView, setScrollView] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null);
+  // How far each open panel's seam (its splitter and grip, Editor.tsx Seam) reaches over the canvas from its edges, in
+  // screen pixels: the seam stands over the canvas, so the selection's toolbar keeps out of that reach rather than put
+  // a button where a press would resize the panel instead.
+  const [seamReach, setSeamReach] = useState({ left: 0, right: 0 });
   const measureScrollView = () => {
     const el = scrollRef.current;
     const wrap = wrapRef.current;
-    const left = el && wrap ? el.scrollLeft - wrap.offsetLeft + nudge.x : 0;
-    const top = el && wrap ? el.scrollTop - wrap.offsetTop + nudge.y : 0;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const from = r.left + el.clientLeft;
+      const to = from + el.clientWidth;
+      let left = 0;
+      let right = 0;
+      for (const g of document.querySelectorAll('.seam:not(.collapsed) :is(.resizer, .split-grip)')) {
+        const b = g.getBoundingClientRect();
+        if (b.right <= from || b.left >= to || !b.width) continue;
+        if (b.left + b.width / 2 < (from + to) / 2) left = Math.max(left, Math.ceil(b.right - from));
+        else right = Math.max(right, Math.ceil(to - b.left));
+      }
+      setSeamReach((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+    }
+    // The wrap's offsets already count its nudge (a relative offset, below).
+    const left = el && wrap ? el.scrollLeft - wrap.offsetLeft : 0;
+    const top = el && wrap ? el.scrollTop - wrap.offsetTop : 0;
     const next = el && wrap ? { left, right: left + el.clientWidth, top, bottom: top + el.clientHeight } : null;
     setScrollView((prev) =>
       prev === next ||
@@ -701,6 +722,8 @@ export function Canvas() {
   /** The canvas itself: where focus goes when the chip control that had it goes away. */
   const canvasRef = useRef<HTMLElement>(null);
   const [chipW, setChipW] = useState(0);
+  /** The least the selection's toolbar takes in its most compact form, as it last said (chipLeast). */
+  const [chipLeastW, setChipLeastW] = useState(SCOPE_LEAST_CHIP);
   /** The pointer is on the name of a short hovered element, which sits outside it, off the page, or on one of the
    *  hover's Add buttons. */
   const overTag = useRef(false);
@@ -1088,6 +1111,15 @@ export function Canvas() {
     if (!issueShown && focusInIssue.current)
       (getState().mode === 'preview' ? exitRef.current : canvasRef.current)?.focus({ preventScroll: true });
   }, [issueShown]);
+  // Back to editing takes the whole Previewing bar away with it, the focused button included: focus that was left in it
+  // moves to the canvas, where the restored selection's keys work. Focus moved somewhere else on purpose stays there.
+  const pillRef = useRef<HTMLDivElement>(null);
+  const focusInPill = useRef(false);
+  focusInPill.current = !!pillRef.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (mode === 'edit' && focusInPill.current && (!active || active === document.body)) canvasRef.current?.focus({ preventScroll: true });
+  }, [mode]);
   // The panel and the page share the canvas above the bars below it: past this the panel scrolls, so the page keeps its
   // floor (PAGE_FLOOR at this zoom) with the pasteboard's padding and the frame's label above it and FOOT_CLEAR below.
   const practiceMax = Math.max(120, foot.canvas - foot.practice - (PASTEBOARD_PAD + FRAME_LABEL + FOOT_CLEAR) - PAGE_FLOOR * zoom);
@@ -1188,16 +1220,16 @@ export function Canvas() {
   });
 
   /** The width label's forms, measured off screen: the width; the width with its screen size and zoom (while the frame
-   *  is resized); and what the toolbar does not say (a custom width's screen size). */
+   *  is resized); what the toolbar does not say (a custom width's screen size); and the size styled alone. */
   const labelMeasure = useRef<HTMLSpanElement>(null);
-  const [labelW, setLabelW] = useState({ short: 60, full: 200, note: 120 });
+  const [labelW, setLabelW] = useState({ short: 60, full: 200, note: 120, scope: 140 });
   /** What the strip shows on its left (a page opening, a section moving), and how wide it is. */
   const stripLeft = useRef<HTMLDivElement>(null);
   const [stripLeftW, setStripLeftW] = useState(0);
   const measureLabels = () => {
-    const [short, full, note] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
-    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note))
-      setLabelW({ short, full, note: note ?? 0 });
+    const [short, full, note, scope] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
+    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note || scope !== labelW.scope))
+      setLabelW({ short, full, note: note ?? 0, scope: scope ?? 0 });
     const left = stripLeft.current?.offsetWidth ?? 0;
     if (left !== stripLeftW) setStripLeftW(left);
   };
@@ -1361,7 +1393,8 @@ export function Canvas() {
     []
   );
   // What the browser computes for the selected element, for the Style provenance popover (#4605): asked of the page
-  // the frame shows now, and null when it has no answer within a second.
+  // the frame shows now, and null when it has no answer within a second. Each answer carries the revision the page
+  // shows as it lands, so a reading of a change not yet drawn is known as one (a guest's page follows the host's).
   const descForNow = useRef(descFor);
   descForNow.current = descFor;
   useEffect(
@@ -1379,7 +1412,8 @@ export function Canvas() {
             measureWaiters.current.set(requestId, (raw) => {
               measureWaiters.current.delete(requestId);
               clearTimeout(timer);
-              resolve(computedValues(raw));
+              const values = computedValues(raw);
+              resolve(values && { values, revision: isRemoteShell(getState()) ? null : shownRevision.current });
             });
             postNow.current('measureComputed', { requestId, desc, names });
           })
@@ -1624,9 +1658,9 @@ export function Canvas() {
     if (!force && key === ghostSent.current) return;
     ghostSent.current = key;
     if (!key) return post('outlineGhost', { spec: null });
-    const { pad, z } = JSON.parse(key) as { pad: number; z: number };
+    const { pad, z, edges } = JSON.parse(key) as { pad: number; z: number; edges?: number[] };
     const color = (canvasRef.current && getComputedStyle(canvasRef.current).getPropertyValue('--select').trim()) || '#1766c0';
-    post('outlineGhost', { spec: { key, color, pad, z } });
+    post('outlineGhost', { spec: { key, color, pad, z, ...(edges ? { edges } : {}) } });
   }
   /** The outline the page is asked to draw changed (CanvasChrome sets `ghostKey` as it draws), or the frame did. */
   function ghostChanged() {
@@ -5088,6 +5122,11 @@ export function Canvas() {
     </>
   );
   const noteLabel = <>{device}</>;
+  // One screen size styled alone (the preview size chose it): changes made on the canvas reach that size only. The
+  // Inspector's Style jump says so while it shows; with it hidden the strip does, where the width label stands.
+  const sizeStyled = mode === 'edit' && styleScope !== 'base' && !isContainerScope(styleScope);
+  const styledWords = styleScope === 'wide' ? 'wide screens' : `${styleScope}s`;
+  const scopeLabel = sizeStyled ? <>Styling {styledWords} only</> : null;
   // While the AI works, the page's copy waits: a question it asks would take over the message box, and the copy would
   // become the answer. A project open read-only takes no AI edits.
   const aiWorking = !!runStatus || turnOpen;
@@ -5242,11 +5281,23 @@ export function Canvas() {
     const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
     const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
     // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
+    // A design's root no taller than a line or two of text (a note, a caption) is outlined a few pixels out, as its parts
+    // are, so the ring drawn inside it never runs through its words: each edge on its own, between its words and those
+    // of what is above and below it, and onto the pasteboard at the page's edge (lib/thin-outline). The page reports the
+    // words of the first selected box, and of the hovered one; another copy keeps clear of its own box alone. A taller
+    // root keeps its ring inside, as a placement does.
+    const selWords = (rects.selWithin ?? []).map(toBox);
+    const selNear = (rects.selNearby ?? []).map(toBox);
+    const thinSel = (b: AddBox, i: number) => thinOutline(b, i ? [] : selWords, i ? [] : selNear, frameW, snap);
     const selBoxes =
       mode === 'edit' && !stylesOpen && !staleFrame
         ? rects.selected
             .map(toBox)
-            .map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 }))
+            .map((b, i) =>
+              defRoot && !selPad
+                ? thinSel(b, i).box
+                : { left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 }
+            )
         : [];
     // A selected element with no height or no width (an empty container, a wrapper with nothing in it) is marked with a
     // hairline where it sits, in place of a ring it has no room for (#4515); the ring takes over once it has both. Told
@@ -5260,12 +5311,9 @@ export function Canvas() {
     const selAnchored = selBoxes.length > 0 && rects.selected.some((r) => r.anchor);
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
     const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
-    const hovPad =
-      hover?.instancePath.length ||
-      textKind(hover) ||
-      (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId))
-        ? 6
-        : 0;
+    const hovRoot =
+      hovDef && !hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId;
+    const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !hovRoot) ? 6 : 0;
     // The hovered element's tag, as the page reports it: a code component's part has no node to tell its kind by.
     const hovTag = hover?.partId ? hoverChain.current?.find((d) => d.part === hover.partId)?.tag : undefined;
     // What the hover names is a leaf: text, a link, a picture, or a part of a component (whose own content is what it
@@ -5278,7 +5326,11 @@ export function Canvas() {
       mode === 'edit' && !staleFrame
         ? rects.hovered
             .map(toBox)
-            .map((b) => ({ left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 }))
+            .map((b) =>
+              hovRoot && !hovPad
+                ? thinOutline(b, (rects.within ?? []).map(toBox), (rects.nearby ?? []).map(toBox), frameW, snap).box
+                : { left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 }
+            )
         : [];
     // A part of a repeated item selected on the page, and outlined there, already marks its item: the item stays
     // revealed, without a second outline.
@@ -5314,9 +5366,28 @@ export function Canvas() {
       !adding &&
       !dragging &&
       !resizing;
-    ghostKey.current = plainInk
-      ? JSON.stringify({ pad, z, dpr, shared: selection?.owner.kind === 'shell', defining: !!definitionMode })
-      : null;
+    // A thin design root's outline goes out by as much as each of its edges is drawn here, measured unsnapped (and to the
+    // half pixel) so the key stays the same while the page scrolls.
+    const rawBox = (r: Rect): AddBox => ({ left: r.x * z, top: r.y * z, width: r.width * z, height: r.height * z });
+    const thinEdges =
+      plainInk && defRoot && !selPad && rects.selected[0]
+        ? thinOutline(rawBox(rects.selected[0]), (rects.selWithin ?? []).map(rawBox), (rects.selNearby ?? []).map(rawBox), frameW).edges
+        : null;
+    const half = (v: number) => Math.round(v * 2) / 2;
+    // A thin root's outline drawn out onto the pasteboard, past the page's side, would be cut where the page's document
+    // ends if the page drew it: the editor keeps drawing that one itself while the page scrolls, gutter and all.
+    const pastSides = !!thinEdges && pastPageSides(rawBox(rects.selected[0]), thinEdges, frameW);
+    ghostKey.current =
+      plainInk && !pastSides
+        ? JSON.stringify({
+            pad,
+            z,
+            dpr,
+            shared: selection?.owner.kind === 'shell',
+            defining: !!definitionMode,
+            ...(thinEdges ? { edges: [thinEdges.top, thinEdges.right, thinEdges.bottom, thinEdges.left].map(half) } : {})
+          })
+        : null;
     // Only while the page's outline is drawn for what the editor would draw now: a change of zoom shows the editor's own
     // until the page has drawn the outline again for it.
     const inkPaged = plainInk && !!paged && paged === JSON.stringify([refKey(selection!), ghostKey.current]);
@@ -5393,6 +5464,27 @@ export function Canvas() {
       desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header';
     const selHeaders = rects.front || headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
     const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
+    // Whether the selection shows enough of itself to be worked on beside its fields: of the room the canvas shows below
+    // a header that stays in view, at least three quarters of what it could fill (all of a short one, most of the room
+    // for one taller than it), and as much across the part of the frame in view, which a zoom past Fit scrolls sideways.
+    // Less, the selection's toolbar offers Show, which brings it back.
+    const sideView = { left: Math.max(0, scrollView?.left ?? 0), right: Math.min(frameW, scrollView?.right ?? frameW) };
+    const selUseful = (() => {
+      const r = rects.selected[0];
+      if (!r) return selShown;
+      const b = toBox(r);
+      const viewTop = Math.max(0, scrollView?.top ?? 0);
+      const viewBottom = Math.min(frameH * z, scrollView?.bottom ?? frameH * z);
+      // A box with no height (an empty line) or no width is still somewhere across the frame: one scrolled out of
+      // sight sideways offers Show as any other does (seenAcross takes a zero width as a line that is in view or not).
+      // Down the page, its line shows only in the room the canvas shows and clear of a header that stays in view, where
+      // its hairline is cut away: one under the header has no mark to see, so it offers Show too.
+      if (!r.height)
+        return selShown && lineShown(selHair[0] ?? b, { top: viewTop, bottom: viewBottom }, selHeaders) && seenAcross(b, sideView);
+      const roomTop = shownTop({ left: b.left, top: viewTop, width: b.width, height: 0 }, selHeaders);
+      const seen = Math.min(b.top + b.height, viewBottom) - Math.max(shownTop(b, selHeaders), viewTop);
+      return seen >= 0.75 * Math.min(b.height, viewBottom - roomTop) && seenAcross(b, sideView);
+    })();
     // A container's own Add button keeps off the header too (#5224), unless the container is the header's own, or one
     // drawn in front of it, which holds its button where it shows.
     const placedAdds = placeAdds(
@@ -5460,22 +5552,78 @@ export function Canvas() {
                 // The name written in an empty container's frame (#4942): the grip keeps off it, and off the edge above it.
                 ...(frameName === null ? [] : emptyLabelAvoid(firstSel, labelWidth(frameName), z, selRtl)),
                 ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
-              ]
+              ],
+              // The words in and around the selection, as the page measured them for it: the grip never covers a letter.
+              [...selWords, ...selNear]
             )
         : null;
     // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
     // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
     // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
     // page opening, a section moving) never takes the room the label needs.
-    const chipView = scrollView;
+    // The toolbar's part of the strip: what the canvas shows, short of the open panels' seams (seamReach).
+    const chipView = scrollView && {
+      ...scrollView,
+      left: scrollView.left + seamReach.left,
+      right: Math.max(scrollView.left + seamReach.left, scrollView.right - seamReach.right)
+    };
+    // The size styled alone, with the Inspector hidden, is said wherever the selection's toolbar is, however little
+    // room the strip has: on the strip when the toolbar leaves room for it; else on the pasteboard beside the page, at
+    // the strip's height, where the canvas shows enough of it; else on the strip all the same, the toolbar giving way to
+    // it (`scopeReserve`: the toolbar is kept to the rest of the strip, and steps down to its compact forms to fit).
+    // Decided from the frame and the canvas alone, never from the toolbar's width, which the room it is left changes.
+    const scopeWanted = sizeStyled && !inspectorShown && !resizing;
+    // The strip as the canvas shows it, from the frame's left: where it starts, and where the frame's part of it ends
+    // (short of the frame's end where the canvas cuts it off, so what is said there stays in view).
+    const stripFrom = Math.max(0, chipView?.left ?? 0);
+    const frameEnd = Math.max(stripFrom, Math.min(frameW, chipView?.right ?? frameW));
+    // A frame that shows less of the strip than the toolbar's full form takes (a phone at a small zoom) lends it the
+    // pasteboard beside the page, on both sides, as far as the canvas shows, so its name and actions are not squeezed off
+    // a strip with room to spare beside it. So does one that leaves the toolbar's compact form (chipLeastW) too little
+    // beside the size styled alone, where that has no room beside the page. The size styled alone then goes at the end
+    // of that longer strip, not beside the page.
+    const pasteFrom = (chipView?.left ?? 0) + SCOPE_BESIDE_GAP;
+    const pasteEnd = (chipView?.right ?? frameW) - SCOPE_BESIDE_GAP;
+    const besideRoom = labelW.scope + 2 * SCOPE_BESIDE_GAP;
+    const besideSide: 'right' | 'left' | null =
+      (scrollView?.right ?? frameW) - frameW >= besideRoom ? 'right' : -(scrollView?.left ?? 0) >= besideRoom ? 'left' : null;
+    const frameRoom = frameEnd - stripFrom;
+    const lent =
+      (pasteEnd > frameEnd || pasteFrom < stripFrom) &&
+      (frameRoom < CHIP_ROOM || (scopeWanted && !besideSide && frameRoom - labelW.scope - 12 < chipLeastW));
+    const toolbarFrom = lent ? Math.min(stripFrom, pasteFrom) : stripFrom;
+    const stripEnd = lent ? Math.max(frameEnd, pasteEnd) : frameEnd;
+    const scopeBeside = !scopeWanted || lent ? null : besideSide;
+    const stripView = stripEnd - toolbarFrom;
+    const scopeReserve = scopeWanted && !scopeBeside && stripView - labelW.scope - 12 >= chipLeastW ? labelW.scope + 12 : 0;
+    // The toolbar's own stretch of the strip: from its start to its end, short of what the size styled alone keeps there.
+    const toolbarWidth = stripEnd - scopeReserve;
+    const toolbarView = chipView && { ...chipView, right: Math.max(chipView.left, toolbarWidth) };
     const chipEnd =
       chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel
-        ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12
+        ? chipLeft(firstSel.left, chipW, toolbarWidth, toolbarView, toolbarFrom) + chipW + 12
         : 0;
     // The first page's progress over the picture standing in for it keeps its least room (StartupProgress).
     const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0) || (keptShown && progress ? PROGRESS_LEAST + 12 : 0);
-    const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
-    const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
+    // The size styled alone says more than a custom width's screen size, which it implies.
+    const labelMode = resizing
+      ? 'full'
+      : scopeWanted && (scopeReserve || leftEnd + labelW.scope <= stripEnd)
+        ? 'scope'
+        : scopeBeside
+          ? 'beside'
+          : customWidth && leftEnd + labelW.note <= frameEnd
+            ? 'note'
+            : 'gone';
+    // Where the label on the strip ends: the size styled alone at the strip's end, beside the toolbar; what describes
+    // the frame (its width, its screen size) at the frame's end as the canvas shows it.
+    const labelEnd = labelMode === 'scope' ? stripEnd : frameEnd;
+    const stripRoom = Math.max(
+      80,
+      labelEnd -
+        (resizing ? labelW.short : labelMode === 'scope' ? labelW.scope : labelMode === 'beside' ? 0 : customWidth ? labelW.note : 0) -
+        12
+    );
     // Not while the first page is on its way: its actions would be out of reach (the frame is inert under the outline).
     const stripStart =
       !staleFrame &&
@@ -5502,14 +5650,21 @@ export function Canvas() {
             label={
               labelMode === 'full' || labelMode === 'gone'
                 ? undefined
-                : scalePct !== 100
-                  ? `${viewport} px wide, shown at ${scalePct}%`
-                  : `${viewport} px wide, shown at actual size`
+                : labelMode === 'scope' || labelMode === 'beside'
+                  ? `Style changes go to ${styledWords} only, as the preview size chose`
+                  : scalePct !== 100
+                    ? `${viewport} px wide, shown at ${scalePct}%`
+                    : `${viewport} px wide, shown at actual size`
             }
           >
-            <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
+            <div
+              className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${labelMode === 'beside' ? ` beside-${scopeBeside}` : ''}${resizing ? ' live' : ''}`}
+              // On the strip, it ends where the strip does as the canvas shows it (labelEnd), never off the canvas's edge.
+              style={labelMode === 'beside' || labelEnd === frameW ? undefined : { insetInlineEnd: frameW - labelEnd }}
+            >
               {labelMode === 'full' && fullLabel}
               {labelMode === 'note' && noteLabel}
+              {(labelMode === 'scope' || labelMode === 'beside') && scopeLabel}
             </div>
           </Tooltip>
           <span className="frame-width-label measure" ref={labelMeasure} aria-hidden="true">
@@ -5518,6 +5673,7 @@ export function Canvas() {
             </span>
             <span>{fullLabel}</span>
             <span>{noteLabel}</span>
+            <span>{scopeLabel ?? 'Styling phones only'}</span>
           </span>
           {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
           {stripStart && (
@@ -5653,8 +5809,29 @@ export function Canvas() {
                           placedAdds.map(({ at }) => ({ left: at.left - 11, top: at.top - 11, width: 22, height: 22 }))
                         )
                       : null;
-                  const place = beside ? { at: beside.at } : fits;
-                  const right = beside ? beside.right : nearEdge;
+                  // Inside a container, kept off its own words and pictures too: the other corner of its top, a corner of
+                  // its foot, or no name at all, the outline standing alone. A leaf kept inside (no room either side)
+                  // is all content, so it keeps its corner.
+                  const insideAt =
+                    fits?.at === 'inside' && !hovLeaf && state && hover
+                      ? tagInside(
+                          b,
+                          Math.min(TAG_MAX_W, tagWidth(chromeLabel(state, hover))),
+                          { top: fits.top, right: nearEdge },
+                          { width: frameW, height: frameH * z },
+                          hovHeaders,
+                          (rects.within ?? []).map(toBox),
+                          placedAdds.map(({ at }) => ({ left: at.left - 11, top: at.top - 11, width: 22, height: 22 }))
+                        )
+                      : undefined;
+                  const place = beside
+                    ? { at: beside.at }
+                    : insideAt
+                      ? { at: 'inside' as const, top: insideAt.top }
+                      : insideAt === null
+                        ? null
+                        : fits;
+                  const right = beside ? beside.right : insideAt ? insideAt.right : nearEdge;
                   const inside = place?.at === 'inside';
                   // A tab on the outline: its edge lies on the outline's inner (coloured) keyline, 1px in from the box,
                   // so the two read as one line. Inside, it hangs from the top edge (or, kept in view under a header,
@@ -5799,6 +5976,25 @@ export function Canvas() {
                   snapGrid={gridSettings.snap ? gridLayout : null}
                   // Only as measured for this selection: a report for the one before never draws its dividers here.
                   handleParts={splitParts}
+                  // Where the selection's outline shows: the part of the frame the canvas shows, less a header that stays
+                  // in view over it. A handle is pressed only there.
+                  view={{
+                    left: Math.max(0, scrollView?.left ?? 0),
+                    right: Math.min(frameW, scrollView?.right ?? frameW),
+                    top: Math.max(0, scrollView?.top ?? 0),
+                    bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z),
+                    covers: selHeaders
+                  }}
+                  // What the canvas shows across, pasteboard included, short of the panels' seams: where a readout too
+                  // wide for a narrow page is read beside it.
+                  pasteboard={
+                    scrollView
+                      ? {
+                          left: scrollView.left + seamReach.left,
+                          right: Math.max(scrollView.left + seamReach.left, scrollView.right - seamReach.right)
+                        }
+                      : undefined
+                  }
                 />
               )}
               {reorder?.refused &&
@@ -5924,8 +6120,11 @@ export function Canvas() {
             {firstSel && selection && state && chipShown && !reorder && !insertDrop && !resizing && !imageDrop && (
               <SelectionChip
                 box={firstSel}
-                frameWidth={viewport * z}
-                view={chipView}
+                // Its stretch of the strip (toolbarWidth): short of the end the size styled alone keeps (scopeReserve),
+                // which the toolbar stays clear of, stepping down to its compact forms where that leaves it too little.
+                frameWidth={toolbarWidth}
+                view={toolbarView}
+                from={toolbarFrom}
                 name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
                 icon={kindIcon(state, selection)}
                 parent={
@@ -5943,6 +6142,7 @@ export function Canvas() {
                 sib={siblings(state, structuralTarget(selection))}
                 axis={moveAxisNow}
                 onWidth={setChipW}
+                onLeast={setChipLeastW}
                 onLostFocus={() => canvasRef.current?.focus({ preventScroll: true })}
                 onMore={(el, focusLast) => openContextMenu(0, 0, selection, el, focusLast)}
                 more={menu.triggerProps('chip')}
@@ -5957,11 +6157,18 @@ export function Canvas() {
                 stepBlocked={stepBlocked && stepBlocked.key === stepKey(getState()) ? stepBlocked : null}
                 onEditText={canEditTextFromChrome(selection) ? () => startTextEditFromChrome(selection) : null}
                 onReveal={
-                  selShown
+                  selUseful
                     ? null
                     : () => {
+                        // Panned out of sight sideways, the canvas scrolls back the least that shows it whole; the page
+                        // then brings it into view down the page, where it was not already.
+                        const r = rects.selected[0];
+                        const el = scrollRef.current;
+                        const dx = r && el ? sidewaysReveal(toBox(r), sideView, selRtl) : 0;
+                        if (el && dx) el.scrollLeft += dx;
+                        // Asked for in so many words: one too tall to show whole shows from its top, under the header.
                         const desc = descFor(selection);
-                        if (desc) post('scrollTo', { desc });
+                        if (desc) post('scrollTo', { desc, show: true });
                       }
                 }
               />
@@ -6077,7 +6284,7 @@ export function Canvas() {
         {/* Its brief and request belong to the opening it was shown in. */}
         <PersonalizeCard key={workspaceKey} />
         {mode === 'preview' && (
-          <div className="preview-pill" role="group" aria-label="Preview">
+          <div ref={pillRef} className="preview-pill" role="group" aria-label="Preview">
             <Tooltip
               state={
                 studioView
@@ -6399,7 +6606,10 @@ export function Canvas() {
               width: frameW,
               height: frameH * z,
               marginTop: FRAME_LABEL,
-              transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined
+              // A relative offset, not a transform, so the wrap makes no stacking context of its own: the preview's
+              // width grips in it stand over the panel seams beside the canvas (Canvas.css, .frame-handle).
+              left: nudge.x ? -nudge.x : undefined,
+              top: nudge.y ? -nudge.y : undefined
             }}
           >
             <CanvasChrome render={chrome} session={session} onGhost={ghostChanged} onCommit={chromeCommitted} />
@@ -6473,6 +6683,16 @@ const FOOT_CLEAR = 8;
 const PASTEBOARD_PAD = 28;
 /** The frame's top margin, which holds the strip above the page (its label, the selection's chip), in screen pixels. */
 const FRAME_LABEL = 14;
+/** The room the size styled alone keeps from the page, and from the canvas's edge, drawn beside the page (Canvas.css,
+ *  .frame-width-label.beside), in screen pixels. */
+const SCOPE_BESIDE_GAP = 12;
+/** The least of the strip the selection's toolbar keeps when it gives way to the size styled alone, in screen pixels,
+ *  until the toolbar has said what its own compact form takes (chipLeast). Narrower, the toolbar keeps the strip and
+ *  the label goes. */
+const SCOPE_LEAST_CHIP = 160;
+/** The strip the selection's toolbar takes in its full form (a card's: name, parent, steps and actions), in screen
+ *  pixels. A frame that shows less of the strip than this lends the toolbar the pasteboard beside it. */
+const CHIP_ROOM = 360;
 /** How long the outline of a project's first page takes to lift off the page once it has arrived (EditorSkeleton.css). */
 const OUTLINE_FADE_MS = 150;
 /**

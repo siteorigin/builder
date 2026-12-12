@@ -52,7 +52,10 @@ const NO_PERMISSION =
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {
   const c = (globalThis.__capture = { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false });
-  const hold = () => new Promise(() => undefined);
+  // A held answer is kept referenced: a promise nothing holds is collected, and Electron then rejects the request with
+  // "reply was never sent", which ends the state being held (Trust and open's dialog closed with a toast).
+  const held = (globalThis.__held = []);
+  const hold = () => new Promise((resolve) => held.push(resolve));
   const swap = (channel, fn) => {
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, fn);
@@ -69,6 +72,9 @@ await app.evaluate(({ ipcMain }) => {
   swap('projects:cancelOpen', () => undefined);
   swap('projects:trustAndOpen', () => hold());
   swap('dialogs:defaultProjectsFolder', () => '/Users/alex/Websites');
+  // The fictional projects folder passes the destination check, so the ordinary form shows no problem; a capture of
+  // the check's own answer sets `destination`.
+  swap('projects:checkCreateDestination', () => c.destination ?? null);
   // Packaged unless a capture asks for a development run, which offers the development-only starters too.
   swap('app:info', () => ({ version: '1.0.0', platform: process.platform, dev: c.dev }));
 });
@@ -88,7 +94,7 @@ async function fresh(fixture = {}, viewport = FULL) {
     (_, f) =>
       Object.assign(
         globalThis.__capture,
-        { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false },
+        { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false, destination: null },
         f
       ),
     fixture
@@ -202,21 +208,30 @@ await shot('new-preview', '.np-preview', { themes: BOTH, ready: ART });
 
 // The blank site, opened from beside the search.
 await win.getByRole('button', { name: 'Back to designs' }).click();
-await win.getByRole('button', { name: 'Start from a blank site' }).click();
+await win.getByRole('dialog').getByRole('button', { name: 'Start from a blank site' }).click();
 await shot('new-blank', '.np-preview', { themes: LIGHT, text: 'Blank site', ready: ART });
 
 // A development run offers the Component showcase apart from the gallery.
 await fresh({ recents: RECENTS, dev: true });
 await openNew();
-await shot('new-dev-starters', '.np-gallery-head', { themes: LIGHT, text: 'Component showcase', ready: ART });
+// The gallery's tools, whichever line the other ways to start end: the first when there is no theme or order to choose.
+await shot('new-dev-starters', '.np-gallery-tools', { themes: LIGHT, text: 'Component showcase', ready: ART });
 
 // ---- New project: Name your site ----
 await fresh({ recents: RECENTS });
 await openNew();
 await useDesign();
 await nameIt();
+// The folder is checked a moment after the name is typed: once it has answered, the ordinary form shows no problem.
+const noProblem = async (state) => {
+  await pause(600);
+  const alert = win.locator('.modal [role="alert"]');
+  if (await alert.count()) throw new Error(`state "${state}" shows a problem: ${await alert.first().innerText()}; refusing to write`);
+};
+await noProblem('new-filled');
 await shot('new-filled', '#new-project-name', { ready: ART });
 await openOptions();
+await noProblem('new-options');
 await shot('new-options', '#new-project-options', { themes: LIGHT, ready: ART });
 // Where Create sits with an ordinary name: a name long enough to wrap the folder must not move it.
 const createAt = () =>
@@ -295,9 +310,11 @@ await useDesign();
 await nameIt();
 await create();
 await pause(250);
-await shot('new-setup-failed', '.modal [role="alert"]', { themes: LIGHT, text: 'permission' });
+await shot('new-setup-failed', '.modal [role="alert"]', { themes: LIGHT, text: 'write to' });
 if ((await win.getByRole('button', { name: 'Project options' }).getAttribute('aria-expanded')) !== 'true')
   throw new Error('Project options stayed closed for a problem with the folder');
+if (await win.getByRole('button', { name: /^Create/ }).isEnabled())
+  throw new Error('Create is offered again for a folder found unwritable');
 
 // Setup canceled: main answers with its own "Cancelled." and the form comes back, which is no failure.
 await fresh({ recents: RECENTS, create: { ok: false, message: 'Canceled.' } });
@@ -355,7 +372,14 @@ if (process.env.DESIGN_CAPTURE_ONLY !== 'new') {
   await pause(150);
   await shot('trust', '.trust-path', { text: 'harbour-lane-studio' });
   await win.getByRole('button', { name: 'Trust and open' }).click();
-  await pause(150);
+  // The dialog stays while the project opens (held by the fixture), saying so in its footer.
+  await win
+    .locator('.modal .foot-note', { hasText: 'Opening' })
+    .waitFor({ timeout: 5000 })
+    .catch(async () => {
+      const toasts = await win.locator('.toast').allInnerTexts();
+      throw new Error(`Trust and open did not hold the dialog on Opening; toasts: ${JSON.stringify(toasts)}`);
+    });
   await shot('trust-opening', '.modal', { themes: LIGHT, text: 'Opening' });
 
   await fresh({ recents: RECENTS, open: { ok: false, needsTrust: TRUST_LONG } });

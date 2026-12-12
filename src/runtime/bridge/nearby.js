@@ -17,9 +17,9 @@ let readers = null;
 
 /**
  * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it: from its
- * siblings and its ancestors' siblings, and what those hold. Never its own content.
+ * siblings and its ancestors' siblings, and what those hold. Never its own content. Without `pictures`, the text alone.
  */
-export function nearbyBoxes(el, box) {
+export function nearbyBoxes(el, box, pictures = true) {
   readers ??= {
     type: read(Node.prototype, 'nodeType'),
     name: read(Element.prototype, 'localName'),
@@ -84,7 +84,7 @@ export function nearbyBoxes(el, box) {
     if (style.display !== 'contents') {
       const r = Element.prototype.getBoundingClientRect.call(node);
       if (PICTURES.has(readers.name.call(node))) {
-        add(r, inner);
+        if (pictures) add(r, inner);
         continue;
       }
       // Text kept for screen readers alone, clipped to a pixel.
@@ -103,6 +103,100 @@ export function nearbyBoxes(el, box) {
         };
     }
     run(step === 'previous' ? readers.last.call(node) : readers.first.call(node), step, inner);
+  }
+  return out;
+}
+
+/** How far down from the top of the element's shown part its own content is looked at, in the editor's pixels: the
+ *  name inside a tall container stands there, below any header the container's top has scrolled under. */
+const OWN_TOP = 140;
+/** And how far up from the foot of its shown part, where the name goes when the top is taken. */
+const OWN_FOOT = 30;
+
+/**
+ * The boxes of the lines of text and the pictures inside `el` (whose box is `box`) near the top and the foot of the part
+ * of it the page shows, so the name a tall container carries inside it keeps off its own words and pictures. Only what
+ * reaches those bands is looked into; a box that clips what it holds shows none of what is past its edges. Without
+ * `pictures`, the text alone.
+ */
+export function ownBoxes(el, box, pictures = true) {
+  readers ??= {
+    type: read(Node.prototype, 'nodeType'),
+    name: read(Element.prototype, 'localName'),
+    parent: read(Node.prototype, 'parentNode'),
+    first: read(Node.prototype, 'firstChild'),
+    last: read(Node.prototype, 'lastChild'),
+    previous: read(Node.prototype, 'previousSibling'),
+    next: read(Node.prototype, 'nextSibling')
+  };
+  const top = Math.max(0, box.y);
+  const foot = Math.min(innerHeight, box.y + box.height);
+  if (foot <= top) return [];
+  const bands = [
+    [top, Math.min(foot, top + OWN_TOP / bridge.chromeScale)],
+    [Math.max(top, foot - OWN_FOOT / bridge.chromeScale), foot]
+  ];
+  const inBand = (y1, y2) => bands.some(([a, b]) => y2 > a && y1 < b);
+  const out = [];
+  let left = MAX_NODES;
+  const clipped = (r, clip) => ({
+    x1: Math.max(r.left, clip.left),
+    x2: Math.min(r.right, clip.right),
+    y1: Math.max(r.top, clip.top),
+    y2: Math.min(r.bottom, clip.bottom)
+  });
+  const add = (r, clip) => {
+    const { x1, x2, y1, y2 } = clipped(r, clip);
+    if (x2 - x1 <= 1 || y2 - y1 <= 1 || !inBand(y1, y2)) return;
+    out.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+  };
+  const range = document.createRange();
+  const page = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  // Depth first, in the page's order, from the element's first child.
+  const stack = [{ node: readers.first.call(el), clip: page }];
+  while (stack.length && left > 0 && out.length < MAX_BOXES) {
+    const item = stack.pop();
+    const { node, clip } = item;
+    if (!node) continue;
+    left--;
+    const following = readers.next.call(node);
+    if (following) stack.push({ node: following, clip });
+    const type = readers.type.call(node);
+    if (type === Node.TEXT_NODE) {
+      if (node.data.trim()) {
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (out.length >= MAX_BOXES) break;
+          add(r, clip);
+        }
+      }
+      continue;
+    }
+    if (type !== Node.ELEMENT_NODE) continue;
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') continue;
+    let inner = clip;
+    if (style.display !== 'contents') {
+      const r = Element.prototype.getBoundingClientRect.call(node);
+      if (PICTURES.has(readers.name.call(node))) {
+        if (pictures) add(r, clip);
+        continue;
+      }
+      // Text kept for screen readers alone, clipped to a pixel.
+      if (r.width <= 1 && r.height <= 1 && style.overflow !== 'visible') continue;
+      // Nothing of it reaches either band: what it holds in the flow doesn't either.
+      if (r.height && !inBand(r.top, r.bottom) && style.position !== 'absolute' && style.position !== 'fixed') continue;
+      const x = style.overflowX !== 'visible';
+      const y = style.overflowY !== 'visible';
+      if (x || y)
+        inner = {
+          left: x ? Math.max(clip.left, r.left) : clip.left,
+          right: x ? Math.min(clip.right, r.right) : clip.right,
+          top: y ? Math.max(clip.top, r.top) : clip.top,
+          bottom: y ? Math.min(clip.bottom, r.bottom) : clip.bottom
+        };
+    }
+    stack.push({ node: readers.first.call(node), clip: inner });
   }
   return out;
 }

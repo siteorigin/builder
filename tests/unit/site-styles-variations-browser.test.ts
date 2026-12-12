@@ -137,7 +137,8 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
   const tile = (name: string) => group().getByRole('button', { name: new RegExp(`^${name}`) });
   /** The tiles marked as in use, by name. */
   const pressed = () => group().locator('button[aria-pressed="true"] .ss-variation-name').allTextContents();
-  const changes = () => page.locator('.ss-changes-row strong');
+  /** The theme card's Review, which names how many styles have changed. */
+  const changes = () => page.locator('.ss-changes-toggle');
 
   it('marks the variation chosen in New project as in use, with nothing counted as changed', async () => {
     await call('mount', created('terracotta'));
@@ -156,11 +157,39 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
 
   it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
     const state = edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
-    await call('mount', state);
+    // The tiles' height before the change, which the change keeps.
+    await call('mount', created('terracotta'));
+    await expect.poll(pressed).toEqual(['Terracotta']);
+    const tileHeights = () =>
+      group()
+        .locator('.ss-variation')
+        .evaluateAll((tiles) =>
+          tiles.map((t) => Math.round((t as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
+        );
+    const before = await tileHeights();
+    await call('show', state);
     await expect.poll(pressed).toEqual([]);
-    expect(await tile('Terracotta').locator('.ss-variation-note').textContent()).toBe('Changed');
-    expect(await changes().textContent()).toBe('1 changed');
-    await page.getByRole('button', { name: 'Review' }).click();
+    // It is named by what choosing it does, and described as changed since; its badge says Changed at rest.
+    const changed = group().getByRole('button', { name: 'Restore Terracotta', description: /^Changed since your site started from it\./ });
+    expect(await changed.locator('.ss-variation-badge-said').textContent()).toBe('Changed');
+    expect(await changed.locator('.ss-variation-badge-act').textContent()).toBe('Restore');
+    // The badge is under the name, not on the samples' line, so a changed look's colours keep the shape an unchanged one's have.
+    const sample = async (name: string | RegExp) =>
+      (await group().getByRole('button', { name }).locator('.ss-variation-dots > span').first().boundingBox())!.width;
+    expect(await sample('Restore Terracotta')).toBeCloseTo(await sample(/^Night/), 0);
+    // The badge has a line of its own under the name, which every tile keeps: the tiles stay one height, changed or
+    // not, and each name keeps its one line, never broken inside a word.
+    const heights = await tileHeights();
+    expect(new Set(heights).size).toBe(1);
+    expect(heights).toEqual(before);
+    const lines = await group()
+      .locator('.ss-variation-name')
+      .evaluateAll((names) =>
+        names.map((n) => Math.round((n as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
+      );
+    expect(new Set(lines)).toEqual(new Set([18]));
+    expect(await changes().textContent()).toBe('Review 1 change from Terracotta');
+    await changes().click();
     const brand = page.locator('.ss-review li', { has: page.getByRole('button', { name: /^Brand/ }) });
     await expect.poll(() => brand.locator('.ss-review-was').textContent()).toMatch(/^ instead of Terracotta’s /);
     expect(await brand.locator('.reset-dot').getAttribute('aria-label')).toMatch(/^Set Brand.* back to Terracotta's #9a4521$/i);
@@ -169,7 +198,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
   it('counts a variation’s style put back to the theme’s since as a change', async () => {
     // As the assistant's reset of a style does: the theme's value, not the variation's.
     await call('mount', edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: null }]));
-    await expect.poll(() => changes().textContent()).toBe('1 changed');
+    await expect.poll(() => changes().textContent()).toMatch(/^Review 1 change from /);
     expect(await pressed()).toEqual([]);
   });
 

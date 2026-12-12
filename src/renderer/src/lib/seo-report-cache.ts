@@ -4,7 +4,8 @@
  * and only while one of them is shown: the chat's starters, Project health, the export dialog and the SEO view.
  *
  * A report is the project's while it was worked out from the state the editor holds now, in the opening shown, with the
- * themes loaded now, on today's date (an index listing entries by date lists others on another, #4227). Anything else
+ * themes loaded now, on today's date (an index listing entries by date lists others on another, #4227), with the same
+ * scheduled entries on the website (#5504): one whose time comes puts it there with nothing edited. Anything else
  * is a report of before: a surface that has been showing one goes on showing it until the next is ready, so nothing it
  * shows blinks away at each change, but a surface that shows a report for the first time (opened, or shown again after
  * being put away) waits for the project's own and never shows one of before (useSeoReport).
@@ -14,7 +15,7 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { packsGeneration } from '@catalogue/index';
-import { thisDay } from '@shared/generation-day';
+import { nextScheduledTime, scheduleClock, thisDay } from '@shared/generation-day';
 import type { ProjectState } from '@shared/types';
 import { getState, useStore } from '../store';
 import { projectWorker, ProjectQueryError } from './project-worker';
@@ -27,15 +28,23 @@ export interface SeoReportShown {
   report: SeoReport;
 }
 
-/** What a report is of: the opening of the project, its saved state, the themes loaded and the day. */
+/**
+ * What a report is of: the opening of the project, its saved state, the themes loaded, the day, and which of its
+ * scheduled entries are on the website by now (scheduleClock).
+ */
 interface Key {
   opening: string;
   state: ProjectState;
   packs: number;
   day: string;
+  clock: string;
 }
 
-const sameKey = (a: Key, b: Key) => a.opening === b.opening && a.state === b.state && a.packs === b.packs && a.day === b.day;
+const sameKey = (a: Key, b: Key) =>
+  a.opening === b.opening && a.state === b.state && a.packs === b.packs && a.day === b.day && a.clock === b.clock;
+
+/** The longest the clock waits at once for a scheduled time: one further off is waited for again. */
+const WAIT_MAX_MS = 24 * 60 * 60 * 1000;
 
 /** What the cache says now: the opening it follows, the report of the project as it is (null until it is ready). */
 export interface SeoReportSnapshot {
@@ -102,10 +111,12 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
 
   const demanded = () => wanted > 0 || waiters.length > 0;
 
-  /** The key the editor's project has now, read afresh: today's date and the themes loaded now included. */
+  /** The key the editor's project has now, read afresh: today's date, its scheduled entries come by now and the themes loaded now included. */
   const liveKey = (): Key | null => {
     const project = source.project();
-    return project ? { opening: project.opening, state: project.state, packs: source.packs(), day: source.day() } : null;
+    return project
+      ? { opening: project.opening, state: project.state, packs: source.packs(), day: source.day(), clock: scheduleClock(project.state) }
+      : null;
   };
   const isLive = (k: Key) => {
     const now = liveKey();
@@ -128,8 +139,9 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   const settle = (k: Key, report: SeoReport) => {
     // The first answer for a key is the one every surface reads.
     if (!key || !sameKey(k, key) || current) return;
-    // Worked out for a day that has since ended (answered after midnight, before the clock's own check): asked again.
-    if (source.day() !== k.day) return void refresh();
+    // Worked out for a day that has since ended, or before a scheduled time since come (answered after it, before the
+    // clock's own check): asked again.
+    if (source.day() !== k.day || scheduleClock(k.state) !== k.clock) return void refresh();
     current = { state: k.state, report };
     retries = 0;
     release(current);
@@ -212,26 +224,32 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
 
   /** The key read again from the editor; a new one lets the report of the old go, and is asked for when wanted. */
   function refresh() {
-    const project = source.project();
-    const next: Key | null = project ? { opening: project.opening, state: project.state, packs: source.packs(), day: source.day() } : null;
+    const next = liveKey();
     if (key && next && sameKey(key, next)) return;
     const closed = !next || (key !== null && next.opening !== key.opening);
+    // A state that schedules another time, or none, waits for its own next one.
+    const rearm = !!cancelTimer && (!next || !key || next.state !== key.state);
     key = next;
     current = null;
     retries = 0;
     if (closed) release(null);
+    if (rearm) armClock();
     emit();
     ask();
   }
 
-  const armMidnight = () => {
+  /** Waits for midnight, or the next scheduled entry's time (#5504) when it comes first, and reads the key again then. */
+  const armClock = () => {
     cancelTimer?.();
+    const next = key ? nextScheduledTime(key.state) : undefined;
+    const tomorrow = source.untilTomorrow();
+    const wait = next === undefined ? tomorrow : Math.min(tomorrow, Math.max(next - Date.now(), 0) + 1, WAIT_MAX_MS);
     cancelTimer = demanded()
       ? source.timer(() => {
           cancelTimer = null;
           refresh();
-          armMidnight();
-        }, source.untilTomorrow())
+          armClock();
+        }, wait)
       : null;
   };
 
@@ -242,7 +260,7 @@ export function createSeoReportCache(source: SeoReportSource): SeoReportCache {
   const follow = () => {
     unsubscribe ??= source.subscribe(refresh);
     if (demanded()) {
-      if (!cancelTimer) armMidnight();
+      if (!cancelTimer) armClock();
       refresh();
       ask();
     } else {

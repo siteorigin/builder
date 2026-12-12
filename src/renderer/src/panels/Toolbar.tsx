@@ -33,6 +33,7 @@ import {
   Plus,
   Radio,
   Redo2,
+  Scan,
   SearchCheck,
   Settings,
   Settings2,
@@ -94,9 +95,10 @@ import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
 import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
+import { hasDraft, PAGE_ADD_DRAFT } from '../lib/pending';
 import { historyKeyRepeat } from '../lib/history';
 import { entryNoun, isArticleCollection } from '@shared/content';
-import { activeWorkspace } from '../lib/workspace';
+import { activeWorkspace, closeTarget } from '../lib/workspace';
 import { pageCanvasCovered } from '../lib/asset-view';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
@@ -109,7 +111,7 @@ import { authorSnapshot } from '../lib/view-as-snapshot';
 import { VIEW_AS_LABELS } from '@shared/view-as';
 import { ViewAsPill, ViewAsStatus } from './ViewAs';
 import { aiFeaturesOn } from '../lib/ai-features';
-import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
+import { canSetContentMode, contentMode, setContentMode } from '../lib/content-mode';
 import { canRenameProject } from '../lib/project-name';
 import { openProjectSettings } from '../lib/site-settings';
 import { shownLive } from '../lib/live-host';
@@ -206,6 +208,18 @@ export function Toolbar() {
   // Escape leaves Content for the page from its lists, with no entry open or on its way (#5233), as it leaves the SEO
   // view and Site settings.
   const contentEscapes = useStore((s) => s.workspace === 'posts' && !s.post && !s.postOpening) && workspace === 'write';
+  // Where Escape goes, said as it is done (Editor's key handler, closeWorkspace): the SEO view steps from a document to
+  // its overview first; it and Site settings then go back to where they were opened from, as their Close says.
+  const seoDocOpen = useStore((s) => !!s.seoSubject);
+  const escapeTo = seo
+    ? seoDocOpen
+      ? 'the overview'
+      : closeTarget('seo')
+    : siteSetting
+      ? closeTarget('site')
+      : contentEscapes
+        ? 'the page'
+        : null;
   const listed = useStore((s) => s.contentCollection);
   const contentIndex = useStore((s) => s.contentIndex);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
@@ -215,6 +229,9 @@ export function Toolbar() {
   const drafting = useStore((s) => s.drafting > 0);
   // Read each time the drafts change (the counts above): whether the writer's text has typing not saved yet.
   const writerTyped = useStore((s) => s.drafting) > 0 && writerHasTyping();
+  // The only draft is a titled Add page form, which clicking away keeps open rather than creates (PagesPanel): the
+  // status says so instead of promising that clicking away saves it.
+  const pageAddPending = useStore((s) => s.drafting) === 1 && hasDraft(PAGE_ADD_DRAFT);
   const refused = useStore((s) => s.refusedDrafts > 0);
   const refusedNote = useStore((s) => s.refusedNote);
   // Text a field's check refused and keeps (#4098): nothing saves it but correcting it, and the status leads to it.
@@ -596,31 +613,38 @@ export function Toolbar() {
                               refusedNote ??
                               'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
                           }
-                        : drafting
+                        : pageAddPending
                           ? {
                               kind: 'pending',
                               icon: <Pencil />,
-                              text: 'Unsaved change',
-                              title:
-                                workspace === 'write' && writerTyped
-                                  ? 'Your text is saved as you pause typing'
-                                  : 'Press Enter or click away to save this change'
+                              text: 'Page pending',
+                              title: 'Choose Add page or press Enter in the title field to create the page.'
                             }
-                          : pending
+                          : drafting
                             ? {
                                 kind: 'pending',
-                                icon: spin,
-                                text: 'Saving…',
-                                title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                                icon: <Pencil />,
+                                text: 'Unsaved change',
+                                title:
+                                  workspace === 'write' && writerTyped
+                                    ? 'Your text is saved as you pause typing'
+                                    : 'Press Enter or click away to save this change'
                               }
-                            : {
-                                kind: 'saved',
-                                icon: <Check />,
-                                text: 'Saved',
-                                title: remoteShell
-                                  ? 'Your changes are saved on the host’s computer'
-                                  : 'All changes are saved on this computer'
-                              };
+                            : pending
+                              ? {
+                                  kind: 'pending',
+                                  icon: spin,
+                                  text: 'Saving…',
+                                  title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                                }
+                              : {
+                                  kind: 'saved',
+                                  icon: <Check />,
+                                  text: 'Saved',
+                                  title: remoteShell
+                                    ? 'Your changes are saved on the host’s computer'
+                                    : 'All changes are saved on this computer'
+                                };
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
@@ -720,6 +744,9 @@ export function Toolbar() {
   }));
   // What Zoom shows: the scale the canvas is drawn at, Fit's too (until the canvas has measured itself, just Fit).
   const zoomText = zoom === 'fit' ? (fitScale !== null ? `${fitScale}%` : 'Fit') : `${Math.round(zoom * 100)}%`;
+  // Fit's scale changes with the window and the panels, so a glyph beside it says the scale is worked out, not chosen.
+  // Its room is kept in both modes (Toolbar.css), so choosing a fixed scale moves nothing.
+  const fitGlyph = zoom === 'fit' && fitScale !== null ? <Scan className="zoom-fit" aria-hidden="true" /> : null;
   const zoomName = zoom === 'fit' ? `fit to window${fitScale !== null ? `, ${fitScale}%` : ''}` : `${Math.round(zoom * 100)}%`;
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
   // Each zoom command's key (#4198), which works from anywhere in the editor but text being typed.
@@ -919,7 +946,8 @@ export function Toolbar() {
             icon: <ShieldCheck />,
             checked: designLocked,
             toggle: true,
-            description: CONTENT_MODE_HINT,
+            // Said apart from View as below, which looks the same but changes only the view: this choice is saved.
+            description: 'Saves this restriction with the project. Words, pictures, SEO and posts stay editable.',
             disabled: !!lockHeld,
             hint: lockHeld,
             onSelect: () => void setContentMode(!designLocked)
@@ -945,9 +973,12 @@ export function Toolbar() {
     ? []
     : [
         { heading: 'View as' },
+        // The role is only a view: what is edited while viewing as it is saved to the project (lib/view-as.ts), so the
+        // group says so before its choices, which then say what each one shows.
+        { id: 'view-as:note', label: 'Only your view changes. Edits you make are saved to this project.', info: true },
         viewChoice('author', 'Author', 'Your own editor, with everything'),
-        viewChoice('content', VIEW_AS_LABELS.content, 'A client’s editor, with the site’s design protected'),
-        viewChoice('copy-editor', VIEW_AS_LABELS['copy-editor'], 'A live session copy editor’s, with words and pictures only'),
+        viewChoice('content', VIEW_AS_LABELS.content, 'See the editor with the design protected.'),
+        viewChoice('copy-editor', VIEW_AS_LABELS['copy-editor'], 'See which words and pictures a copy editor can change.'),
         { separator: true }
       ];
   // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313). Viewed as another
@@ -1143,7 +1174,7 @@ export function Toolbar() {
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
               <Tooltip
                 label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeName}, in Content`}
-                state={seo || siteSetting || contentEscapes ? 'Esc goes back to the page' : undefined}
+                state={escapeTo ? `Esc goes back to ${escapeTo}` : undefined}
               >
                 <span className="toolbar-page">{place}</span>
               </Tooltip>
@@ -1277,6 +1308,7 @@ export function Toolbar() {
                   aria-label={`Zoom: ${zoomName}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
                 >
+                  {fitGlyph}
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
@@ -1309,6 +1341,7 @@ export function Toolbar() {
                   aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}
                 >
+                  {fitGlyph}
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>

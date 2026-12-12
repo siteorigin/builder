@@ -769,7 +769,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await postView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     expect(await postView.locator('#seo-view-title').getAttribute('readonly')).not.toBeNull();
     expect(await postView.getByTestId('seo-host-published').innerText()).toBe(
-      'Read-only: this post is published, so only the host can change it.'
+      'Read-only: this post is out of drafts, so only the host can change it.'
     );
     const archive = await copyEditor(category);
     expect(await toggle(archive).isDisabled()).toBe(true);

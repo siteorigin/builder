@@ -249,7 +249,8 @@
     display: none;
   }
   .layers-tree .layer-row:is(:hover, :has(.actions [aria-expanded='true'])):not(.drop-inside, [data-dragging]) .actions,
-  .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside) .actions {
+  .layers-tree[data-keys] .layer-row:focus-within:not(.drop-inside) .actions,
+  .layers-tree .layer-row:focus-visible:not(.drop-inside) .actions {
     display: inline-flex;
   }
   .layers-tree .layer-row.drop-inside .layer-eye {

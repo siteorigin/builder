@@ -10,11 +10,16 @@ import { describe, expect, it } from 'vitest';
 
 const tsx = readFileSync(resolve('src/renderer/src/components/ProjectDialogs.tsx'), 'utf8');
 const css = readFileSync(resolve('src/renderer/src/components/ProjectDialogs.css'), 'utf8');
+const galleryState = readFileSync(resolve('src/renderer/src/lib/design-gallery-state.ts'), 'utf8');
 
 describe('New project dialog polish (#3760, #4988)', () => {
   it('resets the variation when a blank site’s theme changes, and when a design of another theme is opened', () => {
     expect(tsx).toMatch(/onTheme=\{\(themeId\) => \{[\s\S]*?setVariation\(''\);\s*setPicked\(\{ themeId, starter: generic \}\)/);
-    expect(tsx).toMatch(/const openDesign = [\s\S]*?if \(picked\?\.themeId !== d\.theme\.id\) setVariation\(''\);/);
+    // A design opened from its card goes through the gallery's shared choose, which always starts it in its own style.
+    expect(tsx).toMatch(/const openDesign = \(d: Design\) => \{[\s\S]*?choose\(d\.theme\.id, d\.kit\.id\);/);
+    expect(galleryState).toMatch(
+      /const choose = \(themeId: string, starter: StarterId\) => \{\s*setVariation\(''\);\s*setPicked\(\{ themeId, starter \}\);/
+    );
   });
   it('limits the name and answers Enter on an empty one', () => {
     expect(tsx).toMatch(/id="new-project-name"[\s\S]{0,80}maxLength=\{MAX_COPY_NAME\}/);

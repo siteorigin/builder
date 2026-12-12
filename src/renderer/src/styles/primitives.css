@@ -1984,6 +1984,10 @@
   .scope-note.instance > svg {
     color: var(--text-2);
   }
+  /* A tint darkens what is behind a note's controls: their edge steps darker with it to keep 3:1 (tokens.css). */
+  .scope-note:is(.shared, .site, .definition, .danger) {
+    --border-control: var(--border-control-tinted);
+  }
   .scope-note.shared {
     background: var(--green-soft);
   }
@@ -2206,6 +2210,13 @@
     box-shadow: var(--shadow-md);
     transform-origin: var(--radix-dropdown-menu-content-transform-origin);
     outline: none;
+  }
+  /* A popover drawn as a menu that takes the keyboard into itself (a role="dialog" container focused on opening, before
+     any control in it has the focus) shows it has the keyboard as a control does. Opened with the pointer it draws no
+     ring, and once a row or control inside takes the focus the ring is that one's. */
+  .menu[role='dialog']:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .menu[data-state='open'] {
     animation: menu-in 120ms ease-out;
@@ -2511,8 +2522,17 @@
     align-items: safe center;
     justify-items: center;
     box-sizing: border-box;
-    padding: 32px 0 max(32px, var(--toast-band, 0px));
+    padding: 32px 0;
+    /* A dialog sits centred between its margins and moves up only as far as a visible notice needs (--toast-band,
+       measured by Toasts in ui.tsx): the track under it shares the free room equally with the one above, but never
+       drops below the notices' band, so a notice that would not reach the dialog leaves it where it was. A backdrop
+       with other margins says how much of the band they already cover in --backdrop-clear. */
+    --backdrop-clear: max(0px, calc(var(--toast-band, 0px) - 32px));
+    grid-template-rows: minmax(0, 1fr) auto minmax(var(--backdrop-clear), 1fr);
     animation: fade-in 140ms;
+  }
+  .overlay-backdrop > .modal {
+    grid-row: 2;
   }
   /* Soften competing text and fine lines behind a dialog. Keep the plain scrim when transparency is reduced. */
   @media (prefers-reduced-transparency: no-preference) {
@@ -2524,6 +2544,7 @@
   .overlay-backdrop.light {
     place-items: start center;
     padding: 11vh 0 0;
+    grid-template-rows: none;
   }
   /* A visible notice keeps its own band at the bottom (--toast-band, measured by Toasts in ui.tsx: the stack's
      height plus clearance; at most three notices show): the dialog stops short of it, so no notice covers a dialog

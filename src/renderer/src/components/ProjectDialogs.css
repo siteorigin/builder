@@ -290,9 +290,6 @@
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
-  .np-brief[data-left-out] .np-brief-rows {
-    opacity: 0.55;
-  }
   /* What Create does about the website tools, then, when it downloads them, what happens offline. The footer keeps two
      lines' room whichever it says, so it never grows as the check settles. */
   .tools-note {
@@ -321,29 +318,15 @@
     color: var(--green);
   }
 
-  /* Setup: the starter being made beside its steps and the folder it goes in. */
+  /* Setup: the design being made beside its steps and the folder it goes in. The design keeps the naming step's card,
+     its picture 16:10 from the top and its names under it, at the top of its column; the steps set their own height
+     beside it, so a folder path that wraps never crops the picture. */
   .setup {
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr);
     gap: 22px;
-    align-items: stretch;
+    align-items: start;
     padding-top: 4px;
-  }
-  /* The steps set the row's height and the starter fills it, whichever starter it is: its pages are cut by the frame
-     rather than stretching the dialog. */
-  .setup > .starter-art {
-    height: auto;
-    min-height: 176px;
-    contain: size;
-    padding: 14px 14px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-  }
-  .setup > .starter-art.blank {
-    padding-bottom: 14px;
-  }
-  .setup.stopping > .starter-art {
-    opacity: 0.6;
   }
   .setup-main {
     display: flex;
@@ -387,7 +370,9 @@
   .progress-step.done:not(:last-child)::before {
     background: color-mix(in srgb, var(--green) 45%, transparent);
   }
-  /* A step still to come is a quiet ring: lighter than the running step's spinner, so the eye stays on that one. */
+  /* A step still to come is a quiet ring: thinner than the running step's spinner, so the eye stays on that one, but
+     in the 3:1 control edge, since the ring is all that marks the step as one still to come. The rail between the
+     steps stays decorative. */
   .progress-step .dot {
     width: 20px;
     height: 20px;
@@ -395,7 +380,7 @@
     place-items: center;
     border-radius: 50%;
     background: var(--panel);
-    box-shadow: inset 0 0 0 1.5px var(--border-strong);
+    box-shadow: inset 0 0 0 1.5px var(--border-control);
   }
   .progress-step .dot svg {
     width: 12px;

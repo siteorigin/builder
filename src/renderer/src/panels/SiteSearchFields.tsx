@@ -7,6 +7,7 @@ import {
   searchProvider,
   searchSocketSettings,
   SEARCH_ENDPOINT_MAX,
+  SEARCH_ENDPOINT_REQUIRED,
   SEARCH_PATH_PREFIX_MAX,
   SEARCH_PROVIDERS,
   SEARCHSOCKET_SETUP_URL,
@@ -63,17 +64,33 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
       : undefined;
   const prefixError = prefixProblem ? refused(prefixProblem.message) : prefix ? refusal(checkSearchPathPrefix(prefix))?.message : undefined;
   const set = (patch: Record<string, unknown>) => onChange({ search: patch });
+  // Upstash search chosen before it has a search address: its setup shows here, but the choice is saved only with the
+  // address, so a curious click never leaves the website asking a server nobody has deployed.
+  const [settingUp, setSettingUp] = useState(false);
+  const pending = settingUp && provider !== 'searchsocket';
+  const shown = pending ? 'searchsocket' : provider;
+  const choose = (p: typeof provider) => {
+    setSettingUp(p === 'searchsocket' && provider !== 'searchsocket' && !settings.endpoint);
+    if (p !== provider && (p !== 'searchsocket' || settings.endpoint)) set({ provider: p });
+  };
+  // While Upstash search is on, its address can be changed but not cleared: the working one stays until the author
+  // types another or chooses the site's own index, which keeps the address for a switch back.
+  const checkEndpoint = (v: string): SearchSettingCheck => {
+    const c = checkSearchEndpoint(v);
+    return c.ok && !c.value && provider === 'searchsocket' ? { ok: false, message: SEARCH_ENDPOINT_REQUIRED } : c;
+  };
   return (
     <>
       <ChoiceField
         label="Search with"
         full
-        value={provider}
+        value={shown}
         options={SEARCH_PROVIDERS.map(([value, label]) => ({ value, label }))}
+        hint="The site’s own index needs no setup. Upstash search also finds pages by what they mean, and needs a SearchSocket server you deploy."
         info="What the Site search sections of the website search. This site’s own index is written with the website and needs nothing else. Upstash search finds pages by what they mean as well as their words: SearchSocket, deployed by you, indexes the built website into an Upstash Vector index and answers the searches."
-        onChange={(p) => set({ provider: p })}
+        onChange={choose}
       />
-      {provider === 'searchsocket' && (
+      {shown === 'searchsocket' && (
         <div className="agents-sub">
           <div className="site-search-setup" data-testid="site-search-setup">
             <p className="agents-intro">
@@ -88,7 +105,15 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
           </div>
           <Field
             label="Search address"
-            hint={endpointError ? undefined : settings.endpoint ? undefined : 'Searches fail until it is set'}
+            hint={
+              endpointError
+                ? undefined
+                : pending
+                  ? 'Upstash search starts once this is saved. Until then the site keeps its own index.'
+                  : settings.endpoint
+                    ? undefined
+                    : 'Searches fail until it is set'
+            }
             error={endpointError}
             info="The public search address of your SearchSocket deployment, usually ending in /api/search. It needs no key, and must let this website’s address ask it (its CORS origins)."
           >
@@ -100,10 +125,16 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
               value={endpoint}
               placeholder="https://search.example.com/api/search"
               limit={SEARCH_ENDPOINT_MAX}
-              check={(v) => refusal(checkSearchEndpoint(v))}
+              check={(v) => refusal(checkEndpoint(v))}
               onProblem={setEndpointProblem}
               reveal={revealSearch}
-              onCommit={(v) => commitChecked(checkSearchEndpoint(v), (value) => set({ endpoint: value }))}
+              // Saved while Upstash search is being set up, the address turns it on with it, as one change.
+              onCommit={(v) =>
+                commitChecked(checkEndpoint(v), (value) => {
+                  if (pending && value) setSettingUp(false);
+                  return set(pending && value ? { provider: 'searchsocket', endpoint: value } : { endpoint: value });
+                })
+              }
             />
           </Field>
           <Field

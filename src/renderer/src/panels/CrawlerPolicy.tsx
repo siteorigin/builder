@@ -40,7 +40,7 @@ import {
 } from '@shared/crawler-path-rules';
 import { publicUrl } from '@shared/public-url';
 import type { Checked } from '@shared/site-identity';
-import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
+import { DraftInput, Field, SwitchRow, useLockedFields, type DraftProblem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { commitDraft, useStore } from '../store';
 import { revealSiteSection } from '../lib/site-settings';
@@ -215,6 +215,8 @@ function ClosedPaths({
   onSave: (patch: CrawlerPolicyPatch) => unknown;
 }) {
   const uid = useId();
+  // Read-only (a project open to read only): the closed paths are read, never added or removed.
+  const locked = useLockedFields();
   const shownSnapshot = useStore((s) => s.snapshot ?? null);
   const [mode, setMode] = useState<CrawlerPathMode>('folder');
   const [text, setText] = useState('');
@@ -289,7 +291,7 @@ function ClosedPaths({
     return true;
   };
   const add = () => {
-    if (busy) return;
+    if (busy || locked) return;
     const rule = built ?? crawlerPathPatterns(mode, text);
     if (!rule.ok) return setProblem(rule.message);
     const fresh = rule.value.filter((p) => !paths.includes(p));
@@ -318,6 +320,7 @@ function ClosedPaths({
                   aria-label={`Remove ${p}`}
                   aria-describedby={`${uid}-reach-${i}`}
                   aria-disabled={busy || undefined}
+                  disabled={locked}
                   onClick={() => send(paths.filter((x) => x !== p))}
                 >
                   Remove
@@ -331,7 +334,7 @@ function ClosedPaths({
             <span className="field-warning">
               {paths.length} paths, more than the {CRAWLER_LIMITS.paths} a policy keeps: remove them all, then add back those you need
             </span>
-            <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={() => send([])}>
+            <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} disabled={locked} onClick={() => send([])}>
               Remove all
             </button>
           </div>
@@ -342,6 +345,7 @@ function ClosedPaths({
             className="select"
             aria-label="Kind of rule"
             value={mode}
+            disabled={locked}
             onChange={(e) => {
               if (isMode(e.target.value)) setMode(e.target.value);
               setProblem(null);
@@ -361,6 +365,7 @@ function ClosedPaths({
             aria-invalid={shown ? true : undefined}
             list={suggestions.length ? `${uid}-routes` : undefined}
             value={text}
+            readOnly={locked}
             placeholder={CRAWLER_PATH_MODE_PLACEHOLDERS[mode]}
             spellCheck={false}
             autoComplete="off"
@@ -383,7 +388,14 @@ function ClosedPaths({
               ))}
             </datalist>
           )}
-          <button type="button" id="site-crawler-path-add" className="btn btn-sm" aria-disabled={busy || undefined} onClick={add}>
+          <button
+            type="button"
+            id="site-crawler-path-add"
+            className="btn btn-sm"
+            aria-disabled={busy || undefined}
+            disabled={locked}
+            onClick={add}
+          >
             Add
           </button>
         </div>
@@ -424,6 +436,8 @@ export const crawlersScope = (state: ProjectState): string => CRAWLER_PRESET_LAB
  */
 export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; onChange: (patch: Record<string, unknown>) => unknown }) {
   const uid = useId();
+  // Read-only (a project open to read only): the policy and its rules are read, never chosen or changed.
+  const locked = useLockedFields();
   const site = state.site;
   const rules = crawlerRules(site);
   const custom = rules.preset === 'custom';
@@ -461,6 +475,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
           id="site-crawler-preset"
           className="select"
           value={rules.preset}
+          disabled={locked}
           onChange={(e) => isPreset(e.target.value) && save({ preset: e.target.value })}
         >
           {CRAWLER_PRESETS.map((p) => (
@@ -480,6 +495,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
               id="site-crawler-base"
               className="select"
               value={rules.base}
+              disabled={locked}
               onChange={(e) => isFixed(e.target.value) && save({ base: e.target.value })}
             >
               {FIXED_CRAWLER_PRESETS.map((p) => (
@@ -509,6 +525,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
                     className="select"
                     aria-describedby={`${groupId}-o`}
                     value={group ?? ''}
+                    disabled={locked}
                     onChange={(e) => save({ groups: { [kind]: isAction(e.target.value) ? e.target.value : null } })}
                   >
                     <option value="">Inherit</option>
@@ -540,6 +557,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
                               type="button"
                               className="btn btn-sm btn-ghost crawler-reset"
                               aria-label={`Reset ${c.token} to inherit from ${KIND_LABELS[kind]}`}
+                              disabled={locked}
                               onClick={() => save({ overrides: { [c.token]: null } })}
                             >
                               Reset
@@ -552,6 +570,7 @@ export function CrawlerPolicyFields({ state, onChange }: { state: ProjectState; 
                         className="select"
                         aria-describedby={`${id}-h ${id}-o`}
                         value={own?.action ?? ''}
+                        disabled={locked}
                         onChange={(e) => save({ overrides: { [c.token]: isAction(e.target.value) ? e.target.value : null } })}
                       >
                         <option value="">Inherit</option>

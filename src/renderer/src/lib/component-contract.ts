@@ -375,6 +375,20 @@ export const isHeadingLevel = (schema: PropSchema | ScalarPropSchema) =>
   schema.type === 'enum' && schema.options.length > 1 && schema.options.every((o) => /^h[1-6]$/.test(o.value));
 
 /**
+ * A setting for how something comes in as it scrolls into view (a heading's entrance, a gallery's image entrance): a
+ * choice named for an entrance. It animates the words and pictures rather than being one of them, so a placement's
+ * Content lists it after them, in a Motion group of its own (contentEntries), not between a heading and its text.
+ */
+export const isMotionProp = (key: string, schema: PropSchema | ScalarPropSchema) =>
+  schema.type === 'enum' && (/entrance$/i.test(key) || /\bentrance\b/i.test(schema.label));
+
+/** The keys given, in their order, with the motion settings (isMotionProp) moved after everything else. */
+export const motionLast = (properties: Record<string, PropSchema>, keys: string[]) => [
+  ...keys.filter((k) => !isMotionProp(k, properties[k])),
+  ...keys.filter((k) => isMotionProp(k, properties[k]))
+];
+
+/**
  * The component's properties in the order each placement's Content lists them: in the component's order, with heading
  * levels after the content rather than between a heading and the words under it.
  */

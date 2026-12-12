@@ -31,6 +31,17 @@
     justify-content: center;
     padding-bottom: 14px;
   }
+  /* A kit drawn on a card (a gallery's, a recommendation's) is its Home alone, edge to edge from the top, as a cover
+     is: the card is its picture, with no desk or frame inside it. Qualified enough to win over a card's own padding. */
+  .starter-art.kit.home-only {
+    padding: 0;
+  }
+  .starter-art.kit.home-only > .sheet.home {
+    flex: 1 1 auto;
+    min-height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .starter-art .sheet {
     position: relative;
     display: flex;

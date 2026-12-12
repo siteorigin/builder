@@ -244,19 +244,20 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('scrolls an expanded provider into view and offers no futile Try again for another provider\u2019s key (#3771)', async () => {
     await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
-    // The harness has no stylesheet, so what is asked of the browser is what counts: the opened body, nearest edge.
+    // The harness has no stylesheet, so what is asked of the browser is what counts: the opened provider's whole row, its
+    // heading with the setup under it, nearest edge.
     await page.evaluate(
       "window.scrolled = []; Element.prototype.scrollIntoView = function (o) { window.scrolled.push(this.id + ':' + (typeof o === 'object' ? o.block : o)); };"
     );
     const scrolled = () => page.evaluate(() => (globalThis as unknown as { scrolled: string[] }).scrolled);
     await toggle('openai').click();
-    await expect.poll(scrolled).toContain('settings-provider-openai:nearest');
+    await expect.poll(scrolled).toContain('settings-provider-openai-row:nearest');
 
     await page.locator('#settings-api-key').fill(KEY);
     await page.evaluate(() => ((globalThis as unknown as { scrolled: string[] }).scrolled = []));
     await connect();
     await page.getByRole('button', { name: 'Use it for Anthropic' }).waitFor();
-    await expect.poll(scrolled).toContain('settings-provider-openai:nearest');
+    await expect.poll(scrolled).toContain('settings-provider-openai-row:nearest');
     expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
     expect(await asked('ai.connect')).toBe(0);
   });
@@ -709,5 +710,30 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await asked('ai.setKey')).toBe(0);
     expect(await asked('ai.connect')).toBe(0);
     expect(await providerWrites()).toEqual([]);
+  });
+
+  it('discards a typed key at once when a relay address is still to be asked about, so it never comes back to be asked again', async () => {
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await page.locator('#settings-api-key').fill(KEY);
+    await page.getByRole('tab', { name: 'General' }).click();
+    await page.locator('#settings-live-relay-input').fill('https://relay.example.com');
+    await page.locator('button.btn', { hasText: /^Close$/ }).click();
+    // The key's question doesn't close Settings while another is to come, and says so.
+    const discardKey = page.getByRole('button', { name: 'Discard key and continue', exact: true });
+    await discardKey.waitFor();
+    expect(await page.getByRole('button', { name: 'Discard and close', exact: true }).count()).toBe(0);
+    await discardKey.click();
+    // Kept editing at the relay question: the key it discarded is gone, not waiting to be asked about again.
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    expect(await open()).toBe(true);
+    await page.getByRole('tab', { name: 'AI assistant' }).click();
+    await expect.poll(() => page.locator('#settings-api-key').inputValue()).toBe('');
+    // Closed again, only the relay address is asked about.
+    await page.locator('button.btn', { hasText: /^Close$/ }).click();
+    await page.getByRole('button', { name: 'Save and close', exact: true }).waitFor();
+    expect(await discardKey.count()).toBe(0);
+    await page.getByRole('button', { name: 'Discard and close', exact: true }).click();
+    await expect.poll(open).toBe(false);
+    expect(await asked('ai.setKey')).toBe(0);
   });
 });

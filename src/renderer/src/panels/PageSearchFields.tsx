@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import type { PageDoc, ProjectState } from '@shared/types';
-import { pageLanguage } from '@shared/languages';
+import { isHomeVersion, pageLanguage } from '@shared/languages';
 import { defaultPageTitle } from '@shared/sharing';
 import { siteDescriptionIn } from '@shared/site-text';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
+import { pageProtected } from '@shared/route-protection';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { pageAlive, type PageUpd } from '../lib/page-settings';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
@@ -14,8 +15,8 @@ import { CanonicalUrlField, RevisionDateField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, sharingView } from '../lib/sharing';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { ImageEditor } from './PropEditors';
-import { openSiteSharing, useCropWarning } from './SharingPreview';
-import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
+import { SiteSettingLink, useCropWarning } from './SharingPreview';
+import { DescriptionHint, LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 
 /** A part of a document's search settings, for a place that sets each part apart. */
 export type SeoFieldPart = 'search' | 'sharing' | 'visibility' | 'structured';
@@ -71,6 +72,7 @@ export function PageSearchFields({
     [sharing.imageStatus && `${ids}-image-status`, crop && `${ids}-image-crop`].filter(Boolean).join(' ') || undefined;
   const base = publicUrl(state.site);
   const ownUrl = base ? base + routeUrl(page.route) : null;
+  const passworded = pageProtected(state, page);
   // What results and the browser tab show while it has no title of its own, said in the field too.
   const defaultTitle = defaultPageTitle(state, page);
   // The site's description in the page's language, which it falls back to.
@@ -123,7 +125,14 @@ export function PageSearchFields({
           <Field
             label="Description"
             action={aiFor('description')}
-            hint={<LengthMeter kind="description" doc={doc} />}
+            hint={
+              <DescriptionHint
+                doc={doc}
+                docKey={`page:${page.id}`}
+                inherited={!!siteDescription && !isHomeVersion(state, page.id)}
+                noun="page"
+              />
+            }
             info={
               page.seo.description
                 ? `What search results and link previews show under the title. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} the site’s description.`
@@ -180,9 +189,7 @@ export function PageSearchFields({
               <div className="field-hint seo-image-status">
                 {sharing.imageStatus && <span id={`${ids}-image-status`}>{sharing.imageStatus}</span>}
                 {siteImageLink && (
-                  <button type="button" className="link-btn" onClick={() => openSiteSharing('socialImage')}>
-                    {sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'}
-                  </button>
+                  <SiteSettingLink field="socialImage" label={sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'} />
                 )}
               </div>
             )}
@@ -202,7 +209,15 @@ export function PageSearchFields({
             checked={!!page.seo.noindex}
             onChange={(v) => upd({ noindex: v })}
             label="Hide from search engines"
-            hint={page.seo.noindex && !draft ? 'Anyone with the address can still open it' : undefined}
+            hint={
+              // A password protected page (#5515) is left out whatever the switch says: the cause is named here, so an
+              // off switch never reads as the page being listed.
+              passworded
+                ? 'It requires a password, so search engines are asked not to list it whatever this says.'
+                : page.seo.noindex && !draft
+                  ? 'Anyone with the address can still open it'
+                  : undefined
+            }
             info={
               page.seo.noindex
                 ? draft

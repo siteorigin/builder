@@ -31,6 +31,8 @@ const ENTRY = [
   `import { ImageEditor } from ${src('renderer/src/panels/PropEditors')};`,
   `import { ImagesPicker } from ${src('renderer/src/panels/ImagesPicker')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { setOpenAsset } from ${src('renderer/src/lib/open-asset')};`,
+  'window.openAsset = setOpenAsset;',
   "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } });',
@@ -39,7 +41,7 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } }));',
-  "  flushSync(() => root().render(h(ImageEditor, { value: { assetId, alt: '' }, onChange: () => {}, state, title: 'Image' })));",
+  "  flushSync(() => root().render(h(ImageEditor, { value: { assetId, alt: '' }, onChange: (v) => { window.changed = v; }, state, title: 'Image' })));",
   '};',
   'window.gallery = (state, schema) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
@@ -235,6 +237,22 @@ describe.skipIf(!browserInstalled)(
         const rowsAbove = await page.evaluate<number>(`(() => { const g = document.querySelector('${GRID}'); return g.scrollTop; })()`);
         expect(rowsAbove).toBeGreaterThan(0);
         expect(await page.locator(`${GRID} [role="option"][aria-selected="true"]`).getAttribute('tabindex')).toBe('0');
+      });
+
+      it('offers the picture open in Assets first, and uses it in one choice', async () => {
+        const found = order()[120];
+        lib.state.assets.assets[found].name = 'Portrait 3';
+        await page.evaluate(`window.openAsset(${JSON.stringify(found)})`);
+        await open(null);
+        await page.getByRole('button', { name: /^Use Portrait 3/ }).click();
+        await expect.poll(() => page.evaluate<{ assetId?: string } | undefined>('window.changed')).toMatchObject({ assetId: found });
+      });
+
+      it('offers nothing first where the picture open in Assets is already the one chosen', async () => {
+        const found = order()[120];
+        await page.evaluate(`window.openAsset(${JSON.stringify(found)})`);
+        await open(found);
+        expect(await page.locator('.insp-image-open').count()).toBe(0);
       });
 
       it('keeps names that share a start and an end apart, wrapped rather than cut in the middle', async () => {

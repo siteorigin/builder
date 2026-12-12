@@ -312,6 +312,11 @@ const enterVerb = (c: Cmd) =>
 /** With nothing typed, the menu opens on a few of each kind, so it shows everything it can do in one view. */
 const REST_PAGES = 4;
 const REST_INSERTS = 2;
+/**
+ * A search this short starts a word in many things' hidden keywords ("pa" in panel, spans and separator), so the things
+ * to insert it finds only that way wait behind a Show more row while anything in the menu shows the search in its name.
+ */
+const SHORT_SEARCH = 3;
 /** The commands an author reaches for most, first among the commands with nothing typed; the rest follow as listed. */
 const REST_LEAD = ['find', 'preview', 'styles', 'settings:site', 'publish-changes', 'export', 'ai', 'outline'];
 /** At most this many things to insert are listed unavailable when Content mode leaves them out, so a search names them without a wall of them. */
@@ -639,6 +644,9 @@ export function CommandMenu() {
   // With nothing typed: whether the full page list and the full insert list have been opened up.
   const [allPages, setAllPages] = useState(false);
   const [allInserts, setAllInserts] = useState(false);
+  // The search whose things to insert found only by a keyword were opened up, apart from the list with nothing typed
+  // (allInserts): it lasts until the search changes.
+  const [insertsFor, setInsertsFor] = useState<string | null>(null);
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   // With an element selected and in sight, that key edits it (see handleShortcut), which Open AI chat does not do.
   const keyEdits = useStore((s) => !!s.selection && !pageCanvasCovered(s));
@@ -752,7 +760,9 @@ export function CommandMenu() {
         action: `Start a new AI conversation${noAi}`,
         group: 'AI',
         icon: <Plus />,
-        run: () => aiConversationCommand('new')
+        // The conversation takes focus once it opens, which can be a moment: the menu closing leaves focus on nothing
+        // rather than back where the menu was opened, so moving it anywhere meanwhile keeps it from being taken.
+        run: () => (claimDialogFocus(), aiConversationCommand('new'))
       },
       {
         id: 'ai:manage',
@@ -1779,7 +1789,29 @@ export function CommandMenu() {
   const byName = [...exactDetailFirst(exactNames, q), ...nearNames];
   // In a View as preview (#5206), the way out of a locked command is the author's own editor, not the project's lock.
   const unlock = cmds.find((c) => c.id === (viewing ? 'view-as:author' : 'content-mode'));
-  const searched = [...byName, ...contentRows];
+  const answered = [...byName, ...contentRows];
+  // A short search lists first what shows it in its name, in every group; the things to insert that it finds only by a
+  // keyword wait behind a Show more row in Insert, which opens them up in its place.
+  const keywordOnly =
+    typed && folds.length <= SHORT_SEARCH && insertsFor !== q
+      ? byName.filter((c) => c.inserts && !c.locked && !nearIds.has(c.id) && strength(nameOf(c), folds) === 3)
+      : [];
+  const searched: Cmd[] =
+    keywordOnly.length && answered.some((c) => !keywordOnly.includes(c))
+      ? [
+          ...answered.filter((c) => !keywordOnly.includes(c)),
+          {
+            id: 'ins:more',
+            label: `Show ${keywordOnly.length} more to insert`,
+            group: 'Insert',
+            stay: true,
+            icon: <ChevronDown />,
+            // After every thing to insert the search names, those that cannot be placed now included.
+            rank: 4.4,
+            run: () => setInsertsFor(q)
+          }
+        ]
+      : answered;
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens
   // up the rest in place, so the commands are in view too. The opened rows take the "Show more" row's place, so the
   // highlight lands on the first of them.
@@ -2038,6 +2070,8 @@ export function CommandMenu() {
     setQ(value);
     setSectionLimit(6);
     setContentLimit(CONTENT_ROWS);
+    // A search's opened-up things to insert are its own: the next search, the same words typed again included, is compact.
+    setInsertsFor(null);
     follow.current = true;
     setActive(0);
     setChosen(false);
@@ -2082,7 +2116,46 @@ export function CommandMenu() {
     if (!list) return;
     if (cur <= 0) list.scrollTop = 0;
     else list.querySelector(`[data-index="${cur}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [cur, q, allPages, allInserts, sectionLimit, contentLimit]);
+  }, [cur, q, allPages, allInserts, insertsFor, sectionLimit, contentLimit]);
+  // A list taller than the room for it stops at the end of the last row that fits whole, so the bottom edge never cuts
+  // through a row and the scrollbar says the rest is below. Measured from the list (offsetTop, which the menu's opening
+  // scale leaves alone), again whenever the rows, the window or the notices' band at its foot (--toast-band, which
+  // Toasts sets on the root as notices come and go) change.
+  const rowsKey = filtered.map((c) => c.id).join('\n');
+  const [roomKey, setRoomKey] = useState(0);
+  useEffect(() => {
+    const resized = () => setRoomKey((n) => n + 1);
+    window.addEventListener('resize', resized);
+    const root = document.documentElement;
+    let band = root.style.getPropertyValue('--toast-band');
+    const notices = new MutationObserver(() => {
+      const now = root.style.getPropertyValue('--toast-band');
+      if (now === band) return;
+      band = now;
+      resized();
+    });
+    notices.observe(root, { attributes: true, attributeFilter: ['style'] });
+    return () => {
+      window.removeEventListener('resize', resized);
+      notices.disconnect();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.style.maxHeight = '';
+    const cap = list.clientHeight;
+    if (!cap || list.scrollHeight <= cap + 1) return;
+    let end = 0;
+    for (const row of list.querySelectorAll<HTMLElement>('[role="option"]')) {
+      const bottom = row.offsetTop + row.offsetHeight;
+      if (bottom > cap) break;
+      end = bottom;
+    }
+    // A cap too short for a row and its heading keeps the stylesheet's own height. The stylesheet's cap still bounds it,
+    // so the list gives way to a notice the moment one arrives, before this measures it again.
+    if (end > cap / 2) list.style.maxHeight = `min(${end}px, var(--cmdk-cap))`;
+  }, [rowsKey, roomKey]);
   // A list that changes height (the window resized) brings the highlighted row back into view.
   const curRef = useRef(cur);
   curRef.current = cur;
@@ -2238,6 +2311,9 @@ export function CommandMenu() {
               // keypress and activation arrive, and they would press it too (#1371).
               if (e.key === 'Enter') {
                 e.preventDefault();
+                // A held key acts once: Show more keeps the menu open and puts what it revealed under the highlight,
+                // and a repeat would run that command before anyone has seen it.
+                if (e.repeat) return;
                 // Typed and entered before the site's content was searched for it: the first row once it has been,
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
                 // A row chosen meanwhile, perhaps one of the previous search's, waits too, and runs only if the answer
@@ -2368,6 +2444,9 @@ export function CommandMenu() {
                     }}
                   >
                     {c.icon}
+                    {/* A plain status, so the neutral badge, and before the name, as History's Current is: a long name
+                        gives way before it does. */}
+                    {c.draft && <span className="badge cmdk-badge">Draft</span>}
                     <span className="grow">
                       {c.place && c.placeFirst ? (
                         <>
@@ -2385,7 +2464,6 @@ export function CommandMenu() {
                     {!stacked && address}
                     {/* Drawn, not written: the option's text stays "Go to {title} {address}" and the description says it. */}
                     {current && <span className="hint cmdk-current" aria-hidden="true" />}
-                    {c.draft && <span className="badge cmdk-badge">Draft</span>}
                     {reason ? (
                       <span className="hint">{reason}</span>
                     ) : keys ? (

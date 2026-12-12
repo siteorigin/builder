@@ -289,8 +289,9 @@ function TurnRow({
           <Counts counts={rowCounts(row)} />
         </button>
         <span className="turn-row-actions">
+          {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
           {standing !== 'pending' ? (
-            <span className={`badge turn-row-state${standing === 'kept' ? ' green' : ''}`}>{STANDING_LABEL[standing]}</span>
+            <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
           ) : (
             <span className="sr-only">{STANDING_LABEL[standing]}</span>
           )}

@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Eye, EyeOff, FileText, LayoutList, Newspaper
 import { sitemapCoverage, type SitemapExclusion, type SitemapRow } from '@generator/sitemap';
 import { archiveNoindex } from '@shared/archives';
 import { isReadOnlyCollection } from '@shared/content';
+import { isScheduledEntry } from '@shared/collections';
 import { holdingMode } from '@shared/site-visibility';
 import type { ProjectState } from '@shared/types';
 import { CopyText } from '../components/CopyText';
@@ -20,9 +21,9 @@ import { pageUpdater } from '../lib/page-settings';
 import { postSeoEdit, savePostSeo } from '../lib/post-seo';
 import { postAt } from '../lib/posts';
 import { guestSeoScope, isRemoteShell } from '../lib/remote-session';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { seoDocument, type SeoViewSubject } from '../lib/seo-view';
-import { siteSettingsGroupShown } from '../lib/site-settings';
-import { openSiteSharing } from './SharingPreview';
+import { SiteSettingLink } from './SharingPreview';
 import { commitOps, getState, useStore } from '../store';
 
 /** Rows shown at a time: a site with thousands of posts pages through them rather than drawing every one. */
@@ -98,6 +99,15 @@ function setNoindex(state: ProjectState, row: SitemapRow, on: boolean): void {
 
 const count = (n: number) => n.toLocaleString('en');
 
+/** Whether a row is an entry out of drafts but scheduled for later (#5504), which the sitemap leaves out as a draft. */
+function isScheduledRow(state: ProjectState, r: SitemapRow): boolean {
+  if (r.subject.kind !== 'entry') return false;
+  const { collectionId, entryId } = r.subject;
+  const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const entry = collection && Object.hasOwn(collection.entries, entryId) ? collection.entries[entryId] : undefined;
+  return !!entry && isScheduledEntry(entry);
+}
+
 /** The series an archive page belongs to (its collection and term); a page's or an entry's own key otherwise. */
 const seriesKey = (r: SitemapRow) =>
   r.subject.kind === 'archive' && r.subject.term ? `${r.subject.collectionId}\n${r.subject.term.taxonomy}\n${r.subject.term.id}` : r.key;
@@ -114,7 +124,9 @@ export function SeoSitemap({
   siteLocked: boolean;
   root: { readonly current: HTMLElement | null };
 }) {
-  const coverage = useMemo(() => sitemapCoverage(state), [state]);
+  // Worked out again as a scheduled entry's time comes (#5504), with nothing edited meanwhile: the sitemap lists it then.
+  const scheduleTick = useScheduleTick();
+  const coverage = useMemo(() => sitemapCoverage(state), [state, scheduleTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const holding = holdingMode(state.site);
   // The filter the author chose; until then, the one that shows something (below).
   const [chosen, setChosen] = useState<SitemapFilter | null>(null);
@@ -127,8 +139,6 @@ export function SeoSitemap({
   const canEdit = !locked && scope === 'all';
   // A term's archive is a collection's setting, which Content mode leaves alone (the archive's own switch).
   const content = useStore((s) => contentMode(s.snapshot));
-  // Where Site details doesn't open (a guest copy editor, Content mode), there is nothing to offer for the URL.
-  const detailsOpen = useStore((s) => siteSettingsGroupShown('details', s));
 
   const listed = coverage.rows.filter((r) => !r.excluded);
   // A term's archive is shown to search engines as one series: its Show waits until no page of it would stay out.
@@ -201,11 +211,7 @@ export function SeoSitemap({
             <>
               The site has no public URL yet, so the website has no sitemap.xml: a sitemap lists full addresses.{' '}
               {/* The remedy where the reason is, as the rest of SEO offers it. */}
-              {detailsOpen && (
-                <button type="button" className="link-btn" onClick={() => openSiteSharing('baseUrl')}>
-                  {siteLocked ? 'Show Site details' : 'Set the public URL'}
-                </button>
-              )}
+              <SiteSettingLink field="baseUrl" label={siteLocked ? 'Show Site details' : 'Set the public URL'} />
             </>
           )}
         </p>
@@ -259,6 +265,9 @@ export function SeoSitemap({
                   const opens = canOpen && !!seoDocument(state, viewSubject(r));
                   const openWords = opens ? seoOpenLabel(getState(), viewSubject(r)) : null;
                   const pageNo = r.subject.kind === 'archive' && r.subject.pages > 1 ? r.subject.page : null;
+                  // The sitemap leaves a scheduled entry out as it does a draft (#5504), but it is no draft: its badge
+                  // says Scheduled, as the rest of the editor does.
+                  const scheduled = r.excluded === 'draft' && isScheduledRow(state, r);
                   return (
                     <tr key={r.key} data-sitemap-row={r.key}>
                       <th scope="row">
@@ -276,9 +285,15 @@ export function SeoSitemap({
                       <td className="seo-sm-date">{r.lastmod ?? <span className="seo-sm-none">Not dated</span>}</td>
                       <td>
                         {r.excluded ? (
-                          <span className="badge seo-sm-reason" data-reason={r.excluded}>
-                            {SITEMAP_REASONS[r.excluded]}
-                          </span>
+                          scheduled ? (
+                            <span className="badge seo-sm-reason" data-reason="scheduled">
+                              Scheduled
+                            </span>
+                          ) : (
+                            <span className="badge seo-sm-reason" data-reason={r.excluded}>
+                              {SITEMAP_REASONS[r.excluded]}
+                            </span>
+                          )
                         ) : (
                           <span className="seo-sm-listed">Listed</span>
                         )}

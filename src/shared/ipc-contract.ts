@@ -265,6 +265,7 @@ const firstStepsRecord = shape({
   }),
   previewed: opt(bool),
   online: opt(bool),
+  outcome: opt(oneOf('exported', 'pushed', 'live')),
   folded: opt(bool),
   hidden: opt(bool)
 });

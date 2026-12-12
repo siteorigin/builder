@@ -46,6 +46,7 @@ import {
 } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import { arrange, cycleFrom } from '@shared/conversation-organization';
+import { turnState } from '@shared/turns';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { readStartupBrief } from '@shared/startup-brief';
@@ -124,7 +125,7 @@ import {
 import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { spokenText } from '../lib/spoken-text';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
-import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_LIMITS, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import {
@@ -207,7 +208,7 @@ import {
   type WaitingQuestion
 } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
-import { composerKeyHint } from '../lib/shortcut-keys';
+import { composerKeyHint, queueKeyLabel } from '../lib/shortcut-keys';
 import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
 import {
@@ -274,7 +275,7 @@ import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
-import { DeveloperModeOffer } from './chat/TurnParts';
+import { DeveloperModeOffer, offersDeveloperRetry } from './chat/TurnParts';
 import { MentionedText, MentionMarks, MentionMenu, OpenConversationContext, useMentionBox } from './chat/Mentions';
 import { DictationBar, DictationButton, useDictationState } from './chat/Dictation';
 import { ComposerDictation, type DictatedRange } from '../lib/dictation/composer';
@@ -626,6 +627,7 @@ export function Chat() {
     // A message on its way to main goes to the conversation it was written in: no switch meanwhile.
     if (clearingHistory || sending || !conversation || !key) return;
     const delta = e.shiftKey ? -1 : 1;
+    const asked = document.activeElement;
     const mark = navigationMark();
     cycles.current = cycles.current.then(async () => {
       const moved = () => navigationMark() !== mark && navigationMark() !== ownMove.current;
@@ -648,7 +650,9 @@ export function Chat() {
       ownMove.current = navigationMark();
       await opening
         .then(
-          (opened) => opened && focusComposer(),
+          // As a pick from the switcher lands: the composer or the log, when the message control it was pressed on has
+          // gone with the conversation it was in, and never over focus the author has moved on meanwhile.
+          (opened) => opened && focusOpened(asked),
           (err: Error) => getState().snapshot?.workspaceKey === key && toast(errorText(err) || 'Could not open that conversation.', 'error')
         )
         .finally(() => (cycleOpening.current = false));
@@ -3615,16 +3619,43 @@ export function Chat() {
   // arrives after the project changed is not this project's.
   const opening = snap.workspaceKey;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
+  // Focus left where the switcher's popover was, or a closed dialog left it: on nothing anyone can see.
+  const focusLost = () => !document.activeElement || document.activeElement === document.body;
+  // Focus is still the switch's to move: on nothing, or where it was when the switch was asked for. Anywhere else the
+  // author has moved it on while the conversation opened, and it stays there. `asked` is read before the switch's wait
+  // begins: asked for from the Command Menu it is null, since the menu leaves focus on nothing for the conversation to
+  // take; opened from the manager it is the title the manager gives focus back to as it closes, so the title is the
+  // switch's only on that route, and a title the author returns to while another route's request waits keeps focus.
+  const focusFree = (asked: Element | null) => focusLost() || document.activeElement === asked;
+  // A conversation that opened goes on where Jump to latest does: in the composer, or in the log itself when there is
+  // no composer to write in (no provider set up), so reading an earlier conversation keeps a keyboard position. One
+  // that couldn't open gives focus back to the title it was picked from. Every route that opens a conversation, the
+  // pointer's and Ctrl+Tab's, lands here.
+  const focusOpened = (asked: Element | null) =>
+    requestAnimationFrame(() => {
+      if (!focusFree(asked)) return;
+      if (taRef.current) taRef.current.focus();
+      else logRef.current?.focus({ preventScroll: true });
+    });
+  const focusTitle = () =>
+    requestAnimationFrame(() => {
+      if (focusLost()) chatHead.current?.querySelector<HTMLElement>('[data-conversation-switcher]')?.focus();
+    });
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
   const show = (
     pending: Parameters<typeof openThread>[0],
     unsent?: (
       c: NonNullable<typeof conversation>
-    ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>
+    ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>,
+    asked: Element | null = document.activeElement
   ) =>
     void openThread(pending, opening, unsent).then(
-      (shown) => shown && focusComposer(),
-      (e: Error) => stillOpen() && toast(errorText(e) || 'Could not open that conversation.', 'error')
+      (shown) => shown && focusOpened(asked),
+      (e: Error) => {
+        if (!stillOpen()) return;
+        toast(errorText(e) || 'Could not open that conversation.', 'error');
+        focusTitle();
+      }
     );
   // A conversation chip of a sent message opens the conversation it names (#5174); the open one's brings the author
   // back to the message box. One deleted since says so in words.
@@ -3721,7 +3752,7 @@ export function Chat() {
 
   // Earlier conversations, managed: found, named and deleted one at a time (issue 235), in the opening of the project
   // the list was read from. Another project opening closes it.
-  const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing } | null>(null);
+  const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing; opener: HTMLElement | null } | null>(null);
   /** The manager open now, for a fork finishing after it opened: what it opens next is the author's choice (#5173). */
   const managingNow = useRef(managing);
   managingNow.current = managing;
@@ -3855,29 +3886,46 @@ export function Chat() {
     if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
     if (!aiOpen || !conversation) return;
     setState({ chatCommand: null });
-    if (clearingHistory || sending) return void toast('Try again when the AI finishes.', 'info');
+    // The menu left focus on nothing for a new conversation to take (CommandMenu claims it): one that doesn't open
+    // gives the keyboard the conversation's title, so it is still in the chat.
+    if (clearingHistory || sending) return void (toast('Try again when the AI finishes.', 'info'), focusTitle());
     if (chatCommand.kind === 'new') {
       // As the New conversation button does: a draft stays with the conversation it was written in.
-      if (!configured) return toast('Set up an AI provider to start a conversation.', 'info');
+      if (!configured) return void (toast('Set up an AI provider to start a conversation.', 'info'), focusTitle());
       if (msgs.length === 0) return void focusComposer();
-      return show(api.ai.newConversation());
+      // Focus that is still on nothing once it opens is the composer's; put anywhere meanwhile, it stays there.
+      return show(api.ai.newConversation(), undefined, null);
     }
-    manageConversations();
+    manageConversations(null);
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Find, rename or delete (issue 235): the manager, over the list as main has it once any organizing has saved. */
-  const manageConversations = () =>
+  /**
+   * Find, rename or delete (issue 235): the manager, over the list as main has it once any organizing has saved.
+   * `opener` is the switcher's title it was chosen under, which the switcher has gone from by the time the list is read:
+   * the manager gives focus back to it as it closes, and so does a listing that is empty or fails. Asked for from the
+   * Command Menu, it is the title all the same, so closing the manager leaves the keyboard in the chat.
+   */
+  const manageConversations = (opener: HTMLElement | null) => {
+    const title = opener ?? chatHead.current?.querySelector<HTMLElement>('[data-conversation-switcher]') ?? null;
     void afterOrganizing()
       .then(() => api.ai.conversations({ design: true }))
       .then(
         (listing) => {
           if (!stillOpen()) return;
-          if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+          if (!listing.list.length) {
+            toast('No earlier conversations yet.', 'info');
+            return focusTitle();
+          }
           noteUnread(listing.list);
-          setManaging({ opening, listing });
+          setManaging({ opening, listing, opener: title });
         },
-        (e: Error) => stillOpen() && toast(errorText(e) || 'Could not list the earlier conversations.', 'error')
+        (e: Error) => {
+          if (!stillOpen()) return;
+          toast(errorText(e) || 'Could not list the earlier conversations.', 'error');
+          focusTitle();
+        }
       );
+  };
 
   /**
    * Fork the open conversation (#5173): from its latest settled reply (the switcher and `/fork`), or from reply
@@ -3896,6 +3944,8 @@ export function Chat() {
     forkBusy.current = true;
     setForking(true);
     const mark = navigationMark();
+    // Where the fork was asked for, read before it is made: focus the author moves on while it is made stays put.
+    const asked = document.activeElement;
     try {
       const child = await api.ai.forkConversation(shown.id, opening, {
         ...(throughMessageId ? { throughMessageId } : {}),
@@ -3911,10 +3961,13 @@ export function Chat() {
         return true;
       }
       toast(`Forked into “${child.title}”.`, 'success');
-      show(afterEditsOpen(child.id));
+      show(afterEditsOpen(child.id), undefined, asked);
       return true;
     } catch (e) {
-      if (stillOpen()) toast(errorText(e) || 'Could not fork this conversation.', 'error');
+      if (!stillOpen()) return false;
+      toast(errorText(e) || 'Could not fork this conversation.', 'error');
+      // Asked from the switcher, whose popover went as the fork was asked for, the keyboard goes back to the title.
+      focusTitle();
       return false;
     } finally {
       forkBusy.current = false;
@@ -4060,6 +4113,20 @@ export function Chat() {
     previousRequest[i] = lastRequest;
     lastRequest = m;
   });
+  // A request whose result offers a way to recover (Edit and try again, Continue) keeps its target in sight, even when
+  // it repeats the request before: that is the target the recovery carries on with, whatever the composer says now.
+  // That includes a finished turn that needed Developer mode, once it is on: its offer puts the request back too.
+  const recoverable = (reply: ChatMessage | undefined) => {
+    if (reply?.role !== 'assistant' || !reply.result) return false;
+    const r = reply.result;
+    return (
+      r.status === 'failed' ||
+      r.status === 'cancelled' ||
+      !!r.incomplete ||
+      turnState(reply, history)?.standing === 'undone' ||
+      offersDeveloperRetry(r, reply === msgs[msgs.length - 1], !!settings?.developerMode)
+    );
+  };
 
   // A starter about another page, a new page or the whole site needs more than the page or element in the chip, so
   // picking it widens the chip to Whole site; in a component, or a question, nothing widens.
@@ -4182,6 +4249,30 @@ export function Chat() {
   const command = slashCommand(composerText);
   /** Whether the message box holds a request that variations could be tried on (#5400): text, not a command, nothing in flight. */
   const canFanOut = !!draft.trim() && !command && !switching && !running && !sending && !steering;
+  /**
+   * Why what the composer holds can't go into this conversation's running request (#4540), worked out as it is written
+   * rather than once it is sent: attachments, the other mode, or another target than the request's. The box, Steer,
+   * the key hint and Enter all say queue while there is one, and the composer says why.
+   */
+  const steerWhy =
+    runHere && !waiting
+      ? steerRefusal(
+          chatContextFor(st, scope, {
+            enabled: ctxOn,
+            viewport,
+            assetIds: images,
+            textFiles,
+            screenshots: shots,
+            copiedComponent: attachedCopy,
+            ask: askMode,
+            wide
+          }),
+          runMode ?? 'edit',
+          workingUser?.context
+        )
+      : null;
+  /** Whether Enter and Steer send the message into the request running here, rather than queue it to go after. */
+  const canSteer = runHere && !waiting && !queuedHere && runStatus !== 'stopping' && !steerWhy;
 
   /**
    * Send, steer, queue or answer what the composer holds, as Enter does. While this conversation's request runs, Enter
@@ -4193,8 +4284,9 @@ export function Chat() {
       waiting: !!asking || waiting,
       running,
       queue: runHere,
-      // One waiting its turn takes nothing into it yet: Enter queues the message to go after it.
-      steer: intent === 'steer' && !queuedHere,
+      // One waiting its turn, or stopping, takes nothing into it, nor does it take a message it would refuse: Enter
+      // queues the message to go after it, as the box and its buttons say.
+      steer: intent === 'steer' && canSteer,
       sinceAnswerMs: Date.now() - answeredAt.current
     });
     // A message on its way into the request is still in the box until main has taken it: it goes nowhere else meanwhile.
@@ -4432,10 +4524,12 @@ export function Chat() {
         <ConversationsModal
           listing={managing.listing}
           opening={managing.opening}
+          opener={managing.opener}
           onClose={() => setManaging(null)}
           onOpened={(c) => {
+            const title = managing.opener;
             setManaging(null);
-            show(Promise.resolve(c));
+            show(Promise.resolve(c), undefined, title);
           }}
           // Its family in Design Variations (#5433): the conversation opened for it shown first. One whose design couldn't
           // go on the canvas is shown with the notice saying why, and nothing is compared.
@@ -4560,7 +4654,7 @@ export function Chat() {
                         : 'Then describe a change, or ask how your site works.'
                       : askMode
                         ? 'The AI answers without changing anything.'
-                        : 'You can undo anything the AI changes, like your own edits.'}
+                        : 'You can review AI edits and undo recent changes in History.'}
                   </p>
                 </div>
               )}
@@ -4575,12 +4669,16 @@ export function Chat() {
                       </button>
                     </>
                   ) : freeTier ? (
-                    // The free tier needs nothing set up, so it leads, with what it receives said before it is chosen (#3865).
+                    // The free tier needs nothing set up, so it leads. Each choice is followed by all it says about
+                    // itself before the next begins: no key, usage limits and what the tier receives under the free one,
+                    // so it is read before that one is chosen (#3865), then billing under the other.
                     <>
                       <button
                         className="btn btn-primary"
                         aria-describedby={
-                          freeTier.serviceCheck?.ok === false ? 'chat-free-tier-problem chat-free-tier-note' : 'chat-free-tier-note'
+                          freeTier.serviceCheck?.ok === false
+                            ? 'chat-free-tier-problem chat-free-tier-note chat-free-tier-disclosure'
+                            : 'chat-free-tier-note chat-free-tier-disclosure'
                         }
                         onClick={useFreeTier}
                       >
@@ -4593,30 +4691,53 @@ export function Chat() {
                         </p>
                       )}
                       <p className="chat-free-tier-note" id="chat-free-tier-note">
-                        {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
+                        No key needed. {SITEORIGIN_AI_LIMITS}
                       </p>
-                      <button className="btn" onClick={openSettings}>
-                        <KeyRound /> Connect a provider
+                      {/* It says it holds only for that choice, so someone choosing their own key or a local model does not
+                          read it as sent to SiteOrigin too. Its limits are said in the line above. */}
+                      <p className="chat-free-tier-disclosure" id="chat-free-tier-disclosure">
+                        <Sparkles aria-hidden="true" />
+                        <span>
+                          If you choose free SiteOrigin AI,{' '}
+                          {(freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE).replace(SITEORIGIN_AI_LIMITS, '').trim()}
+                        </span>
+                      </p>
+                      <button
+                        className="btn"
+                        onClick={openSettings}
+                        aria-describedby={!anyConnected && !draftFirst ? 'chat-byok-note' : undefined}
+                      >
+                        <KeyRound /> Use your own key or local model
                       </button>
+                      {!anyConnected && !draftFirst && (
+                        <p className="chat-byok-note" id="chat-byok-note">
+                          With your own key, OpenAI or Anthropic bills your account for what you use, not SiteOrigin. A model that runs on
+                          this computer has no usage charges.
+                        </p>
+                      )}
                     </>
                   ) : (
                     <button className="btn btn-primary" onClick={openSettings}>
                       <KeyRound /> Connect a provider
                     </button>
                   )}
-                  {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773). */}
+                  {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773): each way
+                      the button above names, the local model as plainly as a key. */}
                   {!anyConnected && !draftFirst && (
                     <div className="chat-unconfigured-info">
-                      <p className="chat-byok-note">
-                        {freeTier
-                          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.'
-                          : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
-                        Every change the AI makes can be undone in one click.
-                      </p>
+                      {/* With the free tier offered, the billing line sits under its own button above. */}
+                      {!freeTier && (
+                        <p className="chat-byok-note" id="chat-byok-note">
+                          Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your
+                          account for what you use, not SiteOrigin.
+                        </p>
+                      )}
+                      {/* What recovery there is, said as it is: AI edits are steps in History, like the author's own. */}
+                      <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>
                       {suggestions.length > 0 && (
                         <>
                           <p className="chat-examples-label" id="chat-examples-label">
-                            Once connected, you could ask for things like
+                            Example requests
                           </p>
                           <ul className="chat-examples" aria-labelledby="chat-examples-label">
                             {suggestions.slice(0, 3).map((s) => (
@@ -4752,7 +4873,7 @@ export function Chat() {
               {msgs.map((m, i) => (
                 <Fragment key={m.id}>
                   {m.role === 'user' ? (
-                    <UserMessage m={m} previous={previousRequest[i]} />
+                    <UserMessage m={m} previous={previousRequest[i]} keepCaption={recoverable(msgs[i + 1])} />
                   ) : (
                     <AssistantMessage
                       m={m}
@@ -5277,6 +5398,17 @@ export function Chat() {
               )}
             </div>
           )}
+          {/* While a request runs here, a message it would not take (another target, the other mode, attachments) says so
+              before it is sent, under the chips it differs by, rather than in a toast once it has been queued. It names
+              the key that queues it too: at the column's usual width the foot's key hint has no room left to say it. */}
+          {!asking && steerWhy && (
+            <p className="composer-steer-why" id={`${headroomId}-steer-why`}>
+              <Clock aria-hidden="true" />
+              <span>
+                Press {queueKeyLabel(api.platform, sendOnEnter)} to queue your message after this request. {steerWhy}
+              </span>
+            </p>
+          )}
           {!asking && chipKeys && (
             <span id={`${headroomId}-chips`} className="sr-only">
               Alt+Down on a design token or component in the message opens its options.
@@ -5323,9 +5455,9 @@ export function Chat() {
                   : waiting
                     ? 'Waiting for the question…'
                     : runHere
-                      ? queuedHere
-                        ? 'Queue a follow-up…'
-                        : 'Steer this request, or queue a follow-up…'
+                      ? canSteer
+                        ? 'Steer this request, or queue a follow-up…'
+                        : 'Queue a follow-up…'
                       : // What it applies to is named on the chip above the text, so the prompt can simply ask.
                         askMode
                         ? 'What would you like to know?'
@@ -5339,6 +5471,7 @@ export function Chat() {
                   ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
                   : [
                       `${headroomId}-sends`,
+                      steerWhy ? `${headroomId}-steer-why` : '',
                       `${headroomId}-keys`,
                       chipKeys ? `${headroomId}-chips` : '',
                       headroom ? headroomId : '',
@@ -5688,7 +5821,7 @@ export function Chat() {
               <span className="composer-keys" id={`${headroomId}-keys`}>
                 <span>
                   {configured
-                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting || queuedHere ? null : 'steer') : 'send')
+                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : canSteer ? 'steer' : 'queue') : 'send')
                     : null}
                 </span>
               </span>
@@ -5822,14 +5955,14 @@ export function Chat() {
                           ? 'The request is stopping'
                           : queuedHere
                             ? 'Available once this request starts'
-                            : 'The AI reads it at its next step'
+                            : steerWhy
+                              ? `Queue it instead. ${steerWhy}`
+                              : 'The AI reads it at its next step'
                   }
                 >
                   <button
                     className="send-btn queue-btn steer-btn"
-                    disabled={
-                      !draft.trim() || (!command && (sending || steering || waiting || dropping || queuedHere || runStatus === 'stopping'))
-                    }
+                    disabled={!draft.trim() || (!command && (sending || steering || dropping || !canSteer))}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();

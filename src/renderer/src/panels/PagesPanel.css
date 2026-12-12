@@ -57,28 +57,41 @@
     width: 14px;
     height: 14px;
   }
+  /* A picked row's box, drawn as the one checkbox is (primitives.css, Checkbox and radio): the tree keeps its own
+     selection semantics, so this is a picture of the state, with the same 3:1 edge, solid on face and drawn (never
+     faded) unavailable state, and the same --check-* properties for a surface to remap. */
   .pages-list .page-check {
     flex: none;
+    box-sizing: border-box;
     display: grid;
     place-items: center;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     margin-inline-end: 4px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--check-edge, var(--border-control));
     border-radius: var(--r-xs);
-    background: var(--raised);
-    color: var(--on-accent);
+    background: var(--check-face, var(--raised));
+    color: var(--check-mark, var(--on-accent));
   }
+  /* The mark takes the box's colour: a list row's icons are otherwise quiet (layout.css), which on the blue face
+     would leave the tick barely there. */
   .pages-list .page-check svg {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
+    color: inherit;
   }
   .pages-list .page-row.picked .page-check {
-    background: var(--accent-fill);
-    border-color: var(--accent-fill);
+    background: var(--check-on, var(--accent-fill));
+    border-color: var(--check-on, var(--accent-fill));
   }
   .pages-list .page-check[data-disabled] {
-    opacity: 0.4;
+    background: var(--check-off-face, var(--disabled-fill));
+    border-color: var(--check-off-edge, var(--border-strong));
+    color: var(--check-off-mark, var(--disabled-ink));
+  }
+  .pages-list .page-row.picked .page-check[data-disabled] {
+    background: var(--check-off-face, var(--disabled-fill));
+    border-color: var(--check-off-mark, var(--disabled-ink));
   }
   .pages-list .page-row.picked {
     background: var(--accent-soft);

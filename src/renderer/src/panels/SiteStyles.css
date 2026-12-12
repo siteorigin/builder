@@ -15,9 +15,10 @@
      the mark and the face never stack. Each label reserves its bold width (as .segmented's do), so the mark moving
      shifts nothing. The first word sits on the panel's 14px inset in every layout.
      The layout is chosen from the labels as drawn (useTabFit, data-fit): one row, packed left, while the words keep at
-     least 11px between them (16px once there is room); six tabs (no Buttons) always can. Seven in a narrower dock (the
-     320px default and the 300px least) take two rows in columns, four over three, rather than shrinking the type or
-     the gaps. Rows of whole tabs only when even the columns don't fit (much larger text). */
+     least 11px between them (16px once there is room). Otherwise (the 320px default dock and the 300px least) they take
+     two rows in even columns, four over four or four over three, rather than shrinking the type or the gaps; columns
+     fitted to the words only when the widest word outgrows an even one. Rows of whole tabs only when even the columns
+     don't fit (much larger text). */
   .insp-head.ss-head {
     position: relative;
     flex: none;
@@ -110,7 +111,7 @@
     height: 2px;
     background: var(--accent);
   }
-  /* Two rows in columns from the 14px inset (--ss-tracks, measured from the top row's words, 16px apart). Each bar sits
+  /* Two rows in columns from the 14px inset (--ss-tracks: even, or measured from the top row's words). Each bar sits
      much nearer its own word than the row below: the top row's face rides high and its bar rests on the row's foot,
      the lower row's face sits low, 12px under that bar, and its bar is on the divider. The rows keep their order
      whichever tab is chosen, and the arrow keys run along them in reading order. */
@@ -201,13 +202,15 @@
     padding: 12px 14px 12px;
     border-bottom: 1px solid var(--border);
   }
-  /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. */
+  /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. It sits
+     under the column's head, above the tabs, on the dock's 14px inset. */
   .ss-scope {
+    flex: none;
     display: flex;
     align-items: flex-start;
     gap: 6px;
     margin: 0;
-    padding: 0 2px;
+    padding: 2px 14px 6px;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
@@ -245,9 +248,21 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* Unavailable is drawn, not faded: the neutral disabled face and edge with the name in --disabled-ink, while the
+     samples keep their true colours, since they still say what each look is. */
   .ss-variation:disabled {
     cursor: default;
-    opacity: 0.6;
+    background: var(--disabled-fill);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    color: var(--disabled-ink);
+  }
+  /* The samples' line: the colours (or the picture), then the check. */
+  .ss-variation-art {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
   }
   .ss-variation img {
     width: 100%;
@@ -255,8 +270,52 @@
     object-fit: cover;
     border-radius: calc(var(--r-md) - 2px);
   }
+  /* Over a picture, the check sits on its top corner, on a face of its own so it holds on any picture. */
+  .ss-variation-art[data-shot] > .ss-variation-mark {
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 4px;
+  }
+  /* The name on a line of its own, and the status's line, which every tile keeps a badge tall whether it shows one or
+     not: a look that changes, or is put back, keeps its tile's height, and the row of tiles keeps one height. */
+  .ss-variation-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 18px 18px;
+    gap: 2px;
+    min-width: 0;
+  }
+  .ss-variation-status {
+    display: flex;
+    min-width: 0;
+  }
+  /* A changed look says so before its name, which an ellipsis may cut: the status takes the first line. */
+  .ss-variation-foot.is-changed > .ss-variation-status {
+    grid-row: 1;
+  }
+  .ss-variation-foot.is-changed > .ss-variation-name {
+    grid-row: 2;
+  }
+  .ss-variation-badge {
+    flex: none;
+    display: inline-grid;
+    height: 18px;
+    padding: 0 5px;
+  }
+  .ss-variation-badge > span {
+    grid-area: 1 / 1;
+  }
+  .ss-variation-badge-act,
+  .ss-variation:is(:hover:not(:disabled), :focus-visible) .ss-variation-badge-said {
+    visibility: hidden;
+  }
+  .ss-variation:is(:hover:not(:disabled), :focus-visible) .ss-variation-badge-act {
+    visibility: visible;
+  }
   .ss-variation-dots {
     display: flex;
+    flex: 1;
+    min-width: 0;
     gap: 3px;
     height: 24px;
   }
@@ -265,10 +324,14 @@
     border-radius: var(--r-xs);
     box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
+  /* One line, broken nowhere: a name too long for the tile ends in an ellipsis, and its tooltip says it whole. */
   .ss-variation-name {
-    overflow-wrap: anywhere;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     line-height: 16px;
-    padding: 0 2px;
+    padding: 1px 2px;
   }
   /* The look in use is marked as Font pairings mark theirs: a ring and a check, never the fill alone. */
   .ss-variation[aria-pressed='true'],
@@ -280,9 +343,7 @@
     cursor: default;
   }
   .ss-variation-mark {
-    position: absolute;
-    top: 10px;
-    inset-inline-end: 10px;
+    flex: none;
     display: grid;
     place-items: center;
     width: 16px;
@@ -296,12 +357,6 @@
     width: 11px;
     height: 11px;
     stroke-width: 3;
-  }
-  /* The look the site started from, since changed: said in words under its name. */
-  .ss-variation-note {
-    padding: 0 2px;
-    font-size: 12px;
-    color: var(--text-3);
   }
   @media (forced-colors: active) {
     .ss-variation[aria-pressed='true']:not(:focus-visible) {
@@ -364,11 +419,12 @@
     display: flex;
     gap: 3px;
   }
+  /* Separate squared chips, edged in the site's text colour at 28% (tokens.css), so white and black keep their shape. */
   .ss-look-dots i {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent);
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
   }
   .ss-theme-text {
     display: flex;
@@ -397,6 +453,24 @@
   }
   .ss-theme-name strong {
     font-weight: 600;
+  }
+  /* The release, then Review with how many changes, on one line under the name that is there from the start. */
+  .ss-theme-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 10px;
+    min-height: 16px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .ss-changes-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
   }
   .ss-theme-version {
     font-size: 12px;
@@ -759,18 +833,8 @@
     padding: 8px 12px 0;
     border-top: 1px solid var(--border);
   }
-  .ss-changes-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 30px;
-    font-size: 13px;
-    color: var(--text-2);
-  }
-  .ss-changes-row strong {
-    color: var(--text);
-    font-weight: 600;
+  .ss-changes[hidden] {
+    display: none;
   }
   .ss-review {
     display: flex;
@@ -1358,11 +1422,13 @@
   .ss-hover-note .ss-chip {
     margin-top: 2px;
   }
+  /* A colour named in words: a small squared chip (tokens.css), never a circle, whose --border-control ring holds 3:1
+     around any colour. */
   .ss-chip {
     width: 12px;
     height: 12px;
     flex: none;
-    border-radius: 50%;
+    border-radius: 3px;
     box-shadow: 0 0 0 1px var(--border-control);
   }
   .ss-uses {
@@ -3493,6 +3559,19 @@
     font-size: 13px;
     font-weight: 500;
     color: var(--text);
+  }
+  /* The service's name, as its link: the row's name first, in its weight, with the link's colour and arrow. */
+  .site-integration-service {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: start;
+  }
+  .site-integration-service > svg {
+    flex: none;
   }
   .site-integration-summary {
     font-size: 12px;

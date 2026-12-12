@@ -7,6 +7,7 @@
  * screen (an entry open), the sidebar's form shows it. Nothing is made until the form is sent; then the entry opens in
  * the writer, with what was typed meanwhile (#1394).
  */
+import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { Collection, ProjectState } from '@shared/types';
 import { collectionHasBody } from '@shared/collections';
@@ -43,6 +44,28 @@ let drafts = 0;
 let asks = 0;
 /** The opening whose new entry is on its way: one at a time there, never holding up another project's. */
 let creating: string | null = null;
+
+/**
+ * How many new entry forms are on screen. While one is, its Create draft is the one filled action: the writer's own
+ * (Add to next publish) and the toolbar's Publish show outlined until the form is sent or put away.
+ */
+let formsShown = 0;
+const formWatchers = new Set<() => void>();
+const formsChanged = (by: number) => {
+  formsShown += by;
+  for (const fn of formWatchers) fn();
+};
+/** Count a form as on screen; returns what counts it gone, for an effect's cleanup. */
+export function noteNewEntryFormShown(): () => void {
+  formsChanged(1);
+  return () => formsChanged(-1);
+}
+const watchForms = (fn: () => void) => (formWatchers.add(fn), () => void formWatchers.delete(fn));
+/** Whether a new entry form is on screen now. */
+export function useNewEntryFormShown(): boolean {
+  const shown = () => formsShown > 0;
+  return useSyncExternalStore(watchForms, shown, shown);
+}
 
 /** The new entry being named in the project open now, if one is. */
 export const newEntryOf = (s: Pick<State, 'newEntry' | 'snapshot'>): NewEntryDraft | null =>

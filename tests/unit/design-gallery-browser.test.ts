@@ -443,7 +443,8 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Each says what it is and pictures the styles it comes in; every one is installed, so no badge says so on any.
     const first = page.locator('.design-card').first();
     expect(await first.locator('.design-about').innerText()).toBe(foundation.siteKits!.find((k) => k.name === kitNames[0])!.description);
-    expect(await first.locator('.design-styles .design-style-pic').count()).toBeGreaterThan(1);
+    // Each style by its Home drawn in it, or by its colours where one has no picture or the card is too narrow for one.
+    expect(await first.locator('.design-styles .design-style').count()).toBeGreaterThan(1);
     expect(await page.locator('.design-card .badge').count()).toBe(0);
     // Larger than a grid's cards, in one row, and no wider than a showcase card is.
     const box = await page.evaluate<{ widths: number[]; tops: number[] }>(`(() => {
@@ -458,6 +459,45 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     // Focus starts in the search; the first design is the installed theme's default.
     await expect.poll(focused).toBe('Search theme designs');
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe(`foundation\n${firstKit.id}`);
+  });
+
+  it('counts the styles a narrowed card cuts away, and shows them all again once it is as wide as before', async () => {
+    await open(1280, 800, NONE, kitNames.length);
+    // Narrowed a step at a time until the first card's chips cut a style away, then widened back by one step.
+    const r = await page.evaluate<{ cut: boolean; widened: boolean; first: number; groups: number } | null>(`(async () => {
+      const host = document.querySelector('.host');
+      const card = document.querySelector('.design-card');
+      const frames = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); };
+      const cut = () => !!card.querySelector('.design-styles-rest');
+      let w = Math.round(host.getBoundingClientRect().width);
+      while (!cut() && w > 160) {
+        w -= 2;
+        host.style.width = w + 'px';
+        await frames();
+      }
+      if (!cut()) return null;
+      host.style.width = w + 2 + 'px';
+      await frames();
+      const groups = [...card.querySelectorAll('.design-styles-line > .design-style')];
+      const top = groups[0].offsetTop;
+      return { cut: true, widened: cut(), first: groups.filter((g) => g.offsetTop === top).length, groups: groups.length };
+    })()`);
+    expect(r).not.toBeNull();
+    expect(r!.widened).toBe(false);
+    expect(r!.first).toBe(r!.groups);
+  });
+
+  it('pictures each style by its Home alone where every style has one, with no chips beside the pictures', async () => {
+    const every = foundationEntry(foundation, () => [undefined, ...foundation.styleVariations!.map((v) => v.id)]);
+    await open(1280, 800, { ...VIEW, themes: [every] } as ThemeCatalogueView, kitNames.length);
+    const strip = page.locator('.design-card').first().locator('.design-styles-pics');
+    await expect.poll(() => strip.getAttribute('data-mode')).toBe('pics');
+    const shown = await page.evaluate<{ pics: number; chips: string[] }>(`(() => {
+      const el = document.querySelector('.design-card .design-styles-pics');
+      return { pics: el.querySelectorAll('.design-style-pic').length, chips: [...el.querySelectorAll('.design-style-chips')].map((c) => getComputedStyle(c).display) };
+    })()`);
+    expect(shown.pics).toBe(foundation.styleVariations!.length + 1);
+    expect(new Set(shown.chips)).toEqual(new Set(['none']));
   });
 
   it('holds focus while its designs load, then hands it on, and keeps its place as the catalogue comes and goes', async () => {

@@ -15,13 +15,13 @@ import {
   SearchCode,
   Server,
   Settings2,
-  ShoppingBag,
-  X
+  ShoppingBag
 } from 'lucide-react';
 import type { SiteSettingsGroup } from '@shared/api';
 import { SITE_SETTINGS_KIND_NAMES, type SiteSettingsKind } from '@shared/site-settings';
-import { getState, leaveSiteSettings, useStore } from '../store';
-import { activeWorkspace } from '../lib/workspace';
+import { getState, useStore } from '../store';
+import { activeWorkspace, closeDestination } from '../lib/workspace';
+import { closeWorkspace } from '../lib/actions';
 import { leaveField } from '../lib/leave-field';
 import { contentMode } from '../lib/content-mode';
 import { namedSiteSettingsGroup, openSiteSettings, SITE_SETTINGS_GROUPS, siteSectionShown, siteSettingsGroups } from '../lib/site-settings';
@@ -31,6 +31,9 @@ import { SiteSettingsSections } from './SiteSettingsSections';
 import { siteDetailsScope } from './site-details';
 import { siteVisibilityScope } from './SiteVisibility';
 import { Tooltip } from '../components/Tooltip';
+import { LockedFields, WorkspaceClose } from '../components/ui';
+import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
+import { openSection } from '../lib/open-section';
 import './SiteSettings.css';
 
 /** What each group says about itself above its fields, in the workspace. */
@@ -180,6 +183,16 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
   built.current.groups.add(group);
   const endpoints = useStore((s) => siteSectionShown('site-endpoints', s));
   const groups = SITE_SETTINGS_GROUPS.filter((g) => built.current.groups.has(g.id)).map((g) => namedSiteSettingsGroup(g, endpoints));
+  // A project opened read-only shows the website's settings read-only, as Project's own fields do: text stays focusable
+  // and selectable, switches and choices are held, and why is said once above each group. Fields that were editable stay
+  // so if the project becomes read-only later (another app took it over): text being typed is never swapped out from
+  // under the author, and the save it can't make says why.
+  const readOnly = useStore((s) => s.snapshot?.readOnly ?? null);
+  const editable = useRef<{ opening?: string; was: boolean }>({ opening, was: false });
+  if (editable.current.opening !== opening) editable.current = { opening, was: false };
+  if (!readOnly) editable.current.was = true;
+  const locked = !!readOnly && !editable.current.was;
+  const block = readOnlyBlock({ readOnly });
   // Said in the status region: a wording put back, which happens where focus is not.
   const [said, setSaid] = useState('');
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
@@ -221,20 +234,15 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
             {g.label}
           </h2>
         ))}
-        <Tooltip state="Back to the page. Esc also closes it.">
-          <button
-            className="btn btn-sm ssv-leave"
-            aria-keyshortcuts="Escape"
-            onClick={() => {
-              leaveSiteSettings();
-              // Focus lands on the rail's button, where the workspace opens from, not on the page.
-              requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="site"]')?.focus());
-            }}
-          >
-            <X aria-hidden="true" />
-            Close
-          </button>
-        </Tooltip>
+        {/* It says where it goes back to: the SEO view when Site settings was opened from there, else the page. Escape
+            leaves the same way (Editor's key handler). */}
+        <WorkspaceClose
+          name="Site settings"
+          destination={closeDestination('site')}
+          escape
+          className="ssv-leave"
+          onClose={() => closeWorkspace('site')}
+        />
       </div>
       <div className="ssv-scroll panel-body ss" ref={scroller}>
         <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -250,13 +258,31 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
             data-group={g.id}
             hidden={g.id !== group}
           >
-            <p className="ssv-group-description">{g.id === 'deployment' && !endpoints ? `${g.description}.` : INTRO[g.id]}</p>
-            {g.id === 'details' ? (
-              <SiteDetailsFields />
-            ) : g.id === 'project' ? (
+            <p className="ssv-group-description">
+              {g.id === 'deployment' && !endpoints ? `${g.description}.` : INTRO[g.id]}
+              {/* Custom code sits under the long list of services: a way straight to it, opened and focused. */}
+              {g.id === 'code' && (
+                <>
+                  {' '}
+                  <button type="button" className="link-btn" onClick={() => openSection('site-code')}>
+                    Go to Custom code
+                  </button>
+                </>
+              )}
+            </p>
+            {/* Project says its own hold beside its brief (ProjectSettings). */}
+            {g.id !== 'project' && (
+              <>
+                <BlockedStatus block={block} lifted="You can change the site’s settings again." />
+                {block && <BlockedNote block={block} live={false} />}
+              </>
+            )}
+            {g.id === 'project' ? (
               <ProjectSettingsFields />
             ) : (
-              <SiteSettingsSections group={g.id} say={say} />
+              <LockedFields value={locked}>
+                {g.id === 'details' ? <SiteDetailsFields /> : <SiteSettingsSections group={g.id} say={say} />}
+              </LockedFields>
             )}
           </div>
         ))}

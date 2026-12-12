@@ -840,17 +840,15 @@ await eventually(async () =>
 );
 const placeWhere = win.getByTestId('asset-place-where');
 await eventually(async () =>
-  assert.equal(
-    await placeWhere.innerText(),
-    'Goes in a new section after Gallery on Home. Select something on the page to put it elsewhere.'
-  )
+  assert.equal(await placeWhere.innerText(), 'After Gallery on Home. Select something on the page to put it elsewhere.')
 );
 await eventually(
   async () => assert.equal(await previewReading.count(), 1, 'the Gallery’s reading photo is shown before placing another'),
   30000
 );
 const shownBefore = await previewReading.count();
-await win.getByRole('button', { name: 'Place on page' }).click();
+// Straight on the page, the button says the picture comes in a section of its own.
+await win.getByRole('button', { name: 'Add as new section' }).click();
 await eventually(async () => assert.deepEqual(await placedReading(), [readingAlt], 'one new image on Home, with the suggested alt text'));
 assert.equal(await homeSections(), sectionsBefore + 1, 'in a new section');
 assert.equal(

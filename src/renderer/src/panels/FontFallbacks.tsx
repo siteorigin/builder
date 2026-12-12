@@ -13,6 +13,7 @@ import {
   webFamilyEntry
 } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
+import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
 import { usePreviewStack, useThemeFontAliases } from '../lib/editor-fonts';
 
@@ -197,6 +198,7 @@ export function FontFallbacks({
   return (
     <details className="font-fallbacks" ref={rootRef}>
       <summary>
+        <DisclosureMark />
         <span className="font-fallbacks-title">Fallbacks</span>
         <span className="font-fallbacks-summary muted">{names.length ? names.join(', ') : 'None'}</span>
       </summary>

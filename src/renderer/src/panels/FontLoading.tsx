@@ -3,6 +3,7 @@ import { useId } from 'react';
 import type { FontDisplay, ProjectState } from '@shared/types';
 import { FONT_DISPLAY_CHOICES, FONT_DISPLAYS, fontDisplayFor, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
+import { DisclosureMark } from '../components/Disclosure';
 import { usePreviewStack, useThemeFontAliases } from '../lib/editor-fonts';
 
 /** A web font family the site has: its CSS family, the name a person knows it by, and where it comes from. */
@@ -43,6 +44,7 @@ export function FontLoading({
   return (
     <details className="font-loading">
       <summary>
+        <DisclosureMark />
         <span className="font-fallbacks-title">Font loading</span>
         <span className="font-fallbacks-summary muted">
           {changed ? `${changed} of ${families.length} fonts load their own way` : 'Text shows at once, then switches'}

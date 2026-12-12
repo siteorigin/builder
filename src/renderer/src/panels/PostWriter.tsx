@@ -42,8 +42,7 @@ import {
   Tags,
   TriangleAlert,
   Unlink,
-  Upload,
-  X
+  Upload
 } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
@@ -123,11 +122,13 @@ import {
   LockedFields,
   Modal,
   NoDraftCopies,
+  lastInputWasKey,
   Section,
   Spinner,
   SwitchRow,
   useLockedFields,
   useMenu,
+  WorkspaceClose,
   type MenuItem
 } from '../components/ui';
 import { guestHeld, guestReadsPost, viewRole } from '../lib/remote-session';
@@ -219,6 +220,8 @@ import {
   localTimeValue,
   postAt,
   postLive,
+  postStandingWord,
+  hostOwnsWhy,
   postLiveDetail,
   publishReview,
   scheduledTimeOf,
@@ -226,6 +229,7 @@ import {
   type PostLive
 } from '../lib/posts';
 import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
+import { useNewEntryFormShown } from '../lib/new-entry';
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
@@ -494,26 +498,27 @@ function ContentCrumbs({ collection, entryTitle, noun }: { collection?: Collecti
   );
 }
 
-/** Content's way back to the page, at the top end of every state it has, as the SEO view and Site settings have (#4932). */
+/**
+ * Content's way back to the page, at the top end of every state it has, as the SEO view and Site settings have (#4932).
+ * Escape leaves the same way only with no entry open (one open closes to its list first), so only then is its key shown.
+ */
 function ContentClose() {
+  const escape = useStore((s) => !s.post);
   return (
-    <Tooltip state="Back to the page">
-      <button
-        type="button"
-        className="btn btn-sm post-leave"
-        aria-label="Close Content"
-        onClick={() => {
-          // A crumb or another way into Content still waiting for a save gives way to this.
-          noteContentChoice();
-          leaveContent();
-          // Focus lands on the rail's button, where Content opens from, not on the page.
-          requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="posts"]')?.focus());
-        }}
-      >
-        <X aria-hidden="true" />
-        <span className="post-leave-words">Close</span>
-      </button>
-    </Tooltip>
+    <WorkspaceClose
+      name="Content"
+      destination="Back to the page"
+      escape={escape}
+      className="post-leave"
+      wordsClassName="post-leave-words"
+      onClose={() => {
+        // A crumb or another way into Content still waiting for a save gives way to this.
+        noteContentChoice();
+        leaveContent();
+        // Focus lands on the rail's button, where Content opens from, not on the page.
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="posts"]')?.focus());
+      }}
+    />
   );
 }
 
@@ -2539,7 +2544,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const letGo = async () => {
     const ok = await confirmDialog({
       title: 'Discard your text?',
-      body: `This ${entryNounLower(collection)} is published, so only the host can change it, and what you typed is the only copy. Copy it first if you want to keep it.`,
+      body: `This ${entryNounLower(collection)} ${hostOwnsWhy(standing)}, so only the host can change it, and what you typed is the only copy. Copy it first if you want to keep it.`,
       confirmLabel: 'Discard text',
       stayLabel: 'Keep my text',
       danger: true,
@@ -2601,7 +2606,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // What visitors read is the host's to change (#4323): published, a writing guest's entry is only read here, however
   // it got there (opened published, or published by the host while it was being written). A viewer writes nothing.
   const hostsOwn = (role === 'collaborator' || role === 'copy-editor') && published;
-  const readOnly = synced || guestHolds || hostsOwn;
+  // A project open to read only (not a copy editor's) takes nothing either: its text, title, fields, formatting and
+  // publishing are only read, so nothing is written that its save would refuse. Text already written stays on screen.
+  const readOnly = synced || guestHolds || hostsOwn || projectLocked;
   readOnlyRef.current = readOnly;
   const copyOnly = role === 'copy-editor';
   // Deleted, its unsaved text kept to copy.
@@ -2646,6 +2653,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     !guest &&
     status.problem?.kind !== 'changed';
   const writerPrimary = !hidden && (gone || status.problem?.kind === 'changed' || postPrimary);
+  // A new entry's form on screen has the one filled action, Create draft: the bar's own show outlined until it goes.
+  const naming = useNewEntryFormShown();
   useEffect(() => {
     if (getState().writerPrimary !== writerPrimary) setState({ writerPrimary });
   }, [writerPrimary]);
@@ -2670,7 +2679,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const liveLocked = (): string | null => {
     if (gone) return `This ${nounLower} is no longer in the project.`;
     if (synced) return `This ${nounLower} is synced from an external source, so it is changed there.`;
-    if (hostsOwn) return `This ${nounLower} is published, so only the host can change it.`;
+    if (hostsOwn) return `This ${nounLower} ${hostOwnsWhy(standing)}, so only the host can change it.`;
     if (readOnly || projectLocked) return getState().snapshot?.readOnly?.reason ?? `This ${nounLower} can’t be changed now.`;
     return null;
   };
@@ -2865,7 +2874,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate(), site);
   // What Publish at means for this post now (#5504): unset, set for later, or come (the next publish includes it).
   const publishAtHint = !entry.publishAt
-    ? `Empty: on the website as soon as it is out of drafts.`
+    ? entry.draft !== false
+      ? `Leave empty to include this ${nounLower} in the next publish once it’s ready.`
+      : `Leave empty to include this ${nounLower} in the next publish.`
     : !scheduledFor
       ? 'This time can’t be read, so the website leaves it out. Set it again, or clear it.'
       : scheduled || entry.draft !== false
@@ -3242,10 +3253,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'pre', label: 'Code block' }
   ];
   const styleName = `${blockLabel[pressed.block] ?? 'Paragraph'}${pressed.lang ? ` (${pressed.lang})` : ''}`;
-  /** Open the text styles under their button. From a click, the text takes the focus back once one is chosen; from the keyboard, the button does (APG menu button). */
-  const openStyles = (byPointer: boolean) => {
+  /**
+   * Open the text styles under their button. A style chosen with a click gives the text its focus back, with the writing
+   * selection, so the author carries on typing; a menu dismissed (Escape, a click away) or anything chosen from the
+   * keyboard returns focus to the button, as an APG menu button does, so the next arrow key moves along the toolbar
+   * rather than the caret. What counts is how the style was chosen, not how the menu was opened.
+   */
+  const openStyles = () => {
     const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="style"]');
     if (!btn) return;
+    let chosen = false;
     styleMenu.openAt(
       btn,
       () =>
@@ -3253,10 +3270,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           id: t.id,
           label: t.label,
           checked: pressed.block === t.id || (t.id === 'p' && pressed.block === 'div'),
-          onSelect: () => block(t.id)
+          onSelect: () => {
+            chosen = !lastInputWasKey();
+            block(t.id);
+          }
         })),
       'Text style',
-      byPointer ? { returnTo: root.current } : undefined
+      { returnTo: () => (chosen && root.current ? root.current : btn) }
     );
   };
   // Undo and Redo are the app's, in its header: while the writer is in front they run as the writer's own (they save what
@@ -3271,7 +3291,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     run: () => void;
     gap?: boolean;
   }> = [
-    { id: 'style', label: 'Text style', icon: null, run: () => openStyles(false) },
+    { id: 'style', label: 'Text style', icon: null, run: () => openStyles() },
     {
       id: 'bold',
       label: 'Bold',
@@ -3334,7 +3354,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // The text style button opens its menu with Down or Up too (APG menu button).
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'style') {
       e.preventDefault();
-      return void (editable && openStyles(false));
+      return void (editable && openStyles());
     }
     const to =
       e.key === 'ArrowRight'
@@ -3449,14 +3469,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         >
           <Header
             title={entry.title || 'Untitled'}
-            kind={gone ? `Deleted ${nounLower}` : published ? `Published ${nounLower}` : `Draft ${nounLower}`}
+            // Named by where it stands against the website, as the post bar's badge says it: Published only once the
+            // website has it.
+            kind={gone ? `Deleted ${nounLower}` : `${postStandingWord(standing)} ${nounLower}`}
             icon={structured ? <FileText /> : <Newspaper />}
           />
           {(synced || hostsOwn) && !gone && (
             <p className="insp-note muted post-entry-details-note" role="note">
               {synced
                 ? `Read-only: this ${nounLower} is synced from an external source.`
-                : `Read-only: this ${nounLower} is published, so only the host can change it.`}
+                : `Read-only: this ${nounLower} ${hostOwnsWhy(standing)}, so only the host can change it.`}
             </p>
           )}
           {structured && (
@@ -3666,7 +3688,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 }
               >
                 <button
-                  className={`btn btn-sm${postPrimary && !liveRunning ? ' btn-primary' : ''}`}
+                  className={`btn btn-sm${postPrimary && !liveRunning && !naming ? ' btn-primary' : ''}`}
                   data-testid="post-publish"
                   disabled={held}
                   onClick={() => void publish(false)}
@@ -3714,12 +3736,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           )}
           <p>
             {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed')
-              ? `This ${nounLower} was published, so only the host can change it. Your text is still here: copy it to keep it, or let it go.`
+              ? `This ${nounLower} ${hostOwnsWhy(standing, true)}, so only the host can change it. Your text is still here: copy it to keep it, or let it go.`
               : problemText(problem, nounLower)}
           </p>
           {hostsOwn && (problem.kind === 'failed' || problem.kind === 'changed') ? (
             <div className="post-problem-actions">
-              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={copyText}>
+              <button className={`btn btn-sm${liveRunning || naming ? '' : ' btn-primary'}`} onClick={copyText}>
                 Copy text
               </button>
               <button className="btn btn-sm btn-danger" onClick={() => void letGo()}>
@@ -3730,7 +3752,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {!hostsOwn && problem.kind === 'changed' && (
             <div className="post-problem-actions">
               {/* Keeping the author's text replaces the one saved elsewhere: reading that one first is the way offered. */}
-              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={() => setReviewing(true)}>
+              <button className={`btn btn-sm${liveRunning || naming ? '' : ' btn-primary'}`} onClick={() => setReviewing(true)}>
                 Review the saved text
               </button>
               <button className="btn btn-sm" onClick={keepMine}>
@@ -3747,7 +3769,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           )}
           {problem.kind === 'gone' && (
             <div className="post-problem-actions">
-              <button className={`btn btn-sm${liveRunning ? '' : ' btn-primary'}`} onClick={copyText}>
+              <button className={`btn btn-sm${liveRunning || naming ? '' : ' btn-primary'}`} onClick={copyText}>
                 Copy text
               </button>
               <button className="btn btn-sm btn-danger" onClick={() => void discard()}>
@@ -3801,7 +3823,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               )}
               {hostsOwn && !synced && (
                 <p className="post-readonly" role="note" data-testid="post-host-published">
-                  Read-only: this {nounLower} is published, so only the host can change it.
+                  Read-only: this {nounLower} {hostOwnsWhy(standing)}, so only the host can change it.
                   {paged && notesOn ? ' Preview it in the site and leave a note on it to suggest a change.' : ''}
                 </p>
               )}
@@ -3878,7 +3900,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                                   tabIndex={t.id === rovingAt ? 0 : -1}
                                   onMouseDown={(e) => e.preventDefault()}
                                   onFocus={() => setToolAt(t.id)}
-                                  onClick={(e) => !t.off && openStyles(e.detail > 0)}
+                                  onClick={() => !t.off && openStyles()}
                                 >
                                   <span className="sr-only">Text style: </span>
                                   <span className="post-style-name">{styleName}</span>

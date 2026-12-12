@@ -335,9 +335,9 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
     // Review is on Basics, with the theme.
     await page.locator('#site-styles-tab-tok-basics').click();
-    const changes = page.locator('.ss-changes');
-    await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
-    await changes.getByRole('button', { name: 'Review' }).click();
+    const changes = page.locator('.ss-changes-toggle');
+    await expect.poll(() => changes.textContent()).toMatch(/^Review 1 change from /);
+    await changes.click();
     const row = page.locator('.ss-review li', { hasText: 'Motion' });
     expect(await row.innerText()).toContain('None, Brisk speed instead of the theme’s Lift, Standard speed');
     await page.evaluate('window.calls.length = 0');

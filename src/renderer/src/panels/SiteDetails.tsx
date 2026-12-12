@@ -14,7 +14,7 @@ import { isRemoteShell } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
 import { Disclosure } from '../components/Disclosure';
 import { OptionSelect } from '../components/OptionSelect';
-import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, DraftInput, Field, SwitchRow, useLockedFields, type DraftHandle, type DraftProblem } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { SiteImageField } from './PropEditors';
 import { useCropWarning, useFaviconWarning } from './SharingPreview';
@@ -271,6 +271,8 @@ function IdentityFields({
   onPatch: (patch: IdentityPatch) => unknown;
 }) {
   const uid = useId();
+  // A select is held by its place, as LockedFields asks of every control that is not a text field or a switch.
+  const locked = useLockedFields();
   const raw: unknown = state.site.identity;
   const identity = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Partial<Record<keyof SiteIdentity, unknown>>;
   const kind: EntityKind | '' = isEntityKind(identity.kind) ? identity.kind : '';
@@ -305,6 +307,7 @@ function IdentityFields({
       >
         <select
           id="site-identity-kind"
+          disabled={locked}
           className="select"
           value={kind}
           onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}
@@ -479,6 +482,7 @@ function IdentityFields({
           <Field label="Business type" info="The Schema.org type search engines are told it is, such as Restaurant or Dentist.">
             <select
               id="site-identity-business-type"
+              disabled={locked}
               className="select"
               value={isBusinessType(identity.businessType) ? identity.businessType : ''}
               onChange={(e) => onPatch({ businessType: isBusinessType(e.target.value) ? e.target.value : null })}
@@ -520,6 +524,7 @@ function IdentityFields({
               <Field label="Reservations">
                 <select
                   id="site-identity-reservations"
+                  disabled={locked}
                   className="select"
                   value={typeof identity.acceptsReservations === 'boolean' ? String(identity.acceptsReservations) : ''}
                   onChange={(e) => onPatch({ acceptsReservations: e.target.value === '' ? null : e.target.value === 'true' })}
@@ -669,6 +674,8 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
   const [refused, setRefused] = useState<{ code: string; over: unknown } | null>(null);
   const handle = useRef<DraftHandle | null>(null);
   const [text, setText] = useState(typeof saved === 'string' ? saved : '');
+  // Read-only (a project open to read only): the list shows the language but takes no other, nor offers a code to type.
+  const locked = useLockedFields();
   // A save on its way, or a language held to be sent later (while the AI works, or a live session is away).
   const waiting = useStore(
     (s) =>
@@ -747,13 +754,16 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
       info="The language the site is written in. For one not on the list, such as a regional form, enter its code."
       error={problem && <span role="alert">{problem}</span>}
       action={
-        <button type="button" className="link-btn" onClick={() => swap(true)}>
-          Enter a code
-        </button>
+        !locked && (
+          <button type="button" className="link-btn" onClick={() => swap(true)}>
+            Enter a code
+          </button>
+        )
       }
     >
       <OptionSelect
         id="site-language"
+        disabled={locked}
         className="ss-language"
         listClassName="ss-language-list"
         labelledBy="site-language-label"

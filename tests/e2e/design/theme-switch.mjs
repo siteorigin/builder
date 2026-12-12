@@ -173,7 +173,7 @@ await mustApply(
   ],
   'Design capture: change site styles'
 );
-await shot('changed', `${PANEL} .ss-changes`, { before: () => scrollTo(0) });
+await shot('changed', `${PANEL} .ss-changes-toggle`, { before: () => scrollTo(0) });
 
 // ---- Switched to Atelier, through the card itself when it can do it, with the changes kept ----
 const before = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.themeId);

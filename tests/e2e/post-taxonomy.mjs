@@ -196,11 +196,11 @@ const inserted = await apply(
 );
 const gridId = inserted.results[0].nodeId;
 
-step('the list narrowed by category, by Published or Drafts, and by its words');
+step('the list narrowed by category, by Ready or Drafts, and by its words');
 const byCategory = win.getByLabel('Filter by categories and tags');
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln'], 'only the category’s posts, drafts too'));
-await win.getByRole('radio', { name: 'Published 1' }).click();
+await win.getByRole('radio', { name: 'Ready 1' }).click();
 await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'only its published posts'));
 await win.getByRole('radio', { name: 'Drafts 1' }).click();
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans'], 'only its drafts'));

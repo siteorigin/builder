@@ -33,12 +33,16 @@ export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 't
   return Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) as Record<string, string>;
 }
 
-/** The three swatches a style shows in its picker: surface, ink and accent. */
+/**
+ * The swatches a style shows wherever it is picked, always in this order: background, text, brand and accent, each its
+ * own chip. The brand is never left out for the accent: it is the colour of a site's buttons and links, so it is what
+ * most often tells two styles on the same pale ground apart. A theme that sets no accent shows the other three.
+ */
 export function variationSwatches(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): string[] {
   const read = (id: string) => {
     return resolve(tokens, variation, id);
   };
-  return [read('color.background'), read('color.text'), read('color.accent') ?? read('color.brand')].filter((c): c is string => !!c);
+  return [read('color.background'), read('color.text'), read('color.brand'), read('color.accent')].filter((c): c is string => !!c);
 }
 
 /** A font a style sets some of its text in: what for, the font's name as a person reads it, and its CSS stack. */

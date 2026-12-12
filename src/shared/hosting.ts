@@ -46,11 +46,18 @@ export const RECOMMENDED_HOST_NOTE = 'Recommended for this site.';
 
 /**
  * What someone choosing a host is told of it, in one line: what it does, then its free plan, with the host's own page of its plans (the terms
- * change, so the line is never the last word) and where a free account is made.
+ * change, so the line is never the last word) and where a free account is made. `serverLine` is said instead for a site with a server,
+ * where the host's free plan says something different: Cloudflare's unlimited visitors hold for static files only, while the
+ * Worker that runs the site's server code has a daily allowance of requests.
  */
-export const HOSTING_FREE_PLANS: Record<CloudHostingProviderId, { line: string; plansUrl: string; signUpUrl: string }> = {
+export const HOSTING_FREE_PLANS: Record<
+  CloudHostingProviderId,
+  { line: string; serverLine?: string; plansUrl: string; signUpUrl: string }
+> = {
   cloudflare: {
     line: 'Puts your website online for free. Business sites are allowed, with unlimited visitors.',
+    serverLine:
+      'Puts your website online for free. Business sites are allowed. The free plan includes a daily allowance for server requests.',
     plansUrl: 'https://www.cloudflare.com/plans/developer-platform/',
     signUpUrl: 'https://dash.cloudflare.com/sign-up'
   },
@@ -76,6 +83,35 @@ export const HOSTING_SUMMARIES: Record<HostingProviderId, string> = {
   vercel: 'Free for personal sites. Business sites need a paid plan.',
   'web-server': 'Hosting you already have, such as cPanel.'
 };
+
+/** The summaries that differ for a site with a server (see HOSTING_FREE_PLANS' serverLine). */
+const HOSTING_SERVER_SUMMARIES: Partial<Record<HostingProviderId, string>> = {
+  cloudflare: 'Free, business sites included. The free plan includes a daily allowance for server requests.'
+};
+
+/** A host's free plan in its full line, for the way this site publishes. */
+export const hostingPlanLine = (provider: CloudHostingProviderId, mode: HostingPublishMode): string => {
+  const plan = HOSTING_FREE_PLANS[provider];
+  return (mode === 'full' && plan.serverLine) || plan.line;
+};
+
+/** A host in a few words, for the way this site publishes. */
+export const hostingSummary = (provider: HostingProviderId, mode: HostingPublishMode): string =>
+  (mode === 'full' && HOSTING_SERVER_SUMMARIES[provider]) || HOSTING_SUMMARIES[provider];
+
+/**
+ * What the first-ready card says of a host's plan, where its few words (HOSTING_SUMMARIES) leave out a consequence that
+ * belongs at the moment of publishing: an account connected earlier never saw the full line under its connect step, and
+ * a Netlify publish spends an allowance whose end pauses every site on the account.
+ */
+const HOSTING_READY_NOTES: Partial<Record<HostingProviderId, string>> = {
+  netlify:
+    'On the free plan, each publish uses part of your monthly allowance. Running out pauses every site on the account until the next billing month.'
+};
+
+/** A host's plan as Publish's first-ready card says it: its consequence for publishing when it has one, else its few words. */
+export const hostingReadyLine = (provider: HostingProviderId, mode: HostingPublishMode): string =>
+  HOSTING_READY_NOTES[provider] ?? hostingSummary(provider, mode);
 
 /** A Pages project's name: lowercase letters, digits and hyphens, starting and ending with a letter or digit. */
 export const PAGES_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/;

@@ -18,7 +18,8 @@ describe('New Project style look', () => {
     expect(siteLookVars(tokens, night)).toMatchObject({ '--site-bg': '#000000', '--site-text': '#111111', '--site-display': 'serif' });
     expect(siteLookVars(tokens, { tokens: { 'font.display': 'mono' } })).toMatchObject({ '--site-display': 'mono' });
     expect(variationSwatches(tokens, night)).toEqual(['#000000', '#111111', '#00ff00']);
-    expect(variationSwatches(tokens, { tokens: { 'color.accent': '#ff0000' } })[2]).toBe('#ff0000');
+    // An accent is a chip of its own after the brand, never in its place.
+    expect(variationSwatches(tokens, { tokens: { 'color.accent': '#ff0000' } })).toEqual(['#ffffff', '#111111', '#0000ff', '#ff0000']);
   });
   it('follows long token reference chains', () => {
     const chain = Object.fromEntries(

@@ -47,9 +47,17 @@ export function composerKeyHint(platform: string, sendOnEnter: boolean, submits:
     return sendOnEnter
       ? `${shortcutLabel('↩', platform)} to steer, ${shortcutLabel('⌘↩', platform)} to queue`
       : `${shortcutLabel('⌘↩', platform)} to queue`;
+  // A message the running request can't take: Enter queues it as well, which is said where it would otherwise steer.
+  if (submits === 'queue' && sendOnEnter) return `${shortcutLabel('↩', platform)} to queue`;
   if (sendOnEnter) return `${shortcutLabel('⇧↩', platform)} for a new line`;
   return submits ? `${shortcutLabel('⌘↩', platform)} to ${submits}` : '';
 }
+
+/**
+ * The key that queues a message behind the request running in its conversation, as the "press Enter to" choice sets
+ * it: Enter itself when Enter sends, otherwise the send chord with ⌘ or Ctrl.
+ */
+export const queueKeyLabel = (platform: string, sendOnEnter: boolean): string => shortcutLabel(sendOnEnter ? '↩' : '⌘↩', platform);
 
 /**
  * What a key press while recording does: nothing yet (a modifier on its own), cancel (Escape, or Tab, which moves

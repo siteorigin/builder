@@ -106,8 +106,8 @@ try {
   const useDesign = editor('button', 'Use this design', { region });
   await ok('ui.waitFor', useDesign);
   await press('Enter', (await find(useDesign)).ref);
-  await ok('ui.waitFor', editor('textbox', 'Project name'));
-  await fill(editor('textbox', 'Project name'), PROJECT);
+  await ok('ui.waitFor', editor('textbox', 'Site name'));
+  await fill(editor('textbox', 'Site name'), PROJECT);
   await click(editor('button', 'Create project'));
   await until('preview.ready', { path: '/' }, 180000);
   const created = await summary();

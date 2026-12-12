@@ -13,6 +13,7 @@ import { refTo, subjectWords, fieldLabel, styleLabel, forLabel } from '../../lib
 import { useStore, applyOps, applyWith, commitOps, getState, type PendingEdit } from '../../store';
 import { itemActionHidden } from '@engine/item-actions';
 import { listEditLabel } from '../../lib/list-editor';
+import { setsMeasured } from '../../lib/measured-default';
 import { teaserFieldNote } from '../../lib/page-teasers';
 import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
@@ -30,7 +31,7 @@ import { partInInteractionGroup } from '@shared/interaction-groups';
 import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
-import { CodeImportantNote, Header, LEVEL, Section, type Tokens } from './chrome';
+import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
   changes,
@@ -453,6 +454,10 @@ export function CodePartInspector({
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
                 laidOutInCode
+                defaultLabel={codeDefault(def)}
+                // The part's own stylesheet is the component's code, which the Inspector cannot read: what it gives a row
+                // with nothing set is measured on the page instead.
+                measureDefaults
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
                 variables={partVariables(def, partId)}
@@ -506,6 +511,11 @@ export function CodePartInspector({
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
                 laidOutInCode
+                defaultLabel={codeDefault(def)}
+                // The part's own stylesheet is the component's code, which the Inspector cannot read: what it gives a row
+                // with nothing set is measured on the page instead. The page measures the item picked, so one with type
+                // or a colour of its own says nothing of what they all share: its rows keep their plain default.
+                measureDefaults={!setsMeasured(ownItemStyles)}
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
                 variables={partVariables(def, partId)}

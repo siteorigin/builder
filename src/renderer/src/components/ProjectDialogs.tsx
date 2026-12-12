@@ -50,13 +50,13 @@ import { formatBytes } from '../lib/storage';
 import { designDownloadsFirst, designKey, type Design, type DesignTheme } from '../lib/design-gallery';
 import {
   DesignGallery,
-  DesignPicture,
   DesignPreview,
   DesignSummary,
   DownloadBlocked,
   galleryStart,
   scrollingAncestor,
-  THEME_SHELL
+  THEME_SHELL,
+  type PreviewPlace
 } from './DesignGallery';
 import { useGallerySort } from '../lib/design-gallery-sort';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
@@ -1035,7 +1035,9 @@ const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
  * What a failed attempt is about, so the message lands beside what it concerns: the name (a folder by that name is
  * already there), the chosen location, or neither. Cancel is not a failure and is told as such.
  */
-const EMPTY_NAME = 'Enter a project name.';
+const EMPTY_NAME = 'Enter a site name.';
+/** What a folder this app may not write to tells the author, the same whether the check or Create found it out. */
+const CANT_SAVE_HERE = 'Builder can’t save here. Choose a folder you can write to.';
 type Problem = { text: string; about: 'name' | 'location' | 'other' | 'canceled'; target?: string };
 function problemOf(message: string): Problem {
   if (/^Cancell?ed\b/i.test(message)) {
@@ -1045,14 +1047,13 @@ function problemOf(message: string): Problem {
   // A folder the preview cannot run under (#1366), told first: the folder's own name, quoted in it, may read like any other.
   if (/^The preview can’t run from a folder/.test(message)) return { about: 'location', text: message };
   // A folder by this name is already there: a new name or another folder answers it.
-  if (/already exists and is not empty|^Enter a project name/i.test(message)) return { about: 'name', text: message };
-  // The chosen folder cannot be written to, is inside the open project, or inside what the project starts from (#4562),
-  // or is no folder: only another folder answers it.
-  if (
-    /does not have permission to write|outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(
-      message
-    )
-  )
+  if (/already exists and is not empty|^Enter a (project|site) name/i.test(message)) return { about: 'name', text: message };
+  // A folder this app may not write to says what to do about it in the words the destination check uses, so the same
+  // folder never reads two ways depending on which of them found it out.
+  if (/does not have permission to write|^Builder can’t save here/i.test(message)) return { about: 'location', text: CANT_SAVE_HERE };
+  // The chosen folder is inside the open project, or inside what the project starts from (#4562), or is no folder:
+  // only another folder answers it.
+  if (/outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(message))
     return { about: 'location', text: message };
   return { about: 'other', text: message };
 }
@@ -1200,6 +1201,8 @@ function NewProjectForm({
     found,
     picked,
     setPicked,
+    choose,
+    pickStarter,
     pickedNow,
     arrival,
     endArrival,
@@ -1231,6 +1234,8 @@ function NewProjectForm({
   // The step on show. Back in the gallery from a design, the card it was opened from, where it was. A design chosen
   // before the dialog opened (#5141) opens on naming the site.
   const [view, setView] = useState<'gallery' | 'preview' | 'name'>(design ? 'name' : 'gallery');
+  // The page and device the design's preview was left on, so Back from naming the site finds it as it was.
+  const [place, setPlace] = useState<PreviewPlace>({ page: null, device: null });
   // A theme to download that can't be now (#5137): a design of a saved copy of the catalogue, or one chosen before a check
   // found it out of reach. The design stays on show and says so, with Try again, and neither step goes on until it can.
   const download = !!pickedTheme && designDownloadsFirst(pickedTheme, (id) => !!findTheme(id));
@@ -1371,17 +1376,44 @@ function NewProjectForm({
   // be written or served, or one inside what it starts from is said before Create is pressed. Only the answer for the
   // name and folder now in the form counts; Create checks it all again.
   const [checked, setChecked] = useState<{ target: string; problem: Problem | null } | null>(null);
-  // Bumped each time a folder is chosen, the same one again included: what is there may have changed meanwhile.
+  // Bumped each time a folder is chosen, the same one again included, and by Check again: what is there may have
+  // changed meanwhile.
   const [chosenAgain, setChosenAgain] = useState(0);
+  // The destination is being checked again: once its problem passes, focus, left nowhere as Check again goes, moves to
+  // Choose…. While a problem remains, of either kind, the button stays where it is and keeps the focus.
+  const rechecked = useRef(false);
+  // The destination being checked again, while it is: its button says Checking… and the known problem stays. What the
+  // check found (`found`: the problem, null for none, undefined when the check couldn't answer) is said once it answers,
+  // and noted beside the folder when the problem remains.
+  const [rechecking, setRechecking] = useState<string | null>(null);
+  const [recheckResult, setRecheckResult] = useState<{ found: string | null | undefined } | null>(null);
   useEffect(() => {
     if (!name.trim() || !parent || stage) return;
     let current = true;
+    const settle = (found: string | null | undefined) => {
+      if (!rechecked.current) return;
+      setRechecking(null);
+      // Only a destination that passes moves focus on (to Choose…, as the button goes); one still failing, the same way
+      // or the other (a folder readable again that turns out to hold files), keeps Check again and the focus on it.
+      if (found !== null) rechecked.current = false;
+      setRecheckResult({ found });
+    };
     const timer = setTimeout(() => {
       Promise.resolve()
         .then(() => api.projects.checkCreateDestination(name.trim(), parent, source))
         .then(
-          (p) => current && setChecked({ target, problem: p ? { about: p.about, text: p.message, target } : null }),
-          () => current && setChecked({ target, problem: null })
+          (p) => {
+            if (!current) return;
+            setChecked({ target, problem: p ? { about: p.about, text: p.message, target } : null });
+            settle(p ? p.message : null);
+          },
+          () => {
+            if (!current) return;
+            // A check that couldn't answer says nothing about the folder: a problem already known for it stays, so Create
+            // is never offered on the strength of a failed check. With none known, Create checks it all again anyway.
+            setChecked((was) => (was?.target === target && was.problem ? was : { target, problem: null }));
+            settle(undefined);
+          }
         );
     }, DESTINATION_CHECK_MS);
     return () => {
@@ -1392,16 +1424,75 @@ function NewProjectForm({
   const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
-  const shown = (problem?.about === 'name' && problem.target && problem.target !== target ? null : problem) ?? liveProblem;
+  const attemptProblem = problem?.about === 'name' && problem.target && problem.target !== target ? null : problem;
+  // What a failed Create said and whether the destination now in the form can be used are apart: a problem with the
+  // destination, found by the last attempt or by the check since, is the one shown, blocks Create and opens the folder,
+  // over anything else the last attempt said (a theme that couldn't be downloaded, a canceled setup). That stays the
+  // last word once the destination is fine again.
+  const isDestination = (p: Problem | null) => !!p && (p.about === 'name' || p.about === 'location');
+  const destinationProblem = isDestination(attemptProblem) ? attemptProblem : isDestination(liveProblem) ? liveProblem : null;
+  const shown = destinationProblem ?? attemptProblem ?? liveProblem;
   // A problem with where the project goes opens Project options, where the folder is: it needs attention there. Opened
   // for it, it stays open once the problem is answered, until it is closed.
   const needsOptions = shown?.about === 'location' || (shown?.about === 'name' && shown.target === target);
-  const optionsShown = optionsOpen || needsOptions;
-  useEffect(() => {
+  // It opens once, before it paints, as the problem arrives, and closes again like any disclosure; the problem's line
+  // stays in view outside it meanwhile.
+  const optionsShown = optionsOpen;
+  useLayoutEffect(() => {
     if (needsOptions) setOptionsOpen(true);
   }, [needsOptions]);
+  const badFolder = shown?.about === 'location';
+  // A folder of the project's name already taken where it would go, which stays the problem while the name and folder
+  // still lead there.
+  const nameTaken = shown?.about === 'name' && shown.target === target;
+  // Either answers to Check again, after the folder was changed elsewhere.
+  const badDestination = badFolder || nameTaken;
+  // Check again asks about a whole destination, so it is offered only while there is one: with the name or the folder
+  // empty there is nothing to check, and the button would say Checking… for good.
+  const canRecheck = badDestination && !!name.trim() && !!parent;
+  useEffect(() => {
+    if (!rechecked.current || badDestination) return;
+    rechecked.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body) chooseRef.current?.focus();
+  }, [badDestination]);
+  // Asks about the same destination again, after its permissions or contents were changed elsewhere. The problem stays
+  // the one answer for it, and Create stays unavailable, until the check comes back.
+  const recheck = () => {
+    if (!shown || !canRecheck || rechecking === target) return;
+    rechecked.current = true;
+    setRechecking(target);
+    // Cleared first, so the same answer is said afresh when it comes.
+    setRecheckResult(null);
+    setChecked({ target, problem: { ...shown, target } });
+    if (problem?.about === shown.about) setProblem(null);
+    setChosenAgain((n) => n + 1);
+  };
+  const checkingAgain = canRecheck && rechecking === target;
+  // What the last check said, and a check still pending, belong to their destination: another name or folder starts
+  // without either, so returning to a destination never finds its old check waiting on an answer that was canceled.
+  useEffect(() => {
+    rechecked.current = false;
+    setRechecking(null);
+    setRecheckResult(null);
+  }, [target]);
+  const recheckFound = recheckResult?.found;
+  const recheckSaid = !recheckResult
+    ? ''
+    : recheckFound === null
+      ? 'Checked again: the project can be created in this folder now.'
+      : recheckFound === undefined
+        ? 'The folder couldn’t be checked just now, so the problem still stands. Check again in a moment.'
+        : `Checked again just now, and the folder still can’t be used. ${recheckFound}`;
+  // Beside the folder, under the problem it would only repeat, just what is new.
+  const recheckNote =
+    !recheckResult || recheckFound === null
+      ? ''
+      : recheckFound === undefined
+        ? 'The folder couldn’t be checked just now. Check again in a moment.'
+        : 'Checked again just now: the folder still can’t be used.';
   // The author learns whether anything is downloaded before committing to it, by the button or by Enter, and is not
-  // offered the same folder again once it was found taken.
+  // offered the same folder again once it was found taken or unwritable, whether the check or a failed Create said so.
   const canCreate =
     !!name.trim() &&
     !!parent &&
@@ -1410,8 +1501,8 @@ function NewProjectForm({
     !!pickedNow &&
     starterOk(pickedNow, picked.starter) &&
     !downloadBlocked &&
-    !(shown?.about === 'name' && shown.target === target) &&
-    !(shown === liveProblem && liveProblem?.about === 'location');
+    !nameTaken &&
+    !badFolder;
   // The theme this attempt downloads first, named as Create was pressed: once installed it is no longer one to download.
   const steps: Array<{ id: string; label: string }> = [...(fetching ? [{ id: 'theme', label: fetching }] : []), ...STEPS];
   const idx = !stage ? -1 : stage.step === 'theme' ? 0 : steps.findIndex((s) => s.id === stage.progress.step);
@@ -1424,7 +1515,7 @@ function NewProjectForm({
       : '';
   const announce =
     !stage || !inProgress
-      ? blockedSaid || (problem?.about === 'canceled' ? problem.text : '')
+      ? blockedSaid || recheckSaid || (shown?.about === 'canceled' ? shown.text : '')
       : cancelling && !lastStep
         ? 'Canceling setup, and removing what it made so far.'
         : idx < 0
@@ -1441,16 +1532,17 @@ function NewProjectForm({
   const openDesign = (d: Design) => {
     const body = scrollingAncestor(formRef.current);
     returnTo.current = { key: d.key, scroll: body?.scrollTop ?? 0 };
-    if (picked?.themeId !== d.theme.id) setVariation('');
-    setPicked({ themeId: d.theme.id, starter: d.kit.id });
+    // A design opened from its card is shown in the style its card pictures, as in the Themes view.
+    choose(d.theme.id, d.kit.id);
+    setPlace({ page: null, device: null });
     setLost(null);
     setView('preview');
   };
   const openStarter = (theme: DesignTheme | null, starter: 'blank' | 'showcase') => {
     if (!theme) return;
     returnTo.current = null;
-    if (picked?.themeId !== theme.id) setVariation('');
-    setPicked({ themeId: theme.id, starter });
+    choose(theme.id, starter);
+    setPlace({ page: null, device: null });
     setLost(null);
     setView('preview');
   };
@@ -1464,8 +1556,9 @@ function NewProjectForm({
     endArrival();
     setView('gallery');
   };
-  // Back from naming the site: to where a design chosen before the dialog opened was chosen, else to the gallery.
-  const back = arrival ? (onBack ?? onClose) : backToGallery;
+  // Back from naming the site: to where a design chosen before the dialog opened was chosen, else to the design's
+  // preview, on the page, device and style it was left on. Change design is the way back to the gallery.
+  const back = arrival ? (onBack ?? onClose) : () => setView('preview');
 
   const create = async () => {
     if (attempt.current) return;
@@ -1645,13 +1738,14 @@ function NewProjectForm({
       >
         {status}
         <div className={`setup${cancelling && !lastStep ? ' stopping' : ''}`}>
+          {/* The design being made, as the naming step showed it: its picture whole, from the top, with its names under it. */}
           {pickedTheme ? (
-            <DesignPicture
+            <DesignSummary
               theme={pickedTheme}
               starter={starter}
-              variation={chosenVariation || pickedKit?.variation || undefined}
+              variation={chosenVariation}
               siteName={name}
-              open
+              {...(website ? { blankAs: THEME_SHELL } : {})}
             />
           ) : null}
           <div className="setup-main">
@@ -1796,7 +1890,7 @@ function NewProjectForm({
                 <b>{THEME_SHELL.name}</b>
                 <span className="muted">{THEME_SHELL.about}</span>
               </span>
-              <button type="button" className="btn" onClick={() => openStarter(blankFrom, 'blank')}>
+              <button type="button" className="btn" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
                 Use theme styles only
               </button>
             </div>
@@ -1843,9 +1937,9 @@ function NewProjectForm({
         title={title}
         subtitle="Step 1 of 2: Choose a design"
         icon={<LayoutTemplate />}
+        // Escape closes New project, as from any of its steps: the preview is a step of the one dialog, and Back to
+        // designs is the way back to the gallery.
         onClose={onClose}
-        // Escape goes back a step, to the gallery, as it does in the Themes view (#5147).
-        onEscape={backToGallery}
         footer={
           <>
             <button className="btn" onClick={backToGallery}>
@@ -1869,7 +1963,7 @@ function NewProjectForm({
             starter={picked.starter}
             variation={chosenVariation}
             onVariation={setVariation}
-            onStarter={(s) => setPicked({ themeId: pickedTheme.id, starter: s })}
+            onStarter={pickStarter}
             starterThemes={starterThemes}
             onTheme={(themeId) => {
               // A variation belongs to the theme that offers it; the new theme starts on its own default.
@@ -1878,6 +1972,8 @@ function NewProjectForm({
             }}
             headingRef={headingRef}
             blocked={blockedNote}
+            place={place}
+            onPlace={setPlace}
             revealDetails
             {...(website ? { blankAs: THEME_SHELL } : {})}
           />
@@ -1888,6 +1984,13 @@ function NewProjectForm({
 
   const onName = shown?.about === 'name';
   const onLocation = shown?.about === 'name' || shown?.about === 'location';
+  // Under the folder, where the project will be made; while that folder is the problem, the problem says so instead,
+  // with only what the last Check again found added here (said in the dialog's status as well).
+  const pathHint = onLocation
+    ? badDestination && !checkingAgain && recheckNote
+      ? recheckNote
+      : ''
+    : 'Builder will create your project here.';
   // What happens offline is in view from the moment the check says setup downloads, before anything is typed (#905).
   // It is the status's second line, in room the footer always keeps, so the dialog never grows as the check settles.
   const showToolsNote = tools === 'download' || tools === 'unknown';
@@ -1977,7 +2080,9 @@ function NewProjectForm({
           {...(website ? { blankAs: THEME_SHELL } : {})}
         />
         <div className="np-naming">
-          <Field label="Project name" controlId="new-project-name" hint="Saved on this computer. You can change it at any time.">
+          {/* The name is the site's own, in its header and sample content, so it is said as a choice visitors see; where the
+              project is kept is said with its folder. */}
+          <Field label="Site name" controlId="new-project-name" hint="Visitors will see this name on your site. You can change it later.">
             <input
               ref={nameRef}
               id="new-project-name"
@@ -2001,10 +2106,11 @@ function NewProjectForm({
               }}
             />
           </Field>
-          {shown && shown.about !== 'location' && error}
+          {shown && (shown.about !== 'location' || !optionsShown) && error}
           {blockedNote}
           {startupBrief && (
-            <div className="np-brief" data-left-out={carryBrief ? undefined : ''}>
+            // Left out, its rows keep readable ink: the switch says whether the brief goes with the project.
+            <div className="np-brief">
               <SwitchRow
                 checked={carryBrief}
                 onChange={setCarryBrief}
@@ -2038,7 +2144,7 @@ function NewProjectForm({
               className="disclosure-trigger"
               aria-expanded={optionsShown}
               aria-controls={optionsId}
-              onClick={() => setOptionsOpen(needsOptions || !optionsShown)}
+              onClick={() => setOptionsOpen(!optionsShown)}
             >
               <DisclosureMark />
               Project options
@@ -2061,12 +2167,18 @@ function NewProjectForm({
                     // Focus lands here after a folder failure: its ring shows even when Create was pressed by pointer.
                     data-autofocus={shown?.about === 'location' ? '' : undefined}
                     aria-describedby={
-                      onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'
+                      onLocation
+                        ? `new-project-path-label new-project-path${pathHint ? ' new-project-path-hint' : ''} new-project-error`
+                        : 'new-project-path-label new-project-path new-project-path-hint'
                     }
                     onClick={() =>
                       void (async () => {
                         const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
+                        // The same folder chosen again is the destination checked again: what is known about it, a
+                        // folder that can't be used or one of the name already taken, stays until the check answers.
+                        if (d && d === parent && canRecheck) return recheck();
                         if (d) {
+                          setRecheckResult(null);
                           chosenParent.current = true;
                           setParent(d);
                           setChecked(null);
@@ -2078,9 +2190,29 @@ function NewProjectForm({
                   >
                     Choose…
                   </button>
+                  {canRecheck && (
+                    // Stays focusable while it checks, so focus keeps its place until the answer comes (as Try again
+                    // does in the gallery), and stays while either problem with the destination does: a folder of the
+                    // name emptied elsewhere is checked again here as much as one whose permissions changed.
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-describedby="new-project-path-label new-project-path new-project-error"
+                      aria-disabled={checkingAgain || undefined}
+                      onClick={recheck}
+                    >
+                      {checkingAgain && <Spinner decorative />}
+                      {checkingAgain ? 'Checking…' : 'Check again'}
+                    </button>
+                  )}
                 </div>
+                {pathHint && (
+                  <div className="field-hint" id="new-project-path-hint">
+                    {pathHint}
+                  </div>
+                )}
               </div>
-              {shown?.about === 'location' && error}
+              {badFolder && optionsShown && error}
               {takesSamples ? (
                 <SwitchRow
                   checked={images}

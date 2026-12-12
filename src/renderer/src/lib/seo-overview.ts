@@ -107,6 +107,10 @@ export interface SeoOverviewRow {
   collection: string;
   home: boolean;
   draft: boolean;
+  /** An entry out of drafts, left out of the website until its scheduled time (SeoDocument's `scheduled`). */
+  scheduled?: boolean;
+  /** A scheduled entry's stored time (SeoDocument's `publishAt`). */
+  publishAt?: string;
   /** It asks search engines not to list it. */
   noindex: boolean;
   /** It is on the website and search engines may list it: a document the audit judges. */
@@ -320,6 +324,8 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
         collection: group.id === 'pages' ? '' : group.label,
         home: doc.home,
         draft: doc.draft,
+        scheduled: doc.scheduled,
+        ...(doc.publishAt !== undefined ? { publishAt: doc.publishAt } : {}),
         noindex: meta.noindex,
         listed,
         title,
