@@ -187,7 +187,8 @@ export async function readDuplicator(
     throw new Error(
       e instanceof ArchiveChanged
         ? `${label} changed after it was chosen. Choose Import… again.`
-        : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`
+        : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`,
+      { cause: e }
     );
   });
   const { archive } = opened;

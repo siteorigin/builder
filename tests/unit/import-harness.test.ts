@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlan, planPostImport, readerPages } from '../../src/main/posts-import/plan';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { checkRecordImport, planRecordImport, recordCheckFailures } from '@pipeline/record-import';
+import type { EditOperation } from '@shared/types';
+import { EngineError } from '@engine/tree';
+import { checkPlan, planCheckFailures, planPostImport, readerPages } from '../../src/main/posts-import/plan';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
+import { XmlError } from '../../src/main/posts-import/xml';
 import { readCsvTable, RecordFileError } from '@shared/record-table';
-import { caseProject, checkedPlan, checkRead, HarnessFailure, isRefusal, today } from './helpers/import-harness';
+import { caseProject, checkedPlan, checkRead, crashed, HarnessFailure, isRefusal, today } from './helpers/import-harness';
 
 const EXPORT = 'tests/unit/fixtures/posts-import/wordpress/export.xml';
 
@@ -30,7 +36,7 @@ describe('the import harness’s check 1', () => {
       }
     })();
     expect(xml).toBeInstanceOf(Error);
-    expect((xml as Error).cause).toBeDefined();
+    expect((xml as Error).cause).toBeInstanceOf(XmlError);
     expect(isRefusal(xml)).toBe(true);
     const csv = (() => {
       try {
@@ -40,7 +46,7 @@ describe('the import harness’s check 1', () => {
       }
     })();
     expect(csv).toBeInstanceOf(RecordFileError);
-    expect((csv as Error).cause).toBeDefined();
+    expect(((csv as Error).cause as Error).message).toMatch(/never closed/);
     expect(isRefusal(csv)).toBe(true);
   });
 
@@ -52,8 +58,13 @@ describe('the import harness’s check 1', () => {
     expect(isRefusal(new Error('wrapped', { cause: new SyntaxError('x') }))).toBe(false);
     // However deep it is kept.
     let deep: Error = new ReferenceError('x is not defined');
-    for (let i = 0; i < 6; i++) deep = new Error(`layer ${i}`, { cause: deep });
+    for (let i = 0; i < 40; i++) deep = new Error(`layer ${i}`, { cause: deep });
     expect(isRefusal(deep)).toBe(false);
+    // A chain that loops back on itself ends.
+    const a = new Error('a');
+    const b = new Error('b', { cause: a });
+    a.cause = b;
+    expect(isRefusal(a)).toBe(true);
     // A reader that words a crash as a refusal keeps the crash as its cause, and the case fails.
     const worded = new Error('notes.xml is not a WordPress export that can be read: it is damaged.', {
       cause: new TypeError('x is undefined')
@@ -81,6 +92,10 @@ describe('the import harness’s check 1', () => {
     expect(r).toEqual({
       refused: expect.stringMatching(/^The posts can’t be imported: .*text: expected text or blocks/) as unknown as string
     });
+    // What stopped the check is kept, and is no failure.
+    const plan = planPostImport(caseProject(), damaged, today);
+    expect(planCheckFailures.get(plan)).toBeInstanceOf(Error);
+    expect(crashed(planCheckFailures.get(plan))).toBe(false);
   });
 
   it('fails a plan whose check was stopped by a crash, though Import words it as a problem', async () => {
@@ -97,5 +112,28 @@ describe('the import harness’s check 1', () => {
     const source = await exportSource();
     const damaged = { ...source, posts: [{ ...source.posts[0]!, body: [{ type: 'p', spans: [null] }] as never }] };
     await expect(checkRead(() => Promise.resolve(damaged), 'null span')).rejects.toThrow(TypeError);
+  });
+
+  it('keeps what stopped the check of records, and takes the engine refusing one as a refusal', () => {
+    const state = applyOperations(createStarterState('business', 'Corpus', false), [
+      {
+        type: 'collection.create',
+        collectionId: 'records',
+        name: 'Records',
+        kind: 'structured',
+        hasBody: false,
+        route: '/records/',
+        fields: {}
+      }
+    ] as EditOperation[]).state;
+    const table = readCsvTable('people.csv', 'title\nExample');
+    const plan = planRecordImport(state, 'records', table, ['title'], 'skip', { check: false });
+    expect(plan.problems).toEqual([]);
+    // A record into a collection the project doesn't have: the operation is well formed, and the engine refuses it.
+    plan.records[0]!.op = { ...plan.records[0]!.op, collectionId: 'nowhere' } as never;
+    checkRecordImport(state, table, plan);
+    expect(plan.problems).toHaveLength(1);
+    expect(recordCheckFailures.get(plan)).toBeInstanceOf(EngineError);
+    expect(crashed(recordCheckFailures.get(plan))).toBe(false);
   });
 });

@@ -329,7 +329,7 @@ export async function readWpressBackup(
   const label = basename(file);
   const again = keeping && 'from' in keeping ? keeping.from : undefined;
   const { handle } = await openRegularFile(file).catch((e: Error) => {
-    throw new Error(`${label} can’t be read: ${e.message}`);
+    throw new Error(`${label} can’t be read: ${e.message}`, { cause: e });
   });
   try {
     // Its stamp and the size it is walked to, from one look at it.

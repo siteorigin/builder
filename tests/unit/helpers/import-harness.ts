@@ -76,9 +76,12 @@ export class HarnessFailure extends Error {}
 export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !crashed(e);
 
 /** Whether `e`, or an error it was made from (its cause, as a reader keeps it when it words a refusal), is a failure. */
-function crashed(e: unknown): boolean {
-  for (let at = e, n = 0; at instanceof Error && n < 8; at = at.cause, n++)
+export function crashed(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let at = e; at instanceof Error && !seen.has(at) && seen.size < 64; at = at.cause) {
+    seen.add(at);
     if (CRASHES.some((E) => at instanceof E) || at instanceof HarnessFailure || at.name === 'AssertionError') return true;
+  }
   return false;
 }
 

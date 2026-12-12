@@ -49,7 +49,7 @@ async function exportText(realRoot: string, file: string, label: string, progres
     undefined,
     progress && ((done, total) => progress({ phase: 'file', done, total }))
   ).catch((e: Error) => {
-    throw new Error(`${label} can’t be read: ${e.message}`);
+    throw new Error(`${label} can’t be read: ${e.message}`, { cause: e });
   });
   return bytes.toString('utf8');
 }
@@ -298,7 +298,8 @@ export async function readWordPress(
         ? `${label} changed after it was read. Choose Import… again.`
         : e instanceof ZipError
           ? e.message
-          : `${label} can’t be read: ${e.message}`
+          : `${label} can’t be read: ${e.message}`,
+      { cause: e }
     );
   });
   try {

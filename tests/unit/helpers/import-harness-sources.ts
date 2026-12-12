@@ -20,7 +20,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
-import { planRecordImport, type RecordMapping, type RecordTarget } from '@pipeline/record-import';
+import { planRecordImport, recordCheckFailures, type RecordMapping, type RecordTarget } from '@pipeline/record-import';
 import { MAX_RECORD_FILE_BYTES, readRecordTable, type RecordFormat } from '@shared/record-table';
 import { effectiveMapping } from '@shared/sources';
 import { runSync, type ImageFetcher } from '../../../src/main/sources/run';
@@ -28,7 +28,7 @@ import { ADAPTERS } from '../../../src/main/sources/adapters';
 import { planIsEmpty, planSourceSync, syncOperations } from '../../../src/main/sources/reconcile';
 import { readTextFile } from '../../../src/main/text-file';
 import { cannedWeb } from '../safe-fetch-harness';
-import { isRefusal, READ_LIMIT_MS } from './import-harness';
+import { crashed, isRefusal, READ_LIMIT_MS } from './import-harness';
 
 export type CaseOutcome = { refused: string } | { ok: true; entries: number };
 
@@ -76,6 +76,15 @@ export async function checkRecords(format: RecordFormat, file: string, label: st
   const mapping: RecordMapping = table.columns.map((_, i): RecordTarget => (i === 0 ? 'title' : `field:f${i}`));
   const plan = planRecordImport(state, 'records', table, mapping, 'skip');
   expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
+  // Check 1: Import's check of the plan words whatever stopped it as a problem, and keeps the error behind it.
+  const failure = recordCheckFailures.get(plan);
+  if (failure !== undefined && crashed(failure))
+    throw new Error(
+      `${label} crashed Import’s check of its records: ${failure instanceof Error ? (failure.stack ?? failure.message) : String(failure)}`,
+      {
+        cause: failure
+      }
+    );
   if (plan.problems.length) return refused(plan.problems.join(' '));
   const after = applyOperations(
     state,

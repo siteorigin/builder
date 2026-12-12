@@ -1064,7 +1064,7 @@ async function readDumpFile(
   chosen?: DumpNetwork & { site: string }
 ): Promise<WordPressSite | NetworkRead> {
   const { handle, stat } = await openRegularFile(file).catch((e: Error) => {
-    throw new Error(`${label} can’t be read: ${e.message}`);
+    throw new Error(`${label} can’t be read: ${e.message}`, { cause: e });
   });
   let read: WordPressSite | NetworkRead;
   try {
