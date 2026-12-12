@@ -15,7 +15,8 @@
     align-items: center;
     gap: 8px;
     min-height: 40px;
-    padding: 4px 6px 4px 12px;
+    padding-block: 4px;
+    padding-inline: 12px 6px;
     border-bottom: 1px solid var(--border);
   }
   .size-compare-title {
@@ -112,7 +113,7 @@
   .size-compare-page iframe {
     position: absolute;
     top: 0;
-    left: 0;
+    left: 0; /* physical: scaled from the top left */
     border: 0;
     transform-origin: 0 0;
     pointer-events: none;

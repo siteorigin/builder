@@ -864,7 +864,8 @@
   /* A healthy page gets one quiet line, not a note: nothing on it asks for anything. */
   .outline-summary .scope-note.outline-ok {
     gap: 6px;
-    padding: 2px 0 2px 2px;
+    padding-block: 2px;
+    padding-inline: 2px 0;
     background: none;
     font-size: 12px;
     line-height: 16px;

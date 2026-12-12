@@ -7,7 +7,7 @@
     padding-inline: 14px 12px;
     font-size: 12px;
     color: var(--text-2);
-    background: var(--panel);
+    background: var(--bar-bg);
     border-top: 1px solid var(--border);
   }
   .status-bar > button,
@@ -127,7 +127,7 @@
   .crumbs ol.crumbs-measure {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     width: max-content;
     visibility: hidden;
     pointer-events: none;

@@ -14,7 +14,7 @@
     align-items: center;
     gap: 14px;
     min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
-    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(12px + var(--chrome-start, 0px));
+    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(12px + var(--chrome-start, 0px)); /* physical: native window controls stay on their OS edges */
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
@@ -38,7 +38,8 @@
     align-items: center;
     gap: 5px;
     height: 28px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
     max-width: 260px;
     min-width: 0;
     border: 1px solid var(--border-control);
@@ -154,7 +155,7 @@
     padding: 14px;
     overflow-y: auto;
     background: var(--panel);
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
   }
   .remote-viewer-notes h2 {
     display: flex;

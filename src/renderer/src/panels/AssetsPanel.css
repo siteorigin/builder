@@ -307,7 +307,8 @@
     gap: 2px;
     max-width: 100%;
     min-height: 24px;
-    padding: 0 2px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 2px;
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
     background: var(--panel-2);
@@ -368,7 +369,8 @@
     align-items: center;
     gap: 10px;
     height: 52px;
-    padding: 4px 6px 4px 4px;
+    padding-block: 4px;
+    padding-inline: 4px 6px;
   }
   .asset-grid.list .asset-row:hover {
     background: var(--hover);

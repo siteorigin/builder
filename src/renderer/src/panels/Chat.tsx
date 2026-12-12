@@ -4586,9 +4586,6 @@ export function Chat() {
                       >
                         <Sparkles /> Use free SiteOrigin AI
                       </button>
-                      <button className="btn" onClick={openSettings}>
-                        <KeyRound /> Connect a provider
-                      </button>
                       {/* What it showed last, such as a used-up allowance, is said before it is chosen again. */}
                       {freeTier.serviceCheck?.ok === false && (
                         <p className="chat-free-tier-note" id="chat-free-tier-problem">
@@ -4598,6 +4595,9 @@ export function Chat() {
                       <p className="chat-free-tier-note" id="chat-free-tier-note">
                         {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
                       </p>
+                      <button className="btn" onClick={openSettings}>
+                        <KeyRound /> Connect a provider
+                      </button>
                     </>
                   ) : (
                     <button className="btn btn-primary" onClick={openSettings}>
@@ -4607,6 +4607,12 @@ export function Chat() {
                   {/* Nothing connected yet: what the AI could do here, and what connecting costs, said plainly (#3773). */}
                   {!anyConnected && !draftFirst && (
                     <div className="chat-unconfigured-info">
+                      <p className="chat-byok-note">
+                        {freeTier
+                          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.'
+                          : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
+                        Every change the AI makes can be undone in one click.
+                      </p>
                       {suggestions.length > 0 && (
                         <>
                           <p className="chat-examples-label" id="chat-examples-label">
@@ -4619,12 +4625,6 @@ export function Chat() {
                           </ul>
                         </>
                       )}
-                      <p className="chat-byok-note">
-                        {freeTier
-                          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin.'
-                          : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
-                        Every change the AI makes can be undone in one click.
-                      </p>
                     </div>
                   )}
                   {/* Nothing connected yet: someone who means to work without AI can say so here. */}

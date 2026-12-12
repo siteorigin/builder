@@ -22,6 +22,17 @@
   .btn:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--panel-2);
   }
+  /* Give a press an immediate response without shifting neighbouring controls or moving the pointer target. */
+  .btn:not(.btn-ghost, :disabled, [aria-disabled='true']):active {
+    box-shadow:
+      inset 0 0 0 1px var(--active),
+      inset 0 0 0 100px var(--hover);
+    transition-duration: 0s;
+  }
+  :is(.btn-ghost, .icon-btn):not(:disabled, [aria-disabled='true'], [aria-pressed='true']):active {
+    background: var(--active);
+    transition-duration: 0s;
+  }
   .btn svg {
     width: 15px;
     height: 15px;
@@ -839,21 +850,21 @@
   }
   .field-completions-detail {
     min-width: 0;
-    margin-left: auto;
-    padding-left: 12px;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--text-2);
   }
   .field-completions-source {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     font-family: var(--font);
     font-size: 11px;
     color: var(--text-3);
   }
   .field-completions-detail + .field-completions-source {
-    margin-left: 8px;
+    margin-inline-start: 8px;
   }
   .code-field {
     --code-bg: var(--raised);
@@ -1009,7 +1020,7 @@
   .code-paint-text {
     position: absolute;
     top: 0;
-    left: 0;
+    left: 0; /* physical: matches the left origin of the code editor */
     min-width: 100%;
     font-family: var(--mono);
     font-size: 12px;
@@ -1021,7 +1032,7 @@
   }
   .code-paint-line {
     position: absolute;
-    left: 6px;
+    left: 6px; /* physical: matches the left padding of the code input */
     height: var(--code-lh);
   }
   .code-field.readonly .code-paint-text {
@@ -2357,6 +2368,10 @@
     letter-spacing: 0.04em;
     font-variant-numeric: tabular-nums;
   }
+  /* The keys themselves read left to right. Their gap follows the menu. */
+  .menu .menu-item:dir(rtl) kbd.kbd {
+    margin-inline: 0 12px;
+  }
   .menu-item.danger {
     color: var(--red-ink);
   }
@@ -2379,7 +2394,7 @@
     display: inline-block;
     width: 6px;
     height: 6px;
-    margin-left: 6px;
+    margin-inline-start: 6px;
     border-radius: 50%;
     background: var(--accent);
     vertical-align: 5px;
@@ -2499,6 +2514,12 @@
     padding: 32px 0 max(32px, var(--toast-band, 0px));
     animation: fade-in 140ms;
   }
+  /* Soften competing text and fine lines behind a dialog. Keep the plain scrim when transparency is reduced. */
+  @media (prefers-reduced-transparency: no-preference) {
+    .overlay-backdrop:has(> :is(.modal, .cmdk)) {
+      backdrop-filter: blur(2px);
+    }
+  }
   /* The command palette is a launcher, not a dialog: it stays near the top, where the eye already is. */
   .overlay-backdrop.light {
     place-items: start center;
@@ -2545,7 +2566,9 @@
   }
   .modal-head h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: 16px;
+    line-height: 22px;
+    letter-spacing: -0.015em;
     font-weight: 600;
     color: var(--text);
   }

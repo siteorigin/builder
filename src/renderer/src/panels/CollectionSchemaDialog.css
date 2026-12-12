@@ -104,7 +104,7 @@
     border-top: 1px solid var(--border);
   }
   .cs-facts > legend {
-    float: left;
+    float: inline-start;
     width: 100%;
     padding: 0;
     margin-bottom: 2px;
@@ -285,7 +285,7 @@
     white-space: nowrap;
   }
   .cs-field-sum + .cs-field-flags {
-    margin-left: 8px;
+    margin-inline-start: 8px;
   }
   /* A long layout name wraps in its column rather than losing its end: it is what a layout is written against. */
   .cs-field-key {
@@ -314,7 +314,8 @@
     flex-direction: column;
     gap: 14px;
     min-width: 0;
-    padding: 6px 8px 16px 30px;
+    padding-block: 6px 16px;
+    padding-inline: 30px 8px;
   }
   .cs-field-settings {
     display: flex;
@@ -382,7 +383,7 @@
     border: 0;
   }
   .cs-card-facts > legend {
-    float: left;
+    float: inline-start;
     width: 100%;
     padding: 0;
     font-size: 12px;
@@ -394,7 +395,7 @@
     clear: both;
   }
   .cs-card-count {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     font-weight: 400;
     color: var(--text-2);
   }

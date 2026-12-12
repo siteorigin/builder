@@ -246,7 +246,7 @@
   .ov-grid-num {
     position: absolute;
     top: 6px;
-    left: 50%;
+    left: 50%; /* physical: centred with translateX */
     translate: -50% 0;
     min-width: 16px;
     height: 16px;
@@ -1550,7 +1550,7 @@
   /* "Esc to cancel" is set off by its lighter weight and a wider gap, not a character. */
   .ov-moving .hint {
     flex: none;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-weight: 400;
   }
   /* While dragging a section or a frame edge, the pointer keeps the gesture's cursor wherever it goes. */
@@ -2708,7 +2708,7 @@
   /* The others' pointers (#4645): an arrow in their color with its tip on the spot, and their name beside it. */
   .ov-cursors {
     position: absolute;
-    left: 0;
+    left: 0; /* physical: positions are in canvas coordinates */
     top: 0;
     pointer-events: none;
   }
@@ -2906,7 +2906,7 @@
     --sp-left: max(28px, calc(50% - var(--sp-page-w) / 2));
     position: absolute;
     top: 8px;
-    left: var(--sp-left);
+    left: var(--sp-left); /* physical: measured from the left edge of the canvas */
     /* Never past the canvas's own edge, however narrow the canvas (a large App Zoom beside the panels). */
     max-width: min(360px, max(120px, var(--sp-page-w)), 100% - var(--sp-left) - 8px);
     height: 28px;

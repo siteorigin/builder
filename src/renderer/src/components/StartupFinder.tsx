@@ -388,9 +388,6 @@ export function StartupFinder({
           >
             <Sparkles aria-hidden="true" /> Use free SiteOrigin AI
           </button>
-          <button type="button" className="btn" onClick={() => openSettings()}>
-            <KeyRound aria-hidden="true" /> Connect a provider
-          </button>
           {freeTier.serviceCheck?.ok === false && (
             <p className="chat-free-tier-note" id={`${id}-free-problem`}>
               <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
@@ -399,6 +396,9 @@ export function StartupFinder({
           <p className="chat-free-tier-note" id={`${id}-free-note`}>
             {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
           </p>
+          <button type="button" className="btn" onClick={() => openSettings()}>
+            <KeyRound aria-hidden="true" /> Connect a provider
+          </button>
         </>
       ) : (
         <button type="button" className="btn btn-primary" onClick={() => openSettings()}>

@@ -355,7 +355,8 @@
       overscroll-behavior: contain;
       /* Drawn out past the column by that room (SeoPreview measures it), so what scrolls lines up with the tabs above
          and the bar stands in the gap beside the settings. */
-      margin: -4px calc(-4px - var(--seo-gutter, 0px)) 0 -4px;
+      margin-block: -4px 0;
+      margin-inline: -4px calc(-4px - var(--seo-gutter, 0px));
       padding: 4px;
     }
     .seo-doc > .seo-doc-settings {
@@ -519,8 +520,8 @@
   /* The list's own count, set apart from the site's by a rule: what the narrowing shows, not another total. */
   .seo-filter-count {
     margin: 0;
-    padding-left: 14px;
-    border-left: 1px solid var(--border);
+    padding-inline-start: 14px;
+    border-inline-start: 1px solid var(--border);
     font-size: 12px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
@@ -568,10 +569,10 @@
     width: 144px;
   }
   .seo-ov-table :is(thead th, .seo-ov-row > *):first-child {
-    padding-left: 16px;
+    padding-inline-start: 16px;
   }
   .seo-ov-table :is(thead th, .seo-ov-row > *):last-child {
-    padding-right: 16px;
+    padding-inline-end: 16px;
   }
   /* A row's state is said in words with a glyph (warning, note, fine, not in search results), never by an edge or a
      colour alone; amber is kept for what counts in search results today. */
@@ -623,8 +624,8 @@
   }
   /* A table's rows are square; the last follows the card's rounded foot, so its focus ring is never shaved off. */
   .seo-ov-row:last-child .seo-ov-open::after {
-    border-bottom-left-radius: var(--r-md);
-    border-bottom-right-radius: var(--r-md);
+    border-end-start-radius: var(--r-md);
+    border-end-end-radius: var(--r-md);
   }
   .seo-ov-open:focus-visible {
     outline: none;
@@ -765,7 +766,7 @@
       flex: 1 1 auto;
     }
     .seo-ov-filter {
-      margin-left: auto;
+      margin-inline-start: auto;
     }
     .seo-ov-if-wide {
       display: none;

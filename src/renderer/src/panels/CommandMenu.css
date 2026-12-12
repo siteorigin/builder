@@ -19,6 +19,7 @@
   .cmdk-search {
     position: relative;
     padding: 10px;
+    background: var(--bar-bg);
     border-bottom: 1px solid var(--border);
   }
   .cmdk-search > svg {
@@ -121,7 +122,7 @@
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
-    color: var(--text-3);
+    color: var(--text-2);
     background: var(--panel);
   }
   /* Stuck over scrolled rows, a heading draws a hairline and lets the row passing under it fade out, so no sliver of a
@@ -152,6 +153,9 @@
   }
   .cmdk-list [role='group'] + [role='group'] {
     margin-top: 6px;
+  }
+  .cmdk-list [role='group'] + [role='group'] .cmdk-group-label > span {
+    box-shadow: inset 0 1px var(--border);
   }
   .cmdk-more {
     padding-block: 8px 4px;
@@ -378,8 +382,8 @@
     align-items: center;
     gap: 4px;
   }
-  .cmdk-foot-keys > span .kbd + .kbd {
-    margin-inline-start: -1px;
+  .cmdk-foot-keys > span:has(.kbd + .kbd) {
+    gap: 3px;
   }
   .cmdk-foot .kbd {
     display: inline-grid;

@@ -105,6 +105,7 @@
     white-space: nowrap;
   }
   .get-started-count {
+    unicode-bidi: plaintext;
     margin-inline-start: auto;
     flex: none;
     font-size: 12px;
@@ -246,6 +247,7 @@
     color: var(--text-3);
   }
   .gs-step-hint {
+    unicode-bidi: plaintext;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
@@ -259,6 +261,9 @@
     margin-top: 2px;
     color: var(--text-3);
     visibility: hidden;
+  }
+  .gs-step-go:dir(rtl) {
+    scale: -1 1;
   }
   .gs-step.next .gs-step-go {
     visibility: visible;

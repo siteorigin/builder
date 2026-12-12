@@ -14,7 +14,7 @@
     gap: 14px;
     min-height: var(--toolbar-h);
     padding: 1px 12px 0;
-    background: var(--panel);
+    background: var(--bar-bg);
     border-bottom: 1px solid var(--border);
     position: relative;
     z-index: var(--z-chrome);
@@ -273,7 +273,7 @@
   .toolbar .segmented .narrowed-pencil {
     position: absolute;
     top: 2px;
-    right: 0;
+    right: 0; /* physical: the pencil glyph points down and left toward the device */
     width: 10px;
     height: 10px;
     stroke-width: 2.75;
@@ -291,7 +291,7 @@
     flex: none;
     width: 10px;
     height: 10px;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     stroke-width: 2.5;
     color: var(--accent-text);
     pointer-events: none;
@@ -445,7 +445,7 @@
     height: 5px;
     border-radius: 50%;
     background: var(--text-3);
-    box-shadow: 0 0 0 1.5px var(--panel);
+    box-shadow: 0 0 0 1.5px var(--bar-bg);
     pointer-events: none;
   }
   .toolbar .version-reminder.due {
@@ -454,7 +454,7 @@
     width: 7px;
     height: 7px;
     background: var(--accent);
-    box-shadow: 0 0 0 1.5px var(--panel);
+    box-shadow: 0 0 0 1.5px var(--bar-bg);
   }
   /* The Project menu's 12px chevron starts 8px down its 28px rail, so the dot and its ring end above it (#5223). */
   .toolbar-project .version-reminder {
@@ -576,7 +576,7 @@
   .toolbar-project .brand {
     flex: 0 1000000 auto;
     min-width: 48px;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     color: var(--text-3);
     font-weight: 400;
   }
@@ -752,6 +752,7 @@
      characters of "px"), whatever the width, so the group never moves; the value and its unit sit centred in it, so a
      three-digit width (390, 834) is not pushed to one end. */
   .width-field {
+    direction: ltr;
     position: relative;
     display: inline-flex;
     align-items: center;

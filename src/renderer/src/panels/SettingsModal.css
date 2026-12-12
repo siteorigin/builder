@@ -223,7 +223,7 @@
   .settings-row-label,
   .settings-row .switch-row-title {
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text);
   }
   .settings-row :is(.field-hint, .field-error) {
@@ -686,6 +686,19 @@
       min-height: 36px;
     }
   }
+  /* Keep the whole address visible and the field in place when typing reveals Use default. */
+  .settings-relay {
+    display: flex;
+    flex: 1 1 100%;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .settings-relay .input {
+    flex: 1 1 32ch;
+    min-width: 0;
+  }
   /* The code editor the code workspace hands files to: its name, then Choose and the way back to the default. */
   .settings-code-editor {
     display: flex;
@@ -961,7 +974,7 @@
     flex: none;
   }
   .dictation-tier > .settings-row-text {
-    padding-left: 24px;
+    padding-inline-start: 24px;
   }
   .dictation-bar {
     margin-top: 4px;

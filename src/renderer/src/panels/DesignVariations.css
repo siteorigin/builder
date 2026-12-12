@@ -330,7 +330,7 @@
   .variations-zoom {
     position: absolute;
     bottom: 12px;
-    left: 50%;
+    left: 50%; /* physical: centred with translateX */
     z-index: 3;
     translate: -50% 0;
     display: flex;
@@ -420,7 +420,7 @@
   }
   .adopt-recheck {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .adopt-removed {
     cursor: default;

@@ -600,7 +600,7 @@
   }
   .code-ai-diff-line {
     min-width: 3ch;
-    text-align: right;
+    text-align: end;
   }
   .code-ai-diff code {
     font: inherit;

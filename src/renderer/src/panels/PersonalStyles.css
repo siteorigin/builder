@@ -6,7 +6,14 @@
     align-items: center;
     gap: 6px 8px;
   }
+  .ps-entry > .btn {
+    flex: 1 0 auto;
+  }
+  .ps-entry > .ps-hint {
+    flex-basis: 100%;
+  }
   .ps-hint {
+    unicode-bidi: plaintext;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
@@ -66,12 +73,16 @@
     gap: 8px;
     padding: 4px;
     border-radius: var(--r-md);
-    background: var(--surface-2);
+    background: var(--raised);
+  }
+  .ps-item:has(.ps-pick:hover) {
+    background: var(--hover);
   }
   .ps-item.ps-chosen {
+    background: var(--accent-soft);
     box-shadow: inset 0 0 0 2px var(--accent);
   }
-  .ps-pick {
+  .ps-item .ps-pick {
     display: grid;
     flex: 1;
     min-width: 0;

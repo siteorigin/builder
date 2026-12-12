@@ -28,9 +28,10 @@
     align-items: center;
     gap: 4px 8px;
     min-height: 28px;
-    padding: 2px 4px 2px 8px;
-    border-radius: 6px;
-    background: var(--surface-2, transparent);
+    padding-block: 2px;
+    padding-inline: 8px 4px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
   }
   .sp-name {
     flex: 1 1 auto;

@@ -55,10 +55,10 @@
     border-top: 1px solid var(--border);
   }
   .seo-sm-table :is(thead th, tbody tr > *):first-child {
-    padding-left: 16px;
+    padding-inline-start: 16px;
   }
   .seo-sm-table :is(thead th, tbody tr > *):last-child {
-    padding-right: 16px;
+    padding-inline-end: 16px;
   }
   .seo-sm-table tbody th {
     font-weight: 500;

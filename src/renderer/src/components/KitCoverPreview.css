@@ -56,7 +56,8 @@
     inset-inline-start: 8px;
     inset-block-end: 8px;
     max-width: calc(100% - 16px);
-    padding: 3px 8px 3px 4px;
+    padding-block: 3px;
+    padding-inline: 4px 8px;
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--raised) 92%, transparent);
     box-shadow: var(--shadow-sm);

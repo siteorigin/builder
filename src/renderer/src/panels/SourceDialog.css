@@ -264,8 +264,8 @@
     flex: none;
   }
   .sd-script-label > .sd-script-ref > summary {
-    margin-left: auto;
-    margin-right: -8px;
+    margin-inline-start: auto;
+    margin-inline-end: -8px;
     white-space: nowrap;
   }
   /* Open, it takes the row under the label, its summary staying where it was: it lets clicks through to the label. */
@@ -325,7 +325,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px 8px 31px;
+    padding-block: 8px;
+    padding-inline: 31px 10px;
     border-radius: var(--r-sm);
     background: var(--red-soft);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
@@ -333,7 +334,7 @@
   }
   /* The field error's glyph, set in the panel's padding beside its first row. */
   .sd-script-error::before {
-    left: 10px;
+    inset-inline-start: 10px;
     top: 11px;
     color: var(--red);
   }
@@ -378,7 +379,7 @@
   }
   .sd-script-problem-act {
     display: flex;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* Key names in a hint: the app's keycap, at the text floor (11px is for badges). */
   .sd .field-hint .kbd {
@@ -557,7 +558,8 @@
     min-height: 26px;
   }
   .sd-sample-head > .sd-sample-counts {
-    margin: 0 0 0 6px;
+    margin-block: 0;
+    margin-inline: 6px 0;
   }
   .sd-sample-sub {
     margin: -6px 0 0;
@@ -586,7 +588,7 @@
     color: var(--text);
   }
   .sd-sample-act {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   /* A list in the sample: a head row, then a row per item under a divider, in one container. */
@@ -657,7 +659,7 @@
     height: auto;
     min-height: 26px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
   }
   .sd-gap-fix code {
     color: inherit;
@@ -672,7 +674,7 @@
   .sd-gap-pending {
     justify-self: end;
     min-width: 0;
-    text-align: right;
+    text-align: end;
     color: var(--text-2);
   }
   .sd-gap-pending code {
@@ -765,7 +767,7 @@
     padding: 0 12px;
   }
   .sd-record > .sd-record-side + .sd-record-side {
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
   }
   .sd-record > .sd-record-raw {
     background: var(--sd-code-bg);
@@ -819,7 +821,7 @@
   }
   .sd-json-line {
     display: block;
-    padding-left: calc((var(--sd-indent, 0) + 2) * 1ch);
+    padding-inline-start: calc((var(--sd-indent, 0) + 2) * 1ch);
     text-indent: calc((var(--sd-indent, 0) + 2) * -1ch);
   }
   .sd-json-key {
@@ -893,7 +895,7 @@
   .sd-col-cue {
     width: 12px;
     height: 12px;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     vertical-align: -2px;
     color: var(--text-3);
   }
@@ -933,7 +935,7 @@
     background: none;
     font: inherit;
     color: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     text-decoration: underline dotted;
     text-decoration-color: var(--border-control);
@@ -986,7 +988,7 @@
   }
   .sd-entry-rows {
     margin: 0;
-    padding-left: 1.5em;
+    padding-inline-start: 1.5em;
   }
   .sd-entry-none {
     font-weight: 400;
@@ -1018,7 +1020,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .sd-record > .sd-record-side + .sd-record-side {
-      border-left: 0;
+      border-inline-start: 0;
       border-top: 1px solid var(--border);
     }
     .sd-gaps ul {
@@ -1036,7 +1038,8 @@
       margin: 2px 0 4px;
     }
     .sd-script-label > .sd-script-ref > summary {
-      margin: 0 0 0 -4px;
+      margin-block: 0;
+      margin-inline: -4px 0;
       white-space: normal;
     }
     .sd-script-error,
@@ -1048,7 +1051,7 @@
       flex-wrap: wrap;
     }
     .sd-script-problem-act {
-      margin-left: 0;
+      margin-inline-start: 0;
     }
     .sd-script-error:has(> .sd-script-problem-act):not(:has(> .sd-script-problem ~ .sd-script-problem))::before {
       top: 11px;
@@ -1057,7 +1060,7 @@
       height: auto;
       min-height: 26px;
       white-space: normal;
-      text-align: left;
+      text-align: start;
     }
   }
 

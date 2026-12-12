@@ -9,7 +9,8 @@
     align-items: center;
     gap: 2px;
     min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
-    padding: 1px calc(8px + var(--chrome-end, 0px)) 0 16px;
+    padding-block: 1px 0;
+    padding-inline: 16px calc(8px + var(--finder-inset, 0px));
     border-bottom: 1px solid var(--border);
     -webkit-app-region: drag;
   }
@@ -51,6 +52,9 @@
     outline-offset: 2px;
     border-radius: var(--r-xs);
   }
+  .finder-head .icon-btn[aria-controls]:dir(rtl) > svg {
+    scale: -1 1;
+  }
   .welcome-finder .finder-log {
     flex: 1;
   }
@@ -76,9 +80,6 @@
      top: three cards stranded at the top over an empty column read as a page, not a conversation. */
   .welcome-finder .finder-empty.composing > .suggestions {
     margin-top: auto;
-  }
-  .finder-connect {
-    margin-top: 12px;
   }
   /* Under a conversation, what sets a model up takes the composer's place. */
   .welcome-finder > .finder-connect {

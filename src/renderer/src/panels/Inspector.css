@@ -280,7 +280,7 @@
   /* The space between them is in the first part's text, for its words; a line's end drops it, so it is drawn here. */
   .scope-split > .scope-tail {
     flex: none;
-    margin-left: 0.28em;
+    margin-inline-start: 0.28em;
   }
   /* A rise's Start, Midpoint and End in Preview (#5056): one row, each as wide as the others. */
   .insp-rise-jumps {

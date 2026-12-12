@@ -64,6 +64,11 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* A shortcut keeps its modifier keys before its letter in either reading direction. */
+  kbd {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
   ::selection {
     background: var(--selection);
   }

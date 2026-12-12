@@ -219,18 +219,19 @@
   }
   .ss-variation-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+    gap: 8px;
   }
   .ss-variation {
     position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: 4px;
-    padding: 4px;
+    gap: 5px;
+    padding: 6px;
     border: 0;
     border-radius: var(--r-md);
-    background: var(--surface-2);
+    background: var(--raised);
     box-shadow: var(--card-ring);
     color: var(--text);
     font-size: 12px;
@@ -256,17 +257,17 @@
   }
   .ss-variation-dots {
     display: flex;
-    height: 28px;
-    border-radius: calc(var(--r-md) - 2px);
-    overflow: hidden;
+    gap: 3px;
+    height: 24px;
   }
   .ss-variation-dots > span {
     flex: 1;
+    border-radius: var(--r-xs);
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
   .ss-variation-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    line-height: 16px;
     padding: 0 2px;
   }
   /* The look in use is marked as Font pairings mark theirs: a ring and a check, never the fill alone. */
@@ -280,8 +281,8 @@
   }
   .ss-variation-mark {
     position: absolute;
-    top: 8px;
-    inset-inline-end: 8px;
+    top: 10px;
+    inset-inline-end: 10px;
     display: grid;
     place-items: center;
     width: 16px;
@@ -289,7 +290,7 @@
     border-radius: 50%;
     background: var(--accent-fill);
     color: var(--on-accent);
-    box-shadow: 0 0 0 1.5px var(--surface-2);
+    box-shadow: 0 0 0 1.5px var(--raised);
   }
   .ss-variation-mark svg {
     width: 11px;
@@ -299,7 +300,7 @@
   /* The look the site started from, since changed: said in words under its name. */
   .ss-variation-note {
     padding: 0 2px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-3);
   }
   @media (forced-colors: active) {
@@ -895,7 +896,7 @@
   /* A choice made for a crawler or a group rather than inherited stands out from the quiet inherited rows. */
   .crawler-row.overridden {
     box-shadow: inset 2px 0 0 var(--accent);
-    padding-left: 8px;
+    padding-inline-start: 8px;
   }
   .crawler-row.overridden .crawler-outcome {
     color: var(--text);
@@ -1108,7 +1109,7 @@
   }
   /* Its actions stand apart from the words before them by spacing alone. */
   .ss-follows .link-btn {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     font-size: 12px;
     min-height: 24px;
   }
@@ -2612,7 +2613,8 @@
   }
   .ss-own-rules {
     gap: 2px;
-    padding: 0 6px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 6px;
   }
   .ss-own-rule {
     display: flex;
@@ -2859,7 +2861,7 @@
   }
   /* The remove step takes the open row's width: the fields' indent under the sample is given back to it. */
   .ss-custom-body:not([hidden]):has(> .ss-custom-remove) {
-    padding-left: 12px;
+    padding-inline-start: 12px;
   }
   .ss-custom-remove .field-hint {
     margin: 0;

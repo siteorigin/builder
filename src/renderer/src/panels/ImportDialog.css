@@ -240,7 +240,7 @@
     font: inherit;
     font-size: 13px;
     line-height: 18px;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .import-tool:hover:not(:disabled) {

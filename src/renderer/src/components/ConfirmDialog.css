@@ -115,7 +115,7 @@
   }
   .confirm-compare ol {
     margin: 0;
-    padding-left: 1.5em;
+    padding-inline-start: 1.5em;
     color: var(--text);
     line-height: 1.5;
   }
