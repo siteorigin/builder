@@ -67,7 +67,11 @@ Content-Type: application/json
 Accept: text/event-stream
 ```
 
-The request is OpenAI-compatible chat completions:
+Builder uses the Chat Completions JSON format. In both directions, `function.arguments` carries JSON text.
+Before applying the [Qwen4 template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja),
+the service must decode this outer layer to an object, including `{}` for a call without fields. Keep
+string-valued fields exactly as supplied, including numeric text and embedded JSON. Tool results remain text.
+The [teacher export](learning-mode.md) already supplies the object to the template.
 
 ```json
 {

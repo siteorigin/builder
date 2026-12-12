@@ -330,13 +330,14 @@ describe('hosted teacher export (#4922)', () => {
     expect(one.messages.at(-1)).toEqual({
       role: 'assistant',
       content: 'Opening the collection tools.',
-      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'request_tools', arguments: '{"groups":["collection_schema"]}' } }]
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'request_tools', arguments: { groups: ['collection_schema'] } } }]
     });
     // The group request_tools opened is in the next step's tools, and its history is the request's own.
     expect(two.tools).toEqual(wireTools([...BASE_TOOLS, DEFINE_COLLECTION]));
     expect(two.meta.groups).toEqual(['collection_schema']);
     expect(two.meta.requestedGroups).toEqual(['collection_schema']);
     expect(two.messages.slice(0, -1)).toEqual(wireMessages(STUDENT_SYSTEM, items2));
+    expect(two.messages.at(-3)).toEqual(one.messages.at(-1));
     expect(three.messages).toEqual(wireMessages(STUDENT_SYSTEM, [...items3, { kind: 'assistant', text: 'Added posts.', toolCalls: [] }]));
     expect(three.meta).toMatchObject({
       runId: 'run_groups',
@@ -467,6 +468,21 @@ describe('hosted teacher export (#4922)', () => {
         .filter((f) => f.requestIndex === 1)
         .map((f) => f.code)
     ).toEqual(['invalid_tool_call']);
+  });
+
+  it('excludes only the example with unrenderable previous arguments and identifies the bad call', () => {
+    const rec = new Recording('c_history');
+    requestToolsRun(rec);
+    const lines = rec.lines.map((line) => {
+      const r = JSON.parse(line);
+      if (r.type !== 'request' || r.requestIndex !== 2) return line;
+      r.request.items[1].toolCalls[0].arguments = '["collection_schema"]';
+      return JSON.stringify(r);
+    });
+    const r = exportTeacher([{ file: 'history.jsonl', jsonl: lines.join('\n') }]);
+    expect(r.examples.map((e) => e.meta.requestIndex)).toEqual([1, 3]);
+    expect(findings(r, 'run_groups')).toMatchObject([{ code: 'invalid_tool_call', requestIndex: 2, callId: 'c1' }]);
+    expect(r.trajectories).toHaveLength(0);
   });
 
   it('keeps repaired and retried turns, marked apart from first-pass ones, and rejects the failed ones', () => {

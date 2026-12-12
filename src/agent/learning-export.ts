@@ -15,7 +15,7 @@
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import { canonicalJson } from '@catalogue/starter-mark';
 import { recordedEditorContext } from './editor-message';
-import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
+import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import {
   ASK_LOCATE_NUDGE,
@@ -181,7 +181,7 @@ export interface StudentExampleMeta {
   repairReasons: RepairReason[];
 }
 
-/** One fine-tuning example in the chosen student's wire format: its messages, ending with the reply, and its tools. */
+/** The chosen student's chat template input, including the reply to train and the tools offered. */
 export interface StudentExample {
   messages: WireMessage[];
   tools: WireTool[];
@@ -839,7 +839,9 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     try {
       example = exportRequest(n, req, reject, turn);
     } catch (e) {
-      reject('unreadable_record', req.no, `The request could not be read: ${e instanceof Error ? e.message : String(e)}.`);
+      if (e instanceof InvalidStudentCall)
+        reject('invalid_tool_call', req.no, 'A previous tool call cannot be rendered by the student template.', e.callId);
+      else reject('unreadable_record', req.no, `The request could not be read: ${e instanceof Error ? e.message : String(e)}.`);
     }
     const all = [...new Set([...runReasons, ...reasons])];
     if (all.length || !example) out.rejected.push(all.length ? all : ['unsupported_teacher_record']);
@@ -1179,6 +1181,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       const offered = new Map((tools ?? []).map((t) => [t.name, t]));
       const ids = new Set<string>();
       for (const c of calls) {
+        if (!c.id.trim() || !c.name.trim())
+          reject('invalid_tool_call', response.no, 'The reply contains a blank tool name or call ID.', c.id);
         if (ids.has(c.id)) reject('invalid_tool_call', response.no, `The call ID ${c.id} is used twice in the reply.`, c.id);
         ids.add(c.id);
         const tool = offered.get(c.name);
@@ -1270,7 +1274,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (lastEscalate && req.no < lastEscalate.no)
       reject('rolled_back', req.no, 'The run was handed to another model, which took back what this request did.');
 
-    if (!response || !reply || !items || !tools || !studentSystem?.trim()) return null;
+    if (turn.reasons.length || !response || !reply || !items || !tools || !studentSystem?.trim()) return null;
 
     const repairReasons: RepairReason[] = [];
     if (attempt > 0) repairReasons.push('retry');

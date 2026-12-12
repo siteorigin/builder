@@ -2,7 +2,7 @@
  * never opens the optional compatible-server provider or infers readiness from a model filename. */
 import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-students';
 import { MIN_OUTPUT_TOKENS } from './budget';
-import { wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
+import { InvalidStudentCall, studentCalls, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ModelImage } from './types';
 
 const NATIVE_CONTEXT = 262_144;
@@ -92,13 +92,13 @@ export function deviceAdapter(
         return;
       }
       const stop = AbortSignal.any([signal, lifetime]);
-      const prompt: DevicePrompt = {
-        messages: wireMessages(request.system, request.items, target),
-        tools: wireTools(request.tools, target),
-        ...(image ? { image } : {})
-      };
-      let maxOutputTokens = Math.min(caps.maxOutputTokens, request.maxOutputTokens);
       try {
+        const prompt: DevicePrompt = {
+          messages: wireMessages(request.system, request.items, target),
+          tools: wireTools(request.tools, target),
+          ...(image ? { image } : {})
+        };
+        let maxOutputTokens = Math.min(caps.maxOutputTokens, request.maxOutputTokens);
         if (model.countInputTokens) {
           const promptTokens = await model.countInputTokens(prompt, stop);
           stop.throwIfAborted();
@@ -119,12 +119,24 @@ export function deviceAdapter(
         }
         for await (const event of model.generate({ ...prompt, maxOutputTokens }, stop)) {
           if (stop.aborted) break;
+          if (event.type === 'done') {
+            // A cutoff can leave a complete edit followed by half a second call. Retry the whole turn.
+            if (event.stopReason === 'max_tokens' && event.toolCalls.length) {
+              yield { ...event, toolCalls: [] };
+              return;
+            }
+            if (event.stopReason === 'tool_use' && !event.toolCalls.length) throw new InvalidStudentCall('');
+            studentCalls(event.toolCalls);
+          }
           yield event;
           if (event.type === 'done' || event.type === 'error') return;
         }
       } catch (error) {
         if (!stop.aborted) {
-          yield { type: 'error', code: 'unknown', message: error instanceof Error ? error.message : 'The local model could not answer.' };
+          if (error instanceof InvalidStudentCall)
+            yield { type: 'error', code: 'invalid_request', message: error.message, malformed: true };
+          else
+            yield { type: 'error', code: 'unknown', message: error instanceof Error ? error.message : 'The local model could not answer.' };
           return;
         }
       }

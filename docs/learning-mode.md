@@ -179,6 +179,21 @@ Run the exporter offline. Its `--target` must match the student recorded for tha
 `src/agent/student-wire.ts`. The hosted service uses shared schema definitions. The on-device loader gets
 inline schemas and the originating function name with each tool result.
 
+Train with `messages` and `tools` from the same example. In the training data and the native loader's
+input, each `tool_calls[].function.arguments` is an object. The templates for
+[Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/chat_template.jinja),
+[2B](https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/chat_template.jinja) and
+[Qwen4 35B](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja)
+iterate over its fields. A recorder or Chat Completions transport carries the outer object as JSON text.
+Builder decodes that layer once for training. Tool results stay text.
+
+Before a training run, render each example twice using the target runtime's template, tokenizer, tools and
+reasoning settings. First omit the final assistant message and include the generation prompt. Then render
+the full example with no generation prompt. The first token sequence must be a strict prefix of the second
+to mask the prompt by its length. A mismatch means the training and inference paths need checking before
+sampling. For Qwen4, follow the [tokenizer notes](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md)
+when checking token IDs. Count the tools and the generation prefix against the loaded context window.
+
 ```sh
 npm run learning:export -- --target siteorigin --out /data/teacher/export-1 /data/teacher/run-1
 npm run learning:export -- --target local-2b --out /data/teacher/export-2b /data/teacher/run-2b

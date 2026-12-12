@@ -150,6 +150,7 @@ describe('eval:agent --device-loader', () => {
     expect(inputs[1].maxOutputTokens).toBe(16384 - 3140);
     expect(inputs[0].tools).toContainEqual(expect.objectContaining({ function: expect.objectContaining({ name: 'set_selected_text' }) }));
     expect(inputs[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'set_selected_text', tool_call_id: 'edit' });
+    expect(inputs[1].messages.at(-2).tool_calls[0].function.arguments).toEqual({ field: 'heading', text: 'Calm rooms, clear plans' });
     expect(server.requests).toEqual([]);
   }, 60000);
 

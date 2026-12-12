@@ -40,6 +40,9 @@ try {
   assert.doesNotMatch(style(first), /backdropBlur/);
   assert.match(style(expanded), /backdropBlur/);
   assert.equal(expanded.messages.at(-1).tool_call_id, 'more');
+  const args = expanded.messages.at(-2).tool_calls[0].function.arguments;
+  assert.equal(typeof args, 'string');
+  assert.deepEqual(JSON.parse(args), { groups: ['advanced_styles'] });
   assert.equal(last.messages.at(-1).tool_call_id, 'edit');
   for (const body of requests()) assert.ok(!names(body).includes('upsert_page_with_sections'));
   const expected = structuredClone(initial);

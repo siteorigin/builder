@@ -40,6 +40,61 @@ async function run(adapter: AgentModelAdapter, req = request, signal = new Abort
 }
 
 describe('Builder’s own model loader', () => {
+  it('feeds parsed argument objects to the native template without coercing their contents', async () => {
+    const device = new DeviceModels();
+    const bodies: DeviceInput[] = [];
+    device.attach(
+      loaded(async function* (body) {
+        bodies.push(body);
+        yield { ...reply, toolCalls: [] };
+      })
+    );
+    const args = { operations: [{ text: '00123', visible: false, order: 1 }], source: '{"raw":true}' };
+    const call = { name: 'apply_operations', id: 'change', arguments: JSON.stringify(args) };
+    const chat: CanonicalModelRequest = {
+      ...request,
+      items: [
+        ...request.items,
+        { kind: 'assistant', text: '', toolCalls: [call] },
+        { kind: 'tool_result', name: call.name, callId: call.id, content: '{"ok":true}', isError: false }
+      ]
+    };
+    expect(await run(open(device), chat)).toEqual([reply]);
+    expect(bodies[0].messages.slice(-2)).toEqual([
+      { role: 'assistant', content: '', tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: args } }] },
+      { role: 'tool', name: call.name, tool_call_id: call.id, content: '{"ok":true}' }
+    ]);
+    call.arguments = '[]';
+    expect(await run(open(device), chat)).toMatchObject([{ type: 'error', malformed: true }]);
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('never exposes part of a malformed or cut-off batch to the editor', async () => {
+    const device = new DeviceModels();
+    const call = { name: 'set_selected_text', id: 'edit', arguments: '{"text":"Hello"}' };
+    const incomplete = { ...call, id: 'second', arguments: '{"text":' };
+    let output: ModelEvent = { ...reply, stopReason: 'tool_use', toolCalls: [] };
+    device.attach(
+      loaded(async function* () {
+        yield output;
+      })
+    );
+    const adapter = open(device);
+    for (const calls of [
+      [],
+      [call, incomplete],
+      [call, call],
+      [{ ...call, id: ' ' }],
+      [{ ...call, name: '' }],
+      [{ ...call, arguments: 'null' }]
+    ]) {
+      output = { ...reply, stopReason: 'tool_use', toolCalls: calls };
+      expect(await run(adapter)).toMatchObject([{ type: 'error', code: 'invalid_request', malformed: true }]);
+    }
+    output = { ...reply, stopReason: 'max_tokens', toolCalls: [call, incomplete] };
+    expect(await run(adapter)).toEqual([{ ...reply, stopReason: 'max_tokens', toolCalls: [] }]);
+  });
+
   it('uses the loaded generation in Welcome and Personalize and never contacts a compatible server', async () => {
     const device = new DeviceModels();
     const bundled = createBundledModel();

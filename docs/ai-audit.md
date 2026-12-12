@@ -47,7 +47,7 @@ Use the `LoadedStudent` and `DeviceInput` types in [on-device.ts](../src/agent/o
 
 Set `canDescribeImages` only if the runtime supports the separate single-image description task. That request supplies `input.image` and no tools. Ordinary student chats and teacher examples remain text-only. The manually configured compatible-server provider is independent of this runtime.
 
-The same message and tool encoding feeds inference and training export through [student-wire.ts](../src/agent/student-wire.ts). The runtime supplies its actual window. Builder caps it at the model profile, budgets for history and tools, and reduces the reply allowance when space runs short. A smaller allocation can therefore receive a shorter history than the native-window training profile.
+The same message and tool encoding feeds native inference and training export through [student-wire.ts](../src/agent/student-wire.ts). In both, the template receives `tool_calls[].function.arguments` as an object. The hosted HTTP transport carries JSON text and the service decodes it before applying the template. The runtime supplies its actual window. Builder caps it at the model profile, budgets for history and tools, and reduces the reply allowance when space runs short. A smaller allocation can therefore receive a shorter history than the native-window training profile.
 
 The optional `countInputTokens` hook measures the final prompt with the runtime's tokenizer and chat template, including tool definitions, generation prefix and any image. Builder checks that count before decoding. It can lower the reply allowance or retry with less context. If tokenization happens inside `generate`, enforce both the supplied allowance and the remaining capacity there. Return an `invalid_request` error with `context: { windowTokens, promptTokens }` if the prompt cannot fit.
 
@@ -72,7 +72,9 @@ Measured on the small fixture in [the prompt benchmark](../scripts/perf/README.m
 
 The OpenAI system message for the selected heading fell from 23,697 to 1,520 characters. The three student profiles received 624 characters. The site scenario deliberately triggers component creation. Expanding the catalogue and opening more groups on later turns also costs context.
 
-On a larger fixture with 50 pages, 500 posts, 300 images and 30 project components, the selected heading request fell from 19 tools and 159,448 characters to 6 tools and 22,706 characters on OpenAI. The two local profiles still started with four tools. With 12,288 and 16,384 tokens allocated, the small fixture left them room for 11,486 and 15,582 output tokens respectively.
+On a larger fixture with 50 pages, 500 posts, 300 images and 30 project components, the selected heading request fell from 19 tools and 159,448 characters to 6 tools and 22,706 characters on OpenAI. The two local profiles still started with four tools.
+
+On the small fixture, Builder estimated 802 input tokens for a heading edit. Both published Qwen3.5 tokenizers counted 1,099 with their chat templates, tools and generation prefix, with thinking off. In windows of 12,288 and 16,384 tokens, that leaves room for 11,189 and 15,285 output tokens respectively. This difference is why the loader can supply the final count.
 
 ## Evidence and limits
 
@@ -80,7 +82,7 @@ On a larger fixture with 50 pages, 500 posts, 300 images and 30 project componen
 - In a separate live Ask test, choosing Luna in the chat menu left Sol as the default. Luna looked up the export instructions and named the correct **Published content only** option. After reopening, the chat still used Luna and the project was unchanged.
 - Scripted Electron runs exercise the actual native loader and hosted transport, including changing weights, undo, read-only questions and a shared menu edit. After the navigation fix the hosted run verified every page at both sizes. Larger sites retain the four-extra-page sampling budget and report incomplete coverage.
 - Separate exploratory runs with stock, quantized Qwen3.5 models used the optional compatible-server path. Both sizes handled a selected heading, color, follow-up text and undo after the fixes. These runs do not establish quality for the future fine-tunes. Long-form generation and factual accuracy still require evaluation.
-- A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example. The other profiles have scripted contract coverage. The production hosted endpoint and the future weights have not been certified.
+- A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example during development. The final format was tested with 31 scripted examples across the three targets. All 31 were reconstructed from 12 trajectories and rendered directly through the corresponding chat templates. The input token sequence matched the prefix of each completed example with thinking off. Qwen4 used its [compatibility template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md). Verify the deployed tokenizer, the production hosted endpoint and the future weights before rollout.
 - In a separate scripted Ask test, all three student paths streamed 6,000-word replies. Each matched the complete saved text after reloading and left the project unchanged.
 - Scripted replay ran 23 graded tasks under four profiles. All 92 runs passed their state checks, validated and compiled with zero scope violations. The FAQ case deliberately sends one malformed edit per profile and checks recovery. These results cover Builder’s behavior with known calls. They cannot predict how reliably a student will choose them.
 

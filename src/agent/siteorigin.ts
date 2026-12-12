@@ -19,7 +19,7 @@ import {
   type StopReason,
   type ToolCall
 } from './types';
-import { wireMessages, wireTools } from './student-wire';
+import { hostedMessages, wireTools } from './student-wire';
 
 /** The service is held to a first token within this, however long the prompt. */
 export const FIRST_TOKEN_TIMEOUT_MS = 60_000;
@@ -262,7 +262,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
   private body(req: CanonicalModelRequest): Record<string, unknown> {
     return {
       model: SITEORIGIN_AI_MODEL.id,
-      messages: wireMessages(req.system, req.items),
+      messages: hostedMessages(req.system, req.items),
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: Math.min(req.maxOutputTokens, SITEORIGIN_AI_MODEL.maxOutput),

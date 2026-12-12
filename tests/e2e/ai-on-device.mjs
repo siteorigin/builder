@@ -87,6 +87,10 @@ try {
     assert.ok(first.maxOutputTokens > 4096);
     assert.equal(next.messages.at(-1).name, tool);
     assert.equal(next.messages.at(-1).tool_call_id, 'edit');
+    assert.deepEqual(next.messages.at(-2).tool_calls[0].function, {
+      name: tool,
+      arguments: tool === 'set_selected_text' ? { field: 'heading', text: title } : { property: 'color', value: 'red' }
+    });
     assert.equal(server.requests.length, 0);
   };
   step('automatic editing follows the loaded model and never contacts the server for selected text or color');
