@@ -28,4 +28,4 @@ HEIC uploads are taken. Everything else in the reference content is there: priva
 15 posts and 5 pages from each file. Each also has the theme's navigation menu ("Main"), which the import leaves out.
 
 - **The export and the dump** link to their pictures by the site's address, which no longer serves them, so all 13 are missing.
-- **The backup** holds the uploads: 6 pictures come in, and 4 are missing. These are the logo in two places, the polytunnel picture missing on purpose, and the HEIC packet, which the import refuses although the picture library converts HEIC (#5603).
+- **The backup** holds the uploads: 7 pictures come in, the HEIC packet as a converted copy (#5603), and 3 are missing. These are the logo in two places and the polytunnel picture, missing on purpose.

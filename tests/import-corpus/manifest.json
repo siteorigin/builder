@@ -257,8 +257,8 @@
       "expect": {
         "posts": 15,
         "pages": 0,
-        "pictures": 7,
-        "missingPictures": 3,
+        "pictures": 8,
+        "missingPictures": 2,
         "skipped": []
       }
     },
@@ -305,8 +305,8 @@
       "expect": {
         "posts": 15,
         "pages": 5,
-        "pictures": 6,
-        "missingPictures": 4,
+        "pictures": 7,
+        "missingPictures": 3,
         "skipped": [
           "1 other item (“Main”): only posts and pages are imported."
         ]
