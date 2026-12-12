@@ -4,6 +4,7 @@
  */
 import { turnQuestions, type AppSettings, type ChatContext, type ChatMessage, type ProviderId, type ProviderStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
+import type { LocalStudent } from '@shared/ai-students';
 import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
 import { MAX_CHAT_SCREENSHOTS } from '@shared/chat-screenshots';
 import {
@@ -39,7 +40,14 @@ export interface QueuedMessage {
    * `routed`: written for a chat that routes automatically (#3866), so it goes wherever routing sends it, with
    * `frontier` the paid model routing could send it to then (`routingFrontier`; null: none).
    */
-  recipient: { provider: ProviderId; id: string | null; localServer?: string; routed?: true; frontier?: string | null } | null;
+  recipient: {
+    provider: ProviderId;
+    id: string | null;
+    onDevice?: LocalStudent;
+    localServer?: string;
+    routed?: true;
+    frontier?: string | null;
+  } | null;
   /** It is going back into the message box (Edit): nothing sends or removes it meanwhile. */
   editing?: boolean;
 }
@@ -295,6 +303,7 @@ export function sameDestination(q: Pick<QueuedMessage, 'recipient'>, now: Queued
     (a.frontier ?? null) === (now.frontier ?? null) &&
     a.provider === now.provider &&
     a.id === now.id &&
+    a.onDevice === now.onDevice &&
     a.localServer === now.localServer
   );
 }

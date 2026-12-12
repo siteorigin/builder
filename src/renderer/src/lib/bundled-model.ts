@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isLocalStudent } from '@shared/ai-students';
 import type { BundledModelState, BundledModelStatus } from '@shared/personalize';
 import { api } from '../store';
 
@@ -7,11 +8,16 @@ const MODEL_STATES: readonly string[] = ['unavailable', 'warming', 'ready'] sati
 /** A status as main sends it, else none: a bridge with no answer (a test's stand-in for main) is no model. */
 export function readBundledStatus(s: unknown): BundledModelStatus {
   if (!s || typeof s !== 'object') return { state: 'unavailable' };
-  const { state, model, windowTokens } = s as { state?: unknown; model?: unknown; windowTokens?: unknown };
+  const { state, model, target, windowTokens } = s as Partial<Record<keyof BundledModelStatus, unknown>>;
   if (typeof state !== 'string' || !MODEL_STATES.includes(state)) return { state: 'unavailable' };
   if (model !== undefined && typeof model !== 'string') return { state: 'unavailable' };
   const allocated = state === 'ready' && typeof windowTokens === 'number' && Number.isSafeInteger(windowTokens) && windowTokens > 0;
-  return { state: state as BundledModelState, ...(model ? { model } : {}), ...(allocated ? { windowTokens } : {}) };
+  return {
+    state: state as BundledModelState,
+    ...(model ? { model } : {}),
+    ...(allocated && isLocalStudent(target) ? { target } : {}),
+    ...(allocated ? { windowTokens } : {})
+  };
 }
 
 /**

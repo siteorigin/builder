@@ -435,6 +435,25 @@ describe('readTurnModel', () => {
     expect(readRecipient({ provider: 'local', model: model.id, onDevice: model.onDevice })?.onDevice).toBeUndefined();
   });
 
+  it('admits only an explicit and consistent device choice from the editor', () => {
+    const pinned = { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' };
+    const editor = { allowOnDevice: true };
+    expect(readRecipient(pinned, editor)).toEqual(pinned);
+    expect(readRecipient(pinned)).toBeNull();
+    expect(readRecipient(pinned, { allowOnDevice: false })).toBeNull();
+    for (const changes of [
+      { provider: 'openai' },
+      { model: 'other' },
+      { model: null },
+      { localServer: 'http://localhost:9000/v1' },
+      { localServer: null },
+      { auto: true },
+      { routed: true },
+      { onDevice: 'unknown' }
+    ])
+      expect(readRecipient({ ...pinned, ...changes }, editor)).toBeNull();
+  });
+
   it('reads a stored model and refuses anything malformed', () => {
     expect(readTurnModel({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' })).toEqual({
       provider: 'anthropic',

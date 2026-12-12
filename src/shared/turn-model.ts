@@ -49,7 +49,7 @@ export interface EscalatedFrom {
  * `model` is null when the local server picks and which model it offers was not known.
  */
 export interface Recipient {
-  /** Set only by the main process when automatic routing selects Builder's own loaded weights. */
+  /** A chat pinned to Builder's loaded weights, or an automatic attempt on them. Never a server. */
   onDevice?: LocalStudent;
   provider: ProviderId;
   model: string | null;
@@ -65,11 +65,25 @@ export interface Recipient {
 }
 
 /** A recipient from the renderer, or null when it cannot be read. */
-export function readRecipient(raw: unknown): Recipient | null {
+export function readRecipient(raw: unknown, options?: { allowOnDevice: boolean }): Recipient | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Partial<Record<keyof Recipient, unknown>>;
   if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider)) return null;
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
+  if (r.onDevice !== undefined) {
+    // A pinned chat must never become an automatic request or a call to a server with the same model ID.
+    if (
+      !options?.allowOnDevice ||
+      r.provider !== 'local' ||
+      r.localServer !== undefined ||
+      r.auto !== undefined ||
+      r.routed !== undefined ||
+      !isLocalStudent(r.onDevice) ||
+      studentModel(r.onDevice) !== r.model
+    )
+      return null;
+    return { provider: 'local', model: r.model, onDevice: r.onDevice };
+  }
   if (r.routed === true) return { provider: r.provider as ProviderId, model: r.model, routed: true };
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
   if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
@@ -135,7 +149,7 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   const escalatedFrom = tier ? readEscalatedFrom(m.escalatedFrom) : null;
   const onDevice =
     m.provider === 'local' &&
-    tier === 'local' &&
+    (m.tier === undefined || tier === 'local') &&
     m.localServer === undefined &&
     m.auto !== true &&
     isLocalStudent(m.onDevice) &&
@@ -196,7 +210,8 @@ export function turnByline(t: TurnModel, view: 'message' | 'details'): string {
 }
 
 /** "studio-a (Local model)" or "studio-a (Remote server at 10.0.0.5:8080)": the model, then where the request went. */
-export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
+export function turnModelText(t: Pick<TurnModel, 'provider' | 'label' | 'onDevice'> & { localServer?: string | null }): string {
+  if (t.onDevice && t.provider === 'local' && !t.localServer) return `${t.label} on this computer`;
   const host = t.provider === 'local' ? remoteServerHost(t.localServer) : null;
   return `${t.label} (${host ? `Remote server at ${host}` : PROVIDER_LABELS[t.provider]})`;
 }

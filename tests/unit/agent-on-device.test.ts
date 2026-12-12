@@ -189,6 +189,60 @@ describe('Builder’s own model loader', () => {
   });
 
   const students = ['local-0.8b', 'local-2b'] as const;
+  it.each(students)('keeps a failed pinned %s turn off every other provider, even when online', async (student) => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-pin-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
+    const device = new DeviceModels();
+    const pinned = { provider: 'local', model: studentModel(student), onDevice: student };
+    const before = structuredClone(session.state);
+    device.attach({
+      target: student,
+      windowTokens: 16_384,
+      async *generate() {
+        yield { type: 'error', code: 'unreachable', message: 'Generation unavailable' };
+      }
+    });
+    const events: AiEvent[] = [];
+    const routes = vi.fn(async () => offeredTiers({ on: true, local: student, frontier: { provider: 'openai', model: null, key: true } }));
+    const adapter = vi.fn(async () => device.forChat(student, pinned.model));
+    let done!: () => void;
+    const idle = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const orch = new Orchestrator({
+      session: () => session,
+      routes,
+      adapter,
+      emit: (event) => events.push(event),
+      compileAll: async () => [],
+      onBusyChange: (busy) => {
+        if (!busy) done();
+      }
+    });
+    const sent = await orch.send(
+      'Create a new page.',
+      {
+        pageId: session.state.site.homePageId,
+        pageTitle: 'Home',
+        viewport: 1280,
+        scope: 'site',
+        selectionLabel: null,
+        selection: null
+      },
+      undefined,
+      pinned
+    );
+    expect(sent.ok).toBe(true);
+    await idle;
+    expect(routes).not.toHaveBeenCalled();
+    expect(adapter).toHaveBeenCalledTimes(1);
+    expect(adapter).toHaveBeenCalledWith(expect.anything(), pinned);
+    const last = events.findLast((e) => e.kind === 'message' && e.message?.result);
+    expect(last).toMatchObject({ message: { result: { status: 'failed' }, model: { onDevice: student, id: pinned.model } } });
+    expect(session.state).toEqual(before);
+  });
+
   async function offlineEditor(student: LocalStudent) {
     const dir = mkdtempSync(join(tmpdir(), 'so-device-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));

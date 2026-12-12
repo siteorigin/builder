@@ -1122,7 +1122,7 @@ export class Orchestrator extends ConversationStore {
     const copiedComponent = readCopiedComponent(context.copiedComponent);
     if (copiedComponent === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // The model the message was written for, as the composer named it; one that cannot be read is not guessed at.
-    const intended = recipient === undefined ? null : readRecipient(recipient);
+    const intended = recipient === undefined ? null : readRecipient(recipient, { allowOnDevice: !delegation });
     if (recipient !== undefined && !intended) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // Attached images are checked against the project as it is now, before the request joins the conversation.
     const attached = attachedImages(session.state, context.assetIds);

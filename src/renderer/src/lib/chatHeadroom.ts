@@ -269,6 +269,19 @@ function hostedWindow(next: { provider: ProviderId; id: string | null }, provide
     : { tokens: UNLISTED_MODEL_WINDOW, assumed: true, toolMode: 'native', ...profile };
 }
 
+/** The real allocation of the loaded weights, independent of any compatible server. */
+export function deviceMeter(loaded: BundledModelStatus): (MeterWindow & { model: string }) | null {
+  if (loaded.state !== 'ready' || !loaded.windowTokens) return null;
+  return {
+    model: `${loaded.model ?? 'the local model'} on this computer`,
+    tokens: loaded.windowTokens,
+    assumed: false,
+    toolMode: 'native',
+    prompt: 'minimal',
+    toolSelection: 'compact'
+  };
+}
+
 /** Estimate the first automatic attempt. Main resolves availability again when a message is actually sent. */
 export function automaticMeter(
   facts: RouteFacts,
@@ -279,15 +292,8 @@ export function automaticMeter(
 ): (MeterWindow & { model: string }) | null {
   for (const tier of preferredTiers(facts).order) {
     if (tier === 'local') {
-      if (loaded.state === 'ready' && loaded.windowTokens)
-        return {
-          model: `${loaded.model ?? 'the local model'} on this computer`,
-          tokens: loaded.windowTokens,
-          assumed: false,
-          toolMode: 'native',
-          prompt: 'minimal',
-          toolSelection: 'compact'
-        };
+      const device = deviceMeter(loaded);
+      if (device) return device;
     } else if (!offline && tier === 'hosted') {
       return {
         model: recipientText({ provider: 'siteorigin', label: SITEORIGIN_AI_MODEL.label }),

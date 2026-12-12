@@ -1,4 +1,5 @@
 import type { AgentModelAdapter } from '@agent/types';
+import type { LocalStudent } from '@shared/ai-students';
 import type { BundledModelState, BundledModelStatus } from '@shared/personalize';
 
 /**
@@ -11,6 +12,7 @@ export interface BundledModelRuntime {
   state(): BundledModelState;
   /** The model it runs, when it knows. */
   model(): string | undefined;
+  readonly target?: LocalStudent | null;
   windowTokens?(): number | undefined;
   /** The adapter for its model while it is ready, else null. */
   open(): { adapter: AgentModelAdapter; model: string } | null;
@@ -46,7 +48,8 @@ export function createBundledModel(): BundledModel {
     const state = runtime.state();
     const model = runtime.model();
     const windowTokens = state === 'ready' ? runtime.windowTokens?.() : undefined;
-    return { state, ...(model ? { model } : {}), ...(windowTokens ? { windowTokens } : {}) };
+    const target = state === 'ready' ? runtime.target : null;
+    return { state, ...(model ? { model } : {}), ...(target ? { target } : {}), ...(windowTokens ? { windowTokens } : {}) };
   };
   const changed = () => {
     gen++;

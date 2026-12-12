@@ -11,6 +11,7 @@ export interface NextRecipient {
   provider: ProviderId;
   id: string | null;
   label: string;
+  onDevice?: TurnModel['onDevice'];
   /** Local only: the saved server (`localServerKey`), which may be on another machine. */
   localServer?: string | null;
   /** Local only: no model is chosen, and `id` is the one the server offers first now (Automatic). */
@@ -44,7 +45,7 @@ export function nextRecipient(
 }
 
 /** "GPT-6.2 Sol (OpenAI)", or "server's model (Local model)" when the server picks. */
-export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'localServer'>): string {
+export function recipientText(r: Pick<NextRecipient, 'provider' | 'label' | 'localServer' | 'onDevice'>): string {
   return turnModelText(r);
 }
 

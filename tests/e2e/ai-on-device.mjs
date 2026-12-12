@@ -25,8 +25,12 @@ try {
         globalThis.releaseTestStudent = models.attach({
           target,
           windowTokens: target === 'local-0.8b' ? 12288 : 16384,
-          async *generate(body) {
+          async *generate(body, signal) {
             requests.push(body);
+            if (!tool) {
+              if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+              return;
+            }
             if (requests.length === 1)
               yield {
                 type: 'done',
@@ -52,7 +56,7 @@ try {
   await win.evaluate(() => window.builder.app.setSettings({ ai: { provider: 'siteorigin', routing: 'automatic', frontier: null } }));
   assert.equal((await status()).state, 'unavailable');
   await install('local-0.8b', 'set_selected_text', { field: 'heading', text: title });
-  assert.deepEqual(await status(), { state: 'ready', model: 'Qwen3.5 0.8B', windowTokens: 12288 });
+  assert.deepEqual(await status(), { state: 'ready', target: 'local-0.8b', model: 'Qwen3.5 0.8B', windowTokens: 12288 });
   const { heading, initial, hero, snapshot, send, messages } = await headingChat(win, WORK);
   const checkMeter = async (size, model) => {
     await win.locator('.composer .context-meter').click();
@@ -91,7 +95,7 @@ try {
   assert.deepEqual(await snapshot(), renamed);
   await eventually(async () => assert.equal(await heading.innerText(), title));
   await install('local-2b', 'set_selected_style', { property: 'color', value: 'red' });
-  assert.deepEqual(await status(), { state: 'ready', model: 'Qwen3.5 2B', windowTokens: 16384 });
+  assert.deepEqual(await status(), { state: 'ready', target: 'local-2b', model: 'Qwen3.5 2B', windowTokens: 16384 });
   await checkMeter('16.4k', 'Qwen3.5 2B');
   await expectTurn('Make the heading red.', 'siteorigin-qwen3.5-2b', 'set_selected_style');
   const colored = structuredClone(renamed);
@@ -131,8 +135,54 @@ try {
   await win.screenshot({ path: join(SHOTS, 'on-device-ask.png') });
   await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
   await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
+  step('pin this chat to the loaded weights, then change the load without sending the draft elsewhere');
+  await win.locator('.composer-model').click();
+  const deviceChoice = win.getByRole('menuitemradio', { name: 'Qwen3.5 2B on this computer only' });
+  await deviceChoice.waitFor();
+  await win.screenshot({ path: join(SHOTS, 'on-device-menu.png'), animations: 'disabled' });
+  await deviceChoice.click();
+  await win.getByRole('button', { name: /^This chat: Qwen3\.5 2B on this computer/ }).waitFor();
+  assert.equal(await win.getByText(/Automatic routing may send/).count(), 0);
+  await checkMeter('16.4k', 'Qwen3.5 2B');
+  await install('local-2b', 'set_selected_text', { field: 'heading', text: 'Find your garden' });
+  const pinned = await send('Set this heading to "Find your garden".');
+  assert.equal(pinned.status, 'completed', pinned.summary);
+  assert.deepEqual((await messages()).at(-1).model, {
+    provider: 'local',
+    id: 'siteorigin-qwen3.5-2b',
+    label: 'Qwen3.5 2B',
+    onDevice: 'local-2b'
+  });
+  await eventually(async () => assert.equal(await heading.innerText(), 'Find your garden'));
+  await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
+  await eventually(async () => assert.deepEqual(await snapshot(), renamed));
+  step('unload the pinned weights during generation and recover on the same model');
+  await install('local-2b', null, null);
+  const pending = send('Change this heading to "A different garden".');
+  await eventually(async () => assert.equal(await app.evaluate(() => globalThis.studentRequests.length), 1));
+  await app.evaluate(() => globalThis.releaseTestStudent());
+  const interrupted = await pending;
+  assert.equal(interrupted.status, 'failed', interrupted.summary);
+  assert.match(interrupted.summary, /no longer loaded/);
+  assert.equal(server.requests.length, 0);
+  assert.deepEqual(await snapshot(), renamed);
+  await install('local-2b', 'set_selected_text', { field: 'heading', text: 'Unused' });
+  await win.getByRole('button', { name: /^This chat: Qwen3\.5 2B on this computer/ }).waitFor();
+  const draft = 'An unsent message';
+  await win.fill('.composer textarea', draft);
+  await install('local-0.8b', 'set_selected_text', { field: 'heading', text: 'Unused' });
+  const paused = win.getByText('Qwen3.5 2B isn’t loaded. Wait for it or choose another model.');
+  await paused.waitFor();
+  assert.equal(await win.locator('.composer textarea').count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.studentRequests), []);
+  await win.screenshot({ path: join(SHOTS, 'on-device-paused.png') });
   await app.evaluate(() => globalThis.releaseTestStudent());
   assert.equal((await status()).state, 'unavailable');
+  await paused.waitFor();
+  assert.equal(server.requests.length, 0);
+  await win.getByRole('button', { name: 'Choose another model' }).click();
+  await win.getByRole('menuitemradio', { name: /^Automatic:/ }).click();
+  await eventually(async () => assert.equal(await win.inputValue('.composer textarea'), draft));
   await checkMeter('1M', 'Qwen 4 35B-A3B');
   server.script(
     { body: JSON.stringify({ access_token: 'test-session-on-loopback', expires_in: 900, token_type: 'Bearer' }) },
@@ -148,7 +198,7 @@ try {
   );
   await eventually(async () => assert.equal(await heading.innerText(), 'Open doors'));
   assert.deepEqual(errors, []);
-  console.log('Direct native edits, runtime replacement, undo, local guidance and routing after unloading passed.');
+  console.log('Native edits, undo, local guidance, pinning, replacement and explicit routing after unloading passed.');
 } finally {
   await app.close();
   await server.stop();

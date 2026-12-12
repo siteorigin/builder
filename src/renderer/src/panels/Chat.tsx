@@ -133,7 +133,17 @@ import {
   pastedImageFiles,
   retargetDrops
 } from '../lib/chat-drop';
-import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
+import {
+  chatNotice,
+  modelLines,
+  nextRecipient,
+  recipientText,
+  sameRecipient,
+  switchNoticeText,
+  turnRecipient,
+  type NextRecipient
+} from '../lib/chatRecipient';
+import { localStudentName, studentModel } from '@shared/ai-students';
 import { spokenText } from '../lib/spoken-text';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_LIMITS, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -143,6 +153,7 @@ import {
   carryPick,
   chatAi,
   chatModelFor,
+  deviceChat,
   defaultChatModel,
   defaultPatch,
   pickFor,
@@ -192,7 +203,15 @@ import { useSeoReport } from '../lib/seo-report-cache';
 import { continuesLowerTier, routeFacts } from '@shared/chat-route';
 import { useBundledModel } from '../lib/bundled-model';
 import { isRemoteShell } from '../lib/remote-session';
-import { automaticMeter, estimatedContext, headroomWarning, meterWindow, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
+import {
+  automaticMeter,
+  deviceMeter,
+  estimatedContext,
+  headroomWarning,
+  meterWindow,
+  replayedWords,
+  smallToolsCover
+} from '../lib/chatHeadroom';
 import { compactionPoint, readCompactions } from '@shared/earlier-summary';
 import type { AutoCompactThreshold } from '@shared/context-usage';
 import { CompactionMarker, ContextMeter } from './chat/ContextMeter';
@@ -553,8 +572,13 @@ export function Chat() {
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
   /** This chat routes automatically (#3866): each request goes to the tier that suits it, so no one model is named. */
   const routed = !!chatModel?.routed;
-  const predictRecipient = useStore((s) => routed && !isRemoteShell(s));
-  const [loaded] = useBundledModel(predictRecipient);
+  const pinned = chatModel?.onDevice;
+  const ownEditor = useStore((s) => !isRemoteShell(s));
+  const predictRecipient = routed && ownEditor;
+  const [loaded] = useBundledModel(ownEditor && (routed || !!pinned || (aiOpen && !!settings?.ai.enabled)));
+  const device = ownEditor && loaded.state === 'ready' ? loaded.target : undefined;
+  const waitingForDevice =
+    pinned && pinned !== device ? `${localStudentName(pinned)} isn’t loaded. Wait for it or choose another model.` : null;
   const offline = useSyncExternalStore(
     predictRecipient ? watchNetwork : ignoreNetwork,
     () => predictRecipient && navigator.onLine === false,
@@ -565,17 +589,16 @@ export function Chat() {
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
   const chatSettings = useMemo(
     () => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined),
-    [settings, chatModel?.provider, chatModel?.id]
+    [settings, chatModel?.provider, chatModel?.id, pinned]
   );
-  const provider = providers.find((p) => p.id === chatSettings?.provider);
-  const configured = !!provider?.configured;
+  const provider = pinned ? undefined : providers.find((p) => p.id === chatSettings?.provider);
+  const configured = pinned ? pinned === device : !!provider?.configured;
   /**
    * A local address is available to try. Only a successful check makes it a connected alternative, and the free
    * SiteOrigin tier, offered to everyone, counts only once it has answered (#3865): until then it is offered itself.
    */
-  const anyConnected = providers.some(
-    (p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true)
-  );
+  const anyConnected =
+    !!device || providers.some((p) => p.configured && (p.id === 'local' ? p.check?.ok : p.id === 'siteorigin' ? p.serviceCheck?.ok : true));
   const freeTier = providers.find((p) => p.id === 'siteorigin');
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
@@ -963,12 +986,14 @@ export function Chat() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLocal, conversation?.id, running, settingsOpen]);
-  const next = nextRecipient(
-    provider,
-    chatSettings?.models,
-    autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null,
-    settings ? localServerKey(settings.ai.local.baseURL) : null
-  );
+  const next: NextRecipient | null = pinned
+    ? { provider: 'local', id: studentModel(pinned), label: localStudentName(pinned), onDevice: pinned }
+    : nextRecipient(
+        provider,
+        chatSettings?.models,
+        autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null,
+        settings ? localServerKey(settings.ai.local.baseURL) : null
+      );
   /** The model the composer names for the next request, as main is told it. A chat that routes automatically names no one model (#3866). */
   const composerRecipient = () =>
     next
@@ -977,7 +1002,11 @@ export function Chat() {
         : {
             provider: next.provider,
             model: next.id,
-            ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {})
+            ...(next.onDevice
+              ? { onDevice: next.onDevice }
+              : next.provider === 'local'
+                ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) }
+                : {})
           }
       : undefined;
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
@@ -1547,7 +1576,9 @@ export function Chat() {
   const meterOn = predictRecipient
     ? forecast
     : configured && settings && conversation
-      ? meterWindow(next, provider, settings.ai.local, reportedWindow)
+      ? pinned
+        ? deviceMeter(loaded)
+        : meterWindow(next, provider, settings.ai.local, reportedWindow)
       : null;
   const meterUsed = meterOn
     ? estimatedContext({
@@ -2244,13 +2275,13 @@ export function Chat() {
       setServerModel({ baseURL: now.settings.ai.local.baseURL, id: first });
     }
   };
-  /** Automatic routing for this chat alone (#3866), like any pick from the model menu. */
-  const chooseRouting = () => {
+  /** Automatic routing or Builder's own loaded weights for this chat alone. */
+  const chooseChat = (pick: ChatModel) => {
     const now = getState();
     if (!now.conversation) return;
-    const pick: ChatModel = { ...ROUTED_CHAT };
     setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
     storePick(now.conversation.id, pick);
+    focusComposer();
   };
   /**
    * The empty chat's free choice (#3865): SiteOrigin AI becomes this chat's model, like any pick from the model menu.
@@ -2277,8 +2308,8 @@ export function Chat() {
     }
   };
   // What the open model menu reads each time Chat renders, so its rows follow the local server's answer and a send.
-  const pickerSource = useRef({ providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight });
-  pickerSource.current = { providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight };
+  const pickerSource = useRef({ providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight, device });
+  pickerSource.current = { providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight, device };
   const modelItems = () => {
     const {
       providers: list,
@@ -2286,6 +2317,7 @@ export function Chat() {
       chatModel: mine,
       defaultModel: def,
       localListing: local,
+      device: ready,
       sending: busy,
       inFlight: running
     } = pickerSource.current;
@@ -2294,7 +2326,7 @@ export function Chat() {
     const thisRequest: MenuItem[] = running
       ? [{ heading: 'This request' }, { id: 'running', label: turnModelText(running), info: true }, { separator: true }]
       : [];
-    const rows = modelPickerRows(list, ai, local, !!mine?.routed);
+    const rows = modelPickerRows(list, ai, local, !!mine?.routed, mine?.onDevice ? 'selected' : ready ? 'available' : undefined);
     const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' | 'routing' }>) =>
       !!def && (row.kind === 'routing' ? !!def.routed : sameChatModel({ provider: row.provider, id: row.id }, def));
     // A provider that can't take a message is one row under its own heading after the ones that can, named once, with
@@ -2323,10 +2355,7 @@ export function Chat() {
             badge: isDefault(row) ? 'Default' : undefined,
             checked: row.checked,
             disabled: busy || undefined,
-            onSelect: () => {
-              chooseRouting();
-              focusComposer();
-            }
+            onSelect: () => chooseChat({ ...ROUTED_CHAT })
           };
         if (row.kind === 'heading') return { id: `h-${row.provider}`, heading: row.label };
         if (row.kind === 'info') return { id: `i-${row.provider}`, label: row.label, info: true };
@@ -2348,6 +2377,19 @@ export function Chat() {
           }
         };
       });
+    // A direct pick belongs only to this conversation. Never save the weights as a server model or escalate a turn.
+    if (ready) {
+      const label = localStudentName(ready);
+      items.splice(rows[0]?.kind === 'routing' ? 1 : 0, 0, {
+        id: 'device',
+        label,
+        description: 'On this computer only',
+        ariaLabel: `${label} on this computer only`,
+        checked: mine?.onDevice === ready,
+        disabled: busy || undefined,
+        onSelect: () => chooseChat(deviceChat(ready))
+      });
+    }
     // A pick here is this chat's alone: the menu says so, and offers to make this chat's model the default.
     const chosen = rows.find(
       (r): r is Extract<ModelPickerRow, { kind: 'model' | 'routing' }> => (r.kind === 'model' || r.kind === 'routing') && r.checked
@@ -2432,13 +2474,13 @@ export function Chat() {
       state={
         routed
           ? 'This chat: Automatic. Each request goes to the model that suits it.'
-          : `This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`
+          : `This chat: ${pinned ? recipientText(next) : recipientText({ ...next, label: fullModelId(next) ?? next.label })}`
       }
     >
       <button
         type="button"
         className="btn btn-sm btn-ghost composer-model"
-        aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${routed ? 'Automatic' : next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
+        aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${routed ? 'Automatic' : pinned ? recipientText(next) : next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
         {...modelMenu.triggerProps()}
         onClick={(e) => openModelMenu(e.currentTarget)}
         onKeyDown={(e) => {
@@ -3286,11 +3328,11 @@ export function Chat() {
         ? {
             provider: next.provider,
             id: next.id,
-            ...(next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}),
+            ...(next.onDevice ? { onDevice: next.onDevice } : next.provider === 'local' ? { localServer: next.localServer ?? '' } : {}),
             ...(routed ? { routed: true as const, frontier: paidFrontier } : {})
           }
         : null,
-    [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, paidFrontier]
+    [configured, next?.provider, next?.id, next?.onDevice, settings?.ai.local.baseURL, routed, paidFrontier]
   );
   const STOPPED = QUEUE_STOPPED;
   const setQueue = (next: ChatQueue) => {
@@ -3530,7 +3572,7 @@ export function Chat() {
     const head = queue.items[0];
     // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
     // conversation's messages, as a handed request does.
-    if (!destination) return pause(queue.conversationId, 'The AI is not set up. Connect a provider, then resume.');
+    if (!destination) return pause(queue.conversationId, waitingForDevice ?? 'The AI is not set up. Connect a provider, then resume.');
     if (!sameDestination(head, destination) || !!chatNotice(msgs, next, routed, compactions) || (msgs.length > 0 && next?.id == null))
       return pause(queue.conversationId, 'Your next message goes to another model now. Check the model under the box, then resume.');
     sendQueued(queue, head, true);
@@ -4063,7 +4105,10 @@ export function Chat() {
     const ai = getState().settings?.ai;
     const carried: ChatModel | null =
       chatModel && !sameChatModel(chatModel, defaultModel)
-        ? { ...chatModel, ...(chatModel.provider === 'local' && ai ? { localServer: localServerKey(ai.local.baseURL) } : {}) }
+        ? {
+            ...chatModel,
+            ...(chatModel.provider === 'local' && !chatModel.onDevice && ai ? { localServer: localServerKey(ai.local.baseURL) } : {})
+          }
         : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
     show(
@@ -4179,15 +4224,17 @@ export function Chat() {
   const frontierLabel = settings?.ai.frontier ? providers.find((p) => p.id === settings.ai.frontier && p.configured)?.label : undefined;
   const privacyLead = routed
     ? `Page text and structure go to SiteOrigin AI over the internet${frontierLabel ? ` or, for bigger work, to ${frontierLabel}` : ''}, or to a fine-tuned model on this computer when one is set up.`
-    : provider?.id === 'local' && configured
-      ? provider.warning
-        ? ''
-        : remoteHost
-          ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
-          : 'Page text and structure go to your local model, on this computer.'
-      : provider?.id === 'siteorigin' && configured
-        ? 'Page text and structure go to SiteOrigin AI, over the internet.'
-        : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
+    : pinned
+      ? `Only ${localStudentName(pinned)} on this computer receives this chat.`
+      : provider?.id === 'local' && configured
+        ? provider.warning
+          ? ''
+          : remoteHost
+            ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
+            : 'Page text and structure go to your local model, on this computer.'
+        : provider?.id === 'siteorigin' && configured
+          ? 'Page text and structure go to SiteOrigin AI, over the internet.'
+          : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
 
   const runStrip = runHere ? (
     // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
@@ -4679,29 +4726,34 @@ export function Chat() {
               {!notReady && (
                 <div className="chat-empty-head">
                   <h3>
-                    {!configured
-                      ? anyConnected && !draftFirst
-                        ? 'Choose another model'
-                        : 'Connect an AI provider'
-                      : askMode
-                        ? 'Ask how your site works'
-                        : 'Describe a change to your site'}
+                    {waitingForDevice
+                      ? 'Local model unavailable'
+                      : !configured
+                        ? anyConnected && !draftFirst
+                          ? 'Choose another model'
+                          : 'Connect an AI provider'
+                        : askMode
+                          ? 'Ask how your site works'
+                          : 'Describe a change to your site'}
                   </h3>
                   <p>
-                    {!configured
-                      ? anyConnected && !draftFirst
-                        ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
-                        : 'Then describe a change, or ask how your site works.'
-                      : askMode
-                        ? 'The AI answers without changing anything.'
-                        : 'You can review AI edits and undo recent changes in History.'}
+                    {waitingForDevice ??
+                      (!configured
+                        ? anyConnected && !draftFirst
+                          ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
+                          : 'Then describe a change, or ask how your site works.'
+                        : askMode
+                          ? 'The AI answers without changing anything.'
+                          : 'You can review AI edits and undo recent changes in History.')}
                   </p>
                 </div>
               )}
               {!configured ? (
                 <div className="chat-connect-start">
                   {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
-                  {!draftFirst && anyConnected ? (
+                  {waitingForDevice ? (
+                    connectedModelButton(true)
+                  ) : !draftFirst && anyConnected ? (
                     <>
                       {connectedModelButton(true)}
                       <button className="btn" onClick={openSettings}>
@@ -6101,7 +6153,12 @@ export function Chat() {
       {chipPopover}
       {!configured && !asking && msgs.length > 0 && (
         <div className="chat-connect">
-          {!draftFirst && anyConnected ? (
+          {waitingForDevice ? (
+            <>
+              <span>{waitingForDevice}</span>
+              <span className="chat-connect-actions">{connectedModelButton(true, true)}</span>
+            </>
+          ) : !draftFirst && anyConnected ? (
             <>
               <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
               <span className="chat-connect-actions">

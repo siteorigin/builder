@@ -1,4 +1,5 @@
 import type { EditOperation } from './ops';
+import type { LocalStudent } from './ai-students';
 import type { GraphNode, LinkValue, ProjectState } from './types';
 import { isUntouchedStarterPart, starterPartKey, type StarterPart } from './starter-parts';
 
@@ -20,7 +21,9 @@ export interface BundledModelStatus {
   state: BundledModelState;
   /** The model's name, while main knows it. */
   model?: string;
-  /** The context actually allocated for this load, for automatic chats. */
+  /** The fine-tune the editor can use directly. Only present while the weights are ready. */
+  target?: LocalStudent;
+  /** The context actually allocated for this load. */
   windowTokens?: number;
 }
 
