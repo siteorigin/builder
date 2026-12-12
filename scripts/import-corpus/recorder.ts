@@ -443,4 +443,3 @@ export function manifestDraft(path: string, opts: SourceSettings, captures: read
     variants
   };
 }
-
