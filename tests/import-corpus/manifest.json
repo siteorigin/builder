@@ -357,5 +357,97 @@
         "refused": 48
       }
     }
+  ],
+  "replays": [
+    {
+      "path": "feed/blog",
+      "adapter": "feed",
+      "config": {
+        "url": "https://blog.example.com/feed.xml"
+      },
+      "removal": "remove",
+      "expect": {
+        "entries": 3,
+        "changed": "tag:blog.example.com,2026:post-2"
+      },
+      "variants": {
+        "repeat": {
+          "skip": "A feed is one reply, never paged: a repeated item is a feed sending itself twice, which its reader's own tests cover."
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "removed": [
+              "tag:blog.example.com,2026:post-1",
+              "tag:blog.example.com,2026:post-2",
+              "tag:blog.example.com,2026:post-3"
+            ]
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "updated": [
+              "tag:blog.example.com,2026:post-2"
+            ]
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "removed": [
+              "tag:blog.example.com,2026:post-2"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "path": "ghost/blog",
+      "adapter": "ghost",
+      "config": {
+        "url": "https://blog.example.com",
+        "credentials": {
+          "token": {
+            "$secret": "ghost-key"
+          }
+        }
+      },
+      "expect": {
+        "entries": 3,
+        "changed": "6750a0c1e4b0a1b2c3d4e602"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "failed",
+            "refused": "moved between its pages"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "another number of records than it says it has"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "unpublished": [
+              "6750a0c1e4b0a1b2c3d4e602"
+            ]
+          }
+        }
+      }
+    }
   ]
 }
