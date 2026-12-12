@@ -972,7 +972,9 @@ describe('a folder’s picture changed after the review (#3692)', { timeout: 60_
 describe('a HEIC photo or a TIFF image a post shows (#5603)', { timeout: 60_000 }, () => {
   const HEIC = readFileSync(join(__dirname, 'fixtures', 'portrait-rotated.heic'));
   const solid = (width: number, height: number) =>
-    sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } }).tiff().toBuffer();
+    sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } })
+      .tiff()
+      .toBuffer();
   /** A folder of one post showing the photo twice, the scan and a JPEG. */
   async function seeds(): Promise<string> {
     const dir = temp('md');

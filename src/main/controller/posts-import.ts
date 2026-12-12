@@ -1625,12 +1625,12 @@ export class PostsImport {
                         createdAt
                       })
                     : await importPackageImage(
-                      s.dir,
-                      { name, mime: mime!, ext, bytes: got.bytes },
-                      known,
-                      this.peers.assets.writeFence(s),
-                      createdAt
-                    );
+                        s.dir,
+                        { name, mime: mime!, ext, bytes: got.bytes },
+                        known,
+                        this.peers.assets.writeFence(s),
+                        createdAt
+                      );
               if (!existing) {
                 // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
                 record.originalName = originalNameOf(got.name);
