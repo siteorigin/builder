@@ -189,6 +189,9 @@ describe('the HTML reader', () => {
     // the table's again.
     expect(plain('<table><span>First</span>&nbsp;<span>Second</span><tr><td>Cell</td></tr></table>')).toBe('First Second\n\nCell');
     expect(plain('<table><tr><div>Above<td>Cell</td></tr></table>')).toBe('Above\n\nCell');
+    // Parts written with no table around them are read where they are.
+    expect(plain('<tbody><tbody><tr><td>x</td></tr>')).toBe('x');
+    expect(plain('<tr><td>a</td></tr><tr><td>b</td></tr>')).toBe('ab');
     // A table within a cell stays in it.
     expect(plain('<table><tr><td>a<table><tr><td>in</td></tr></table>b</td></tr></table>')).toBe('a\nin\nb');
   });

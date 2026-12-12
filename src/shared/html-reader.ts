@@ -885,8 +885,9 @@ function parseHtml(
             : tag === 'td' || tag === 'th'
               ? ['table', 'tbody', 'thead', 'tfoot', 'tr']
               : ['table'];
+        // Parts written with no table around them (a pasted row) stay where they are.
         const into = indexOfOpen(within);
-        popTo(tag === 'table' ? into : into + 1);
+        if (into > 0) popTo(tag === 'table' ? into : into + 1);
       }
     }
     // The tag is the export's own word: never a name every object has (`<constructor>`).
