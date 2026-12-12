@@ -63,7 +63,8 @@ import {
   hoverPresetProblem
 } from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
-import { isVariableStyleKey, partVariable, partVariables, variableStep } from '@shared/part-variables';
+import { isVariableStyleKey, offeredVariables, partVariable, variableStep } from '@shared/part-variables';
+import { photoVariants } from '@generator/photo-tone';
 import type { PartVariable } from '@shared/types';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
@@ -1026,13 +1027,14 @@ export function selectionTools(
   // The hover presets are offered only where one fits a part it can style: a small model reads every word it is given.
   const presetParts = r.node.kind === 'instance' ? (parts.length ? parts : ['root']) : [undefined];
   // And where one is set, however it stands now, so it can still be removed.
-  const presetBuckets = presetParts.flatMap((part) => {
+  const bucketsOf = (part: string | undefined) => {
     if (r.node.kind !== 'instance') return [r.node.kind === 'repeat' || r.node.kind === 'slot' ? undefined : r.node.styles];
     const id = part ?? 'root';
     const items = r.node.itemOverrides && Object.hasOwn(r.node.itemOverrides, id) ? (r.node.itemOverrides[id]?.items ?? {}) : {};
     const own = target.itemId === undefined ? Object.values(items) : Object.hasOwn(items, target.itemId) ? [items[target.itemId]] : [];
     return [r.node.overrides && Object.hasOwn(r.node.overrides, id) ? r.node.overrides[id] : undefined, ...own];
-  });
+  };
+  const presetBuckets = presetParts.flatMap(bucketsOf);
   const presets = HOVER_PRESETS.filter(
     (p) =>
       presetParts.some((part) => {
@@ -1041,14 +1043,25 @@ export function selectionTools(
       }) || presetBuckets.some((b) => RESPONSIVE_SCOPES.some((sc) => hoverPresetMatch(b, p, sc) !== 'none'))
   );
   const compact = !!opts.compact;
-  // A code component's parts' own variables (shared/part-variables.ts), set like a style of the part that declares them.
-  const variables = r.def ? parts.flatMap((p) => partVariables(r.def, p).map(([name, v]) => ({ part: p, name, v }))) : [];
+  // A code component's parts' own variables (shared/part-variables.ts), set like a style of the part that declares them:
+  // those that belong to the variant options the placement renders with.
+  const chosen = r.def && r.node.kind === 'instance' ? photoVariants(state, r.def, r.node) : undefined;
+  const variables = r.def ? parts.flatMap((p) => offeredVariables(r.def, p, chosen).map(([name, v]) => ({ part: p, name, v }))) : [];
   // And any variable the placement still sets that its part no longer declares, so a theme update's leftover can be
-  // cleared (with null), as Project health asks.
-  const stale = presetBuckets.flatMap((b) =>
-    b && typeof b === 'object'
-      ? Object.values(b).flatMap((sc) => (sc && typeof sc === 'object' ? Object.keys(sc).filter(isVariableStyleKey) : []))
-      : []
+  // cleared (with null), as Project health asks. One its part declares for other options is kept, not offered.
+  const stale = presetParts.flatMap((part) =>
+    bucketsOf(part).flatMap((b) =>
+      b && typeof b === 'object'
+        ? Object.values(b).flatMap((sc) =>
+            sc && typeof sc === 'object'
+              ? Object.keys(sc).filter(
+                  // An element declares none: every variable it holds is a leftover.
+                  (k) => isVariableStyleKey(k) && !(r.node.kind === 'instance' && partVariable(r.def, part ?? 'root', k))
+                )
+              : []
+          )
+        : []
+    )
   );
   const variableKeys = [...new Set([...variables.map((x) => x.name), ...stale])];
   tools.push({

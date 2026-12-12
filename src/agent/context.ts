@@ -96,7 +96,8 @@ import { showsPart, SHELL_PARTS } from '@shared/page-shell';
 import { resolveSiteMotion } from '@catalogue/motion';
 import { resolveEntrance } from '@engine/entrance';
 import { requiredHint } from '@shared/required';
-import { partVariables, variableStep } from '@shared/part-variables';
+import { offeredVariables, partVariables, variableStep } from '@shared/part-variables';
+import { photoVariants } from '@generator/photo-tone';
 
 const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -1544,10 +1545,16 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
 
 /**
  * The variables a code component's part declares (shared/part-variables.ts), as the assistant reads them: each set like
- * a style of the part (node.setStyle with partId and its key, `var:<id>`, as its property), a number within its bounds.
+ * a style of the part (node.setStyle with partId and its key, `var:<id>`, as its property), a number within its bounds,
+ * and the variant options it belongs to where it names them. For a placement (`chosen`, the options it renders with),
+ * only those it offers there.
  */
-function variablesOf(def: ComponentDefinition, partId: string): Record<string, Record<string, unknown>> | undefined {
-  const vars = partVariables(def, partId);
+function variablesOf(
+  def: ComponentDefinition,
+  partId: string,
+  chosen?: InstanceNode['variants'] | null
+): Record<string, Record<string, unknown>> | undefined {
+  const vars = chosen === undefined ? partVariables(def, partId) : offeredVariables(def, partId, chosen ?? undefined);
   if (!vars.length) return undefined;
   return Object.fromEntries(
     vars.map(([name, v]) => [
@@ -1559,7 +1566,8 @@ function variablesOf(def: ComponentDefinition, partId: string): Record<string, R
         max: v.max,
         step: variableStep(v),
         default: v.default,
-        ...(v.presets?.length ? { presets: v.presets } : {})
+        ...(v.presets?.length ? { presets: v.presets } : {}),
+        ...(v.variants ? { variants: v.variants } : {})
       }
     ])
   );
@@ -2042,7 +2050,7 @@ export function describeSelection(
         }
       : {};
     // The layout variables its parts declare, with what this placement sets for each (a code section's, see below).
-    const variables = selected?.kind === 'instance' ? placedVariables(state.components[selected.definitionId], selected) : undefined;
+    const variables = selected?.kind === 'instance' ? placedVariables(state, state.components[selected.definitionId], selected) : undefined;
     return {
       owner: ref.owner,
       nodeId: ref.nodeId,
@@ -2112,7 +2120,7 @@ export function describeSelection(
       ]
     : [];
   // The layout variables its parts declare, with what this placement sets for each, set like one of the part's styles.
-  const partLayoutVariables = def && inst?.kind === 'instance' ? placedVariables(def, inst) : undefined;
+  const partLayoutVariables = def && inst?.kind === 'instance' ? placedVariables(state, def, inst) : undefined;
   // The parts its code shows only inside it, which it may style too (#2739).
   const innerStyles = codeReach?.parts?.size ? ` and those of the parts inside it (${[...codeReach.parts].sort().join(', ')})` : '';
   return {
@@ -2161,12 +2169,20 @@ export function describeSelection(
   };
 }
 
-/** Each part's variables (variablesOf) with the values `inst` sets for it, by scope; undefined when none declares any. */
-function placedVariables(def: ComponentDefinition | undefined, inst: InstanceNode): Record<string, unknown> | undefined {
+/**
+ * Each part's variables (variablesOf) that `inst` offers for the variant options it renders with, and the values it sets
+ * for each, by scope; undefined when it offers none.
+ */
+function placedVariables(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  inst: InstanceNode
+): Record<string, unknown> | undefined {
   if (!def) return undefined;
   const out: Record<string, unknown> = {};
+  const chosen = photoVariants(state, def, inst) ?? null;
   for (const partId of Object.keys(def.parts)) {
-    const vars = variablesOf(def, partId);
+    const vars = variablesOf(def, partId, chosen);
     if (!vars) continue;
     const styles = inst.overrides?.[partId] ?? {};
     out[partId] = Object.fromEntries(

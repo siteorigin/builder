@@ -1341,7 +1341,16 @@ export interface PartVariable {
   default: number;
   /** Named values offered as quick choices, in order. */
   presets?: Array<{ value: number; label: string }>;
+  /** The variant options it belongs to (VariantMatch): offered only on a placement showing them. Every placement without. */
+  variants?: VariantMatch;
 }
+
+/**
+ * The variant options a part variable or a handle belongs to, by axis (`{ "layout": ["split", "splitWide"] }`): it is
+ * offered where, on every axis named, the placement shows one of the options listed. A value it holds is kept while it
+ * is not offered, and is there again when the placement shows those options again.
+ */
+export type VariantMatch = Record<string, string[]>;
 
 /**
  * A canvas control a code component binds to one of its part variables (`ComponentDefinition.handles`). `split`: the
@@ -1362,6 +1371,8 @@ export interface SplitHandle {
    * is left of the row after the gap between them, `between[0]` taking value / of of it.
    */
   sizing: 'tracks' | 'space';
+  /** The variant options it belongs to (VariantMatch), beside its variable's own: drawn only where both hold. */
+  variants?: VariantMatch;
 }
 export type ComponentHandle = SplitHandle;
 

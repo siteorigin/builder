@@ -5,7 +5,8 @@ import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@
 import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
 import { placementStyleControls, partStacksInCode } from '@shared/styles';
-import { partVariables } from '@shared/part-variables';
+import { offeredVariables } from '@shared/part-variables';
+import { photoVariants } from '@generator/photo-tone';
 import { codePartImage, codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { codeTakesOverrides, codeImportantProps } from '@engine/tree';
@@ -83,6 +84,8 @@ export function CodePartInspector({
   // Styles reach the part only through the classes the code places on it (so_o).
   const codeStyled = codeTakesOverrides(def);
   const allowed = placementStyleControls(def, partId, codeStyled);
+  // The part's variables that belong to the variant options the placement renders with; the rest keep their values.
+  const variables = offeredVariables(def, partId, photoVariants(state, def, inst));
   // A part its code shows once per item of a list (a card) can also be styled for the item it was picked in alone.
   // A list connected to a collection shows its entries, which are styled together (see codeItemMarks).
   const repeated = repeatedPartList(def, partId);
@@ -460,7 +463,7 @@ export function CodePartInspector({
                 measureDefaults
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
-                variables={partVariables(def, partId)}
+                variables={variables}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
@@ -518,7 +521,7 @@ export function CodePartInspector({
                 measureDefaults={!setsMeasured(ownItemStyles)}
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
-                variables={partVariables(def, partId)}
+                variables={variables}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}

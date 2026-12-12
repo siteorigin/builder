@@ -385,6 +385,8 @@ sets it, under `variables` (`src/shared/part-variables.ts`), keyed by a stable I
   is not: say what the number is a share of, which the assistant reads. `presets` (at most 12) are values it takes, once
   each, each with a label.
 - A variable is not listed in `styleControls`.
+- `variants` (optional) names the variant options it belongs to, by axis, where only some of the section's layouts read
+  it (#5625): see [Variables and handles by layout](#variables-and-handles-by-layout).
 - Only a code component declares variables. Its `<style>` must set each one's `css` to its `default` on the part's own
   class (`.hero__inner { --hero-split: 5; }`) and read it with `var(--hero-split)`; the loader refuses a release whose
   code does either only in a comment or quoted text, or not at all. Never rely on a `var()` fallback alone: custom
@@ -436,6 +438,7 @@ between two parts that sit side by side, which the author drags to share the row
 - `between` names two different parts, neither `root`, neither repeated per item of a list (a split is between two parts
   shown once), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
 - `label` (up to 60 characters) is required. A variable is bound by one handle at most, and a section has at most 8.
+- `variants` (optional) names the variant options it belongs to, by axis, beside its variable's own (below).
 
 The divider shows while the placement or any part a handle names is selected, wherever the two parts sit side by side on
 the page (overlapping down it and not across it); it can be taken anywhere along the taller part's height, its grip drawn
@@ -446,6 +449,37 @@ side. The page shows each value as it goes, the readout names each part's share 
 ("Picture 7 · Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
 do. A gutter a split stands in offers no gap handle of its own. Focused, the arrow keys move it a value, Home and End to
 the lowest and highest it reaches, Enter saves and Escape puts it back.
+
+## Variables and handles by layout
+
+A section whose layouts read a variable, or divide parts, differently says which layouts each belongs to (#5625). A part
+variable and a handle may each name, under `variants`, the options of one or more of the section's variant axes:
+
+```json
+"variables": {
+  "copyShare": { "css": "--hero-split", "kind": "number", "label": "Copy width", "min": 3, "max": 9, "default": 5,
+                 "variants": { "layout": ["split", "splitReverse"] } },
+  "copyShareWide": { "css": "--hero-split-wide", "kind": "number", "label": "Copy width", "min": 2, "max": 10, "default": 7,
+                     "variants": { "layout": ["wide"] } }
+}
+```
+
+- It holds on a placement where, on every axis it names, the placement shows one of the options listed: its own choice
+  where that is one of the axis's options, else the axis default. Where the editor can't know the option (the axis is
+  bound to a property or a UI state, or a placement still names an option the section no longer has, for which the
+  site passes nothing and the code's own fallback shows), it holds only if every option of the axis is listed.
+- A variable is offered in the Inspector and to the assistant only where it holds. A handle is drawn only where its own
+  `variants` and its variable's both hold; the two must share an option on every axis both name.
+- What a placement saved for a variable stays while the placement shows other options, and is there again when it
+  switches back. It is still written into the page (the layout's CSS decides whether it reads it), Paste style and a
+  section swap carry it as before, and Project health doesn't report it.
+- Two layouts that share a part but rest at another proportion, or divide other parts, declare a variable and a handle
+  each, under different IDs and CSS names. Options listed together share one value and one default.
+- `variants` maps each axis to a list of its option IDs, each once. The loader refuses a release, and a package import
+  refuses a component, whose `variants` names an axis or an option the section does not have; a variant option can't be
+  removed from a project's component while a variable or handle belongs to it, and Project health reports a project
+  component whose declaration names one all the same (a hand edit), which no placement is then offered while what
+  placements saved for it is kept. Without `variants` (or with `{}`), a variable or handle belongs to every layout.
 
 ## Property rules and conditional defaults
 
