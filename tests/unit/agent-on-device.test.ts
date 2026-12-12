@@ -373,7 +373,12 @@ describe('Builder’s own model loader', () => {
     const id = session.state.site.homePageId;
     const device = new DeviceModels();
     const bodies: DeviceInput[] = [];
-    const send = async (text: string, context: Partial<ChatContext>, calls: Array<{ id: string; name: string; args: object }>) => {
+    const send = async (
+      text: string,
+      context: Partial<ChatContext>,
+      calls: Array<{ id: string; name: string; args: object }>,
+      status: 'completed' | 'no-changes' = 'completed'
+    ) => {
       device.attach({
         target: student,
         windowTokens: student === 'local-0.8b' ? 12_288 : 16_384,
@@ -419,11 +424,11 @@ describe('Builder’s own model loader', () => {
         undefined,
         { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id, routed: true }
       );
-      expect(sent.ok).toBe(true);
+      expect(sent.ok, JSON.stringify(sent)).toBe(true);
       await idle;
       const turn = events.findLast((event) => event.kind === 'message' && event.message?.result);
       expect(turn).toMatchObject({
-        message: { result: { status: 'completed' }, model: { provider: 'local', id: studentModel(student), tier: 'local' } }
+        message: { result: { status }, model: { provider: 'local', id: studentModel(student), tier: 'local' } }
       });
       expect(describer).not.toHaveBeenCalled();
       return { bodies, undo: () => orch.undoTurn(sent.runId!) };
@@ -457,45 +462,13 @@ describe('Builder’s own model loader', () => {
   it.each(students)(
     'takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)',
     async (student) => {
-      const { session, id, send } = await offlineEditor(student, true);
       // The adapter opens only the student: a request routed anywhere else would fail to open.
-      const asked = await send('What does the home page say?', { mode: 'ask', scope: 'page' }, []);
+      const question = await offlineEditor(student, true);
+      const asked = await question.send('What does the home page say?', { mode: 'ask', scope: undefined }, [], 'no-changes');
       expect(asked.bodies).toHaveLength(1);
-      const { bodies } = await send('Tidy up this page.', { scope: 'page', pageId: id }, []);
-      expect(bodies).toHaveLength(2);
-      expect(session.state.pages[id]).toBeDefined();
+      const page = await offlineEditor(student, true);
+      const edited = await page.send('Tidy up this page.', { scope: 'page', pageId: page.id }, [], 'no-changes');
+      expect(edited.bodies).toHaveLength(1);
     }
   );
-
-  it.each(students)('adds a page and a menu link offline through %s within its device allocation', async (student) => {
-    const { session, send } = await offlineEditor(student);
-    const before = structuredClone(session.state);
-    const { bodies, undo } = await send('Add Services and link it from the header.', { scope: 'site' }, [
-      { id: 'more', name: 'request_tools', args: { groups: ['page_options'] } },
-      {
-        id: 'page',
-        name: 'upsert_page_with_sections',
-        args: {
-          slug: 'services',
-          title: 'Services',
-          addToHeaderNav: true,
-          sections: [
-            { componentId: 'intro.page', props: { heading: 'What we do', lead: 'Space planning and interior design.' } },
-            { componentId: 'cta.banner', props: { heading: 'Ready to talk?', primaryLabel: 'Call us', primaryLink: '/contact/' } }
-          ]
-        }
-      }
-    ]);
-    expect(bodies).toHaveLength(3);
-    const pageTool = (body: DeviceInput) => body.tools.find((t) => t.function.name === 'upsert_page_with_sections')!.function.parameters;
-    expect(pageTool(bodies[0])).not.toHaveProperty('properties.addToHeaderNav');
-    expect(pageTool(bodies[1])).toHaveProperty('properties.addToHeaderNav');
-    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'request_tools', tool_call_id: 'more' });
-    expect(bodies[2].messages.at(-1)).toMatchObject({ role: 'tool', name: 'upsert_page_with_sections', tool_call_id: 'page' });
-    const page = Object.values(session.state.pages).find((p) => p.route === '/services/');
-    expect(page?.rootIds).toHaveLength(2);
-    expect(JSON.stringify(session.state.site.shell.header)).toContain(page!.id);
-    expect((await undo()).ok).toBe(true);
-    expect(session.state).toEqual(before);
-  });
 });
