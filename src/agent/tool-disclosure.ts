@@ -5,7 +5,7 @@
  */
 import { operationPolicy } from '@shared/operation-policy';
 import type { OperationType } from '@shared/ops';
-import { OP_REACH } from './scope';
+import { fitsEditTarget } from './scope';
 import { DESIGN_TOOLS, type ToolGroup } from './tool-groups';
 import type { RunTools } from './tools';
 import type { ToolDefinition } from './types';
@@ -76,7 +76,7 @@ export function operationGroup(type: string, selection = false): ToolGroup | nul
 
 type Options = {
   open: (group: ToolGroup) => boolean;
-  selected: boolean;
+  selected: 'selection' | 'part' | null;
   part?: ReadonlySet<OperationType>;
   definition: boolean;
   needsElement: boolean;
@@ -133,11 +133,13 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
 
 export function discloseTools(run: RunTools, opts: Options): RunTools {
   if (run.task || !['site', 'page', 'general', 'selection', 'definition', 'ask'].includes(run.mode)) return run;
+  const target = opts.definition ? (opts.selected ? 'design-node' : 'design') : opts.selected;
   const operations: Record<string, ToolGroup> = {};
   const tools = run.tools.filter((tool) => {
     if (opts.definition && run.mode !== 'ask' && ['read_source', 'apply_source_patch', 'update_page_seo', 'audit_seo'].includes(tool.name))
       return false;
-    if (opts.selected && (tool.name === 'apply_source_patch' || tool.name === 'update_page_seo')) return false;
+    if (opts.selected && tool.name === 'update_page_seo') return false;
+    if (opts.selected === 'part' && tool.name === 'apply_source_patch') return false;
     if (tool.name !== 'apply_operations') {
       const group = readGroup(tool.name, run, opts);
       return !group || opts.open(group);
@@ -152,8 +154,7 @@ export function discloseTools(run: RunTools, opts: Options): RunTools {
       const type = v.properties?.type?.const as OperationType | undefined;
       if (!type) return false;
       if (opts.part && !opts.part.has(type)) return false;
-      if ((opts.selected || opts.definition) && OP_REACH[type] === 'wider') return false;
-      if (opts.selected && !opts.definition && OP_REACH[type] === 'definition') return false;
+      if (target && !fitsEditTarget(type, target)) return false;
       const group = operationGroup(type, run.mode === 'selection');
       if (!group) return true;
       operations[type] = group;

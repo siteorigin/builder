@@ -2429,6 +2429,7 @@ export function toolsForRun(
 ): RunTools {
   const notes = opts.notesRequest;
   const base = runTools(opts);
+  const part = opts.selectionPart ?? (!!opts.selection && !wholeSelection(opts.state, opts.selection));
   const lookup = base.mode === 'ask' && opts.openGroup && base.tools.some((t) => t.name === 'read_builder_help');
   const compactPage = !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && (base.mode === 'page' || base.mode === 'site');
   const initial =
@@ -2440,8 +2441,8 @@ export function toolsForRun(
           open: (group) =>
             !!opts.openGroup?.(group) ||
             (base.mode !== 'definition' && group === 'components' && !!(opts.svelteRequest || opts.componentRequest)),
-          selected: !!opts.selection || !!opts.group,
-          part: opts.selection && opts.selectionPart !== false ? partOperations(opts.state, opts.selection) : undefined,
+          selected: part ? 'part' : opts.selection || opts.group || opts.definitionTarget?.nodeId ? 'selection' : null,
+          part: opts.selection && part ? partOperations(opts.state, opts.selection) : undefined,
           definition: !!opts.definitionTarget,
           needsElement: !!opts.selection && selectionAbridged(opts.state, opts.selection),
           compactQuestion: opts.capabilities.toolSelection === 'compact' && base.mode === 'ask',

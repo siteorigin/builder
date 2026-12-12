@@ -2001,7 +2001,8 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     });
   });
 
-  it('lets a selection fork only placements inside it, then patch that copy', async () => {
+  it.each(['direct', 'progressive'])('lets a selection fork only placements inside it, then patch that copy (%s)', async (mode) => {
+    const progressive = mode === 'progressive';
     let session: ProjectSession;
     let placed: Awaited<ReturnType<typeof placeTables>>;
     let fork = '';
@@ -2011,55 +2012,70 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
       definitionId: placed.theme,
       ...(ids ? { placements: ids.map((nodeId) => ({ owner: pageOwner(placed.home), nodeId })) } : {})
     });
-    const env = await setup([
-      () => [call('r0', 'read_source', { definitionId: placed.theme })],
-      () => [call('f0', 'apply_operations', { expectedRevision: session.revision, scope: scope(), operations: [fork1()] })],
-      () => [
-        call('f1', 'apply_operations', { expectedRevision: session.revision, scope: scope(), operations: [fork1(placed.homeTables)] })
+    const env = await setup(
+      [
+        ...(progressive ? [() => [call('more', 'request_tools', { groups: ['components', 'component_source'] })]] : []),
+        () => [call('r0', 'read_source', { definitionId: placed.theme })],
+        () => [call('f0', 'apply_operations', { expectedRevision: session.revision, scope: scope(), operations: [fork1()] })],
+        () => [
+          call('f1', 'apply_operations', { expectedRevision: session.revision, scope: scope(), operations: [fork1(placed.homeTables)] })
+        ],
+        () => [
+          call('f2', 'apply_operations', {
+            expectedRevision: session.revision,
+            scope: scope(),
+            operations: [fork1([placed.homeTables[0]])]
+          })
+        ],
+        (req) => {
+          fork = resultOf(req).results[0].definitionId;
+          return [call('r1', 'read_source', { definitionId: fork })];
+        },
+        (req) => {
+          const read = resultOf(req) as Read;
+          return [
+            call(
+              'p1',
+              'apply_source_patch',
+              patch(fork, read, { source: withNote(read.source), properties: { ...read.properties, note: NOTE } }, scope())
+            )
+          ];
+        },
+        () => finish('Done.')
       ],
-      () => [
-        call('f2', 'apply_operations', { expectedRevision: session.revision, scope: scope(), operations: [fork1([placed.homeTables[0]])] })
-      ],
-      (req) => {
-        fork = resultOf(req).results[0].definitionId;
-        return [call('r1', 'read_source', { definitionId: fork })];
-      },
-      (req) => {
-        const read = resultOf(req) as Read;
-        return [
-          call(
-            'p1',
-            'apply_source_patch',
-            patch(fork, read, { source: withNote(read.source), properties: { ...read.properties, note: NOTE } }, scope())
-          )
-        ];
-      },
-      () => finish('Done.')
-    ]);
+      progressive ? { capabilities: { toolSelection: 'progressive', contextWindowTokens: 400_000 } } : {}
+    );
     session = env.session;
     placed = await placeTables(session);
     const { result } = await env.run('Add a note under this table', {
       selection: { owner: pageOwner(placed.home), instancePath: [], nodeId: placed.homeTables[0] },
       selectionLabel: 'Data table'
     });
+    const requests = env.adapter.requests.slice(progressive ? 1 : 0);
+    if (progressive) {
+      expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('apply_source_patch');
+      expect(requests[0].tools.map((t) => t.name)).toContain('apply_source_patch');
+      expect(resultOf(requests[0])).toMatchObject({ ok: true });
+    }
     // The note names the copies a selection may make, and lists only the placement inside it.
-    const first = resultOf(env.adapter.requests[1]);
+    const first = resultOf(requests[1]);
     expect(first.note).toMatch(
       /component\.makeUnique \{ owner, nodeId \} copies it for the selected placement, or component\.fork \{ definitionId, placements/
     );
     expect(first.placements).toEqual([{ owner: pageOwner(placed.home), nodeId: placed.homeTables[0], where: expect.any(String) }]);
-    expect(resultOf(env.adapter.requests[2]).error).toMatchObject({
+    expect(resultOf(requests[2]).error).toMatchObject({
       code: 'SCOPE_MISMATCH',
       message: expect.stringMatching(/without placements moves every placement of the component to the copy, which changes more than/)
     });
-    expect(resultOf(env.adapter.requests[3]).error).toMatchObject({
+    expect(resultOf(requests[3]).error).toMatchObject({
       code: 'SCOPE_MISMATCH',
       message: expect.stringMatching(/moves placements outside/)
     });
-    expect(resultOf(env.adapter.requests[4])).toMatchObject({ ok: true });
-    expect(resultOf(env.adapter.requests[6])).toMatchObject({ ok: true });
+    expect(resultOf(requests[4])).toMatchObject({ ok: true });
+    expect(resultOf(requests[6])).toMatchObject({ ok: true });
     expect(defOf(session.state, placed.home, placed.homeTables[0])).toBe(fork);
     expect(defOf(session.state, placed.home, placed.homeTables[1])).toBe(placed.theme);
+    expect(defOf(session.state, placed.other, placed.otherTable)).toBe(placed.theme);
     expect(sourceOf(session.state, fork)).toContain('{#if note}');
     expect(result?.status).toBe('completed');
   });

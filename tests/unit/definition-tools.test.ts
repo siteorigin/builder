@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { definitionTarget, definitionTools, type DefinitionTarget } from '@agent/definition';
 import { authorityFor, checkAuthority, type Authority } from '@agent/scope';
+import { offeredOperationTypes } from '@agent/tool-disclosure';
 import { findForbiddenShapes, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { Ajv } from 'ajv';
 import { hasOpenSchema } from '@agent/propschema';
@@ -85,6 +86,36 @@ const errorOf = (o: { content: unknown }) =>
   (o.content as { error: { code: string; message: string; recoverable: boolean; details?: unknown } }).error;
 
 describe('choosing the definition tools', () => {
+  it('keeps the full component contract on a whole design, with only local additions on an inner selection', async () => {
+    const { session, id, owner } = await hero();
+    const state = session.state;
+    const menu = (nodeId?: string) => {
+      const target = { definitionId: id, nodeId };
+      const run = toolsForRun({
+        state,
+        definition: true,
+        definitionTarget: target,
+        definitionOps: true,
+        selection: nodeId ? { owner, nodeId } : null,
+        codeEnabled: true,
+        capabilities: { toolCalling: 'native', toolSelection: 'progressive', contextWindowTokens: 400_000 },
+        openGroup: () => true
+      });
+      return offeredOperationTypes(run.tools.find((t) => t.name === 'apply_operations'));
+    };
+    const whole = menu();
+    const part = menu('content');
+    for (const op of ['component.setPropDefault', 'component.removeSlot', 'component.orderProperties', 'component.setState']) {
+      expect(whole).toContain(op);
+      expect(part).not.toContain(op);
+    }
+    for (const ops of [whole, part]) {
+      expect(ops).toContain('component.setPart');
+      expect(ops).toContain('component.setPropSchema');
+      expect(ops.join(' ')).not.toMatch(/component\.(?:fork|convertToCode|makeUnique|createCode)|page\.create/);
+    }
+  });
+
   it('checks only the design being edited and omits page SEO and unrelated source patches', async () => {
     const { session, id } = await hero();
     const state = session.state;

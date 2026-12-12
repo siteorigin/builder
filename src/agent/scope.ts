@@ -758,6 +758,16 @@ const CONTRACT_EDITS = new Set<OperationType>([
   'component.setInsertAs'
 ]);
 
+/** Which operations can have a valid target in a selection or an open design. A fork naming just
+ * the selected placements and a whole design's contract are narrower than OP_REACH's default.
+ * checkOne and checkComponentAuthority still check the actual placements, nodes and fields. */
+export function fitsEditTarget(type: OperationType, target: 'selection' | 'part' | 'design' | 'design-node'): boolean {
+  if (type === 'component.fork' || type === 'component.makeUnique' || type === 'component.convertToCode') return target === 'selection';
+  if (CONTRACT_EDITS.has(type))
+    return target === 'design' || (target === 'design-node' && OP_REACH[type] === 'definition' && type !== 'component.setState');
+  return OP_REACH[type] !== 'wider';
+}
+
 /** Returns null when every operation stays within one component's own design, otherwise a reason. */
 function checkComponentAuthority(
   state: ProjectState,
