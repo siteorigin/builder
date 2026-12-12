@@ -77,13 +77,28 @@ export interface CorpusCases {
   expect: { cases: number; refused: number };
 }
 
+/**
+ * The secrets planted in the WordPress seed's site (#3712): its leak-check markers, its wp-config salts and its users'
+ * password hashes. They may be committed only in the files under `in`, and none may reach a project those files are
+ * imported into.
+ */
+export interface CorpusPlanted {
+  in: string;
+  values: string[];
+}
+
 export interface CorpusManifest {
   suites: Record<string, CorpusSuite>;
+  planted: CorpusPlanted;
   files: CorpusFile[];
   cases: CorpusCases[];
 }
 
 export const corpusManifest = (): CorpusManifest => JSON.parse(readFileSync(MANIFEST, 'utf8')) as CorpusManifest;
+
+/** The planted values `file` holds, which none of may reach a project it is imported into (check 7). */
+export const plantedFor = (manifest: CorpusManifest, file: CorpusFile): readonly string[] =>
+  !file.suite && file.path.startsWith(manifest.planted.in) ? manifest.planted.values : [];
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 

@@ -1,0 +1,423 @@
+{
+  "site": {
+    "title": "Hillside Notes",
+    "tagline": "Notes from a community garden",
+    "postsAddress": "/notes/"
+  },
+  "authors": [
+    "Ana Ruiz",
+    "Sam Lee",
+    "Kenji Watanabe"
+  ],
+  "categories": [
+    {
+      "name": "Growing"
+    },
+    {
+      "name": "Vegetables",
+      "parent": "Growing"
+    },
+    {
+      "name": "Events"
+    },
+    {
+      "name": "Community"
+    }
+  ],
+  "posts": [
+    {
+      "file": "posts/compost-heap.md",
+      "title": "Starting a compost heap",
+      "slug": "compost-heap",
+      "date": "2026-03-03",
+      "status": "published",
+      "authors": [
+        "Sam Lee"
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "tags": [
+        "compost",
+        "how-to"
+      ],
+      "pictures": [
+        "compost-layers.png"
+      ],
+      "covers": [
+        "PNG with transparency",
+        "footnotes",
+        "inline formatting",
+        "strikethrough",
+        "inline code",
+        "link to a post"
+      ]
+    },
+    {
+      "file": "posts/empty-post.md",
+      "title": "Nothing to say yet",
+      "slug": "nothing-to-say-yet",
+      "date": "2026-02-01",
+      "status": "published",
+      "authors": [
+        "Sam Lee"
+      ],
+      "categories": [
+        "Community"
+      ],
+      "tags": [],
+      "pictures": [],
+      "covers": [
+        "empty post"
+      ]
+    },
+    {
+      "file": "posts/ete-en-fete.md",
+      "title": "Été en Fête",
+      "slug": "Été en Fête 2026",
+      "date": "2026-07-14",
+      "status": "published",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "categories": [
+        "Events"
+      ],
+      "tags": [
+        "summer",
+        "Fête"
+      ],
+      "pictures": [],
+      "covers": [
+        "slug with spaces, accents and capitals"
+      ]
+    },
+    {
+      "file": "posts/garden-notes-arabic.md",
+      "title": "ملاحظات من الحديقة",
+      "slug": "garden-notes-arabic",
+      "date": "2026-06-02",
+      "status": "published",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "categories": [
+        "Community"
+      ],
+      "tags": [
+        "languages"
+      ],
+      "pictures": [],
+      "covers": [
+        "right-to-left text",
+        "mixed direction text"
+      ]
+    },
+    {
+      "file": "posts/harvest-supper.md",
+      "title": "Tomatoes 🍅, crème brûlée and café at the harvest supper",
+      "slug": "harvest-supper",
+      "date": "2025-09-27",
+      "status": "published",
+      "authors": [
+        "Sam Lee"
+      ],
+      "categories": [
+        "Events"
+      ],
+      "tags": [
+        "food"
+      ],
+      "pictures": [],
+      "covers": [
+        "emoji",
+        "combining marks"
+      ]
+    },
+    {
+      "file": "posts/long-title.md",
+      "title": "What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a pot of tea and far too many biscuits",
+      "slug": "a-year-in-the-shed-notebook",
+      "date": "2026-01-18",
+      "status": "published",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "tags": [
+        "notebook"
+      ],
+      "pictures": [],
+      "covers": [
+        "very long title"
+      ]
+    },
+    {
+      "file": "posts/members-only.md",
+      "title": "Members' notes on the shed key",
+      "slug": "members-shed-key",
+      "date": "2026-08-09",
+      "status": "private",
+      "authors": [
+        "Sam Lee"
+      ],
+      "categories": [
+        "Community"
+      ],
+      "tags": [],
+      "pictures": [],
+      "covers": [
+        "private post"
+      ]
+    },
+    {
+      "file": "posts/missing-picture.md",
+      "title": "The polytunnel is up",
+      "slug": "polytunnel",
+      "date": "2026-10-05",
+      "status": "published",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "tags": [
+        "polytunnel"
+      ],
+      "featured": "polytunnel.jpg",
+      "pictures": [
+        "polytunnel.jpg"
+      ],
+      "covers": [
+        "missing picture",
+        "missing featured picture"
+      ]
+    },
+    {
+      "file": "posts/new-logo.md",
+      "title": "We have a logo",
+      "slug": "new-logo",
+      "date": "2025-10-02",
+      "status": "published",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "categories": [
+        "Community"
+      ],
+      "tags": [
+        "news"
+      ],
+      "pictures": [
+        "logo.svg"
+      ],
+      "covers": [
+        "SVG"
+      ]
+    },
+    {
+      "file": "posts/planting-day-video.md",
+      "title": "Planting day on video",
+      "slug": "planting-day-video",
+      "date": "2026-05-20",
+      "status": "published",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "categories": [
+        "Events"
+      ],
+      "tags": [
+        "video"
+      ],
+      "pictures": [],
+      "covers": [
+        "YouTube embed",
+        "Vimeo embed",
+        "map embed"
+      ]
+    },
+    {
+      "file": "posts/seed-swap.md",
+      "title": "Thank you for the seed swap",
+      "slug": "seed-swap",
+      "date": "2025-11-15",
+      "status": "published",
+      "authors": [
+        "Ana Ruiz",
+        "Sam Lee"
+      ],
+      "categories": [
+        "Events",
+        "Community"
+      ],
+      "tags": [
+        "seeds",
+        "volunteers"
+      ],
+      "featured": "packet-tomato.jpg",
+      "pictures": [
+        "packet-bean.heic",
+        "packet-pea.webp",
+        "packet-squash.png",
+        "packet-tomato.jpg"
+      ],
+      "covers": [
+        "gallery",
+        "WebP",
+        "HEIC",
+        "several authors",
+        "featured picture"
+      ]
+    },
+    {
+      "file": "posts/spring-fair.md",
+      "title": "Spring fair 2027",
+      "slug": "spring-fair-2027",
+      "date": "2027-03-01",
+      "status": "scheduled",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "categories": [
+        "Events"
+      ],
+      "tags": [
+        "fair"
+      ],
+      "pictures": [],
+      "covers": [
+        "scheduled post"
+      ]
+    },
+    {
+      "file": "posts/spring-planting.md",
+      "title": "Spring planting at the Hillside garden",
+      "slug": "spring-planting",
+      "date": "2026-04-12",
+      "status": "published",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "categories": [
+        "Growing",
+        "Vegetables"
+      ],
+      "tags": [
+        "spring",
+        "tomatoes",
+        "volunteers"
+      ],
+      "featured": "beds.jpg",
+      "pictures": [
+        "beds.jpg",
+        "greenhouse.webp"
+      ],
+      "covers": [
+        "headings",
+        "lists",
+        "nested lists",
+        "table",
+        "quote",
+        "code",
+        "picture with caption",
+        "featured picture",
+        "link to a post"
+      ]
+    },
+    {
+      "file": "posts/spring-sowing-japanese.md",
+      "title": "春の種まき",
+      "slug": "spring-sowing-japanese",
+      "date": "2026-03-28",
+      "status": "published",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "tags": [
+        "languages",
+        "spring"
+      ],
+      "pictures": [],
+      "covers": [
+        "non-Latin text"
+      ]
+    },
+    {
+      "file": "posts/winter-plans.md",
+      "title": "Plans for next winter",
+      "slug": "winter-plans",
+      "date": "2026-11-30",
+      "status": "draft",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "tags": [
+        "winter"
+      ],
+      "pictures": [],
+      "covers": [
+        "draft"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "file": "pages/about.md",
+      "title": "About Hillside Notes",
+      "slug": "about",
+      "order": 1
+    },
+    {
+      "file": "pages/contact.md",
+      "title": "Contact",
+      "slug": "contact",
+      "order": 3
+    },
+    {
+      "file": "pages/team.md",
+      "title": "The team",
+      "slug": "team",
+      "parent": "about",
+      "order": 1
+    },
+    {
+      "file": "pages/visit.md",
+      "title": "Visit the garden",
+      "slug": "visit",
+      "order": 2
+    },
+    {
+      "file": "pages/volunteers.md",
+      "title": "Volunteers",
+      "slug": "volunteers",
+      "parent": "team",
+      "order": 1
+    }
+  ],
+  "pictures": {
+    "present": [
+      "beds.jpg",
+      "compost-layers.png",
+      "greenhouse.webp",
+      "logo.svg",
+      "packet-bean.heic",
+      "packet-pea.webp",
+      "packet-squash.png",
+      "packet-tomato.jpg"
+    ],
+    "missing": [
+      "polytunnel.jpg"
+    ],
+    "large": "Made at test time by the scale generator, never committed: a JPEG over 20 MB and 8,000 pixels wide."
+  }
+}

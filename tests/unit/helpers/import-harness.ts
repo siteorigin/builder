@@ -10,7 +10,9 @@
  * 3. the import adds no diagnostic that blocks saving;
  * 4. importing the same file again and skipping what is there changes nothing, and updating it makes no duplicates;
  * 5. Undo returns the project exactly as it was, and Redo brings the import back;
- * 6. the reader writes nothing beside the file it reads.
+ * 6. the reader writes nothing beside the file it reads;
+ * 7. for a file holding planted secrets (a WordPress seed's leak-check markers and password hashes, #3712), none of them
+ *    reaches the imported project, in its state or in any file written to its folder.
  *
  * What came in is returned as a summary (counts, and the review's lines on what it leaves out) for the corpus manifest
  * to compare.
@@ -19,7 +21,7 @@
  * memory, with checks 1 to 3, so a thousand of them take seconds rather than a project session each. The fuzzer's
  * mutants are checked the same way, by `checkRead` and `checkFile`.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
@@ -28,6 +30,7 @@ import { createStarterState } from '@catalogue/starters';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
+import { secretForms } from '@shared/sources';
 import { ProjectSession } from '../../../src/main/project/session';
 import { readWordPress } from '../../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
@@ -45,9 +48,10 @@ import type { ParsedSource } from '../../../src/main/posts-import/source';
 
 /**
  * The readers the harness drives, by the kind of file a corpus entry names: a WordPress export, a folder of Markdown
- * posts, or a saved web page read as if fetched from `PAGE_URL`.
+ * posts, a saved web page read as if fetched from `PAGE_URL`, or a file given to Import as a whole (a database dump or
+ * a backup), told apart as Import tells it and read by the reader Import picks for it.
  */
-export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page';
+export type CorpusReader = 'wxr' | 'markdown-folder' | 'web-page' | 'file';
 
 /** Where a saved web page is read as having come from. */
 export const PAGE_URL = 'https://corpus.example/notes/page/';
@@ -68,6 +72,15 @@ const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, 
 
 /** A check of the harness's own failing inside a read: never a reader's refusal, whatever it says. */
 export class HarnessFailure extends Error {}
+
+/** `run`, a step of the harness's own (a scratch folder made or removed), whose failure is a HarnessFailure (check 1). */
+export function harnessStep<T>(what: string, run: () => T): T {
+  try {
+    return run();
+  } catch (e) {
+    throw new HarnessFailure(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+}
 
 /**
  * Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. A failed assertion, or a
@@ -115,6 +128,13 @@ async function read(reader: CorpusReader, file: string, state: ProjectState): Pr
       return readMarkdownFolder(file, readerPages(state), undefined, undefined, knownPosts(state));
     case 'web-page':
       return readWebPage(readFileSync(file, 'utf8'), PAGE_URL, readerPages(state));
+    case 'file': {
+      // Imported when asked for: the files harness imports this one for its checks. Its failing to load is the harness's.
+      const { readWhole } = await import('./import-harness-files').catch((e: unknown) => {
+        throw new HarnessFailure(`The files harness didn't load: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+      });
+      return readWhole(file, state);
+    }
   }
 }
 
@@ -166,6 +186,24 @@ async function readAndPlan(
   return { plan };
 }
 
+/**
+ * Check 7: where each of the `planted` values reached a project, in its `state` or in a file in its folder `dir`, as
+ * `<where>: <value>`. None for a project they never reached. A value is looked for as text may carry it (secretForms): as
+ * written, as JSON writes it, and encoded as an address or a form does.
+ */
+export function plantedLeaks(planted: readonly string[], state: ProjectState, dir: string): string[] {
+  if (!planted.length) return [];
+  const leaks: string[] = [];
+  const forms = planted.map((v) => [v, secretForms(v)] as const);
+  const reached = (where: string, text: string) => {
+    for (const [v, all] of forms) if (all.some((f) => text.includes(f))) leaks.push(`${where}: ${v}`);
+  };
+  reached('the project', JSON.stringify(state));
+  for (const written of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort())
+    if (lstatSync(join(dir, written)).isFile()) reached(written.split('\\').join('/'), readFileSync(join(dir, written), 'latin1'));
+  return leaks;
+}
+
 /** How many steps the project's History has applied. */
 const applied = (s: ProjectSession) => s.historyInfo().entries.filter((e) => e.applied).length;
 
@@ -182,7 +220,9 @@ export async function importAndCheck(
    * A known bug that breaks check 4 for this file: importing it again adds its posts again (#5559). The harness then
    * checks that it still does, so the fix is noticed, and runs the other checks as usual.
    */
-  known: { reimportDuplicates?: number } = {}
+  known: { reimportDuplicates?: number } = {},
+  /** The secrets planted in the file, which must not reach the project (check 7). */
+  planted: readonly string[] = []
 ): Promise<ImportOutcome> {
   const around = statSync(file).isDirectory() ? file : dirname(file);
   const beside = listing(around);
@@ -204,6 +244,9 @@ export async function importAndCheck(
     );
     expect(done, `importing ${file}`).toMatchObject({ ok: true });
     const imported = structuredClone(s.state);
+
+    // Check 7.
+    expect(plantedLeaks(planted, imported, dir), `planted secrets in the project ${file} was imported into`).toEqual([]);
 
     // Check 3.
     const blocking = introducedDiagnostics(diagnosticsBefore, validateState(imported)).filter(blocksSaving);

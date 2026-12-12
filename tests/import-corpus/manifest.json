@@ -67,6 +67,25 @@
       "use": "copy"
     }
   },
+  "planted": {
+    "in": "tests/import-corpus/wordpress/",
+    "values": [
+      "leak-check@example.com",
+      "sk-leakcheck-123",
+      "planted-auth-key-hillside-seed",
+      "planted-secure-auth-key-hillside-seed",
+      "planted-logged-in-key-hillside-seed",
+      "planted-nonce-key-hillside-seed",
+      "planted-auth-salt-hillside-seed",
+      "planted-secure-auth-salt-hillside-seed",
+      "planted-logged-in-salt-hillside-seed",
+      "planted-nonce-salt-hillside-seed",
+      "$wp$2y$10$A0SWVVrxpksxRaKNb.pd.OBiuv/WMHjRuaKLafB1Ululy2Dx4QncS",
+      "$wp$2y$10$Vas5bzqZg4jrhZWehuAVVuSV6y42oSupxFRYWbZU5Rh9ammFuqk5e",
+      "$wp$2y$10$YpfyZgoggLT2jDkT0RHM2esM/FPZ7Q3dAfJ0thHk8g.lTIZCCmgAm",
+      "$wp$2y$10$cczEuNi9AnXdp0Bp5i2tSuQQMUvTvGKTAGxucTYcPh9E3ugL97AZO"
+    ]
+  },
   "files": [
     {
       "suite": "wordpress-theme-test-data",
@@ -230,6 +249,67 @@
         "elements": 16,
         "pictures": 1,
         "skipped": "Left out 2 embeds, 1 symbol, 1 interaction and 1 link block or button."
+      }
+    },
+    {
+      "path": "tests/import-corpus/reference/posts",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 15,
+        "pages": 0,
+        "pictures": 8,
+        "missingPictures": 2,
+        "skipped": []
+      }
+    },
+    {
+      "path": "tests/import-corpus/squarespace/Squarespace-Wordpress-Export-12-12-2026.xml",
+      "reader": "wxr",
+      "expect": {
+        "posts": 19,
+        "pages": 5,
+        "pictures": 0,
+        "missingPictures": 12,
+        "skipped": []
+      }
+    },
+    {
+      "path": "tests/import-corpus/wordpress/hillsidenotes.WordPress.2026-12-12.xml",
+      "reader": "wxr",
+      "expect": {
+        "posts": 15,
+        "pages": 5,
+        "pictures": 0,
+        "missingPictures": 13,
+        "skipped": [
+          "1 other item (“Main”): only posts and pages are imported."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/wordpress/hillside_seed.sql",
+      "reader": "file",
+      "expect": {
+        "posts": 15,
+        "pages": 5,
+        "pictures": 0,
+        "missingPictures": 13,
+        "skipped": [
+          "1 other item (“Main”): only posts and pages are imported."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/wordpress/localhost-hillside-seed-20261212-145047-dlzi0v8benj1.wpress",
+      "reader": "file",
+      "expect": {
+        "posts": 15,
+        "pages": 5,
+        "pictures": 7,
+        "missingPictures": 3,
+        "skipped": [
+          "1 other item (“Main”): only posts and pages are imported."
+        ]
       }
     }
   ],
