@@ -26,7 +26,7 @@ export function offeredOperationTypes(tool: ToolDefinition | undefined): string[
 }
 
 /** Null means the basic content edits. The selection tools already make those edits without any IDs. */
-export function operationGroup(type: string, selection = false): ToolGroup | null {
+function operationGroup(type: string, selection = false): ToolGroup | null {
   switch (type) {
     case 'instance.setProp':
     case 'instance.resetProp':
@@ -83,6 +83,7 @@ type Options = {
   attachedImages: boolean;
   compactQuestion: boolean;
   compactPage: boolean;
+  compactComponent: boolean;
   pageListComplete: boolean;
 };
 
@@ -100,6 +101,7 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
     case 'apply_source_patch':
       return 'component_source';
     case 'inspect_component':
+      return opts.compactComponent ? null : 'checks';
     case 'validate_project':
     case 'inspect_layout':
       return 'checks';
@@ -108,6 +110,7 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
       return run.mode === 'ask' ? 'components' : run.mode === 'selection' ? 'checks' : null;
     case 'read_project':
     case 'read_page':
+      if (opts.compactComponent) return 'checks';
       if (name === 'read_project' && opts.compactQuestion && opts.pageListComplete) return 'checks';
       return run.mode === 'selection' || (opts.definition && run.mode !== 'ask') ? 'checks' : null;
     case 'inspect_element':
@@ -115,7 +118,8 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
       if (run.mode === 'ask') return opts.selected ? null : 'checks';
       return run.mode === 'selection' && !opts.needsElement ? 'checks' : null;
     case 'search_assets':
-      return (opts.compactPage || opts.definition || run.mode === 'selection' || run.mode === 'ask') && !opts.attachedImages
+      return (opts.compactPage || opts.compactComponent || opts.definition || run.mode === 'selection' || run.mode === 'ask') &&
+        !opts.attachedImages
         ? 'assets'
         : null;
     case 'search_site_content':
@@ -132,7 +136,7 @@ function readGroup(name: string, run: RunTools, opts: Options): ToolGroup | null
 }
 
 export function discloseTools(run: RunTools, opts: Options): RunTools {
-  if (run.task || !['site', 'page', 'general', 'selection', 'definition', 'ask'].includes(run.mode)) return run;
+  if ((run.task && !opts.compactComponent) || !['site', 'page', 'general', 'selection', 'definition', 'ask'].includes(run.mode)) return run;
   const target = opts.definition ? (opts.selected ? 'design-node' : 'design') : opts.selected;
   const operations: Record<string, ToolGroup> = {};
   const tools = run.tools.filter((tool) => {
@@ -155,7 +159,7 @@ export function discloseTools(run: RunTools, opts: Options): RunTools {
       if (!type) return false;
       if (opts.part && !opts.part.has(type)) return false;
       if (target && !fitsEditTarget(type, target)) return false;
-      const group = operationGroup(type, run.mode === 'selection');
+      const group = opts.compactComponent && type === 'node.setContent' ? 'structure' : operationGroup(type, run.mode === 'selection');
       if (!group) return true;
       operations[type] = group;
       return opts.open(group);

@@ -2180,7 +2180,7 @@ export const EVAL_CASES: EvalCase[] = [
       ];
     },
     // Built as asked, 720px for every size; measured; the phone width fixed from what was found; measured again.
-    script: (state) => {
+    script: (state, profile) => {
       const id = () => defNamed(state(), 'Opening hours')!.id;
       type Inspected = { revision?: number; findings?: Array<{ kind: string; at?: { nodeId?: string } }> } | null;
       return [
@@ -2206,6 +2206,7 @@ export const EVAL_CASES: EvalCase[] = [
             ]
           } satisfies ManagedComponentArgs)
         ],
+        ...(compact(profile) ? [open('advanced_styles')] : []),
         () => [call('inspect_component', { definitionId: id() })],
         (req) => {
           const r = lastResult(req) as Inspected;

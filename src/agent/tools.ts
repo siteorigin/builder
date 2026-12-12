@@ -284,6 +284,7 @@ import {
   MANAGED_COMPONENT_BRIEF,
   MANAGED_COMPONENT_DESCRIPTION,
   MANAGED_COMPONENT_FOCUSED_DESCRIPTION,
+  compactComponentSchema,
   managedComponentSchema,
   runManagedComponent
 } from './managed-component';
@@ -313,7 +314,7 @@ import {
 } from './definition';
 import { examplesFor, exampleSection } from './examples';
 import { GROUP_TOOLS, offeredGroups, REQUEST_TOOLS_BRIEF, REQUEST_TOOLS_DESCRIPTION, TOOL_GROUPS, type ToolGroup } from './tool-groups';
-import { discloseTools, offeredOperationTypes, operationGroup } from './tool-disclosure';
+import { discloseTools, offeredOperationTypes } from './tool-disclosure';
 import { BUILDER_TOPICS, builderHelp } from './builder-help';
 import {
   LIST_VERSIONS_ARGS,
@@ -2432,10 +2433,12 @@ export function toolsForRun(
   const part = opts.selectionPart ?? (!!opts.selection && !wholeSelection(opts.state, opts.selection));
   const lookup = base.mode === 'ask' && opts.openGroup && base.tools.some((t) => t.name === 'read_builder_help');
   const compactPage = !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && (base.mode === 'page' || base.mode === 'site');
+  const compactComponent = base.task === 'component' && usesComponentMenu(opts);
   const initial =
     progressive(opts) ||
     lookup ||
     compactPage ||
+    compactComponent ||
     (base.mode === 'definition' && opts.capabilities.toolSelection === 'compact' && opts.openGroup && !opts.definitionTarget?.part)
       ? discloseTools(base, {
           open: (group) =>
@@ -2447,6 +2450,7 @@ export function toolsForRun(
           needsElement: !!opts.selection && selectionAbridged(opts.state, opts.selection),
           compactQuestion: opts.capabilities.toolSelection === 'compact' && base.mode === 'ask',
           compactPage,
+          compactComponent,
           pageListComplete: !hasMorePages(opts.state),
           attachedImages: !!opts.attachedImages
         })
@@ -2869,6 +2873,10 @@ function progressive(opts: { capabilities: ToolCapabilities; focused?: boolean }
   return opts.capabilities.toolSelection === 'progressive' && !opts.focused && !focusedTools(opts.capabilities);
 }
 
+function usesComponentMenu(opts: { capabilities: ToolCapabilities; openGroup?: (g: ToolGroup) => boolean }): boolean {
+  return !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && opts.capabilities.toolCalling === 'native';
+}
+
 function runTools(opts: {
   state: ProjectState;
   selection: SelectionTarget | null;
@@ -3009,6 +3017,7 @@ function runTools(opts: {
   };
   // A small model's selection style tool keeps to the core properties until the run asks for the rest (#5306).
   const compactStyles = defer && !opts.advancedStyleRequest;
+  const componentTool = () => managedComponentTool(focused, usesComponentMenu(opts) ? !!opts.openGroup?.('component_details') : undefined);
   // A small model's question reads a source only when it asks about one.
   if (opts.ask)
     return {
@@ -3068,7 +3077,7 @@ function runTools(opts: {
         )
       : toolDefinitions({ codeEnabled, definitionOps });
     // The whole component in one call comes first: the operations stay for finer changes to what it built.
-    return { tools: [managedComponentTool(focused), ...tools], mode: 'general', focused, task: 'component' };
+    return { tools: [componentTool(), ...tools], mode: 'general', focused, task: 'component' };
   }
   // A code component's design is its source (#1410): every model reads and patches that one component, and asks the
   // author before anything else. Without Developer mode its source cannot change, so the run only asks.
@@ -3268,7 +3277,7 @@ function runTools(opts: {
     // page.reorder, page.setHome and redirect.* as operations, which a small model is never offered (#1909, #1950).
     ...(focused && opts.pageManageRequest ? (['delete_page', 'manage_pages'] as const).map(plainTool) : []),
     ...(focused && opts.seoRequest ? [plainTool('manage_redirects')] : []),
-    ...(!defer || opts.componentRequest ? [managedComponentTool(focused)] : []),
+    ...(!defer || opts.componentRequest ? [componentTool()] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
     // Offered define_collection, the run fills, shows and lays out what it makes with the rest from its first step,
@@ -3584,7 +3593,7 @@ export function operationsOutside(
   tool: ToolDefinition | undefined,
   rawArgs: string,
   menu?: readonly ToolGroup[],
-  selection = false
+  operationGroups?: RunTools['operationGroups']
 ): string | null {
   const types = offeredOperationTypes(tool);
   if (!menu && (types.length !== 1 || types[0] !== 'component.createCode')) return null;
@@ -3599,7 +3608,7 @@ export function operationsOutside(
     .map((op) => (op as { type?: unknown } | null)?.type)
     .find((t): t is string => typeof t === 'string' && !types.includes(t));
   if (other && menu) {
-    const group = operationGroup(other, selection);
+    const group = operationGroups?.[other];
     return group && menu.includes(group)
       ? `Nothing was applied. For ${other}, first call request_tools with groups ["${group}"]. Send the batch in the next step.`
       : `${other} is not offered here. Nothing was applied. Stay within allowedScope and use the tools provided.`;
@@ -3612,13 +3621,33 @@ export function operationsOutside(
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
-/** A focused run's places only components the site has, styled as a whole: theme blocks and their parts take more room. */
-const managedComponentTool = (focused: boolean): ToolDefinition => ({
-  name: 'upsert_managed_component',
-  ...describe('upsert_managed_component'),
-  ...(focused ? { description: MANAGED_COMPONENT_FOCUSED_DESCRIPTION } : {}),
-  parameters: managedComponentSchema(focused)
-});
+function managedComponentTool(focused: boolean, details?: boolean): ToolDefinition {
+  const name = 'upsert_managed_component';
+  if (details === false) {
+    const brief =
+      'Create a component from editable properties and flat nodes with one root. Bind $prop or $item. For rebuilds, slots, nested components, variants, interactions or layered styles request component_details.';
+    return {
+      name,
+      brief,
+      description:
+        brief +
+        ' Use children to name node IDs. Prefer theme tokens. Repeated children read list fields. After an error set repair to true and send the corrected nodes or properties.',
+      parameters: compactComponentSchema(false)
+    };
+  }
+  return {
+    name,
+    ...describe(name),
+    ...(focused ? { description: MANAGED_COMPONENT_FOCUSED_DESCRIPTION } : {}),
+    ...(details
+      ? {
+          brief:
+            'Create a component or rebuild one by definitionId. Use flat nodes with one root. Bind $prop and $item. For repair send only corrected properties and nodes.'
+        }
+      : {}),
+    parameters: details ? compactComponentSchema(true) : managedComponentSchema(focused)
+  };
+}
 
 /**
  * The theme update tool, while the project has an installed theme component this run can update; and for a whole-site
@@ -3927,6 +3956,8 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
    * Returns the tools each opened group brings, or why none was opened.
    */
   requestTools?(groups: string[]): { ok: true; opened: string[]; tools: string[] } | { ok: false; message: string };
+  /** The current step offers only the basic creation fields, even if the next step opens more. */
+  readonly basicComponent?: boolean;
   /**
    * `targets`: measure only these elements and what is inside them (see layout-targets.ts); omitted, the whole page.
    * `focus`: list only the findings on these elements (validate_project narrowed to them).

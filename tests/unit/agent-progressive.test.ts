@@ -37,6 +37,109 @@ function selection(state: ProjectState, part?: string) {
   };
 }
 
+describe('Native student component tools', () => {
+  const options = {
+    capabilities: { toolCalling: 'native', toolSelection: 'compact', prompt: 'minimal', contextWindowTokens: 262_144 }
+  } as const;
+  const create = 'upsert_managed_component';
+  const params = (req: CanonicalModelRequest) => req.tools.find((tool) => tool.name === create)!.parameters.properties;
+  const design = {
+    name: 'Studio notice',
+    nodes: [
+      { kind: 'element', id: 'box', tag: 'div', children: ['title', 'notes'] },
+      { kind: 'text', id: 'title', tag: 'h2', text: 'Studio opening times' },
+      { kind: 'slot', id: 'notes', slot: 'notes' }
+    ],
+    slots: [{ name: 'notes', label: 'Notes', primitives: ['text', 'link'], max: 2 }]
+  };
+
+  it.each([true, false])(
+    'keeps whole-component creation small and makes each additional operation reachable (Developer mode %s)',
+    async (codeEnabled) => {
+      const env = await setup(
+        [
+          () => [group('a', 'advanced_styles')],
+          () => [group('b', 'structure', 'components')],
+          () => [group('c', 'checks', 'assets', ...(codeEnabled ? ['component_source' as const] : []))],
+          () => finish('Here are some ideas.')
+        ],
+        { ...options, codeEnabled }
+      );
+      await env.run('What would a new component look like?', { task: 'component' });
+      const [first, style, structure, last] = env.adapter.requests;
+      expect(JSON.stringify(first.tools).length).toBeLessThan(24000);
+      expect(names(first)).toEqual(expect.arrayContaining([create, 'inspect_component', 'read_component', 'request_tools']));
+      expect(names(first)).not.toContain('apply_operations');
+      expect(names(first)).not.toContain('read_source');
+      expect(names(first)).not.toContain('read_page');
+      expect(names(first)).not.toContain('read_project');
+      expect(menu(first)).toEqual(
+        expect.arrayContaining(['component_details', 'components', 'checks', 'assets', 'advanced_styles', 'structure'])
+      );
+      expect(menu(first).includes('component_source')).toBe(codeEnabled);
+      expect(menu(first)).not.toContain('shop');
+      expect(menu(first)).not.toContain('page_options');
+      expect(params(first)).toHaveProperty('parts');
+      expect(params(first)).not.toHaveProperty('definitionId');
+      expect(params(first)).not.toHaveProperty('slots');
+      expect(operations(style.tools)).toContain('node.setStyle');
+      expect(operations(style.tools)).not.toContain('node.insert');
+      expect(operations(structure.tools)).toContain('node.insert');
+      expect(operations(structure.tools)).toContain('component.setVariant');
+      expect(operations(structure.tools).includes('component.createCode')).toBe(codeEnabled);
+      expect(names(last).includes('read_source')).toBe(codeEnabled);
+      expect(names(last)).toEqual(expect.arrayContaining(['validate_project', 'search_assets', 'read_project', 'read_page']));
+      expect(menu(last)).not.toContain('checks');
+      expect(menu(last)).toContain('component_details');
+    }
+  );
+
+  it('opens nested design fields separately from component creation on a site', async () => {
+    const env = await setup(
+      [() => [group('a', 'components')], () => [group('b', 'component_details')], () => finish('Here are the choices.')],
+      options
+    );
+    await env.run('Which designs are available?', { scope: 'site' });
+    const [first, basic, full] = env.adapter.requests;
+    expect(menu(first)).not.toContain('component_details');
+    expect(names(first)).not.toContain(create);
+    expect(menu(basic)).toContain('component_details');
+    expect(params(basic)).not.toHaveProperty('variantAxes');
+    expect(params(full)).toHaveProperty('variantAxes');
+    expect(params(full)).toHaveProperty('definitionId');
+    expect(menu(full)).not.toContain('component_details');
+    expect(names(full)).not.toContain('read_source');
+  });
+
+  it('only applies a slotted design after its group opens, even on a repair in the turn that requests it', async () => {
+    const env = await setup(
+      [
+        () => [call('guess', create, design)],
+        () => [calls(['more', 'request_tools', { groups: ['component_details'] }], ['retry', create, { name: design.name, repair: true }])],
+        () => [call('ready', create, design)],
+        () => finish('Added the notice.')
+      ],
+      options
+    );
+    const { result } = await env.run('Create a notice with room for notes.', { task: 'component' });
+    const [first, hidden, opened, done] = env.adapter.requests;
+    for (const request of [hidden, opened]) {
+      expect(request.items.at(-1)).toMatchObject({
+        kind: 'tool_result',
+        isError: true,
+        content: expect.stringContaining('component_details')
+      });
+    }
+    expect(params(first)).not.toHaveProperty('slots');
+    expect(params(hidden)).not.toHaveProperty('slots');
+    expect(params(opened)).toHaveProperty('slots');
+    expect(done.items.at(-1)).toMatchObject({ kind: 'tool_result', isError: false });
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(Object.values(env.session.state.components).filter((d) => d.name === design.name)).toHaveLength(1);
+    expect(env.session.revision).toBe(1);
+  });
+});
+
 describe('Frontier tool disclosure', () => {
   it('uses progressive tools on both frontier providers', () => {
     for (const provider of ['openai', 'anthropic'] as const)

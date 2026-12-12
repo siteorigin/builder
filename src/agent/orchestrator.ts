@@ -109,6 +109,7 @@ import {
   addsTools,
   changesTools,
   CONFIRMED_GROUPS,
+  COMPONENT_BUILD_GROUPS,
   DOMAIN_GROUPS,
   GROUP_IMPLIES,
   GROUP_TOOLS,
@@ -2872,7 +2873,7 @@ export class Orchestrator extends ConversationStore {
       // A guest's request is offered only the domains it could be given (#3863): never the host's editor, files or library.
       if (run.delegation && !DOMAIN_GROUPS.has(g)) return false;
       // A new component from Create component has what building one takes, the same on every "continue" of it.
-      if (componentTask && DOMAIN_GROUPS.has(g)) return false;
+      if (componentTask && DOMAIN_GROUPS.has(g) && !(nativeMenu && COMPONENT_BUILD_GROUPS.has(g))) return false;
       switch (g) {
         case 'open_page':
         case 'editor_views':
@@ -2912,6 +2913,8 @@ export class Orchestrator extends ConversationStore {
           return !ask && (shortCatalogue() || (toolCaps.toolSelection === 'progressive' && !smallRun()));
         case 'page_options':
           return !ask && toolCaps.toolSelection === 'compact';
+        case 'component_details':
+          return !ask && !run.delegation && nativeMenu;
         case 'ask_author':
           return ask && toolCaps.toolSelection === 'compact';
         case 'collection_schema':
@@ -3003,6 +3006,7 @@ export class Orchestrator extends ConversationStore {
       undo_redo: asksForHistory(gateText),
       components: componentAsked || svelteAsked,
       component_source: false,
+      component_details: false,
       performance: performanceAsked,
       find_replace: contentAsked,
       section_blocks: blockAsked,
@@ -3275,6 +3279,7 @@ export class Orchestrator extends ConversationStore {
     const startDefinition = definitionTarget(authority);
     // Read once: a window a local server reports part way through the run must not take away a tool it already used.
     const capabilities = adCaps();
+    const nativeMenu = capabilities.toolSelection === 'compact' && capabilities.toolCalling === 'native';
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
@@ -3800,7 +3805,13 @@ export class Orchestrator extends ConversationStore {
     /** The room the page's first look has now: shrunk on the first turn when the request does not fit, and kept so. */
     let glanceRoom = glanceChars;
     let glance =
-      !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site')
+      !ask &&
+      ctx &&
+      !ctx.seo &&
+      !ctx.post &&
+      !shownLayout &&
+      !(componentTask && nativeMenu) &&
+      (authority.kind === 'page' || authority.kind === 'site')
         ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent)
         : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
@@ -4822,6 +4833,9 @@ export class Orchestrator extends ConversationStore {
     };
     const host: ToolHost = {
       macros,
+      get basicComponent() {
+        return offeredGroups(current.tools.find((t) => t.name === 'request_tools')).includes('component_details');
+      },
       // Another conversation's exact design (#5178): only one the request or a message sent into the run names, never the
       // one it is in, read at the state its digest compared unless a save moved the branch on and that state has gone.
       ...(!delegation && session.designStateDocs
@@ -7596,7 +7610,7 @@ export class Orchestrator extends ConversationStore {
                           current.progressive && !contentModeOn(session.state)
                             ? offeredGroups(tools.find((t) => t.name === 'request_tools'))
                             : undefined,
-                          current.mode === 'selection'
+                          current.operationGroups
                         )
                       : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
                         offered && call.name === 'write_component_code'

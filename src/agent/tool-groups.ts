@@ -39,6 +39,7 @@ export const TOOL_GROUPS = [
   'preview',
   'undo_redo',
   'components',
+  'component_details',
   'component_source',
   'performance',
   'find_replace',
@@ -73,6 +74,7 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'preview',
   'undo_redo',
   'components',
+  'component_details',
   'component_source',
   'performance',
   'find_replace',
@@ -86,6 +88,17 @@ export const DOMAIN_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'checks',
   'selection_fields',
   'advanced_styles'
+]);
+
+/** A native student's Create component menu is limited to that task's tools and operations. */
+export const COMPONENT_BUILD_GROUPS: ReadonlySet<ToolGroup> = new Set([
+  'components',
+  'component_details',
+  'component_source',
+  'structure',
+  'advanced_styles',
+  'checks',
+  'assets'
 ]);
 
 /** The native student's Component Studio tools use the same domains as the full operation set. */
@@ -165,6 +178,7 @@ export const GROUP_TOOLS: Record<ToolGroup, readonly string[]> = {
     'write_component_code',
     ...DESIGN_TOOLS.components
   ],
+  component_details: ['upsert_managed_component'],
   component_source: ['read_source', 'apply_source_patch', 'write_component_code'],
   performance: ['audit_performance'],
   find_replace: ['search_site_content', 'replace_site_text'],
@@ -217,6 +231,7 @@ export const SCHEMA_GROUPS: ReadonlySet<ToolGroup> = new Set<ToolGroup>([
   'section_blocks',
   'section_details',
   'page_options',
+  'component_details',
   'advanced_styles'
 ]);
 
@@ -270,6 +285,7 @@ const GROUP_TEXT: Record<ToolGroup, string> = {
   preview: 'show the preview another way: a device or width, light or dark, Edit or Preview, sample content',
   undo_redo: 'undo or redo a change',
   components: 'create reusable components or edit their design and properties',
+  component_details: 'rebuild an existing design or add slots, nested components, variants, interactions or layered styles',
   component_source: 'read or edit existing component source',
   performance: 'measure the website’s speed',
   find_replace: 'find words, or change them everywhere they are',
