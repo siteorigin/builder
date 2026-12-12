@@ -115,6 +115,9 @@ export const VISITOR_TEXT_KEYS = [
   'tableScroll',
   'audioLabel',
   'audioKicker',
+  'audioPlay',
+  'audioPause',
+  'audioSeek',
   'redirect',
   'readingTime',
   'entryNav',
@@ -538,7 +541,10 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     label: 'Audio',
     fields: [
       { key: 'audioLabel', label: 'Audio player', hint: 'The name screen readers give an audio player without a title.' },
-      { key: 'audioKicker', label: 'Audio heading', hint: 'The small heading above an audio section, on a theme that shows one.' }
+      { key: 'audioKicker', label: 'Audio heading', hint: 'The small heading above an audio section, on a theme that shows one.' },
+      { key: 'audioPlay', label: 'Play recording', hint: 'The name of a theme\'s own Play button on an audio section.' },
+      { key: 'audioPause', label: 'Pause recording', hint: 'The name of that button while the recording plays.' },
+      { key: 'audioSeek', label: 'Recording position', hint: 'The name of a theme\'s own seek bar on an audio section.' }
     ]
   },
   {
@@ -973,6 +979,9 @@ const EN: VisitorText = {
   videoLoads: 'Loads the player from {host}',
   audioLabel: 'Audio recording',
   audioKicker: 'Listen',
+  audioPlay: 'Play recording',
+  audioPause: 'Pause recording',
+  audioSeek: 'Position in recording',
   mapShow: 'Show map',
   mapOf: 'Map of {place}',
   mapLoads: 'Loads the map from {host}',
@@ -1206,6 +1215,9 @@ const AR: VisitorText = {
   videoLoads: 'يُحمَّل المشغّل من {host}',
   audioLabel: 'تسجيل صوتي',
   audioKicker: 'استمع',
+  audioPlay: 'تشغيل التسجيل',
+  audioPause: 'إيقاف التسجيل مؤقتًا',
+  audioSeek: 'الموضع في التسجيل',
   mapShow: 'عرض الخريطة',
   mapOf: 'خريطة {place}',
   mapLoads: 'تُحمَّل الخريطة من {host}',
@@ -1438,6 +1450,9 @@ const HE: VisitorText = {
   videoLoads: 'הנגן נטען מ-{host}',
   audioLabel: 'הקלטת שמע',
   audioKicker: 'האזנה',
+  audioPlay: 'הפעלת ההקלטה',
+  audioPause: 'השהיית ההקלטה',
+  audioSeek: 'מיקום בהקלטה',
   mapShow: 'הצגת המפה',
   mapOf: 'מפה של {place}',
   mapLoads: 'המפה נטענת מ-{host}',

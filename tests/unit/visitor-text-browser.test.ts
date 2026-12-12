@@ -193,6 +193,9 @@ describe('visitor text', () => {
     const keys = [
       'audioLabel',
       'audioKicker',
+      'audioPlay',
+      'audioPause',
+      'audioSeek',
       'formField',
       'formQuestion',
       'formTypeEmail',
