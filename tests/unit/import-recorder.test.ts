@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CorpusReplay } from './helpers/import-corpus';
 import { replayChecker } from './helpers/import-harness-replay';
@@ -304,6 +304,48 @@ describe('recording a connected source’s replies', () => {
     );
     // An escape that is no UTF-8 (Latin-1's `é`) continues a name too.
     expect(names.text('in=Rose%E9 at=Rose%20')).toBe('in=Rose%E9 at=Person-1%20');
+    // A name as short as three letters, discovered as a user's; a number given as personal, where a reply holds it as one.
+    const short = scrubber({ secrets: {}, personal: ['17'] });
+    short.discover({ object: 'user', id: '9a8b7c6d-1111-4222-8333-444455556666', name: 'Mia' });
+    expect(short.json({ by: 'Mia', in: 'Miami', author: 17, title: 'Post 17', who: '17' })).toEqual({
+      by: 'Person-3',
+      in: 'Miami',
+      author: 900001,
+      title: 'Post 17',
+      who: '900001'
+    });
+    // A key written with an escape in lower case, and a form's `+` for its space.
+    expect(scrubber({ secrets: { k: 'Ab+C D' } }).text('submitted=Ab%2bC+D')).toBe('submitted=${secret:k}');
+    // An Airtable attachment by its ID, the same however Airtable signs it; its sizes' addresses by theirs.
+    const renewed = scrubber({ secrets: {} });
+    const signed = (n: number) => `https://v5.airtableusercontent.com/v3/u/1/${n}/sig${n}/photo.png`;
+    const attachmentOf = (n: number) => ({
+      id: 'attAbc123',
+      url: signed(n),
+      filename: 'photo.png',
+      thumbnails: { large: { url: signed(n + 10) } }
+    });
+    renewed.discover(attachmentOf(1));
+    renewed.discover(attachmentOf(2));
+    expect(renewed.json(attachmentOf(1))).toEqual(renewed.json(attachmentOf(2)));
+    expect(renewed.json(attachmentOf(2))).toMatchObject({
+      url: 'https://signed-files.example.com/attAbc123/photo.png',
+      thumbnails: { large: { url: 'https://signed-files.example.com/attAbc123/large/photo.png' } }
+    });
+    expect(renewed.url(signed(2))).toBe('https://signed-files.example.com/attAbc123/photo.png');
+    expect(renewed.text(`see ${signed(2)} and more`)).toBe('see https://signed-files.example.com/attAbc123/photo.png and more');
+    // One Airtable signs that no reply names: its query taken with it, the markup around it kept.
+    const direct = 'https://v5.airtableusercontent.com/v3/u/1/9/sig9/photo.png';
+    expect(renewed.text(`${direct}?width=640&height=480`)).toBe(renewed.url(`${direct}?width=640&height=480`));
+    expect(renewed.text(`&lt;img src=&quot;${direct}&quot;&gt;`)).toMatch(
+      /^&lt;img src=&quot;https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/photo\.png&quot;&gt;$/
+    );
+    // An address a reply says expires, written again elsewhere with a query that is no signature's.
+    const notion = scrubber({ secrets: {} });
+    notion.discover({ file: { url: 'https://files.example/c.png?ticket=temporary', expiry_time: '2026-12-12T01:00:00.000Z' } });
+    expect(notion.text('see https://files.example/c.png?ticket=temporary')).toMatch(
+      /^see https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/c\.png$/
+    );
     // A secret too short to find in what a source sends is refused, never passed unseen.
     expect(() => scrubber({ secrets: { pin: '739' } })).toThrow(/shorter than 4/);
     // An Airtable address that expires, encoded in a link's parameter, as one that does not.
@@ -395,15 +437,17 @@ describe('recording a connected source’s replies', () => {
       name: 'Person-2',
       person: { email: 'person-3@example.com' }
     });
-    expect(one.cover.file.url).toBe('https://files.notion-static.example/secure/cover.png');
+    // Neither its host nor its path (which holds a workspace's ID on Notion's own), and nothing that signs it.
+    expect(one.cover.file.url).toMatch(/^https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/cover\.png$/);
+    const [, coverId] = /\/([0-9a-f]{16})\//.exec(one.cover.file.url as string)!;
     expect(one.workspace_name).toMatch(/^Person-\d+$/);
     expect(one.properties.Notes.rich_text[0].plain_text).toMatch(/^Ask person-\d+@example\.com, or 00000000-0000-4000-8000-0{10}\d\d\.$/);
     expect(two.properties.Notes).toEqual(one.properties.Notes);
     const baseline = JSON.parse(files.get('baseline.json')!.toString('utf8')) as ReturnType<typeof capture>;
     expect(baseline.exchanges[1].request).toEqual({
       method: 'GET',
-      origin: 'https://files.notion-static.example',
-      path: '/secure/cover.png'
+      origin: 'https://signed-files.example.com',
+      path: `/${coverId}/cover.png`
     });
     expect(baseline.exchanges[0].request.body).toEqual({ page_size: 100, filter: { email: 'person-3@example.com' } });
   });
@@ -430,6 +474,25 @@ describe('a set of replies safe to commit', () => {
     write('bodies/page.html', '<a href="https://files.example.com/report?access_token=&#97;bc-private">Download</a>');
     // A password behind an apostrophe's reference; a signed address in a picture's metadata.
     write('bodies/quoted.html', "<a href='https://files.example.com/report?password=&#39;bc-private'>r</a>");
+    // A placeholder in a single-quoted attribute is one.
+    write('bodies/feed-quoted.xml', "<media:thumbnail url='https://cdn.example.com/photo?token=${secret:feed}'/>");
+    // A signed address and an account's email in a PNG's compressed metadata.
+    const chunk = (type: string, data: Buffer) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(data.length);
+      return Buffer.concat([length, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+    };
+    const meta = Buffer.from(`Source ${SIGNED('https://x')} by owner@realmail.test`, 'latin1');
+    write(
+      'bodies/meta.png',
+      Buffer.concat([
+        PNG.subarray(0, 8),
+        chunk('IHDR', Buffer.alloc(13)),
+        chunk('zTXt', Buffer.concat([Buffer.from('Source\u0000\u0000', 'latin1'), deflateSync(meta)]))
+      ])
+    );
+    // A user left as the account's own, which no email gives away.
+    write('bodies/users.json', { results: [{ object: 'user', id: '9a8b7c6d-1111-4222-8333-444455556666', name: 'Mia' }] });
     write('bodies/cover.png', Buffer.concat([PNG, Buffer.from(`tEXtSource\u0000${SIGNED('https://x')}`, 'latin1')]));
     write('bodies/latin.html', `https://files.example.com/fetch/%E9${[...KEY].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('')}`);
     // The app's own stand-in for an encoded Airtable address, the link's next parameter after it: nothing that expires.
@@ -527,8 +590,21 @@ describe('a set of replies safe to commit', () => {
         'bodies/quoted.html holds an address that carries password as something other than a secret’s placeholder',
         'bodies/cover.png holds an address that expires',
         'bodies/cover.png holds an address that carries X-Amz-Credential as something other than a secret’s placeholder',
-        'bodies/cover.png holds an address that carries X-Amz-Signature as something other than a secret’s placeholder'
+        'bodies/cover.png holds an address that carries X-Amz-Signature as something other than a secret’s placeholder',
+        'bodies/meta.png holds an address that expires',
+        'bodies/meta.png holds an address that carries X-Amz-Credential as something other than a secret’s placeholder',
+        'bodies/meta.png holds an address that carries X-Amz-Signature as something other than a secret’s placeholder',
+        'bodies/meta.png holds the email address owner@realmail.test',
+        "bodies/users.json holds a user's id that is no stand-in",
+        "bodies/users.json holds a user's name that is no stand-in"
       ].sort()
+    );
+    // Without the key, every other check still refuses it: the committed sets are checked so.
+    expect(replySetProblems(dir)).toEqual(
+      expect.arrayContaining([
+        'bodies/feed.xml holds an address that expires',
+        'bodies/who.json holds the email address someone@realmail.test'
+      ])
     );
   });
 });

@@ -17,6 +17,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { isSensitiveName, MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
 import { pathSigned, unsignedText, unsignedUrl } from '../../src/main/sources/protocol';
+import { pngTextValues } from '../../src/main/project/photo-metadata';
 import { sniff } from '../../src/main/safe-fetch/body';
 
 /** Where an address Airtable signs in its path is written: a stable stand-in on a host of its own, never Airtable's. */
@@ -30,12 +31,18 @@ const STAND_IN_EMAIL = /@(?:[A-Za-z0-9-]+\.)*example\.(?:com|org|net)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
 /** An address Airtable signs in its path, as written in text, to where an address ends. */
-const PATH_SIGNED_IN_TEXT = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?[^\s"'<>()[\]{}`,\\]*/gi;
+const PATH_SIGNED_IN_TEXT =
+  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#\d+|#x[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
   return [...new Set([...secretForms(v), JSON.stringify(v).slice(1, -1).replace(/\//g, '\\/')])];
 }
+
+/** Each form, and each that holds escapes with them written in lower case as well (`%2b` for `%2B`), as some write them. */
+const withLowerEscapes = (forms: readonly string[]) => [
+  ...new Set(forms.flatMap((f) => [f, f.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase())]))
+];
 
 /** Text written over: `from` by `to`, everywhere, or (`word`) only where no letter or digit runs on either side of it. */
 type Pair = { from: string; to: string; word?: boolean };
@@ -175,6 +182,8 @@ function standIn(value: string, n: number): string {
   if (UUID.test(value)) return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   if (HEX32.test(value)) return String(n).padStart(32, '0');
   if (/^https?:\/\//i.test(value)) return `https://people.example.com/${n}`;
+  // A number (a WordPress author's ID) as a number, so a reply's field keeps its type.
+  if (/^\d+$/.test(value)) return String(900000 + n);
   // No space, nothing an address escapes: a name in a picture's path stands in the same in its request.
   return `Person-${n}`;
 }
@@ -189,6 +198,9 @@ const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v ==
 
 /** Whether a personal value is a name, written as words: one with no shape of its own (an email, an ID, an address). */
 const isName = (v: string) => standIn(v, 0).startsWith('Person-');
+
+/** Whether a personal value is a number: written over where a reply holds it as one, or as a whole string, never in text. */
+const isNumber = (v: string) => /^\d+$/.test(v);
 
 export function scrubber(opts: ScrubOptions): Scrubber {
   const personal = new Map<string, string>();
@@ -205,7 +217,7 @@ export function scrubber(opts: ScrubOptions): Scrubber {
         );
       return typeof v === 'string';
     })
-    .flatMap(([name, v]) => textForms(v).map((from) => ({ from, to: `\${secret:${name}}` })));
+    .flatMap(([name, v]) => withLowerEscapes(textForms(v)).map((from) => ({ from, to: `\${secret:${name}}` })));
   // Each replaced origin also as an address writes it (`https://x:443` as `https://x`), as a request's origin is read.
   const replacements = (opts.replace ?? []).flatMap(([from, to]): Array<[string, string]> => {
     const canonical = originOnly(from);
@@ -219,16 +231,19 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   let pairs: Replacer = replacer([]);
   const rebuild = () => {
     const named = [...personal].filter(([v]) => isName(v));
-    const rest = [...personal].filter(([v]) => !isName(v));
+    const rest = [...personal].filter(([v]) => !isName(v) && !isNumber(v));
     pairs = replacer([
       ...secretPairs,
-      ...formPairs([...replacements, ...rest]).map(([from, to]) => ({ from, to })),
+      // An address a reply says expires, wherever else it is written too, as the one it is kept as.
+      ...formPairs([...replacements, ...rest, ...expiring]).map(([from, to]) => ({ from, to })),
       // A name stands in only as a word of its own: "Rose" is not part of "Rosemary".
       ...formPairs(named).map(([from, to]) => ({ from, to, word: true }))
     ]);
   };
   const addPersonal = (v: string) => {
-    if (v.length < MIN_SECRET_LENGTH || personal.has(v)) return;
+    // A name as short as two letters is written over as a word of its own; anything else from four characters.
+    if (v.length < (isName(v) || isNumber(v) ? 1 : MIN_SECRET_LENGTH) || personal.has(v)) return;
+    if (isName(v) && v.length < 2) return;
     if (IS_EMAIL.test(v) && STAND_IN_EMAIL.test(v)) return;
     personal.set(v, standIn(v, personal.size + 1));
     rebuild();
@@ -236,17 +251,19 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   for (const v of opts.personal ?? []) addPersonal(v);
   rebuild();
 
-  const text = (t: string) => replaceAll(unexpiringText(expiring.get(t) ?? t), pairs);
+  const text = (t: string) => (isNumber(t) && personal.has(t) ? personal.get(t)! : unexpiringText(replaceAll(expiring.get(t) ?? t, pairs)));
   const url = (u: string) => expiring.get(u) ?? unexpiring(u);
   const json = <T>(v: T): T => {
     const walk = (x: unknown): unknown =>
       typeof x === 'string'
         ? text(x)
-        : Array.isArray(x)
-          ? x.map(walk)
-          : isPlain(x)
-            ? Object.fromEntries(Object.entries(x).map(([k, y]) => [text(k), walk(y)]))
-            : x;
+        : typeof x === 'number' && personal.has(String(x))
+          ? Number(personal.get(String(x)))
+          : Array.isArray(x)
+            ? x.map(walk)
+            : isPlain(x)
+              ? Object.fromEntries(Object.entries(x).map(([k, y]) => [text(k), walk(y)]))
+              : x;
     return walk(v) as T;
   };
   const discoverText = (t: string) => {
@@ -262,9 +279,24 @@ export function scrubber(opts: ScrubOptions): Scrubber {
         if (isPlain(v.person) && typeof v.person.email === 'string') addPersonal(v.person.email);
       }
       // A file whose address a reply says expires (Notion's uploads): kept without its query, whatever signs it.
-      if (typeof v.url === 'string' && typeof v.expiry_time === 'string' && URL.canParse(v.url)) {
+      // Its stand-in names neither its host nor its path (Notion's holds the workspace's ID), and signs nothing.
+      if (typeof v.url === 'string' && typeof v.expiry_time === 'string' && URL.canParse(v.url) && !v.url.startsWith(PATH_SIGNED_HOST)) {
         const u = new URL(v.url);
-        expiring.set(v.url, `${u.origin}${u.pathname}`);
+        const name = u.pathname.split('/').filter(Boolean).at(-1) ?? 'file';
+        const id = createHash('sha256').update(`${u.origin}${u.pathname}`).digest('hex').slice(0, 16);
+        expiring.set(v.url, `${PATH_SIGNED_HOST}/${id}/${name}`);
+        rebuild();
+      }
+      // An Airtable attachment, by its own ID: the same stand-in however often Airtable signs its address anew.
+      if (typeof v.id === 'string' && /^att[A-Za-z0-9]+$/.test(v.id) && typeof v.url === 'string' && pathSigned(v.url)) {
+        const name = typeof v.filename === 'string' && /^[^/?#\s]+$/.test(v.filename) ? v.filename : 'file';
+        const files: Array<[string, string]> = [[v.url, `${PATH_SIGNED_HOST}/${v.id}/${encodeURIComponent(name)}`]];
+        if (isPlain(v.thumbnails))
+          for (const [size, t] of Object.entries(v.thumbnails))
+            if (isPlain(t) && typeof t.url === 'string' && pathSigned(t.url))
+              files.push([t.url, `${PATH_SIGNED_HOST}/${v.id}/${encodeURIComponent(size)}/${encodeURIComponent(name)}`]);
+        for (const [from, to] of files) expiring.set(from, to);
+        rebuild();
       }
       for (const [k, x] of Object.entries(v)) {
         if (typeof x === 'string' && /^(?:email|workspace_name|workspace_id|owner_email)$/i.test(k)) addPersonal(x);
@@ -317,8 +349,11 @@ const isCredentialName = (name: string) =>
 /** A parameter in an address anywhere in text: its name, then its value. */
 const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"<>\\]*)/g;
 
-/** A parameter's value as it ends inside a quoted attribute: an apostrophe that closes it is no part of it. */
-const valueOf = (v: string) => v.replace(/'+$/, '');
+/**
+ * A parameter's value as a reader reads it in a page: an apostrophe that opens it (`&#39;`, read) is no part of it, and
+ * one that closes a quoted attribute ends it.
+ */
+const valueOf = (v: string) => v.replace(/^'/, '').split("'")[0];
 
 /** A run of escapes as it reads: UTF-8, or, when it is none, each escape a byte of its own (Latin-1). */
 function readEscapes(run: string): string {
@@ -343,15 +378,20 @@ const readReferences = (text: string) =>
  * as written out.
  */
 function decodedForms(text: string): string[] {
-  const out = [text];
-  for (let i = 0; i < 8; i++) {
-    const last = out.at(-1)!;
-    const next = readReferences(last).replace(/(?:%[0-9A-Fa-f]{2})+/g, readEscapes);
-    if (next === last) break;
-    out.push(next);
-  }
-  return out;
+  const read = (t: string) => {
+    const out = [t];
+    for (let i = 0; i < 8; i++) {
+      const last = out.at(-1)!;
+      const next = readReferences(last).replace(/(?:%[0-9A-Fa-f]{2})+/g, readEscapes);
+      if (next === last) break;
+      out.push(next);
+    }
+    return out;
+  };
+  // And as a form writes it, a space as `+` (`Ab%2bC+D` is `Ab+C D`).
+  return text.includes('+') ? [...read(text), ...read(text.replace(/\+/g, ' '))] : read(text);
 }
+
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
 
 /** Every file under `dir`, by its path from there. */
@@ -378,8 +418,30 @@ function stringsOf(v: unknown, out: string[] = []): string[] {
 function saysExpiring(v: unknown): boolean {
   if (Array.isArray(v)) return v.some(saysExpiring);
   if (!isPlain(v)) return false;
-  if (typeof v.url === 'string' && typeof v.expiry_time === 'string' && /[?]/.test(v.url)) return true;
+  if (typeof v.url === 'string' && typeof v.expiry_time === 'string' && !v.url.startsWith(`${PATH_SIGNED_HOST}/`)) return true;
   return Object.values(v).some(saysExpiring);
+}
+
+/** A stand-in's shape, by the field of an identity it stands in for. */
+const STAND_IN_FIELD: Readonly<Record<string, RegExp>> = {
+  id: /^00000000-0000-4000-8000-\d{12}$/,
+  name: /^Person-\d+$/,
+  avatar_url: /^https:\/\/people\.example\.com\/\d+$/,
+  workspace_name: /^Person-\d+$/,
+  workspace_id: /^(?:00000000-0000-4000-8000-\d{12}|0{20}\d{12})$/,
+  owner_email: /@example\.(?:com|org|net)$/
+};
+
+/** The fields of a reply's identities (Notion's users, a workspace) that hold anything but a stand-in. */
+function identityLeftovers(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) for (const x of v) identityLeftovers(x, out);
+  else if (isPlain(v)) {
+    const fields = v.object === 'user' ? ['id', 'name', 'avatar_url'] : [];
+    for (const k of [...fields, 'workspace_name', 'workspace_id', 'owner_email'])
+      if (typeof v[k] === 'string' && v[k] && !STAND_IN_FIELD[k].test(v[k] as string)) out.push(k);
+    for (const x of Object.values(v)) identityLeftovers(x, out);
+  }
+  return out;
 }
 
 interface CheckedRequest {
@@ -398,7 +460,7 @@ interface CheckedRequest {
 export function replySetProblems(dir: string, secrets: readonly string[] = []): string[] {
   const problems: string[] = [];
   const values = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
-  const secretTexts = values.flatMap(textForms);
+  const secretTexts = withLowerEscapes(values.flatMap(textForms));
   for (const file of filesOf(dir)) {
     const bytes = readFileSync(join(dir, file));
     const raw = bytes.toString('latin1');
@@ -416,10 +478,17 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
     const strings = parsed === undefined ? [] : stringsOf(parsed);
     // Every text the file holds, each JSON string as a reader reads it, and each as it reads with its escapes read, as
     // many times as they are escaped: the checks below look at what a link holds however deep it is written.
-    const texts = [raw, ...(isText ? [unescapeSlashes(utf8)] : [bytes.toString('utf8')]), ...strings].flatMap(decodedForms);
+    // A PNG's metadata as text, decompressed (the app's own reader); metadata too long or damaged to read is refused.
+    const metadata = isText ? [] : pngTextValues(bytes);
+    if (metadata === null) {
+      problems.push(`${file} holds picture metadata that cannot be read to check`);
+      continue;
+    }
+    const texts = [raw, ...(isText ? [unescapeSlashes(utf8)] : [bytes.toString('utf8')]), ...strings, ...metadata].flatMap(decodedForms);
     if (texts.some((t) => secretTexts.some((s) => t.includes(s)))) problems.push(`${file} holds the key it was recorded with`);
     // A picture's too, which is kept as it was sent: an address in its metadata is read like one in a page.
     if (texts.some(holdsExpiringAddress) || saysExpiring(parsed)) problems.push(`${file} holds an address that expires`);
+    for (const f of new Set(identityLeftovers(parsed))) problems.push(`${file} holds a user's ${f} that is no stand-in`);
     // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
     const carried = new Set(
       texts.flatMap((t) =>
@@ -429,10 +498,11 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
       )
     );
     for (const k of carried) problems.push(`${file} holds an address that carries ${k} as something other than a secret’s placeholder`);
-    // A picture's bytes are read for no email address: only text is.
-    if (!isText) continue;
-    for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
+    // A picture's bytes are read for an email address only in its metadata.
+    const readable = isText ? texts : metadata.flatMap(decodedForms);
+    for (const m of new Set(readable.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
+    if (!isText) continue;
     const exchanges =
       isPlain(parsed) && Array.isArray(parsed.exchanges)
         ? (parsed.exchanges as Array<{ request?: CheckedRequest; response?: { headers?: Record<string, string> } }>)
