@@ -153,6 +153,25 @@ const llamaOverflow = (prompt: number, ctx: number) => ({
 });
 
 describe('orchestrator with constrained JSON', () => {
+  it('shows how to finish immediately after a successful selection edit, never after an error', async () => {
+    const { session, run } = await setup();
+    const home = session.state.pages[session.state.site.homePageId];
+    server.script(
+      envelopeReply('update_selected_props', { props: { unknown: 'No' } }),
+      envelopeReply('update_selected_props', { props: { heading: 'Rooms with character' } }),
+      envelopeReply('finish', { message: 'Updated the heading.' })
+    );
+    const { result } = await run('Change the heading.', {
+      owner: { kind: 'page', id: home.id },
+      instancePath: [],
+      nodeId: home.rootIds[0]
+    });
+    expect(result?.status).toBe('completed');
+    const inputs = toolResults().map((m) => m.content);
+    expect(inputs.find((s) => s.startsWith('Error from update_selected_props'))).not.toContain('"tool":"finish"');
+    expect(inputs.at(-1)).toContain('"action":{"tool":"finish","args":{"message":"<summary>"}}');
+  });
+
   it('runs read, edit and finish as one undoable step', async () => {
     const { session, run, header } = await setup();
     const before = headerName(session, header);

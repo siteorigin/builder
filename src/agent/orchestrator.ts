@@ -387,6 +387,7 @@ import {
   readableSelection,
   savedImages,
   sentence,
+  selectionAssignmentKey,
   snapshotReadKey,
   systemPrompt,
   systemSplit,
@@ -4112,6 +4113,9 @@ export class Orchestrator extends ConversationStore {
       }
     };
     const failures = new Map<string, number>();
+    // Small models sometimes send the successful edit again as their answer, with a fresh call ID each time.
+    // Keep the first change and give them a chance to finish or do other work, without another save or activity.
+    let assignment: { key: string; revision: number; reminded?: number } | undefined;
     /**
      * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
      * the context budget has since cut short or dropped may run again.
@@ -7360,6 +7364,32 @@ export class Orchestrator extends ConversationStore {
             await stopAtLimit(`the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
             return;
           }
+          const assignmentKey = selectionAssignmentKey(call.name, args);
+          if (
+            assignmentKey &&
+            assignment?.key === assignmentKey &&
+            assignment.revision === readRevision() &&
+            tools.some((t) => t.name === call.name)
+          ) {
+            const same = stamp(
+              {
+                ok: true,
+                content: {
+                  alreadyApplied: true,
+                  note: 'This edit already succeeded. Do only the remaining work or finish now.'
+                }
+              },
+              readRevision()
+            );
+            learnResult(call, same);
+            items.push(resultItem(call, same));
+            if (assignment.reminded !== undefined && assignment.reminded < turns) {
+              await stopAtLimit('the limit for repeated edits', 'repeated edit');
+              return;
+            }
+            assignment.reminded = turns;
+            continue;
+          }
           const activity = addActivity(
             activityLabel(
               { name: call.name, arguments: args },
@@ -7484,6 +7514,7 @@ export class Orchestrator extends ConversationStore {
           if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
+            assignment = assignmentKey ? { key: assignmentKey, revision: readRevision() } : undefined;
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
             if (call.name === 'step_history') steppedNow = true;
@@ -7674,6 +7705,7 @@ const OFFLINE_UNROUTED =
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {
+  'repeated edit': 'stalled',
   'turn limit': 'stalled',
   'tool limit': 'stalled',
   'time limit': 'stalled',

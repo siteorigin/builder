@@ -306,6 +306,20 @@ const sortedJson = (v: unknown): string =>
       ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : x
   );
+
+/** An assignment can be acknowledged twice at the same revision. Two identical inserts, in contrast, add two items. */
+export function selectionAssignmentKey(name: string, args: string): string | null {
+  if (!['update_selected_props', 'style_selected_element', 'edit_selected_list', 'edit_selected_table'].includes(name)) return null;
+  try {
+    const parsed = JSON.parse(args) as { action?: string };
+    if (name === 'edit_selected_list' && parsed.action !== 'update') return null;
+    if (name === 'edit_selected_table' && !['setCell', 'renameColumn', 'alignColumn', 'setRowKind'].includes(parsed.action ?? ''))
+      return null;
+    return `${name}:${sortedJson(parsed)}`;
+  } catch {
+    return null;
+  }
+}
 /** What a question is told when it asks again for a read it already has (#2858). */
 export const REPEATED_READ =
   'Not run again: you already made this exact call, and what it reads has not changed since, so its result is the one above and would be the same. Do not call it again. Answer the author now from what you have read; where something could not be checked, say so in the answer.';

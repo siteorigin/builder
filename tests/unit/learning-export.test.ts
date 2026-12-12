@@ -710,6 +710,22 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([['app_nudge'], ['app_nudge']]);
   });
 
+  it('excludes an acknowledged duplicate write from the training targets', () => {
+    const rec = new Recording('c_duplicate');
+    const run = rec.run('run_duplicate', 'Update the heading.');
+    run.turn({
+      step: 2,
+      items: [user('Update the heading.')],
+      tools: [tool('update_selected_props', { props: { type: 'object' } }, ['props'])],
+      reply: { calls: [{ id: 'd1', name: 'update_selected_props', args: { props: {} } }] },
+      results: [{ id: 'd1', ok: true, content: { ok: true, alreadyApplied: true } }]
+    });
+    run.end();
+    const r = exported(rec);
+    expect(r.examples).toEqual([]);
+    expect(findings(r, 'run_duplicate').map((f) => f.code)).toEqual(['nudged_reply']);
+  });
+
   it('rejects an Ask answer the app sent back to link the places it names', () => {
     // The app keeps the answer that came back, which may correct the first one's directions.
     const rec = new Recording('c_locate');

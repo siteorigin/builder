@@ -1205,7 +1205,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           continue;
         }
         turn.succeeded.set(c.id, res);
-        const compiled = compileState(c.name, resultContent(res.record.item));
+        const result = resultContent(res.record.item);
+        if (result?.alreadyApplied === true)
+          reject('nudged_reply', res.no, 'The reply repeated a selection edit that had already succeeded.', c.id);
+        const compiled = compileState(c.name, result);
         if (compiled === 'errors')
           reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
         else if (compiled === 'unknown')

@@ -8,7 +8,7 @@
  */
 import { estimateTokens } from '@shared/tokens';
 import type { CanonicalItem, ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
-import { envelopeInstructions } from './constrained';
+import { envelopeInstructions, finishHint } from './constrained';
 import { wireSchema } from './wire-schema';
 import { layoutScope } from './layout-targets';
 import { readsBriefNotes } from './brief-tools';
@@ -71,7 +71,7 @@ export function estimateRequestTokens(
   replay = true
 ): number {
   const toolTokens = constrained
-    ? estimateTokens(envelopeInstructions(tools))
+    ? estimateTokens(envelopeInstructions(tools)) + estimateTokens(finishHint(items.at(-1)))
     : tools.reduce(
         (n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)),
         0

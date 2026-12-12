@@ -3,7 +3,7 @@
  * `{ brief_status, action: { tool, args } }`, whose schema a grammar enforces token by token. The adapter maps
  * it onto an ordinary tool call, so scope checks, validation and undo are the same as for any provider.
  */
-import type { ToolDefinition } from './types';
+import type { CanonicalItem, ToolDefinition } from './types';
 import { decodeStrictValue, dropEnumTypes, OPEN_VALUE_KEY, shareDefinitions, toStrictSchema, type JsonSchema } from './strict-schema';
 import { SIGNATURE_LEGEND, signatures } from './signature';
 
@@ -11,6 +11,17 @@ export { signature } from './signature';
 
 /** The action that ends the run's turn loop. It is not a tool: the adapter turns it into a final answer. */
 export const FINISH_ACTION = 'finish';
+/**
+ * The grammar makes every reply look like another tool call. Show the way out right after a successful
+ * selection edit, when a small model otherwise copies the previous call. Never append it to a failure or a read.
+ */
+export function finishHint(item: CanonicalItem | undefined): string {
+  return item?.kind === 'tool_result' &&
+    !item.isError &&
+    ['update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element'].includes(item.name)
+    ? `\nThe change is saved. If done, reply with {"brief_status":"Done","action":{"tool":"${FINISH_ACTION}","args":{"message":"<summary>"}}}. Otherwise do only the remaining work.`
+    : '';
+}
 const STATUS_LIMIT = 160;
 
 function actionBranch(tool: string, args: JsonSchema): JsonSchema {

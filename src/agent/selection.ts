@@ -1067,6 +1067,7 @@ export async function runSelectionTool(
     // One choice per axis, so tone and layout sent together each keep the other.
     for (const [axis, variant] of Object.entries(chosen ?? {})) ops.push({ type: 'instance.setVariant', owner, nodeId, variant, axis });
     ops.push(...own);
+    if (!ops.length) return toolError('INVALID_ARGUMENT', 'Send the property to change inside props, or a variant or placement setting.');
     return applySelected(ops, host, 'Edit selection', callId);
   }
 

@@ -30,6 +30,7 @@ import {
   afterThinking,
   envelopeInstructions,
   envelopeSchema,
+  finishHint,
   FINISH_ACTION,
   opensWithAnswer,
   parseEnvelope,
@@ -692,7 +693,7 @@ export class LocalAdapter implements AgentModelAdapter {
         // A picture goes only to a model that takes them, whoever put it in the request (#3864).
         const picture = it.image && this.vision ? imagePart(it.image) : null;
         if (constrained) {
-          const text = `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}`;
+          const text = `${it.isError ? 'Error from' : 'Result of'} ${it.name}:\n${it.content}${it === items.at(-1) ? finishHint(it) : ''}`;
           out.push({ role: 'user', content: picture ? [{ type: 'text', text }, picture] : text });
         } else {
           out.push({ role: 'tool', tool_call_id: it.callId, name: it.name, content: it.content });
