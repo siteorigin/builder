@@ -484,13 +484,12 @@ describe('pages read by their address (#5608)', () => {
     'imports each page of a saved site through the app’s fetch, stylesheets and picture downloads, with every check',
     { timeout: 60_000 },
     async () => {
-      // Importing a page by its address again adds it again (#5617): the harness checks it still does.
-      const known = { reimportDuplicates: 5617 };
+      // Importing a page by its address again finds the page it brought (#5617), so check 4 runs in full.
       // The home page's sign isn't saved: it answers 404, as on the web, and the review counts it missing.
-      expect(await importAndCheck('web-address', SITE, known, [], HOME)).toEqual({
+      expect(await importAndCheck('web-address', SITE, {}, [], HOME)).toEqual({
         summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 1, offeredDownloads: 0, skipped: [STYLESHEET] }
       });
-      expect(await importAndCheck('web-address', SITE, known, [], ABOUT)).toEqual({
+      expect(await importAndCheck('web-address', SITE, {}, [], ABOUT)).toEqual({
         summary: { posts: 0, pages: 1, pictures: 1, missingPictures: 0, offeredDownloads: 0, skipped: [STYLESHEET] }
       });
     }
