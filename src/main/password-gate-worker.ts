@@ -5,7 +5,9 @@
  * - A static website: a `_worker.js` at the root of its files (Pages' advanced mode). Pages runs it for every request
  *   when the deployment has no `_routes.json`, and never serves it as a file; it hands what a visitor with a session
  *   asks for to the files (`env.ASSETS`), whose `_redirects` and `_headers` still apply. Publish › Cloudflare Pages
- *   sends it as a part of its own (hosting/cloudflare.ts), as `wrangler pages deploy` does.
+ *   sends it as a part of its own (hosting/cloudflare.ts), as `wrangler pages deploy` does. While the site is Public
+ *   with password protected pages (#5515, #5516), its route variant asks for the password only at those pages'
+ *   addresses and the scripts that hold their words, and hands every other request to the files as it was asked.
  * - A full site on a Worker (adapter-cloudflare): its entry is kept as WORKER_SITE_MODULE and replaced by the check,
  *   which hands a visitor with a session to it, and its wrangler.json runs the Worker before its static assets
  *   (`run_worker_first`), which would otherwise be sent as they are. As with Maintenance (maintenance.ts), the check

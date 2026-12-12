@@ -80,6 +80,7 @@ import {
 import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { protectsAnyRoute } from '@shared/route-protection';
 import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayDate } from '@shared/dates';
 import { showProjectNotes, showProjectTasks } from '../lib/project-tasks';
@@ -1106,9 +1107,20 @@ function fixLabel(d: EditorDestination, s: State): string {
  */
 /**
  * The words of Export files' switch for Cloudflare Pages: what the files get there, for a Password protected website
- * (`gated`, #3101), one with built-in forms (`forms`, #5509), or both.
+ * (`gated`, #3101), one with built-in forms (`forms`, #5509), or both; or for a Public website with password protected
+ * pages (`pages`, #5516), with or without the forms.
  */
-export function pagesSwitchWords(gated: boolean, forms: boolean): { label: string; hint: string } {
+export function pagesSwitchWords(gated: boolean, forms: boolean, pages = false): { label: string; hint: string } {
+  if (pages && !gated)
+    return forms
+      ? {
+          label: 'Check the protected pages’ password and run the forms on Cloudflare Pages',
+          hint: 'Adds _worker.js, which asks for the password at the password protected pages’ addresses on Cloudflare Pages, sends the rest of the site as it is, and runs the handler the site’s forms send to. It holds the password’s hash, so upload these files only there. Without it, anyone with those pages’ addresses can open them, and the forms send nowhere.'
+        }
+      : {
+          label: 'Check the protected pages’ password on Cloudflare Pages',
+          hint: 'Adds _worker.js, which asks for the password at the password protected pages’ addresses on Cloudflare Pages and sends the rest of the site as it is. It holds the password’s hash, so upload these files only there. Without it, anyone with those pages’ addresses can open them.'
+        };
   if (gated && forms)
     return {
       label: 'Check the password and run the forms on Cloudflare Pages',
@@ -1286,7 +1298,9 @@ export function ExportModal() {
   // files for Pages.
   const pagesGated = !node && passwordProtected(state?.site);
   const pagesForms = useMemo(() => !node && !!state && publishesBuiltinForms(state), [node, state]);
-  const pagesGateOffer = pagesGated || pagesForms;
+  // A Public static website with password protected pages (#5516): Cloudflare Pages' check asks for it at their addresses.
+  const pagesRoutes = useMemo(() => !node && !!state && protectsAnyRoute(state), [node, state]);
+  const pagesGateOffer = pagesGated || pagesForms || pagesRoutes;
   // What stops the website or should be seen to before it goes out, worked out as Publish changes works it out (#2650).
   // The header notices shown past their end date are those on this computer's today (#2136).
   const today = todayDate();
@@ -1482,7 +1496,7 @@ export function ExportModal() {
   // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
   // Offered again, or for more (the password check besides the forms, or no longer), it starts off once more.
-  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated, pagesForms]);
+  useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated, pagesForms, pagesRoutes]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
@@ -1652,9 +1666,11 @@ export function ExportModal() {
   const visitorForms = useMemo(() => withHostFormNotes(pagesFormNotes ?? formNotes, hostNotes), [pagesFormNotes, formNotes, hostNotes]);
   // Password protected pages the website goes out without a check for (#5515): on a static website, or a full site
   // published to a host, where nothing checks the password yet. None while the holding page is all there is.
+  // Files exported for Cloudflare Pages carry its check of them (#5516), as a website published to a Pages project does.
+  const protectedHost = boundHost ?? (tab === 'files' && forPages && pagesRoutes ? 'cloudflare' : undefined);
   const protectedPageNotes = useMemo(
-    () => (state && !readiness?.held ? protectedNotes(state, boundHost) : NO_NOTES),
-    [state, readiness?.held, boundHost]
+    () => (state && !readiness?.held ? protectedNotes(state, protectedHost) : NO_NOTES),
+    [state, readiness?.held, protectedHost]
   );
   const tabsId = useId();
   // Another tab chosen: an item Publish changes asked for and not yet shown is the author's to find now.
@@ -2591,7 +2607,7 @@ export function ExportModal() {
             <SwitchRow
               checked={forPages}
               onChange={setForPages}
-              {...pagesSwitchWords(pagesGated, pagesForms)}
+              {...pagesSwitchWords(pagesGated, pagesForms, pagesRoutes)}
               disabled={!!busy || sideBusy || blocked}
             />
           </div>

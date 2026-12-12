@@ -120,7 +120,9 @@ function SitePasswordField({
           : isSet
             ? 'A password is set. Enter a new one to change it.'
             : pages
-              ? 'No password is set yet: a Node.js server export stops until one is.'
+              ? node
+                ? 'No password is set yet: a Node.js server export stops until one is.'
+                : 'No password is set yet: the site can’t be published to Cloudflare Pages, or exported for it, until one is.'
               : node
                 ? 'No password is set yet: the site can’t be exported until one is.'
                 : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
@@ -211,7 +213,7 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly, protec
             {protectedCount === 1 ? 'One page or collection asks' : `${protectedCount} pages and collections ask`} for this password.{' '}
             {site.deployTarget === 'node'
               ? 'Exported as a Node.js server, the website asks for it before it sends them; the rest of the site stays open.'
-              : 'A static website is plain files that can’t check a password, so they stay open to anyone with their address. Choose Site with server under Deployment and export the site as a Node.js server to check it.'}
+              : 'Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website’s _worker.js asks for it at their addresses; the rest of the site stays open. Anywhere else a static website is plain files that can’t check a password, so they stay open to anyone with their address.'}
           </div>
         </div>
       )}

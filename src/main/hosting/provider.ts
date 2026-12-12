@@ -97,6 +97,12 @@ export interface DeployRequest {
    * it, go live with it. Other adapters ignore it.
    */
   pagesForms?: true;
+  /**
+   * Password protected pages of a Public site (#5516): the static website carries the check Cloudflare Pages runs at
+   * those pages' addresses alone (password-gate-worker.ts, its route variant), which must go live with it, as
+   * `passwordGate`'s does. Other adapters ignore it.
+   */
+  pagesRouteGate?: true;
   /** Said with the publish's outcome, whatever it is: something the author has to do at the host. */
   warn?(message: string): void;
   /**

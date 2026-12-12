@@ -3,8 +3,9 @@
  * for the site's password (SiteDoc.password, shared/site-visibility.ts) before they see it, and the rest of the website
  * stays open. A protected page, and a protected collection's entries, index and archives, say noindex and are left out
  * of the sitemap, the RSS feed, the files for AI agents and the site's own search (generator/seo-metadata.ts), and a
- * website exported as a Node.js server checks the password at their addresses (main/password-gate.ts). A static
- * website can't check one: the pre-publish checks say so (generator/checks.ts).
+ * website exported as a Node.js server checks the password at their addresses (main/password-gate.ts), and so does a
+ * static website published to Cloudflare Pages or exported for it, in its `_worker.js` (main/password-gate-worker.ts,
+ * #5516). Anywhere else a static website can't check one: the pre-publish checks say so (pipeline/validate.ts).
  *
  * Plain data, read alike by the editor, the generator, the export and the AI tools.
  */

@@ -169,7 +169,14 @@ import {
   sessionValue,
   unlockedAddress
 } from '../password-gate';
-import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from '../password-gate-worker';
+import {
+  PAGES_GATE_FILE,
+  PAGES_SERVER_FILES,
+  pagesRouteGuard,
+  protectPagesSite,
+  protectWorkerSite,
+  rewriteRule
+} from '../password-gate-worker';
 import {
   answeredAddressFile,
   assetSizeWarnings,
@@ -2364,11 +2371,18 @@ export class ExportCoordinator {
         ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false)
         : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
+    // A static website for Cloudflare Pages: published to a Pages project, or exported for one (#3101, #5509, #5516).
+    const forPages =
+      !runsOnNode(live.site) &&
+      (opts.deploy ? opts.deploy.provider === 'cloudflare' && opts.deploy.mode === 'static' : opts.cloudflarePages === true);
     // Password protected pages of a Public site (#5515): a Node.js server export checks the password at their addresses,
-    // and only once one is set. Anywhere else they go out open, as the pre-publish checks warn (generator/checks.ts).
-    const guardedRoutes =
-      !opts.review && !holding && !locked && runsOnNode(live.site) && opts.deploy?.mode !== 'full' ? protectedRoutes(live) : [];
-    if (guardedRoutes.length && !sitePassword(state.site)) return { ok: false, message: PAGE_PASSWORD_MISSING, warnings: [] };
+    // and so does a static website's _worker.js on Cloudflare Pages (#5516), each only once one is set. Anywhere else
+    // they go out open, as the pre-publish checks warn (pipeline/validate.ts protectedPageDiagnostics).
+    const routesChecked = !opts.review && !holding && !locked;
+    const guardedRoutes = routesChecked && runsOnNode(live.site) && opts.deploy?.mode !== 'full' ? protectedRoutes(live) : [];
+    const pagesRoutes = routesChecked && forPages ? protectedRoutes(live) : [];
+    if ((guardedRoutes.length || pagesRoutes.length) && !sitePassword(state.site))
+      return { ok: false, message: PAGE_PASSWORD_MISSING, warnings: [] };
     // A demo store's website (#3218), checked again on the snapshot: one connected since the request was checked stops it.
     const demoStop = opts.review ? null : shopifyDeliveryStop(state.site.shopify, this.context.shopifyDemoAllowed());
     if (demoStop) return { ok: false, message: demoStop, warnings: [] };
@@ -2526,12 +2540,7 @@ export class ExportCoordinator {
     // A static website for Cloudflare Pages runs the handler of its built-in forms there (#5509): published to a Pages
     // project, or exported for one, it is built with its forms sending to the handler's address (the module a server's
     // build has), and the handler goes in front of that address once its pages are checked, below.
-    const pagesForms =
-      !opts.review &&
-      !holding &&
-      !runsOnNode(live.site) &&
-      (opts.deploy ? opts.deploy.provider === 'cloudflare' && opts.deploy.mode === 'static' : opts.cloudflarePages === true) &&
-      placesBuiltinForms(live);
+    const pagesForms = !opts.review && !holding && forPages && placesBuiltinForms(live);
     if (pagesForms) await restageGenerated(project, `${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`, builtinFormRuntimeJs(true));
     job?.stage({ phase: 'build' });
     // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
@@ -3057,11 +3066,14 @@ export class ExportCoordinator {
     }
     // Password protected on Cloudflare Pages (#2619): the check Pages runs in front of the static website, written once
     // its pages have been checked as they are, before anything is handed over or put in place. The handler of its
-    // built-in forms goes in it, past the check (#5509).
-    if (locked && !node && !hostBuild) {
+    // built-in forms goes in it, past the check (#5509). Only some pages protected (#5516): the check asks for the
+    // password at their addresses and the scripts that hold their words, and sends the rest of the site as it is.
+    const pagesGate = (locked || pagesRoutes.length > 0) && !node && !hostBuild;
+    if (pagesGate) {
       try {
         if (pagesForms) await checkPagesFormsAddress(out);
-        await protectPagesSite(out, basePath(state), live, sitePassword(state.site)!, pagesForms);
+        const guard = locked ? null : await pagesRouteGuard(project, out, pagesRoutes);
+        await protectPagesSite(out, basePath(state), live, sitePassword(state.site)!, pagesForms, guard);
       } catch (e) {
         if (e instanceof PasswordBuildError || e instanceof PagesFormsBuildError)
           return { ok: false, message: e.message, warnings: warnings() };
@@ -3069,7 +3081,9 @@ export class ExportCoordinator {
       }
       if (!opts.deploy)
         notes.push({
-          message: `Password protected is on: the website’s _worker.js asks for the password on Cloudflare Pages, and nowhere else. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so it stays locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
+          message: locked
+            ? `Password protected is on: the website’s _worker.js asks for the password on Cloudflare Pages, and nowhere else. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so it stays locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
+            : `Some pages are password protected: the website’s _worker.js asks for the password at their addresses on Cloudflare Pages, and nowhere else, and sends the rest of the site as it is. Upload the whole folder to a Pages project (by Direct Upload or wrangler pages deploy), and set the project to Fail closed in its settings, so those pages stay locked once the account’s free requests run out. ${CLOUDFLARE_PASSWORD_COST}`
         });
     } else if (pagesForms) {
       // Otherwise the handler alone, which Pages runs for its address and nothing else (#5509).
@@ -3114,7 +3128,8 @@ export class ExportCoordinator {
           ...(browserCheck ? { browserCheck } : {}),
           ...(pagesLater ? { checkPages } : {}),
           ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {}),
-          ...(pagesForms ? { pagesForms: true as const } : {})
+          ...(pagesForms ? { pagesForms: true as const } : {}),
+          ...(pagesGate && !locked ? { pagesRouteGate: true as const } : {})
         });
       } finally {
         if (toolsThroughHandoff) await keepTools();
@@ -3154,27 +3169,27 @@ export class ExportCoordinator {
     // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, or of
     // the site's form handler, which an update in place would keep (#2619, #5509): the website writes its own.
     const strayServerFile =
-      (locked || pagesForms) && !node && opts.update
+      (pagesGate || pagesForms) && !node && opts.update
         ? PAGES_SERVER_FILES.find((name) => existsSync(join(dest, name)) && !existsSync(join(out, name)))
         : undefined;
     if (strayServerFile)
       return {
         ok: false,
-        message: locked
-          ? `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`
+        message: pagesGate
+          ? `${locked ? 'Password protected is on' : 'Some pages are password protected'}, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`
           : `This folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the site’s form handler. Choose a new folder for the website, or remove the file, then export again.`,
         warnings: warnings()
       };
     // Nor a _redirects of the folder's own that the website has none to replace, with a rule that would show another
     // address's content at one the lock page loads before the password.
     const keptRewrite =
-      locked && !node && opts.update && !existsSync(join(out, '_redirects'))
+      pagesGate && opts.update && !existsSync(join(out, '_redirects'))
         ? rewriteRule(await fs.readFile(join(dest, '_redirects'), 'utf8').catch(() => ''))
         : undefined;
     if (keptRewrite)
       return {
         ok: false,
-        message: `Password protected is on, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`,
+        message: `${locked ? 'Password protected is on' : 'Some pages are password protected'}, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`,
         warnings: warnings()
       };
     // The server already in the folder asks for the password everywhere: one that protects only some pages (#5515)
