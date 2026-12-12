@@ -21,7 +21,7 @@ import type { RunDeps } from '../../src/main/sources/run';
 import { readSecretNames, syncSource, type SyncDeps } from '../../src/main/sources/sync';
 import type { Fetch } from '../../src/main/sources/transport';
 import type { SafeFetch } from '../../src/main/safe-fetch';
-import { isTextType, type Scrubber } from './scrub';
+import { isTextType, textOf, type Scrubber } from './scrub';
 import {
   COLLECTION,
   importImage,
@@ -207,6 +207,10 @@ export function entriesOf(state: ProjectState): Map<string, EntryDoc> {
  */
 export async function recordSource(opts: RecordOptions): Promise<RecordedCapture[]> {
   if (opts.captures[0] !== 'baseline') throw new Error('The first capture is the baseline.');
+  // Each a file of the set: a plain name, once.
+  for (const c of opts.captures)
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(c)) throw new Error(`${c} is no capture's name: use lower-case words and dashes.`);
+  if (new Set(opts.captures).size !== opts.captures.length) throw new Error('Each capture is named once.');
   const fail = (m: string) => new Error(m);
   const project = sourceProject(opts, fail);
   const named = readSecretNames(project, project.sources![SOURCE]);
@@ -299,16 +303,23 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
   }
 };
 
+/**
+ * Whether a body is text, scrubbed as such: by its type, or, sent as something else that is no picture (a sheet as
+ * `application/octet-stream`), by its bytes: UTF-8 with no NUL, or UTF-16 by its byte order mark.
+ */
+function textual(type: string, bytes: Buffer): boolean {
+  if (isTextType(type)) return true;
+  if (/^image\//i.test(type)) return false;
+  if (bytes.subarray(0, 2).equals(Buffer.from([0xff, 0xfe])) || bytes.subarray(0, 2).equals(Buffer.from([0xfe, 0xff]))) return true;
+  const utf8 = bytes.toString('utf8');
+  return Buffer.from(utf8, 'utf8').equals(bytes) && !utf8.includes('\u0000');
+}
+
+/** An origin as an address writes it (a default port left out), as the replay compares it; as given when it is none. */
+const originOf = (o: string) => (URL.canParse(o) ? new URL(o).origin : o);
+
 /** Whether a text body is JSON: by its type, or, sent as plain text, by what it holds. */
 const looksJson = (type: string, text: string) => /json/i.test(type) || /^\s*[[{]/.test(text);
-
-/** A body's bytes as text, when they are UTF-8; as Latin-1 (each byte one character) otherwise, which keeps every byte. */
-const asText = (bytes: Buffer): { text: string; encoding: BufferEncoding } => {
-  const utf8 = bytes.toString('utf8');
-  return Buffer.from(utf8, 'utf8').equals(bytes)
-    ? { text: utf8, encoding: 'utf8' }
-    : { text: bytes.toString('latin1'), encoding: 'latin1' };
-};
 
 /**
  * The files of a set of replies for `captures` (each by its path in the set: `<capture>.json`, and its bodies under
@@ -319,8 +330,8 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
   const typeOf = (h: Heard) => h.responseHeaders['content-type'] ?? '';
   for (const c of captures)
     for (const h of c.heard) {
-      if (!h.bytes.length || !isTextType(typeOf(h))) continue;
-      const { text } = asText(h.bytes);
+      if (!h.bytes.length || !textual(typeOf(h), h.bytes)) continue;
+      const { text } = textOf(h.bytes);
       const json = looksJson(typeOf(h), text) ? parseJson(text) : { ok: false as const };
       if (json.ok) scrub.discover(json.value);
       else scrub.discoverText(text);
@@ -361,17 +372,17 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
       if (h.bytes.length) {
         const type = typeOf(h);
         let bytes = h.bytes;
-        if (isTextType(type)) {
-          const { text, encoding } = asText(h.bytes);
+        const isText = textual(type, h.bytes);
+        if (isText) {
+          const { text, encode } = textOf(h.bytes);
           const json = looksJson(type, text) ? parseJson(text) : { ok: false as const };
-          bytes = json.ok
-            ? Buffer.from(`${JSON.stringify(scrub.json(json.value), null, 2)}\n`, 'utf8')
-            : Buffer.from(scrub.text(text), encoding);
+          bytes = json.ok ? Buffer.from(`${JSON.stringify(scrub.json(json.value), null, 2)}\n`, 'utf8') : encode(scrub.text(text));
         }
         const key = bytes.toString('base64');
         let file = byContent.get(key);
         if (!file) {
-          file = `bodies/${c.name}-${i + 1}.${extensionOf(type)}`;
+          const ext = extensionOf(type);
+          file = `bodies/${c.name}-${i + 1}.${isText && ext === 'bin' ? 'txt' : ext}`;
           byContent.set(key, file);
           files.set(file, bytes);
         }
@@ -380,7 +391,7 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
       exchanges.push({
         request: {
           method: h.method,
-          origin: scrub.text(asked.origin),
+          origin: originOf(scrub.text(asked.origin)),
           path: scrub.text(asked.pathname),
           ...(pairs.length ? { query } : {}),
           ...(Object.keys(headers).length ? { headers } : {}),

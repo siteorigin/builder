@@ -36,6 +36,9 @@ function textForms(v: string): string[] {
   return [...new Set([...secretForms(v), JSON.stringify(v).slice(1, -1).replace(/\//g, '\\/')])];
 }
 
+/** Text written over: `from` by `to`, everywhere, or (`word`) only where no letter or digit runs on either side of it. */
+type Pair = { from: string; to: string; word?: boolean };
+
 /** Each of `pairs`' `from`, in every form, by the same form of its `to`, the longest first: one inside another is never half written. */
 function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[string, string]> {
   const out = new Map<string, string>();
@@ -52,8 +55,18 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
   return [...out].filter(([f]) => f.length > 0).sort(([a], [b]) => b.length - a.length);
 }
 
-const replaceAll = (text: string, pairs: ReadonlyArray<readonly [string, string]>) =>
-  pairs.reduce((t, [f, to]) => (t.includes(f) ? t.split(f).join(to) : t), text);
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const replaceAll = (text: string, pairs: readonly Pair[]) =>
+  pairs.reduce(
+    (t, p) =>
+      !t.includes(p.from)
+        ? t
+        : p.word
+          ? t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(p.from)}(?![\\p{L}\\p{N}])`, 'gu'), () => p.to)
+          : t.split(p.from).join(p.to),
+    text
+  );
 
 /**
  * An address that expires, as one that does not: without its query's signature (unsignedUrl), or, signed by Airtable
@@ -117,17 +130,29 @@ function standIn(value: string, n: number): string {
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/** Whether a personal value is a name, written as words: one with no shape of its own (an email, an ID, an address). */
+const isName = (v: string) => standIn(v, 0).startsWith('Person ');
+
 export function scrubber(opts: ScrubOptions): Scrubber {
   const keep = new Set((opts.keepEmails ?? []).map((e) => e.toLowerCase()));
   const personal = new Map<string, string>();
   /** Addresses a reply says expire, each by its address without its query. */
   const expiring = new Map<string, string>();
-  const secretPairs = Object.entries(opts.secrets)
+  // Each secret in every form it is carried in as its placeholder written plainly, which the replay fills in with a
+  // stand-in no address or JSON string needs to escape: an encoded placeholder would never be filled in.
+  const secretPairs: Pair[] = Object.entries(opts.secrets)
     .filter(([, v]) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH)
-    .map(([name, v]): [string, string] => [v, `\${secret:${name}}`]);
-  let pairs: Array<[string, string]> = [];
+    .flatMap(([name, v]) => textForms(v).map((from) => ({ from, to: `\${secret:${name}}` })));
+  let pairs: Pair[] = [];
   const rebuild = () => {
-    pairs = formPairs([...secretPairs, ...(opts.replace ?? []), ...personal]);
+    const named = [...personal].filter(([v]) => isName(v));
+    const rest = [...personal].filter(([v]) => !isName(v));
+    pairs = [
+      ...secretPairs,
+      ...formPairs([...(opts.replace ?? []), ...rest]).map(([from, to]) => ({ from, to })),
+      // A name stands in only as a word of its own: "Rose" is not part of "Rosemary".
+      ...formPairs(named).map(([from, to]) => ({ from, to, word: true }))
+    ].sort((a, b) => b.from.length - a.from.length);
   };
   const addPersonal = (v: string) => {
     if (v.length < MIN_SECRET_LENGTH || personal.has(v)) return;
@@ -177,6 +202,28 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   };
   return { discover, discoverText, text, json, url };
 }
+
+/**
+ * A body's bytes as text, and how text is written back as such bytes: UTF-16 by its byte order mark (as a sheet may be
+ * sent), UTF-8 when the bytes are, and otherwise Latin-1, each byte one character, which keeps every byte.
+ */
+export function textOf(bytes: Buffer): { text: string; encode(t: string): Buffer } {
+  const le = Buffer.from([0xff, 0xfe]);
+  const be = Buffer.from([0xfe, 0xff]);
+  if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(le))
+    return { text: bytes.subarray(2).toString('utf16le'), encode: (t) => Buffer.concat([le, Buffer.from(t, 'utf16le')]) };
+  if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(be))
+    return {
+      text: Buffer.from(bytes.subarray(2)).swap16().toString('utf16le'),
+      encode: (t) => Buffer.concat([be, Buffer.from(t, 'utf16le').swap16()])
+    };
+  const utf8 = bytes.toString('utf8');
+  if (Buffer.from(utf8, 'utf8').equals(bytes)) return { text: utf8, encode: (t) => Buffer.from(t, 'utf8') };
+  return { text: bytes.toString('latin1'), encode: (t) => Buffer.from(t, 'latin1') };
+}
+
+/** The files of a set that are pictures, by the extension the recorder gives them: their bytes are no text. */
+const PICTURE_FILE = /\.(?:png|jpe?g|gif|webp|avif|bin)$/i;
 
 /** Whether a content type names text, which a reply's body is scrubbed as; a picture's bytes are kept as they are. */
 export const isTextType = (type: string) =>
@@ -228,18 +275,20 @@ interface CheckedRequest {
  * address a capture asks; any email address that is no stand-in; and any credential a request sends that is not a
  * placeholder. Empty when it is.
  */
-export function replySetProblems(dir: string, secrets: readonly string[] = []): string[] {
+export function replySetProblems(dir: string, secrets: readonly string[] = [], keepEmails: readonly string[] = []): string[] {
+  const kept = new Set(keepEmails.map((e) => e.toLowerCase()));
   const problems: string[] = [];
   const values = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
   const secretTexts = values.flatMap(textForms);
   for (const file of filesOf(dir)) {
     const bytes = readFileSync(join(dir, file));
     const raw = bytes.toString('latin1');
-    const utf8 = bytes.toString('utf8');
-    const isText = Buffer.from(utf8, 'utf8').equals(bytes) && !utf8.includes('\u0000');
+    // Text however it is encoded (UTF-8, UTF-16 by its mark, any other read byte by byte), and a picture's bytes none.
+    const isText = !PICTURE_FILE.test(file);
+    const utf8 = isText ? textOf(bytes).text : bytes.toString('utf8');
     let parsed: unknown;
     try {
-      parsed = isText ? (JSON.parse(utf8) as unknown) : undefined;
+      parsed = isText ? (JSON.parse(utf8.replace(/^\uFEFF/, '')) as unknown) : undefined;
     } catch {
       parsed = undefined;
     }
@@ -253,7 +302,7 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
     if (holdsExpiringAddress(text) || strings.some(holdsExpiringAddress) || saysExpiring(parsed))
       problems.push(`${file} holds an address that expires`);
     for (const m of new Set([...text.matchAll(EMAIL)].map((x) => x[0])))
-      if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
+      if (!STAND_IN_EMAIL.test(m) && !kept.has(m.toLowerCase())) problems.push(`${file} holds the email address ${m}`);
     const exchanges = isPlain(parsed) && Array.isArray(parsed.exchanges) ? (parsed.exchanges as Array<{ request?: CheckedRequest }>) : [];
     exchanges.forEach((x, i) => {
       const r = x?.request;

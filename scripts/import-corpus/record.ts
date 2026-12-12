@@ -18,7 +18,7 @@
  *   --mapping '{...}' --removal unpublish --fields '{...}'
  *   --force                               replace a set that is already there
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
@@ -90,8 +90,12 @@ async function main() {
   const dest = join(ROOT, 'tests', 'import-corpus', path);
   if (existsSync(dest) && !a.force) throw new Error(`${dest} is already there: pass --force to record it again.`);
 
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const keepEmails = a['keep-email'];
   const stage = mkdtempSync(join(ROOT, '.tmp', 'import-record-'));
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // Input that ends while the script waits (no terminal, or Ctrl-D) ends the recording, never leaves it waiting.
+  const closed = new Promise<never>((_, reject) => rl.once('close', () => reject(new Error('The input ended before the recording did.'))));
+  closed.catch(() => undefined);
   try {
     const recorded = await recordSource({
       ...settings,
@@ -101,43 +105,71 @@ async function main() {
       safeFetch,
       checkHost,
       async before(capture) {
-        await rl.question(`Change the source to show ${capture} (for changed, change one record), then press Enter. `);
+        await Promise.race([
+          rl.question(`Change the source to show ${capture} (for changed, change one record), then press Enter. `),
+          closed
+        ]);
       }
     });
     for (const c of recorded)
       console.log(
         `${c.name}: ${c.heard.length} requests, ${c.result.ok ? `created ${c.result.created}, updated ${c.result.updated}` : `failed: ${c.result.message}`}`
       );
-    const scrub = scrubber({
-      secrets,
-      replace: a.replace.map((s) => pair(s, '--replace')),
-      personal: a.personal,
-      keepEmails: a['keep-email']
-    });
+    const scrub = scrubber({ secrets, replace: a.replace.map((s) => pair(s, '--replace')), personal: a.personal, keepEmails });
     for (const [file, bytes] of replySetFiles(recorded, scrub)) {
       mkdirSync(dirname(join(stage, file)), { recursive: true });
       writeFileSync(join(stage, file), bytes);
     }
     // Replayed with its settings as the manifest will name them: the service's address, not the one recorded.
-    const draft = manifestDraft(path, settings, recorded, scrub);
-    const problems = [...replySetProblems(stage, Object.values(secrets)), ...(await replayProblems(stage, draft, recorded))];
+    const replaySettings = {
+      ...settings,
+      config: scrub.json(settings.config),
+      ...(settings.mapping ? { mapping: scrub.json(settings.mapping) } : {})
+    };
+    const replay = await replayProblems(stage, replaySettings, recorded);
+    const problems = [...replySetProblems(stage, Object.values(secrets), keepEmails), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
-    rmSync(dest, { recursive: true, force: true });
-    mkdirSync(dirname(dest), { recursive: true });
-    cpSync(stage, dest, { recursive: true });
+    publish(stage, dest, a.force);
     console.log(`Wrote ${dest}. Add its entry to tests/import-corpus/manifest.json's replays, checking each variant's outcome:`);
-    console.log(JSON.stringify(draft, null, 2));
+    // What the set does as it replays: an ID made from text written over is the replay's.
+    console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub), null, 2));
   } finally {
     rl.close();
     rmSync(stage, { recursive: true, force: true });
   }
 }
 
+/**
+ * The staged set put in place at `dest`: copied beside it first, then swapped in by renames, the set already there kept
+ * until the new one is in place and put back if it could not be.
+ */
+function publish(stage: string, dest: string, force: boolean) {
+  if (existsSync(dest) && !force) throw new Error(`${dest} is already there: pass --force to record it again.`);
+  mkdirSync(dirname(dest), { recursive: true });
+  const next = `${dest}.recording`;
+  const old = `${dest}.replaced`;
+  rmSync(next, { recursive: true, force: true });
+  rmSync(old, { recursive: true, force: true });
+  cpSync(stage, next, { recursive: true });
+  const had = existsSync(dest);
+  if (had) renameSync(dest, old);
+  try {
+    renameSync(next, dest);
+  } catch (e) {
+    if (had) renameSync(old, dest);
+    rmSync(next, { recursive: true, force: true });
+    throw e;
+  }
+  rmSync(old, { recursive: true, force: true });
+}
+
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 main().then(
-  () => process.exit(0),
+  () => {
+    process.exitCode = 0;
+  },
   (e: unknown) => {
     console.error(e instanceof Error ? e.message : String(e));
-    process.exit(1);
+    process.exitCode = 1;
   }
 );

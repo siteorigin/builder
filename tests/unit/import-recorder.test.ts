@@ -178,7 +178,11 @@ describe('recording a connected source’s replies', () => {
     // The set replays as the live source synced, and passes the corpus harness's checks.
     expect(draft).toMatchObject({ config: { url: STAND_IN, credentials: { token: { $secret: 'ghost-key' } } } });
     expect(draft.expect).toEqual({ entries: 3, changed: '6750a0c1e4b0a1b2c3d4e601' });
-    expect(await replayProblems(dir, draft, recorded)).toEqual([]);
+    const replayed = await replayProblems(dir, draft, recorded);
+    expect(replayed.problems).toEqual([]);
+    expect(manifestDraft('ghost/recorded', ghostSettings(ghost.origin), replayed.replayed, scrubber({ secrets: {} })).expect).toEqual(
+      draft.expect
+    );
     const checker = await replayChecker(draft as CorpusReplay, dir);
     try {
       await checker.checkSyncs();
@@ -216,6 +220,41 @@ describe('recording a connected source’s replies', () => {
     expect(c.exchanges[0].response.headers).toEqual({ location: 'https://api.example.com/files/a.png' });
     expect(c.exchanges[1].request).toMatchObject({ origin: 'https://api.example.com', path: '/files/a.png' });
     expect(c.exchanges[1].request.query).toBeUndefined();
+  });
+
+  it('writes an encoded key as its placeholder plainly, an origin as an address writes it, a name only as a word, and UTF-16 as UTF-16', () => {
+    const csv = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('title,by\nRosemary’s garden,rose@realmail.test\n', 'utf16le')]);
+    const heard: Heard[] = [
+      {
+        method: 'GET',
+        url: `http://127.0.0.1:2368/feed?key=${encodeURIComponent(KEY)}`,
+        headers: {},
+        status: 302,
+        responseHeaders: { location: `/sheet.csv?key=${encodeURIComponent(KEY)}` },
+        bytes: Buffer.alloc(0)
+      },
+      {
+        method: 'GET',
+        url: `http://127.0.0.1:2368/sheet.csv?key=${encodeURIComponent(KEY)}`,
+        headers: {},
+        status: 200,
+        responseHeaders: { 'content-type': 'application/octet-stream' },
+        bytes: csv
+      }
+    ];
+    const files = replySetFiles(
+      [{ name: 'baseline', heard, result: { ok: true } as never, state: {} as never }],
+      scrubber({ secrets: { 'sheet-key': KEY }, replace: [['http://127.0.0.1:2368', 'https://blog.example.com:443']], personal: ['Rose'] })
+    );
+    const c = JSON.parse(files.get('baseline.json')!.toString('utf8')) as ReturnType<typeof capture>;
+    // Filled in by the replay as written: an encoded placeholder never would be.
+    expect(c.exchanges[0].response.headers).toEqual({ location: 'https://blog.example.com:443/sheet.csv?key=${secret:sheet-key}' });
+    expect(c.exchanges.map((x) => x.request.origin)).toEqual(['https://blog.example.com', 'https://blog.example.com']);
+    expect(c.exchanges[1].request.query).toEqual({ key: '${secret:sheet-key}' });
+    const body = files.get(c.exchanges[1].response.body!)!;
+    expect(c.exchanges[1].response.body).toMatch(/\.txt$/);
+    expect(body.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xfe]));
+    expect(body.subarray(2).toString('utf16le')).toBe('title,by\nRosemary’s garden,person-2@example.com\n');
   });
 
   it('writes Notion’s users and an upload a reply says expires as stand-ins, the same in every reply and request', () => {
