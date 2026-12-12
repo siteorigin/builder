@@ -2,8 +2,9 @@
  * The font library's files (#1916): the families the app ships under `resources/font-library/`, read and checked
  * against `library.json`, and any other family on Fontsource, downloaded from its pinned npm package on jsDelivr: the
  * variable build when there is one, else the static one, a file for each weight. Either way a family arrives as files
- * with the licence they come with, ready to import into a project; nothing is written here. Downloads go only to Fontsource and jsDelivr, through safeFetch over HTTPS, without
- * credentials or redirects, and are read no further than their caps.
+ * with the licence they come with, ready to import into a project; nothing is written here. Downloads go only to
+ * Fontsource and jsDelivr, through safeFetch over HTTPS, without credentials or redirects, and are read no further than
+ * their caps.
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
