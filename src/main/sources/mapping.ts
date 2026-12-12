@@ -27,7 +27,6 @@ import {
 import { withoutArticleForms } from '@shared/richtext';
 
 export { oneLine };
-import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import {
@@ -60,11 +59,6 @@ const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
 /** A day, alone or with its time of day as its hours and minutes: what a date field that includes a time reads. */
 const DAY_TIME =
   /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
-
-/** HTML as plain text: tags gone, character references read. */
-export function plainText(v: string): string {
-  return decodeEntities(v.replace(/<[^>]*>/g, ' '));
-}
 
 /** A scalar as text, or undefined for anything else (an object, a list). */
 function text(v: unknown): string | undefined {
@@ -657,7 +651,9 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
  * A record as an entry: each detail read where the mapping says, else where the kind of source reads it. `fields` are
  * the collection's custom fields: a value the mapping reads for a field the collection lacks is refused, so a typo is
  * said instead of dropped. `read` is where the record's formatted text was shown, for its relative links, and counts
- * the links in it whose address cannot be kept.
+ * the links in it whose address cannot be kept. A title, excerpt and search title and description are plain text as the
+ * record holds them (#5563): "Why x <y> matters" keeps its `<y>`. A kind of source whose own are HTML reads them as text
+ * in its view (wordpressView), and a feed's reader does so for its own.
  */
 export function mapRecord(
   item: unknown,
@@ -676,7 +672,7 @@ export function mapRecord(
   const title = text(at('title'));
   if (!title?.trim()) throw new MappingError(`${where} has no title at ${mapping.title ?? 'the path its title is read from'}`);
   // An ID is never cut short: two records whose IDs began alike would be one entry.
-  const r: NormalizedRecord = { externalId: id.trim(), title: oneLine(plainText(title), 200) };
+  const r: NormalizedRecord = { externalId: id.trim(), title: oneLine(title, 200) };
   const slug = text(at('slug'));
   if (slug?.trim()) r.slug = slug.trim().slice(0, 400);
   // A date there that cannot be read is said, never left for the sync's own day to stand in for it.
@@ -697,7 +693,7 @@ export function mapRecord(
   const author = text(at('author'));
   if (author?.trim()) r.author = oneLine(author, 80);
   const excerpt = text(at('excerpt'));
-  if (excerpt?.trim()) r.excerpt = oneLine(plainText(excerpt), 320);
+  if (excerpt?.trim()) r.excerpt = oneLine(excerpt, 320);
   const image = at('featuredImageUrl');
   if (image !== undefined && image !== null && image !== '') {
     const alt = text(at('featuredImageAlt'));
@@ -715,9 +711,9 @@ export function mapRecord(
   if (body?.length) r.body = body;
   const seo: RecordSeo = {};
   const seoTitle = text(at('seoTitle'));
-  if (seoTitle?.trim()) seo.title = oneLine(plainText(seoTitle), TEXT_LIMITS.seoTitle);
+  if (seoTitle?.trim()) seo.title = oneLine(seoTitle, TEXT_LIMITS.seoTitle);
   const description = text(at('description'));
-  if (description?.trim()) seo.description = oneLine(plainText(description), TEXT_LIMITS.pageDescription);
+  if (description?.trim()) seo.description = oneLine(description, TEXT_LIMITS.pageDescription);
   const canonical = at('canonical');
   if (!absent(canonical)) {
     const checked = checkCanonicalUrl(text(canonical) ?? '');
