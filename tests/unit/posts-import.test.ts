@@ -991,7 +991,16 @@ describe('planning an import', () => {
       noId('Shadow', 'https://old.example/?p=41', ''),
       item(41, { title: 'Owner', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' }),
       noId('Twin one', 'https://old.example/?p=50', ''),
-      noId('Twin two', 'https://old.example/?p=50', '')
+      noId('Twin two', 'https://old.example/?p=50', ''),
+      // Nor by an address under another folder, which may be another installation, or one naming an attachment or
+      // another post type; a link before a guid, and the installation's address without its slash.
+      noId('Shop', 'https://old.example/shop/?p=60', ''),
+      noId('Gallery', 'https://old.example/?p=61&attachment_id=9', ''),
+      noId('Book', 'https://old.example/?post_type=book&p=62', ''),
+      noId('Linked', 'https://old.example?p=70', 'https://old.example/?p=71'),
+      // One with no address at all, the twelfth post, takes no key a post's ID gives: never the key of post 12.
+      noId('Nameless', '', ''),
+      item(12, { title: 'First', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' })
     ]);
     const read = (s: ProjectState) => readWordPress(file, readerPages(s), undefined, knownPosts(s), true);
     const source = await read(site());
@@ -1002,10 +1011,16 @@ describe('planning an import', () => {
       ['Shadow', undefined],
       ['Owner', '41'],
       ['Twin one', undefined],
-      ['Twin two', undefined]
+      ['Twin two', undefined],
+      ['Shop', undefined],
+      ['Gallery', undefined],
+      ['Book', undefined],
+      ['Linked', '70'],
+      ['Nameless', undefined],
+      ['First', '12']
     ]);
     const first = selectPlan(planPostImport(site(), source, '2026-11-24'), 'skip');
-    const again = 'Importing this export again will add this post again, because the export gives it no ID.';
+    const again = 'Importing the same file again will add this post again, because the file gives it no ID.';
     expect(first.posts.map((p) => [p.title, p.notes.includes(again)])).toEqual([
       ['Worth a thousand words', false],
       ['Elements', false],
@@ -1013,12 +1028,28 @@ describe('planning an import', () => {
       ['Shadow', true],
       ['Owner', false],
       ['Twin one', true],
-      ['Twin two', true]
+      ['Twin two', true],
+      ['Shop', true],
+      ['Gallery', true],
+      ['Book', true],
+      ['Linked', false],
+      ['Nameless', true],
+      ['First', false]
     ]);
+    expect(first.posts.flatMap((p) => p.notes.filter((n) => /doesn’t say which website/.test(n)))).toEqual([]);
     const { after } = commit(site(), source);
     // Imported again and skipping what is here, only the posts with no ID come in a second time.
     const plan = planPostImport(after, await read(after), '2026-11-24');
-    expect(plan.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual(['Borrowed', 'Shadow', 'Twin one', 'Twin two']);
+    expect(plan.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual([
+      'Borrowed',
+      'Shadow',
+      'Twin one',
+      'Twin two',
+      'Shop',
+      'Gallery',
+      'Book',
+      'Nameless'
+    ]);
     expect(plan.pages.map((p) => [p.title, !!p.existing])).toEqual([['Visit us', true]]);
     expect(selectPlan(plan, 'skip').pages).toEqual([]);
   });

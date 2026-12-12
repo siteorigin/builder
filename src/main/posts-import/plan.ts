@@ -1729,10 +1729,10 @@ export function planPostImport(
     const { slug, wanted } = slugs[i];
     const entryRoute = `${route}${slug}/`;
     const was = already.get(p.key);
-    // A post the import can't record where it came from is never known again (#5559): importing the export again adds it.
+    // A post the import can't record where it came from is never known again (#5559): importing the file again adds it.
     if (!was && source.kind === 'wordpress' && !importedFrom(source, p).imported)
       notes.push(
-        `Importing this export again will add this post again, because ${p.postId ? 'the export doesn’t say which website it is from' : 'the export gives it no ID'}.`
+        `Importing the same file again will add this post again, because ${p.postId ? 'the file doesn’t say which website it is from' : 'the file gives it no ID'}.`
       );
     const title = clip(p.title || 'Untitled post', 200);
     if (title.cut) notes.push('Its title was shortened to 200 characters.');
