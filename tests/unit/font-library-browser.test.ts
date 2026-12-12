@@ -434,7 +434,7 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
             rows.map((r) => (r as unknown as { getAttribute(n: string): string | null }).getAttribute('data-font-library'))
           )
       )
-      .toContain('bebas-neue');
+      .toEqual(['bebas-neue']);
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'All', exact: true }).click();
     // Its preview names the same weights.
     await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('lato');

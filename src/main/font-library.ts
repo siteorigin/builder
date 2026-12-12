@@ -214,24 +214,50 @@ async function newestRelease(name: string, fetcher: SafeFetch, signal?: AbortSig
   return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
 }
 
-/** Run `fn` on each item, `limit` at a time, the results in the items' order; the first failure is the one thrown. */
+/**
+ * Run `fn` on each item, `limit` at a time, the results in the items' order. The first failure stops the rest from
+ * starting, and is the one thrown once those running have settled.
+ */
 async function pooled<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
+  let failed = false;
   const worker = async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i]);
+      try {
+        out[i] = await fn(items[i]);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const settled = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const failure = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failure) throw failure.reason;
   return out;
 }
 
-/** The order a static family's weights are taken in when not all fit: Regular and Bold, then those nearest them. */
+/**
+ * The order a static family's weights are taken in when not all fit: the weight nearest Regular (the lighter of two as
+ * near), the one nearest Bold of the rest (the heavier of two, as a browser picks for bold), then the others by how
+ * near they are to either, lighter first.
+ */
 export function weightPriority(weights: readonly number[]): number[] {
+  const rest = [...new Set(weights)].sort((a, b) => a - b);
+  const take = (target: number, heavier: boolean) => {
+    if (!rest.length) return [];
+    let best = 0;
+    for (let i = 1; i < rest.length; i++) {
+      const d = Math.abs(rest[i] - target) - Math.abs(rest[best] - target);
+      if (d < 0 || (d === 0 && heavier)) best = i;
+    }
+    return rest.splice(best, 1);
+  };
+  const first = [...take(400, false), ...take(700, true)];
   const near = (w: number) => Math.min(Math.abs(w - 400), Math.abs(w - 700));
-  return [...weights].sort((a, b) => near(a) - near(b) || a - b);
+  return [...first, ...rest.sort((a, b) => near(a) - near(b) || a - b)];
 }
 
 /** A static family's faces cut to the library's caps, and what was kept: each weight's upright, and its italic. */
@@ -296,22 +322,26 @@ export function fitFaces(faces: readonly LibraryFace[], size: (file: string) => 
 }
 
 /** Weights by number, as a sentence holds them: "weight 400", "weights 400 and 700", "weights 300, 400 and 700". */
-const listWeights = (ws: readonly number[]) =>
-  ws.length > 1 ? `weights ${ws.slice(0, -1).join(', ')} and ${ws[ws.length - 1]}` : `weight ${ws[0]}`;
+const listWeights = (ws: readonly number[]) => `${ws.length > 1 ? 'weights' : 'weight'} ${andList(ws)}`;
+
+/** Numbers as a sentence lists them: "400", "400 and 700", "300, 400 and 700". */
+const andList = (ns: readonly number[]) => (ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : String(ns[0]));
 
 /** What the author is told of a static family cut to the caps: the faces it came with. */
 function cutNote(family: string, fit: FittedFaces, italic: boolean): string {
-  const uprights = fit.upright.length ? listWeights(fit.upright) : '';
-  const italics = !fit.italic.length
-    ? italic && uprights
-      ? ', without italics'
-      : ''
-    : !uprights
-      ? `italic ${listWeights(fit.italic)}`
-      : fit.italic.length < fit.upright.length
-        ? `, with italics for ${fit.italic.join(', ').replace(/, (\d+)$/, ' and $1')} only`
-        : ', with italics';
-  return `${family} came with ${uprights}${italics}: its other faces are more than the font library adds at once.`;
+  const { upright, italic: italics } = fit;
+  const same = italics.length === upright.length && italics.every((w) => upright.includes(w));
+  const within = italics.every((w) => upright.includes(w));
+  const faces = !upright.length
+    ? `italic ${listWeights(italics)}`
+    : !italics.length
+      ? `${listWeights(upright)}${italic ? ', without italics' : ''}`
+      : same
+        ? `${listWeights(upright)}, with italics`
+        : within
+          ? `${listWeights(upright)}, with italics for ${andList(italics)} only`
+          : `${listWeights(upright)}, and italic ${listWeights(italics)}`;
+  return `${family} came with ${faces}: its other faces are more than the font library adds at once.`;
 }
 
 /** The size of each file of a package, by its path in the package (`files/lato-latin-400-normal.woff2`). */
@@ -378,11 +408,13 @@ export async function planFamily(
     ? [...new Set(meta.weights.filter((w): w is number => Number.isInteger(w) && w >= 1 && w <= 1000))].sort((a, b) => a - b)
     : [];
   if (fixed && !weights.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
-  // A static family has a stylesheet for each weight, upright and italic; a variable one, one for each.
+  // A static family has a stylesheet for each weight and style it has, which its package's list of files says: not
+  // every weight has an italic (Cardo's 700 has none). A variable one has one stylesheet for each style.
+  const sizes = fixed ? await packageSizes(pkg, fetcher, signal) : null;
   const sheets =
     pick.css ??
-    (fixed
-      ? weights.flatMap((w) => [`${w}.css`, ...(italic ? [`${w}-italic.css`] : [])])
+    (sizes
+      ? weights.flatMap((w) => [`${w}.css`, ...(italic ? [`${w}-italic.css`] : [])]).filter((sheet) => sizes.has(sheet))
       : ['index.css', ...(italic ? ['wght-italic.css'] : [])]);
   const css = await pooled(sheets, DOWNLOADS, async (sheet) =>
     (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8')
@@ -391,15 +423,19 @@ export async function planFamily(
   for (const text of css) for (const f of facesFromCss(id, text, pick.subsets)) if (!faces.some((x) => x.file === f.file)) faces.push(f);
   if (!faces.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
   let note: string | undefined;
-  if (fixed) {
+  if (sizes) {
     // Every weight comes when they all fit; otherwise those nearest Regular and Bold, and the author is told which.
-    const sizes = await packageSizes(pkg, fetcher, signal);
     const missing = faces.find((f) => !sizes.has(`files/${f.file}`));
     if (missing) throw new FontLibraryError(`Fontsource does not say how large ${missing.file} is. Try again later.`);
     const fit = fitFaces(faces, (file) => sizes.get(`files/${file}`)!);
     if (!fit.faces.length) throw new FontLibraryError(`${meta.family} is larger than the font library adds at once.`);
+    if (fit.cut)
+      note = cutNote(
+        meta.family,
+        fit,
+        faces.some((f) => f.style === 'italic')
+      );
     faces = fit.faces;
-    if (fit.cut) note = cutNote(meta.family, fit, italic);
   }
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
   const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
@@ -487,7 +523,8 @@ function cachedPlan(id: string, fetcher: SafeFetch): Promise<FamilyPlan> {
   if (!p) {
     p = planFamily({ id }, fetcher);
     plans.set(id, p);
-    p.catch(() => plans.delete(id));
+    // Forgotten when it fails, unless a newer plan has taken its place since.
+    p.catch(() => plans.get(id) === p && plans.delete(id));
     if (plans.size > 64) plans.delete(plans.keys().next().value!);
   }
   return p;
@@ -659,7 +696,8 @@ export async function previewFamily(
       if (!p) {
         p = fetchLimited(`${JSDELIVR_NPM}${plan.package}/files/${face.file}`, FILE_MAX, fetcher, undefined, FONT_FILE);
         previews.set(key, p);
-        p.catch(() => previews.delete(key));
+        const mine = p;
+        p.catch(() => previews.get(key) === mine && previews.delete(key));
         if (previews.size > 32) previews.delete(previews.keys().next().value!);
       }
       return { file: face.file, bytes: await p, ...range(face) };

@@ -390,6 +390,10 @@ function testSans(
     subsets?: string[];
     size?: (file: string) => number;
     variable?: boolean;
+    /** Stylesheets the package lacks, as `700-italic`: Cardo has no italic Bold. */
+    lacks?: string[];
+    /** A file the package's list of files leaves out. */
+    unsized?: string;
     extra?: Record<string, Buffer | string | number>;
   } = {}
 ) {
@@ -413,9 +417,11 @@ function testSans(
       )
       .join('\n');
   const styles = italic ? ['normal', 'italic'] : ['normal'];
-  const all = weights.flatMap((w) =>
-    styles.flatMap((style) => subsets.map((subset) => ({ subset, w, style, file: fileOf(subset, w, style) })))
-  );
+  const sheetName = (w: number, style: string) => `${w}${style === 'italic' ? '-italic' : ''}`;
+  const sheets = weights
+    .flatMap((w) => styles.map((style) => ({ w, style })))
+    .filter((x) => !opts.lacks?.includes(sheetName(x.w, x.style)));
+  const all = sheets.flatMap(({ w, style }) => subsets.map((subset) => ({ subset, w, style, file: fileOf(subset, w, style) })));
   const stand = readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2'));
   const bytesOf = (f: (typeof all)[number]) => {
     const real = noto.find((n) => n.file === `noto-sans-jp-${f.subset}-${f.w}-${f.style}.woff2`);
@@ -436,16 +442,17 @@ function testSans(
       category: 'sans-serif',
       license: { type: 'OFL-1.1' }
     }),
-    ...Object.fromEntries(
-      weights.flatMap((w) => styles.map((style) => [`${base}${w}${style === 'italic' ? '-italic' : ''}.css`, sheet(w, style)]))
-    ),
+    ...Object.fromEntries(sheets.map(({ w, style }) => [`${base}${sheetName(w, style)}.css`, sheet(w, style)])),
     'https://data.jsdelivr.com/v1/packages/npm/@fontsource/test-sans@3.0.0?structure=flat': JSON.stringify({
       type: 'npm',
       name: '@fontsource/test-sans',
       version: '3.0.0',
       files: [
         { name: '/metadata.json', size: 300 },
-        ...all.map((f) => ({ name: `/files/${f.file}`, size: opts.size ? opts.size(f.file) : bytesOf(f).length }))
+        ...sheets.map(({ w, style }) => ({ name: `/${sheetName(w, style)}.css`, size: 900 })),
+        ...all
+          .filter((f) => f.file !== opts.unsized)
+          .map((f) => ({ name: `/files/${f.file}`, size: opts.size ? opts.size(f.file) : bytesOf(f).length }))
       ]
     }),
     [`${base}LICENSE`]: 'Copyright Test Sans Authors\n\nSIL Open Font License, Version 1.1',
@@ -485,10 +492,51 @@ describe('a static family from Fontsource (#5568)', () => {
   });
 
   it('comes as a single weight when that is all it has', async () => {
-    const { fetcher } = testSans({ weights: [400] });
+    const { fetcher, asked } = testSans({ weights: [700] });
     const plan = await lib.planFamily({ id: 'test-sans' }, fetcher);
-    expect(facesOf(plan)).toEqual(['400 normal']);
+    expect(plan.faces.map((f) => [f.file, f.weight, f.style])).toEqual([
+      ['test-sans-latin-700-normal.woff2', '700', 'normal'],
+      ['test-sans-latin-ext-700-normal.woff2', '700', 'normal']
+    ]);
     expect(plan.note).toBeUndefined();
+    expect(asked.filter((a) => a.url.endsWith('.css')).map((a) => a.url.split('/').pop())).toEqual(['700.css']);
+  });
+
+  it('asks only for the stylesheets its package has, when a weight has no italic', async () => {
+    // As Cardo: 400, 400 italic and 700, with no 700 italic.
+    const { fetcher, asked } = testSans({ weights: [400, 700], italic: true, lacks: ['700-italic'] });
+    const plan = await lib.planFamily({ id: 'test-sans' }, fetcher);
+    expect(facesOf(plan)).toEqual(['400 normal', '400 italic', '700 normal']);
+    expect(plan.note).toBeUndefined();
+    expect(asked.some((a) => a.url.endsWith('700-italic.css'))).toBe(false);
+  });
+
+  it('finds static families in Fontsource’s whole catalogue, not only its variable ones', async () => {
+    const row = {
+      id: 'lato',
+      family: 'Lato',
+      subsets: ['latin', 'latin-ext'],
+      weights: [100, 300, 400, 700, 900],
+      styles: ['italic', 'normal'],
+      defSubset: 'latin',
+      variable: false,
+      category: 'sans-serif',
+      license: 'OFL-1.1',
+      type: 'google'
+    };
+    const { fetcher, asked } = fakeFontsource({ 'https://api.fontsource.org/v1/fonts': JSON.stringify([row]) });
+    expect(await lib.fontsourceListing(fetcher)).toEqual([
+      {
+        id: 'lato',
+        family: 'Lato',
+        category: 'sans-serif',
+        subsets: ['latin', 'latin-ext'],
+        italic: true,
+        weights: [100, 300, 400, 700, 900],
+        variable: false
+      }
+    ]);
+    expect(asked.map((a) => a.url)).toEqual(['https://api.fontsource.org/v1/fonts']);
   });
 
   it('comes as its variable build when Fontsource has both, asking nothing of the static one', async () => {
@@ -499,21 +547,34 @@ describe('a static family from Fontsource (#5568)', () => {
       'https://data.jsdelivr.com/v1/packages/npm/@fontsource-variable/test-sans/resolved',
       'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-sans@9.9.9/metadata.json'
     ]);
-    // And the variable families keep coming from their variable package.
-    const mono = testMono();
+    // And a variable family keeps coming whole from its variable package, though a static one is there too.
+    const mono = testMono({
+      'https://data.jsdelivr.com/v1/packages/npm/@fontsource/test-mono/resolved': JSON.stringify({ version: '1.0.0' })
+    });
     expect((await lib.planFamily({ id: 'test-mono' }, mono.fetcher)).package).toBe('@fontsource-variable/test-mono@1.2.3');
     expect(mono.asked.some((a) => a.url.includes('/@fontsource/'))).toBe(false);
   });
 
   it('never falls back to the static build when asking for the variable one failed for another reason', async () => {
-    const sans = testSans();
-    const fetcher: SafeFetch = async (url, init) => (url.includes('@fontsource-variable/') ? answered(url, 503) : sans.fetcher(url, init));
-    await expect(lib.planFamily({ id: 'test-sans' }, fetcher)).rejects.toThrow(
-      'Fontsource could not send resolved (error 503). Try again later.'
-    );
-    expect(sans.asked).toEqual([]);
+    for (const status of [503, 429]) {
+      const sans = testSans();
+      const fetcher: SafeFetch = async (url, init) =>
+        url.includes('@fontsource-variable/') ? answered(url, status) : sans.fetcher(url, init);
+      await expect(lib.planFamily({ id: 'test-sans' }, fetcher)).rejects.toThrow(
+        `Fontsource could not send resolved (error ${status}). Try again later.`
+      );
+      expect(sans.asked).toEqual([]);
+    }
     // Nor when neither build exists.
     await expect(lib.planFamily({ id: 'no-such-family' }, fakeFontsource({}).fetcher)).rejects.toThrow('Fontsource has no no-such-family.');
+  });
+
+  it('takes the weights nearest Regular and Bold, each on its own, before the rest', () => {
+    expect(lib.weightPriority([100, 200, 300, 400, 500, 600, 700, 800, 900])).toEqual([400, 700, 300, 500, 600, 800, 200, 900, 100]);
+    // 800 is the nearest Bold, though 300 and 500 are as near Regular.
+    expect(lib.weightPriority([300, 400, 500, 800])).toEqual([400, 800, 300, 500]);
+    expect(lib.weightPriority([350, 450, 650, 750])).toEqual([350, 750, 450, 650]);
+    expect(lib.weightPriority([900])).toEqual([900]);
   });
 
   it('brings the weights nearest Regular and Bold first when the whole family is larger than the library adds, and says which came', async () => {
@@ -535,6 +596,23 @@ describe('a static family from Fontsource (#5568)', () => {
       'Test Sans came with weights 400 and 700, with italics for 400 only: its other faces are more than the font library adds at once.'
     );
 
+    // At 5 MB a file only two faces fit, and both are upright: Bold before Regular's italic.
+    lib.resetFontLibraryCaches();
+    const biggest = testSans({ weights, italic: true, size: () => 5_000_000 });
+    const two = await lib.planFamily({ id: 'test-sans' }, biggest.fetcher);
+    expect(facesOf(two)).toEqual(['400 normal', '700 normal']);
+    expect(two.note).toBe(
+      'Test Sans came with weights 400 and 700, without italics: its other faces are more than the font library adds at once.'
+    );
+
+    // Sizes are each file's own: past Regular's large files, the small ones of the weights nearest it still fit.
+    lib.resetFontLibraryCaches();
+    const uneven = testSans({
+      weights: [100, 300, 400, 500],
+      size: (f) => (f.includes('-400-') ? 10_000_000 : f.includes('-100-') ? 4_000_000 : 1_000_000)
+    });
+    expect(facesOf(await lib.planFamily({ id: 'test-sans' }, uneven.fetcher))).toEqual(['300 normal', '400 normal', '500 normal']);
+
     // A family of none but large files is refused before anything downloads.
     lib.resetFontLibraryCaches();
     const huge = testSans({ weights: [400], size: () => 13_000_000 });
@@ -545,21 +623,19 @@ describe('a static family from Fontsource (#5568)', () => {
   });
 
   it('keeps to the library’s 256 files, Regular and Bold first, when its characters come in many pieces', async () => {
-    // As a static Japanese family: 120 numbered pieces and Latin for each weight, so two weights are all that fit.
-    const subsets = [...Array.from({ length: 120 }, (_, i) => String(i)), 'latin'];
-    const { fetcher } = testSans({ weights: [100, 400, 700, 900], subsets, size: () => 1000 });
+    // As a static Japanese family: 127 numbered pieces and Latin for each weight, so two weights fill the 256 files.
+    const subsets = [...Array.from({ length: 127 }, (_, i) => String(i)), 'latin'];
+    const { fetcher } = testSans({ weights: [100, 400, 800, 900], subsets, size: () => 1000 });
     const plan = await lib.planFamily({ id: 'test-sans' }, fetcher);
-    expect(facesOf(plan)).toEqual(['400 normal', '700 normal']);
-    expect(plan.faces).toHaveLength(242);
-    expect(plan.note).toBe('Test Sans came with weights 400 and 700: its other faces are more than the font library adds at once.');
+    expect(facesOf(plan)).toEqual(['400 normal', '800 normal']);
+    expect(plan.faces).toHaveLength(256);
+    expect(plan.note).toBe('Test Sans came with weights 400 and 800: its other faces are more than the font library adds at once.');
   });
 
   it('refuses a family whose files Fontsource does not size, before downloading any', async () => {
-    const { fetcher, asked } = testSans({
-      extra: { 'https://data.jsdelivr.com/v1/packages/npm/@fontsource/test-sans@3.0.0?structure=flat': JSON.stringify({ files: [] }) }
-    });
+    const { fetcher, asked } = testSans({ unsized: 'test-sans-latin-ext-700-normal.woff2' });
     await expect(lib.planFamily({ id: 'test-sans' }, fetcher)).rejects.toThrow(
-      'Fontsource does not say how large test-sans-latin-400-normal.woff2 is. Try again later.'
+      'Fontsource does not say how large test-sans-latin-ext-700-normal.woff2 is. Try again later.'
     );
     expect(asked.some((a) => a.url.includes('/files/'))).toBe(false);
   });
@@ -620,7 +696,13 @@ describe('a static family from Fontsource (#5568)', () => {
       family: 'Test Sans',
       note: 'Test Sans came with weights 400 and 700: its other faces are more than the font library adds at once.'
     });
-    expect(r.assetIds).toHaveLength(4);
+    expect(r.assetIds!.map((id) => c.session!.state.assets.assets[id].originalName).sort()).toEqual([
+      'test-sans-latin-400-normal.woff2',
+      'test-sans-latin-700-normal.woff2',
+      'test-sans-latin-ext-400-normal.woff2',
+      'test-sans-latin-ext-700-normal.woff2'
+    ]);
+    expect(sans.asked.some((a) => a.url.includes('-300-'))).toBe(false);
   });
 
   it('previews in its Regular, and its facts list the weights it has', async () => {
@@ -635,6 +717,14 @@ describe('a static family from Fontsource (#5568)', () => {
       { resources: process.cwd(), fetch: fetcher, text: 'Łódź' }
     );
     expect(own.files.map((f) => f.file).sort()).toEqual(['test-sans-latin-400-normal.woff2', 'test-sans-latin-ext-400-normal.woff2']);
+    // A family without a Regular previews in the weight nearest it.
+    lib.resetFontLibraryCaches();
+    const light = testSans({ weights: [100, 350, 700] });
+    const p2 = await lib.previewFamily(
+      { source: 'fontsource', id: 'test-sans' },
+      { resources: process.cwd(), fetch: light.fetcher, text: 'Łódź' }
+    );
+    expect(p2.files.map((f) => f.weight)).toEqual(['350', '350']);
   });
 });
 
