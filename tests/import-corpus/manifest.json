@@ -211,10 +211,7 @@
       "reader": "web-page",
       "expect": {
         "cases": 1792,
-        "refused": 1214
-      },
-      "known": {
-        "refusals": 5561
+        "refused": 1149
       }
     },
     {

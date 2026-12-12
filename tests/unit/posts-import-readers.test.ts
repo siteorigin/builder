@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { LinkValue } from '@shared/types';
-import { linkFromTarget } from '@shared/richtext';
+import { linkFromTarget, richTextToPlain } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
 import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '@shared/html-reader';
 import { reportNotes } from '../../src/main/posts-import/notes';
@@ -148,19 +148,113 @@ describe('the HTML reader', () => {
     ).toEqual([...quote('Words'), { type: 'image', assetId: 'm:b.jpg', alt: '' }]);
   });
 
-  it('drops scripts, styles, frames, forms and event handlers, and counts them', () => {
+  it('drops scripts, styles, frames, form controls and event handlers, and counts them', () => {
     const report = emptyReport();
     const blocks = htmlToRichText(
       '<p onload="steal()">Safe</p><script>alert(1)</script><style>p{}</style><iframe src="https://evil.example/x"></iframe><form><input name=a>Pay</form><object data="https://x/y.swf"><p>no</p></object><p><a href="javascript:alert(1)">click</a></p><svg><script>x</script></svg>',
       opts(),
       report
     );
+    // A form's own words stay (#5561): only its field is left out.
     expect(blocks).toEqual([
       { type: 'p', spans: [{ text: 'Safe' }] },
+      { type: 'p', spans: [{ text: 'Pay' }] },
       { type: 'p', spans: [{ text: 'click' }] }
     ]);
-    expect(report).toMatchObject({ scripts: 2, forms: 1, droppedLinks: 1 });
+    expect(report).toMatchObject({ scripts: 2, forms: 1, drawings: 1, droppedLinks: 1 });
     expect(report.embeds.sort()).toEqual(['https://evil.example/x', 'https://x/y.swf']);
+  });
+
+  it('ends what it leaves out where a browser ends it, never inside a template or a drawing’s own text (#5561)', () => {
+    const plain = (html: string) => htmlToPlain(html, {});
+    // A page's head breaking out of a drawing ends it, and is then nothing, as a browser ignores it.
+    expect(plain('<svg><head></svg><p>Article</p>')).toBe('Article');
+    // A template's content, inside what is left out, ends nothing.
+    expect(plain('<button><template><button>Preview</button></template>Submit</button><p>Article</p>')).toBe('Article');
+    expect(plain('<div><button><template></div><p>Draft copy</p></template>Submit</button><p>Article</p></div>')).toBe('Article');
+    expect(plain('<div><template></div>X</template>Y</div>')).toBe('Y');
+    // A drawing's CDATA is its text, whatever markup it seems to hold.
+    expect(plain('<svg><text><![CDATA[> <p>Drawing label</p>]]></text></svg><p>Article</p>')).toBe('Article');
+    // Only a drawing's own CDATA is read whole, and a drawing's own `<template>` is no template.
+    expect(plain('<svg><foreignObject><div><![CDATA[> </div></foreignObject></svg><p>Article</p>')).toBe('Article');
+    expect(plain('<svg><template><p>Article</p></template></svg>')).toBe('Article');
+    // A drawing inside a page's markup inside a drawing has CDATA of its own, a template there is a page's, and a page's
+    // element breaking out of the inner drawing stays in the outer one; one in a button stays the button's.
+    expect(
+      plain('<svg><foreignObject><svg><![CDATA[> </foreignObject></svg><p>Decoy</p>]]></svg></foreignObject></svg><p>Article</p>')
+    ).toBe('Article');
+    expect(plain('<div><svg><foreignObject><template></div><p>Draft</p></template></foreignObject></svg><p>Article</p></div>')).toBe(
+      'Article'
+    );
+    expect(plain('<svg><foreignObject><svg><p>in</p></svg></foreignObject></svg><p>Article</p>')).toBe('Article');
+    expect(plain('<button><svg><path></svg><p>label</p></button><p>Article</p>')).toBe('Article');
+    // A drawing's own button ends no button, and CDATA right inside a foreign object is the drawing's.
+    expect(plain('<button><svg><template><button/>Label</template></svg></button><p>Article</p>')).toBe('Article');
+    expect(plain('<svg><foreignObject><![CDATA[></svg>Draft]]></foreignObject></svg><p>Article</p>')).toBe('Article');
+    // A table's end tag ends a cell around a drawing's page markup; a page's element breaking out of a drawing in a
+    // template leaves its CDATA the page's.
+    expect(plain('<table><tr><td><svg><foreignObject><span></td></tr></table><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><svg><p><title><![CDATA[></title></template><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><svg></p><![CDATA[></template><p>Keep</p>')).toBe('Keep');
+    expect(plain('<button><template><svg></p><![CDATA[></template></button><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><svg><foreignObject><svg><p></template><p>Keep</p>')).toBe('Keep');
+    // A drawing's style is markup, not text; a page's element inside a drawing never closes at once; a template there
+    // keeps even the drawing's end tag in it; a head left open ends at the body; a title's text is text.
+    expect(plain('<svg><style></svg><p>Keep</p><style></style>')).toBe('Keep');
+    expect(plain('<svg><foreignObject><div/><![CDATA[></div></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    expect(plain('<svg><foreignObject><template></svg>Draft</template></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    expect(plain('<head><meta charset="utf-8"><body><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><title><svg><template></p></template><style></title></template><p>Keep</p>')).toBe('Keep');
+    // However long a tag's name, none of it is read as an attribute, and only its ASCII letters are folded; a
+    // non-breaking space is part of it.
+    expect(plain('<button\u00a0>Keep</button\u00a0>')).toBe('Keep');
+    const long = `x-${'_'.repeat(62)}hidden`;
+    expect(htmlToPlain(`<${long}>Article</${long}>`, {})).toBe('Article');
+    expect(plain('<lin\u212a>Shown</lin\u212a>')).toBe('Shown');
+    // Many templates inside a drawing are read in about the time their length takes.
+    const started = performance.now();
+    expect(plain(`<svg>${'<template>'.repeat(500)}${'<g/>'.repeat(5000)}</svg><p>ok</p>`)).toBe('ok');
+    expect(performance.now() - started).toBeLessThan(1000);
+    // A tag's name runs to a space, a slash or its end: a custom element is no text area.
+    expect(plain('<div><textarea_shell-widget>Shown</textarea_shell-widget></div>')).toBe('Shown');
+    // A page's body breaking out of a drawing is nothing, as its head is.
+    expect(plain('<svg><body></svg><p>Article</p>')).toBe('Article');
+    // A menu ends at a field.
+    expect(plain('<p><select><option>A<keygen>B</p>')).toBe('B');
+    // Table parts with no table around them stay where they are.
+    expect(plain('<p>Article</p><tr><tbody>')).toBe('Article');
+    expect(plain('<p>Article</p><tbody><table>')).toBe('Article');
+    // A menu ends at a table's part only in a table.
+    expect(plain('<p>Before<select><option>A<td>B</select>After</p>')).toBe('BeforeAfter');
+  });
+
+  it('reads a table’s parts where a browser puts them (#5561)', () => {
+    const plain = (html: string) => richTextToPlain(htmlToRichText(html, opts()));
+    // A section ends the row and section open before it.
+    expect(plain('<table><thead><tr><th>A</th><tbody><tr><td>B</td></tr></table>')).toBe('A\nB');
+    // A table started straight in a table ends the one open.
+    expect(plain('<table><table><tr><td>Hours</td></tr></table></table>')).toBe('Hours');
+    // What is written straight into a table, a non-breaking space with it, is shown before it, and a cell after it is
+    // the table's again.
+    expect(plain('<table><span>First</span>&nbsp;<span>Second</span><tr><td>Cell</td></tr></table>')).toBe('First Second\n\nCell');
+    expect(plain('<table><tr><div>Above<td>Cell</td></tr></table>')).toBe('Above\n\nCell');
+    // Parts written with no table around them are read where they are.
+    expect(plain('<tbody><tbody><tr><td>x</td></tr>')).toBe('x');
+    expect(plain('<tr><td>a</td></tr><tr><td>b</td></tr>')).toBe('ab');
+    // A table within a cell stays in it.
+    expect(plain('<table><tr><td>a<table><tr><td>in</td></tr></table>b</td></tr></table>')).toBe('a\nin\nb');
+  });
+
+  it('keeps a form’s words as a block of their own, and counts each control it leaves out, never a hidden field (#5561)', () => {
+    expect(richTextToPlain(htmlToRichText('<form>Hours</form>After', opts()))).toBe('Hours\n\nAfter');
+    const report = emptyReport();
+    htmlToRichText(
+      '<form><input name="q"><input type="hidden" name="t"><textarea>x</textarea><select><option>a</select><button>Go</button></form>',
+      opts(),
+      report
+    );
+    expect(report.forms).toBe(4);
+    expect(reportNotes(report)).toContain('Left out 4 form fields and buttons.');
   });
 
   it("keeps a block of code's language from the class a highlighter reads, the code's before the block's (#2236)", () => {

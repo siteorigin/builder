@@ -20,7 +20,7 @@ export function reportNotes(r: HtmlReport): string[] {
     out.push(
       `Kept ${count(r.embedLinks, 'embedded video or post', 'embedded videos and posts')} as a link to ${r.embedLinks === 1 ? 'it' : 'them'}.`
     );
-  if (r.forms) out.push(`Removed ${count(r.forms, 'form', 'forms')}.`);
+  if (r.forms) out.push(`Left out ${count(r.forms, 'form field or button', 'form fields and buttons')}.`);
   if (r.tables) out.push(`${cap(count(r.tables, 'table', 'tables'))} too large for a post’s table became plain lines of text.`);
   if (r.tablePictures)
     out.push(

@@ -9,6 +9,7 @@ import { richTextToPlain } from '@shared/richtext';
 import type { RichText } from '@shared/types';
 import {
   EMPTY_PAGE,
+  leftOutPage,
   displayBy,
   linkedStyles,
   displayRules,
@@ -479,5 +480,103 @@ describe('reading a published web page (#5395)', () => {
       {}
     );
     expect(richTextToPlain(wrapped.pages![0].body)).toBe('The desktop view.');
+  });
+});
+
+describe('reading the text a browser shows of malformed HTML (#5561)', () => {
+  const read = async (html: string) => richTextToPlain((await readWebPage(html, 'https://x.example/a', {})).pages![0].body);
+
+  it('ends an element it leaves out where a browser ends it, so what follows comes in', async () => {
+    // An SVG left open ends at the first HTML block after it, and at the end of a table around it.
+    expect(await read('<p>a</p><svg>x<p>after the drawing</p>')).toBe('a\n\nafter the drawing');
+    expect(await read('<table><caption><svg>foo</table>bar')).toContain('bar');
+    // A button left open ends at the end of an element around it: what is after it in the page still comes in.
+    expect(await read('<p>x</p><b><button>foo</b>bar<p>after</p>')).toBe('x\n\nbar\n\nafter');
+    expect(await read('<div><button>Menu</div><p>Keep</p>')).toBe('Keep');
+    // A menu left open ends at a field, and in a table at its next row.
+    expect(await read('<p><select><option>One<input>Two</p>')).toBe('Two');
+    expect(await read('<table><select><option>A<tr><td>B</td></tr></table>')).toBe('B');
+    // A page's own text inside a drawing's foreign object stays the drawing's.
+    expect(
+      await read(
+        '<div><svg><foreignObject><div><textarea></div><p>fake</p></textarea>inner</div><p>still inside</p></foreignObject></svg><p>kept</p></div>'
+      )
+    ).toBe('kept');
+  });
+
+  it('keeps a form’s text, leaving out its controls', async () => {
+    const text = await read('<form id="form1"><h1>Opening hours</h1><p>Monday to Friday</p><input name="q"><button>Send</button></form>');
+    expect(text).toContain('Opening hours');
+    expect(text).toContain('Monday to Friday');
+    expect(text).not.toContain('Send');
+  });
+
+  it('reads a table’s cells written without their row, and text written in the table outside a cell', async () => {
+    expect(await read('<table><td>B</td></table>')).toContain('B');
+    // A browser shows the loose text above the table.
+    const loose = await readWebPage('<table>A<td>B</td>C</table>', 'https://x.example/a', {});
+    expect(loose.pages![0].body).toEqual([
+      { type: 'p', spans: [{ text: 'AC' }] },
+      expect.objectContaining({ type: 'table', rows: [[[{ text: 'B' }]]] })
+    ]);
+    // So does a paragraph written into a row, and a row after it is the table's again.
+    expect(await read('<table><tr><p>Above</p><td>Cell</td></tr></table>')).toBe('Above\n\nCell');
+  });
+
+  it('says a page that shows only what Import leaves out has nothing to bring, not that a script draws it', async () => {
+    const drawing = '<!DOCTYPE html><body><table><svg><g>foo</g></svg></table>';
+    await expect(readWebPage(drawing, 'https://x.example/a', {})).rejects.toThrow(
+      'x.example/a shows only a drawing, which Import leaves out, so it has no text or pictures to bring.'
+    );
+    // A page of a player alone, or of a form whose only field is hidden, which shows nothing.
+    await expect(readWebPage('<video src="/v.mp4"></video>', 'https://x.example/a', {})).rejects.toThrow(
+      leftOutPage('an embedded frame or player')
+    );
+    await expect(readWebPage('<form><input type="hidden" name="t"></form>', 'https://x.example/a', {})).rejects.toThrow(EMPTY_PAGE);
+    // One whose only words say it is loading is waiting for a script.
+    await expect(readWebPage('<p>Loading…</p><svg></svg>', 'https://x.example/a', {})).rejects.toThrow(EMPTY_PAGE);
+    // So is one with a script of its own in the page, though not data for one.
+    await expect(
+      readWebPage('<body><svg></svg><script>document.body.append("Hours")</script></body>', 'https://x.example/a', {})
+    ).rejects.toThrow(EMPTY_PAGE);
+    await expect(
+      readWebPage('<body><svg></svg><script type="application/ld+json">{}</script></body>', 'https://x.example/a', {})
+    ).rejects.toThrow(leftOutPage('a drawing'));
+    // A script named in a comment is no script, and one with a `data-type` attribute is still one.
+    await expect(readWebPage('<body><svg></svg><!-- <script> --></body>', 'https://x.example/a', {})).rejects.toThrow(
+      leftOutPage('a drawing')
+    );
+    await expect(
+      readWebPage(
+        '<body><svg></svg><script data-type="application/json">document.body.append("Hours")</script></body>',
+        'https://x.example/a',
+        {}
+      )
+    ).rejects.toThrow(EMPTY_PAGE);
+    // A hidden element's own text area is text up to its end, whatever it holds.
+    expect(await read('<div hidden><textarea/></div><p>Decoy</p></textarea></div><p>Article</p>')).toBe('Article');
+    expect(await read('<div hidden><textarea_shell-widget/></div><p>Article</p>')).toBe('Article');
+    await expect(readWebPage('<p><button>Go</button><svg></svg><svg></svg></p>', 'https://x.example/a', {})).rejects.toThrow(
+      leftOutPage('drawings and a form field or button')
+    );
+    // A page with scripts may be drawn by them, whatever else it has.
+    await expect(
+      readWebPage(
+        '<html><head><script src="/app.js"></script></head><body><div id="root"><svg></svg></div></body></html>',
+        'https://x.example/a',
+        {}
+      )
+    ).rejects.toThrow(EMPTY_PAGE);
+    // An SVG sprite's icons, hidden on a large screen by its style or the page's stylesheet, are no drawing the page shows.
+    await expect(
+      readWebPage(
+        '<html><head><style>@media (min-width: 1200px) { .sprite { display: none } }</style></head><body><svg class="sprite"><symbol id="i"></symbol></svg></body></html>',
+        'https://x.example/a',
+        {}
+      )
+    ).rejects.toThrow(EMPTY_PAGE);
+    await expect(
+      readWebPage('<body><svg style="display:none"><symbol id="i"></symbol></svg></body>', 'https://x.example/a', {})
+    ).rejects.toThrow(EMPTY_PAGE);
   });
 });

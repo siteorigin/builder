@@ -25,7 +25,10 @@ export interface HtmlReport {
   embeds: string[];
   /** Embedded videos and posts kept as a link to their address. */
   embedLinks: number;
+  /** Form controls removed: fields, buttons and menus (a form's own words stay). */
   forms: number;
+  /** Drawings removed: inline SVG and MathML, and canvases, that a large screen shows. */
+  drawings: number;
   /** Tables larger than an article's table holds, kept as plain paragraphs, one a row. */
   tables: number;
   /** Pictures in a table's cells (a layout table's photos, #5300), each put after its table: a table's cells hold words alone. */
@@ -57,6 +60,7 @@ export const emptyReport = (): HtmlReport => ({
   embeds: [],
   embedLinks: 0,
   forms: 0,
+  drawings: 0,
   tables: 0,
   tablePictures: 0,
   shortcodes: [],
@@ -407,10 +411,11 @@ const VOID = new Set([
   'source',
   'track',
   'wbr',
-  'keygen'
+  'keygen',
+  'frame'
 ]);
 /** Elements whose text a dropped element's end tag written in it never ends. */
-const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
+const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */
@@ -423,7 +428,6 @@ const DROP = new Set([
   'video',
   'audio',
   'canvas',
-  'form',
   'select',
   'button',
   'input',
@@ -438,9 +442,67 @@ const DROP = new Set([
   'meta',
   'base'
 ]);
-/** Starting one of these ends an open paragraph, as it does in a browser. */
-/** How many elements open inside a hidden one are kept track of. */
+/** Elements a pasted snippet drops with everything inside them that a page's reading keeps the words of. */
+const MARKUP_DROP = new Set(['form']);
+/** How many elements open inside a dropped one are kept track of. */
 const MAX_UNSEEN_DEPTH = 512;
+/** A drawing's markup, which a browser reads by rules of its own (SVG, MathML). */
+const FOREIGN = new Set(['svg', 'math']);
+/** Elements in a drawing whose content a browser reads as a page's (SVG's `foreignObject`, MathML's text). */
+const INTEGRATION = new Set(['foreignobject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']);
+/** A page's elements that end a drawing left open where they start, as a browser ends it. */
+const BREAKOUT = new Set([
+  'b',
+  'big',
+  'blockquote',
+  'body',
+  'br',
+  'center',
+  'code',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'hr',
+  'i',
+  'img',
+  'li',
+  'listing',
+  'menu',
+  'meta',
+  'nobr',
+  'ol',
+  'p',
+  'pre',
+  'ruby',
+  's',
+  'small',
+  'span',
+  'strong',
+  'strike',
+  'sub',
+  'sup',
+  'table',
+  'tt',
+  'u',
+  'ul',
+  'var'
+]);
+/** A tag's name, as a browser reads it: to HTML's whitespace, a slash or the tag's end. */
+const TAG_NAME = /[A-Za-z][^\t\n\f\r />]*/y;
+/** A table's own parts, which start where a table is open whatever is left open in it. */
+const TABLE_PARTS = new Set(['caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th']);
+/** Where a table holds its parts: what is written straight into one of these is shown before the table. */
+const IN_TABLE = new Set(['table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup']);
 
 /** Elements whose end tag may be left out: where one ends can't be told by counting its tags. */
 const OPTIONAL_END = new Set([
@@ -536,11 +598,12 @@ function parseHtml(
   const stack: HElement[] = [root];
   const budget = scan ?? { nodes: 0 };
   /**
-   * Inside a dropped element: its name and how deeply the same name is nested in it. One a published page never shows
-   * (#5395) keeps the names of the elements open inside it instead (`unseen`), so that it ends where a browser ends it:
-   * at its own end tag, or one of an element around it. Text that is never markup inside it is skipped whole.
+   * Inside a dropped element: its name, and the names of the elements open inside it, so that it ends where a browser
+   * ends it (#5561): at its own end tag, or one of an element around it, or where a browser ends one left open (a
+   * drawing at a page's block, a menu at a field). One a published page never shows (#5395) is `hidden`. Text that is
+   * never markup inside it is skipped whole.
    */
-  let dropping: { tag: string; depth: number; unseen?: string[] } | null = null;
+  let dropping: { tag: string; inner: string[]; hidden?: true } | null = null;
   /** A player being read: what stands in for it, and the addresses of the files it names (its own, its sources'). */
   let player: { el: HElement; srcs: string[] } | null = null;
   /** The player read, as its links; one that names no file is dropped, as every other player is. */
@@ -555,13 +618,31 @@ function parseHtml(
     ]);
     player = null;
   };
+  const endDrop = () => {
+    dropping = null;
+    endPlayer();
+  };
   const top = () => stack[stack.length - 1];
-  const add = (n: HNode) => {
+  /** Where what is read next goes: in the element open, or, written straight into a table, before the table (#5561). */
+  const place = (n: HNode): { kids: HNode[]; at: number } => {
     const kids = top().children;
+    const loose = typeof n === 'string' ? /[^\t\n\f\r ]/.test(n) : !TABLE_PARTS.has(n.tag) && n.tag !== 'table';
+    if (loose && IN_TABLE.has(top().tag))
+      for (let t = stack.length - 1; t > 0; t--)
+        if (stack[t].tag === 'table') {
+          const around = stack[t - 1].children;
+          const at = around.lastIndexOf(stack[t]);
+          if (at >= 0) return { kids: around, at };
+          break;
+        }
+    return { kids, at: kids.length };
+  };
+  const add = (n: HNode) => {
+    const { kids, at } = place(n);
     // Text beside text is one run: only a node added counts.
-    if (typeof n === 'string' && typeof kids[kids.length - 1] === 'string') return void (kids[kids.length - 1] += n);
+    if (typeof n === 'string' && typeof kids[at - 1] === 'string') return void (kids[at - 1] += n);
     if (++budget.nodes > MAX_NODES) throw new Error('it is too long to read.');
-    kids.push(n);
+    kids.splice(at, 0, n);
   };
   const popTo = (i: number) => {
     stack.length = i;
@@ -574,7 +655,10 @@ function parseHtml(
     return -1;
   };
   const dropCount = (tag: string, attrs: Record<string, string>) => {
-    if (tag === 'form' || tag === 'button' || tag === 'input' || tag === 'select') report.forms++;
+    // What a published page never shows on a large screen (an SVG sprite's icons) is nothing it shows left out.
+    if (published && unseen(attrs, published)) return;
+    if (tag === 'button' || tag === 'select' || (tag === 'input' && attrs.type?.toLowerCase() !== 'hidden')) report.forms++;
+    else if (tag === 'svg' || tag === 'math' || tag === 'canvas') report.drawings++;
     else if (['object', 'video', 'audio', 'embed', 'applet', 'frameset', 'frame'].includes(tag))
       noteEmbed(report, attrs.src ?? attrs.data ?? '');
   };
@@ -605,6 +689,12 @@ function parseHtml(
       i = end < 0 ? n : end + 3;
       continue;
     }
+    // A drawing's CDATA is its text, whatever it holds, up to its own end: never in a page's own markup inside it.
+    if (dropping && foreignNode(dropping) && html.startsWith('<![CDATA[', i)) {
+      const end = html.indexOf(']]>', i + 9);
+      i = end < 0 ? n : end + 3;
+      continue;
+    }
     if (html[i + 1] === '!' || html[i + 1] === '?') {
       const end = html.indexOf('>', i + 2);
       i = end < 0 ? n : end + 1;
@@ -612,14 +702,17 @@ function parseHtml(
     }
     const closing = html[i + 1] === '/';
     const nameAt = closing ? i + 2 : i + 1;
-    const nameMatch = /^[A-Za-z][A-Za-z0-9:-]*/.exec(html.slice(nameAt, nameAt + 64));
+    // A tag's name runs to a space, a slash or its end, as a browser reads it (`<textarea_widget>` is no text area).
+    TAG_NAME.lastIndex = nameAt;
+    const nameMatch = TAG_NAME.exec(html);
     if (!nameMatch) {
       // A "<" that starts no tag is text.
       if (!dropping) add('<');
       i++;
       continue;
     }
-    const tag = nameMatch[0].toLowerCase();
+    // Only its ASCII letters are folded, as a browser folds them (`linK`, with a Kelvin sign, is no `link`).
+    const tag = nameMatch[0].replace(/[A-Z]+/g, (c) => c.toLowerCase());
     // The attributes, up to the ">" outside quotes.
     let j = nameAt + nameMatch[0].length;
     const attrs: Record<string, string> = {};
@@ -668,27 +761,30 @@ function parseHtml(
     }
 
     if (closing) {
-      if (dropping?.unseen) {
-        const inner = dropping.unseen;
+      if (dropping) {
+        const inner = dropping.inner;
         const at = inner.lastIndexOf(tag);
         if (at >= 0) {
           inner.length = at;
           continue;
         }
+        // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
+        const breaks = (tag === 'p' || tag === 'br') && drawnAt(dropping);
+        const keep = breaks ? pageDepth(dropping) : -1;
+        if (keep >= 0) {
+          inner.length = keep;
+          continue;
+        }
+        const apart = templated(dropping);
+        // Nothing in a template open inside it ends it, its own end tag included.
+        if (apart && dropping.tag !== 'template') continue;
         if (tag === dropping.tag) {
-          dropping = null;
+          endDrop();
           continue;
         }
         // A stray end tag is nothing; one of an element around it ends it too, and is read as any other.
-        if (indexOfOpen([tag]) < 0) continue;
-        dropping = null;
-      }
-      if (dropping) {
-        if (tag === dropping.tag && --dropping.depth === 0) {
-          dropping = null;
-          endPlayer();
-        }
-        continue;
+        if (!breaks && (apart || indexOfOpen([tag]) < 0)) continue;
+        endDrop();
       }
       if (tag === 'br') add({ tag: 'br', attrs: {}, children: [] });
       else if (tag === 'p' && indexOfOpen(['p']) < 0) continue;
@@ -698,15 +794,32 @@ function parseHtml(
       }
       continue;
     }
-    if (dropping?.unseen) {
-      if (RAW.has(tag)) i = rawEnd(html, tag, i);
-      else if (!VOID.has(tag) && !selfClosing && dropping.unseen.length < MAX_UNSEEN_DEPTH) dropping.unseen.push(tag);
+    // A page's own element breaks out of a drawing open in what is dropped (#5561): back to the page's markup within it,
+    // or, where there is none, out of the dropped element, which a drawing then ends.
+    let brokeOut = false;
+    if (dropping && drawnAt(dropping) && breaksOut(tag, attrs)) {
+      const keep = pageDepth(dropping);
+      if (keep >= 0) dropping.inner.length = keep;
+      else brokeOut = true;
+    }
+    if (dropping?.hidden && !brokeOut) {
+      // One in a drawing closed at once (an SVG's own `<title/>`) holds no text; a page's own element is never closed so.
+      if (RAW.has(tag) && !(selfClosing && drawnAt(dropping))) i = rawEnd(html, tag, i);
+      else if (!VOID.has(tag) && !selfClosing && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
       continue;
     }
-    if (dropping) {
-      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open
-      // or closed at once (an SVG's own `<title/>`) skips nothing.
-      if (RAW_IN_DROP.has(tag) && !selfClosing && !noEnd.has(tag)) {
+    if (dropping && (brokeOut || endsDrop(dropping, tag, indexOfOpen(['table']) > 0))) {
+      // A menu's own start tag only ends it, as does a page's head or body breaking out of a drawing, which a browser
+      // then ignores; anything else that ends one is read as any other.
+      const own = (tag === 'select' && dropping.tag === 'select') || tag === 'head' || tag === 'body';
+      endDrop();
+      if (own) continue;
+    } else if (dropping) {
+      // Only a drawing's own element closes at once (`<path/>`, an SVG's own `<title/>`): a page's never does.
+      const closed = selfClosing && (FOREIGN.has(tag) || drawnAt(dropping));
+      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open,
+      // closed at once, or a drawing's own (whose text is markup) skips nothing.
+      if (RAW_IN_DROP.has(tag) && !closed && !noEnd.has(tag) && !drawnAt(dropping)) {
         const end = rawEnd(html, tag, i, false);
         if (end >= 0) {
           i = end;
@@ -715,9 +828,9 @@ function parseHtml(
         // None after here is none after any later place either: never looked for again.
         noEnd.add(tag);
       }
-      if (tag === dropping.tag && !VOID.has(tag) && !selfClosing) dropping.depth++;
+      if (!VOID.has(tag) && !closed && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
       // A player's sources, and the link it offers a browser that plays none of them.
-      else if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
+      if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
         // Each file once as it comes, so repeats of one never crowd out another.
         const src = playerSource((attrs.src ?? attrs.href)!);
         if (src && player.srcs.length < MAX_PLAYER_FILES && !player.srcs.includes(src)) player.srcs.push(src);
@@ -742,24 +855,25 @@ function parseHtml(
         continue;
       }
       if (tag === 'script') report.scripts++;
+      else if (tag === 'textarea') report.forms++;
       else if (tag === 'iframe') add({ tag: 'iframe', attrs: { src: attrs.src ?? '' }, children: [] });
       else if (tag === 'noscript' || tag === 'noembed' || tag === 'noframes') {
         // What a page shows without scripts or frames: not the post's own words.
       }
       continue;
     }
-    if (DROP.has(tag) && !markup?.keep.has(tag)) {
+    if ((DROP.has(tag) || (markup && MARKUP_DROP.has(tag))) && !markup?.keep.has(tag)) {
       if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
         add(el);
         player = { el, srcs: attrs.src && playerSource(attrs.src) ? [playerSource(attrs.src)] : [] };
         if (selfClosing) endPlayer();
-        else dropping = { tag, depth: 1 };
+        else dropping = { tag, inner: [] };
         continue;
       }
       dropCount(tag, attrs);
-      if (!VOID.has(tag) && !selfClosing) dropping = { tag, depth: 1 };
+      if (!VOID.has(tag) && !selfClosing) dropping = { tag, inner: [] };
       continue;
     }
     // One whose end tag may be left out (`<p hidden>`) is read, so nothing after it is ever lost with it.
@@ -769,18 +883,45 @@ function parseHtml(
         const p = indexOfOpen(['p'], ['li', 'td', 'th', 'blockquote', 'div', 'figure']);
         if (p > 0) popTo(p);
       }
-      if (!VOID.has(tag) && !selfClosing) dropping = { tag, depth: 1, unseen: [] };
+      if (!VOID.has(tag) && !selfClosing) dropping = { tag, inner: [], hidden: true };
       continue;
     }
     if (CLOSES_P.has(tag)) {
       const p = indexOfOpen(['p'], ['li', 'td', 'th', 'blockquote', 'div', 'figure']);
       if (p > 0) popTo(p);
     }
+    // A table's part starts where it belongs in its table, as a browser starts it (#5561): what was written straight into
+    // the table, and shown before it, ends, and so do an open caption or column group, and a row or section the part
+    // isn't within. A table started there ends the one open.
+    if (TABLE_PARTS.has(tag) || tag === 'table') {
+      let at = indexOfOpen(['table', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup']);
+      if (at > 0 && tag !== 'table' && (stack[at].tag === 'caption' || stack[at].tag === 'colgroup')) {
+        popTo(at);
+        at = indexOfOpen(['table', 'tbody', 'thead', 'tfoot', 'tr']);
+      }
+      if (at > 0 && IN_TABLE.has(stack[at].tag) && stack[at].tag !== 'colgroup') {
+        const within =
+          tag === 'tr'
+            ? ['table', 'tbody', 'thead', 'tfoot']
+            : tag === 'td' || tag === 'th'
+              ? ['table', 'tbody', 'thead', 'tfoot', 'tr']
+              : ['table'];
+        // Parts written with no table around them (a pasted row) stay where they are.
+        const into = indexOfOpen(within);
+        if (into > 0) popTo(tag === 'table' ? into : into + 1);
+      }
+    }
     // The tag is the export's own word: never a name every object has (`<constructor>`).
     const sib = Object.hasOwn(SIBLING_ENDS, tag) ? SIBLING_ENDS[tag] : undefined;
     if (sib) {
       const at = indexOfOpen(sib.ends, sib.within);
       if (at > 0) popTo(at);
+    }
+    // A cell written without its row is in one, as a browser fills it in.
+    if ((tag === 'td' || tag === 'th') && ['table', 'tbody', 'thead', 'tfoot'].includes(top().tag) && stack.length < MAX_DEPTH - 1) {
+      const row: HElement = { tag: 'tr', attrs: {}, children: [] };
+      add(row);
+      stack.push(row);
     }
     const el: HElement = { tag, attrs, children: [] };
     add(el);
@@ -789,6 +930,68 @@ function parseHtml(
   // A player the markup left open still names its files.
   endPlayer();
   return root.children;
+}
+
+/**
+ * Whether the start tag of `tag` ends the dropped element open, as a browser ends one left open (#5561): a drawing at a
+ * page's own element outside its text, a menu at another menu, a field or (in a table) a table's part, and a button at
+ * another button.
+ */
+function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, inTable: boolean): boolean {
+  // Nothing in a template inside it ends it, nor anything in a drawing's markup (a drawing's own `<button>`).
+  if (templated(dropping) || drawnAt(dropping)) return false;
+  // A head left open ends where the page's body starts.
+  if (dropping.tag === 'head') return tag === 'body';
+  if (dropping.tag === 'select')
+    return tag === 'select' || tag === 'input' || tag === 'keygen' || tag === 'textarea' || (inTable && TABLE_PARTS.has(tag));
+  return dropping.tag === 'button' && tag === 'button';
+}
+
+/** Whether a page's element starting in a drawing breaks out of it, as a browser reads one (#5561). */
+const breaksOut = (tag: string, attrs: Record<string, string>) =>
+  BREAKOUT.has(tag) || (tag === 'font' && ['color', 'face', 'size'].some((a) => Object.hasOwn(attrs, a)));
+
+/**
+ * Whether what starts inside the element open at `at` in a dropped element (-1: the dropped element itself; by default
+ * the innermost) is a drawing's markup rather than a page's own: the nearest drawing, or element of one whose content
+ * is a page's (an SVG `foreignObject`), says.
+ */
+function drawnAt(dropping: { tag: string; inner: string[] }, at = dropping.inner.length - 1): boolean {
+  for (let k = at; k >= 0; k--) {
+    if (FOREIGN.has(dropping.inner[k])) return true;
+    if (INTEGRATION.has(dropping.inner[k])) return false;
+  }
+  return FOREIGN.has(dropping.tag);
+}
+
+/** How many of the elements open in a dropped element hold a page's own markup innermost, or -1 for none. */
+function pageDepth(dropping: { tag: string; inner: string[] }): number {
+  let drawn = FOREIGN.has(dropping.tag);
+  let keep = drawn ? -1 : 0;
+  dropping.inner.forEach((t, k) => {
+    if (FOREIGN.has(t)) drawn = true;
+    else if (INTEGRATION.has(t)) drawn = false;
+    if (!drawn) keep = k + 1;
+  });
+  return keep;
+}
+
+/** Whether a dropped element is, or holds open, a page's template, whose content is kept apart from the page's. */
+function templated(dropping: { tag: string; inner: string[] }): boolean {
+  if (dropping.tag === 'template') return true;
+  let drawn = FOREIGN.has(dropping.tag);
+  for (const t of dropping.inner) {
+    if (t === 'template' && !drawn) return true;
+    if (FOREIGN.has(t)) drawn = true;
+    else if (INTEGRATION.has(t)) drawn = false;
+  }
+  return false;
+}
+
+/** Whether the innermost element open in a dropped element (or it, with none) is a drawing's own element. */
+function foreignNode(dropping: { tag: string; inner: string[] }): boolean {
+  const n = dropping.inner.length;
+  return n ? FOREIGN.has(dropping.inner[n - 1]) || drawnAt(dropping, n - 2) : FOREIGN.has(dropping.tag);
 }
 
 /** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
@@ -959,7 +1162,8 @@ const AS_BLOCK = new Set([
   'legend',
   'center',
   'hgroup',
-  'menu'
+  'menu',
+  'form'
 ]);
 
 /** Blocks that hold the lines of a quote's words: paragraphs, and an attribution's footer or line of its own. */
