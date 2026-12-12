@@ -360,6 +360,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       })
     );
     expect(await page.getByTestId('post-import-read-note').count()).toBe(1);
+    expect(await page.getByTestId('post-import-read-note').isVisible()).toBe(true);
     expect(await page.getByTestId('post-import-read-note').textContent()).toBe(` ${note}`);
     // In the From row, after the export's own name.
     const from = page.getByTestId('post-import-read-note').locator('xpath=..');

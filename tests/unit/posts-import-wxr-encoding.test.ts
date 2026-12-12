@@ -101,7 +101,10 @@ describe.each([
     // Named whether its bytes happen to be UTF-8 or not: either way, they may not be what it says.
     for (const encoding of ['latin1', 'utf8', 'ascii'] as const) {
       const source = await read(Buffer.from(exportXml('x-made-up-8', encoding === 'ascii' ? 'Cafe' : TITLE), encoding));
-      expect(source.posts).toHaveLength(1);
+      // Read as UTF-8: its letters whole when they are UTF-8's.
+      expect(source.posts.map((p) => p.title)).toEqual([
+        encoding === 'ascii' ? 'Cafe' : encoding === 'utf8' ? TITLE : 'Caf\ufffd cr\ufffdme, d\ufffdj\ufffd vu'
+      ]);
       expect(source.readNote).toBe(note);
     }
   });
@@ -135,6 +138,11 @@ describe('an XML document’s text, in the encoding it says it is written in (#5
     expect(decodeXml(Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><a>Café</a>', 'utf16le')).note).toMatch(
       /says its text is written in “ISO-8859-1”, but it starts as text in UTF-16 does/
     );
+    // A name of UTF-16 in the other byte order disagrees.
+    expect(decodeXml(Buffer.concat([Buffer.from([0xfe, 0xff]), utf16be('<?xml version="1.0" encoding="UTF-16LE"?><a>Café</a>')]))).toEqual({
+      text: '<?xml version="1.0" encoding="UTF-16LE"?><a>Café</a>',
+      note: 'The export says its text is written in “UTF-16LE”, but it starts as text in UTF-16 does, so it was read as UTF-16 and some of its letters may have come out wrong. Check the imported text.'
+    });
     // A name no decoder knows, under a byte order mark, is named too.
     expect(decodeXml(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), xml(' encoding="x-made-up-8"', 'Café')])).note).toMatch(
       /“x-made-up-8”, an encoding SiteOrigin Builder can’t read, so it was read as UTF-8/
@@ -168,10 +176,20 @@ describe('an XML document’s text, in the encoding it says it is written in (#5
     const { text, note } = decodeXml(bytes);
     expect(text).toBe('<?xml version="1.0" encoding="ISO-8859-1"?><a>Caf\ufffd</a>');
     // Once, for what it says: its bytes then not fitting what they were read as follows from it.
-    expect(note).toMatch(/^The export says its text is written in “ISO-8859-1”, but it starts as text in UTF-8 does/);
+    expect(note).toBe(
+      'The export says its text is written in “ISO-8859-1”, but it starts as text in UTF-8 does, so it was read as UTF-8 and some of its letters may have come out wrong. Check the imported text.'
+    );
     expect(decodeXml(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), xml('', 'Café', 'latin1')])).note).toMatch(
       /isn’t written in UTF-8 as it says/
     );
+  });
+
+  it('names bytes past ASCII in a document that says it is ASCII', () => {
+    expect(decodeXml(xml(' encoding="US-ASCII"', 'Cafe'))).toEqual({ text: '<?xml version="1.0" encoding="US-ASCII"?><a>Cafe</a>' });
+    expect(decodeXml(xml(' encoding="us-ascii"', 'Caf\x80', 'latin1'))).toEqual({
+      text: '<?xml version="1.0" encoding="us-ascii"?><a>Caf€</a>',
+      note: 'Some of the export’s text isn’t written in “us-ascii” as it says, so some of its letters may have come out wrong. Check the imported text.'
+    });
   });
 
   it('names bytes that aren’t UTF-8 when no declaration says what they are', () => {
