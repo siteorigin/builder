@@ -208,21 +208,29 @@ export interface CutText {
   first: number[];
 }
 
-/** How long one block of a record's text is, as an entry's limit counts it, whatever shape a converter gave it. */
-function blockChars(b: unknown): number {
-  if (typeof b === 'string') return b.length;
-  if (!b || typeof b !== 'object') return 0;
-  const o = b as { type?: unknown; alt?: unknown; caption?: unknown; spans?: unknown; items?: unknown };
-  if (o.type === 'image') return String(o.alt ?? '').length + String(o.caption ?? '').length;
-  // Every string in the block, nested lists and tables included: never fewer than the entry will count.
+/**
+ * What one block of a record's text costs an entry's limits, whatever shape a converter gave it: its characters and the
+ * blocks it makes. Never less than the entry will count: a string is a block a line, as the engine reads one, and a code
+ * block's language is not text.
+ */
+function blockCost(b: unknown): { chars: number; blocks: number } {
+  if (typeof b === 'string') {
+    const lines = b.split(/\r?\n/).filter((l) => l.trim() !== '').length;
+    return { chars: b.length + lines, blocks: lines };
+  }
+  if (!b || typeof b !== 'object') return { chars: 0, blocks: 0 };
+  const o = b as { type?: unknown; alt?: unknown; caption?: unknown };
+  if (o.type === 'image') return { chars: String(o.alt ?? '').length + String(o.caption ?? '').length, blocks: 1 };
+  // Every string and number in the block, nested lists and tables included.
   let n = 0;
-  const walk = (v: unknown, depth: number): void => {
-    if (typeof v === 'string') n += v.length;
+  const walk = (v: unknown, depth: number, key?: string): void => {
+    if (typeof v === 'string') n += key === 'lang' ? 0 : v.length;
+    else if (typeof v === 'number') n += String(v).length;
     else if (depth < 12 && v && typeof v === 'object')
-      for (const [k, x] of Object.entries(v)) if (k !== 'type' && k !== 'link' && k !== 'assetId') walk(x, depth + 1);
+      for (const [k, x] of Object.entries(v)) if (k !== 'type' && k !== 'link' && k !== 'assetId') walk(x, depth + 1, k);
   };
   walk(b, 0);
-  return n;
+  return { chars: n, blocks: 1 };
 }
 
 /**
@@ -236,11 +244,13 @@ export function fitRecordText(records: NormalizedRecord[]): { records: Normalize
     const body = r.body;
     if (!Array.isArray(body)) return r;
     let chars = 0;
+    let blocks = 0;
     let n = 0;
     for (const b of body) {
-      const w = blockChars(b);
-      if (n >= ENTRY_TEXT_LIMITS.blocks || chars + w > ENTRY_TEXT_LIMITS.chars) break;
-      chars += w;
+      const w = blockCost(b);
+      if (blocks + w.blocks > ENTRY_TEXT_LIMITS.blocks || chars + w.chars > ENTRY_TEXT_LIMITS.chars) break;
+      chars += w.chars;
+      blocks += w.blocks;
       n++;
     }
     if (n === body.length) return r;
@@ -257,7 +267,10 @@ export function isCutText(v: unknown, total: number): v is CutText {
   const { records, first } = v as Partial<CutText>;
   if (!Number.isSafeInteger(records) || (records as number) < 1 || (records as number) > total) return false;
   if (!Array.isArray(first) || first.length !== Math.min(records as number, DROPPED_LINK_RECORDS)) return false;
-  return first.every((i, n) => Number.isSafeInteger(i) && i >= (n ? first[n - 1] + 1 : 0) && i < total);
+  // The first cut record is at `first[0]`, and the ones after it at least one place apart; room is left for the unnamed.
+  return Array.from(first, (i) => i).every(
+    (i, n) => Number.isSafeInteger(i) && i >= (n ? first[n - 1] + 1 : 0) && i + ((records as number) - n) <= total
+  );
 }
 
 export type SyncReply =

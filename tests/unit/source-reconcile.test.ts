@@ -498,7 +498,14 @@ describe('cutting a record’s text to what an entry holds (#5577)', () => {
   it('counts text a converter gave as a bare string or string spans, and the cut text syncs into an entry', () => {
     const huge = rec('1', { body: ['z'.repeat(150_001)] as never });
     const spans = rec('2', { body: [{ type: 'p', spans: ['short'] }] as never });
+    const lines = rec('4', { body: [Array.from({ length: 2001 }, (_, i) => `line ${i}`).join('\n')] as never });
+    const strSpan = rec('5', { body: [{ type: 'p', spans: ['w'.repeat(150_001)] }] as never });
+    const code = rec('6', { body: [{ type: 'pre', lang: 'js', spans: [{ text: 'c'.repeat(150_000) }] }] as never });
     const out = fitRecordText([huge, spans]);
+    expect(fitRecordText([lines]).records[0].body).toEqual([]);
+    expect(fitRecordText([strSpan]).records[0].body).toEqual([]);
+    expect(fitRecordText([code]).cut).toBeUndefined();
+    expect(isCutText({ records: 4, first: [1, 2, 3] }, 4)).toBe(false);
     expect(out.cut).toEqual({ records: 1, first: [0] });
     expect(out.records[0].body).toEqual([]);
     expect(out.records[1]).toBe(spans);
