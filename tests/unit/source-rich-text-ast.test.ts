@@ -150,6 +150,18 @@ describe('Portable Text', () => {
     expect(isPortableText([PORTABLE[0], { title: 'x' }])).toBe(false);
     expect(isPortableText([PORTABLE[0], 'text'])).toBe(false);
   });
+
+  it('reads a span whose annotation has a type that cannot be read as text (#5580)', () => {
+    const doc = JSON.parse(
+      '[{"_type":"block","children":[{"_type":"span","text":"a","marks":["m"]}],"markDefs":[{"_key":"m","_type":{"toString":null}}]}]'
+    ) as unknown;
+    expect(portableText(doc, { dropped: 0 })).toEqual([{ type: 'p', spans: [{ text: 'a' }] }]);
+  });
+
+  it('reads a list item whose level is an object with no usable toString as level 1 (#5580)', () => {
+    const doc = JSON.parse('[{"_type":"block","listItem":"bullet","children":[{"text":"a"}],"level":{"toString":null}}]') as unknown;
+    expect(portableText(doc, { dropped: 0 })).toEqual([{ type: 'ul', items: [[{ text: 'a' }]] }]);
+  });
 });
 
 describe('Strapi Blocks', () => {
@@ -187,6 +199,16 @@ describe('Strapi Blocks', () => {
     expect(isStrapiBlocks([{ type: 'video', children: [] }])).toBe(false);
     expect(isStrapiBlocks([])).toBe(false);
     expect(isStrapiBlocks([STRAPI[0], { type: 'video', children: [] }])).toBe(false);
+  });
+
+  it('is not thrown by a block type that cannot be read as text (#5580)', () => {
+    const doc = JSON.parse('[{"type":"heading","children":[]},{"type":{"toString":null},"children":[]}]') as unknown;
+    expect(isStrapiBlocks(doc)).toBe(false);
+  });
+
+  it('reads a heading whose level is an object with no usable toString as level 2 (#5580)', () => {
+    const doc = JSON.parse('[{"type":"heading","level":{"toString":null},"children":[{"type":"text","text":"h"}]}]') as unknown;
+    expect(strapiBlocks(doc, { dropped: 0 })).toEqual([{ type: 'h2', spans: [{ text: 'h' }] }]);
   });
 });
 

@@ -10,7 +10,7 @@ import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
 import { MAX_DETAIL, MAX_RECORDS } from './protocol';
 import type { JsonReply } from './transport';
-import { linkBase } from './richtext';
+import { linkBase, sourceText } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
 import { storyblokOrigin } from '@shared/sources';
 import { csv } from './csv';
@@ -530,7 +530,7 @@ const sanity: SourceAdapter = {
     gather(
       out,
       listAt(r.body, 'result', 'result (the query must give a list)')
-        .filter((x) => !/^(drafts|versions)\./.test(String(readPath(x, '_id') ?? '')))
+        .filter((x) => !/^(drafts|versions)\./.test(sourceText(readPath(x, '_id') ?? '')))
         .map((x) => sanityImageUrls(x, config))
     );
     return out;

@@ -1119,6 +1119,14 @@ describe('Sanity, Strapi and WordPress sources', () => {
     );
     expect(unsigned.ok && unsigned.records.map((r) => r.title)).toEqual(['Live']);
     expect(open.seen[0].headers.authorization).toBeUndefined();
+    // An `_id` that cannot be read as text is no draft and no crash: the record is refused for having no ID (#5580).
+    const odd = await server((_req, res) => send(res, JSON.parse('{"result":[{"_id":{"toString":null},"title":"Odd"}]}')));
+    const oddReply = await run(
+      { adapter: 'sanity', config: { projectId: 'abc123', dataset: 'production', groq: '*' } },
+      { sanity: odd.origin }
+    );
+    expect(oddReply.ok).toBe(false);
+    expect(!oddReply.ok && oddReply.detail).toContain('no ID');
   });
 
   it('Strapi: reads 4’s attributes and 5’s flat documents alike, page by page, with media on the server made whole', async () => {
