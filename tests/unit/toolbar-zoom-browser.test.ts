@@ -343,7 +343,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, modal: null })");
     await zoom.click();
     expect(await grid.getAttribute('aria-checked')).toBe('false');
-    expect(norm(await grid.innerText())).toMatch(/^Column grid .*⇧⌘7$/);
+    // Its shortcut on its label's line, and what it is on the line under them (#4514).
+    expect(norm(await grid.innerText())).toBe('Column grid ⇧⌘7 Guides over the page, never on the site.');
     await grid.click();
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     // The toolbar's own toggle says the grid is on, so Zoom's trigger notes nothing of it (reduced motion it still notes).
