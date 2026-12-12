@@ -40,7 +40,10 @@ function resolver(tokens: readonly TokenDef[]): (id: string) => TokenValue | und
   };
 }
 
-/** A variable color text reads, in any case of `var`, with or without a fallback after its name. */
+/**
+ * A variable color text reads, with or without a fallback after its name. `var` is matched in any case, as CSS does; the
+ * property's name is case-sensitive, as CSS's custom properties are.
+ */
 const READS_RE = /var\(\s*(--[A-Za-z0-9_-]+)/gi;
 /** A variable read with nothing after its name: the only kind a color is written in for. */
 const PLAIN_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*\)/gi;
@@ -48,9 +51,11 @@ const PLAIN_VAR_RE = /var\(\s*(--[A-Za-z0-9_-]+)\s*\)/gi;
 /**
  * The site's light colors as a scheme sees them: each theme color's value at the end of its links, with the site's own
  * colors it reads written in (`color-mix(… var(--so-color-custom-sea) …)` becomes `color-mix(… #0a7a8f …)`), since
- * another site's own colors are its own. One pass, and only a color that reads no variable itself is written in, so the
- * text never grows past one color per variable it read. `problem` says why a color can't be kept: it reads one of the
- * site's own colors some other way (with a fallback, or one that reads another in turn), or grew too long.
+ * another site's own colors are its own. One pass: an own color is written in only when its text reads none of the
+ * site's own colors itself (the theme's are every site's on the theme, so they stay), and the text never grows past
+ * SCHEME_VALUE_MAX on the way, so it can't grow at all past what a scheme keeps. `problem` says why a color can't be
+ * kept: it reads one of the site's own colors some other way (with a fallback, or one reading another in turn), or is
+ * too long.
  */
 function siteColors(state: ProjectState) {
   const theme = siteTheme(state).tokens;
@@ -58,29 +63,45 @@ function siteColors(state: ProjectState) {
   const tokens = effectiveTokens(state);
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const follow = resolver(tokens);
-  const ownVars = new Map(tokens.filter((t) => t.group === 'color' && !defaults.has(t.id)).map((t) => [tokenVar(t.id).toLowerCase(), t]));
+  const ownVars = new Map(tokens.filter((t) => t.group === 'color' && !defaults.has(t.id)).map((t) => [tokenVar(t.id), t]));
+  const readsOwn = (text: string) => {
+    for (const m of text.matchAll(READS_RE)) {
+      const own = ownVars.get(m[1]);
+      if (own) return own;
+    }
+    return null;
+  };
+  /** An own color's text, when it can be written in as it is. */
   const plain = (id: string) => {
     const end = follow(id);
-    return typeof end === 'string' && end.trim() && !/var\(/i.test(end) ? end.trim() : null;
+    if (typeof end !== 'string') return null;
+    const text = end.trim();
+    return text && text.length <= SCHEME_VALUE_MAX && !readsOwn(text) ? text : null;
   };
   /** The text at the end of `id`'s links with the site's own colors written in, and what keeps it from a scheme. */
   const written = (id: string): { text: string | null; problem?: string } => {
     const end = follow(id);
     if (typeof end !== 'string' || !end.trim()) return { text: null };
-    const text = end.replace(PLAIN_VAR_RE, (whole, name: string) => {
-      const own = ownVars.get(name.toLowerCase());
-      return (own && plain(own.id)) ?? whole;
-    });
     const label = defaults.get(id)?.label ?? id;
-    for (const m of text.matchAll(READS_RE)) {
-      const own = ownVars.get(m[1].toLowerCase());
-      if (own)
-        return {
-          text,
-          problem: `${label} reads your own color "${own.label}" in a way a color scheme can't keep. Give ${label} a color of its own, or link it to "${own.label}", and try again.`
-        };
-    }
-    if (text.length > SCHEME_VALUE_MAX) return { text, problem: `${label}'s color is too long to keep in a color scheme.` };
+    const tooLong = `${label}'s color is too long to keep in a color scheme.`;
+    if (end.length > SCHEME_VALUE_MAX) return { text: end, problem: tooLong };
+    let length = end.length;
+    let over = false;
+    const text = end.replace(PLAIN_VAR_RE, (whole, name: string) => {
+      const own = ownVars.get(name);
+      const color = own && !over ? plain(own.id) : null;
+      if (color === null) return whole;
+      length += color.length - whole.length;
+      if (length > SCHEME_VALUE_MAX) over = true;
+      return over ? whole : color;
+    });
+    if (over) return { text: end, problem: tooLong };
+    const own = readsOwn(text);
+    if (own)
+      return {
+        text,
+        problem: `${label} reads your own color "${own.label}" in a way a color scheme can't keep. Give ${label} a color of its own, or link it to "${own.label}", and try again.`
+      };
     return { text };
   };
   return { defaults, byId, written };

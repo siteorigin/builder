@@ -82,6 +82,13 @@ describe('capturing a color scheme', () => {
       { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, var(--so-color-custom-sea, red) 70%, white)' }
     ]);
     expect(() => captureColorScheme(fallback)).toThrow(/Brand reads your own color "Sea"/);
+    const upperFallback = run(sea, [
+      { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, VAR(--so-color-custom-sea, red) 70%, white)' }
+    ]);
+    expect(() => captureColorScheme(upperFallback)).toThrow(/Brand reads your own color "Sea"/);
+    // Custom properties are case-sensitive: one the site doesn't have is no color of its own, and is kept as written.
+    const other = 'color-mix(in srgb, var(--so-color-custom-SEA, red) 70%, white)';
+    expect(captureColorScheme(run(sea, [{ type: 'token.set', tokenId: 'color.brand', value: other }]))['color.brand']).toBe(other);
     // A chain of the site's own colors, each reading the next twice, is refused rather than written out at every step.
     let chain = sea;
     for (const [label, next] of [
@@ -101,6 +108,29 @@ describe('capturing a color scheme', () => {
       { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, var(--so-color-custom-deepest) 50%, white)' }
     ]);
     expect(() => captureColorScheme(deep)).toThrow(/Brand reads your own color "Deepest"/);
+    // A color read more times than a scheme has room for is refused before it is written out.
+    let mix = '#0a7a8f';
+    for (let i = 0; i < 8; i++) mix = `color-mix(in srgb, ${mix} 50%, white)`;
+    const long = run(site(), [
+      { type: 'token.create', group: 'color', label: 'Mist', value: mix },
+      {
+        type: 'token.set',
+        tokenId: 'color.brand',
+        value: 'color-mix(in srgb, var(--so-color-custom-mist) 50%, var(--so-color-custom-mist))'
+      }
+    ]);
+    expect(mix.length).toBeGreaterThan(200);
+    expect(() => captureColorScheme(long)).toThrow(/Brand's color is too long/);
+  });
+
+  it('writes in one of the site’s own colors that reads only the theme’s, which every site on the theme has', () => {
+    const s = run(site(), [
+      { type: 'token.create', group: 'color', label: 'Sea', value: 'color-mix(in srgb, var(--so-color-brand) 50%, black)' },
+      { type: 'token.set', tokenId: 'color.accent', value: 'color-mix(in srgb, var(--so-color-custom-sea) 80%, white)' }
+    ]);
+    const colors = captureColorScheme(s);
+    expect(colors['color.accent']).toBe('color-mix(in srgb, color-mix(in srgb, var(--so-color-brand) 50%, black) 80%, white)');
+    expect(colorSchemeMatches(s, colors)).toBe(true);
   });
 });
 

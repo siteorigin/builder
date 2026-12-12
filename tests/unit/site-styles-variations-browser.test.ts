@@ -408,6 +408,11 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await withLibrary([outline]);
       await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.button-secondary', value: '#123456' }]));
       await expect.poll(pressed).toEqual(['Outline']);
+      // A scheme with every color of the theme's own look leaves the ring on the theme's card.
+      await withLibrary([scheme('Same', theme.tokens.find((t) => t.id === 'color.brand')!.value as string)]);
+      await call('mount', created());
+      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      expect(await pressed()).toEqual(['Foundation default']);
     });
 
     it('chooses a scheme as one change, marks it in use once the site has its colors, and Changed once one is edited', async () => {
