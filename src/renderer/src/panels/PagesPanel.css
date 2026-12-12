@@ -31,7 +31,8 @@
     align-items: center;
     gap: 6px;
     margin: 0 var(--pages-pad) 6px;
-    padding: 4px 4px 4px 10px;
+    padding-block: 4px;
+    padding-inline: 10px 4px;
     border-radius: var(--r-sm);
     background: var(--raised);
     border: 1px solid var(--border);

@@ -107,7 +107,8 @@
   /* A wrapped line hangs two characters past its own indent, so its continuation never reads as a line of its own. */
   .version-line {
     display: block;
-    padding: 0 12px 0 calc(12px + var(--indent, 0ch) + 2ch);
+    padding-block: 0;
+    padding-inline: calc(12px + var(--indent, 0ch) + 2ch) 12px;
     text-indent: calc(-1 * (var(--indent, 0ch) + 2ch));
   }
   /* Unchanged lines folded away between the differences shown: said in their place, quieter than code. */
@@ -597,8 +598,8 @@
   /* First in its card, its ring follows the card's corners rather than being cut by them; reached by Go to, it stops
      short of the scroll edge so the card's top border shows. */
   .health-place:first-child > h4:focus-visible {
-    border-top-left-radius: calc(var(--r-md) - 1px);
-    border-top-right-radius: calc(var(--r-md) - 1px);
+    border-start-start-radius: calc(var(--r-md) - 1px);
+    border-start-end-radius: calc(var(--r-md) - 1px);
   }
   .health-place > h4 {
     scroll-margin-top: 8px;

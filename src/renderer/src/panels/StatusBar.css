@@ -127,7 +127,7 @@
   .crumbs ol.crumbs-measure {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     width: max-content;
     visibility: hidden;
     pointer-events: none;

@@ -25,7 +25,8 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: 4px 12px;
-    padding: 10px 10px 8px 16px;
+    padding-block: 10px 8px;
+    padding-inline: 16px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--canvas);
   }
@@ -65,7 +66,7 @@
     color: var(--text-2);
   }
   .studio-board-pager > span {
-    margin-right: 4px;
+    margin-inline-end: 4px;
     font-variant-numeric: tabular-nums;
   }
   /* On the heading's first line, beside the close button: the layout and the backdrop. */
@@ -134,10 +135,10 @@
      from inside the list's padding, where the name already rests, so at Fit nothing moves. */
   .studio-board-choose {
     position: sticky;
-    left: -6px;
+    inset-inline-start: -6px;
     z-index: 1;
     align-self: flex-start;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -172,7 +173,7 @@
   /* A grid's frame is named by its row and column, which stay in view: its button shows only the On canvas badge,
      kept clear of the rows' names as the grid pans (past ROW_HEAD and a GAP), and passes under them with its card. */
   .studio-board-grid .studio-board-choose {
-    left: calc(112px + 16px - 6px);
+    inset-inline-start: calc(112px + 16px - 6px);
     z-index: auto;
   }
   /* A grid's names: the variant across over its columns, the one down the side at the start of each row (#5237).
@@ -195,11 +196,13 @@
   }
   .studio-board-corner {
     top: -16px;
-    left: -16px;
+    inset-inline-start: -16px;
     z-index: 3;
     align-self: end;
-    margin: -16px -8px -8px -16px;
-    padding: 16px 8px 8px 16px;
+    margin-block: -16px -8px;
+    margin-inline: -16px -8px;
+    padding-block: 16px 8px;
+    padding-inline: 16px 8px;
   }
   .studio-board-colhead {
     top: -16px;
@@ -211,11 +214,13 @@
     color: var(--text);
   }
   .studio-board-rowhead {
-    left: -16px;
+    inset-inline-start: -16px;
     z-index: 1;
     align-self: stretch;
-    margin: -8px -8px -8px -16px;
-    padding: calc(30px + 4px + 8px) 8px 8px 16px;
+    margin-block: -8px;
+    margin-inline: -16px -8px;
+    padding-block: calc(30px + 4px + 8px) 8px;
+    padding-inline: 16px 8px;
     font-weight: 600;
     color: var(--text);
     white-space: normal;
@@ -233,7 +238,7 @@
     vertical-align: bottom;
   }
   .studio-board-colhead .studio-board-name {
-    left: calc(112px + 16px);
+    inset-inline-start: calc(112px + 16px);
   }
   .studio-board-rowhead .studio-board-name {
     top: 32px;
@@ -310,7 +315,7 @@
   .studio-board-zoom {
     position: absolute;
     bottom: 12px;
-    left: 50%;
+    left: 50%; /* physical: centred with translateX */
     z-index: 3;
     translate: -50% 0;
     display: flex;

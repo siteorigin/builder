@@ -52,7 +52,7 @@
      there. The two menus follow at the row's end, flush with the property values' column. */
   .style-scope-row > .segmented {
     flex: none;
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   .style-scope-row > .segmented button {
     padding: 0 8px;
@@ -124,7 +124,7 @@
   .style-scope-row :is(.segmented button, .style-scope-menu) > .style-scope-dot {
     position: absolute;
     top: 1px;
-    right: 1px;
+    inset-inline-end: 1px;
     width: 5px;
     height: 5px;
   }
@@ -169,7 +169,8 @@
     gap: 2px;
     height: 28px;
     min-width: 0;
-    padding: 0 3px 0 5px;
+    padding-block: 0;
+    padding-inline: 5px 3px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -1391,7 +1392,7 @@
     position: absolute;
     width: 14px;
     height: 14px;
-    margin: -7px 0 0 -7px;
+    margin: -7px 0 0 -7px; /* physical: centred on the curve point in graph coordinates */
     padding: 0;
     border: 2px solid var(--accent);
     border-radius: 50%;
@@ -1420,11 +1421,11 @@
     pointer-events: none;
   }
   .easing-axis.is-time {
-    right: 4px;
+    right: 4px; /* physical: time increases to the right */
     bottom: 2px;
   }
   .easing-axis.is-progress {
-    left: 4px;
+    left: 4px; /* physical: the graph origin is on the left */
     top: 2px;
   }
   .easing-hint {
@@ -1453,7 +1454,7 @@
     flex: 0 0 36px;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    text-align: right;
+    text-align: end;
   }
   /* The preview: a dot run along a track with the curve, room kept either side for a curve that overshoots. */
   .easing-preview {
@@ -1475,7 +1476,7 @@
   }
   .easing-dot {
     position: absolute;
-    left: -5px;
+    left: -5px; /* physical: starts at the left end of the animation track */
     top: 2px;
     width: 10px;
     height: 10px;
@@ -1722,7 +1723,7 @@
     position: absolute;
     width: 12px;
     height: 12px;
-    margin: -6px 0 0 -6px;
+    margin: -6px 0 0 -6px; /* physical: centred on the point in image coordinates */
     padding: 0;
     border: 2px solid var(--accent);
     border-radius: 2px;

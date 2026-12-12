@@ -133,6 +133,7 @@
     color: var(--text-2);
   }
   .welcome-side .welcome-action .label {
+    unicode-bidi: plaintext;
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -200,11 +201,9 @@
     inset-inline-start: 0;
     inset-block: 7px;
     width: 3px;
-    border-radius: 0 2px 2px 0;
+    border-start-end-radius: 2px;
+    border-end-end-radius: 2px;
     background: var(--accent);
-  }
-  :where(:root[dir='rtl']) .welcome-side .welcome-place[aria-current='page']::before {
-    border-radius: 2px 0 0 2px;
   }
   .welcome-side .welcome-place[aria-current='page'] .ico {
     color: inherit;
@@ -965,6 +964,10 @@
   }
   .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go {
     opacity: 1;
+  }
+  .recent-go svg:dir(rtl),
+  .welcome-hero.has-showcase .hero-copy > .btn > svg:dir(rtl) {
+    scale: -1 1;
   }
   .recent-go svg {
     width: 18px;
@@ -1889,6 +1892,11 @@
   .welcome {
     --welcome-finder: clamp(320px, 22vw, 400px);
     --welcome-strip: 48px;
+    --finder-inset: var(--chrome-end, 0px);
+  }
+  /* In a right-to-left window the finder sits under the menu or the macOS traffic lights. */
+  .welcome:dir(rtl) {
+    --finder-inset: var(--chrome-start, 0px);
   }
   .welcome.finder-open {
     grid-template-columns: var(--welcome-rail) minmax(0, 1fr) var(--welcome-finder);
@@ -1904,7 +1912,7 @@
   }
   /* Hidden, the finder is a strip at the window's edge, its surface and edge: the title bar's band (a drag strip), then
      the one button that shows it again, level with where its Hide was. */
-  /* Where the window draws caption buttons at its end (Windows, Linux: --chrome-end), they hold the band, so the button
+  /* Where native controls sit at this end of the window, they hold the band, so the button
      starts under it. Only the band drags the window, as the finder's own header does. */
   .welcome-finder-strip {
     position: relative;
@@ -1914,7 +1922,7 @@
     min-height: 0;
     padding-top: calc(
       (max(var(--toolbar-h), env(titlebar-area-height, 0px)) - 28px) / 2 +
-        clamp(0px, var(--chrome-end, 0px) * 1000, max(var(--toolbar-h), env(titlebar-area-height, 0px)))
+        clamp(0px, var(--finder-inset) * 1000, max(var(--toolbar-h), env(titlebar-area-height, 0px)))
     );
     background: var(--panel-2);
     border-inline-start: 1px solid var(--border-strong);
@@ -2059,7 +2067,8 @@
     display: flex;
     align-items: flex-end;
     gap: 6px;
-    padding: 6px 6px 6px 0;
+    padding-block: 6px;
+    padding-inline: 0 6px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-md);
     background: var(--raised);

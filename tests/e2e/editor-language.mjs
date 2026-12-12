@@ -86,6 +86,19 @@ await app.close();
 ({ app, win, errors } = await launch(WORK, SYSTEM));
 await readsIn('relaunched', ARABIC);
 
+step('the Welcome rail mirrors while the keys in its shortcuts keep their order');
+const rail = win.locator('.welcome-side');
+await rail.waitFor();
+assert.ok(await rail.evaluate((el) => el.getBoundingClientRect().left > innerWidth / 2), 'the Arabic rail is on the right');
+assert.equal(
+  await rail
+    .locator('kbd')
+    .first()
+    .evaluate((el) => getComputedStyle(el).direction),
+  'ltr',
+  'modifiers precede the key'
+);
+
 step('System default goes back to this computer’s language');
 await win.evaluate(() => window.builder.app.setSettings({ language: 'system' }));
 await readsIn('back on System default', TRADITIONAL);

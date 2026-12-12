@@ -69,7 +69,7 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* Code named in a sentence: the head's, or a hint's. */
   .schema-code,
@@ -232,7 +232,8 @@
     align-items: flex-start;
     gap: 4px;
     min-width: 0;
-    padding: 4px 6px 4px 4px;
+    padding-block: 4px;
+    padding-inline: 4px 6px;
   }
   /* An open card's line sticks just under the head while its fields scroll past, so a tall card never loses what it is
      or the way to close it. A straight hairline under it, inset from the card's rounded edge, divides it from its
@@ -284,13 +285,14 @@
     align-items: start;
     min-width: 0;
     min-height: 32px;
-    padding: 6px 8px 6px 6px;
+    padding-block: 6px;
+    padding-inline: 6px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font-size: 13px;
-    text-align: left;
+    text-align: start;
     cursor: default;
   }
   .schema-row-toggle:hover:not(:disabled) {
@@ -365,7 +367,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    margin-left: -14px;
+    margin-inline-start: -14px;
     white-space: nowrap;
   }
   .schema-sum-lead {
@@ -374,7 +376,8 @@
     align-items: center;
     gap: 8px;
     min-height: 20px;
-    margin: 0 -6px 0 14px;
+    margin-block: 0;
+    margin-inline: 14px -6px;
   }
   .schema-sum-part {
     display: inline-flex;
@@ -412,7 +415,7 @@
   }
   .schema-sum-key {
     flex: none;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     color: var(--text-3);
   }
   .schema-sum-part.quiet {
@@ -603,11 +606,12 @@
     align-items: center;
     gap: 12px;
     min-height: 26px;
-    margin: -4px -4px -4px 0;
+    margin-block: -4px;
+    margin-inline: 0 -4px;
   }
   .schema-remove {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* A neutral hover keeps the red label above 4.5:1, as a collection field's Remove does. */
   .schema-remove:hover:not(:disabled, [aria-disabled='true']) {
@@ -686,10 +690,12 @@
   }
   /* An open item field's settings hang from its disclosure mark on a guide: nested by indent, not by another box. */
   .schema-field > .schema-row-body:not([hidden]) {
-    margin: 0 0 12px 16px;
-    padding: 4px 0 4px 16px;
+    margin-block: 0 12px;
+    margin-inline: 16px 0;
+    padding-block: 4px;
+    padding-inline: 16px 0;
     border-top: 0;
-    border-left: 2px solid var(--border);
+    border-inline-start: 2px solid var(--border);
   }
 
   .schema-empty {

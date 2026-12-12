@@ -84,7 +84,7 @@
   .font-fallback-name {
     flex: 1;
     min-width: 0;
-    margin-left: 6px;
+    margin-inline-start: 6px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

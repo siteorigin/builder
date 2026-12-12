@@ -850,21 +850,21 @@
   }
   .field-completions-detail {
     min-width: 0;
-    margin-left: auto;
-    padding-left: 12px;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--text-2);
   }
   .field-completions-source {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     font-family: var(--font);
     font-size: 11px;
     color: var(--text-3);
   }
   .field-completions-detail + .field-completions-source {
-    margin-left: 8px;
+    margin-inline-start: 8px;
   }
   .code-field {
     --code-bg: var(--raised);
@@ -1020,7 +1020,7 @@
   .code-paint-text {
     position: absolute;
     top: 0;
-    left: 0;
+    left: 0; /* physical: matches the left origin of the code editor */
     min-width: 100%;
     font-family: var(--mono);
     font-size: 12px;
@@ -1032,7 +1032,7 @@
   }
   .code-paint-line {
     position: absolute;
-    left: 6px;
+    left: 6px; /* physical: matches the left padding of the code input */
     height: var(--code-lh);
   }
   .code-field.readonly .code-paint-text {
@@ -2368,6 +2368,10 @@
     letter-spacing: 0.04em;
     font-variant-numeric: tabular-nums;
   }
+  /* The keys themselves read left to right. Their gap follows the menu. */
+  .menu .menu-item:dir(rtl) kbd.kbd {
+    margin-inline: 0 12px;
+  }
   .menu-item.danger {
     color: var(--red-ink);
   }
@@ -2390,7 +2394,7 @@
     display: inline-block;
     width: 6px;
     height: 6px;
-    margin-left: 6px;
+    margin-inline-start: 6px;
     border-radius: 50%;
     background: var(--accent);
     vertical-align: 5px;

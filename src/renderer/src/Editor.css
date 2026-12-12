@@ -68,7 +68,7 @@
      the pointer the edge doubles and the face takes a plum tint, so it strengthens rather than fading into the band. */
   .mode-band-done {
     position: relative;
-    margin-left: 9px;
+    margin-inline-start: 9px;
     border-color: var(--plum);
     color: var(--plum);
     font-weight: 600;
@@ -76,7 +76,7 @@
   .mode-band-done::before {
     content: '';
     position: absolute;
-    left: -11px;
+    inset-inline-start: -11px;
     top: 4px;
     bottom: 4px;
     width: 1px;
@@ -110,7 +110,7 @@
   .studio-caption {
     position: relative;
     flex: none;
-    padding-right: 13px;
+    padding-inline-end: 13px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
@@ -119,7 +119,7 @@
   .studio-caption::after {
     content: '';
     position: absolute;
-    right: 0;
+    inset-inline-end: 0;
     top: 2px;
     bottom: 2px;
     width: 1px;
@@ -165,7 +165,7 @@
     display: inline-flex;
     align-items: center;
     height: 26px;
-    padding-left: 8px;
+    padding-inline-start: 8px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -177,7 +177,7 @@
   }
   .studio-pick > label {
     display: inline-grid;
-    padding-right: 2px;
+    padding-inline-end: 2px;
     white-space: nowrap;
     cursor: default;
   }
@@ -197,7 +197,9 @@
   .studio-pick :is(.select, .input, .textarea) {
     height: 24px;
     border: 0;
-    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    border-radius: 0;
+    border-start-end-radius: var(--r-sm);
+    border-end-end-radius: var(--r-sm);
     background-color: transparent;
     color: var(--text);
     font-weight: 500;
@@ -210,8 +212,8 @@
     width: auto;
     max-width: 200px;
     field-sizing: content;
-    padding-left: 4px;
-    padding-right: 24px;
+    padding-inline-start: 4px;
+    padding-inline-end: 24px;
     background-position: right 8px center;
   }
   .studio-pick .switch {
@@ -220,7 +222,7 @@
   /* A code component's number or text, tried in the preview. */
   .studio-pick .studio-prop-input {
     width: 140px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
   }
   .studio-pick .studio-prop-input[type='number'] {
     width: 72px;
@@ -252,7 +254,7 @@
   .studio-reset::before {
     content: '';
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: 5px;
     bottom: 5px;
     width: 1px;
@@ -280,7 +282,7 @@
   }
   .studio-more {
     gap: 5px;
-    padding-right: 7px;
+    padding-inline-end: 7px;
   }
   /* A changed choice behind More: the mode's dot, and how many differ written after the count, in full weight. */
   .studio-more-changed {

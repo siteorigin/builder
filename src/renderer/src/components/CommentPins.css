@@ -50,10 +50,10 @@
     place-items: center;
     min-width: 24px;
     height: 24px;
-    margin: -24px 0 0 -2px;
+    margin: -24px 0 0 -2px; /* physical: the bottom left point marks the click in canvas coordinates */
     padding: 0 6px;
     border: 2px solid var(--on-accent);
-    border-radius: 12px 12px 12px 2px;
+    border-radius: 12px 12px 12px 2px; /* physical: the bottom left point marks the click in canvas coordinates */
     background: var(--accent-fill);
     color: var(--on-accent);
     box-shadow:

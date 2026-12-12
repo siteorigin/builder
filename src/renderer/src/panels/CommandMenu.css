@@ -382,8 +382,8 @@
     align-items: center;
     gap: 4px;
   }
-  .cmdk-foot-keys > span .kbd + .kbd {
-    margin-inline-start: -1px;
+  .cmdk-foot-keys > span:has(.kbd + .kbd) {
+    gap: 3px;
   }
   .cmdk-foot .kbd {
     display: inline-grid;

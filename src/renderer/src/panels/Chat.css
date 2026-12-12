@@ -435,13 +435,15 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 6px 10px 6px 12px;
+    padding-block: 6px;
+    padding-inline: 12px 10px;
     border-bottom: 1px solid var(--border);
   }
   .chat-find .chat-find-field {
     flex: 1;
     min-width: 0;
-    margin: 0 4px 0 0;
+    margin-block: 0;
+    margin-inline: 0 4px;
   }
   .chat-find-count {
     flex: none;
@@ -450,7 +452,7 @@
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
-    text-align: right;
+    text-align: end;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
@@ -1458,7 +1460,8 @@
     gap: 0 8px;
     min-width: 0;
     min-height: 28px;
-    padding: 5px 0 5px 22px;
+    padding-block: 5px;
+    padding-inline: 22px 0;
     position: relative;
     border: 0;
     border-radius: var(--r-sm);
@@ -1497,7 +1500,8 @@
     flex: none;
     align-items: center;
     gap: 4px;
-    padding: 4px 6px 4px 0;
+    padding-block: 4px;
+    padding-inline: 0 6px;
   }
   .turn-row-actions .btn svg {
     width: 13px;
@@ -1507,7 +1511,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 2px 6px 8px 28px;
+    padding-block: 2px 8px;
+    padding-inline: 28px 6px;
   }
   .result-body .turn-row-changes {
     gap: 2px;
@@ -1564,7 +1569,7 @@
   }
   .turn-diff-line {
     min-width: 3ch;
-    text-align: right;
+    text-align: end;
   }
   .turn-diff code {
     font: inherit;
@@ -2870,6 +2875,11 @@
     height: 15px;
     color: var(--accent-text);
   }
+  .chat-empty-head p,
+  .chat-connect-start p,
+  .chat-examples li {
+    unicode-bidi: plaintext;
+  }
   .chat-empty-head p {
     margin: 0;
     font-size: 13px;
@@ -3756,6 +3766,7 @@
     flex: none;
   }
   .code-preview-code {
+    direction: ltr;
     margin: 0;
     padding: 6px 8px;
     max-height: min(320px, 50vh);
@@ -3769,7 +3780,7 @@
     line-height: 1.5;
     white-space: pre;
     tab-size: 2;
-    text-align: left;
+    text-align: start;
   }
   .code-preview.peek .code-preview-code {
     max-height: min(200px, 35vh);

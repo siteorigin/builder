@@ -34,7 +34,7 @@
   }
   .region-capture-size {
     position: absolute;
-    right: 0;
+    inset-inline-end: 0;
     bottom: calc(100% + 6px);
     padding: 2px 6px;
     border-radius: 4px;
@@ -47,7 +47,7 @@
   .region-capture-bar {
     position: fixed;
     top: 12px;
-    left: 50%;
+    left: 50%; /* physical: centred with translateX */
     transform: translateX(-50%);
     max-width: calc(100vw - 32px);
     display: flex;

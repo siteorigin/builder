@@ -78,7 +78,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 10px 8px 12px;
+    padding-block: 8px;
+    padding-inline: 12px 10px;
   }
   .version-items li + li {
     border-top: 1px solid var(--border);
@@ -161,7 +162,7 @@
   .version-view-frame iframe {
     position: absolute;
     top: 0;
-    left: 0;
+    left: 0; /* physical: scaled from the top left */
     border: 0;
     transform-origin: 0 0;
     background: #fff;
@@ -305,7 +306,7 @@
   }
   .version-diff-line {
     min-width: 3ch;
-    text-align: right;
+    text-align: end;
   }
   .version-diff code {
     font: inherit;

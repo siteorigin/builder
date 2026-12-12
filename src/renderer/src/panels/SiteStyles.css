@@ -896,7 +896,7 @@
   /* A choice made for a crawler or a group rather than inherited stands out from the quiet inherited rows. */
   .crawler-row.overridden {
     box-shadow: inset 2px 0 0 var(--accent);
-    padding-left: 8px;
+    padding-inline-start: 8px;
   }
   .crawler-row.overridden .crawler-outcome {
     color: var(--text);
@@ -1109,7 +1109,7 @@
   }
   /* Its actions stand apart from the words before them by spacing alone. */
   .ss-follows .link-btn {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     font-size: 12px;
     min-height: 24px;
   }
@@ -2613,7 +2613,8 @@
   }
   .ss-own-rules {
     gap: 2px;
-    padding: 0 6px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 6px;
   }
   .ss-own-rule {
     display: flex;
@@ -2860,7 +2861,7 @@
   }
   /* The remove step takes the open row's width: the fields' indent under the sample is given back to it. */
   .ss-custom-body:not([hidden]):has(> .ss-custom-remove) {
-    padding-left: 12px;
+    padding-inline-start: 12px;
   }
   .ss-custom-remove .field-hint {
     margin: 0;

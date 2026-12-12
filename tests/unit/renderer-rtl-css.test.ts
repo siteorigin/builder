@@ -3,14 +3,15 @@
  * The editor's chrome reads right to left as well as left to right (#4564): its stylesheets set sides by the reading
  * direction (margin-inline-start, inset-inline-end, text-align: start), never by the screen's left and right. A
  * declaration that must stay tied to the screen says why on its own line: `left: 50%; /* physical: centered by a transform *\/`.
- * The stylesheets are imported, not read from disk, so a change to one alone still runs this test.
+ * Keep the imports so a change to any sheet runs the test. Read its text from disk because the unit runner
+ * can replace even a raw CSS import with an empty string.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import postcss, { type Declaration } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
-const sheets = import.meta.glob<string>('../../src/renderer/**/*.css', { query: '?raw', import: 'default', eager: true });
+const sheets = import.meta.glob('../../src/renderer/**/*.css', { eager: true });
 
 /** A value's space-separated parts, a function's arguments kept whole however deeply they nest. */
 function parts(value: string): string[] {
@@ -91,7 +92,10 @@ describe('the editor’s stylesheets', () => {
   });
 
   it('set sides by the reading direction, or say why a side is the screen’s', () => {
-    const found = Object.entries(sheets).flatMap(([file, css]) => unexplained(css, file.replace('../../', '')));
+    const found = Object.keys(sheets).flatMap((file) => {
+      const path = file.replace('../../', '');
+      return unexplained(readFileSync(path, 'utf8'), path);
+    });
     expect(found).toEqual([]);
   });
 

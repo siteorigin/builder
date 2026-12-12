@@ -306,7 +306,7 @@
   }
   /* A long name that wraps hangs under its first line, so its second line never reads as the next file. */
   .import-review-all .import-names li {
-    padding-left: 10px;
+    padding-inline-start: 10px;
     text-indent: -10px;
   }
   .import-names.single li + li {
@@ -425,7 +425,7 @@
     display: inline-block;
     width: 12px;
     height: 12px;
-    margin-right: 6px;
+    margin-inline-end: 6px;
     vertical-align: -1px;
     border: 1px solid var(--text);
   }
@@ -669,7 +669,7 @@
   }
   .record-import-problems-body ul {
     margin: 6px 0 0;
-    padding-left: 16px;
+    padding-inline-start: 16px;
     overflow-wrap: anywhere;
   }
   .record-import-problems-body li + li {
@@ -687,7 +687,8 @@
   }
   /* Which entries updating changes, under the choice it belongs to, in line with its options' words. */
   .post-import-choice > .record-import-updated {
-    margin: 2px 0 0 20px;
+    margin-block: 2px 0;
+    margin-inline: 20px 0;
   }
   .record-import-update-note {
     display: flex;

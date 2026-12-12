@@ -2208,7 +2208,7 @@
     flex-wrap: wrap;
     gap: 6px;
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .publish-env-busy {
     display: inline-flex;

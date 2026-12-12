@@ -411,7 +411,7 @@
   .gradient-dial-hand::before {
     content: '';
     position: absolute;
-    left: calc(50% - 1px);
+    left: calc(50% - 1px); /* physical: centred on the dial axis */
     top: 0;
     width: 2px;
     height: 50%;
@@ -421,7 +421,7 @@
   .gradient-dial-hand::after {
     content: '';
     position: absolute;
-    left: calc(50% - 4px);
+    left: calc(50% - 4px); /* physical: centred on the dial axis */
     top: -2px;
     width: 8px;
     height: 8px;

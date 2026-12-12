@@ -25,7 +25,7 @@
     gap: 10px;
     flex: none;
     min-height: max(var(--toolbar-h), env(titlebar-area-height, 0px));
-    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(16px + var(--chrome-start, 0px));
+    padding: 1px calc(12px + var(--chrome-end, 0px)) 0 calc(16px + var(--chrome-start, 0px)); /* physical: window controls stay on their OS edges */
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
@@ -452,6 +452,6 @@
     background: var(--pane-ground, var(--bg));
   }
   .themes-view.embedded .themes-bar {
-    padding-left: 16px; /* physical, as the bar's own padding is */
+    padding-inline: 16px calc(12px + var(--finder-inset, 0px));
   }
 }
