@@ -6774,7 +6774,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const source = await readMarkdownFolder(dir, {});
     leaveOutHeic(source.media, 'no converter here');
     const without = planPostImport(site(), source);
-    expect(without.posts[0].notes).toEqual(['2 pictures it shows (packet.heic and 1 more) were left out, each because no converter here.']);
+    expect(without.posts[0].notes).toEqual(['A picture it shows (packet.heic) was left out: no converter here.']);
     const left = postImportPreview('r', without);
     expect([left.pictures, left.converted, left.missingCount, left.missing.map((m) => [m.ref, m.problem, m.notFound])]).toEqual([
       2,
