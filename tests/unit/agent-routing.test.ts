@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatContext } from '@shared/api';
 import { chooseRoute, offeredTiers, type RouteOptions } from '@agent/routing';
-import { routeFacts, SMALL_ATTACHED_CHARS, SMALL_SELECTIONS, SYNTHESIS_BRANCHES, type RouteFacts } from '@shared/chat-route';
+import {
+  compactLocalProfile,
+  routeFacts,
+  SMALL_ATTACHED_CHARS,
+  SMALL_SELECTIONS,
+  SYNTHESIS_BRANCHES,
+  type RouteFacts
+} from '@shared/chat-route';
 import { PROVIDER_MODELS } from '@agent/models';
 import type { Recipient } from '@shared/turn-model';
 
@@ -92,6 +99,14 @@ describe('a local model whose profile is native and compact (#5501)', () => {
     expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty(
       'localCompact'
     );
+  });
+
+  it('is native tool calls with the compact tool set, and nothing less', () => {
+    expect(compactLocalProfile({ toolCalling: 'native', toolSelection: 'compact' })).toBe(true);
+    expect(compactLocalProfile({ toolCalling: 'constrained-json', toolSelection: 'compact' })).toBe(false);
+    expect(compactLocalProfile({ toolCalling: 'native', toolSelection: 'progressive' })).toBe(false);
+    expect(compactLocalProfile({ toolCalling: 'native' })).toBe(false);
+    expect(compactLocalProfile(null)).toBe(false);
   });
 
   it('takes a bounded question first at any reach, which never escalates', () => {

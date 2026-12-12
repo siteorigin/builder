@@ -575,8 +575,12 @@ describe("the context ring's estimate (#4543)", () => {
     });
     // The loaded student's profile is native and compact (#5501): one page's edit and a question start on it, as
     // routing has them, and one past its bounds on the free tier.
-    expect(meter({ reach: 'page' })).toMatchObject({ tokens: 16_384, toolSelection: 'compact' });
-    expect(meter({ mode: 'ask', reach: 'site' })).toMatchObject({ tokens: 16_384, toolSelection: 'compact' });
+    expect(meter({ reach: 'page', selections: 0 })).toMatchObject({ tokens: 16_384, prompt: 'minimal', toolSelection: 'compact' });
+    expect(meter({ mode: 'ask', reach: 'site', selections: 0 })).toMatchObject({
+      tokens: 16_384,
+      prompt: 'minimal',
+      toolSelection: 'compact'
+    });
     expect(meter({ reach: 'page', attachedChars: 5000 })).toMatchObject({
       tokens: 1_048_576,
       prompt: 'minimal',

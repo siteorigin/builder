@@ -4,7 +4,8 @@
  * first step as it would have been. request_tools stays for the rest.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { offeredGroups } from '@agent/tool-groups';
+import { GROUP_TOOLS, offeredGroups } from '@agent/tool-groups';
+import { estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
 import { askToolRouter, type ToolRouter, type ToolRouterInput } from '@agent/tool-router';
 import type { ChatRecord } from '@agent/learning';
 import type { CanonicalModelRequest } from '@agent/types';
@@ -77,6 +78,7 @@ describe('the pre-turn tool router (#5501)', () => {
     // Opened, it is no longer on the menu; the rest still are, and request_tools opens one of them mid-run.
     expect(menu(first)).not.toContain('seo');
     expect(menu(first)).toContain('checks');
+    expect(names(first)).not.toContain('validate_project');
     expect(names(second)).toEqual(expect.arrayContaining(['update_page_seo', 'validate_project']));
     expect(routerRecords()).toEqual([
       expect.objectContaining({
@@ -91,6 +93,22 @@ describe('the pre-turn tool router (#5501)', () => {
     ]);
   });
 
+  it('names the groups already open sorted, as a router example records them', async () => {
+    const inputs: ToolRouterInput[] = [];
+    await routed(
+      async (input) => {
+        inputs.push(input);
+        return [];
+      },
+      undefined,
+      {},
+      'Go to the About page, then give me a download of the site as a ZIP.'
+    );
+    const open = inputs[0].openGroups;
+    expect(open).toEqual(expect.arrayContaining(['download', 'open_page']));
+    expect(open).toEqual([...open].sort());
+  });
+
   it.each([
     ['rejects', (() => Promise.reject(new Error('router offline'))) as ToolRouter, 'error'],
     [
@@ -100,7 +118,7 @@ describe('the pre-turn tool router (#5501)', () => {
       }) as ToolRouter,
       'error'
     ],
-    ['answers no list', (async () => 'seo' as unknown as string[]) as ToolRouter, 'invalid'],
+    ['answers no list', (async () => 42 as unknown as string[]) as ToolRouter, 'invalid'],
     ['names only groups it was not offered', (async () => ['bogus', 'ask_author', 42]) as ToolRouter, 'invalid'],
     ['names none', (async () => []) as ToolRouter, 'ok']
   ])('sends the first step as it would have gone when the router %s', async (_, router, outcome) => {
@@ -167,33 +185,32 @@ describe('the pre-turn tool router (#5501)', () => {
     await env.idle();
     expect(env.adapter.requests).toHaveLength(0);
     expect(env.session.state).toEqual(before);
-    // The project is not left held: the next request runs.
-    await env.run('Bonjour', { mode: 'ask' });
+    // The project is not left held: the next edit runs.
+    const next = await env.run('Rends le titre plus court.', SEO);
+    expect(next.result?.status).toBe('no-changes');
     expect(env.adapter.requests).toHaveLength(1);
   });
 
   it('keeps out of a question the groups only an edit is offered', async () => {
-    const menus: ToolRouterInput['groups'][] = [];
-    const { adapter, routerRecords } = await routed(
-      async (input) => {
-        menus.push(input.groups);
-        return ['page_manage', input.groups[0].name];
-      },
-      [() => finish('Voilà.')],
-      {},
-      'Que voit-on sur la page d’accueil ?',
-      { mode: 'ask' }
-    );
-    const [first] = menus[0];
-    expect(menus[0].map((g) => g.name)).not.toContain('page_manage');
-    expect(names(adapter.requests[0])).toEqual(expect.arrayContaining(first.tools));
-    expect(names(adapter.requests[0])).not.toContain('manage_pages');
-    expect(routerRecords()[0]).toMatchObject({
-      outcome: 'invalid',
-      chosen: [first.name],
-      ignored: [{ group: 'page_manage', reason: 'not_offered' }]
+    const question = 'Que voit-on sur la page d’accueil ?';
+    const before = await baseline(question, { mode: 'ask' });
+    const [author] = GROUP_TOOLS.ask_author;
+    expect(menu(before)).toContain('ask_author');
+    expect(menu(before)).not.toContain('page_manage');
+    expect(names(before)).not.toContain(author);
+    const { adapter, routerRecords } = await routed(async () => ['page_manage', 'ask_author'], [() => finish('Voilà.')], {}, question, {
+      mode: 'ask'
     });
-    expect(routerRecords()[0].opened).toContain(first.name);
+    expect(names(adapter.requests[0])).toContain(author);
+    expect(names(adapter.requests[0])).not.toContain('manage_pages');
+    expect(routerRecords()).toEqual([
+      expect.objectContaining({
+        outcome: 'invalid',
+        chosen: ['ask_author'],
+        opened: ['ask_author'],
+        ignored: [{ group: 'page_manage', reason: 'not_offered' }]
+      })
+    ]);
   });
 
   it('asks nothing of a run that is not focused, of a constrained-JSON model, or of a teacher', async () => {
@@ -207,6 +224,33 @@ describe('the pre-turn tool router (#5501)', () => {
       learning: () => ({ record: () => undefined, teacher: 'local-2b' })
     });
     expect(router).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing when the first request with what it chose would not fit a known window', async () => {
+    const size = (r: CanonicalModelRequest) => estimateRequestTokens(r.system, r.tools, r.items);
+    const every: ToolRouter = async (input) => input.groups.map((g) => g.name);
+    const wide = await routed(every);
+    const base = size(await baseline());
+    const full = size(wide.adapter.requests[0]);
+    expect(full - base).toBeGreaterThan(2000);
+    // Room for the first request as it is, and not for it with every group on the menu.
+    const capabilities = {
+      ...STUDENT,
+      contextWindowKnown: true,
+      contextWindowTokens: base + MIN_OUTPUT_TOKENS + Math.floor((full - base) / 2)
+    };
+    const before = await baseline(SEO_REQUEST, SEO, { capabilities });
+    const router = vi.fn(every);
+    const { adapter, routerRecords, result } = await routed(router, undefined, { capabilities });
+    expect(router).toHaveBeenCalledTimes(1);
+    expect(result?.status).not.toBe('failed');
+    expect(adapter.requests).toHaveLength(1);
+    expect(JSON.stringify(adapter.requests[0].tools)).toBe(JSON.stringify(before.tools));
+    expect(asked(adapter.requests[0])).toBe(asked(before));
+    expect(routerRecords()).toEqual([
+      expect.objectContaining({ outcome: 'ok' }),
+      expect.objectContaining({ discarded: 'context limit', groups: expect.arrayContaining(['seo']) })
+    ]);
   });
 
   it('closes what it opened, and the step goes as it would have, when the provider finds that first request too long', async () => {
@@ -225,6 +269,7 @@ describe('the pre-turn tool router (#5501)', () => {
     expect(adapter.requests).toHaveLength(2);
     expect(names(adapter.requests[0])).toContain('update_page_seo');
     expect(JSON.stringify(adapter.requests[1].tools)).toBe(JSON.stringify(before.tools));
+    expect(asked(adapter.requests[1])).toBe(asked(before));
     expect(routerRecords()).toEqual([
       expect.objectContaining({ outcome: 'ok', opened: ['seo'] }),
       expect.objectContaining({ type: 'tool_router', source: 'pre_turn_router', discarded: 'context limit', groups: ['seo'] })
@@ -264,13 +309,68 @@ describe('askToolRouter', () => {
   it('is cancelled by the run’s own stop, and ignores an answer that comes after', async () => {
     const stop = new AbortController();
     let answer: ((g: string[]) => void) | undefined;
-    const pending = askToolRouter(() => new Promise((resolve) => (answer = resolve)), input, stop.signal, 10_000);
-    // Let the router be called, then stop.
+    let signalled: AbortSignal | undefined;
+    const pending = askToolRouter(
+      (_i, signal) => {
+        signalled = signal;
+        return new Promise((resolve) => (answer = resolve));
+      },
+      input,
+      stop.signal,
+      10_000
+    );
+    // Let the router be called, then stop, and only answer once the stop has settled.
     await Promise.resolve();
     stop.abort();
-    answer?.(['seo']);
     expect(await pending).toBe('cancelled');
+    expect(signalled?.aborted).toBe(true);
+    answer?.(['seo']);
     expect(await askToolRouter(async () => ['seo'], input, stop.signal)).toBe('cancelled');
+  });
+
+  it('names an answer that is no list, or holds what cannot be written out, and a failure that is no Error, without failing', async () => {
+    const never = new AbortController().signal;
+    expect(await askToolRouter(async () => 42 as never, input, never)).toMatchObject({ outcome: 'invalid', chosen: [], ignored: [] });
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(await askToolRouter(async () => [10n, loop, 'seo'], input, never)).toMatchObject({
+      outcome: 'invalid',
+      chosen: ['seo'],
+      ignored: [
+        { group: '(bigint)', reason: 'unknown' },
+        { group: '(object)', reason: 'unknown' }
+      ]
+    });
+    expect(await askToolRouter(() => Promise.reject(Object.create(null)), input, never)).toMatchObject({
+      outcome: 'error',
+      error: 'The router failed.'
+    });
+  });
+
+  it('counts a synchronous answer that held the timer back as late', async () => {
+    const d = await askToolRouter(
+      () => {
+        const until = Date.now() + 40;
+        while (Date.now() < until);
+        return ['seo'];
+      },
+      input,
+      new AbortController().signal,
+      10
+    );
+    expect(d).toMatchObject({ outcome: 'timeout', chosen: [] });
+  });
+
+  it('chooses from the menu as it was when asked, whatever the router does to its input', async () => {
+    const d = await askToolRouter(
+      async (i) => {
+        i.groups.push({ name: 'ask_author', tools: [] });
+        return ['ask_author', 'seo'];
+      },
+      structuredClone(input),
+      new AbortController().signal
+    );
+    expect(d).toMatchObject({ outcome: 'invalid', chosen: ['seo'], ignored: [{ group: 'ask_author', reason: 'not_offered' }] });
   });
 
   it('keeps each offered group once, in the order named, and names what it ignored', async () => {
@@ -280,7 +380,7 @@ describe('askToolRouter', () => {
       chosen: ['brand', 'seo'],
       ignored: [
         { group: 'nope', reason: 'unknown' },
-        { group: 'null', reason: 'unknown' }
+        { group: '(null)', reason: 'unknown' }
       ]
     });
   });

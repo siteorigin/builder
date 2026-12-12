@@ -6331,20 +6331,20 @@ export class Orchestrator extends ConversationStore {
      * tier chooses its own. Whatever it answers outside the menu is ignored, and a router that fails or is slow leaves
      * the first step as it was; either way request_tools still offers every group left closed.
      */
-    const routeFirstStep = async () => {
+    const routeFirstStep = async (base: RunTools, sent: readonly ToolDefinition[]): Promise<boolean> => {
       const router = this.deps.routeToolGroups;
-      if (!router || teacher || ctl.carried || toolCaps.toolCalling !== 'native' || !smallRun()) return;
-      const base = runTools();
+      if (!router || teacher || ctl.carried || toolCaps.toolCalling !== 'native' || !base.focused) return false;
       const menu = offeredGroups(base.tools.find((t) => t.name === 'request_tools'));
-      if (!menu.length) return;
+      if (!menu.length) return false;
       const { initialGroupTools } = describeFirstMenu(base, menu);
       const input: ToolRouterInput = {
         message: userMsg.text,
         editorContext: recordedEditorContext([requestItem], userMsg.text) ?? null,
         toolMode: base.mode,
-        focused: !!base.focused,
-        openGroups: TOOL_GROUPS.filter(groupOpen),
-        tools: wireTools(base).tools.map((t) => t.name),
+        focused: true,
+        // Sorted, as a router example records them (teacherNote).
+        openGroups: TOOL_GROUPS.filter(groupOpen).sort(),
+        tools: sent.map((t) => t.name),
         groups: menu.map((g) => ({ name: g, tools: initialGroupTools[g] ?? [] }))
       };
       const left = limitMs - (activeMs + Date.now() - lastResume);
@@ -6365,6 +6365,7 @@ export class Orchestrator extends ConversationStore {
         ms: decision.ms,
         ...(decision.error ? { error: decision.error } : {})
       });
+      return true;
     };
     /**
      * The first request, with the groups the router opened, is more than the model's window holds: they close again and
@@ -6375,6 +6376,9 @@ export class Orchestrator extends ConversationStore {
       const groups = TOOL_GROUPS.filter((g) => routed.has(g));
       for (const g of routed) requested.delete(g);
       routed.clear();
+      // The request is written again, and its tools ordered afresh, whatever else opened meanwhile.
+      contextGroups = -1;
+      sentOrder = [];
       run.learn?.({ type: 'tool_router', source: 'pre_turn_router', discarded: why, groups });
       return true;
     };
@@ -6398,11 +6402,6 @@ export class Orchestrator extends ConversationStore {
         // Stopped, or the project closed, while they were read: nothing more is sent.
         if (signal.aborted) throw new Error('Canceled');
         hearSteers();
-        // The pre-turn tool router (#5501), once, before the first step's tools are chosen.
-        if (!routerAsked) {
-          routerAsked = true;
-          await routeFirstStep();
-        }
         current = runTools();
         /**
          * The model opened tool groups on the step before (#3863): tools it never had come with this step, so its request
@@ -6454,6 +6453,17 @@ export class Orchestrator extends ConversationStore {
         // weighed once a run, on the first request as it would go out, against this model's window.
         // Nothing chosen, a small window compacts at its default (#5306).
         const setting = run.compactAt;
+        const compactAt = setting !== undefined ? autoCompactAt(setting, caps.contextWindowTokens) : null;
+        const compacts = () =>
+          !!compactAt &&
+          caps.contextWindowTokens > 0 &&
+          (estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher) /
+            caps.contextWindowTokens) *
+            100 >=
+            compactAt;
+        // Asked only of a first request that goes out as it is, with nothing compacted or shortened (below). Compaction is
+        // weighed on the request without the router's groups: the setting is spent on it, before the router is asked.
+        const routable = turns === 1 && !routerAsked && !compacts();
         if (setting !== undefined) {
           run.compactAt = undefined;
           const threshold = autoCompactAt(setting, caps.contextWindowTokens);
@@ -6476,6 +6486,23 @@ export class Orchestrator extends ConversationStore {
             replay: !teacher
           });
         let budget = fit();
+        if (turns === 1 && !routerAsked) {
+          routerAsked = true;
+          // The pre-turn tool router (#5501), once, on the first request as it would go out: what it reads is what the
+          // model would be sent. One that already fills the window is not given more tools up front. The step is then
+          // asked again, with what it opened and the author's messages sent meanwhile, and nothing goes after a Stop.
+          if (routable && !budget.overflow && (await routeFirstStep(current, tools))) {
+            if (signal.aborted) throw new Error('Canceled');
+            turns--;
+            continue outer;
+          }
+        }
+        // The first request with the groups the router opened goes only as it is: needing anything shortened, it goes
+        // without them, as it would have.
+        if (turns === 1 && budget.overflow && dropRouted('context limit')) {
+          turns--;
+          continue outer;
+        }
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         // A later step rebuilds the page's first look only while the run has changed nothing: the look the model acted on
         // names the sections as they were, and a fresh read shows them as they are. (An open layout is read afresh with
@@ -6636,11 +6663,6 @@ export class Orchestrator extends ConversationStore {
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
-          // The groups the router opened go first (#5501): the step is asked again as it would have gone without them.
-          if (turns === 1 && dropRouted('context limit')) {
-            turns--;
-            continue outer;
-          }
           if (changedHere() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
           else await failForContext(system, tools, 'context limit');
           return;

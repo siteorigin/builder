@@ -459,6 +459,38 @@ describe('Builder’s own model loader', () => {
     expect(hero().props.heading).toBe(original);
   });
 
+  it.each(students)('adds a page and a menu link offline through %s within its device allocation', async (student) => {
+    const { session, send } = await offlineEditor(student);
+    const before = structuredClone(session.state);
+    const { bodies, undo } = await send('Add Services and link it from the header.', { scope: 'site' }, [
+      { id: 'more', name: 'request_tools', args: { groups: ['page_options'] } },
+      {
+        id: 'page',
+        name: 'upsert_page_with_sections',
+        args: {
+          slug: 'services',
+          title: 'Services',
+          addToHeaderNav: true,
+          sections: [
+            { componentId: 'intro.page', props: { heading: 'What we do', lead: 'Space planning and interior design.' } },
+            { componentId: 'cta.banner', props: { heading: 'Ready to talk?', primaryLabel: 'Call us', primaryLink: '/contact/' } }
+          ]
+        }
+      }
+    ]);
+    expect(bodies).toHaveLength(3);
+    const pageTool = (body: DeviceInput) => body.tools.find((t) => t.function.name === 'upsert_page_with_sections')!.function.parameters;
+    expect(pageTool(bodies[0])).not.toHaveProperty('properties.addToHeaderNav');
+    expect(pageTool(bodies[1])).toHaveProperty('properties.addToHeaderNav');
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: 'tool', name: 'request_tools', tool_call_id: 'more' });
+    expect(bodies[2].messages.at(-1)).toMatchObject({ role: 'tool', name: 'upsert_page_with_sections', tool_call_id: 'page' });
+    const page = Object.values(session.state.pages).find((p) => p.route === '/services/');
+    expect(page?.rootIds).toHaveLength(2);
+    expect(JSON.stringify(session.state.site.shell.header)).toContain(page!.id);
+    expect((await undo()).ok).toBe(true);
+    expect(session.state).toEqual(before);
+  });
+
   it.each(students)(
     'takes a question and one page’s edit through %s first while the larger tiers are online too (#5501)',
     async (student) => {

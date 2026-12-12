@@ -69,6 +69,8 @@ export async function askToolRouter(
   timeoutMs: number = TOOL_ROUTER_TIMEOUT_MS
 ): Promise<ToolRouterDecision | 'cancelled'> {
   if (signal.aborted) return 'cancelled';
+  // What it may choose, read before it is asked: a router that changes its input changes nothing it may open.
+  const offered = new Set(input.groups.map((g) => g.name));
   const started = Date.now();
   const child = new AbortController();
   let timedOut = false;
@@ -98,15 +100,16 @@ export async function askToolRouter(
   } catch (e) {
     if (signal.aborted) return 'cancelled';
     if (timedOut) return failed('timeout');
-    return failed('error', (e instanceof Error ? e.message : String(e)).slice(0, 200));
+    return failed('error', errorText(e));
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', forward);
   }
   if (signal.aborted) return 'cancelled';
   const ms = Date.now() - started;
+  // A router that answers synchronously can hold the timer back past its time: the answer is late all the same.
+  if (ms > timeoutMs) return failed('timeout');
   if (!Array.isArray(answer)) return { outcome: 'invalid', chosen: [], ignored: [], ms };
-  const offered = new Set(input.groups.map((g) => g.name));
   const chosen: ToolGroup[] = [];
   const ignored: ToolRouterDecision['ignored'] = [];
   let invalid = false;
@@ -117,11 +120,22 @@ export async function askToolRouter(
     }
     invalid = true;
     if (ignored.length >= IGNORED_KEPT) continue;
-    const group = typeof name === 'string' ? name.slice(0, NAME_CHARS) : JSON.stringify(name ?? null).slice(0, NAME_CHARS);
+    // Named as text, never serialized: a router's answer may hold anything (a BigInt, an object that refers to itself).
+    const group = typeof name === 'string' ? name.slice(0, NAME_CHARS) : `(${name === null ? 'null' : typeof name})`;
     if (!ignored.some((i) => i.group === group))
       ignored.push({ group, reason: typeof name === 'string' && isToolGroupName(name) ? 'not_offered' : 'unknown' });
   }
   return { outcome: invalid ? 'invalid' : 'ok', chosen, ignored, ms };
+}
+
+/** What a router's failure says, for the record, whatever it threw. */
+function errorText(e: unknown): string {
+  try {
+    const text = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+    return (typeof text === 'string' && text ? text : 'The router failed.').slice(0, 200);
+  } catch {
+    return 'The router failed.';
+  }
 }
 
 /** A group the app has, whether or not this request is offered it. */

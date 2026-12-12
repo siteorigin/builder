@@ -1546,6 +1546,8 @@ describe('A small model asks for the preview and History controls itself, in any
     // Its tool comes with the first step, the router's reading counting as the model's own: the author is asked.
     expect(offered(declined.adapter, 0)).toContain('step_history');
     expect(menu(declined.adapter, 0)).not.toContain('undo_redo');
+    // And the first request says what Undo would take back, as a run that asked for it is told on its next step.
+    expect(context(declined.adapter, 0).history).toEqual({ undoTakesBack: 'Rename Home to Willkommen', redoPutsBack: null });
     expect(declined.question?.text).toBe('Undo “Rename Home to Willkommen”?');
     expect(resultOf(declined.adapter, 'c1')).toMatchObject({
       ok: false,
