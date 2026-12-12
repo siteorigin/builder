@@ -337,6 +337,76 @@ describe('the splits a selection draws, and what dragging one writes', () => {
   });
 });
 
+describe('a split and a variable that belong to some layouts (#5625)', () => {
+  /** The fixture with the split and its variable belonging to the Split hero's default layout alone. */
+  const byLayout = () => {
+    const f = fresh();
+    f.def.parts.container.variables = { copyShare: { ...SPLIT, variants: { layout: ['default'] } } };
+    f.def.handles = [{ ...HANDLE, variants: { layout: ['default'] } }];
+    return f;
+  };
+  const switchTo = (s: ProjectState, f: ReturnType<typeof fresh>, layout: string) =>
+    applyOperations(s, [{ type: 'instance.setVariant', owner: f.owner, nodeId: f.inst.id, axis: 'layout', variant: layout } as never])
+      .state;
+  const whole = (f: ReturnType<typeof fresh>) => ({ owner: f.owner, instancePath: [], nodeId: f.inst.id });
+
+  it('draws the divider, and offers the variable, only on a placement showing those options, keeping its value through a switch', () => {
+    const f = byLayout();
+    expect(selectedSplits(f.s, whole(f))?.handles).toEqual([f.def.handles![0]]);
+    let s = setVar(f, 7).state;
+    s = switchTo(s, f, 'media-start');
+    // Not drawn, not offered to the assistant, not told as the placement's: the layout's CSS doesn't read it.
+    expect(selectedSplits(s, whole(f))).toBeNull();
+    expect(selectedSplits(s, partRef(f, 'figure'))).toBeNull();
+    expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toBeUndefined();
+    const tool = selectionTools(s, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!;
+    const offered = (tool.parameters.properties as Record<string, { items: { properties: { property: { enum: string[] } } } }>).styles;
+    expect(offered.items.properties.property.enum ?? []).not.toContain('var:copyShare');
+    // Kept, and reported nowhere: still the placement's, written as ever.
+    expect(placedAfter(s, f).overrides?.container).toEqual({ base: { 'var:copyShare': 7 } });
+    expect(validateState(s).filter((d) => d.code.startsWith('STYLE_VARIABLE'))).toEqual([]);
+    // And there again on switching back.
+    s = switchTo(s, f, 'default');
+    expect(selectedSplits(s, whole(f))?.handles).toHaveLength(1);
+    expect(planVariableSplit(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(7);
+    expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toEqual({
+      container: { 'var:copyShare': expect.objectContaining({ set: { base: 7 }, variants: { layout: ['default'] } }) }
+    });
+  });
+
+  it('offers a split of other parts on the other layout, each with its own value', () => {
+    const f = byLayout();
+    f.def.parts.figure.variables = { pictureShare: { ...SPLIT, css: '--hero-picture', default: 6, variants: { layout: ['media-start'] } } };
+    const other: SplitHandle = {
+      ...HANDLE,
+      label: 'Picture and copy',
+      part: 'figure',
+      variable: 'pictureShare',
+      between: ['figure', 'content']
+    };
+    f.def.handles = [...f.def.handles!, other];
+    expect(validateState(f.s).filter((d) => d.code.includes('VARIABLE') || d.code.includes('HANDLE'))).toEqual([]);
+    expect(selectedSplits(f.s, whole(f))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+    const s = switchTo(f.s, f, 'media-start');
+    expect(selectedSplits(s, whole(f))?.handles.map((h) => h.variable)).toEqual(['pictureShare']);
+    // The figure selected offers only the split that belongs to the layout shown.
+    expect(selectedSplits(s, partRef(f, 'figure'))?.handles).toEqual([other]);
+    expect(selectedSplits(f.s, partRef(f, 'figure'))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+  });
+
+  it('can’t lose the option a variable or a split belongs to from a project’s own component', () => {
+    const f = byLayout();
+    f.def.owner = 'project';
+    expect(() =>
+      applyOperations(f.s, [{ type: 'component.removeVariant', definitionId: f.def.id, axis: 'layout', variant: 'default' }])
+    ).toThrow(/the layout "default" can't be removed while one of its variables or handles belongs to it: .*names the layout "default"/);
+    // Another option is free to go.
+    expect(() =>
+      applyOperations(f.s, [{ type: 'component.removeVariant', definitionId: f.def.id, axis: 'layout', variant: 'media-start' }])
+    ).not.toThrow();
+  });
+});
+
 describe('a part variable as a placement sets it', () => {
   it('is stored by scope in the part’s overrides, a container width’s too, and written into the part’s class', () => {
     const f = fresh();

@@ -2173,7 +2173,11 @@ export function describeSelection(
  * Each part's variables (variablesOf) that `inst` offers for the variant options it renders with, and the values it sets
  * for each, by scope; undefined when it offers none.
  */
-function placedVariables(state: ProjectState, def: ComponentDefinition | undefined, inst: InstanceNode): Record<string, unknown> | undefined {
+function placedVariables(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  inst: InstanceNode
+): Record<string, unknown> | undefined {
   if (!def) return undefined;
   const out: Record<string, unknown> = {};
   const chosen = photoVariants(state, def, inst) ?? null;

@@ -371,12 +371,7 @@ export function partVariablesProblems(def: Declaring): string[] {
 const COLUMN_PLACERS = ['columnSpan', 'columnStart'];
 
 /** Why one split handle is not one this app can draw, or null. */
-function splitProblem(
-  def: Declaring,
-  h: Record<string, unknown>,
-  bound: Map<string, number>,
-  i: number
-): string | null {
+function splitProblem(def: Declaring, h: Record<string, unknown>, bound: Map<string, number>, i: number): string | null {
   const known = ['kind', 'label', 'part', 'variable', 'between', 'of', 'sizing', 'variants'];
   const extra = Object.keys(h).find((k) => !known.includes(k));
   if (extra) return `has "${extra.slice(0, 30)}", which a split does not take`;

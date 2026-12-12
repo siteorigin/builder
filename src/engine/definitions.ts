@@ -884,7 +884,8 @@ export function removeVariant(state: ProjectState, op: Op<'component.removeVaria
   const before = new Set(variableProblems(def));
   const axis = def.variantAxes![found.axis];
   const named = variableProblems(removedOption(def, found.axis, found.id)).find((p) => !before.has(p));
-  if (named) fail(`"${def.name}": the ${found.axis} "${found.id}" can't be removed while one of its variables or handles belongs to it: ${named}`);
+  if (named)
+    fail(`"${def.name}": the ${found.axis} "${found.id}" can't be removed while one of its variables or handles belongs to it: ${named}`);
   delete axis.options[found.id];
   const left = Object.keys(axis.options);
   if (!left.length) delete def.variantAxes![found.axis];
