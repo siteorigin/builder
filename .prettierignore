@@ -3,5 +3,7 @@ package-lock.json
 src/generator/*.generated.ts
 src/shared/icons.ts
 tests/unit/fixtures/
+# Published suites copied as they are, under their own licenses (tests/import-corpus/README.md).
+tests/import-corpus/
 # Built by scripts/build-writer.mjs.
 relay/viewer/writer.js

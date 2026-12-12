@@ -1,16 +1,18 @@
 /**
  * The import corpus (#5558): the files every import route is tested against, as `tests/import-corpus/manifest.json`
- * lists them. A file is either in this repository, named by its path from the repository's root, or belongs to a
- * published suite whose license keeps it out of the repository: that one is downloaded at its pinned commit, checked
- * against its SHA-256, and kept in `.tmp/import-corpus/` so later runs read it from there.
+ * lists them. A file is in this repository, named by its path from the repository's root, or belongs to a published
+ * suite. A suite whose license allows it is copied into `tests/import-corpus/<suite>/` with its license; one whose
+ * license keeps it out is downloaded at its pinned commit, checked against its SHA-256, and kept in
+ * `.tmp/import-corpus/` so later runs read it from there.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { CorpusReader, ImportSummary } from './import-harness';
 
 const ROOT = resolve(__dirname, '..', '..', '..');
-const MANIFEST = join(ROOT, 'tests', 'import-corpus', 'manifest.json');
+const CORPUS = join(ROOT, 'tests', 'import-corpus');
+const MANIFEST = join(CORPUS, 'manifest.json');
 const CACHE = join(ROOT, '.tmp', 'import-corpus');
 
 /** A published suite: a GitHub repository at one commit, and whether its files may be committed here. */
@@ -25,7 +27,7 @@ export interface CorpusSuite {
 export interface CorpusFile {
   /** The suite it belongs to; none for a file in this repository. */
   suite?: string;
-  /** Its path in its suite's repository, or from this repository's root. */
+  /** Its path in its suite's repository (a file, or a folder for a folder's reader), or from this repository's root. */
   path: string;
   sha256?: string;
   reader: CorpusReader;
@@ -34,9 +36,25 @@ export interface CorpusFile {
   expect: ImportSummary;
 }
 
+/**
+ * A suite of many small cases in one folder of a copied suite, each read as a file of kind `reader` would be, and
+ * checked by the harness's lighter `checkCase`: how many there are, and how many a reader refuses.
+ */
+export interface CorpusCases {
+  suite: string;
+  path: string;
+  /** How the folder's files hold their cases: html5lib's `.dat` files, a `#data` block each. */
+  format: 'html5lib-dat';
+  reader: 'web-page';
+  /** A known bug behind some of its refusals, by its issue number: fixing it lowers `refused`. */
+  known?: { refusesText?: number };
+  expect: { cases: number; refused: number };
+}
+
 export interface CorpusManifest {
   suites: Record<string, CorpusSuite>;
   files: CorpusFile[];
+  cases: CorpusCases[];
 }
 
 export const corpusManifest = (): CorpusManifest => JSON.parse(readFileSync(MANIFEST, 'utf8')) as CorpusManifest;
@@ -51,6 +69,7 @@ export async function corpusPath(manifest: CorpusManifest, file: CorpusFile): Pr
   if (!file.suite) return join(ROOT, file.path);
   const suite = manifest.suites[file.suite];
   if (!suite) throw new Error(`${file.path} names suite ${file.suite}, which the manifest doesn't list.`);
+  if (suite.use === 'copy') return join(CORPUS, file.suite, file.path);
   if (!file.sha256) throw new Error(`${file.path} in ${file.suite} has no sha256 to check its download against.`);
   const local = join(CACHE, file.suite, suite.commit, file.path);
   if (existsSync(local) && sha256(readFileSync(local)) === file.sha256) return local;
@@ -65,4 +84,27 @@ export async function corpusPath(manifest: CorpusManifest, file: CorpusFile): Pr
   writeFileSync(`${local}.part`, bytes);
   renameSync(`${local}.part`, local);
   return local;
+}
+
+/** Directive lines in an html5lib `.dat` file, each of which ends a `#data` block. */
+const DAT_DIRECTIVES = /^#(?:data|errors|new-errors|document|document-fragment|script-on|script-off)$/;
+
+/** The cases of `entry`, each with a label naming its file and place, in file order. */
+export function corpusCases(entry: CorpusCases): Array<{ label: string; text: string }> {
+  const dir = join(CORPUS, entry.suite, entry.path);
+  const out: Array<{ label: string; text: string }> = [];
+  for (const name of readdirSync(dir)
+    .filter((n) => n.endsWith('.dat'))
+    .sort()) {
+    const lines = readFileSync(join(dir, name), 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== '#data') continue;
+      const start = i + 1;
+      let end = start;
+      while (end < lines.length && !DAT_DIRECTIVES.test(lines[end])) end++;
+      out.push({ label: `${entry.suite}/${entry.path}/${name}:${start}`, text: lines.slice(start, end).join('\n') });
+      i = end - 1;
+    }
+  }
+  return out;
 }

@@ -5,6 +5,48 @@
       "commit": "b47acf980696897936265182cb684dca648476c7",
       "license": "none",
       "use": "download"
+    },
+    "wordpress-a11y-test-data": {
+      "repo": "wpaccessibility/a11y-theme-unit-test",
+      "commit": "b96d50ae7a26bf26facbadedc09ca8d3fa95d637",
+      "license": "none",
+      "use": "download"
+    },
+    "wptest": {
+      "repo": "poststatus/wptest",
+      "commit": "a72f8137a89c22b194b04350b9d9d9c1a153b76f",
+      "license": "GPL-3.0",
+      "use": "download"
+    },
+    "jekyll": {
+      "repo": "jekyll/jekyll",
+      "commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70",
+      "license": "MIT",
+      "use": "copy"
+    },
+    "eleventy-base-blog": {
+      "repo": "11ty/eleventy-base-blog",
+      "commit": "30e5b34c1d1f59fd23a491d140f788d56668b6ff",
+      "license": "MIT",
+      "use": "copy"
+    },
+    "astro-blog": {
+      "repo": "withastro/astro",
+      "commit": "125589636a6a7908858adce4e3d8749e45d10f4e",
+      "license": "MIT",
+      "use": "copy"
+    },
+    "hugo-basic-example": {
+      "repo": "gohugoio/hugoBasicExample",
+      "commit": "61c64dcf16b654f535787beba597ebcfa0f06bb6",
+      "license": "MIT",
+      "use": "copy"
+    },
+    "html5lib-tests": {
+      "repo": "html5lib/html5lib-tests",
+      "commit": "9329e64694e7835d0dcff9811e22856ef6ad16f9",
+      "license": "MIT",
+      "use": "copy"
     }
   },
   "files": [
@@ -18,7 +60,9 @@
         "pages": 21,
         "pictures": 0,
         "missingPictures": 389,
-        "skipped": ["18 menu items: they are in no menu the import can bring."]
+        "skipped": [
+          "18 menu items: they are in no menu the import can bring."
+        ]
       }
     },
     {
@@ -31,7 +75,9 @@
         "pages": 1,
         "pictures": 0,
         "missingPictures": 164,
-        "skipped": ["1 other item (“Navigation”): only posts and pages are imported."]
+        "skipped": [
+          "1 other item (“Navigation”): only posts and pages are imported."
+        ]
       }
     },
     {
@@ -39,12 +85,92 @@
       "path": "theme-preview.xml",
       "sha256": "1d9a0778e2fcb08a4efc1f7afdc32e268210e19c3f180d4eebe4a019f6521a5f",
       "reader": "wxr",
-      "known": { "reimportDuplicates": 5559 },
+      "known": {
+        "reimportDuplicates": 5559
+      },
       "expect": {
         "posts": 7,
         "pages": 0,
         "pictures": 0,
         "missingPictures": 1,
+        "skipped": []
+      }
+    },
+    {
+      "suite": "wordpress-a11y-test-data",
+      "path": "a11y-theme-unit-test-data.xml",
+      "sha256": "2a77b4e54d92c6c2a971951f7174c7ffc3134da09d2b10210cee606bd3450706",
+      "reader": "wxr",
+      "expect": {
+        "posts": 73,
+        "pages": 23,
+        "pictures": 2,
+        "missingPictures": 419,
+        "skipped": [
+          "5 other items (“Social menu”, “Footer navigation”, “Footer navigation 2”, “Primary” and “Primary”): only posts and pages are imported.",
+          "2 other items (“Custom Styles” and “Custom Styles”): only posts and pages are imported.",
+          "2 other items (“Footer” and “Header”): only posts and pages are imported."
+        ]
+      }
+    },
+    {
+      "suite": "wptest",
+      "path": "wptest.xml",
+      "sha256": "53e0d209db7600bcce3357ab66e72419e9560eb93171c4aec704618920f42662",
+      "reader": "wxr",
+      "expect": {
+        "posts": 37,
+        "pages": 15,
+        "pictures": 1,
+        "missingPictures": 342,
+        "skipped": []
+      }
+    },
+    {
+      "suite": "jekyll",
+      "path": "docs/_posts",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 102,
+        "pages": 0,
+        "pictures": 0,
+        "missingPictures": 2,
+        "skipped": []
+      }
+    },
+    {
+      "suite": "eleventy-base-blog",
+      "path": "content/blog",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 5,
+        "pages": 0,
+        "pictures": 1,
+        "missingPictures": 0,
+        "skipped": []
+      }
+    },
+    {
+      "suite": "astro-blog",
+      "path": "examples/blog/src/content/blog",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 5,
+        "pages": 0,
+        "pictures": 0,
+        "missingPictures": 6,
+        "skipped": []
+      }
+    },
+    {
+      "suite": "hugo-basic-example",
+      "path": "content/post",
+      "reader": "markdown-folder",
+      "expect": {
+        "posts": 5,
+        "pages": 0,
+        "pictures": 0,
+        "missingPictures": 0,
         "skipped": []
       }
     },
@@ -56,7 +182,24 @@
         "pages": 1,
         "pictures": 0,
         "missingPictures": 5,
-        "skipped": ["1 post (“Old post”) in the trash or never started."]
+        "skipped": [
+          "1 post (“Old post”) in the trash or never started."
+        ]
+      }
+    }
+  ],
+  "cases": [
+    {
+      "suite": "html5lib-tests",
+      "path": "tree-construction",
+      "format": "html5lib-dat",
+      "reader": "web-page",
+      "expect": {
+        "cases": 1792,
+        "refused": 1214
+      },
+      "known": {
+        "refusesText": 5561
       }
     }
   ]
