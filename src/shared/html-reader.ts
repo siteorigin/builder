@@ -415,7 +415,7 @@ const VOID = new Set([
   'frame'
 ]);
 /** Elements whose text a dropped element's end tag written in it never ends. */
-const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
+const RAW_IN_DROP = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'noscript', 'noembed', 'noframes', 'iframe']);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */
@@ -768,11 +768,13 @@ function parseHtml(
           inner.length = at;
           continue;
         }
+        const apart = templated(dropping);
+        // Nothing in a template open inside it ends it, its own end tag included.
+        if (apart && dropping.tag !== 'template') continue;
         if (tag === dropping.tag) {
           endDrop();
           continue;
         }
-        const apart = templated(dropping);
         // In a drawing, `</p>` and `</br>` break out of it as their start tags do (below).
         if ((tag === 'p' || tag === 'br') && drawnAt(dropping)) {
           const keep = pageDepth(dropping);
@@ -814,9 +816,11 @@ function parseHtml(
       endDrop();
       if (own) continue;
     } else if (dropping) {
-      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open
-      // or closed at once (an SVG's own `<title/>`) skips nothing.
-      if (RAW_IN_DROP.has(tag) && !selfClosing && !noEnd.has(tag)) {
+      // Only a drawing's own element closes at once (`<path/>`, an SVG's own `<title/>`): a page's never does.
+      const closed = selfClosing && (FOREIGN.has(tag) || drawnAt(dropping));
+      // A script's or style's text inside it is skipped whole, an end tag written in it ending nothing; one left open,
+      // closed at once, or a drawing's own (whose text is markup) skips nothing.
+      if (RAW_IN_DROP.has(tag) && !closed && !noEnd.has(tag) && !drawnAt(dropping)) {
         const end = rawEnd(html, tag, i, false);
         if (end >= 0) {
           i = end;
@@ -825,7 +829,7 @@ function parseHtml(
         // None after here is none after any later place either: never looked for again.
         noEnd.add(tag);
       }
-      if (!VOID.has(tag) && !selfClosing && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
+      if (!VOID.has(tag) && !closed && dropping.inner.length < MAX_UNSEEN_DEPTH) dropping.inner.push(tag);
       // A player's sources, and the link it offers a browser that plays none of them.
       if (player && (tag === 'source' || tag === 'a') && (attrs.src ?? attrs.href)) {
         // Each file once as it comes, so repeats of one never crowd out another.
@@ -937,6 +941,8 @@ function parseHtml(
 function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, inTable: boolean): boolean {
   // Nothing in a template inside it ends it, nor anything in a drawing's markup (a drawing's own `<button>`).
   if (templated(dropping) || drawnAt(dropping)) return false;
+  // A head left open ends where the page's body starts.
+  if (dropping.tag === 'head') return tag === 'body';
   if (dropping.tag === 'select')
     return tag === 'select' || tag === 'input' || tag === 'keygen' || tag === 'textarea' || (inTable && TABLE_PARTS.has(tag));
   return dropping.tag === 'button' && tag === 'button';

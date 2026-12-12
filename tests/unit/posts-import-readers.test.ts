@@ -197,6 +197,13 @@ describe('the HTML reader', () => {
     expect(plain('<template><svg><p><title><![CDATA[></title></template><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg></p><![CDATA[></template><p>Keep</p>')).toBe('Keep');
     expect(plain('<template><svg><foreignObject><svg><p></template><p>Keep</p>')).toBe('Keep');
+    // A drawing's style is markup, not text; a page's element inside a drawing never closes at once; a template there
+    // keeps even the drawing's end tag in it; a head left open ends at the body; a title's text is text.
+    expect(plain('<svg><style></svg><p>Keep</p><style></style>')).toBe('Keep');
+    expect(plain('<svg><foreignObject><div/><![CDATA[></div></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    expect(plain('<svg><foreignObject><template></svg>Draft</template></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    expect(plain('<head><meta charset="utf-8"><body><p>Keep</p>')).toBe('Keep');
+    expect(plain('<template><title><svg><template></p></template><style></title></template><p>Keep</p>')).toBe('Keep');
     // However long a tag's name, none of it is read as an attribute, and only its ASCII letters are folded; a
     // non-breaking space is part of it.
     expect(plain('<button\u00a0>Keep</button\u00a0>')).toBe('Keep');
