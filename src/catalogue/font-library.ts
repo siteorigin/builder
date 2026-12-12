@@ -5,8 +5,8 @@
  * `resources/font-library/library.json`). Adding one to a project imports its files as the project's own fonts, so the
  * exported site serves them itself, with their licences in static/font-licenses.txt.
  *
- * Any other variable family on Fontsource can be added from the font library's search, which downloads the same kind
- * of files from the same packages.
+ * Any other family on Fontsource, variable or static, can be added from the font library's search, which downloads the
+ * same kind of files from the same packages.
  */
 import type { FontCategory } from '@shared/types';
 
@@ -328,7 +328,7 @@ export function familyScript(subsets: readonly string[], family: string, known: 
   return !wide && others.length === 1 ? others[0] : undefined;
 }
 
-/** A family to add from the library: one it ships, or any variable family on Fontsource, by Fontsource ID. */
+/** A family to add from the library: one it ships, or any family on Fontsource, by Fontsource ID. */
 export type LibraryFontRef = { source: 'bundled' | 'fontsource'; id: string };
 
 /** A family Fontsource lists, as the library's search shows it. */
@@ -338,8 +338,10 @@ export interface FontsourceListing {
   category: string;
   subsets: string[];
   italic: boolean;
-  /** The weights it draws, lightest first. */
+  /** The weights it draws, lightest first: the ends of a variable family's range, or each weight a static one has. */
   weights: number[];
+  /** Whether it comes as a variable build, which draws every weight between its ends, rather than one file per weight. */
+  variable: boolean;
 }
 
 /** A Fontsource ID: lowercase words joined by hyphens. */

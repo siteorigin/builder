@@ -208,7 +208,8 @@ export class LibraryCoordinator {
         family,
         stack: projectFontStack(s.state, family),
         assetIds: r.assetIds,
-        ...(r.note ? { note: r.note } : {}),
+        // What a static family arrived without (the weights past the library's caps), then what the import says.
+        ...(got.note || r.note ? { note: [got.note, r.note].filter(Boolean).join(' ') } : {}),
         ...(run ? { ops: r.ops ?? [] } : {})
       };
     } finally {

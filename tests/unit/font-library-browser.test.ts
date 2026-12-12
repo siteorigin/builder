@@ -58,17 +58,17 @@ const BRIDGE = `
     },
     fontLibraryPreview: async (ref, text) => {
       window.previews.push([ref.id, text ?? null]);
-      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: { weights: '400', italic: false, license: 'OFL-1.1' }, missing: '', partial: false };
+      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: window.previewFacts?.[ref.id] ?? { weights: '400', italic: false, license: 'OFL-1.1' }, missing: '', partial: false };
     },
     fontsourceFamilies: async () => ({ ok: true, families: [
-      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
-      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false, weights: [400] },
-      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false, weights: [400] },
-      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true, weights: [400] },
-      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false, weights: [400] },
-      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false, weights: [400] },
-      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true, weights: [400] },
-      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true, weights: [400] },
+      { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true, weights: [400], variable: true },
+      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false, weights: [400], variable: true },
+      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false, weights: [400], variable: true },
+      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true, weights: [400], variable: true },
+      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false, weights: [400], variable: true },
+      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false, weights: [400], variable: true },
+      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true, weights: [400], variable: true },
+      { id: 'lora', family: 'Lora', category: 'serif', subsets: ['latin'], italic: true, weights: [400], variable: true },
       ...(window.extraFamilies ?? [])
     ] })
   };
@@ -404,10 +404,49 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     expect(await chosen()).toEqual(["'Zeta Sans', system-ui, sans-serif"]);
   });
 
+  it('lists the weights a static Fontsource family has, by name, never a range it does not draw (#5568)', async () => {
+    await open();
+    await page.evaluate(`
+      window.extraFamilies = [
+        { id: 'lato', family: 'Lato', category: 'sans-serif', subsets: ['latin', 'latin-ext'], italic: true, weights: [100, 300, 400, 700, 900], variable: false },
+        { id: 'bebas-neue', family: 'Bebas Neue', category: 'display', subsets: ['latin'], italic: false, weights: [400], variable: false },
+        { id: 'odd-static', family: 'Odd Static', category: 'serif', subsets: ['latin'], italic: false, weights: [350, 700], variable: false },
+        { id: 'oswald', family: 'Oswald', category: 'sans-serif', subsets: ['latin'], italic: false, weights: [200, 700], variable: true }
+      ];
+      window.previewFacts = { lato: { weights: '100 900', steps: [100, 300, 400, 700, 900], italic: true, license: 'OFL-1.1' } };
+    `);
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
+    const detail = (id: string) => dialog.locator(`[data-font-library="${id}"] .font-library-detail`).textContent();
+    await expect.poll(() => detail('lato')).toBe('Sans-serif, thin, light, regular, bold and black with italics');
+    expect(await detail('bebas-neue')).toBe('Display, weight 400');
+    expect(await detail('odd-static')).toBe('Serif, weights 350 and 700');
+    // A variable family draws every weight between its ends.
+    expect(await detail('oswald')).toBe('Sans-serif, weights 200–700');
+    // Display and handwriting are kinds to search by.
+    await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Display' }).click();
+    await expect
+      .poll(() =>
+        dialog
+          .locator('[data-font-library]')
+          .evaluateAll((rows) =>
+            rows.map((r) => (r as unknown as { getAttribute(n: string): string | null }).getAttribute('data-font-library'))
+          )
+      )
+      .toEqual(['bebas-neue']);
+    await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'All', exact: true }).click();
+    // Its preview names the same weights.
+    await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('lato');
+    await dialog.locator('[data-font-library="lato"]').click();
+    await expect.poll(() => dialog.locator('.font-library-facts').textContent()).toContain('Thin, Light, Regular, Bold and Black');
+    expect(await dialog.locator('.font-library-facts').textContent()).not.toContain('100–900');
+  });
+
   it('chooses and focuses the first family Show more lists (#2285)', async () => {
     await open();
     await page.evaluate(
-      "window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400] }))"
+      "window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400], variable: true }))"
     );
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });

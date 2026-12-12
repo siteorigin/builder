@@ -118,11 +118,14 @@ function fontsourceRow(f: FontsourceListing): Row {
     offline && !shipped.package.startsWith('@fontsource-variable/')
       ? [...new Set(shipped.css.map((c) => Number(/-(\d{3})(?:-italic)?\.css$/.exec(c)?.[1])).filter(Boolean))].sort((a, b) => a - b)
       : null;
+  // A static family has only the weights it lists (Lato has no 200 or 500), so it names each rather than a range.
   const weights = fixed
     ? weightsText(String(fixed[0]), fixed)
-    : f.weights.length
-      ? weightsText(`${f.weights[0]} ${f.weights[f.weights.length - 1]}`)
-      : '';
+    : !f.weights.length
+      ? ''
+      : f.variable
+        ? weightsText(`${f.weights[0]} ${f.weights[f.weights.length - 1]}`)
+        : weightsText(String(f.weights[0]), f.weights);
   const italic = offline ? shipped.css.some((c) => c.includes('italic')) : f.italic;
   // A short comma list, the weights and italics read as one fact ("weights 100–900 with italics").
   const detail = [
@@ -282,11 +285,16 @@ function usePreviews() {
   return { drawn: (ref: LibraryFontRef) => drawn.get(keyOf(ref)), load };
 }
 
-/** "Weights 100–900", "Weight 400" for a family of one, or "Regular and Bold" for one whose files are each one weight. */
+/**
+ * "Weights 100–900", "Weight 400" for a family of one, or "Regular and Bold" for one whose files are each one weight
+ * ("Weights 350 and 700" when one of them has no name), never a range it does not draw.
+ */
 function weightsText(weights: string, steps?: readonly number[]): string {
-  if (steps && steps.length > 1 && steps.every((w) => WEIGHT_NAMES[w])) {
-    const names = steps.map((w) => WEIGHT_NAMES[w]);
-    return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  if (steps && steps.length > 1) {
+    const named = steps.every((w) => WEIGHT_NAMES[w]);
+    const names = steps.map((w) => (named ? WEIGHT_NAMES[w] : String(w)));
+    const list = `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    return named ? list : `Weights ${list}`;
   }
   const [lo, hi] = weights.split(' ');
   return hi && hi !== lo ? `Weights ${lo}–${hi}` : `Weight ${lo}`;
@@ -306,7 +314,7 @@ function weightSteps(weights: string): number[] {
 }
 
 /**
- * The font library (#1916): the open-licence families the app ships, and any variable family on Fontsource, each drawn
+ * The font library (#1916): the open-licence families the app ships, and any family on Fontsource, each drawn
  * in itself and added to the project with its upright and italic files and its licence. Adding a family the project
  * already has fills in any of its files the project lacks. With `onAdded`, the family is handed back to be used where
  * the dialog was opened from. The dialog belongs to the project it was opened in: it closes if another opens.
