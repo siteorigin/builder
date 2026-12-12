@@ -1,5 +1,5 @@
 /**
- * The grid a first run shows (WelcomeDesigns' chooseFirstRunLayout): two rows whenever they fit above the foot, one row
+ * The grid a first run shows (first-run-layout.ts, used by WelcomeDesigns): two rows whenever they fit above the foot, one row
  * of at least three otherwise, never more columns than a card's floor allows, and a choice that depends on the room
  * alone, never on the grid already drawn (each candidate's words judged at its own card width).
  */
@@ -9,7 +9,7 @@ import {
   FIRST_RUN_CARD_MIN,
   captionHeight,
   chooseFirstRunLayout
-} from '../../src/renderer/src/components/WelcomeDesigns';
+} from '../../src/renderer/src/components/first-run-layout';
 
 const GAP = 16;
 const caption = (card: number) => captionHeight(CAPTION_DEFAULTS, card);
