@@ -11,11 +11,7 @@ import { shownView, viewAt, type TemplateMode } from '@shared/template-view';
 
 export type PreviewPlace = { kind: 'index'; collectionId: string; name: string; path: string } | { kind: 'address'; path: string };
 
-/**
- * The address the site's preview is on with no view of the editor's, while it is what the canvas shows: Preview on the
- * site itself (not a post's preview, which names its own, nor Component Studio, nor under a workspace). Null otherwise.
- */
-export function previewAddress(s: {
+type CanvasState = {
   sitePreviewAt: string | null;
   openingIndex?: { route: string } | null;
   mode: 'edit' | 'preview';
@@ -23,10 +19,34 @@ export function previewAddress(s: {
   postView: 'write' | 'preview';
   post: PostRef | null;
   definitionMode: { studio?: unknown } | null;
-}): string | null {
+  templateMode?: TemplateMode | null;
+  snapshot?: { state: ProjectState } | null;
+};
+
+/** The address visited in site Preview outside the editor's current view, when that preview is visible. */
+function visitorAddress(s: CanvasState): string | null {
   if (s.mode !== 'preview' || !!s.definitionMode?.studio || activeWorkspace(s)) return null;
   // A listing selected in the editor is current immediately, including while the frame is between addresses.
   return s.openingIndex?.route ?? s.sitePreviewAt;
+}
+
+/** A page switcher marks the index the author picked, even while editing its layout. A visitor's link takes precedence. */
+export function pageAddress(s: CanvasState): string | null {
+  const at = visitorAddress(s);
+  if (at !== null || !s.templateMode?.asPage || s.definitionMode || activeWorkspace(s)) return at;
+  return s.snapshot?.state.collections[s.templateMode.collectionId]?.settings.route ?? null;
+}
+
+/** A ready-made listing has settings in place of an editable layer tree. A custom design has its own layers. */
+export function readyMadeIndex(s: CanvasState): string | null {
+  const mode = s.templateMode;
+  return mode?.asPage && !s.definitionMode && !s.snapshot?.state.collections[mode.collectionId]?.settings.archiveTemplate
+    ? mode.collectionId
+    : null;
+}
+
+export function previewAddress(s: CanvasState): string | null {
+  return readyMadeIndex(s) ? pageAddress(s) : visitorAddress(s);
 }
 
 /** What the address is: a collection's index, by its name, or the address itself. */

@@ -3,8 +3,9 @@ import { useRef, useState } from 'react';
 import { Check, Layers, LayoutTemplate, Plus } from 'lucide-react';
 import { commitOps } from '../../store';
 import type { ProjectState } from '@shared/types';
-import { getState, setState } from '../../store';
-import { leaveLayout } from '../../lib/actions';
+import { getState, setState, useStore } from '../../store';
+import { collectionDesignOffered, leaveLayout } from '../../lib/actions';
+import { showIndexSettings } from '../collection-preview';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { StatusCard, openLayers } from '../PreviewStatus';
@@ -40,8 +41,9 @@ export function TemplateStrip({
   left: number;
   opening: boolean;
 }) {
+  const design = useStore(collectionDesignOffered);
   const collection = state.collections[mode.collectionId];
-  const samples = sampleEntries(state, mode.collectionId);
+  const samples = mode.archive ? [] : sampleEntries(state, mode.collectionId);
   if (!collection) return null;
   const kind = mode.archive ? 'index layout' : 'layout';
   const shown = samples.find((e) => e.id === mode.entryId);
@@ -78,7 +80,13 @@ export function TemplateStrip({
           {mode.archive ? (
             <span className="template-strip-sample">
               {busy}
-              <span className="template-strip-label">Shown with its first page</span>
+              {mode.asPage && design ? (
+                <button className="btn btn-sm" onClick={() => showIndexSettings(mode.collectionId)}>
+                  Index settings
+                </button>
+              ) : (
+                <span className="template-strip-label">Shown with its first page</span>
+              )}
             </span>
           ) : (
             samples.length > 0 && (

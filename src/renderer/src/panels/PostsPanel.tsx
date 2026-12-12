@@ -40,7 +40,7 @@ import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText
 import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
-import { openCollectionPage } from './collection-preview';
+import { openCollectionPage, selectCollectionPage } from './collection-preview';
 import { openContributors } from './ContributorsDialog';
 import { ReviewBadge } from './ReviewInbox';
 import { importOffer } from '@pipeline/content-import';
@@ -118,7 +118,15 @@ import {
   pluralNoun,
   isArticleCollection
 } from '@shared/content';
-import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex, toggleAddCollection } from '../lib/actions';
+import {
+  contentChoiceCount,
+  collectionDesignOffered,
+  noteContentChoice,
+  openLayout,
+  openSeoChat,
+  showContentIndex,
+  toggleAddCollection
+} from '../lib/actions';
 import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages, isScheduledEntry } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
@@ -915,6 +923,7 @@ export function PostsPanel() {
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   // Add a collection, from the Content level's head: it shows in the writer's wide pane (#5231), never this narrow one.
   const addingCollection = useStore((s) => !!s.contentAdding);
+  const canDesign = useStore(collectionDesignOffered);
   /** The site's authors (#4331), open in their dialog. */
   // The site's authors, open at one of them when Find (or another finding) asked for that author (#4332).
   const [authorsOpen, setAuthorsOpen] = useState<boolean | ShowAuthor>(() => takeShownAuthor() ?? false);
@@ -1578,7 +1587,7 @@ export function PostsPanel() {
           onSelect: () => void detach(collectionId)
         })
       ];
-    if (snap.readOnly) return [];
+    if (!canDesign) return [];
     return [
       {
         label: 'Connect external source…',
@@ -2082,24 +2091,38 @@ export function PostsPanel() {
             }
           ]
         : []),
-      ...(guest
-        ? []
-        : ([
+      ...(canDesign
+        ? [
             {
               label: 'Collection settings…',
               icon: <Settings2 />,
               description: 'Fields, groupings and pages.',
               onSelect: () => void openSaved().then((ok) => ok && (setSchemaAt(undefined), setSchema(id)))
             },
+            ...(page
+              ? [
+                  {
+                    label: 'Edit index',
+                    icon: <LayoutTemplate />,
+                    description: 'The page that lists this collection’s entries.',
+                    onSelect: () => void selectCollectionPage(id)
+                  }
+                ]
+              : []),
             {
               label: 'Edit entry layout',
               icon: <LayoutTemplate />,
               description: hasDetailPages(collection.settings)
                 ? `The layout every ${noun}’s page is shown with.`
-                : 'Its entries have no pages: turn them on in its settings.',
+                : 'Turn on entry pages in Collection settings to edit their layout.',
               disabled: !hasDetailPages(collection.settings),
               onSelect: () => void editLayout(id)
-            },
+            }
+          ]
+        : []),
+      ...(guest
+        ? []
+        : ([
             {
               label: 'Contributor links…',
               icon: <Link2 />,
@@ -2132,7 +2155,7 @@ export function PostsPanel() {
               }
             ]
           : []),
-        ...(groupings.length > 0 && !readOnly
+        ...(groupings.length > 0 && canDesign && !synced
           ? [
               {
                 label: `${termsManagerTitle(collection)}…`,
@@ -2333,7 +2356,7 @@ export function PostsPanel() {
     );
 
   // A structured collection with no fields yet: Add fields leads its empty state, as its note says to (#5230).
-  const addFieldsFirst = !guest && !readOnly && !connectedUnsynced && !isBlog && emptyNeedsFields(collection, canDraft, false);
+  const addFieldsFirst = canDesign && !isBlog && emptyNeedsFields(collection, canDraft, connectedUnsynced);
   const addFieldsButton = (
     <button
       className="btn btn-sm btn-primary"
@@ -2353,7 +2376,7 @@ export function PostsPanel() {
         <div className="panel-head">
           <h3>Content</h3>
           {!guest && <ReviewBadge entries />}
-          {!guest && !snap.readOnly && (
+          {canDesign && (
             <Tooltip label="Add a collection" skip={labelFits}>
               <button
                 className="btn btn-sm btn-ghost posts-head-add"
@@ -2666,7 +2689,7 @@ export function PostsPanel() {
             </Tooltip>
           )}
           {/* The collection's options, beside the name they act on. */}
-          <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
+          <Tooltip label={`${heading} options`} state={canDesign ? 'Settings, layout, sort and import' : 'Sort and display options'}>
             <button
               ref={headOptions}
               className="icon-btn sm posts-head-options"
@@ -2853,7 +2876,7 @@ export function PostsPanel() {
             <p>
               {isBlog
                 ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.`
-                : emptyNeedsFields(collection, canDraft, readOnly || connectedUnsynced)
+                : addFieldsFirst
                   ? `No ${pluralNoun(noun)} yet. ${NO_FIELDS_NOTE}`
                   : `No ${pluralNoun(noun)} yet.`}
             </p>
@@ -2884,7 +2907,7 @@ export function PostsPanel() {
             )}
             {/* An empty collection is the one a source can be connected to (#5458): offered beside Import, so a one-time
                 copy and a collection kept in sync are chosen between where the choice is made. */}
-            {!guest && !snap.readOnly && !connectedUnsynced && collection.settings.sourceId === undefined && (
+            {canDesign && !connectedUnsynced && collection.settings.sourceId === undefined && (
               <Tooltip state="Keep it in sync with a CMS, sheet, feed or API">
                 <button
                   className="btn btn-sm"
@@ -2896,7 +2919,7 @@ export function PostsPanel() {
                 </button>
               </Tooltip>
             )}
-            {groupings.length > 0 && !readOnly && (
+            {groupings.length > 0 && canDesign && !synced && (
               <Tooltip state={`Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`}>
                 <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" onClick={() => setManaging(true)}>
                   <Tags aria-hidden="true" /> {termsManagerTitle(collection)}

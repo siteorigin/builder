@@ -168,7 +168,7 @@ export function emptyCollectionNote(
   canAdd = true,
   fromSource = isReadOnlyCollection(collection),
   source?: string,
-  host = true
+  canDesign = true
 ): string | null {
   const plural = pluralNoun(entryNounLower(collection));
   if (fromSource)
@@ -176,7 +176,7 @@ export function emptyCollectionNote(
       ? `${plural.replace(/^./, (c) => c.toUpperCase())} come in from ${source} with its first sync.`
       : `These ${plural} come from an outside source, and show here once it syncs.`;
   if (!canAdd) return `${plural.replace(/^./, (c) => c.toUpperCase())} show here once they are added.`;
-  if (host && emptyNeedsFields(collection, canAdd, fromSource)) return NO_FIELDS_NOTE;
+  if (canDesign && emptyNeedsFields(collection, canAdd, fromSource)) return NO_FIELDS_NOTE;
   return collection.settings.id === POSTS_COLLECTION_ID
     ? `Write articles, news and updates. Each ${entryNounLower(collection)} gets a page of its own on the site.`
     : null;

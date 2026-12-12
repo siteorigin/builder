@@ -5,31 +5,28 @@
  */
 import { entryNoun, entryRoute, hasArchivePages } from '@shared/collections';
 import type { LiveNote } from '@shared/live/notes';
-import { api, getState, leaveSeoView, setState, toast, type State } from '../store';
+import { api, getState, leaveSeoView, setState, toast } from '../store';
 import {
   OPEN_ENTRY_NOT_SAVED,
   closeDesignVariations,
   contentChoiceCount,
   dialogInTheWay,
   leaveStudio,
+  editIndexPage,
+  collectionDesignOffered,
   noteContentChoice,
   setMode
 } from '../lib/actions';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
-import { guestEditorShown, isRemoteShell } from '../lib/remote-session';
-import { contentMode } from '../lib/content-mode';
+import { isRemoteShell } from '../lib/remote-session';
 import { showNoteWidth } from '../lib/notes';
 import { visitAddress } from './canvas/navigation';
 
-/** These are the host's design controls, also held back in Content mode and in a read-only project. */
-export const indexSettingsOffered = (s: State): boolean =>
-  !!s.snapshot && !s.snapshot.readOnly && !guestEditorShown(s) && !contentMode(s.snapshot);
-
 export function showIndexSettings(collectionId: string) {
   const s = getState();
-  if (s.snapshot && indexSettingsOffered(s))
+  if (s.snapshot && collectionDesignOffered(s))
     setState({ leftTab: 'pages', indexReveal: { opening: s.snapshot.workspaceKey, collectionId } });
 }
 
@@ -60,12 +57,11 @@ function holds(): () => boolean {
   return () => token === jumps && where() === at && !dialogInTheWay();
 }
 
-/**
- * Open a listing as a page, including from Content. Preview is non-destructive for both ready-made and custom
- * designs. A layout is only created by the separate Design index action. Keep Pages beside the preview for the
- * next choice, and leave an open writer only after saving its fields and text.
- */
-export async function openCollectionPage(collectionId: string): Promise<boolean> {
+/** Page choices open the index where it can be edited. Only Design index creates a layout. */
+export const selectCollectionPage = (collectionId: string) => openCollectionPage(collectionId, 'select');
+
+/** Explicit View actions and people without design access see the visitor's page. Save an open writer first in either case. */
+export async function openCollectionPage(collectionId: string, intent: 'select' | 'preview' = 'preview'): Promise<boolean> {
   if (getState().postOpening) return (toast('An entry is still opening. Try again once it has.', 'info'), false);
   jumps++;
   noteContentChoice();
@@ -81,17 +77,20 @@ export async function openCollectionPage(collectionId: string): Promise<boolean>
   if (!page) return (toast('This collection has no listing page now.', 'info'), false);
   // Switching mode while the writer is in front would preview its individual entry instead.
   if (s.workspace || s.postView === 'preview' || s.assetsExpanded) setState({ leftTab: 'pages', postView: 'write', assetsExpanded: null });
+  if (intent === 'select' && collectionDesignOffered(s)) return editIndexPage(collectionId);
   return viewIndex(page.route, page.title, { pageChoice: collectionId });
 }
 
 /** Open an index as a visitor. A page choice keeps Pages open, a note can request a specific width instead. */
 async function viewIndex(route: string, name: string, { width, pageChoice }: { width?: number; pageChoice?: string }) {
   jumps++;
-  // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
-  // So does Design Variations over the canvas, already in Preview or not (#5404).
+  // An index chosen in Pages is the editing destination, just like a regular page. Keep it underneath
+  // an explicit View, even one of another collection. Standalone layout tools still give way to the page.
   closeDesignVariations();
   leaveStudio();
-  if (getState().templateMode) setState({ templateMode: null, selection: null, previewReturn: null });
+  const layout = getState().templateMode;
+  if (layout && !layout.asPage && !(layout.archive && layout.collectionId === pageChoice))
+    setState({ templateMode: null, selection: null, previewReturn: null });
   setMode('preview', { indexRoute: pageChoice ? route : undefined });
   const pending = getState().openingIndex;
   // Once Preview's own changes are made (leaving a component's design restores its page).

@@ -94,6 +94,7 @@ function InspectorBody() {
   const workspace = useStore(activeWorkspace);
   const previewing = useStore(componentPreviewShown);
   const at = useStore(previewAddress);
+  const mode = useStore((s) => s.mode);
   // Someone else in the live session editing what is selected (#4647): shown as it stands, read-only, until it is theirs
   // no longer. A page's or the shared header's and footer's element only: nothing else is claimed (lib/element-lock).
   const held = useStore(heldBy);
@@ -117,7 +118,7 @@ function InspectorBody() {
   // or selection under it, which nothing here may change while it is out of sight.
   if (previewing) return <ComponentPreviewOverview state={st} />;
   // A listing has no page document. Never offer the title, address or layers of the page that Edit will return to.
-  if (at !== null) return <SitePreviewOverview state={st} place={previewPlace(st, at)} />;
+  if (at !== null && (mode === 'preview' || !selection)) return <SitePreviewOverview state={st} place={previewPlace(st, at)} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
   if (grant)

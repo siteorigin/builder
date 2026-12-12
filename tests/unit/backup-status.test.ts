@@ -311,6 +311,8 @@ describe('what the status says', () => {
     const s = backupSummary(status());
     expect(s.tone).toBe('warn');
     expect(s.title).toBe('Only on this computer.');
+    expect(s.detail).toContain('No backup or synced copy');
+    expect(s.detail).not.toMatch(/\bGit\b/);
     expect(s.detail).toMatch(/the editable project goes with it\.$/);
   });
 

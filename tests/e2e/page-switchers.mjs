@@ -132,6 +132,57 @@ await openCmdk('proj health');
 assert.match((await options())[0].name, /^Project health/, 'Enter runs the command that matched');
 await win.keyboard.press('Escape');
 
+step('command searches for visible actions land on the action, even when import formats match the same words');
+const runCommand = async (query, expected) => {
+  await openCmdk(query);
+  assert.match((await options())[0].name, expected);
+  await win.keyboard.press('Enter');
+  await win.locator('.cmdk').waitFor({ state: 'detached' });
+};
+const closeDialog = async (name) => {
+  const dialog = win.getByRole('dialog', { name, exact: true });
+  await dialog.waitFor();
+  await win.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+};
+await runCommand('Export files', /Export files/);
+await win.getByRole('tab', { name: 'Export files', selected: true }).waitFor();
+await closeDialog('Publish your website');
+await runCommand('Review before publishing', /^Project health/);
+await closeDialog('Project health');
+await runCommand('Before you publish', /^Project health/);
+await closeDialog('Project health');
+await runCommand('Restore version', /^Version history/);
+await win.getByRole('tab', { name: 'Saved versions', selected: true }).waitFor();
+await closeDialog('History');
+await runCommand('backup', /^Backups/);
+await win.locator('#project-backup-choose:focus').waitFor();
+await win.locator('.site-settings-view').getByRole('button', { name: 'Close' }).click();
+await win.locator('.site-settings-view').waitFor({ state: 'hidden' });
+
+step('a component placement and a page choice both uncover the destination while Components stays open');
+await win.locator('.rail [aria-label="Components"]').click();
+const hero = win.locator('.cmp-card[data-key="def:foundation.hero.split"]');
+const componentPreview = win.getByTestId('component-preview');
+await hero.click();
+await componentPreview.waitFor();
+await win.getByRole('group', { name: 'Where Split hero is used' }).getByRole('button', { name: 'Home' }).click();
+await eventually(async () => {
+  assert.match(await win.locator('.toolbar-page').innerText(), /Home/);
+  assert.equal(await componentPreview.count(), 0, 'View on page uncovers the actual placement');
+  assert.equal(await win.locator('.canvas-scroll').getAttribute('inert'), null);
+  assert.match(await win.locator('.panel-body.insp').innerText(), /Split hero/);
+});
+await hero.click();
+await componentPreview.waitFor();
+await openToolbar();
+await win.locator('[role="menu"] [role^="menuitem"]', { hasText: 'Lookbook' }).click();
+await eventually(async () => {
+  assert.match(await win.locator('.toolbar-page').innerText(), /Lookbook/);
+  assert.equal(await componentPreview.count(), 0);
+  assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/looks/');
+});
+
 step('collection pages are destinations in Pages and the switchers, even with a filter left in Pages');
 const added = await apply(
   [
@@ -165,6 +216,12 @@ await win.locator('.pages-find input').fill('Lookbook');
 await openToolbar();
 await win.locator('[role="menu"] [role^="menuitem"]', { hasText: '/services/' }).click();
 await onListing('services');
+const assertEditing = async () => {
+  assert.equal(await win.locator('.preview-pill').count(), 0, 'choosing a collection page stays in Edit');
+  await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
+  await win.getByTestId('template-strip').waitFor();
+};
+await assertEditing();
 assert.match(await current(), /Services\s*\/services\/$/);
 await openCmdk('people');
 opts = await options();
@@ -179,7 +236,18 @@ assert.equal(opts.length, 1);
 assert.match(opts[0].name, /Go to People.*Collection page/);
 await win.keyboard.press('Enter');
 await onListing('people');
+await assertEditing();
+const inspector = win.locator('.panel-body.insp');
+const design = inspector.getByRole('button', { name: 'Design index', exact: true });
+await design.waitFor();
+await inspector.getByTestId('index-layout-people').waitFor();
 assert.match(await current(), /People\s*\/people\/$/);
+
+await runCommand('Edit Services index', /Go to Services/);
+await onListing('services');
+await assertEditing();
+await runCommand('Edit People index', /Go to People/);
+await onListing('people');
 
 step('clicking the collection name or icon goes straight to the next listing, with no flash of the page underneath');
 const card = (id) => win.locator('.pages-collection').filter({ has: win.getByTestId(`edit-layout-${id}`) });
@@ -209,21 +277,56 @@ await card('people').locator('.pages-collection-glyph').click();
 await onListing('people');
 assert.deepEqual(await win.evaluate(() => window.finishListingTrace()), ['index:people', 'index:services', 'index:people']);
 
-step('Layers and Inspector follow the preview, with no editing controls for the page underneath');
+step('Preview and Back to editing keep the ready-made index on screen');
+await win.getByRole('radio', { name: 'Preview', exact: true }).click();
+await win.getByRole('button', { name: 'Back to editing' }).click();
+await onListing('people');
+await assertEditing();
+await design.waitFor();
+
+step('Layers and Inspector follow the listing, with no editing controls for the page underneath');
 await rail('Layers');
 assert.equal(await win.locator('.layers-subject').innerText(), 'People index');
 assert.equal(await win.locator('.layers-tree [role="treeitem"]').count(), 0);
 await win.locator('.layers-subject').click();
 await win.locator('[role="menu"] [role^="menuitem"]', { hasText: '/services/' }).click();
 await onListing('services');
+await assertEditing();
+assert.match(await inspector.innerText(), /Services index layout/);
+assert.equal(await inspector.locator('[data-seo-field="pageTitle"]').count(), 0);
+await rail('Layers');
+await win.locator('.layers-tree [role="treeitem"]').first().waitFor();
+assert.match(await win.locator('#editor-sidebar').innerText(), /Layout of the index/);
+
+step('View page still explicitly previews a listing, with a way to edit its existing design');
+await rail('Pages');
+await listing('people').click();
+await onListing('people');
+await listing('services').getByRole('button', { name: 'Services collection page options' }).click();
+await win.getByRole('menuitem', { name: /View page/ }).click();
+await onListing('services');
+await win.locator('.preview-pill').waitFor();
 await rail('Inspector');
-const inspector = win.locator('.panel-body.insp');
 await inspector.getByRole('button', { name: 'Edit index design' }).waitFor();
 assert.match(await inspector.innerText(), /Collection page at \/services\//);
 assert.equal(await inspector.locator('[data-seo-field="pageTitle"]').count(), 0);
-await listing('people').click();
+// A temporary preview of another listing must come back to the index we were editing, not the previous ordinary page.
+await win.getByRole('button', { name: 'Back to editing' }).click();
 await onListing('people');
+await assertEditing();
 assert.equal((await snapshot()).revision, revision, 'navigation never writes to the site');
+
+step('Design index explicitly starts an editable layout, and Undo returns to the same ready-made index');
+await assertEditing();
+await design.click();
+await eventually(async () => assert.ok((await snapshot()).state.collections.people.settings.archiveTemplate));
+await win.locator('.layers-tree [role="treeitem"]').first().waitFor();
+assert.match(await win.locator('#editor-sidebar').innerText(), /Layout of the index/);
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.equal((await snapshot()).state.collections.people.settings.archiveTemplate, undefined));
+await design.waitFor();
+await assertEditing();
+assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/people/');
 
 step('Content links both ways, saving an entry before showing the updated listing');
 await inspector.getByRole('button', { name: 'Manage entries' }).click();
@@ -244,6 +347,74 @@ await listing('people').getByRole('button', { name: 'People collection page opti
 await win.getByRole('menuitem', { name: /Manage entries/ }).click();
 await win.locator('.entry-list').getByRole('button', { name: 'View page for People' }).click();
 await onListing('people');
+
+step('Content can edit the index directly after saving a post, without changing its layout');
+await rail('Content');
+await win.locator('.entry-list').getByText('Hannah Wells-Price').click();
+await win.locator('.post-writer-holder .post-title-input').fill('Hannah Price');
+await win.getByTestId('collection-options-people').click();
+await win.getByRole('menuitem', { name: /^Edit index/ }).click();
+await onListing('people');
+await assertEditing();
+await design.waitFor();
+assert.equal((await snapshot()).state.collections.people.entries.en_person.title, 'Hannah Price');
+
+step('a ready-made index opens in the editor from SEO, with its preset editable in place');
+await rail('SEO');
+await win.locator('#editor-sidebar .seo-open').filter({ hasText: 'People' }).first().click();
+await win.locator('.seo-edit', { hasText: 'Open in editor' }).click();
+await onListing('people');
+await assertEditing();
+await inspector.getByTestId('index-layout-people').selectOption('grid');
+await eventually(async () => assert.equal((await snapshot()).state.collections.people.settings.archivePreset?.layout, 'grid'));
+assert.equal((await snapshot()).state.collections.people.settings.archiveTemplate, undefined);
+await onListing('people');
+await assertEditing();
+
+step('editing the shared header menu keeps the selected index beneath it');
+await runCommand('Edit header menu', /^Edit header menu/);
+await inspector.locator('[data-list="links"]').waitFor();
+assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/people/');
+assert.equal(await listing('people').getAttribute('aria-selected'), 'true');
+
+step('an empty custom index can be edited from Layers and stays selected after Preview');
+await listing('services').click();
+await onListing('services');
+await assertEditing();
+assert.match(await inspector.innerText(), /no published entries/i);
+await rail('Layers');
+const listLayer = win.locator('.layers-tree [data-owner="archive:services"][data-name="Entries"]');
+await listLayer.click();
+await win.keyboard.press('F2');
+const rename = win.getByRole('textbox', { name: 'Rename Entries' });
+await rename.fill('Service cards');
+await rename.press('Enter');
+await eventually(async () => {
+  const design = (await snapshot()).state.collections.services.settings.archiveTemplate;
+  assert.equal(design.nodes[design.rootIds[0]].name, 'Service cards');
+});
+await win.getByRole('radio', { name: 'Preview', exact: true }).click();
+await win.getByRole('button', { name: 'Back to editing' }).click();
+await assertEditing();
+await win.locator('.layers-tree [data-owner="archive:services"][data-name="Service cards"]').waitFor();
+await rail('Pages');
+await onListing('services');
+
+step('the page row opens settings for its index or the custom design for another index');
+const afterEdits = (await snapshot()).revision;
+await listing('people').getByRole('button', { name: 'People collection page options' }).click();
+await win.getByRole('menuitem', { name: /Index settings/ }).click();
+const fields = card('people').getByTestId('index-layout-people');
+await fields.waitFor();
+assert.equal(await fields.inputValue(), 'grid', 'the settings show the preset chosen in the Inspector');
+await listing('people').click();
+await onListing('people');
+await listing('services').getByRole('button', { name: 'Services collection page options' }).click();
+await win.getByRole('menuitem', { name: /Edit index design/ }).click();
+await assertEditing();
+await win.locator('.layers-tree [data-owner="archive:services"][data-name="Service cards"]').waitFor();
+assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/services/');
+assert.equal((await snapshot()).revision, afterEdits, 'neither action creates or changes a design');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

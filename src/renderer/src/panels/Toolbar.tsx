@@ -76,9 +76,9 @@ import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems } from '../lib/collection-pages';
-import { openCollectionPage } from './collection-preview';
+import { selectCollectionPage } from './collection-preview';
 import { templateOwner } from '@shared/template-view';
-import { previewAddress, previewPlace } from '../lib/preview-place';
+import { pageAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '@shared/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import {
@@ -226,7 +226,7 @@ export function Toolbar() {
   const contentIndex = useStore((s) => s.contentIndex);
   const postPreviewAt = useStore((s) => s.postPreviewAt);
   // Previewing the site, a place a visitor's link went to with no page of its own (a collection's index, #3102).
-  const sitePreviewAt = useStore(previewAddress);
+  const sitePreviewAt = useStore(pageAddress);
   const pending = useStore((s) => s.pendingSave);
   const drafting = useStore((s) => s.drafting > 0);
   // Read each time the drafts change (the counts above): whether the writer's text has typing not saved yet.
@@ -1022,7 +1022,7 @@ export function Toolbar() {
     ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) =>
       selectPage(id)
     ),
-    ...collectionPageMenuItems(state, previewed?.kind === 'index' ? previewed.collectionId : null, openCollectionPage),
+    ...collectionPageMenuItems(state, previewed?.kind === 'index' ? previewed.collectionId : null, selectCollectionPage),
     ...(addsPages
       ? [
           { separator: true },

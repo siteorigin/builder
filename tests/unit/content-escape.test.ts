@@ -21,6 +21,7 @@ interface Shown {
   postView: 'write' | 'preview';
   contentCollection: string | null;
   contentIndex: boolean;
+  contentAdding: number;
   toasts: Array<{ text: string }>;
 }
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
@@ -30,12 +31,14 @@ let setOpenWriter: (flush: () => Promise<boolean>) => () => void;
 let openMenus: { count: number };
 let openDialogs: unknown[];
 let contentChoiceCount: () => number;
+let toggleAddCollection: (intent?: 'open' | 'toggle') => Promise<void>;
 /** What the stubbed document hands out by selector, and what was focused. */
 const focused: string[] = [];
 const doc = {
   activeElement: null as unknown,
   body: {},
-  querySelector: (sel: string) => ({ focus: () => focused.push(sel) }),
+  querySelector: (sel: string) =>
+    sel === '[role="dialog"][aria-modal="true"]' && !openDialogs.length ? null : { focus: () => focused.push(sel) },
   querySelectorAll: () => []
 };
 const frames: Array<() => void> = [];
@@ -54,7 +57,7 @@ beforeAll(async () => {
   ({ getState, setState } = await import(/* @vite-ignore */ STORE));
   ({ setOpenWriter } = await import(/* @vite-ignore */ DRAFT));
   ({ openMenus, openDialogs } = await import(/* @vite-ignore */ UI));
-  ({ contentChoiceCount } = await import(/* @vite-ignore */ ACTIONS));
+  ({ contentChoiceCount, toggleAddCollection } = await import(/* @vite-ignore */ ACTIONS));
   // Stepping out notes what has focus, and puts it where the author goes on from once that has drawn.
   vi.stubGlobal('document', doc);
   vi.stubGlobal('CSS', { escape: (s: string) => s });
@@ -93,12 +96,54 @@ beforeEach(() => {
     pageId: 'pg_home',
     contentCollection: null,
     contentIndex: false,
+    contentAdding: 0,
     definitionMode: null,
     templateMode: null,
     selection: null,
     snapshot: project(),
     remote: { phase: 'idle', ended: null },
     toasts: []
+  });
+});
+
+describe('New collection from the command menu', () => {
+  it('opens the starter chooser once, leaving the usual button free to close it', async () => {
+    await toggleAddCollection('open');
+    const opened = getState().contentAdding;
+    expect(opened).toBeGreaterThan(0);
+    expect(getState()).toMatchObject({ workspace: 'posts', contentIndex: true, post: null });
+    await toggleAddCollection('open');
+    expect(getState().contentAdding).toBe(opened);
+    await toggleAddCollection();
+    expect(getState().contentAdding).toBe(0);
+  });
+
+  it('keeps an unsaved entry in the writer and the starter chooser closed', async () => {
+    const off = setOpenWriter(async () => false);
+    setState({ leftTab: 'posts', post: entry, contentCollection: 'posts' });
+    await toggleAddCollection('open');
+    expect(getState()).toMatchObject({ workspace: 'posts', post: entry, contentAdding: 0 });
+    expect(getState().toasts.at(-1)?.text).toMatch(/not saved yet/);
+    off();
+  });
+
+  it('leaves the entry alone when a dialog opened while its save was in flight', async () => {
+    const off = setOpenWriter(async () => {
+      openDialogs.push({});
+      return true;
+    });
+    setState({ leftTab: 'posts', post: entry, contentCollection: 'posts' });
+    await toggleAddCollection('open');
+    expect(getState()).toMatchObject({ post: entry, contentAdding: 0 });
+    off();
+  });
+
+  it('never opens the chooser while the project design is protected', async () => {
+    const snapshot = project();
+    snapshot.state.manifest.editingMode = 'content';
+    setState({ snapshot });
+    await toggleAddCollection('open');
+    expect(getState()).toMatchObject({ workspace: null, leftTab: 'pages', contentAdding: 0 });
   });
 });
 

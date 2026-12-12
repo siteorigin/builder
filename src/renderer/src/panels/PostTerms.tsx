@@ -10,6 +10,7 @@ import { termFeedUses } from '@engine/terms';
 import { commitOps, confirmDialog, getState, shownAt, toast, undoAction, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { DisclosureMark, DraftInput, Modal, Tabs } from '../components/ui';
+import { contentMode } from '../lib/content-mode';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
 import { postAt, type PostRef } from '../lib/posts';
@@ -96,6 +97,7 @@ export function PostTermFields({
   canAddTerms?: boolean;
 }) {
   const revision = useStore((s) => s.snapshot?.revision ?? 0);
+  const protectedDesign = useStore((s) => contentMode(s.snapshot));
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   /**
    * What this writer last filed the post under in each grouping, and the revision that change made: the next change
@@ -237,7 +239,8 @@ export function PostTermFields({
           revision={revision}
           entry={entryNounLower(collection)}
           onToggle={(id, on, label) => toggle(t.id, id, on, label)}
-          onAdd={canAddTerms ? (label) => add(t.id, label) : undefined}
+          protectedDesign={protectedDesign}
+          onAdd={canAddTerms && !protectedDesign ? (label) => add(t.id, label) : undefined}
         />
       ))}
     </>
@@ -266,6 +269,7 @@ function TermChecks({
   revision,
   entry,
   onToggle,
+  protectedDesign,
   onAdd
 }: {
   taxonomy: { id: string; label: string };
@@ -275,6 +279,7 @@ function TermChecks({
   /** What one entry is called ("post", "case study"). */
   entry: string;
   onToggle: (termId: string, on: boolean, label: string) => Promise<Sent | undefined>;
+  protectedDesign: boolean;
   /** Absent where no term can be added: what is typed only finds one. */
   onAdd?: (label: string) => Promise<Sent | undefined>;
 }) {
@@ -482,6 +487,7 @@ function TermChecks({
     );
   const addRefused = typed ? failures.find((f) => f.kind === 'add' && f.label.toLowerCase() === needle) : undefined;
   const lastAdded = added && terms.find((t) => t.label.trim().toLowerCase() === added.label.toLowerCase());
+  const cannotAdd = protectedDesign ? 'Unlock design editing to add one.' : 'Only the host can add one.';
   const matchCount = `${matches.length} ${matches.length === 1 ? noun : plural}`;
   // What Enter will do with what is typed, said as it changes (and what the last add did), so it never surprises.
   const hint = !typed
@@ -500,12 +506,12 @@ function TermChecks({
           : `${matchCount} ${matches.length === 1 ? 'matches. Enter moves to it.' : 'match. Enter moves to the first.'}`
         : onAdd
           ? `${terms.length ? `No ${noun} matches. ` : ''}Enter adds “${typed}” and files this ${entry} under it.`
-          : `No ${noun} is called “${typed}”. Only the host can add one.`;
+          : `No ${noun} is called “${typed}”. ${cannotAdd}`;
   // With nothing typed the line says what Enter will do with a name.
   const idle = terms.length
     ? onAdd
       ? `Enter files this ${entry} under a ${noun} by its exact name, or adds a new one.`
-      : `Enter files this ${entry} under a ${noun} by its exact name. Only the host can add new ${plural}.`
+      : `Enter files this ${entry} under a ${noun} by its exact name. ${protectedDesign ? `Unlock design editing to add new ${plural}.` : `Only the host can add new ${plural}.`}`
     : `Enter adds it and files this ${entry} under it.`;
   const findId = `${uid}-find`;
   const addRow = (
@@ -713,7 +719,7 @@ function TermChecks({
       )}
       {!terms.length && (
         <p id={`${uid}-empty`} className="post-terms-empty">
-          {onAdd ? `No ${plural} yet.` : `No ${plural} yet. Only the host can add one.`}
+          {onAdd ? `No ${plural} yet.` : `No ${plural} yet. ${cannotAdd}`}
         </p>
       )}
       {/* A refused change is said here, under what it is about, whether the chooser is open or not. */}

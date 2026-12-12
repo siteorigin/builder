@@ -5,7 +5,7 @@
  * own gives it up for a ready-made layout only after the question confirmReadyMade asks.
  */
 import './PagesPanel.css';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   ARCHIVE_COLUMNS,
   ARCHIVE_IMAGE_SHAPES,
@@ -96,7 +96,7 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
   // focus, and a change made with it is not sent.
   const lock = (key: string) => (!busy ? {} : sending?.used === key ? { 'aria-disabled': true as const } : { disabled: true });
   const hint = designed ? 'Picking a ready-made layout asks first, then replaces the design.' : layoutNote(preset.chosen, preset.layout);
-  const hintId = `index-layout-${collectionId}-note`;
+  const hintId = useId();
 
   // `confirmed`: the author gave up the index's own design, as it was at this revision.
   const commit = (used: string, change: Partial<ArchivePreset>, label: string, confirmed?: number) => {

@@ -6,8 +6,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
-import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { headerMenu } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
@@ -23,7 +24,14 @@ vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 type Store = { getState: () => Record<string, any>; setState: (p: Record<string, unknown>) => void };
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
-const actions = (await load('../../src/renderer/src/lib/actions')) as { openComponentStudio: (id: string) => boolean };
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  openComponentStudio: (id: string) => boolean;
+  editIndexPage: (id: string) => boolean;
+  editingIndexLanguage: (state: unknown) => string | undefined;
+  goToShellPart: (part: string, nodeId?: string) => boolean;
+  pageOutOfSight: (state: unknown, id: string) => boolean;
+  selectPage: (id: string, target?: ElementRef | null) => void;
+};
 type Subject = { def: ComponentDefinition; installed: boolean };
 const open = (await load('../../src/renderer/src/lib/component-open')) as {
   openTarget: (st: ProjectState, entry: LibraryEntry, pageId?: string | null, guest?: boolean) => unknown;
@@ -221,6 +229,43 @@ describe('opening and letting go', () => {
     expect(actions.openComponentStudio(s.promo)).toBe(true);
     expect(store.getState().componentPreview).toBeNull();
     expect(store.getState().componentsStudio).toBeNull();
+  });
+
+  it('keeps an index visible for its own translated header and goes to a page for a different header', () => {
+    const { state } = applyOperations(s.state, [
+      { type: 'collection.create', collectionId: 'news', route: '/news/', language: 'fr' },
+      { type: 'shell.localize', part: 'header', language: 'fr' }
+    ]);
+    store.setState({ snapshot: { ...store.getState().snapshot, state } });
+    expect(actions.editIndexPage('news')).toBe(true);
+    const language = actions.editingIndexLanguage(store.getState());
+    expect(language).toBe('fr');
+    const translated = headerMenu(state, language)!.node.id;
+    const original = headerMenu(state)!.node.id;
+    expect(translated).not.toBe(original);
+    expect(actions.goToShellPart('header', translated)).toBe(true);
+    expect(store.getState().templateMode?.collectionId).toBe('news');
+    expect(actions.goToShellPart('header', original)).toBe(true);
+    expect(store.getState().templateMode).toBeNull();
+    expect(store.getState().pageId).toBe(s.home);
+  });
+
+  it('a page choice uncovers the canvas even when Components stays open over the same page', () => {
+    const { installed } = themeParts(s.state);
+    const card = entry(s.state, `def:${installed.id}`);
+    open.openComponentEntry(card);
+    expect(actions.pageOutOfSight(store.getState(), s.home)).toBe(true);
+    actions.selectPage(s.home);
+    expect(store.getState().componentPreview).toBeNull();
+    expect(store.getState().leftTab).toBe('components');
+    actions.selectPage(s.about);
+    open.openComponentEntry(card);
+    const ref = { owner: page(s.home), nodeId: s.state.pages[s.home].rootIds[0], instancePath: [] };
+    actions.selectPage(s.home, ref);
+    expect(store.getState().componentPreview).toBeNull();
+    expect(store.getState().pageId).toBe(s.home);
+    expect(store.getState().selection).toEqual(ref);
+    expect(store.getState().componentsPicked?.key).toBe(card.key);
   });
 
   it('keeps the options chosen when the same card opens again, and replaces them for another', () => {

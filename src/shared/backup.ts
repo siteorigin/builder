@@ -121,8 +121,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   return {
     tone: 'warn',
     title: 'Only on this computer.',
-    detail:
-      'No Git remote, cloud drive or automatic backup was found for this project. If this computer is lost or fails, the editable project goes with it.'
+    detail: 'No backup or synced copy was found for this project. If this computer is lost or fails, the editable project goes with it.'
   };
 }
 

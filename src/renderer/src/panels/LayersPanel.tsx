@@ -96,6 +96,7 @@ import {
   otherPages,
   planLayers,
   selectPage,
+  collectionDesignOffered,
   showArchiveLayout,
   structuralTarget,
   ungroupLayers,
@@ -146,8 +147,8 @@ import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems } from '../lib/collection-pages';
-import { previewAddress, previewPlace } from '../lib/preview-place';
-import { indexSettingsOffered, openCollectionPage, showIndexSettings } from './collection-preview';
+import { previewAddress, pageAddress, previewPlace } from '../lib/preview-place';
+import { selectCollectionPage, showIndexSettings } from './collection-preview';
 import {
   countLayers,
   expandableKeys,
@@ -579,12 +580,12 @@ function LayersSubject({ subject, menu }: { subject: string; menu: ReturnType<ty
     const s = getState();
     const now = s.snapshot?.state;
     if (!now) return [];
-    const at = previewAddress(s);
+    const at = pageAddress(s);
     const place = at !== null && previewPlace(now, at);
     return [
       { heading: 'Pages' },
       ...pageMenuItems(now, place || s.definitionMode || s.templateMode ? null : s.pageId, (id) => selectPage(id)),
-      ...collectionPageMenuItems(now, place && place.kind === 'index' ? place.collectionId : null, openCollectionPage)
+      ...collectionPageMenuItems(now, place && place.kind === 'index' ? place.collectionId : null, selectCollectionPage)
     ];
   };
   return (
@@ -613,7 +614,7 @@ export function LayersPanel() {
 /** A ready-made listing has settings. Only a custom design has layers to edit. */
 function PreviewLayers({ path }: { path: string }) {
   const state = useStore((s) => s.snapshot?.state);
-  const design = useStore(indexSettingsOffered);
+  const design = useStore(collectionDesignOffered);
   const menu = useMenu();
   if (!state) return null;
   const place = previewPlace(state, path);
