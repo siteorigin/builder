@@ -413,7 +413,9 @@ function testSans(
       )
       .join('\n');
   const styles = italic ? ['normal', 'italic'] : ['normal'];
-  const all = weights.flatMap((w) => styles.flatMap((style) => subsets.map((subset) => ({ subset, w, style, file: fileOf(subset, w, style) }))));
+  const all = weights.flatMap((w) =>
+    styles.flatMap((style) => subsets.map((subset) => ({ subset, w, style, file: fileOf(subset, w, style) })))
+  );
   const stand = readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2'));
   const bytesOf = (f: (typeof all)[number]) => {
     const real = noto.find((n) => n.file === `noto-sans-jp-${f.subset}-${f.w}-${f.style}.woff2`);
@@ -434,7 +436,9 @@ function testSans(
       category: 'sans-serif',
       license: { type: 'OFL-1.1' }
     }),
-    ...Object.fromEntries(weights.flatMap((w) => styles.map((style) => [`${base}${w}${style === 'italic' ? '-italic' : ''}.css`, sheet(w, style)]))),
+    ...Object.fromEntries(
+      weights.flatMap((w) => styles.map((style) => [`${base}${w}${style === 'italic' ? '-italic' : ''}.css`, sheet(w, style)]))
+    ),
     'https://data.jsdelivr.com/v1/packages/npm/@fontsource/test-sans@3.0.0?structure=flat': JSON.stringify({
       type: 'npm',
       name: '@fontsource/test-sans',
@@ -452,7 +456,9 @@ function testSans(
 }
 
 /** The weights and styles of a plan's faces, as "400 normal". */
-const facesOf = (plan: { faces: Array<{ weight: string; style: string }> }) => [...new Set(plan.faces.map((f) => `${f.weight} ${f.style}`))];
+const facesOf = (plan: { faces: Array<{ weight: string; style: string }> }) => [
+  ...new Set(plan.faces.map((f) => `${f.weight} ${f.style}`))
+];
 
 describe('a static family from Fontsource (#5568)', () => {
   it('comes from its static package when it has no variable one, with every weight, italic and subset it offers', async () => {
@@ -501,9 +507,10 @@ describe('a static family from Fontsource (#5568)', () => {
 
   it('never falls back to the static build when asking for the variable one failed for another reason', async () => {
     const sans = testSans();
-    const fetcher: SafeFetch = async (url, init) =>
-      url.includes('@fontsource-variable/') ? answered(url, 503) : sans.fetcher(url, init);
-    await expect(lib.planFamily({ id: 'test-sans' }, fetcher)).rejects.toThrow('Fontsource could not send resolved (error 503). Try again later.');
+    const fetcher: SafeFetch = async (url, init) => (url.includes('@fontsource-variable/') ? answered(url, 503) : sans.fetcher(url, init));
+    await expect(lib.planFamily({ id: 'test-sans' }, fetcher)).rejects.toThrow(
+      'Fontsource could not send resolved (error 503). Try again later.'
+    );
     expect(sans.asked).toEqual([]);
     // Nor when neither build exists.
     await expect(lib.planFamily({ id: 'no-such-family' }, fakeFontsource({}).fetcher)).rejects.toThrow('Fontsource has no no-such-family.');
@@ -515,7 +522,9 @@ describe('a static family from Fontsource (#5568)', () => {
     const big = testSans({ weights, italic: true, size: () => 3_000_000 });
     const plan = await lib.planFamily({ id: 'test-sans' }, big.fetcher);
     expect(facesOf(plan)).toEqual(['400 normal', '400 italic', '700 normal', '700 italic']);
-    expect(plan.note).toBe('Test Sans came with weights 400 and 700, with italics: its other faces are more than the font library adds at once.');
+    expect(plan.note).toBe(
+      'Test Sans came with weights 400 and 700, with italics: its other faces are more than the font library adds at once.'
+    );
 
     // At 4 MB a file, the italics no longer fit beside both uprights; Regular and Bold upright come before either italic.
     lib.resetFontLibraryCaches();
@@ -529,7 +538,9 @@ describe('a static family from Fontsource (#5568)', () => {
     // A family of none but large files is refused before anything downloads.
     lib.resetFontLibraryCaches();
     const huge = testSans({ weights: [400], size: () => 13_000_000 });
-    await expect(lib.planFamily({ id: 'test-sans' }, huge.fetcher)).rejects.toThrow('Test Sans is larger than the font library adds at once.');
+    await expect(lib.planFamily({ id: 'test-sans' }, huge.fetcher)).rejects.toThrow(
+      'Test Sans is larger than the font library adds at once.'
+    );
     expect(huge.asked.some((a) => a.url.includes('/files/'))).toBe(false);
   });
 
@@ -573,7 +584,11 @@ describe('a static family from Fontsource (#5568)', () => {
     ]);
     for (const a of fonts) {
       expect(a.font!.family).toBe('Test Sans');
-      expect(a.fontSource).toMatchObject({ package: '@fontsource/test-sans@3.0.0', license: 'OFL-1.1', notice: expect.stringContaining('SIL Open Font License') });
+      expect(a.fontSource).toMatchObject({
+        package: '@fontsource/test-sans@3.0.0',
+        license: 'OFL-1.1',
+        notice: expect.stringContaining('SIL Open Font License')
+      });
       expect(a.fontSource!.unicodeRange).toBe(sans.rangeOf(a.originalName!.includes('latin-ext') ? 'latin-ext' : 'latin'));
       expect(existsSync(join(dir, a.file))).toBe(true);
     }
@@ -615,7 +630,10 @@ describe('a static family from Fontsource (#5568)', () => {
     expect(p.facts).toEqual({ weights: '100 900', steps: [100, 300, 400, 700, 900], italic: true, license: 'OFL-1.1' });
     expect(p.partial).toBe(false);
     // The author's own words bring the file their characters need, still in Regular.
-    const own = await lib.previewFamily({ source: 'fontsource', id: 'test-sans' }, { resources: process.cwd(), fetch: fetcher, text: 'Łódź' });
+    const own = await lib.previewFamily(
+      { source: 'fontsource', id: 'test-sans' },
+      { resources: process.cwd(), fetch: fetcher, text: 'Łódź' }
+    );
     expect(own.files.map((f) => f.file).sort()).toEqual(['test-sans-latin-400-normal.woff2', 'test-sans-latin-ext-400-normal.woff2']);
   });
 });

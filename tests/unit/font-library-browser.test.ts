@@ -430,7 +430,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
       .poll(() =>
         dialog
           .locator('[data-font-library]')
-          .evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(n: string): string | null }).getAttribute('data-font-library')))
+          .evaluateAll((rows) =>
+            rows.map((r) => (r as unknown as { getAttribute(n: string): string | null }).getAttribute('data-font-library'))
+          )
       )
       .toContain('bebas-neue');
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'All', exact: true }).click();

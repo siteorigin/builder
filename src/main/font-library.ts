@@ -383,7 +383,9 @@ export async function planFamily(
     (fixed
       ? weights.flatMap((w) => [`${w}.css`, ...(italic ? [`${w}-italic.css`] : [])])
       : ['index.css', ...(italic ? ['wght-italic.css'] : [])]);
-  const css = await pooled(sheets, DOWNLOADS, async (sheet) => (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8'));
+  const css = await pooled(sheets, DOWNLOADS, async (sheet) =>
+    (await fetchLimited(`${base}${sheet}`, TEXT_MAX, fetcher, signal)).toString('utf8')
+  );
   let faces: LibraryFace[] = [];
   for (const text of css) for (const f of facesFromCss(id, text, pick.subsets)) if (!faces.some((x) => x.file === f.file)) faces.push(f);
   if (!faces.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
