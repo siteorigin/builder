@@ -234,6 +234,7 @@ export class LibraryCoordinator {
     return {
       fontsource: listed,
       add: async (runId, ref, signal) => {
+        if (signal.aborted || this.context.aiRunId() !== runId) return { ok: false, message: 'Canceled' };
         if (ref.source === 'fontsource') {
           const families = await listed(signal);
           if (!families.ok) return families;
