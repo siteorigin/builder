@@ -676,6 +676,10 @@ export interface State {
    */
   /** `find`: a page just made, whose row a find in Pages would hide, clears it (#4164). */
   pageReveal: { opening: string; pageId: string; find?: true } | null;
+  /** Bring these index settings into view in Pages, even when a find or a fold hid them. */
+  indexReveal: { opening: string; collectionId: string } | null;
+  /** The listing just chosen, while its route is getting ready. The old page is still where Edit returns. */
+  openingIndex: { route: string } | null;
   /** The post open in the Posts workspace (shown while the Posts panel is), kept while other panels are. */
   post: PostRef | null;
   /**
@@ -1404,6 +1408,8 @@ const live = create<State>((set) => ({
   providers: [],
   pageId: null,
   pageReveal: null,
+  indexReveal: null,
+  openingIndex: null,
   post: null,
   contentCollection: null,
   contentIndex: false,
@@ -2117,6 +2123,19 @@ export const setState = (p: Partial<State>) => {
   // the window's room makes, nor a write that says what becomes of the mode itself.
   if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
   p = withWorkspace(p);
+  // A different view cancels a listing still waiting for its route. A project refresh repeats the editing page's ID
+  // while publishing a new listing. Only a real change (or an explicit choice in choosePage) cancels the visit.
+  if (
+    before.openingIndex &&
+    !('openingIndex' in p) &&
+    ('screen' in p ||
+      ('pageId' in p && p.pageId !== before.pageId) ||
+      p.mode === 'edit' ||
+      p.workspace ||
+      p.templateMode ||
+      p.definitionMode)
+  )
+    p = { ...p, openingIndex: null };
   // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
   if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p))
     p = { ...p, contentReturn: null, contentRequest: null };
@@ -2268,6 +2287,14 @@ function setAsideFollows(p: Partial<State>, narrowed: boolean): Partial<State> {
   return kept.length === entries.length ? p : { ...p, chatSetAside: Object.fromEntries(kept) };
 }
 
+/** The address chosen in Pages takes over immediately. The frame confirming that same address is still one visit. */
+function previewMoved(s: State, p: Partial<State>): boolean {
+  if (!('openingIndex' in p || 'sitePreviewAt' in p)) return false;
+  const pending = 'openingIndex' in p ? p.openingIndex : s.openingIndex;
+  const at = 'sitePreviewAt' in p ? p.sitePreviewAt : s.sitePreviewAt;
+  return (pending?.route ?? at) !== (s.openingIndex?.route ?? s.sitePreviewAt);
+}
+
 /**
  * Whole site chosen with a post, layout or component design open (#1961) is let go as soon as the editor shows anything
  * else: another post or none, a preview gone on elsewhere, another SEO document, panel or editor mode, a layout or design opened or
@@ -2284,6 +2311,7 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
   const moved =
     // An update that sets the composer's own choice (Edit with AI about an element, say) names its own reach.
     'chatContextEnabled' in p ||
+    previewMoved(s, p) ||
     ('post' in p && post(p.post) !== post(s.post)) ||
     // A preview that goes on from the post to another address, or the SEO view choosing another document.
     ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
@@ -2315,6 +2343,7 @@ function scopeFollows(p: Partial<State>): Partial<State> {
   const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
+    previewMoved(s, p) ||
     // The SEO view's document is what a message is about while the view shows (#700): opening, leaving or changing it is
     // another view too. One it remembers while another panel shows (let go once deleted) is not.
     ('seoSubject' in p && subject(p.seoSubject) !== subject(s.seoSubject) && ('workspace' in p ? p.workspace : s.workspace) === 'seo') ||

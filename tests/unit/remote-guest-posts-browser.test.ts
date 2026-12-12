@@ -188,7 +188,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
       expect(await page.getByRole('button', { name: 'Import posts' }).count()).toBe(0);
       const options = await optionLabels();
       expect(options).toContain('Show full titles');
-      for (const gone of ['Collection settings…', 'Edit layout', 'Add a collection…']) expect(options, gone).not.toContain(gone);
+      for (const gone of ['Collection settings…', 'Edit entry layout', 'Add a collection…']) expect(options, gone).not.toContain(gone);
     }
   );
 

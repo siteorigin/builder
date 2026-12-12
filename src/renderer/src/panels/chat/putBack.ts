@@ -15,7 +15,9 @@ import { retargetDrops } from '../../lib/chat-drop';
 import { retryView, seoViewName } from '../../lib/chatTarget';
 import { readTextFile } from '@shared/chat-text-files';
 import { readScreenshots } from '@shared/chat-screenshots';
-import { openPost } from '../../lib/actions';
+import { openPost, selectPage } from '../../lib/actions';
+import { previewAddress } from '../../lib/preview-place';
+import { openCollectionPage } from '../collection-preview';
 import { postWorkspace } from '../../lib/posts';
 import { entryNounLower } from '@shared/content';
 import { activeWorkspace } from '../../lib/workspace';
@@ -117,22 +119,25 @@ export async function putBackRequest(
     // A request about a post goes back to that post, in the writer, before the request goes back into the box: one the
     // writer cannot leave yet (text it could not save) stays open, and the box keeps what it holds.
     if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return false;
+    if (view?.listing && !(await openCollectionPage(view.listing))) return false;
     // Only into the conversation it came from, still open after the post's text was saved.
     if (getState().conversation?.id !== conv.id) return false;
     // Nor while a copied component the author attached meanwhile is still being taken (#3476).
     if (attachingCopy) return (toast(ATTACHING_COPY, 'info'), false);
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
     if (
-      view?.post &&
+      (view?.post || view?.listing) &&
       (draftFor(getState().chatDrafts, conv.id).trim() !== typed ||
         imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') ||
         filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) ||
         filesKey(screenshotsFor(getState().chatScreenshots, conv.id)) !== filesKey(attachedShots) ||
         attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)
     ) {
+      if (view.listing)
+        return (toast('The listing is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info'), false);
       const nowState = getState().snapshot?.state;
       const openCol =
-        nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId)
+        nowState && view.post && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId)
           ? nowState.collections[view.post.collectionId]
           : undefined;
       const openNoun = openCol ? entryNounLower(openCol) : inSentence(postEntryNoun(ctx?.post, nowState));
@@ -170,9 +175,13 @@ export async function putBackRequest(
         : {};
     // Images still being added to the draft this replaces were for that draft, not this one.
     retargetDrops(conv.id, null);
+    if (view?.pageId && !view.post && !view.template && !view.definitionMode && previewAddress(getState()) !== null)
+      selectPage(view.pageId);
     setState({
       ...leavePosts,
       ...layout,
+      // A compact window has room for one sidebar. Keep the request being edited in view.
+      ...(view?.listing && s.aiOpen ? { aiOpen: true } : {}),
       chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
       chatImages: withImages(getState().chatImages, conv.id, originalImages),
       chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),

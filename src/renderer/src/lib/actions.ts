@@ -51,6 +51,7 @@ import {
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, viewChoice, workspaceFor } from './workspace';
+import { previewAddress } from './preview-place';
 import type { ImportPlatformId } from '@shared/import-routes';
 import { assetsExpandedShown } from './asset-view';
 import { designVariationsShown, familyMembers, familyOf, hasBranches, sameCanvasView } from './design-variations';
@@ -2128,12 +2129,30 @@ function enterArchiveLayout(collectionId: string) {
 export function pageOutOfSight(
   s: Pick<
     State,
-    'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post' | 'assetsExpanded' | 'leftTab' | 'snapshot'
+    | 'pageId'
+    | 'definitionMode'
+    | 'templateMode'
+    | 'workspace'
+    | 'postView'
+    | 'mode'
+    | 'post'
+    | 'assetsExpanded'
+    | 'leftTab'
+    | 'snapshot'
+    | 'sitePreviewAt'
+    | 'openingIndex'
   >,
   pageId: string
 ): boolean {
-  // A collection's layout open on the canvas covers its page too (#679).
-  return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s) || assetsExpandedShown(s);
+  // A collection's layout (#679) or its listing in Preview covers the editing page too.
+  return (
+    s.pageId !== pageId ||
+    !!s.definitionMode ||
+    !!s.templateMode ||
+    !!activeWorkspace(s) ||
+    assetsExpandedShown(s) ||
+    previewAddress(s) !== null
+  );
 }
 
 /**
@@ -2189,6 +2208,9 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   setState({
     pageId,
     pageReveal,
+    // Choosing the editing page again still takes the canvas back from a listing, even while its route is getting ready.
+    openingIndex: null,
+    sitePreviewAt: null,
     selection,
     definitionMode: null,
     templateMode: null,
@@ -2558,7 +2580,7 @@ export function setMode(
    * Preview with the selection kept, and the Inspector beside the page rather than put away as Preview puts it
    * (#4051): the Inspector's jump through a rise (#5056) stays with what it is about, and its button keeps the focus.
    */
-  opts?: { keepSelection?: boolean }
+  opts?: { keepSelection?: boolean; indexRoute?: string }
 ) {
   // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
   // front, it is not what the canvas shows, so the studio ends first.
@@ -2583,7 +2605,19 @@ export function setMode(
           ? s.previewReturn
           : null;
     endArrival();
-    setState(opts?.keepSelection ? { mode, previewReturn: back, dockOpen: s.dockOpen } : { mode, selection: null, previewReturn: back });
+    setState({
+      mode,
+      previewReturn: back,
+      ...(opts?.keepSelection ? { dockOpen: s.dockOpen } : { selection: null }),
+      // Switching to a listing keeps Pages beside it. Where both sides fit, keep the open Inspector or Chat too.
+      ...(opts?.indexRoute
+        ? {
+            leftTab: 'pages' as const,
+            openingIndex: { route: opts.indexRoute },
+            ...(typeof window !== 'undefined' && !compactSidePanels(window.innerWidth) ? { dockOpen: s.dockOpen, aiOpen: s.aiOpen } : {})
+          }
+        : { openingIndex: null })
+    });
     return;
   }
   if (s.mode === 'edit') return;

@@ -146,6 +146,9 @@ import { assetsExpandedShown, pageCanvasCovered } from '../lib/asset-view';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
+import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { previewAddress, previewPlace } from '../lib/preview-place';
+import { openCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
@@ -667,6 +670,18 @@ export function CommandMenu() {
         group: 'Page',
         icon: p.home ? <House /> : <FileText />,
         run: () => selectPage(p.id)
+      })),
+      ...[...collectionPages(st).values()].map((p) => ({
+        id: `page:${p.id}`,
+        verb: 'Go to ',
+        label: `Go to ${p.title}`,
+        detail: p.route,
+        keywords: `collection page index archive ${p.menuLabels.join(' ')}`,
+        group: 'Page',
+        kind: 'Collection page',
+        action: 'View page in Preview',
+        icon: <Eye />,
+        run: () => void openCollectionPage(p.collectionId)
       })),
       // What the Insert panel offers, each saying where it would go (#174). Enter places it there again, as it is then.
       ...insertChoices(st, dev).map((e): Cmd => {
@@ -1544,7 +1559,7 @@ export function CommandMenu() {
       // An entry says its collection and address on a line of their own, with its slug when it has no page.
       place: t.entryId ? { head: t.collectionName, address: t.address, tail: t.address || !t.slug ? '' : ` › ${t.slug}` } : undefined,
       draft: !!t.entryId && !!t.draft,
-      kind: t.entryId ? undefined : 'Collection',
+      kind: t.entryId ? undefined : t.address ? 'Manage entries' : 'Collection',
       action: t.entryId ? 'Open entry' : 'Open collection list',
       rank: t.rank,
       group: 'Content',
@@ -1699,7 +1714,10 @@ export function CommandMenu() {
   // Assets widened over the canvas puts the page out of sight the same way (#5228).
   const assetsWide = useStore(assetsExpandedShown);
   // The page on screen: none while a workspace or Assets is in front of it, so going to the page under it is offered.
-  const pageShown = workspace || assetsWide ? null : pageId;
+  const at = useStore(previewAddress);
+  const previewed = snap && at !== null ? previewPlace(snap.state, at) : null;
+  const pageShown =
+    workspace || assetsWide ? null : previewed ? (previewed.kind === 'index' ? indexRowId(previewed.collectionId) : null) : pageId;
   const readOnly = !!snap?.readOnly;
   const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
@@ -1876,7 +1894,10 @@ export function CommandMenu() {
   // An address as typed, accents and all, goes before one that only folds to it (/が/ before /か/).
   const addressed = matched.filter((c) => !!typed && isAddress(c.detail, q));
   const literal = addressed.filter((c) => isAddress(c.detail, q, true));
-  const exactPage = literal.length ? literal : addressed;
+  const exact = literal.length ? literal : addressed;
+  // A collection and its listing share an address. Typing the URL means the page. Searching by name offers both.
+  const pageAtAddress = exact.filter((c) => c.id.startsWith('page:'));
+  const exactPage = pageAtAddress.length ? pageAtAddress : exact;
   const exactName = matched.filter(
     (c) =>
       !exactPage.includes(c) &&

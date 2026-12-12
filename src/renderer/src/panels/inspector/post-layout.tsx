@@ -1,10 +1,14 @@
-import { ArrowLeft, Eye, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
+import { ArrowLeft, Eye, Library, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { postShown, postAt, postLive, postStandingWord } from '../../lib/posts';
 import { isScheduledEntry } from '@shared/collections';
 import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
 import { useStore, setState } from '../../store';
 import { Field } from '../../components/ui';
+import { openInContent, showArchiveLayout } from '../../lib/actions';
+import { contentJumpsOffered } from '../../lib/collection-jumps';
+import type { PreviewPlace } from '../../lib/preview-place';
+import { indexSettingsOffered, showIndexSettings } from '../collection-preview';
 import { sampleEntries } from '@shared/template-view';
 import { Header, LEVEL, Section } from './chrome';
 import { OwnerScope } from './scopes';
@@ -99,6 +103,62 @@ export function PostOverview({ state }: { state: ProjectState }) {
         <Eye aria-hidden="true" />
         <p>A visitor’s link went on from {openedTitle}. Back to writing returns to it; pages are changed once the preview ends.</p>
       </div>
+    </div>
+  );
+}
+
+/** The site has gone to a listing or another address without an editable page document. */
+export function SitePreviewOverview({ state, place }: { state: ProjectState; place: PreviewPlace }) {
+  const content = useStore(contentJumpsOffered);
+  const design = useStore(indexSettingsOffered);
+  if (place.kind === 'address')
+    return (
+      <div className="panel-body insp">
+        <Header title={place.path} kind="Preview" icon={<Eye />} />
+        <p className="insp-note muted insp-workspace-note" tabIndex={-1}>
+          This address has no page settings of its own.
+        </p>
+      </div>
+    );
+  const id = place.collectionId;
+  const { name, archiveTemplate } = state.collections[id].settings;
+  return (
+    <div className="panel-body insp" key={id}>
+      <Header
+        title={name}
+        kind={
+          <>
+            Collection page at{' '}
+            <bdi dir="ltr" className="insp-kind-route">
+              {place.path}
+            </bdi>
+          </>
+        }
+        icon={<Library />}
+      />
+      <Section title="Entries" level={LEVEL}>
+        <p className="insp-note">This page lists published entries from the {name} collection. Each entry opens on its own page.</p>
+        {content && (
+          <button className="btn btn-sm" onClick={() => void openInContent(id)}>
+            Manage entries
+          </button>
+        )}
+      </Section>
+      {design && (
+        <Section title="Listing page" level={LEVEL}>
+          <p className="insp-note">
+            Index settings control the layout, order and filters for this list. The entry layout applies to individual pages.
+          </p>
+          <button className="btn btn-sm" onClick={() => showIndexSettings(id)}>
+            Index settings
+          </button>
+          {archiveTemplate && (
+            <button className="btn btn-sm" onClick={() => showArchiveLayout(id)}>
+              Edit index design
+            </button>
+          )}
+        </Section>
+      )}
     </div>
   );
 }

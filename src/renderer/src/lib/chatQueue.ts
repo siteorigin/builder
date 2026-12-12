@@ -194,6 +194,7 @@ export function queuedStep(
 const siteEdit = (ctx: ChatContext) => ctx.scope === 'site' && ctx.mode !== 'ask';
 /** What a message is about, by name: its post, layout or component, else its page and the element chosen on it. */
 function aboutName(ctx: ChatContext): string | null {
+  if (ctx.listing) return `${ctx.listing.name} index`;
   const named = ctx.post ? ctx.post.title || 'Untitled' : ctx.template ? ctx.template.name : ctx.component ? ctx.component.name : null;
   return named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle);
 }
@@ -210,6 +211,7 @@ function targetKey(ctx: ChatContext): string {
       ctx.post ? [ctx.post.collectionId, ctx.post.entryId] : null,
       ctx.template ? [ctx.template.collectionId, !!ctx.template.archive, ctx.template.entryId ?? null] : null,
       ctx.component?.id ?? null,
+      ctx.listing?.collectionId ?? null,
       // An archive by what it is, never its heading, which the request may rename.
       ctx.seo
         ? ctx.seo.view === 'archive'

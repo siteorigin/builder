@@ -75,6 +75,8 @@ import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
+import { collectionPageMenuItems } from '../lib/collection-pages';
+import { openCollectionPage } from './collection-preview';
 import { templateOwner } from '@shared/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '@shared/model';
@@ -1020,6 +1022,7 @@ export function Toolbar() {
     ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) =>
       selectPage(id)
     ),
+    ...collectionPageMenuItems(state, previewed?.kind === 'index' ? previewed.collectionId : null, openCollectionPage),
     ...(addsPages
       ? [
           { separator: true },

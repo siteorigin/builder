@@ -128,7 +128,7 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
   const place = () => page.locator('.toolbar-page .page').innerText();
   const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
   const selectedRows = () =>
-    page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.page)`);
+    page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.row)`);
   const collectionRow = () => page.locator('.pages-collection', { hasText: name });
 
   it('names the index and marks its collection, not the page under it, then the page again in Edit', async () => {
@@ -138,7 +138,8 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
     await set({ sitePreviewAt: index });
     expect(await place()).toBe(`${name} index`);
     expect(await homeGlyphs()).toBe(0);
-    expect(await selectedRows()).toEqual([]);
+    expect(await selectedRows()).toEqual(['index:posts']);
+    expect(await page.locator('.pages-list [data-page][aria-selected="true"]').count()).toBe(0);
     expect(await collectionRow().getAttribute('aria-current')).toBe('true');
     expect(await collectionRow().innerText()).toContain('Index in the preview');
 

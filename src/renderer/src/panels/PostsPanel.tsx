@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   Copy,
+  Eye,
   FileDown,
   FilePen,
   FileText,
@@ -38,6 +39,8 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
+import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { openCollectionPage } from './collection-preview';
 import { openContributors } from './ContributorsDialog';
 import { ReviewBadge } from './ReviewInbox';
 import { importOffer } from '@pipeline/content-import';
@@ -2066,8 +2069,19 @@ export function PostsPanel() {
               ]
             : [])
         ];
-    // Its settings and layout first (the host's, never a guest's), then what comes in, then how the list is shown.
+    // A listing is still reachable from the collection while one entry is open in the writer.
+    const page = collectionPages(state).get(indexRowId(id));
     const items: MenuItem[] = [
+      ...(page
+        ? [
+            {
+              label: 'View collection page',
+              icon: <Eye />,
+              hint: page.route,
+              onSelect: () => void openCollectionPage(id)
+            }
+          ]
+        : []),
       ...(guest
         ? []
         : ([
@@ -2078,7 +2092,7 @@ export function PostsPanel() {
               onSelect: () => void openSaved().then((ok) => ok && (setSchemaAt(undefined), setSchema(id)))
             },
             {
-              label: 'Edit layout',
+              label: 'Edit entry layout',
               icon: <LayoutTemplate />,
               description: hasDetailPages(collection.settings)
                 ? `The layout every ${noun}’s page is shown with.`
@@ -2089,7 +2103,7 @@ export function PostsPanel() {
             {
               label: 'Contributor links…',
               icon: <Link2 />,
-              description: `Personal links for writers to draft ${noun}s and pages.`,
+              description: `Personal links for writers to draft ${pluralNoun(noun)} and pages.`,
               onSelect: () => openContributors(id)
             },
             { separator: true }
@@ -2365,6 +2379,7 @@ export function PostsPanel() {
           <ul className="list content-collections" aria-label="Collections">
             {collections.map((c) => {
               const col = state.collections[c.id];
+              const page = collectionPages(state).get(indexRowId(c.id));
               const n = postCounts(col);
               const nounOf = entryNounLower(col);
               // The open entry's collection, as Pages marks it; with none open, focus says where Back came from.
@@ -2394,8 +2409,20 @@ export function PostsPanel() {
                         {facts}
                       </span>
                     </span>
-                    <ChevronRight className="content-collection-go" aria-hidden="true" />
+                    {!page && <ChevronRight className="content-collection-go" aria-hidden="true" />}
                   </button>
+                  {page && (
+                    <Tooltip side="right" label={`View ${page.title} page`} state={page.route}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost content-collection-view"
+                        aria-label={`View ${page.title} page`}
+                        onClick={() => void openCollectionPage(c.id)}
+                      >
+                        <Eye aria-hidden="true" /> View page
+                      </button>
+                    </Tooltip>
+                  )}
                 </li>
               );
             })}

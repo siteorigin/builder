@@ -39,6 +39,8 @@ function open(dark: boolean) {
     leaving: false,
     snapshot: { state, revision: 1, workspaceKey: 'w1' } as unknown as ProjectSnapshot,
     pageId: state.site.homePageId,
+    sitePreviewAt: null,
+    openingIndex: null,
     viewport: 1280,
     previewScheme: 'system',
     mode: 'edit',
@@ -177,6 +179,27 @@ describe('The page the canvas shows (#2747)', () => {
       refused: []
     });
     expect(store.getState()).toMatchObject({ pageId: 'pg_sofia', pageReveal: { opening: 'w1', pageId: 'pg_sofia' } });
+  });
+
+  it('keeps a listing chosen across a snapshot refresh, but lets an explicit choice of the page beneath it win', () => {
+    const { home, snap } = nested();
+    const openingIndex = { route: '/people/' };
+    store.setState({ mode: 'preview', sitePreviewAt: '/services/', openingIndex });
+    // The project reports the same editing page again while it finishes publishing a new collection.
+    store.setState({ snapshot: { ...snap }, pageId: home.id, definitionMode: null });
+    expect(store.getState().openingIndex).toBe(openingIndex);
+    expect(applyPreviewControl({ pageId: home.id })).toMatchObject({ changed: ['page'] });
+    expect(store.getState()).toMatchObject({ openingIndex: null, sitePreviewAt: null, pageId: home.id });
+  });
+
+  it('keeps an explicit Chat scope through arrival, and resets it when switching collection pages', () => {
+    open(false);
+    store.setState({ mode: 'preview', openingIndex: { route: '/services/' } });
+    store.setState({ chatTargetSite: 'layout:archive:services' });
+    store.setState({ sitePreviewAt: '/services/', openingIndex: null });
+    expect(store.getState().chatTargetSite).toBe('layout:archive:services');
+    store.setState({ openingIndex: { route: '/people/' } });
+    expect(store.getState().chatTargetSite).toBeNull();
   });
 
   it('puts away the SEO view and Component Studio for the page, and applies the width asked with it there', () => {

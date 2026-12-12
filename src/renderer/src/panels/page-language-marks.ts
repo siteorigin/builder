@@ -26,15 +26,20 @@ const wordsOf = (s: string) =>
     .filter(Boolean);
 
 /** A mark for every page, by ID, or null on a site whose pages are all in one language. */
-export function pageLanguageMarks(state: Pick<ProjectState, 'site' | 'pages'>): Map<string, PageLanguageMark> | null {
+export function pageLanguageMarks(
+  state: Pick<ProjectState, 'site' | 'pages'>,
+  indexes: Iterable<{ id: string; language: string }> = []
+): Map<string, PageLanguageMark> | null {
   const pages = Object.values(state.pages);
   const codes = new Map(pages.map((p) => [p.id, pageLanguage(state.site, p)]));
+  const listings = [...indexes];
+  for (const row of listings) codes.set(row.id, row.language);
   if (new Set([...codes.values()].map(languageKey)).size < 2) return null;
 
   const groups = new Map<string, string[]>();
   // In page order, so a page's versions are named in the order Pages lists them.
   for (const id of new Set([...state.site.pageOrder, ...codes.keys()])) {
-    const group = codes.has(id) ? translationGroup(state.pages[id]) : undefined;
+    const group = Object.hasOwn(state.pages, id) ? translationGroup(state.pages[id]) : undefined;
     if (group) groups.set(group, [...(groups.get(group) ?? []), id]);
   }
 
@@ -60,13 +65,15 @@ export function pageLanguageMarks(state: Pick<ProjectState, 'site' | 'pages'>): 
     return language;
   };
 
-  return new Map(
+  const marks = new Map<string, PageLanguageMark>(
     pages.map((p) => {
       const group = translationGroup(p);
       const peers = group ? groups.get(group)!.filter((id) => id !== p.id) : [];
       return [p.id, { ...describe(codes.get(p.id)!), translations: [...new Set(peers.map((id) => describe(codes.get(id)!).name))] }];
     })
   );
+  for (const row of listings) marks.set(row.id, { ...describe(row.language), translations: [] });
+  return marks;
 }
 
 /**

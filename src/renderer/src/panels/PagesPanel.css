@@ -477,6 +477,7 @@
   }
   /* The badge size (11px, 600) on the meta line's 16px. Draft is the neutral badge, on the ink tint, so it sits on any
      row's ground; Needs review's amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
+  .page-index.badge,
   .page-draft.badge {
     flex: none;
     height: auto;
@@ -821,6 +822,10 @@
      in a framed tile (a page row's is bare), so a collection never reads as one more page; its name has its settings at
      the end of the line, over one quieter line with its count and where its pages live, then one line of actions. The
      one open on the canvas takes the current page's filled accent tile and says what is open. */
+  /* Find shows just the matching pages. Keep any open settings mounted with their drafts. */
+  .pages-panel:has(.pages-list.finding) .pages-collections {
+    display: none;
+  }
   .pages-collections {
     margin-top: 16px;
     border-top: 1px solid var(--border);
@@ -912,12 +917,37 @@
   }
   .pages-collection {
     position: relative;
+    padding-block: 6px;
+  }
+  .pages-collection-summary {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding-block: 6px;
     padding-inline: 8px 0;
+  }
+  .pages-collection-view {
+    width: 100%;
+    border: 0;
     border-radius: var(--r-sm);
+    background: none;
+    padding-block: 4px;
+    margin-block: -4px;
+    text-align: start;
+    font: inherit;
+  }
+  .pages-collection-view:is(:hover, :focus-visible) {
+    background: var(--hover);
+  }
+  /* Mark a preview in place. An extra line under the active address would move every button below it. */
+  .pages-collection-view[aria-current] {
+    background: var(--accent-soft);
+  }
+  .pages-collection-view:is(:hover, :focus-visible, [aria-current]) .pages-collection-name {
+    color: var(--accent-text);
+  }
+  /* The actions line up with the name, under the 22px glyph and 8px gap. */
+  .pages-collection-body {
+    margin-inline-start: 38px;
   }
   .pages-collection-glyph {
     flex: none;
@@ -941,7 +971,7 @@
     box-shadow: none;
     color: var(--on-accent);
   }
-  .pages-collection-body {
+  .pages-collection-info {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -965,7 +995,7 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
-  .pages-collection.open .pages-collection-name {
+  .pages-collection.open .pages-collection-summary:not([aria-current]) .pages-collection-name {
     font-weight: 600;
   }
   .pages-collection-gear {
@@ -1016,6 +1046,23 @@
   .pages-collection-meta.one-line .pages-collection-path {
     display: inline;
   }
+  .pages-collection-meta.one-line > .pages-collection-link {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: 8px;
+    color: var(--accent-text);
+  }
+  .pages-collection-link svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .pages-collection-link bdi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .pages-collection-open {
     margin-top: 2px;
     font-size: 12px;
@@ -1042,7 +1089,10 @@
   .pages-collection-buttons > .btn {
     max-width: 100%;
   }
-  /* Tight enough that Edit layout and Index settings share one line at the sidebar's default width. */
+  /* Tight enough that Entry layout and Index settings share one line at the sidebar's default width. */
+  .pages-collection-buttons > .btn:first-child {
+    padding-inline: 6px;
+  }
   .pages-collection-toggle {
     gap: 4px;
     padding-inline: 4px 5px;

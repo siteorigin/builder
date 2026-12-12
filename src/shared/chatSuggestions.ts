@@ -876,6 +876,7 @@ export interface WorkspaceScope {
   empty?: true;
   seo?: { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
   template?: { collectionId: string; archive?: true; name: string } | null;
+  listing?: { collectionId: string; name: string };
 }
 
 export interface WorkspaceStarterInput {
@@ -920,7 +921,7 @@ export type WorkspaceSuggestionKind = 'workspace' | 'ask';
 export function workspaceStarters(input: WorkspaceStarterInput): ChatSuggestion[] | null {
   try {
     const { scope } = input;
-    if (scope.post || scope.template || scope.component || scope.seo) countStarters?.();
+    if (scope.post || scope.template || scope.component || scope.seo || scope.listing) countStarters?.();
     return withDestinations(input.formDestination, () => workspace(input));
   } catch {
     // Read while the chat renders: a damaged document offers nothing rather than taking the editor down.
@@ -959,6 +960,19 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
           ? `Tighten the opening paragraph of the ${noun} ${title}`
           : `Ask me for any details the ${noun} ${title} is missing, then fill them in`
       ],
+      kind
+    );
+  }
+  if (scope.listing) {
+    const name = quoted(scope.listing.name);
+    if (ask)
+      return workspaceList(
+        [`Where do I change the layout of the ${name} listing page?`, `Which entries appear on the ${name} page?`],
+        kind
+      );
+    if (locked || isSyncedCollection(own(state.collections, scope.listing.collectionId)?.settings)) return [];
+    return workspaceList(
+      [`Show the entries on the ${name} page in a grid`, `Improve the search description for the ${name} listing page`],
       kind
     );
   }

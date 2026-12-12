@@ -1023,6 +1023,13 @@
   .content-collections > li {
     display: flex;
   }
+  .content-collection-view {
+    align-self: center;
+    flex: none;
+    gap: 4px;
+    padding-inline: 5px;
+    color: var(--accent-text);
+  }
   .content-collection.list-item {
     align-items: flex-start;
     gap: 8px;

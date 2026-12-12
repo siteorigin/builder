@@ -7,6 +7,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
+  Eye,
   FileDown,
   FilePen,
   FilePlus,
@@ -89,8 +90,10 @@ import {
 } from '../components/ui';
 import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
-import { openArchiveLayout, openLayout, openSeoChat, selectPage } from '../lib/actions';
-import { viewIndex } from './collection-preview';
+import { openArchiveLayout, openInContent, openLayout, openSeoChat, selectPage, showArchiveLayout } from '../lib/actions';
+import { collectionPages, indexRowId, type CollectionPage } from '../lib/collection-pages';
+import { contentJumpsOffered } from '../lib/collection-jumps';
+import { openCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
 import { pageLanguage } from '@shared/languages';
@@ -173,9 +176,13 @@ function saveFolded(dir: string, ids: ReadonlySet<string>) {
  * Whether every word of `query` is in the page's title or address, or names its language (`mark`, on a site in more
  * than one).
  */
-function pageMatches(page: { title: string; route: string } | undefined, query: string, mark?: PageLanguageMark): boolean {
+function pageMatches(
+  page: { title: string; route: string; menuLabels?: string[] } | undefined,
+  query: string,
+  mark?: PageLanguageMark
+): boolean {
   if (!page) return false;
-  const hay = `${fold(page.title)} ${fold(page.route)}`;
+  const hay = fold([page.title, page.route, ...(page.menuLabels ?? [])].join(' '));
   return fold(query)
     .split(/\s+/)
     .filter(Boolean)
@@ -286,8 +293,12 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
 export function PagesPanel() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
+  const indexes = snap && collectionPages(snap.state);
+  const indexRequest = useStore((s) => s.indexReveal);
+  const openingIndex = useStore((s) => s.openingIndex);
+  const hasContent = useStore(contentJumpsOffered);
   // Each page's language mark, while the site's pages are in more than one.
-  const marks = useMemo(() => (snap ? pageLanguageMarks(snap.state) : null), [snap?.state]);
+  const marks = useMemo(() => (snap ? pageLanguageMarks(snap.state, indexes?.values()) : null), [snap?.state]);
   // The pages the header menu of each page's own language links to (#5218): a quiet menu cue on their rows. A page whose
   // header has no menu of its own links (none, or one filled from somewhere else) shows none.
   const inHeader = useMemo(() => {
@@ -302,9 +313,19 @@ export function PagesPanel() {
       return !!menus.get(language)?.has(id);
     };
   }, [snap?.state]);
-  // The page the canvas shows: none while the site's preview is somewhere with no page of its own (a collection's
-  // index, #3102), though the page under it stays the one Edit returns to.
-  const openId = useStore((s) => (previewAddress(s) === null ? s.pageId : null));
+  // The page under a preview or layout stays the page Edit returns to. Only the page on screen is highlighted.
+  const at = useStore(previewAddress);
+  const template = useStore((s) => s.templateMode);
+  const preview = snap && at !== null ? previewPlace(snap.state, at) : null;
+  const openId = preview
+    ? preview.kind === 'index'
+      ? indexRowId(preview.collectionId)
+      : null
+    : template
+      ? template.archive
+        ? indexRowId(template.collectionId)
+        : null
+      : pageId;
   const reveal = useStore((s) => s.pageReveal);
   // The open pinned notes on each page (#4041), once read for this opening of the project.
   const notes = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes : null));
@@ -388,8 +409,8 @@ export function PagesPanel() {
    */
   const warmPage = (id: string) => {
     const s = getState();
-    const route = s.snapshot?.state.pages[id]?.route;
-    if (!route || id === s.pageId || s.runtime.state !== 'ready' || isRemoteShell(s)) return;
+    const route = indexes?.get(id)?.route ?? s.snapshot?.state.pages[id]?.route;
+    if (!route || id === openId || s.runtime.state !== 'ready' || isRemoteShell(s)) return;
     const at = `${s.runtime.url} ${s.snapshot?.revision}`;
     if (warmed.current.at !== at) warmed.current = { at, routes: new Set() };
     if (warmed.current.routes.has(route)) return;
@@ -487,7 +508,7 @@ export function PagesPanel() {
     if (!hover || menu.isOpen || renaming || dragId) return;
     const away = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      const row = listRef.current?.querySelector<HTMLElement>(`[data-page="${hover.id}"]`);
+      const row = listRef.current?.querySelector<HTMLElement>(`[data-row="${hover.id}"]`);
       if (!row || !rowClipped(row)) return;
       e.stopPropagation();
       setHover(null);
@@ -628,7 +649,7 @@ export function PagesPanel() {
   /** The row keyboard focus was last on: it holds the list's tab stop (APG tree), so Tab out of the list,
    *  or out of a row's menu, continues from it. Opening a page moves the stop to that page. */
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
-  useEffect(() => setFocusedRow(null), [pageId]);
+  useEffect(() => setFocusedRow(null), [openId]);
   // A new page with a title typed is waiting for Add page; an empty form holds nothing to lose.
   const addPending = adding && !!title.trim();
   useEffect(() => {
@@ -845,6 +866,14 @@ export function PagesPanel() {
     if (!found) setQuery('');
     setRevealed((n) => n + 1);
   }, [snap?.workspaceKey, pageId, above, reveal]);
+  // Arriving through another page switcher or Content must reveal the listing even if Pages was left filtered or selecting.
+  useLayoutEffect(() => {
+    if (indexRequest) setState({ indexReveal: null });
+    if (!openingIndex && (!indexRequest || indexRequest.opening !== snap?.workspaceKey)) return;
+    setQuery('');
+    setPicking(null);
+    if (openingIndex) setRevealed((n) => n + 1);
+  }, [indexRequest, openingIndex, snap?.workspaceKey]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
   // while drawing, when the row focus is on is still there.
   const focusedNow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('#pages-tree [data-row]')?.dataset.row;
@@ -866,10 +895,12 @@ export function PagesPanel() {
   // When the current page changes (from here, the toolbar, the canvas or the command menu), its row is
   // brought into view without taking focus; scrolling the list by hand in between is left alone.
   useEffect(() => {
-    if (!pageId || !listRef.current?.offsetParent) return;
-    listRef.current.querySelector<HTMLElement>(`[data-page="${pageId}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [pageId, revealed]);
-  if (!snap) return null;
+    if (!openId || !listRef.current?.offsetParent) return;
+    // The same listing is also a button in Collections. Keep the author beside the one they just used.
+    if (document.activeElement?.closest('.pages-collection.open')) return;
+    listRef.current.querySelector<HTMLElement>(`[data-row="${openId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [openId, revealed]);
+  if (!snap || !indexes) return null;
   const st = snap.state;
   // The modifier this platform's keys use, as the row's shortcuts are announced.
   const mac = api.platform === 'darwin';
@@ -880,20 +911,27 @@ export function PagesPanel() {
   // Find looks through every page, folded away or not. What it shows keeps its place in the outline: each match, under
   // the sections it sits in (shown as context, a quiet line each), so where a page lives is read from the outline
   // rather than worked out from its address.
-  const matches = finding ? new Set(pageIds.filter((id) => pageMatches(st.pages[id], query, marks?.get(id)))) : null;
+  // Indexes are destinations only. Appending them here keeps them out of page order, dragging, nesting and bulk deletion.
+  const indexIds = selecting ? [] : [...indexes.keys()];
+  const destinations = [...pageIds, ...indexIds];
+  const pageFor = (id: string) => indexes.get(id) ?? st.pages[id];
+  const matches = finding ? new Set(destinations.filter((id) => pageMatches(pageFor(id), query, marks?.get(id)))) : null;
   const context = matches ? new Set([...matches].flatMap((id) => ancestorsOf(place, id)).filter((id) => !matches.has(id))) : null;
   const findRows = matches ? order.filter((id) => matches.has(id) || context!.has(id)) : null;
   // A find folds as the outline does, on its own marks.
   const findFolded = findFolds.query === query ? findFolds.ids : NONE_FOLDED;
-  const shown = findRows ? visiblePages(findRows, place, findFolded) : visiblePages(order, place, folded);
+  const shown = [
+    ...(findRows ? visiblePages(findRows, place, findFolded) : visiblePages(order, place, folded)),
+    ...indexIds.filter((id) => !matches || matches.has(id))
+  ];
   /** How many of a page's subpages a find shows (folded or not); browsing, all of them. */
   const kidsOf = (id: string) => (findRows ? findRows.filter((x) => place.get(x)?.parent === id).length : subpages(id));
   /** The first row a find shows that is a match, not context. */
   const firstMatch = matches ? shown.find((id) => matches.has(id)) : undefined;
-  const showFind = pageIds.length >= FIND_FROM || finding;
+  const showFind = destinations.length >= FIND_FROM || finding;
   /** The page's row, or that of the nearest page it is folded away under. */
   const rowFor = (id: string) => [id, ...ancestorsOf(place, id)].find((x) => shown.includes(x));
-  const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((pageId && rowFor(pageId)) ?? shown[0]);
+  const tabStop = focusedRow && shown.includes(focusedRow) ? focusedRow : ((openId && rowFor(openId)) ?? shown[0]);
   // The rows listed under one page (or at the top level), for each row's place among them. Browsing, a page's siblings
   // are shown whenever it is, so these are all of them; a find counts the ones it shows.
   const setKey = (id: string) => place.get(id)?.parent;
@@ -910,7 +948,7 @@ export function PagesPanel() {
   const rowDomId = (id: string) => `pages-tree-row-${rowIndex.get(id)}`;
   const ownedGroup = (id: string) => (childGroups.has(id) ? `${rowDomId(id)}-group` : undefined);
   /** The pages drawn under a row: a page's subpages, or a folder's pages. */
-  const subpages = (id: string) => pagesOf(blockOf(order, place, id)).length - (isFolder(id) ? 0 : 1);
+  const subpages = (id: string) => (indexes.has(id) ? 0 : pagesOf(blockOf(order, place, id)).length - (isFolder(id) ? 0 : 1));
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
   const countOf = (n: number, id?: string) =>
     id && isFolder(id) ? `${n} ${n === 1 ? 'page' : 'pages'}` : `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
@@ -924,7 +962,7 @@ export function PagesPanel() {
     ? new Set([...picking!.ids].filter((id) => Object.hasOwn(st.pages, id) && id !== homeId))
     : NONE_FOLDED;
   /** Whether a row can be picked: not Home, and not a section a find shows only for the matches inside it. */
-  const pickable = (id: string) => id !== homeId && !isFolder(id) && !context?.has(id);
+  const pickable = (id: string) => id !== homeId && !isFolder(id) && !indexes.has(id) && !context?.has(id);
   /** Start Select mode, with `first` picked when it can be. */
   const startPicking = (first?: string) => {
     if (!arrange) return;
@@ -1015,14 +1053,20 @@ export function PagesPanel() {
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-row="${id}"]`);
   /** Keyboard focus on a page's row: its card beside the list shows while its title or address is cut short. */
   const showPeek = (row: HTMLElement | null) =>
-    setPeek(row?.dataset.page && row.matches(':focus-visible') && !renaming && !dragId ? { id: row.dataset.page } : null);
+    setPeek(
+      row?.dataset.row && !isFolder(row.dataset.row) && row.matches(':focus-visible') && !renaming && !dragId
+        ? { id: row.dataset.row }
+        : null
+    );
 
   /**
    * Open a page, at its remembered place or at `target` (null: the page itself; see selectPage). From a filtered list
    * the find is cleared, so the page shows in its place in the outline.
    */
   const open = (id: string, focus = false, target?: ElementRef | null) => {
-    selectPage(id, target);
+    const index = indexes.get(id);
+    if (index) void openCollectionPage(index.collectionId);
+    else selectPage(id, target);
     if (!finding) return;
     setQuery('');
     requestAnimationFrame(() => {
@@ -1333,16 +1377,44 @@ export function PagesPanel() {
     else commitDraft(from?.snap ?? null, rename, v);
   };
 
+  const indexOptions = (index: CollectionPage): MenuItem[] => {
+    const { id, title, collectionId } = index;
+    const items: MenuItem[] = [
+      { heading: title, wrap: true },
+      { label: 'View page', icon: <Eye />, hint: index.route, onSelect: () => open(id) }
+    ];
+    if (hasContent) items.push({ label: 'Manage entries', icon: <Library />, onSelect: () => void openInContent(collectionId) });
+    if (hostOnly && !locked) {
+      items.push({
+        label: 'Index settings',
+        icon: <Settings2 />,
+        description: 'Layout, sorting and search for the listing page.',
+        onSelect: () => showIndexSettings(collectionId)
+      });
+      if (st.collections[collectionId].settings.archiveTemplate)
+        items.push({ label: 'Edit index design', icon: <Pencil />, onSelect: () => void showArchiveLayout(collectionId) });
+    }
+    return items;
+  };
+
   const pageMenu = (el: HTMLElement | { x: number; y: number; row: HTMLElement }, id: string) => {
-    const review: EditorDestination = { kind: 'pageSeo', pageId: id, field: 'translationReview' };
     // A row clicked a moment ago opens first: the menu acts on the page as it then is.
     clicks.settle();
+    setMenuFor(id);
+    // Beside the sidebar, level with the row, from the ⋯ button, a right-click or the keyboard alike.
+    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) => {
+      if (el instanceof HTMLElement) return menu.openAt(el, items, label, { beside: true });
+      const at = besideSidebar(el.row, '[role="treeitem"]');
+      menu.open(at.x, at.y, items, label, el.row, { beside: true });
+    };
+    const index = indexes.get(id);
+    if (index) return openAt(indexOptions(index), `${index.title} collection page options`);
+    const review: EditorDestination = { kind: 'pageSeo', pageId: id, field: 'translationReview' };
     const isHome = id === homeId;
     const draft = isDraftPage(st, st.pages[id]);
     const within = place.get(id)?.parent;
     const under = subpages(id);
     const withPages = movesWithHint(under);
-    setMenuFor(id);
     const duplicate = async (asDraft: boolean) => {
       const r = await applyOps(
         [{ type: 'page.duplicate', pageId: id, ...(asDraft ? { draft: true } : {}) }],
@@ -1355,13 +1427,6 @@ export function PagesPanel() {
       selectPage(copy);
       setJustAdded(copy);
       requestAnimationFrame(() => (rowEl(copy)?.scrollIntoView({ block: 'nearest' }), rowEl(copy)?.focus({ preventScroll: true })));
-    };
-    // Beside the sidebar, level with the row, as a Layers row's menu opens, from the ⋯ button, a right-click or the
-    // keyboard alike: the page's own row and address stay in view, and the rows under it, while it is open.
-    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) => {
-      if (el instanceof HTMLElement) return menu.openAt(el, items, label, { beside: true });
-      const at = besideSidebar(el.row, '[role="treeitem"]');
-      menu.open(at.x, at.y, items, label, el.row, { beside: true });
     };
     openAt(
       [
@@ -1532,7 +1597,7 @@ export function PagesPanel() {
     const start = needle.length > 1 ? Math.max(0, cur) : cur + 1;
     for (let k = 0; k < rows.length; k++) {
       const r = rows[(start + k) % rows.length];
-      if (fold(st.pages[r.dataset.page!]?.title ?? '').startsWith(needle)) {
+      if (fold(pageFor(r.dataset.row!)?.title ?? '').startsWith(needle)) {
         e.preventDefault();
         // Focus only: opening a page is Enter or Space, so typing never sends the preview through pages.
         if (r !== rows[cur]) r.focus();
@@ -1871,7 +1936,7 @@ export function PagesPanel() {
           <input
             ref={findInput}
             className="input"
-            placeholder={`Find among ${pageIds.length} pages`}
+            placeholder={`Find among ${destinations.length} pages`}
             aria-label={marks ? 'Find a page by title, address or language' : 'Find a page by title or address'}
             aria-controls="pages-tree"
             value={query}
@@ -1894,11 +1959,11 @@ export function PagesPanel() {
       )}
       {matches && matches.size > 0 && (
         <p className="pages-find-count" aria-hidden="true">
-          {matches.size} of {pageIds.length} pages
+          {matches.size} of {destinations.length} pages
         </p>
       )}
       <span className="sr-only" aria-live="polite">
-        {matches ? (matches.size ? `${matches.size} of ${pageIds.length} pages` : 'No page matches') : ''}
+        {matches ? (matches.size ? `${matches.size} of ${destinations.length} pages` : 'No page matches') : ''}
       </span>
       <span className="sr-only" aria-live="polite">
         {announce}
@@ -2122,17 +2187,18 @@ export function PagesPanel() {
           >
             {shown.map((id) => {
               if (isFolder(id)) return folderRow(id);
-              const p = st.pages[id];
+              const index = indexes.get(id);
+              const p = pageFor(id);
               const selected = id === openId;
               const isHome = id === homeId;
-              const draft = isDraftPage(st, p);
+              const draft = !index && isDraftPage(st, st.pages[id]);
               const d = depthOf(id);
               // While finding: a section shown only because a match sits in it.
               const isContext = !!context?.has(id);
               // The row above in the order (a folded section's last page, so the group still ends), or above in a find.
-              const prevId = finding ? shown[shown.indexOf(id) - 1] : order[order.indexOf(id) - 1];
+              const prevId = finding || index ? shown[shown.indexOf(id) - 1] : order[order.indexOf(id) - 1];
               // Versions in other languages that changed since this one was last updated (#2127).
-              const behind = p.translationReview ? translationsToReview(st, p) : [];
+              const behind = !index && st.pages[id].translationReview ? translationsToReview(st, st.pages[id]) : [];
               // Home with nothing else to say is one line: its house glyph says what "/" would. A find's context rows
               // are one line too, unless it is the open page or has a status to show.
               const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !behind.length && !finding);
@@ -2163,13 +2229,15 @@ export function PagesPanel() {
               const markFound = !!mark && words.some((w) => languageFound(mark, w));
               const noted = noteCounts.get(id) ?? 0;
               const openNoted = `${noted} open ${noted === 1 ? 'note' : 'notes'}`;
-              const linked = inHeader(id);
+              const linked = index ? index.menuLabels.length > 0 : inHeader(id);
+              const alias = index?.menuLabels.find((label) => label !== p.title && words.some((w) => fold(label).includes(w)));
               const status = [
                 isHome && 'home page',
+                index && 'collection page',
                 draft && 'draft, left out of the website',
-                linked && 'in the header menu',
+                linked && (alias ? `in the header menu as ${alias}` : 'in the header menu'),
                 behind.length && 'translation needs review',
-                mark && `${mark.name}, ${versions}`,
+                mark && (index ? mark.name : `${mark.name}, ${versions}`),
                 noted && openNoted
               ]
                 .filter(Boolean)
@@ -2192,7 +2260,8 @@ export function PagesPanel() {
                   key={id}
                   className={cls}
                   role="treeitem"
-                  data-page={id}
+                  data-page={index ? undefined : id}
+                  data-collection-page={index?.collectionId}
                   data-row={id}
                   id={rowDomId(id)}
                   // The rows are siblings in the DOM, so each says where it sits in the tree, and an open page with
@@ -2209,6 +2278,7 @@ export function PagesPanel() {
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
                   aria-description={[
                     p.route,
+                    index && 'Opens in Preview',
                     closed && countOf(kids),
                     holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`
                   ]
@@ -2218,7 +2288,7 @@ export function PagesPanel() {
                   aria-keyshortcuts={
                     selecting
                       ? undefined
-                      : !canEdit
+                      : !canEdit || index
                         ? 'Shift+F10'
                         : finding || !arrange
                           ? 'F2 Shift+F10'
@@ -2227,11 +2297,12 @@ export function PagesPanel() {
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
-                  draggable={arrange && !renaming && !finding && !selecting}
+                  draggable={!index && arrange && !renaming && !finding && !selecting}
                   onPointerEnter={(e) => e.pointerType !== 'touch' && hoverRow(id)}
                   onPointerLeave={() => hoverRow(null)}
                   onPointerDown={() => hoverRow(null)}
                   onDragStart={(e) => {
+                    if (index) return e.preventDefault();
                     // Dragging shows the click before it was single: its page opens before the drag goes on.
                     clicks.settle();
                     e.dataTransfer.effectAllowed = 'move';
@@ -2240,7 +2311,7 @@ export function PagesPanel() {
                   }}
                   onDragEnd={endDrag}
                   onDragOver={(e) => {
-                    if (!dragId) return;
+                    if (index || !dragId) return;
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                     const next = dropTarget(id, e.clientY > r.top + r.height / 2);
                     // Only a place the page can go accepts the drop, so the cursor agrees with the line.
@@ -2252,7 +2323,7 @@ export function PagesPanel() {
                   }}
                   onDrop={(e) => {
                     // Only a page's own move is this row's to take: a folder from the desktop goes to the window (#4563).
-                    if (!dragId) return;
+                    if (index || !dragId) return;
                     e.preventDefault();
                     // Worked out again from where the page was let go, by the same rule as the line.
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2263,6 +2334,7 @@ export function PagesPanel() {
                   // One click opens the page, once no second click follows; a double click renames it without
                   // opening it, so Edit everywhere and the page on the canvas stay as they are.
                   onClick={(e) => {
+                    if (index) return void (e.detail <= 1 && open(id));
                     // Select mode picks rows instead of opening them; Cmd/Ctrl+click starts it, with this page picked.
                     if (selecting) return pickRow(id, e.shiftKey);
                     if (arrange && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) return startPicking(id);
@@ -2283,7 +2355,7 @@ export function PagesPanel() {
                     )
                       return void e.preventDefault();
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));
-                    if (e.key === 'F2') (e.preventDefault(), canEdit && setRenaming(id));
+                    if (e.key === 'F2') (e.preventDefault(), canEdit && !index && setRenaming(id));
                     // Escape puts away a card that shows (the row cut short); with none showing it leaves a find.
                     if (e.key === 'Escape' && peeked && rowClipped(e.currentTarget)) (e.stopPropagation(), setPeek(null), setHover(null));
                     else if (e.key === 'Escape' && finding) {
@@ -2309,7 +2381,7 @@ export function PagesPanel() {
                     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                       e.preventDefault();
                       e.stopPropagation();
-                      if (arrange && !finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
+                      if (!index && arrange && !finding) move(id, e.key === 'ArrowUp' ? -1 : 1);
                     }
                     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
                       e.preventDefault();
@@ -2360,7 +2432,7 @@ export function PagesPanel() {
                     </span>
                   )}
                   <span className="page-glyph" aria-hidden="true">
-                    {isHome ? <House /> : draft ? <FilePen /> : <FileText />}
+                    {isHome ? <House /> : index ? <Library /> : draft ? <FilePen /> : <FileText />}
                   </span>
                   <span className="page-text">
                     <span className="page-head">
@@ -2384,7 +2456,7 @@ export function PagesPanel() {
                       )}
                       {/* The page's language, with a link when it has versions in others. */}
                       {mark && (
-                        <Tooltip side="right" label={mark.name} state={versions[0].toUpperCase() + versions.slice(1)}>
+                        <Tooltip side="right" label={mark.name} state={index ? undefined : versions[0].toUpperCase() + versions.slice(1)}>
                           <span className={`badge page-language${markFound ? ' found' : ''}`} aria-hidden="true">
                             {mark.translations.length > 0 && <Link2 />}
                             <span className="page-language-code">{mark.code}</span>
@@ -2393,7 +2465,7 @@ export function PagesPanel() {
                       )}
                       {/* In the header menu: a quiet mark, so the pages left out of it stand apart without a word (#5218). */}
                       {linked && (
-                        <Tooltip side="right" label="In the header menu">
+                        <Tooltip side="right" label={index ? `In the header menu as ${listOf(index.menuLabels)}` : 'In the header menu'}>
                           <span className="page-in-menu" aria-hidden="true">
                             <Menu />
                           </span>
@@ -2415,7 +2487,7 @@ export function PagesPanel() {
                             tabIndex={-1}
                             aria-haspopup="menu"
                             aria-expanded={menu.isOpen && menuFor === id}
-                            aria-label={`${p.title} options`}
+                            aria-label={index ? `${p.title} collection page options` : `${p.title} options`}
                             // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
                             // hands it on to the row, where the row's keys work.
                             onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus()}
@@ -2427,8 +2499,14 @@ export function PagesPanel() {
                         </Tooltip>
                       </span>
                     </span>
+                    {alias && (
+                      <span className="page-meta">
+                        In the menu as <Marked text={alias} words={words} />
+                      </span>
+                    )}
                     {!solo && (
                       <span className="page-meta">
+                        {index && <span className="badge page-index">Collection</span>}
                         {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
                           <Tooltip
@@ -2489,13 +2567,13 @@ export function PagesPanel() {
               )}
             </div>
           )}
-          {peeked && st.pages[peeked.id] && !menu.isOpen && !renaming && !dragId && (
+          {peeked && pageFor(peeked.id) && !menu.isOpen && !renaming && !dragId && (
             <ListPeek
               key={peeked.id}
               row={() => rowEl(peeked.id)}
               cut={rowClipped}
-              title={st.pages[peeked.id].title}
-              route={st.pages[peeked.id].route}
+              title={pageFor(peeked.id).title}
+              route={pageFor(peeked.id).route}
             />
           )}
           {renaming && st.pages[renaming] && (
@@ -2547,7 +2625,7 @@ export function PagesPanel() {
             </div>
           </div>
         )}
-        <CollectionLayouts state={st} />
+        <CollectionLayouts state={st} requested={indexRequest?.opening === snap.workspaceKey ? indexRequest.collectionId : null} />
         <StorefrontTemplates state={st} />
       </div>
       {menu.node}
@@ -2677,7 +2755,7 @@ function CollectionArchive(props: {
             <div className="pages-collection-actions">
               <button
                 className="btn btn-sm"
-                onClick={() => viewIndex(route, name)}
+                onClick={() => void openCollectionPage(collectionId)}
                 aria-label={`View index of ${name}`}
                 data-testid={`view-index-${collectionId}`}
               >
@@ -2799,9 +2877,9 @@ function CollectionArchive(props: {
 
 /**
  * One collection: its name (with its settings a button away), one quieter line with its count and where its pages live
- * ("Lists only" when its entries have none of their own), then one line of actions: Edit layout for the layout its
+ * ("Lists only" when its entries have none of their own), then one line of actions: Entry layout for the layout its
  * entries' pages share, and Index settings, which discloses its index's settings in the card under it. `held` leaves only
- * View index: for a guest, whose host has the layouts and settings, and in Content mode, which protects them (#5296).
+ * the page link: for a guest, whose host has the layouts and settings, and in Content mode, which protects them (#5296).
  */
 function CollectionRow({
   state,
@@ -2853,66 +2931,83 @@ function CollectionRow({
     if (expanded && toggleRef.current && region) revealOpened(toggleRef.current, region);
   }, [expanded, regionId]);
   const route = c.settings.route;
-  return (
-    <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
+  const page = collectionPages(state).get(indexRowId(id));
+  const count = `${n} ${n === 1 ? 'entry' : 'entries'}`;
+  const status = open === 'previewed' ? 'Index in the preview' : open === 'index' ? 'Index design open' : open ? 'Entry layout open' : null;
+  const summary = (
+    <>
       <span className="pages-collection-glyph">
         <Library aria-hidden="true" />
       </span>
-      <div className="pages-collection-body">
+      <span className="pages-collection-info">
         <span className="pages-collection-name">{name}</span>
         <span className="pages-collection-meta one-line">
           <span>
-            {n} {n === 1 ? 'entry' : 'entries'}
+            {count}
             {!paged && ','}
           </span>
-          {/* The address an index lives at; with no index, the folder the entries' own pages are in. */}
-          {paged && route ? (
+          {page ? (
+            <span className="pages-collection-link">
+              <Eye aria-hidden="true" />
+              <bdi dir="ltr">{page.route}</bdi>
+            </span>
+          ) : paged && route ? (
             <span className="pages-collection-route">
-              {indexed ? 'at' : 'in'} <span className="pages-collection-path">{route}</span>
+              in <span className="pages-collection-path">{route}</span>
             </span>
           ) : !paged ? (
             <span className="pages-collection-route">lists only</span>
           ) : null}
         </span>
-        {open && (
-          <span className="pages-collection-open">
-            {open === 'previewed' ? 'Index in the preview' : open === 'index' ? 'Index design open' : 'Entry layout open'}
-          </span>
-        )}
-        {held
-          ? // The layout and settings are the host's, or protected by Content mode: the index can only be looked at.
-            indexed && (
-              <div className="pages-collection-buttons">
-                <button className="btn btn-sm" aria-label={`View index of ${name}`} onClick={() => viewIndex(route ?? '', name)}>
-                  View index
-                </button>
-              </div>
-            )
-          : paged && (
-              <div className="pages-collection-buttons">
-                <button
-                  className="btn btn-sm"
-                  aria-label={`Edit layout of ${name} entries`}
-                  data-testid={`edit-layout-${id}`}
-                  onClick={() => openLayout(id)}
-                >
-                  <span className="label">Edit layout</span>
-                </button>
-                {indexed && (
-                  <button
-                    ref={toggleRef}
-                    className="btn btn-sm btn-ghost pages-collection-toggle"
-                    aria-expanded={expanded}
-                    aria-controls={regionId}
-                    aria-label={`Index settings of ${name}`}
-                    onClick={toggle}
-                  >
-                    <ChevronRight aria-hidden="true" />
-                    <span className="label">Index settings</span>
-                  </button>
-                )}
-              </div>
+        {status && <span className={open === 'previewed' ? 'sr-only' : 'pages-collection-open'}>{status}</span>}
+      </span>
+    </>
+  );
+  return (
+    <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
+      {/* One target for the icon, name, count and address. Design controls are independent buttons alongside it. */}
+      {page ? (
+        <Tooltip side="right" label={open === 'previewed' ? 'Index in the preview' : `View ${name} page`} state={page.route}>
+          <button
+            type="button"
+            className="pages-collection-summary pages-collection-view"
+            aria-label={`View ${name} page`}
+            aria-current={open === 'previewed' ? 'page' : undefined}
+            aria-description={[count, page.route, status].filter(Boolean).join(', ')}
+            onClick={() => void openCollectionPage(id)}
+          >
+            {summary}
+          </button>
+        </Tooltip>
+      ) : (
+        <div className="pages-collection-summary">{summary}</div>
+      )}
+      <div className="pages-collection-body">
+        {!held && paged && (
+          <div className="pages-collection-buttons">
+            <button
+              className="btn btn-sm"
+              aria-label={`Edit layout of ${name} entries`}
+              data-testid={`edit-layout-${id}`}
+              onClick={() => openLayout(id)}
+            >
+              <span className="label">Entry layout</span>
+            </button>
+            {indexed && (
+              <button
+                ref={toggleRef}
+                className="btn btn-sm btn-ghost pages-collection-toggle"
+                aria-expanded={expanded}
+                aria-controls={regionId}
+                aria-label={`Index settings of ${name}`}
+                onClick={toggle}
+              >
+                <ChevronRight aria-hidden="true" />
+                <span className="label">Index settings</span>
+              </button>
             )}
+          </div>
+        )}
         {/* At the end of the name's line, but after the row's actions in the Tab order (the rare one), before its card. */}
         {!held && (
           <Tooltip side="right" label="Collection settings…">
@@ -2943,11 +3038,11 @@ function CollectionRow({
 }
 
 /**
- * The site's collections, by name, each with the layout its entries' pages share. Edit layout opens it on the canvas,
+ * The site's collections, by name, each with the layout its entries' pages share. Entry layout opens it on the canvas,
  * shown on the collection's first entry; a change there changes every entry's page. The one open on the canvas is
  * marked, saying whether it is the entries' layout or the index's design.
  */
-function CollectionLayouts({ state }: { state: ProjectState }) {
+function CollectionLayouts({ state, requested }: { state: ProjectState; requested: string | null }) {
   const template = useStore((s) => s.templateMode);
   // A guest's, or a copy editor's the author views the editor as (#5206).
   const guest = useStore(guestEditorShown);
@@ -2960,6 +3055,24 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
   // Read again when another project opens in the same panel.
   const [kept, setKept] = useState(() => ({ dir, id: readIndexOpen(dir) }));
   const indexOpen = kept.dir === dir ? kept.id : readIndexOpen(dir);
+  const showSettings = (id: string | null) => {
+    setKept({ dir, id });
+    saveIndexOpen(dir, id);
+  };
+  // The page row's menu opens the same settings even when Collections was folded. Once drawn, keep the collection's
+  // name and the first controls together, as for a press of the disclosure itself.
+  useLayoutEffect(() => {
+    if (!requested) return;
+    if (guest || locked || !collectionPages(state).has(indexRowId(requested))) return;
+    showSettings(requested);
+    requestAnimationFrame(() => {
+      const region = document.getElementById(`pages-collection-index-${requested}`);
+      const toggle = region?.closest('.pages-collection')?.querySelector<HTMLElement>('.pages-collection-toggle');
+      if (!region || !toggle) return;
+      toggle.focus({ preventScroll: true });
+      revealOpened(toggle, region);
+    });
+  }, [requested]);
   const ids = Object.keys(state.collections ?? {}).sort(
     (a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b)
   );
@@ -2981,6 +3094,7 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
       group="collections"
       headId="pages-collections-head"
       label="Collections"
+      reveal={!!requested}
       count={ids.length}
       current={current ? `${state.collections[current].settings.name}: ${currentWhat[openOf(current)!]}` : null}
       note={
@@ -2999,11 +3113,7 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
           open={openOf(id)}
           held={guest || locked}
           expanded={indexOpen === id}
-          onIndex={(open) => {
-            const next = open ? id : null;
-            setKept({ dir, id: next });
-            saveIndexOpen(dir, next);
-          }}
+          onIndex={(open) => showSettings(open ? id : null)}
         />
       ))}
     </PagesGroup>

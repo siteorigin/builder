@@ -9,7 +9,8 @@ import { selectionLock } from '../lib/locks';
 import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';
 import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '@shared/model';
-import { LayoutOverview, PostOverview, WorkspaceNote } from './inspector/post-layout';
+import { previewAddress, previewPlace } from '../lib/preview-place';
+import { LayoutOverview, PostOverview, SitePreviewOverview, WorkspaceNote } from './inspector/post-layout';
 import { ComponentPreviewOverview } from './inspector/component-preview';
 import { componentPreviewShown } from '../lib/component-open';
 import { CopyInspector } from './inspector/copy';
@@ -92,6 +93,7 @@ function InspectorBody() {
   const templateMode = useStore((s) => s.templateMode);
   const workspace = useStore(activeWorkspace);
   const previewing = useStore(componentPreviewShown);
+  const at = useStore(previewAddress);
   // Someone else in the live session editing what is selected (#4647): shown as it stands, read-only, until it is theirs
   // no longer. A page's or the shared header's and footer's element only: nothing else is claimed (lib/element-lock).
   const held = useStore(heldBy);
@@ -114,6 +116,8 @@ function InspectorBody() {
   // A theme component shown over the canvas from the Components tab (#5236): that component, read-only, never the page
   // or selection under it, which nothing here may change while it is out of sight.
   if (previewing) return <ComponentPreviewOverview state={st} />;
+  // A listing has no page document. Never offer the title, address or layers of the page that Edit will return to.
+  if (at !== null) return <SitePreviewOverview state={st} place={previewPlace(st, at)} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
   if (grant)
