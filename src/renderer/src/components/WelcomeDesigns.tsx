@@ -1,8 +1,9 @@
 /**
  * Welcome's showcase of designs (#5151): the first designs of the Themes view's Featured order, each by its real cover,
  * opening its preview in the Themes view, and a way to see them all there. A first run leads with it, under its own
- * heading and its one action (Browse designs); with projects it follows them at every length of list, with that action
- * beside its heading, so starting another site from a design is always in the same place.
+ * heading and its one action (Browse all themes), and ends it with the number of designs still to see (moreLabel); with
+ * projects it follows them at every length of list, with that action beside its heading, so starting another site from
+ * a design is always in the same place.
  *
  * It fills in as the catalogue is read, holding nothing of Welcome up (useWelcomeDesigns): while designs may still come
  * (the first check of a fresh install under way), their places are kept so nothing moves when they arrive.
@@ -16,7 +17,8 @@ import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
 
 /** A kind of site a design is for, as its kit says. */
 type SiteKind = Design['kit']['siteTypes'][number];
-import { CoverNew, designMarks, DesignName, DesignPicture, ThemeLine } from './DesignGallery';
+import { CoverNew, designMarks, DesignName, DesignPicture } from './DesignGallery';
+import { CAPTION_DEFAULTS, captionHeight, chooseFirstRunLayout, type CaptionMetrics, type FirstRunLayout } from './first-run-layout';
 
 /** The design a card opens on in the Themes view: opened there as its gallery would open it. */
 export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
@@ -27,6 +29,16 @@ export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.them
  */
 export function browseLabel(t: NamespaceText<'welcome'>['t'], total: number, shown: number): string {
   return total > shown ? t('designs.browseAll', { count: total }) : t('designs.browse');
+}
+
+/**
+ * What the way to the rest of the designs says at the foot of a first run's: how many more there are once the catalogue
+ * has been read (null before then, `total`), so a short grid never reads as the whole catalogue; every design while the
+ * count is still to come; nothing once all of them are in sight.
+ */
+export function moreLabel(t: NamespaceText<'welcome'>['t'], total: number | null, shown: number): string | null {
+  if (total === null) return t('designs.viewAll');
+  return total > shown ? t('designs.viewMore', { count: total - shown }) : null;
 }
 
 /**
@@ -68,14 +80,40 @@ export function useWideWelcome(): boolean {
   );
 }
 
-/**
- * How many rows of designs a first run shows: two where the pane has room for both under the heading with the way to a
- * blank site still in sight, else one. Measured from the cards as drawn (their height follows the window's width as
- * well as its height), again whenever the pane or the hero changes size; before the first measure, a guess from the
- * window's height.
- */
-export function useFirstRunRows(active: boolean): 1 | 2 {
-  const [rows, setRows] = useState<1 | 2>(() => (window.innerHeight < 820 ? 1 : 2));
+/** The metrics of the cards on screen, the widest words only ever growing, so a grid that shows fewer never undoes one. */
+function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetrics {
+  const cards = [...grid.querySelectorAll<HTMLElement>('.welcome-design')];
+  if (!cards.length) return seen;
+  const copy = cards[0].querySelector<HTMLElement>('.design-copy');
+  const nameEl = cards[0].querySelector<HTMLElement>('.design-name > strong');
+  const kindEl = cards[0].querySelector<HTMLElement>('.welcome-design-kind');
+  const go = cards[0].querySelector<HTMLElement>('.welcome-design-go');
+  if (!copy || !nameEl) return seen;
+  const ctx = document.createElement('canvas').getContext('2d');
+  const width = (el: Element | null, font: string) => {
+    if (!ctx || !el?.textContent) return 0;
+    ctx.font = font;
+    return ctx.measureText(el.textContent.trim()).width;
+  };
+  const c = getComputedStyle(copy);
+  const n = getComputedStyle(nameEl);
+  const k = kindEl ? getComputedStyle(kindEl) : null;
+  return {
+    padBlock: parseFloat(c.paddingTop) + parseFloat(c.paddingBottom),
+    padInline: parseFloat(c.paddingLeft) + parseFloat(c.paddingRight),
+    rowGap: parseFloat(c.rowGap) || 0,
+    colGap: parseFloat(c.columnGap) || 0,
+    nameLine: parseFloat(n.lineHeight) || seen.nameLine,
+    kindLine: (k && parseFloat(k.lineHeight)) || seen.kindLine,
+    go: Math.max(seen.go, go?.offsetWidth ?? 0),
+    name: Math.max(seen.name, ...cards.map((card) => width(card.querySelector('.design-name > strong'), n.font))),
+    kind: Math.max(seen.kind, ...(k ? cards.map((card) => width(card.querySelector('.welcome-design-kind'), k.font)) : [0]))
+  };
+}
+
+export function useFirstRunLayout(active: boolean): FirstRunLayout {
+  const [layout, setLayout] = useState<FirstRunLayout>(() => ({ cols: 3, rows: window.innerHeight < 760 ? 1 : 2 }));
+  const metrics = useRef<CaptionMetrics>(CAPTION_DEFAULTS);
   useLayoutEffect(() => {
     if (!active) return;
     const main = document.querySelector<HTMLElement>('.welcome-main');
@@ -83,16 +121,18 @@ export function useFirstRunRows(active: boolean): 1 | 2 {
     if (!main || !hero) return;
     const measure = () => {
       const grid = hero.querySelector<HTMLElement>('.hero-designs .welcome-design-grid');
-      const first = grid?.firstElementChild as HTMLElement | null | undefined;
-      if (!grid || !first) return;
-      // The way to a blank site, or its room while the catalogue is read (a line of 26px, set 8px into the gap above it).
-      const blank = hero.querySelector<HTMLElement>('.welcome-blank');
-      const gap = parseFloat(getComputedStyle(hero).rowGap) || 0;
-      const below = gap + (blank ? blank.offsetHeight + (parseFloat(getComputedStyle(blank).marginTop) || 0) : 26 - 8);
+      if (!grid?.firstElementChild) return;
+      const m = (metrics.current = measureCaptions(grid, metrics.current));
+      const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+      // The foot of the designs, or its room while the catalogue is read (one 36px button, the hero's gap above it).
+      const foot = hero.querySelector<HTMLElement>('.hero-designs-foot');
+      const below =
+        (parseFloat(getComputedStyle(hero).rowGap) || 0) +
+        (foot ? foot.offsetHeight + (parseFloat(getComputedStyle(foot).marginTop) || 0) : 36);
       const top = grid.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
       const room = main.clientHeight - (parseFloat(getComputedStyle(main).paddingBottom) || 0) - top - below;
-      const two = 2 * first.offsetHeight + (parseFloat(getComputedStyle(grid).rowGap) || 0);
-      setRows(room >= two ? 2 : 1);
+      const next = chooseFirstRunLayout(grid.clientWidth, room, (card) => captionHeight(m, card), gap);
+      setLayout((was) => (was.cols === next.cols && was.rows === next.rows ? was : next));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(main);
@@ -100,7 +140,7 @@ export function useFirstRunRows(active: boolean): 1 | 2 {
     measure();
     return () => observer.disconnect();
   }, [active]);
-  return rows;
+  return layout;
 }
 
 /** Opens the Themes view from `e`'s button: on `design`'s preview, or on the gallery. */
@@ -168,6 +208,8 @@ export function WelcomeDesigns({
   title,
   marks: marked = true,
   disabled = false,
+  cols,
+  reserve = false,
   className = ''
 }: {
   designs: readonly Design[];
@@ -184,10 +226,14 @@ export function WelcomeDesigns({
   /** New on the designs new since the Themes view was last looked at: none on a first run, where all are new to the person. */
   marks?: boolean;
   disabled?: boolean;
+  /** Designs a row, where the caller has measured them (a first run, useFirstRunLayout). */
+  cols?: number;
+  /** On the very first launch, keep every place until the catalogue answers: a first run's grid has its foot under it. */
+  reserve?: boolean;
   className?: string;
 }) {
   const uid = useId();
-  // A card that leaves (the window narrowing its rows, useFirstRunRows, or the catalogue's answer replacing it) takes the
+  // A card that leaves (the window narrowing its grid, useFirstRunLayout, or the catalogue's answer replacing it) takes the
   // focus with it: the last card still there takes it, never the page.
   const grid = useRef<HTMLUListElement>(null);
   const focusedIn = useRef(false);
@@ -201,13 +247,14 @@ export function WelcomeDesigns({
     cards?.[cards.length - 1]?.focus();
   }, [max, shownKeys]);
   // New only where it tells the designs in sight apart, as in the Themes view. Installed is never said here: it is no
-  // reason to choose a design, and what a download involves is said in the preview (ThemeLine).
+  // reason to choose a design, and what a download involves is said in the preview.
   const markNew = marked && designMarks(shown, fresh).fresh;
   // While designs may still come, their places are kept, so nothing moves under someone reading or aiming at it: once
-  // the catalogue has been read before, exactly the places its designs will take; on the very first launch, one row's,
-  // so a short catalogue lands with nothing taken away and a long one only adds a row below.
+  // the catalogue has been read before, exactly the places its designs will take; on the very first launch, every place
+  // a first run's grid has (`reserve`), so the way to the rest under it never moves, else one row's, so a short catalogue
+  // lands with nothing taken away and a long one only adds a row below.
   const known = useKnownDesigns(designs.length, pending);
-  const places = pending ? Math.max(0, Math.min(max, known ?? Math.min(max, 3)) - shown.length) : 0;
+  const places = pending ? Math.max(0, Math.min(max, known ?? (reserve ? max : Math.min(max, 3))) - shown.length) : 0;
   const count = shown.length + places;
   return (
     <section
@@ -231,7 +278,15 @@ export function WelcomeDesigns({
         onFocus={() => (focusedIn.current = true)}
         onBlur={(e) => (focusedIn.current = e.currentTarget.contains(e.relatedTarget as Node | null))}
         aria-label={title ? t('designs.label') : undefined}
-        style={{ '--designs': count, '--designs-3': Math.min(count, 3), '--designs-4': Math.min(count, 4) } as CSSProperties}
+        style={
+          {
+            '--designs': count,
+            '--designs-3': Math.min(count, 3),
+            '--designs-4': Math.min(count, 4),
+            // Never more columns than cards (a catalogue of three keeps a row of three), and never fewer than three.
+            ...(cols ? { '--cols': Math.min(cols, Math.max(3, count)) } : {})
+          } as CSSProperties
+        }
       >
         {picked.map(({ design: d, kind }, i) => {
           const isNew = markNew && fresh.has(d.key);
@@ -243,16 +298,14 @@ export function WelcomeDesigns({
                 data-design={d.key}
                 disabled={disabled}
                 aria-labelledby={`${uid}-${i}-name`}
-                aria-describedby={[isNew && `${uid}-${i}-new`, kind && `${uid}-${i}-kind`, `${uid}-${i}-theme`, `${uid}-preview`]
-                  .filter(Boolean)
-                  .join(' ')}
+                aria-describedby={[isNew && `${uid}-${i}-new`, kind && `${uid}-${i}-kind`, `${uid}-preview`].filter(Boolean).join(' ')}
                 onClick={(e) => browseDesigns(e, welcomeDesignChoice(d))}
               >
                 <DesignPicture theme={d.theme} starter={d.kit.id} variation={d.kit.variation} anyStyle />
                 {isNew && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
-                  {/* The gallery's own name and theme line, so a design reads the same here as in the Themes view, with
-                      the kind of site it is for between them: a card here has no description to say so. */}
+                  {/* The gallery's own name, then the kind of site the design is for: what a newcomer chooses by. Its
+                      theme and pages are the Themes view's and the preview's to say, so the picture keeps the card. */}
                   <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
                   {kind && (
                     <span className="welcome-design-kind" id={`${uid}-${i}-kind`}>
@@ -260,7 +313,6 @@ export function WelcomeDesigns({
                       <span className="sr-only">.</span>
                     </span>
                   )}
-                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={false} pages={d.kit.pages.length} />
                   {/* Said where the choice is made, not only in the pitch: a card opens a preview, it makes nothing. */}
                   <span className="welcome-design-go" aria-hidden="true">
                     <span className="welcome-design-go-label">{t('designs.preview')}</span>
@@ -276,7 +328,6 @@ export function WelcomeDesigns({
             <span className="starter-art" />
             <span className="design-copy">
               <span className="welcome-design-line" />
-              <span className="welcome-design-line short" />
               <span className="welcome-design-line short" />
             </span>
           </li>

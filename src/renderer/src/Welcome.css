@@ -1591,33 +1591,42 @@
   :where(:root:not([data-appearance='dark'])) .welcome-main:has(> .welcome-hero.has-showcase) {
     background: var(--panel);
   }
-  /* Held to the top of the pane, so the action stays where it is as designs fill in below it. */
+  /* Held to the top of the pane, so the action stays where it is as designs fill in below it; on a short window less
+     room above it, so a second row of designs and the way to the rest still fit. */
   .welcome-main:has(> .welcome-hero.has-showcase) {
+    padding-top: clamp(32px, calc(8vh - 16px), 56px);
     padding-bottom: 24px;
   }
   .welcome-hero.has-showcase {
+    container: first-run / inline-size;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 28px;
+    gap: 24px;
     max-width: 1180px;
-    margin-block: clamp(0px, calc(4vh - 16px), 32px) auto;
+    margin-block: clamp(0px, calc(6vh - 42px), 32px) auto;
     padding: 0;
     border-radius: 0;
     background: none;
     box-shadow: none;
   }
-  /* The promise, then its one action under the words it acts on, read in one line down the pane's start edge: never set
-     off to the side, where it would line up with nothing. The finder's box, when there is one, follows it. */
+  /* The promise at the start edge and its one action at the end, level with it and on the grid's end edge, so the
+     designs start as soon as the promise is said. The finder's box, when there is one, follows across the width. */
+  /* A short window (a 13" laptop with the finder open) closes up a little, so a second row of designs still fits. */
+  @media (max-height: 760px) {
+    .welcome-hero.has-showcase {
+      gap: 20px;
+    }
+  }
   .welcome-hero.has-showcase .hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'title'
-      'pitch'
-      'action';
+      'title action'
+      'pitch action';
     justify-items: start;
-    gap: 8px;
+    align-items: start;
+    gap: 8px 32px;
   }
   .welcome-hero.has-showcase .hero-copy > h2 {
     grid-area: title;
@@ -1631,7 +1640,57 @@
   }
   .welcome-hero.has-showcase .hero-copy > .btn {
     grid-area: action;
-    margin-top: 12px;
+    align-self: center;
+    margin-top: 0;
+  }
+  /* A pane too narrow to set them side by side (a long translation, the finder open on a small window): the action
+     under the words it acts on, at the start edge. */
+  @container first-run (max-width: 600px) {
+    .welcome-hero.has-showcase .hero-copy {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'title'
+        'pitch'
+        'action';
+    }
+    .welcome-hero.has-showcase .hero-copy > .btn {
+      justify-self: start;
+      margin-top: 8px;
+    }
+  }
+  /* Where the designs end: the way to a blank site at the start edge, the counted way to the rest at the end, under the
+     last card. Each takes its own line when a translation leaves no room for both. */
+  .hero-designs-foot {
+    display: flex;
+    flex-wrap: wrap-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: -8px;
+  }
+  .hero-designs-foot > .welcome-blank {
+    margin: 0;
+  }
+  .welcome-designs-more {
+    margin-inline-start: auto;
+    height: 36px;
+    padding-inline: 16px 14px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .welcome-designs-more > svg {
+    width: 16px;
+    height: 16px;
+    transition: transform 120ms ease;
+  }
+  .welcome-designs-more:hover:not(:disabled) > svg {
+    transform: translateX(2px);
+  }
+  .welcome-designs-more > svg:dir(rtl) {
+    transform: scaleX(-1);
+  }
+  .welcome-designs-more:hover:not(:disabled) > svg:dir(rtl) {
+    transform: translateX(-2px) scaleX(-1);
   }
   /* A plain blank site, said once and quietly under the designs: the designs are the way in. */
   /* Under a returning page's designs, a line apart from their cards as first run sets it. */
@@ -1736,19 +1795,22 @@
     --cols: 3;
     --gap: 16px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, (100% - (var(--cols) - 1) * var(--gap)) / var(--cols))), 1fr));
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, max(var(--card-min, 200px), (100% - (var(--cols) - 1) * var(--gap)) / var(--cols))), 1fr)
+    );
     gap: var(--gap);
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* A first run's grid draws the columns useFirstRunLayout chose, down to a card of 176px (FIRST_RUN_CARD_MIN) where
+     the finder open beside a small window leaves the pane narrow: three pictures still read there. */
   .welcome-hero .welcome-design-grid {
     --gap: 20px;
+    --card-min: 176px;
   }
   @media (min-width: 1800px) and (min-height: 1000px) {
-    .welcome-hero .welcome-design-grid {
-      --cols: max(3, var(--designs-4, 3));
-    }
     .welcome-hero .welcome-design-grid {
       --gap: 24px;
     }
@@ -1767,8 +1829,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-content: start;
-    gap: 4px 12px;
-    padding: 14px 16px 16px;
+    gap: 2px 12px;
+    padding: 12px 14px 14px;
   }
   .welcome-design .design-copy > * {
     grid-column: 1 / -1;
@@ -1777,8 +1839,8 @@
     grid-column: 1;
     grid-row: 1;
   }
-  /* The name is what the card is: it is never cut short for the badge or Preview. A long one wraps; on a narrow card
-     (the finder open beside the pane) Preview gives way to its arrow alone. */
+  /* The name is what the card is: it is never cut short for the badge or Preview. A long one wraps; only on a card
+     narrower than any Welcome draws does Preview give way to its arrow alone. */
   .welcome-design {
     container-type: inline-size;
   }
@@ -1790,7 +1852,8 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container (max-width: 176px) {
+  /* Under a first run's narrowest card (176px), never on it: every card there says Preview. */
+  @container (max-width: 168px) {
     .welcome-design-go-label {
       display: none;
     }
@@ -1856,8 +1919,8 @@
   }
   /* Its lines in the line boxes of a card's name, kind and theme, so the card that comes is the place's height exactly. */
   .welcome-design-place > .design-copy {
-    gap: 4px;
-    padding: 14px 16px 16px;
+    gap: 2px;
+    padding: 12px 14px 14px;
   }
   .welcome-design-line {
     display: block;
@@ -1879,6 +1942,7 @@
     }
     .welcome-design-go,
     .welcome-design-go > svg,
+    .welcome-designs-more > svg,
     .recent-more > svg {
       transition: none;
     }
@@ -2036,10 +2100,18 @@
   }
   .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
     grid-template-areas:
-      'title'
-      'pitch'
-      'action'
-      'finder';
+      'title action'
+      'pitch action'
+      'finder finder';
+  }
+  @container first-run (max-width: 600px) {
+    .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
+      grid-template-areas:
+        'title'
+        'pitch'
+        'action'
+        'finder';
+    }
   }
   .welcome-hero.has-showcase .hero-finder {
     grid-area: finder;
@@ -2075,11 +2147,10 @@
     box-shadow: var(--shadow-sm);
     cursor: text;
   }
-  /* Focused as the editor's composer is: its own edge in the focus colour, not a ring around it. */
-  .hero-finder-field:has(textarea:focus) {
-    border-color: var(--focus);
-    outline: 1px solid var(--focus);
-    outline-offset: 0;
+  /* Focused as every field is: the one 2px focus outline, 2px out, around the whole box (its textarea draws none). */
+  .hero-finder-field:has(textarea:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .hero-finder-field textarea {
     flex: 1;
@@ -2102,18 +2173,21 @@
     place-items: center;
     width: 28px;
     height: 28px;
-    border: 0;
+    border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
-    background: var(--accent-fill);
-    color: var(--on-accent);
+    background: var(--raised);
+    color: var(--text);
   }
+  /* Neutral even when it can send: the hero's Browse all themes is the screen's one primary action, and this prompt is
+     its alternative. */
   .hero-finder .send-btn:hover:not([aria-disabled='true']) {
-    background: var(--accent-fill-hover);
+    background: var(--panel-2);
   }
   .hero-finder .send-btn[aria-disabled='true'] {
+    border-color: var(--border-strong);
     background: var(--disabled-fill);
     color: var(--disabled-ink);
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    box-shadow: none;
   }
   .hero-finder .send-btn svg {
     width: 15px;

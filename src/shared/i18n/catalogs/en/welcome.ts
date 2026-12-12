@@ -47,8 +47,11 @@ export default {
   'recents.showAll': { one: 'Show all {count} project', other: 'Show all {count} projects' },
   'recents.showFewer': 'Show fewer projects',
   'hero.title': 'Make your first website',
-  'hero.pitchDesigns':
-    'Preview a design below, or browse every theme for more. Once you start your site, you edit it right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.',
+  'hero.pitchDesigns': 'Preview a design, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.',
+  'hero.pitchCount': {
+    one: 'Preview the design below, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.',
+    other: 'Preview any of {count} designs, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.'
+  },
   'hero.pitch': 'Start with a ready-made design and edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.',
   'hero.newProject': 'New project',
   'hero.step1Title': 'Choose a design',
@@ -63,6 +66,8 @@ export default {
   'designs.browse': 'Browse themes',
   'designs.browseAll': { one: 'Browse themes', other: 'Browse all themes' },
   'designs.more': 'Start a new site from a theme design',
+  'designs.viewMore': { one: 'View 1 more design', other: 'View {count} more designs' },
+  'designs.viewAll': 'View all designs',
   'designs.preview': 'Preview',
   'designs.opensPreview': 'Opens its preview.',
   'siteType.business': 'Business and services',

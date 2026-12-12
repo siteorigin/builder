@@ -271,7 +271,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .design-card {
-      transition: box-shadow 140ms;
+      transition: none;
     }
     .design-card:hover:not(:disabled) {
       transform: none;
