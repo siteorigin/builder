@@ -24,6 +24,7 @@ import { airtableLink, airtableSettings } from '@shared/airtable-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
+  cutTextText,
   droppedLinksText,
   freeSourceId,
   isListMapping,
@@ -706,7 +707,7 @@ export const draftSecretNames = (d: SourceSettingsDraft): string[] => sourceSecr
 /** What a sync changed, in a sentence, then the links in what it read that kept only their words. */
 export function syncSummary(name: string, r: Extract<SourceSyncResult, { ok: true }>): string {
   const changed = syncChanges(name, r);
-  return r.droppedLinks ? `${changed} ${droppedLinksText(r.droppedLinks)}` : changed;
+  return [changed, r.droppedLinks && droppedLinksText(r.droppedLinks), r.cutText && cutTextText(r.cutText)].filter(Boolean).join(' ');
 }
 
 /** What a sync changed, as the parts of a sentence ("2 added", "1 made a draft"): none when it changed nothing. */

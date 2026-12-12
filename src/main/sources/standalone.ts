@@ -28,7 +28,15 @@ import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { droppedLinksText, editsDrafts, MIN_SECRET_LENGTH, secretEnvName, sourceReadSecretNames, writeSecretName } from '@shared/sources';
+import {
+  cutTextText,
+  droppedLinksText,
+  editsDrafts,
+  MIN_SECRET_LENGTH,
+  secretEnvName,
+  sourceReadSecretNames,
+  writeSecretName
+} from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
 import { foreignDocument, foreignFormat, readState, stateToDocs } from '../project/documents';
@@ -38,7 +46,16 @@ import { ownRouteFiles } from '../project/page-module';
 import { isCopyMime, overPixelLimit } from '@shared/picture-formats';
 import { removeEmptyDirs, sha, toJson } from '../project/fsutil';
 import { createSyncRunner, SyncError, type SyncHandle, type SyncRunner } from './client';
-import { droppedLinksOf, holdsSecret, pictureHoldsSecret, pictureName, SECRET_IN_RECORDS, sourceRequest, syncPreflight } from './sync';
+import {
+  cutTextOf,
+  droppedLinksOf,
+  holdsSecret,
+  pictureHoldsSecret,
+  pictureName,
+  SECRET_IN_RECORDS,
+  sourceRequest,
+  syncPreflight
+} from './sync';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from './reconcile';
 import { redactSecrets } from './redact';
 import { formatRefusal } from '@shared/format';
@@ -525,6 +542,8 @@ async function syncSources(
     // Said on every sync until the source's text is put right, whether or not it changed anything.
     const { droppedLinks } = droppedLinksOf(result, values);
     if (droppedLinks) log(`${source.name}: ${droppedLinksText(droppedLinks)}`);
+    const { cutText } = cutTextOf(result, values);
+    if (cutText) log(`${source.name}: ${cutTextText(cutText)}`);
     if (planIsEmpty(plan)) {
       log(`${source.name}: up to date (${plan.unchanged} unchanged).`);
       out.push({ sourceId: source.id, created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 });

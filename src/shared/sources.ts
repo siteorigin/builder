@@ -15,7 +15,7 @@ import {
   type SourceRemoval,
   type StoryblokRegion
 } from './types';
-import type { SourceDroppedLinks } from './api';
+import type { SourceCutText, SourceDroppedLinks } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
@@ -41,6 +41,15 @@ export function sourceRemoval(doc: { removal?: unknown } | undefined): SourceRem
 function quotedTitle(t: string): string {
   const chars = Array.from(t.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim());
   return `“${chars.length > 60 ? `${chars.slice(0, 59).join('').trimEnd()}…` : chars.join('')}”`;
+}
+
+/** What a record's text cut to fit is, in words for the author: which records, and that the source holds the rest. */
+export function cutTextText(c: SourceCutText): string {
+  const titles = c.titles.map(quotedTitle);
+  const more = c.records - titles.length;
+  const names = !titles.length ? [c.records === 1 ? 'a record' : `${c.records} records`] : more > 0 ? [...titles, `${more} more`] : titles;
+  const where = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `The text of ${where} is longer than an entry holds, so ${c.records === 1 ? 'it ends' : 'each ends'} where the limit is reached. Shorten ${c.records === 1 ? 'it' : 'them'} at the source to keep the rest.`;
 }
 
 /**

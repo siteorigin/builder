@@ -10,7 +10,7 @@ import type { FeedChoice } from '@shared/feed-source';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
 import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
-import { TEXT_LIMITS } from '@shared/text-limits';
+import { ENTRY_TEXT_LIMITS, TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
 import type { Validators } from './transport';
 import { createHash } from 'node:crypto';
@@ -199,6 +199,82 @@ export interface DroppedLinks {
 /** How many records a report of dropped links names. */
 export const DROPPED_LINK_RECORDS = 3;
 
+/**
+ * The records whose text was longer than an entry holds and was cut to fit (#5577): how many, and the places in the
+ * list of the first few. Said beside the records, as DroppedLinks are.
+ */
+export interface CutText {
+  records: number;
+  first: number[];
+}
+
+/**
+ * What one block of a record's text costs an entry's limits, whatever shape a converter gave it: its characters and the
+ * blocks it makes. Never less than the entry will count, so a text that is cut always fits: a bare string is a block a
+ * line, with a character for each line break the entry may put between them (a blank one costs only that), a number a
+ * block of its digits, and a code block's language is not text. A converter's bare strings may be cut a little early.
+ */
+function blockCost(b: unknown): { chars: number; blocks: number } {
+  if (typeof b === 'string') {
+    const lines = b.split(/\r?\n/);
+    return { chars: b.length + lines.length, blocks: lines.filter((l) => l.trim() !== '').length };
+  }
+  if (typeof b === 'number' || typeof b === 'boolean') return { chars: String(b).length + 1, blocks: 1 };
+  if (!b || typeof b !== 'object') return { chars: 0, blocks: 0 };
+  const o = b as { type?: unknown; alt?: unknown; caption?: unknown };
+  if (o.type === 'image') return { chars: String(o.alt ?? '').length + String(o.caption ?? '').length, blocks: 1 };
+  // Every string and number in the block, nested lists and tables included.
+  let n = 0;
+  const walk = (v: unknown, depth: number, key?: string): void => {
+    if (typeof v === 'string') n += key === 'lang' ? 0 : v.length;
+    else if (typeof v === 'number') n += String(v).length;
+    else if (depth < 12 && v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) if (k !== 'type' && k !== 'link' && k !== 'assetId') walk(x, depth + 1, k);
+  };
+  walk(b, 0);
+  return { chars: n, blocks: 1 };
+}
+
+/**
+ * `records` with each one's text cut to the leading blocks an entry holds, as the posts import cuts a long post, so one
+ * record's long read never stops every other from syncing (#5577). Done where the records are finished, before their
+ * pictures are fetched and their content is hashed, so what is hashed and fetched is what the entry keeps.
+ */
+export function fitRecordText(records: NormalizedRecord[]): { records: NormalizedRecord[]; cut: CutText | undefined } {
+  const cut: CutText = { records: 0, first: [] };
+  const fitted = records.map((r, i) => {
+    const body = r.body;
+    if (!Array.isArray(body)) return r;
+    let chars = 0;
+    let blocks = 0;
+    let n = 0;
+    for (const b of body) {
+      const w = blockCost(b);
+      if (blocks + w.blocks > ENTRY_TEXT_LIMITS.blocks || chars + w.chars > ENTRY_TEXT_LIMITS.chars) break;
+      chars += w.chars;
+      blocks += w.blocks;
+      n++;
+    }
+    if (n === body.length) return r;
+    cut.records++;
+    if (cut.first.length < DROPPED_LINK_RECORDS) cut.first.push(i);
+    return { ...r, body: body.slice(0, n) };
+  });
+  return { records: fitted, cut: cut.records ? cut : undefined };
+}
+
+/** Whether a worker's report of cut text is one, for a reply of `total` records: its places ascending, the first few named. */
+export function isCutText(v: unknown, total: number): v is CutText {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const { records, first } = v as Partial<CutText>;
+  if (!Number.isSafeInteger(records) || (records as number) < 1 || (records as number) > total) return false;
+  if (!Array.isArray(first) || first.length !== Math.min(records as number, DROPPED_LINK_RECORDS)) return false;
+  // The first cut record is at `first[0]`, and the ones after it at least one place apart; room is left for the unnamed.
+  return Array.from(first, (i) => i).every(
+    (i, n) => Number.isSafeInteger(i) && i >= (n ? first[n - 1] + 1 : 0) && i + ((records as number) - n) <= total
+  );
+}
+
 export type SyncReply =
   | {
       id: number;
@@ -208,6 +284,8 @@ export type SyncReply =
       raw?: unknown[];
       total?: number;
       droppedLinks?: DroppedLinks;
+      /** The records whose text was cut to fit an entry (#5577). */
+      cutText?: CutText;
       /** The source answered `304 Not Modified` to the request's `conditional` (#4558): no records, nothing read. */
       notModified?: true;
       /** The validators of a sync read with one request (#4558), to send on the next. */

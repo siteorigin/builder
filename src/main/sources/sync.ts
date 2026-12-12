@@ -7,6 +7,7 @@
  */
 import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
 import type {
+  SourceCutText,
   SourceDroppedLinks,
   SourceReply,
   SourceSampleResult,
@@ -23,6 +24,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { canonical } from './hash';
 import { validators } from './transport';
 import {
+  cutTextText,
   droppedLinksText,
   holdsSecretValue,
   MIN_SECRET_LENGTH,
@@ -106,11 +108,19 @@ export function droppedLinksOf(
   return { droppedLinks: holdsSecret(droppedLinksText(named), values) ? { ...named, titles: [] } : named };
 }
 
+/** The records whose text was cut to fit an entry (#5577), by the titles of the first few: none named when they would spell a secret. */
+export function cutTextOf(result: Pick<SyncResult, 'records' | 'cutText'>, values: readonly string[]): { cutText?: SourceCutText } {
+  const c = result.cutText;
+  if (!c) return {};
+  const named: SourceCutText = { records: c.records, titles: c.first.map((i) => result.records[i]?.title ?? '').filter(Boolean) };
+  return { cutText: holdsSecret(cutTextText(named), values) ? { ...named, titles: [] } : named };
+}
+
 const counts = (
   p: SyncPlan,
   revision: number,
   images: number,
-  links: { droppedLinks?: SourceDroppedLinks } = {}
+  links: { droppedLinks?: SourceDroppedLinks; cutText?: SourceCutText } = {}
 ): Extract<SourceSyncResult, { ok: true }> => ({
   ok: true,
   revision,
@@ -474,6 +484,7 @@ async function readSample(
     removed: c.removed,
     kept: c.kept,
     ...droppedLinksOf(result, values),
+    ...cutTextOf(result, values),
     ...shownTable(result.table, values),
     ...shownFeeds(result.feeds, values)
   };
@@ -774,7 +785,7 @@ async function syncWithSpool(
   };
   if (holdsSecret(textOf(result.records), values)) return leaked;
   // Put in words before anything is written, so a sync that lands always says it.
-  const links = droppedLinksOf(result, values);
+  const links = { ...droppedLinksOf(result, values), ...cutTextOf(result, values) };
   const now = (deps.now ?? (() => new Date()))();
   let plan: SyncPlan;
   try {

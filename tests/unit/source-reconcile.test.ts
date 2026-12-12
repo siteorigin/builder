@@ -15,7 +15,7 @@ import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '
 import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '../../src/agent/context';
 import { recordHash } from '../../src/main/sources/hash';
-import type { NormalizedRecord } from '../../src/main/sources/protocol';
+import { fitRecordText, isCutText, type NormalizedRecord } from '../../src/main/sources/protocol';
 
 const AT = '2026-11-20T10:00:00.000Z';
 const LATER = '2026-11-21T10:00:00.000Z';
@@ -477,5 +477,45 @@ describe('what History may not undo around a sync', () => {
     const gone = structuredClone(inText);
     delete gone.assets.assets[asset];
     expect(syncedDependencyLoss(inText, gone)).toMatch(/from the library, which “Person 1” in the Team collection uses/);
+  });
+});
+
+describe('cutting a record’s text to what an entry holds (#5577)', () => {
+  const para = (n: number) => ({ type: 'p' as const, spans: [{ text: 'y'.repeat(n) }] });
+  it('keeps the blocks that fit, leaves a record within the limit as it is, and counts what it cut', () => {
+    const fits = rec('1', { body: [para(50_000)] });
+    const long = rec('2', { body: [para(100_000), para(40_000), para(20_000), para(5)] });
+    const many = rec('3', { body: Array.from({ length: 2001 }, () => para(1)) });
+    const out = fitRecordText([fits, long, many]);
+    expect(out.cut).toEqual({ records: 2, first: [1, 2] });
+    expect(isCutText(out.cut, 3)).toBe(true);
+    expect(out.records[0]).toBe(fits);
+    expect(out.records[1].body).toHaveLength(2);
+    expect(out.records[2].body).toHaveLength(2000);
+    expect(fitRecordText([fits]).cut).toBeUndefined();
+  });
+
+  it('counts text a converter gave as a bare string or string spans, and the cut text syncs into an entry', () => {
+    const huge = rec('1', { body: ['z'.repeat(150_001)] as never });
+    const spans = rec('2', { body: [{ type: 'p', spans: ['short'] }] as never });
+    const lines = rec('4', { body: [Array.from({ length: 2001 }, (_, i) => `line ${i}`).join('\n')] as never });
+    const strSpan = rec('5', { body: [{ type: 'p', spans: ['w'.repeat(150_001)] }] as never });
+    const code = rec('6', { body: [{ type: 'pre', lang: 'js', spans: [{ text: 'c'.repeat(150_000) }] }] as never });
+    const out = fitRecordText([huge, spans]);
+    expect(fitRecordText([lines]).records[0].body).toEqual([]);
+    expect(fitRecordText([strSpan]).records[0].body).toEqual([]);
+    expect(fitRecordText([code]).cut).toBeUndefined();
+    const numbers = rec('7', { body: [Array(2001).fill(1)].flat() as never });
+    expect(fitRecordText([numbers]).records[0].body).toHaveLength(2000);
+    const fence = rec('8', { body: ['```', 'f'.repeat(149_980), ...Array(32).fill(''), 'y', '```'] as never });
+    expect(fitRecordText([fence]).cut).toEqual({ records: 1, first: [0] });
+    expect(isCutText({ records: 4, first: [1, 2, 3] }, 4)).toBe(false);
+    expect(out.cut).toEqual({ records: 1, first: [0] });
+    expect(out.records[0].body).toEqual([]);
+    expect(out.records[1]).toBe(spans);
+    const { next } = sync(project(), [
+      rec('3', { body: fitRecordText([rec('3', { body: [para(100_000), para(100_000)] })]).records[0].body })
+    ]);
+    expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
   });
 });

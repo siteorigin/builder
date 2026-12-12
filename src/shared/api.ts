@@ -4173,6 +4173,12 @@ export interface SourceDroppedLinks {
   titles: string[];
 }
 
+/** The records whose text was longer than an entry holds and was cut to fit (#5577): how many, and the titles of the first few. */
+export interface SourceCutText {
+  records: number;
+  titles: string[];
+}
+
 /** What a Test of a source's settings found: the first few records as the source sent them and as entries, and what a sync would do. */
 export type SourceSampleResult =
   | {
@@ -4187,6 +4193,7 @@ export type SourceSampleResult =
       removed: number;
       kept: number;
       droppedLinks?: SourceDroppedLinks;
+      cutText?: SourceCutText;
       /** A sheet's: the table its records were read from (#4556). */
       table?: SourceTable;
       /** A website's: the feeds its page names, and which was read (#4557). */
@@ -4255,6 +4262,7 @@ export type SourceSyncResult =
       /** The collection's order was written to follow the order the source gave its records in (#2245). */
       reordered?: boolean;
       droppedLinks?: SourceDroppedLinks;
+      cutText?: SourceCutText;
       /** The source answered `304 Not Modified` (#4558): it has what the last sync read, so nothing was read or written. */
       notModified?: true;
       /** What the next sync asks the source with (#4558): the main process's alone, never sent to the editor. */
