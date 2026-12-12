@@ -69,7 +69,15 @@ import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
 import { closeThemes, ThemesView } from './components/ThemesView';
-import { browseDesigns, browseLabel, useFirstRunRows, useKnownDesigns, useWideWelcome, WelcomeDesigns } from './components/WelcomeDesigns';
+import {
+  browseDesigns,
+  browseLabel,
+  moreLabel,
+  useFirstRunLayout,
+  useKnownDesigns,
+  useWideWelcome,
+  WelcomeDesigns
+} from './components/WelcomeDesigns';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
@@ -252,14 +260,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // its entry says so. Read as the projects are, never holding them up.
   const showcase = useWelcomeDesigns();
   const hasShowcase = showcase.designs.length > 0 || showcase.pending;
-  // Three designs a row, four on a large monitor: on a first run two rows where the pane has room for them (one where
-  // it hasn't, so the way to a blank site stays in sight), with projects one row under them.
+  // On a first run the pane's room sets the grid (useFirstRunLayout); with projects, three a row under them, four on a
+  // large monitor.
   const wide = useWideWelcome();
-  const perRow = wide ? 4 : 3;
   // Under projects, in the projects' column, three a row at any width: four there would be smaller than a laptop's. A
   // large monitor has the height for a second row, so a returning page fills it as a first run's does.
   const moreMax = wide ? 6 : 3;
-  const designCount = useKnownDesigns(showcase.designs.length, showcase.pending) ?? showcase.designs.length;
+  // How many designs the catalogue has: null while the first answer of a fresh install is still to come.
+  const knownDesigns = useKnownDesigns(showcase.designs.length, showcase.pending);
+  const designCount = knownDesigns ?? showcase.designs.length;
   const themesId = useId();
   const themesEntry = useRef<HTMLButtonElement>(null);
   // The design finder (#5339): a conversation with the AI about the site to build, which suggests designs to start from.
@@ -744,7 +753,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   if (recents && recents.length > FILTER_FROM) filterSeen.current = true;
   const showFilter = !!recents && recents.length > 0 && (filterSeen.current || filter !== '');
   // Measured afresh each time Home comes back: Themes takes Home's place in the pane, and the hero with it.
-  const firstRunMax = perRow * useFirstRunRows(recents?.length === 0 && hasShowcase && !designsOpen);
+  const firstRunGrid = useFirstRunLayout(recents?.length === 0 && hasShowcase && !designsOpen);
+  const firstRunMax = firstRunGrid.cols * firstRunGrid.rows;
   const clearFilter = () => {
     setFilter('');
     setCleared(true);
@@ -1432,7 +1442,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <section className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}`} aria-labelledby="welcome-hero-title">
             <div className="hero-copy">
               <h2 id="welcome-hero-title">{t('hero.title')}</h2>
-              <p className="hero-pitch">{hasShowcase ? t('hero.pitchDesigns') : t('hero.pitch')}</p>
+              {/* How many designs there are, said once the catalogue is read: the few below are a start, not the lot. */}
+              <p className="hero-pitch">
+                {!hasShowcase
+                  ? t('hero.pitch')
+                  : knownDesigns !== null && designCount > 1
+                    ? t('hero.pitchCount', { count: designCount })
+                    : t('hero.pitchDesigns')}
+              </p>
               {/* One button either way, so the focus it starts with stays on it if the designs turn out to be none. */}
               <button
                 className="btn btn-primary btn-lg"
@@ -1518,22 +1535,39 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   fresh={showcase.fresh}
                   pending={showcase.pending}
                   max={firstRunMax}
+                  cols={firstRunGrid.cols}
+                  reserve
                   marks={false}
                   disabled={!!opening}
                 />
-                {showcase.blank && (
-                  <p className="welcome-blank">
-                    {t('hero.blankLead')}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={!!opening}
-                      onClick={(e) => browseDesigns(e, showcase.blank)}
-                    >
-                      {t('hero.blank')}
-                    </button>
-                  </p>
-                )}
+                {/* Where the designs end: the way to the rest of them, counted so the few above are never taken for the
+                    lot, and quietly beside it the way to a blank site. */}
+                <div className="hero-designs-foot">
+                  {showcase.blank && (
+                    <p className="welcome-blank">
+                      {t('hero.blankLead')}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        disabled={!!opening}
+                        onClick={(e) => browseDesigns(e, showcase.blank)}
+                      >
+                        {t('hero.blank')}
+                      </button>
+                    </p>
+                  )}
+                  {(() => {
+                    const label = moreLabel(t, knownDesigns, Math.min(firstRunMax, showcase.designs.length));
+                    return (
+                      label && (
+                        <button type="button" className="btn welcome-designs-more" disabled={!!opening} onClick={(e) => browseDesigns(e)}>
+                          {label}
+                          <ArrowRight aria-hidden="true" />
+                        </button>
+                      )
+                    );
+                  })()}
+                </div>
               </>
             ) : (
               <SiteSketch />

@@ -360,14 +360,16 @@ export function StartupFinder({
     if (!setupNeeded) setKeepBox(false);
   }, [setupNeeded]);
   const empty = turns === 0;
-  // Nothing set up yet: the ways to set a model up, as the editor's chat offers them (`.chat-connect-start`).
+  // Nothing set up yet: the ways to set a model up, as the editor's chat offers them (`.chat-connect-start`), but as
+  // the pane's second choice rather than its first: beside Welcome's designs and Themes', choosing a design is the one
+  // primary action, so setting up the AI that helps choose takes outlined buttons.
   const connect = setupNeeded && (
     <div className="chat-connect-start finder-connect">
       {another ? (
         <>
           <button
             type="button"
-            className="btn btn-primary connected-model"
+            className="btn connected-model"
             {...menu.triggerProps()}
             onClick={(e) => openMenu(e.currentTarget)}
             onKeyDown={menuKeys}
@@ -382,7 +384,7 @@ export function StartupFinder({
         <>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn"
             aria-describedby={freeTier.serviceCheck?.ok === false ? `${id}-free-problem ${id}-free-note` : `${id}-free-note`}
             onClick={useFreeTier}
           >
@@ -401,7 +403,7 @@ export function StartupFinder({
           </button>
         </>
       ) : (
-        <button type="button" className="btn btn-primary" onClick={() => openSettings()}>
+        <button type="button" className="btn" onClick={() => openSettings()}>
           <KeyRound aria-hidden="true" /> Connect a provider
         </button>
       )}
@@ -481,10 +483,10 @@ export function StartupFinder({
           // The starters sit just above the box they fill, as the editor chat's do, the heading still at the top.
           <div className={`chat-empty finder-empty${setupNeeded ? '' : ' composing'}`}>
             <div className="chat-empty-head">
-              <h3>{setupNeeded ? (another ? 'Choose another model' : 'Connect an AI provider') : 'Describe the site you want'}</h3>
+              <h3>{setupNeeded ? (another ? 'Choose another model' : 'Get help choosing a design') : 'Describe the site you want'}</h3>
               <p>
                 {setupNeeded
-                  ? 'Then describe the site you want, and the AI suggests designs to start from.'
+                  ? 'Connect an AI model, then describe the site you want and it suggests designs to start from.'
                   : 'The AI looks through every theme’s designs and suggests a few that fit. You can preview each before starting a site.'}
               </p>
             </div>
