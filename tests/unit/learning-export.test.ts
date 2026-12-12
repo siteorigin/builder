@@ -1275,6 +1275,7 @@ describe('router examples and trajectories (#5500)', () => {
       // seo was opened and never used; the import needed import_posts, which opens editor_views with it; the grid
       // needed the wider style tool, while the colour fitted the first request's.
       groupsNeeded: ['collection_schema', 'import_posts', 'advanced_styles'],
+      groupsNeededMinimal: true,
       groupsOpened: OPENED
     });
     expect(ex.meta).toMatchObject({
@@ -1307,7 +1308,7 @@ describe('router examples and trajectories (#5500)', () => {
     const [ex] = exportHostedTeacher([{ file: 'base.jsonl', jsonl: rec.jsonl }]).routerExamples;
     // A message sent without editor context is the author's words alone.
     expect(ex.input).toMatchObject({ message: 'Read the home page.', editorContext: null });
-    expect(ex.labels).toEqual({ toolsUsed: ['read_page'], groupsNeeded: [], groupsOpened: [] });
+    expect(ex.labels).toEqual({ toolsUsed: ['read_page'], groupsNeeded: [], groupsNeededMinimal: true, groupsOpened: [] });
   });
 
   it('assembles each clean run once, with each step rebuilding exactly as its per-step example', () => {
@@ -1420,7 +1421,7 @@ describe('router examples and trajectories (#5500)', () => {
     expect(r.trajectories).toHaveLength(1);
   });
 
-  it('needs a group only where a step had it so, and labels no call it only ever had with two groups that bring it', () => {
+  it('needs a group only where a step had it so, and every group a call only ever had together, as not minimal', () => {
     const LEAN = tool('open_in_editor', { view: { type: 'string', enum: ['outline'] } }, ['view']);
     const WIDE = tool('open_in_editor', { view: { type: 'string', enum: ['outline', 'import'] } }, ['view']);
     const menu: ToolGroup[] = ['editor_views', 'import_posts', 'data_sources'];
@@ -1468,15 +1469,10 @@ describe('router examples and trajectories (#5500)', () => {
       return out;
     };
     const run = (...args: Parameters<typeof exportOf>) => exportOf(...args).routerExamples[0].labels;
-    const skipped = (...args: Parameters<typeof exportOf>) => {
-      const out = exportOf(...args);
-      expect(out.routerExamples).toEqual([]);
-      return out.report.routerSkippedBy;
-    };
     // Editor views then data sources: the import view was only ever had with both open, and either may be the one that
-    // brought it, so the run is no router example, though editor_views comes first on the menu and names the tool.
+    // brought it (or both were needed), so both are, marked not minimal, though editor_views comes first on the menu.
     expect(
-      skipped(
+      run(
         'both',
         [
           { groups: ['editor_views'], tool: LEAN },
@@ -1484,9 +1480,14 @@ describe('router examples and trajectories (#5500)', () => {
         ],
         'import'
       )
-    ).toEqual({ ambiguous_groups: 1 });
-    // Both opened at once, the outline only ever had with both: no label either, rather than both or a guess.
-    expect(skipped('together', [{ groups: ['editor_views', 'data_sources'], tool: WIDE }], 'outline')).toEqual({ ambiguous_groups: 1 });
+    ).toMatchObject({ groupsNeeded: ['editor_views', 'data_sources'], groupsNeededMinimal: false });
+    // Both opened at once, the outline only ever had with both: both again, rather than a guess at one.
+    expect(run('together', [{ groups: ['editor_views', 'data_sources'], tool: WIDE }], 'outline')).toEqual({
+      toolsUsed: ['open_in_editor'],
+      groupsNeeded: ['editor_views', 'data_sources'],
+      groupsNeededMinimal: false,
+      groupsOpened: ['data_sources', 'editor_views']
+    });
     // The outline fitted the tool editor_views gave alone: the later import group is opened, not needed.
     expect(
       run(
@@ -1497,9 +1498,17 @@ describe('router examples and trajectories (#5500)', () => {
         ],
         'outline'
       )
-    ).toEqual({ toolsUsed: ['open_in_editor'], groupsNeeded: ['editor_views'], groupsOpened: ['editor_views', 'import_posts'] });
+    ).toEqual({
+      toolsUsed: ['open_in_editor'],
+      groupsNeeded: ['editor_views'],
+      groupsNeededMinimal: true,
+      groupsOpened: ['editor_views', 'import_posts']
+    });
     // The import with import_posts, which opens editor_views with it: import_posts alone.
-    expect(run('import', [{ groups: ['import_posts'], tool: WIDE }], 'import').groupsNeeded).toEqual(['import_posts']);
+    expect(run('import', [{ groups: ['import_posts'], tool: WIDE }], 'import')).toMatchObject({
+      groupsNeeded: ['import_posts'],
+      groupsNeededMinimal: true
+    });
   });
 
   it('reads no group the app does not know as one, whatever its name', () => {
@@ -1564,6 +1573,11 @@ describe('router examples and trajectories (#5500)', () => {
     rec.lines[errorLine] = JSON.stringify({ ...withReply, reply: { type: 'done', stopReason: 'end', text: 'So.', toolCalls: [] } });
     replied.turn({ step: 1, attempt: 1, items: [user('Say so.')], reply: { text: 'So.' } });
     replied.end();
+    // A step answered, then an error on that same step after it, never retried: the answer came first.
+    const late = rec.run('run_late_error', 'Say when.');
+    late.turn({ step: 1, items: [user('Say when.')], reply: { text: 'Now.' } });
+    late.turn({ step: 1, attempt: 1, items: [user('Say when.')], error: { code: 'rate_limit', message: 'Slow down.' } });
+    late.end();
     // Steps not recorded: nothing shows the answer retried the error.
     const unnumbered = rec.run('run_unnumbered', 'Say maybe.');
     unnumbered.turn({ step: undefined as never, items: [user('Say maybe.')], error: { code: 'rate_limit', message: 'Slow down.' } });
@@ -1592,6 +1606,7 @@ describe('router examples and trajectories (#5500)', () => {
     expect(byRun(r, 'run_moved')).toHaveLength(1);
     expect(byRun(r, 'run_unnumbered')).toHaveLength(1);
     expect(byRun(r, 'run_replied')).toHaveLength(1);
+    expect(byRun(r, 'run_late_error')).toHaveLength(1);
     expect(findings(r, 'run_replied').map((f) => f.code)).toEqual(['model_error']);
     // The retried step is the trajectory's one turn, its repair kept.
     const retried = r.trajectories.find((t) => t.meta.runId === 'run_retry')!;

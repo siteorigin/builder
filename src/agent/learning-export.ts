@@ -123,14 +123,11 @@ export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_er
  * - `no_run_message`: the first request does not hold the run's own message as the app wraps it.
  * - `unlabelled_call`: a tool the run used came from neither the first request's tools nor a group its first menu
  *   offered (a scope the author approved, say), so no pre-turn choice could have provided it.
- * - `ambiguous_groups`: a tool the run used was only ever offered, as the call needed it, with more than one group open
- *   that brings it, so which of them it needed cannot be read.
  * - `history_changed`: a later request does not carry the earlier ones' replies and results as they were (the app
  *   folded the history, or a reply changed), so the steps are no one conversation.
  * - `unreadable_run`: the run datasets could not be made from records the steps' checks passed.
  */
-export type DatasetSkipReason =
-  'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'ambiguous_groups' | 'history_changed' | 'unreadable_run';
+export type DatasetSkipReason = 'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed' | 'unreadable_run';
 
 /** Something the exporter found: where, and what. */
 export interface ExportFinding {
@@ -217,6 +214,11 @@ export interface RouterExample {
      * already had, as it had it, needs none. In menu order.
      */
     groupsNeeded: string[];
+    /**
+     * False when some call only ever had its tool with more than one group open that brings it: the recording shows
+     * those groups together were enough, not which of them was, so fewer may have done.
+     */
+    groupsNeededMinimal: boolean;
     /** The groups the run's request_tools calls opened, whether it used them or not. Sorted. */
     groupsOpened: string[];
   };
@@ -936,15 +938,6 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         unmet.line,
         `${unmet.name} came from neither the run's first tools nor groups its first menu offered, so no pre-turn choice provides it.`
       );
-    // Two groups that each bring a tool, only ever open together where the call had it: the recording cannot say which
-    // the call needed, and a guess would teach the router to open one it did not need, or miss one it did.
-    const unsure = needs.find((n) => !n.ways.some((w) => w.length === 1 && meets([w], menu)));
-    if (unsure)
-      return skip(
-        'ambiguous_groups',
-        unsure.line,
-        `${unsure.name} only ever had its tool with more than one group open that brings it, so which it needed cannot be read.`
-      );
 
     return {
       input: {
@@ -962,6 +955,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           needs.map((n) => n.ways),
           menu
         ),
+        groupsNeededMinimal: needs.every((n) => n.ways.some((w) => w.length === 1 && meets([w], menu))),
         groupsOpened: [...opened].sort()
       },
       meta: {
@@ -999,7 +993,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       const overrides: TrajectoryTurn['overrides'] = [];
       for (const [i, had] of messages.entries()) {
         const now = sent[i];
-        // As sent, key order and all; never canonicalJson, which refuses text a cut left half a character in.
+        // As sent, key order and all: a message whose keys came in another order is another prompt.
         if (JSON.stringify(had) === JSON.stringify(now)) continue;
         // Only the words of a message the app wrote may change: a user message, or a tool result's content.
         if (
