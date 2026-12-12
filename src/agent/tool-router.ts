@@ -119,7 +119,8 @@ export async function askToolRouter(
   let names: unknown[];
   let length = 0;
   try {
-    length = answer.length;
+    length = Number(answer.length);
+    if (!Number.isSafeInteger(length) || length < 0) return { outcome: 'invalid', chosen: [], ignored: [], ms };
     names = Array.from({ length: Math.min(length, ANSWER_READ) }, (_, i) => answer[i]);
   } catch {
     return { outcome: 'invalid', chosen: [], ignored: [], ms };
