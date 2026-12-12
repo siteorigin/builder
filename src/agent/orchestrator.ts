@@ -2240,7 +2240,12 @@ export class Orchestrator extends ConversationStore {
     const codeComponent = mode === 'edit' && def?.kind === 'code' && def.owner === 'project' && ((await this.deps.codeEnabled?.()) ?? true);
     // "Continue" after a lower tier's turn that failed, stopped short or left work unfinished goes to the frontier, not
     // round again.
-    const facts = routeFacts(context, { codeComponent, continuesLowerTier: continuesLowerTier(userMsg.text, earlier), conversationId });
+    const facts = routeFacts(context, {
+      codeComponent,
+      continuesLowerTier: continuesLowerTier(userMsg.text, earlier),
+      conversationId,
+      text: userMsg.text
+    });
     const route = chooseRoute(facts, options);
     return route ?? (options.offline ? 'offline' : null);
   }
@@ -6470,6 +6475,7 @@ export class Orchestrator extends ConversationStore {
         // The groups the router opened (#5501) never make the first request compact the conversation: it goes without them,
         // and compaction is weighed on it as it would have been.
         if (turns === 1 && routed.size && compacts() && dropRouted('compaction')) {
+          compactRetry = { setting };
           turns--;
           continue outer;
         }
@@ -6516,6 +6522,8 @@ export class Orchestrator extends ConversationStore {
         // The first request with the groups the router opened goes only as it is: needing anything shortened, it goes
         // without them, as it would have.
         if (turns === 1 && budget.overflow && dropRouted('context limit')) {
+          // A pass with the router's groups never compacts (above): the step goes on weighing it as it would have.
+          compactRetry = { setting };
           turns--;
           continue outer;
         }

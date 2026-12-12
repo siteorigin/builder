@@ -117,15 +117,17 @@ export async function askToolRouter(
   if (!Array.isArray(answer)) return { outcome: 'invalid', chosen: [], ignored: [], ms };
   // Read by index, never through the answer's own iterator, which a router could have made throw.
   let names: unknown[];
+  let length = 0;
   try {
-    names = Array.from({ length: Math.min(answer.length, ANSWER_READ) }, (_, i) => answer[i]);
+    length = answer.length;
+    names = Array.from({ length: Math.min(length, ANSWER_READ) }, (_, i) => answer[i]);
   } catch {
     return { outcome: 'invalid', chosen: [], ignored: [], ms };
   }
   const chosen: ToolGroup[] = [];
   const ignored: ToolRouterDecision['ignored'] = [];
   // More names than any menu has is no answer to it: the rest are not read.
-  let invalid = answer.length > ANSWER_READ;
+  let invalid = length > ANSWER_READ;
   for (const name of names) {
     if (typeof name === 'string' && offered.has(name)) {
       if (!chosen.includes(name as ToolGroup)) chosen.push(name as ToolGroup);

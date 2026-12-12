@@ -333,7 +333,9 @@ describe('askToolRouter', () => {
     expect(await pending).toBe('cancelled');
     expect(signalled?.aborted).toBe(true);
     answer?.(['seo']);
-    expect(await askToolRouter(async () => ['seo'], input, stop.signal)).toBe('cancelled');
+    const late = vi.fn(async () => ['seo']);
+    expect(await askToolRouter(late, input, stop.signal)).toBe('cancelled');
+    expect(late).not.toHaveBeenCalled();
   });
 
   it('names an answer that is no list, or holds what cannot be written out, and a failure that is no Error, without failing', async () => {
@@ -370,6 +372,10 @@ describe('askToolRouter', () => {
     expect(await askToolRouter(async () => [...Array(1000).fill('brand'), 'seo'], input, never)).toMatchObject({
       outcome: 'invalid',
       chosen: ['brand']
+    });
+    expect(await askToolRouter(async () => [...Array(999).fill('brand'), 'seo'], input, never)).toMatchObject({
+      outcome: 'ok',
+      chosen: ['brand', 'seo']
     });
   });
 

@@ -29,6 +29,11 @@ export interface RouteFacts {
   continuesLowerTier: boolean;
   /** Characters of text files attached to the message. */
   attachedChars: number;
+  /**
+   * Characters of the message itself (#5501): a question or a page's edit starts on the local model only when it and
+   * its attachments are short enough for the smallest model to read. Absent: not counted.
+   */
+  messageChars?: number;
   /** The message shows canvas screenshots (#4538), which only a model that sees pictures can read. */
   pictures: boolean;
   /**
@@ -86,7 +91,8 @@ export function preferredTiers(facts: RouteFacts, local: LocalTierProfile = {}):
   const bounded = facts.selections <= SMALL_SELECTIONS && facts.attachedChars <= SMALL_ATTACHED_CHARS && facts.branches === 0;
   // A local model whose profile is native and compact takes a bounded question, at any reach, and one page's edit too
   // (#5501); any other takes only a small selection.
-  const small = bounded && (facts.reach === 'selection' || (!!local.compact && (reason === 'question' || reason === 'page')));
+  const short = facts.attachedChars + (facts.messageChars ?? 0) <= SMALL_ATTACHED_CHARS;
+  const small = bounded && (facts.reach === 'selection' || (!!local.compact && short && (reason === 'question' || reason === 'page')));
   // One that names a branch is more than the smallest model is given: the frontier before it, when the free tier is not offered.
   const order: AiTier[] = complex
     ? ['frontier', 'hosted', 'local']
@@ -105,7 +111,7 @@ export function preferredTiers(facts: RouteFacts, local: LocalTierProfile = {}):
  */
 export function routeFacts(
   context: ChatContext | undefined,
-  opts: { codeComponent: boolean; continuesLowerTier: boolean; conversationId?: string | null }
+  opts: { codeComponent: boolean; continuesLowerTier: boolean; conversationId?: string | null; text?: string }
 ): RouteFacts {
   const mode = context?.mode === 'ask' ? 'ask' : 'edit';
   const selections = context?.selection ? 1 + (context.additionalSelections?.length ?? 0) : 0;
@@ -137,6 +143,7 @@ export function routeFacts(
     code: opts.codeComponent,
     continuesLowerTier: opts.continuesLowerTier,
     attachedChars,
+    messageChars: typeof opts.text === 'string' ? opts.text.length : 0,
     pictures: Array.isArray(context?.screenshots) && context.screenshots.length > 0,
     branches
   };

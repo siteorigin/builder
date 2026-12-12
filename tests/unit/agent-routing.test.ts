@@ -128,6 +128,12 @@ describe('a local model whose profile is native and compact (#5501)', () => {
 
   it('leaves to the larger tiers a question or page past its bounds, or one that names a branch', () => {
     for (const mode of ['ask', 'edit'] as const) {
+      // A long message counts with its attachments: more than the smallest model is given to read.
+      expect(tiers({ mode, reach: 'page', messageChars: SMALL_ATTACHED_CHARS + 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
+      expect(tiers({ mode, reach: 'page', messageChars: SMALL_ATTACHED_CHARS - 10, attachedChars: 11 }, COMPACT)).toMatchObject({
+        start: 'hosted'
+      });
+      expect(tiers({ mode, reach: 'page', messageChars: SMALL_ATTACHED_CHARS }, COMPACT)).toMatchObject({ start: 'local' });
       expect(tiers({ mode, reach: 'page', attachedChars: SMALL_ATTACHED_CHARS + 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
       expect(tiers({ mode, reach: 'page', selections: SMALL_SELECTIONS + 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
       expect(tiers({ mode, reach: 'page', branches: 1 }, COMPACT)).toMatchObject({ start: 'hosted' });
@@ -141,6 +147,14 @@ describe('a local model whose profile is native and compact (#5501)', () => {
     expect(tiers({ code: true }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'code' });
     expect(tiers({ continuesLowerTier: true }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'continue' });
     expect(tiers({ branches: SYNTHESIS_BRANCHES }, COMPACT)).toMatchObject({ start: 'frontier', reason: 'synthesis' });
+  });
+
+  it('reads the message’s length from what the editor sends, leaving a small selection’s routing as it was', () => {
+    const base = { pageId: 'p1', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 } as ChatContext;
+    const opts = { codeComponent: false, continuesLowerTier: false };
+    expect(routeFacts(base, { ...opts, text: 'x'.repeat(42) }).messageChars).toBe(42);
+    expect(routeFacts(base, opts).messageChars).toBe(0);
+    expect(tiers({ reach: 'selection', selections: 1, messageChars: SMALL_ATTACHED_CHARS * 2 }, COMPACT)).toMatchObject({ start: 'local' });
   });
 
   it('gives way to the free tier when the local model is not there, whatever the flag says', () => {

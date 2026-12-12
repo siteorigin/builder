@@ -1565,7 +1565,8 @@ export function Chat() {
           routeFacts(draftContext(messageMentions(draft)), {
             codeComponent: !askMode && !!component && !!settings.developerMode && !!codeDesign(st, component.id),
             continuesLowerTier: continuesLowerTier(draft, conversation.messages),
-            conversationId: conversation.id
+            conversationId: conversation.id,
+            text: draft
           }),
           loaded,
           providers.find((p) => p.id === settings.ai.frontier),
