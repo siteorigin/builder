@@ -2519,7 +2519,7 @@ export function protectedPageDiagnostics(state: ProjectState, host?: HostingProv
     out.push({
       severity: 'warning',
       code: PAGE_PASSWORD_CODE,
-      message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be ${host ? 'published' : 'exported'}. Set one in Site settings, under Site visibility.`,
+      message: `${named.length === 1 ? `${named[0].name} asks` : 'Some pages ask'} for a password, but none is set, so the website can’t be published or exported. Set one in Site settings, under Site visibility.`,
       site: 'visibility'
     });
   // A protected page or collection whose version in another language is public shows its words there: each such

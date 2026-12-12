@@ -836,8 +836,15 @@ describe('publishing a website by Direct Upload', () => {
           deploy(adapter, [...guarded(), file('_routes.json', '{"version":1,"include":["/x"],"exclude":[]}')], { pagesRouteGate: true }).run
         )
       ).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_routes.json') });
-      // Nor is it taken for the whole site's check.
+      // Nor is it taken for the whole site's check, or sent at all unasked.
       expect(await failure(deploy(adapter, guarded(), { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target' });
+      expect(await failure(deploy(adapter, guarded()).run)).toMatchObject({ code: 'unsupported-target' });
+      // With the site's forms in it, the check still has no routes beside it that Pages would send addresses around it by.
+      const routed = [...guarded(), file('_routes.json', pagesFormRoutesJson('/studio'))];
+      expect(await failure(deploy(adapter, routed, { pagesRouteGate: true, pagesForms: true }).run)).toMatchObject({
+        code: 'unsupported-target',
+        message: expect.stringContaining('_routes.json')
+      });
       expect(cf.requests.some((r) => isPatch(r) || r.path.startsWith('/pages/assets/'))).toBe(false);
       expect(cf.deployments).toEqual([]);
     });
@@ -848,6 +855,17 @@ describe('publishing a website by Direct Upload', () => {
       expect(await failure(deploy(adapter, guarded(), { pagesRouteGate: true }).run)).toMatchObject({
         code: 'failed',
         message: expect.stringContaining('would show those pages without asking for the password')
+      });
+      // Read again just before the deployment: set back to fail open meanwhile, nothing goes live.
+      const project = cf.projects.get(ACCOUNT)!.find((p) => p.name === 'bookshop')!;
+      project.failOpen = false;
+      cf.hook = (r) => {
+        if (r.path.startsWith('/pages/assets/upsert-hashes')) project.failOpen = true;
+        return undefined;
+      };
+      expect(await failure(deploy(adapter, guarded(), { pagesRouteGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('fail closed')
       });
       cf.hook = null;
       expect(await failure(deploy(adapter, guarded(), { pagesRouteGate: true, preview: true }).run)).toMatchObject({

@@ -27,6 +27,18 @@ export const PAGE_PASSWORD_GIT_STOP =
 /** Why a Node.js server export with password protected pages stops while no password is set (#5515). */
 export const PAGE_PASSWORD_MISSING =
   'Some pages are password protected, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
+/** Why a publish to Cloudflare Pages with password protected pages stops while no password is set (#5516). */
+export const PAGE_PASSWORD_MISSING_PUBLISH =
+  'Some pages are password protected, but no password is set, so the site wasn’t published. Set one under Site visibility, then publish again.';
+
+/**
+ * Why a preview, or a rollback, of a Cloudflare Pages project is refused while pages are password protected (#5516):
+ * fail closed covers only the live site, and an earlier deployment may not ask for their password.
+ */
+export const PAGES_PREVIEW_ROUTES_PROTECTED =
+  'A website with password protected pages can’t be published as a preview on Cloudflare Pages, so nothing was published. Publish it to the live site, or turn off Require a password on those pages and collections to publish a preview.';
+export const PAGES_ROLLBACK_ROUTES_PROTECTED =
+  'Rolling back isn’t offered while pages are password protected: an earlier deployment may not ask for their password. Publish instead.';
 
 /**
  * Whether the page asks for the password of its own: as it says, while the site is Public (routeProtectionApplies),
@@ -103,3 +115,9 @@ export function protectsAnyRoute(state: ProjectState): boolean {
     (c) => collectionProtected(c?.settings) && (hasDetailPages(c.settings) || hasArchivePages(c.settings))
   );
 }
+
+/**
+ * Whether a target of `kind` carries Cloudflare Pages' check of the site's password protected pages (#5516): a Pages
+ * project, while any page or collection asks for the password. No preview or rollback is made there meanwhile.
+ */
+export const pagesRouteGated = (state: ProjectState, kind: string | undefined): boolean => kind === 'pages' && protectsAnyRoute(state);

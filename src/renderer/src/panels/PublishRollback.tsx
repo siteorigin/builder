@@ -9,6 +9,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, LoaderCircle } from 'lucide-react';
 import type { HostingBinding, HostingDeployment, HostingLiveDeployment } from '@shared/hosting';
+import { pagesRouteGated } from '@shared/route-protection';
 import { passwordProtected } from '@shared/site-visibility';
 import { api, useStore } from '../store';
 import { Disclosure } from '../components/Disclosure';
@@ -34,7 +35,10 @@ type FoldProps = {
 
 /** The fold, while a rollback is offered: one no longer offered is put away whole, its list and question with it. */
 export function PublishRollback(props: FoldProps) {
-  const protectedSite = useStore((s) => passwordProtected(s.snapshot?.state.site));
+  // Password protected, or a Pages project's pages are (#5516): an earlier deployment may not ask for the password.
+  const protectedSite = useStore(
+    (s) => passwordProtected(s.snapshot?.state.site) || (!!s.snapshot && pagesRouteGated(s.snapshot.state, props.binding.kind))
+  );
   return rollbackOffered(props.binding, protectedSite) ? <RollbackFold {...props} /> : null;
 }
 

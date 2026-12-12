@@ -39,6 +39,7 @@ import {
   sitePassword,
   type PasswordHost
 } from '@shared/site-visibility';
+import { PAGES_PREVIEW_ROUTES_PROTECTED, PAGES_ROLLBACK_ROUTES_PROTECTED, pagesRouteGated } from '@shared/route-protection';
 import { ProjectSession } from '../project/session';
 import { opaqueOk, readRemoteState, writeRemoteState, type RemoteState } from '../remote/binding';
 import {
@@ -3618,6 +3619,12 @@ export class HostingPublishing {
             const clash = hostSaid ? gitClash(hostSaid, t.via === 'alias' ? aliasMeets : ownMeets) : null;
             if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
             if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
+            // Some pages protected (#5516): never put live with a password changed since the build.
+            if (pagesRouteGate && sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash)
+              throw new HostingError(
+                'failed',
+                'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.'
+              );
           },
           beforeRetry: () => {
             if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
@@ -3935,6 +3942,8 @@ export class HostingPublishing {
       // A preview (#3882) of a Password protected website would be one without its password asked, or a password check
       // set up in the live site's settings: none is made.
       if (preview && passwordProtected(s.state.site)) return fail('unsupported-target', PREVIEW_PROTECTED);
+      // Nor of a Pages project's website with password protected pages (#5516): fail closed covers its live site alone.
+      if (preview && pagesRouteGated(s.state, binding.kind)) return fail('unsupported-target', PAGES_PREVIEW_ROUTES_PROTECTED);
       // Published live, a preview is the target's own, as it was kept: never one replaced or discarded since.
       const promoted = promote && binding.preview?.deployId === promote ? binding.preview : null;
       // Said as a failure of its own: the target is still there (not-found would have it looked for again).
@@ -4479,9 +4488,14 @@ export class HostingPublishing {
             // Looked at after that wait, as the last thing before the request that can put it live.
             const unconfirmed = passwordStop(s.state.site);
             if (unconfirmed) throw new HostingError('failed', unconfirmed);
-            // Password protected (#2619): a password changed or taken off since the build (one given to the wrong person,
-            // say) never goes live with the one it replaced. Read last, once nothing else is awaited before the deployment.
-            if (!changed && locked && (this.context.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash))
+            // Password protected (#2619), or some pages (#5516): a password changed or taken off since the build (one given
+            // to the wrong person, say) never goes live with the one it replaced. Read last, once nothing else is awaited
+            // before the deployment.
+            if (
+              !changed &&
+              (locked || pagesRouteGate) &&
+              (this.context.session !== s || sitePassword(s.state.site)?.hash !== sitePassword(state.site)?.hash)
+            )
               throw new HostingError(
                 'failed',
                 'The site’s password changed while it was being published, so the website wasn’t put live with the old one. Publish again.'
@@ -6135,6 +6149,8 @@ export class HostingPublishing {
       const target: EnvTarget = { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId };
       const key = `${owner.projectId}:${HostingPublishing.targetKey(bound)}`;
       // An earlier deployment may not ask for the password a Password protected site's visitors are asked for now.
+      // Nor while a Pages project's pages are password protected (#5516).
+      if (!passwordProtected(s.state.site) && pagesRouteGated(s.state, bound.kind)) return fail('invalid', PAGES_ROLLBACK_ROUTES_PROTECTED);
       if (passwordProtected(s.state.site) || bound.receipt?.hostProtected || bound.receipt?.smoke?.expect === 'locked')
         return fail(
           'invalid',

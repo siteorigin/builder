@@ -47,7 +47,7 @@ import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
-import { PAGE_PASSWORD_MISSING, protectedRoutes } from '@shared/route-protection';
+import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
 import { apiActionButtons, formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
@@ -2382,7 +2382,7 @@ export class ExportCoordinator {
     const guardedRoutes = routesChecked && runsOnNode(live.site) && opts.deploy?.mode !== 'full' ? protectedRoutes(live) : [];
     const pagesRoutes = routesChecked && forPages ? protectedRoutes(live) : [];
     if ((guardedRoutes.length || pagesRoutes.length) && !sitePassword(state.site))
-      return { ok: false, message: PAGE_PASSWORD_MISSING, warnings: [] };
+      return { ok: false, message: opts.deploy ? PAGE_PASSWORD_MISSING_PUBLISH : PAGE_PASSWORD_MISSING, warnings: [] };
     // A demo store's website (#3218), checked again on the snapshot: one connected since the request was checked stops it.
     const demoStop = opts.review ? null : shopifyDeliveryStop(state.site.shopify, this.context.shopifyDemoAllowed());
     if (demoStop) return { ok: false, message: demoStop, warnings: [] };

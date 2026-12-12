@@ -603,7 +603,14 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
       '/shop/_app/immutable/nodes/3.abc.js',
       '/shop/_app/immutable/nodes/3.ABC.js',
       '/shop/_app/immutable/nodes/3.abc.js.map',
-      '/shop/_app/immutable/chunks/prices.abc.js'
+      '/shop/_app/immutable/chunks/prices.abc.js',
+      // Its compressed copies, which hold the same words.
+      '/shop/wholesale/index.html.gz',
+      '/shop/_app/immutable/nodes/3.abc.js.br',
+      // The files themselves sit at the deployment's root, whatever the base path says.
+      '/wholesale/',
+      '/wholesale/index.html',
+      '/_app/immutable/nodes/3.abc.js'
     ]) {
       const res = await worker.fetch(new Request(`${SITE}${path}`), env);
       expect([path, await lockAnswerProblem(res, () => res.clone().text())]).toEqual([path, null]);
@@ -678,6 +685,20 @@ describe('the check a Public static website runs on Cloudflare Pages for its pro
     expect(taken.status).toBe(200);
     expect(sent).toEqual(['https://hooks.example.com/forms']);
     expect((await worker.fetch(new Request(`${SITE}/shop/wholesale/`), env)).status).toBe(401);
+    // A visitor who gave the password sends theirs as well.
+    const cookie = cookieOf(await unlock(worker, env, PASSWORD, '/shop/wholesale/'));
+    const again = new FormData();
+    for (const [k, v] of body) again.append(k, v);
+    const withSession = await worker.fetch(
+      new Request(`${SITE}/shop/api/siteorigin/forms`, {
+        method: 'POST',
+        headers: { origin: SITE, accept: 'application/json', cookie },
+        body: again
+      }),
+      env
+    );
+    expect(withSession.status).toBe(200);
+    expect(sent).toHaveLength(2);
   });
 });
 

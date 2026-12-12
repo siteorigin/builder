@@ -134,12 +134,25 @@ ${
     ? `// Only some pages protected: their routes, and the files that hold their words. Addresses are compared as Pages may
 // serve them, whatever their case, slashes doubled or written backwards.
 const canonical = (address) => address.replace(/\\\\/g, '/').replace(/\\/{2,}/g, '/').toLowerCase();
-const GUARDED_ROUTES = new Set(${JSON.stringify(guard.routes.map((r) => `${o.base}${r.replace(/\/+$/, '')}`))}.map(canonical));
-const GUARDED_FILES = new Set(${JSON.stringify(guard.files.map((f) => `${o.base}/${f}`))}.map(canonical));
+// The files sit at the deployment's root, wherever the site's base path puts its links: each is guarded with and
+// without it.
+const GUARDED_ROUTES = new Set(${JSON.stringify(
+        atBoth(
+          o.base,
+          guard.routes.map((r) => r.replace(/\/+$/, ''))
+        )
+      )}.map(canonical));
+const GUARDED_FILES = new Set(${JSON.stringify(
+        atBoth(
+          o.base,
+          guard.files.map((f) => `/${f}`)
+        )
+      )}.map(canonical));
 // Whether an address (decoded) is one a protected page is served at: its route with or without its trailing slash, its
 // page file, its data for client-side navigation, or a file that holds its words.
 const guarded = (address) => {
-	const at = canonical(address);
+	// A compressed copy beside a file holds the same words.
+	const at = canonical(address).replace(/\\.(?:gz|br|zst)$/, '');
 	if (GUARDED_FILES.has(at)) return true;
 	const route = at.replace(/\\/(?:__data\\.json|index(?:\\.html)?(?:\\.md)?)$/, '').replace(/\\.html$/, '').replace(/\\/+$/, '');
 	return GUARDED_ROUTES.has(route);
@@ -301,6 +314,11 @@ const privately = (response, noindex = false) => {
 
 ${guard ? routeFetch(o.forms) : siteFetch(o)}`;
 }
+
+/** `paths` (each from the root, "/x"), under the base path `base` and, when there is one, without it too. */
+const atBoth = (base: string, paths: readonly string[]): string[] => [
+  ...new Set([...paths.map((p) => `${base}${p}`), ...(base ? paths : [])])
+];
 
 /** The handler of a check in front of a whole site (see the top of this file). */
 const siteFetch = (o: WorkerGateOptions) => `export default {
