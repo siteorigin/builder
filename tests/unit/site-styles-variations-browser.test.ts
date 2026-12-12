@@ -396,6 +396,18 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
         );
       expect(new Set(heights).size).toBe(1);
       expect(await group().getByRole('button', { name: 'Manage Coast' }).getAttribute('aria-haspopup')).toBe('menu');
+      // The add card asks for a name, showing the site's colors it keeps.
+      await group().locator('[data-variation-add]').click();
+      await page.locator('[data-testid="color-scheme-dialog"] [data-scheme-name]').waitFor();
+      expect(await page.locator('[data-testid="color-scheme-dialog"] .ss-scheme-colors > span').count()).toBe(4);
+    });
+
+    it('marks a scheme in use over the theme’s own look when they differ only in a color no variation sets', async () => {
+      const outline = { ...scheme('Outline', theme.tokens.find((t) => t.id === 'color.brand')!.value as string) };
+      outline.colors['color.button-secondary'] = '#123456';
+      await withLibrary([outline]);
+      await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.button-secondary', value: '#123456' }]));
+      await expect.poll(pressed).toEqual(['Outline']);
     });
 
     it('chooses a scheme as one change, marks it in use once the site has its colors, and Changed once one is edited', async () => {
@@ -420,6 +432,18 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await changed.click();
       await expect.poll(async () => (await ops()).length).toBe(2);
       expect((await ops())[1].operations[0]).toMatchObject({ type: 'token.applyColorScheme', schemeId: coast.id });
+      // In use and recorded, choosing it again changes nothing; once the library has new colors or a new name for it,
+      // choosing it records them.
+      await call('show', onCoast);
+      await expect.poll(pressed).toEqual(['Coast']);
+      await tile('Coast').click();
+      await page.waitForTimeout(100);
+      expect(await ops()).toHaveLength(2);
+      await page.evaluate(`window.libraryChanged(${JSON.stringify([{ ...coast, name: 'Harbour' }])})`);
+      await expect.poll(pressed).toEqual(['Harbour']);
+      await tile('Harbour').click();
+      await expect.poll(async () => (await ops()).length).toBe(3);
+      expect((await ops())[2].operations[0]).toMatchObject({ type: 'token.applyColorScheme', name: 'Harbour' });
     });
 
     it('shows a scheme on the canvas while it is pointed at, saving nothing, and its new colors once it is updated', async () => {
@@ -441,7 +465,18 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await page.evaluate(`window.show(${JSON.stringify(created())}, { reason: 'This project is open in another window.' })`);
       await expect.poll(() => group().locator('[data-variation-add]').count()).toBe(0);
       expect(await group().getByRole('button', { name: 'Manage Coast' }).count()).toBe(0);
+      expect(await tile('Coast').isDisabled()).toBe(true);
       expect(await group().locator('.ss-variation-held').textContent()).toBe('This project is open in another window.');
+    });
+
+    it('closes a scheme dialog left open when the project turns read-only', async () => {
+      await withLibrary([scheme('Coast', '#0a7a8f')]);
+      await call('mount', created());
+      await group().getByRole('button', { name: 'Manage Coast' }).click();
+      await page.getByRole('menuitem', { name: /^Remove/ }).click();
+      await page.locator('[data-testid="color-scheme-dialog"]').waitFor();
+      await page.evaluate(`window.show(${JSON.stringify(created())}, { reason: 'This project is open in another window.' })`);
+      await page.locator('[data-testid="color-scheme-dialog"]').waitFor({ state: 'detached' });
     });
   });
 });

@@ -7,7 +7,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Palette } from 'lucide-react';
 import { isColorScheme, SAVED_STYLE_NAME_MAX, type SavedColorScheme } from '@shared/style-preset';
-import { api, toast, useStore } from '../store';
+import { api, getState, toast, useStore } from '../store';
 import { libraryChanged } from '../lib/saved-components';
 import { Modal } from '../components/ui';
 
@@ -81,9 +81,11 @@ export function SchemeDialog({
   const run = async () => {
     setBusy(true);
     setProblem(null);
+    // The colors the dialog shows are the project's at this revision: main keeps them only while it is still there.
+    const revision = getState().snapshot?.revision ?? -1;
     try {
       if (action.kind === 'add') {
-        const r = await api.project.saveColorSchemeToLibrary(name, opening);
+        const r = await api.project.saveColorSchemeToLibrary(name, opening, revision);
         if (!r.ok) return fail(r.message ?? 'The color scheme was not saved.');
         return done(`Added ${r.name} to Style variations. Every project on ${themeName} can use it.`);
       }
@@ -94,7 +96,7 @@ export function SchemeDialog({
         return done(`Renamed ${s.name} to ${r.name}.`);
       }
       if (action.kind === 'update') {
-        const r = await api.project.updateSavedColorScheme(s.id, opening);
+        const r = await api.project.updateSavedColorScheme(s.id, opening, revision);
         if (!r.ok) return fail(r.message ?? 'The color scheme was not updated.');
         return done(`Updated ${s.name} with this site’s colors.`);
       }
@@ -114,7 +116,8 @@ export function SchemeDialog({
           : 'Remove';
   const footer = (
     <>
-      <button type="button" className="btn" onClick={onClose}>
+      {/* A change on its way finishes, and closes the dialog, before another can be asked for. */}
+      <button type="button" className="btn" onClick={onClose} disabled={busy}>
         Cancel
       </button>
       <button

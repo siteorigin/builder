@@ -22,7 +22,7 @@ const choose = (s: ProjectState, colors: SchemeColors, name = 'Coast', schemeId 
 const themeColors = (s: ProjectState) => siteTheme(s).tokens.filter((t) => t.group === 'color');
 
 describe('capturing a color scheme', () => {
-  it('keeps every color of the theme, the unchanged ones too, and links between its colors as links', () => {
+  it('keeps every color of the theme as the color it shows, the unchanged ones too, a link the author made included', () => {
     const s = run(site(), [
       { type: 'token.set', tokenId: 'color.brand', value: '#0a7a8f' },
       { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' } }
@@ -34,8 +34,10 @@ describe('capturing a color scheme', () => {
         .sort()
     );
     expect(colors['color.brand']).toBe('#0a7a8f');
-    expect(colors['color.accent']).toEqual({ token: 'color.brand' });
-    expect(colors['color.background']).toBe(themeColors(s).find((t) => t.id === 'color.background')!.value);
+    // A link the author made is saved as its color: choosing the scheme can't loop with another site's own links.
+    expect(colors['color.accent']).toBe('#0a7a8f');
+    for (const id of ['color.background', 'color.text', 'color.button-secondary'])
+      expect(colors[id]).toBe(themeColors(s).find((t) => t.id === id)!.value);
     expect(colorSchemeMatches(s, colors)).toBe(true);
   });
 
@@ -45,6 +47,26 @@ describe('capturing a color scheme', () => {
       { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.custom-sea' } }
     ]);
     expect(captureColorScheme(s)['color.brand']).toBe('#0a7a8f');
+    // Through two of the site's own colors, too.
+    const twice = run(s, [
+      { type: 'token.create', group: 'color', label: 'Deep', value: { token: 'color.custom-sea' } },
+      { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-deep' } }
+    ]);
+    expect(captureColorScheme(twice)['color.accent']).toBe('#0a7a8f');
+  });
+
+  it('writes the site’s own colors into color text that reads them, so another site draws the same color', () => {
+    const s = run(site(), [
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#0a7a8f' },
+      { type: 'token.set', tokenId: 'color.brand', value: 'color-mix(in srgb, var(--so-color-custom-sea) 70%, white)' },
+      { type: 'token.set', tokenId: 'color.accent', value: 'color-mix(in srgb, var(--so-color-brand) 50%, black)' }
+    ]);
+    const colors = captureColorScheme(s);
+    expect(colors['color.brand']).toBe('color-mix(in srgb, #0a7a8f 70%, white)');
+    // The theme's own colors are every site's on the theme: read as they are.
+    expect(colors['color.accent']).toBe('color-mix(in srgb, var(--so-color-brand) 50%, black)');
+    const other = choose(site(), colors);
+    expect(other.tokens.overrides['color.brand']).toBe('color-mix(in srgb, #0a7a8f 70%, white)');
   });
 });
 
@@ -75,17 +97,22 @@ describe('choosing a color scheme', () => {
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
-  it('keeps the author’s other changes: a font changed since the variation, spacing and their own colors', () => {
+  it('keeps the author’s other changes: a font changed since the variation, spacing, their own styles and the dark palette', () => {
     const s = run(site(), [
       { type: 'theme.applyVariation', variationId: 'night' },
       { type: 'token.set', tokenId: 'font.display', value: "Georgia, 'Times New Roman', serif" },
       { type: 'token.set', tokenId: 'space.md', value: '20px' },
-      { type: 'token.create', group: 'color', label: 'Sea', value: '#123456' }
+      { type: 'token.create', group: 'color', label: 'Sea', value: '#123456' },
+      { type: 'token.create', group: 'space', label: 'Gutter', value: '18px' },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', value: '#4fd1e4', scheme: 'dark' }
     ]);
     const after = choose(s, coast);
     expect(after.tokens.overrides['font.display']).toBe("Georgia, 'Times New Roman', serif");
     expect(after.tokens.overrides['space.md']).toBe('20px');
-    expect(after.tokens.custom.find((t) => t.id === 'color.custom-sea')?.value).toBe('#123456');
+    expect(after.tokens.custom).toEqual(s.tokens.custom);
+    expect(after.tokens.darkOverrides).toEqual(s.tokens.darkOverrides);
+    expect(after.tokens.colorSchemeMode).toBe('system');
   });
 
   it('is replaced whole by a variation, and by the theme’s own look, with no color of it left behind', () => {
@@ -104,8 +131,11 @@ describe('choosing a color scheme', () => {
     const edited = run(onCoast, [{ type: 'token.set', tokenId: 'color.brand', value: '#ff0000' }]);
     expect(colorSchemeMatches(edited, coast)).toBe(false);
     expect(edited.tokens.variation?.id).toBe(ID);
+    // A color no edit touched counts too.
+    expect(colorSchemeMatches(run(onCoast, [{ type: 'token.set', tokenId: 'color.text', value: '#222222' }]), coast)).toBe(false);
     const restored = choose(edited, coast);
     expect(restored.tokens.overrides['color.brand']).toBe('#0a7a8f');
+    expect(restored.tokens.overrides['color.background']).toBe('#f4fbfc');
     expect(colorSchemeMatches(restored, coast)).toBe(true);
   });
 
@@ -124,6 +154,7 @@ describe('choosing a color scheme', () => {
       /damaged/
     );
     expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: 'nope', name: 'Coast', colors: coast }])).toThrow(/library/);
+    expect(() => run(s, [{ type: 'token.applyColorScheme', schemeId: ID, name: '   ', colors: coast }])).toThrow(/name/);
     expect(() => choose(s, { ...coast, 'color.brand': { token: 'color.custom-sea' } })).toThrow(/doesn't have/);
     expect(() => choose(s, { ...coast, 'color.brand': 'not a color' })).toThrow();
     expect(s.tokens.variation).toBeUndefined();

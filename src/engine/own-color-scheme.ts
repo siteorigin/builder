@@ -7,11 +7,12 @@
 import type { ProjectState, TokenDef, TokenValue } from '@shared/types';
 import type { SchemeColors } from '@shared/style-preset';
 import { recordedVariation } from '@shared/style-variation';
-import { linkOf } from '@shared/styles';
+import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
+import { normalizeColorText } from '@shared/color-names';
 import { sameValue } from '@shared/same';
 import { siteTheme } from '@catalogue/index';
 import { effectiveTokens } from './effective-tokens';
-import { assertNoTokenCycles, tokenSet } from './apply-site';
+import { assertNoTokenCycles } from './apply-site';
 import { fail } from './tree';
 
 /** A color scheme as it is chosen: the library entry's ID and name, and its colors. */
@@ -39,26 +40,44 @@ function resolver(tokens: readonly TokenDef[]): (id: string) => TokenValue | und
   };
 }
 
+/** A CSS variable with no fallback, as color text reads another style's (`var(--so-color-custom-sea)`). */
+const VAR_RE = /var\(\s*(--[A-Za-z0-9-]+)\s*\)/g;
+
 /**
- * The color scheme `state`'s light palette makes now: each of its theme's colors, as a value, or a link to another of
- * the theme's colors. A color following one of the site's own is saved as the color it leads to, since another site's
- * own colors are its own.
+ * The color scheme `state`'s light palette makes now: each of its theme's colors as the color it shows, so the scheme
+ * looks the same wherever it is chosen. A link the theme itself gives a color (its own default) is kept as a link, and
+ * goes on following as the theme meant; any other link is saved as the color it leads to, and color text reading one
+ * of the site's own colors (`color-mix(… var(--so-color-custom-sea) …)`) with that color written in, since another
+ * site's own colors are its own.
  */
 export function captureColorScheme(state: ProjectState): SchemeColors {
-  const ids = new Set(colorIds(siteTheme(state).tokens));
+  const theme = siteTheme(state).tokens;
+  const defaults = new Map(theme.filter((t) => t.group === 'color').map((t) => [t.id, t.value]));
   const tokens = effectiveTokens(state);
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const follow = resolver(tokens);
+  // The site's own colors, by the variable a value reads them with, each as the text it leads to.
+  const ownVars = new Map(tokens.filter((t) => t.group === 'color' && !defaults.has(t.id)).map((t) => [tokenVar(t.id), t.id]));
+  const writeIn = (text: string): string => {
+    for (let pass = 0, out = text; ; pass++) {
+      const next = out.replace(VAR_RE, (whole, name: string) => {
+        const id = ownVars.get(name);
+        const end = id ? follow(id) : undefined;
+        return typeof end === 'string' && end.trim() ? end : whole;
+      });
+      if (next === out || pass >= 8) return next;
+      out = next;
+    }
+  };
   const out: SchemeColors = {};
-  for (const id of ids) {
+  for (const [id, themeValue] of defaults) {
     const value = byId.get(id)?.value;
-    const to = linkOf(value, 'color');
-    if (to && ids.has(to)) {
-      out[id] = { token: to };
+    if (linkOf(value, 'color') && sameValue(value, themeValue)) {
+      out[id] = structuredClone(value) as { token: string };
       continue;
     }
-    const end = to ? follow(id) : value;
-    if (typeof end === 'string' && end.trim()) out[id] = end;
+    const end = follow(id);
+    if (typeof end === 'string' && end.trim()) out[id] = writeIn(end);
   }
   return out;
 }
@@ -94,8 +113,7 @@ export function applyColorScheme(state: ProjectState, scheme: ColorSchemeLook): 
   for (const [id, value] of Object.entries(before))
     if (Object.hasOwn(overrides, id) && sameValue(overrides[id], value)) delete overrides[id];
   delete state.tokens.variation;
-  // Every color starts from the theme's own, which never loops; the values go in next, and the links last, so none of
-  // them passes through a loop the old colors and the new would make between them.
+  // Every color starts from the theme's own, then takes the scheme's: values, then links.
   for (const id of own.keys()) delete overrides[id];
   const recorded: Record<string, TokenValue> = {};
   const links: [string, string][] = [];
@@ -105,8 +123,12 @@ export function applyColorScheme(state: ProjectState, scheme: ColorSchemeLook): 
     const to = linkOf(value, 'color');
     if (to) links.push([id, to]);
     else {
-      tokenSet(state, { type: 'token.set', tokenId: id, value });
-      recorded[id] = overrides[id];
+      // Checked as token.set checks a color, and checked for loops once, below, with every color in place: one at a
+      // time, a loop the old colors and the theme's would make between them could refuse a palette that has none.
+      const color = normalizeColorText(value as string);
+      const problem = validateStyleValue('color', color);
+      if (problem) fail(`The ${scheme.name} color scheme's ${def.label}: ${problem}`);
+      recorded[id] = overrides[id] = color;
     }
   }
   for (const [id, to] of links) recorded[id] = overrides[id] = { token: to };

@@ -16,7 +16,7 @@ import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
 import { FluidZoomNotes } from './FluidZoomNotes';
-import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
+import { followToken, followedText, inheritsFont, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -31,7 +31,7 @@ import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
 import { variationSwatches } from '@catalogue/site-look';
 import { recordedVariation } from '@shared/style-variation';
-import type { SavedColorScheme } from '@shared/style-preset';
+import type { SavedColorScheme, SchemeColors } from '@shared/style-preset';
 import { applyColorScheme, colorSchemeMatches, type ColorSchemeLook } from '@engine/own-color-scheme';
 import { SchemeDialog, useColorSchemes, type SchemeAction } from './OwnSchemes';
 import { requestRedesign } from '../lib/redesign';
@@ -1066,9 +1066,24 @@ function StyleVariations({
   // The assistant starting work (or the project turning read-only) takes the look pointed at off; it shows again after.
   // So does a scheme changing in the library: one pointed at shows as it is now, and one removed shows nothing.
   const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
-  useEffect(() => pointer.refresh(), [pointer, quiet, schemes]);
+  // A scheme's tile gone from under the pointer or focus never had them leave it: it lets go of them here, so the next
+  // tile pointed at or focused shows.
+  const listed = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    for (const id of listed.current) if (!schemes.has(id)) (pointer.pointerOn(id, false), pointer.focusOn(id, false));
+    listed.current = new Set(schemes.keys());
+    pointer.refresh();
+  }, [pointer, quiet, schemes]);
   const menu = useMenu();
   const [dialog, setDialog] = useState<SchemeAction | null>(null);
+  // The project turning read-only (another window taking it over) closes a menu or dialog that would change schemes.
+  const closeMenu = menu.close;
+  const barred = guest || !!readOnly;
+  useEffect(() => {
+    if (!barred) return;
+    setDialog(null);
+    closeMenu();
+  }, [barred, closeMenu]);
   // The site's colors now, as a card shows a look's: what Add scheme keeps.
   const nowColors = useMemo(() => variationSwatches(effectiveTokens(state)), [state]);
   // The scheme the site starts from, chosen again, would record the colors its library entry has now: until it has
@@ -1082,16 +1097,25 @@ function StyleVariations({
     } catch {
       return false;
     }
-    return sameValue(fresh.tokens.variation?.tokens, recordedVariation(state.tokens)?.tokens);
+    // Its name too: one renamed since is recorded under its new name when chosen again.
+    return sameValue(fresh.tokens.variation, recordedVariation(state.tokens));
   }, [state, recordedScheme]);
-  // The look in use, over the theme's and the author's: the one the site starts from wins a tie, then the theme's.
+  // The look in use, over the theme's and the author's: the one the site starts from wins a tie, then the theme's. A
+  // theme look is matched over the styles its variations set alone, so it wins over a scheme only where every color of
+  // the site is that look's too: a scheme differing from it in a color no variation sets is the one in use.
   const schemeInUse = useMemo(() => {
     if (!own?.length) return null;
     const matches = (s: SavedColorScheme) => colorSchemeMatches(state, s.colors);
     if (recordedScheme && matches(own.find((s) => s.id === startsFrom)!)) return startsFrom;
-    if (inUse !== null) return null;
+    if (inUse !== null) {
+      const look = theme.styleVariations?.find((v) => v.id === inUse)?.tokens ?? {};
+      const colors = Object.fromEntries(
+        Object.entries(look).filter(([id, v]) => id.startsWith('color.') && (typeof v === 'string' || !!linkOf(v, 'color')))
+      ) as SchemeColors;
+      if (colorSchemeMatches(state, colors)) return null;
+    }
     return own.find(matches)?.id ?? null;
-  }, [own, state, recordedScheme, startsFrom, inUse]);
+  }, [own, state, recordedScheme, startsFrom, inUse, theme]);
   const lookInUse = schemeInUse ?? inUse;
   const showOwn = !guest;
   if (!variations.length && !showOwn) return null;

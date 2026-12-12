@@ -98,7 +98,8 @@ describe('the personal style library', () => {
 
     const blue = { ...colors, 'color.brand': '#1f4e79' };
     const updated = await updateColorScheme(root, scheme.id, { colors: blue, theme });
-    expect(updated).toMatchObject({ id: scheme.id, name: 'Coast colors', from: 'Coast', colors: { 'color.brand': '#1f4e79' } });
+    expect(updated).toMatchObject({ id: scheme.id, name: 'Coast colors', from: 'Coast' });
+    expect((updated as { colors: unknown }).colors).toEqual(blue);
     expect(await findSavedStyle(root, scheme.id)).toEqual(updated);
     // Only a color scheme of the same theme is updated: saved styles, another theme's scheme and a missing one are not.
     expect(await updateColorScheme(root, site.style.id, { colors: blue, theme })).toBe('gone');
@@ -118,7 +119,7 @@ describe('the personal style library', () => {
     if (scheme === 'taken') throw new Error('taken');
     writeFileSync(join(root, 'ss_badcolors1234.json'), JSON.stringify({ ...scheme, id: 'ss_badcolors1234', colors: { brand: '#000' } }));
     writeFileSync(join(root, 'ss_nocolors12345.json'), JSON.stringify({ ...scheme, id: 'ss_nocolors12345', colors: {} }));
-    writeFileSync(join(root, 'ss_otherkind1234.json'), JSON.stringify({ ...scheme, id: 'ss_otherkind1234', kind: 'palette' }));
+    writeFileSync(join(root, 'ss_otherkind1234.json'), JSON.stringify({ ...scheme, id: 'ss_otherkind1234', kind: 'palette', styles }));
     expect((await listSavedStyles(root)).map((s) => s.id)).toEqual([scheme.id]);
   });
 

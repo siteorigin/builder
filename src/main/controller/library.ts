@@ -99,6 +99,9 @@ import { STALE_PASTE, type LibraryFontResult, type LandingRun, type LandingFailu
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
 
 /** The font library, component packages and saved components. */
+/** A color scheme asked for at a revision the project has left: its colors may not be the ones the author saw. */
+const COLORS_MOVED = 'The site changed just now, so its colors may not be the ones shown. Check them and try again.';
+
 export class LibraryCoordinator {
   /** What this sees of the Controller: read when needed, never a copy. */
   private readonly context: ControllerContext;
@@ -1060,12 +1063,14 @@ export class LibraryCoordinator {
   /**
    * Add the colors of the project open as `opening` to the personal style library as a color scheme of its own called
    * `name` (#5601): every color of its theme, shown among the theme's style variations from then on. A project open
-   * read-only, or a name the library already has, is refused.
+   * read-only, a name the library already has, or a project that has moved on from `revision` (the colors the author
+   * was shown) is refused.
    */
-  async saveColorSchemeToLibrary(name: string, opening: string): Promise<SaveStyleResult> {
+  async saveColorSchemeToLibrary(name: string, opening: string, revision: number): Promise<SaveStyleResult> {
     const s = this.peers.lifecycle.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (s.revision !== revision) return { ok: false, message: COLORS_MOVED };
     const n = savedStyleName(name);
     if (!n) return { ok: false, message: 'Give the color scheme a name.' };
     const state = s.state;
@@ -1087,11 +1092,12 @@ export class LibraryCoordinator {
     }
   }
 
-  /** Give color scheme `id` the colors the project open as `opening` has now, keeping its name. */
-  async updateSavedColorScheme(id: string, opening: string): Promise<SaveStyleResult> {
+  /** Give color scheme `id` the colors the project open as `opening` has at `revision`, keeping its name. */
+  async updateSavedColorScheme(id: string, opening: string, revision: number): Promise<SaveStyleResult> {
     const s = this.peers.lifecycle.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (s.revision !== revision) return { ok: false, message: COLORS_MOVED };
     const state = s.state;
     const colors = captureColorScheme(state);
     if (!Object.keys(colors).length) return { ok: false, message: 'This site’s theme has no colors to keep as a scheme.' };
