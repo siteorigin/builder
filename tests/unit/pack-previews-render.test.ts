@@ -6,8 +6,9 @@ import { PACK_FILE_RE, type ThemePack } from '@catalogue/pack';
 import { coverFile } from '@catalogue/content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { safeEntryPath } from '../../src/main/unzip';
+import { createStarterState } from '../../src/pipeline/site-kits';
 import { rmSync } from 'node:fs';
-import { bundlePages, coverStyles, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
+import { bundlePages, coverSiteName, coverStyles, kitPagesHtml, previewProject, renderPages } from '../../scripts/packs/previews';
 import { restorePacks } from './fixtures/packs';
 
 describe('renderPages', () => {
@@ -83,6 +84,24 @@ describe('the pages a site kit’s covers are drawn from (#5058)', () => {
     expect(pages.find((p) => p.page.key === 'contact')!.html).toMatch(/<title>[^<]*Contact %sveltekit\.body%[^<]*<\/title>/);
     // The same kit renders the same html again, in each style, so its covers are found in the cache.
     expect((await kitPagesHtml(pack)).map((p) => p.html)).toEqual(drawn.map((p) => p.html));
+  });
+
+  it('show the kit’s sample business where it uses {siteName}, and "Studio" where it names none (#5570)', async () => {
+    const foundation = getTheme('foundation');
+    const business = foundation.siteKits!.find((k) => k.id === 'business')!;
+    expect(coverSiteName({})).toBe('Studio');
+    expect(coverSiteName({ sampleSiteName: '  Juniper Table ' })).toBe('Juniper Table');
+    const named = { ...business, sampleSiteName: 'Juniper Table' };
+    const pack = { ...foundation, styleVariations: [], siteKits: [named] };
+    registerPacks([pack]);
+    const drawn = await kitPagesHtml(pack);
+    expect(drawn.every((p) => p.html.includes('Juniper Table'))).toBe(true);
+    const plain = await kitPagesHtml({ ...pack, siteKits: [business] });
+    expect(plain.some((p) => p.html.includes('Juniper Table'))).toBe(false);
+    expect(plain.some((p) => p.html.includes('Studio'))).toBe(true);
+    // A site made from the kit takes the name its author types.
+    const state = createStarterState('business', 'My Shop', true, pack.id);
+    expect(JSON.stringify(state)).not.toContain('Juniper Table');
   });
 
   it('are drawn in the kit’s own style, then in each other style variation of the theme in its order (#5133)', () => {

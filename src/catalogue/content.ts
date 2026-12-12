@@ -187,6 +187,12 @@ export interface SiteKit extends ContentCard {
   /** The site's description; `{siteName}` is replaced. */
   siteDescription?: string;
   /**
+   * What the kit's sample business is called in pictures of the kit (its covers and full-length captures), wherever the
+   * kit uses `{siteName}` (#5570). A kit that names none is drawn as "Studio". It is never part of a site made from the
+   * kit, which takes the name its author types.
+   */
+  sampleSiteName?: string;
+  /**
    * The shared header and footer. A menu list named `links` in either is filled with the kit's pages (and collections)
    * in order unless the kit gives it links of its own.
    */

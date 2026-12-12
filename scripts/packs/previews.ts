@@ -421,8 +421,11 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
   return thumbCrop(bounds, painted, view) ?? { x: 0, y: 0, ...VIEW };
 }
 
-/** The name a cover's site is made with, as New project fills a kit's sample text with the name an author gives. */
+/** The name a cover's site is made with when its kit names no sample business, as New project fills a kit's sample text with the name an author gives. */
 const COVER_SITE_NAME = 'Studio';
+
+/** The name `kit`'s covers and captures are drawn with: its sample business (#5570), else "Studio". */
+export const coverSiteName = (kit: Pick<SiteKit, 'sampleSiteName'>): string => kit.sampleSiteName?.trim() || COVER_SITE_NAME;
 /**
  * Part of every cover's cache key, so a change to how covers are drawn draws them all again: v2 draws them at
  * COVER_SCALE (#5210).
@@ -511,7 +514,7 @@ export async function kitPagesHtml(pack: ThemePack): Promise<KitPageHtml[]> {
     for (const variation of coverStyles(pack, kit)) {
       // The same kit makes the same IDs, so the same pages render the same html and their covers are found in the cache.
       const { state, generated } = withFixedIds(() => {
-        const state = createStarterState(kit.id, COVER_SITE_NAME, true, pack.id, variation);
+        const state = createStarterState(kit.id, coverSiteName(kit), true, pack.id, variation);
         // Shop sections show sample products: a cover reads no store.
         return { state, generated: generateProject(state, { shopSamples: true }) };
       });
