@@ -2718,13 +2718,16 @@ describe('publishing a Public website with password protected pages to Cloudflar
 
   it('puts nothing live open at a page protected while it was published', async () => {
     const { c, cf } = await pagesOnPages();
+    // Nothing protected as it is built, so the website goes without a check: the first page protected meanwhile stops it.
+    const about = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/about/')!;
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: about.id, passwordProtected: false }] })).ok).toBe(true);
     const contact = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/contact/')!;
     let changed = false;
     let uploaded = false;
     let reads = 0;
     cf.hook = async (r) => {
       if (r.path.startsWith('/pages/assets/upsert-hashes')) uploaded = true;
-      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 2) {
+      if (!changed && uploaded && r.method === 'GET' && r.path.endsWith('/pages/projects/bookshop') && ++reads === 1) {
         changed = true;
         expect((await c.apply({ operations: [{ type: 'page.update', pageId: contact.id, passwordProtected: true }] })).ok).toBe(true);
       }

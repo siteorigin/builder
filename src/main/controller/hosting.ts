@@ -319,9 +319,10 @@ const ADDRESS_MS = 20_000;
 const PREVIEW_DISCARD_MS = 30_000;
 /**
  * Whether `now` protects an address the website built from `built` doesn't (#5516): one turned on while it was built
- * or sent, which would go live open.
+ * or sent, which would go live open. The whole site made Password protected meanwhile is one too.
  */
 function newlyProtected(built: ProjectState, now: ProjectState): boolean {
+  if (passwordProtected(now.site) && !passwordProtected(built.site)) return true;
   if (!routeProtectionApplies(now.site)) return false;
   const before = new Set(protectedRoutes(publishedState(built)));
   return protectedRoutes(publishedState(now)).some((route) => !before.has(route));
@@ -6215,9 +6216,10 @@ export class HostingPublishing {
           'invalid',
           'Rolling back isn’t offered while the site is Password protected: an earlier deployment may not ask for the password. Publish instead.'
         );
-      if (pagesRouteGated(s.state, bound.kind)) return fail('invalid', PAGES_ROLLBACK_ROUTES_PROTECTED);
       // Still the project's writer, as a publish is before it uploads: one that lost its lock could not record what it changed.
       if (s.readOnly || !(await s.stillOwner())) return fail('read-only', READ_ONLY);
+      // Read once that wait is over, as the last thing before the host is asked (#5516).
+      if (pagesRouteGated(s.state, bound.kind)) return fail('invalid', PAGES_ROLLBACK_ROUTES_PROTECTED);
       if (run.abort.signal.aborted || this.context.closing || this.context.session !== s) return stopped();
       // Asked of the host from here: only the project closing stops what follows, and the rollback is looked for by
       // Check what's live if its outcome is unknown.
