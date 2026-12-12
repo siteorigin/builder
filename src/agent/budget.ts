@@ -111,6 +111,8 @@ interface ReadInfo {
   /** read_collection_entry and list_collection_entries: the collection, and the entry, it read. */
   collectionId?: string;
   entryId?: string;
+  /** One chunk of a long post's body. Whole posts and custom fields stay together. */
+  postChunk?: boolean;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
   scope?: string;
   /** read_attached_file and a part of a web page: what of it was returned, from the first character or item to just past the last. */
@@ -284,6 +286,12 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
       ? {
           ...base,
           target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field, Number(body?.limit ?? args.limit ?? 0)] : [])])}`,
+          postChunk:
+            field === undefined &&
+            typeof body?.text === 'string' &&
+            typeof body.length === 'number' &&
+            body.length > body.text.length &&
+            (offset > 0 || typeof body.next === 'number'),
           collectionId,
           entryId
         }
@@ -542,6 +550,11 @@ export function dropPictures(items: CanonicalItem[], why = PICTURE_TOO_LARGE): b
   return dropped;
 }
 
+/** Only parts the model can fetch again by offset are candidates for last-resort compaction. */
+function canRereadPart(read: ReadInfo): boolean {
+  return read.name === 'read_attached_file' || read.name === 'fetch_web_page' || read.name === 'map_website' || !!read.postChunk;
+}
+
 /** Collapse what is safe to collapse, in place, and report where the request stands against the window. */
 export function applyContextBudget(
   items: CanonicalItem[],
@@ -556,10 +569,10 @@ export function applyContextBudget(
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
     /**
-     * Whether parts of attached files may go when the request would not fit otherwise (default true). A run first sheds
+     * Whether older parts of long reads may go when the request would not fit otherwise (default true). A run first sheds
      * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
      */
-    evictAttached?: boolean;
+    evictParts?: boolean;
     /** Whether the model's earlier turns are counted with the provider data they are replayed with (default true): estimateRequestTokens. */
     replay?: boolean;
   }
@@ -688,18 +701,17 @@ export function applyContextBudget(
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if ((r.name === 'read_component' || r.name === 'read_source') && r.index < lastMutation) collapse(r);
       }
-      // A part of a file the user attached, or of a web page the run keeps (#3270), never goes stale, and the model may need several parts at once, so they go
-      // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
-      // long file through, and parts that fit together are never given up (#1925).
+      // The model may need several parts of a post, file or web page at once. Keep every part that fits.
+      // Only when the next step would fail, give up older parts it can read again (#1925).
       for (const r of reads) {
         if (
-          opts.evictAttached === false ||
+          opts.evictParts === false ||
           collapsed.has(r) ||
           r.index >= protectedFrom ||
           window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)
         )
           continue;
-        if (r.name === 'read_attached_file' || r.name === 'fetch_web_page' || r.name === 'map_website') {
+        if (canRereadPart(r)) {
           collapse(r);
           collapsed.add(r);
         }
@@ -721,11 +733,11 @@ export function applyContextBudget(
 }
 
 /**
- * After the provider refused a request as too long, by its own count: the oldest part of an attached file or web page outside the
+ * After the provider refused a request as too long, by its own count: the oldest part of a file, page or post outside the
  * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
  * there is none left to give up.
  */
-export function collapseOldestAttached(items: CanonicalItem[], revision?: number): boolean {
+export function collapseOldestPart(items: CanonicalItem[], revision?: number): boolean {
   const argsByCall = new Map<string, ParsedJson>();
   const assistants: number[] = [];
   items.forEach((it, i) => {
@@ -736,11 +748,10 @@ export function collapseOldestAttached(items: CanonicalItem[], revision?: number
   const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
   for (let i = 0; i < protectedFrom; i++) {
     const it = items[i];
-    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page' && it.name !== 'map_website'))
-      continue;
+    if (it.kind !== 'tool_result') continue;
     const args = argsByCall.get(it.callId) ?? {};
     const read = describeRead(it, i, args);
-    if (!read) continue;
+    if (!read || !canRereadPart(read)) continue;
     const text = tombstoneFor(read, it.content, args).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
     const line = JSON.stringify({ ok: true, revision: read.revision ?? revision ?? 0, [SUPERSEDED]: text });
     if (line.length >= it.content.length) continue;

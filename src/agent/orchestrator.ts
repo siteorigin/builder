@@ -280,7 +280,7 @@ import { selectedText, selectionTarget } from './selection';
 import { definitionTarget } from './definition';
 import {
   applyContextBudget,
-  collapseOldestAttached,
+  collapseOldestPart,
   contextVerdict,
   dropPictures,
   estimateRequestTokens,
@@ -6377,8 +6377,8 @@ export class Orchestrator extends ConversationStore {
               estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)
             );
         }
-        // Parts of attached files are kept until everything else that can go has gone (see below).
-        const fit = (evictAttached = false) =>
+        // Keep parts of long reads until everything else that can go has gone (see below).
+        const fit = (evictParts = false) =>
           applyContextBudget(items, {
             system,
             tools,
@@ -6386,7 +6386,7 @@ export class Orchestrator extends ConversationStore {
             isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
             argumentsOf: decodedArguments,
             revision: readRevision(),
-            evictAttached,
+            evictParts,
             // A teacher's (#4919) is fitted as its target's request, which replays none of the teacher's provider data.
             replay: !teacher
           });
@@ -6492,7 +6492,7 @@ export class Orchestrator extends ConversationStore {
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
-        // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
+        // Last, older parts of posts, pages and files the model can read again (#1925): only once the
         // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         /**
@@ -6535,7 +6535,7 @@ export class Orchestrator extends ConversationStore {
             isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
             argumentsOf: decodedArguments,
             revision: readRevision(),
-            evictAttached: true
+            evictParts: true
           });
           if (teaching.overflow && actual.contextWindowKnown) {
             if (changedHere()) await stopAtLimit("the teacher's context limit", 'context limit');
@@ -6747,8 +6747,8 @@ export class Orchestrator extends ConversationStore {
             this.emitText(run, msg);
             continue outer;
           }
-          // Then an older part of a file the user attached, one per refusal, which the model can read again (#1925).
-          if (tooLong && collapseOldestAttached(items, readRevision())) {
+          // Then an older part of a post, page or file, one per refusal, which the model can read again (#1925).
+          if (tooLong && collapseOldestPart(items, readRevision())) {
             turns--;
             msg.text = finalText;
             this.emitText(run, msg);

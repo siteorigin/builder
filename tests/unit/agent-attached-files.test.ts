@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { applyContextBudget, collapseOldestAttached } from '@agent/budget';
+import { applyContextBudget, collapseOldestPart } from '@agent/budget';
 import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
@@ -188,7 +188,7 @@ describe('text files attached to a request (#1925)', () => {
   });
 
   /** A run that has read `parts` of a file, each `size` characters, one per turn, in a 16,000-token window. */
-  const budgeted = (parts: Array<{ offset: number; size: number }>, evictAttached?: boolean) => {
+  const budgeted = (parts: Array<{ offset: number; size: number }>, evictParts?: boolean) => {
     const items: CanonicalItem[] = [{ kind: 'user', text: 'Read the CSV' }];
     parts.forEach(({ offset, size }, i) => {
       const id = `r${i}`;
@@ -219,7 +219,7 @@ describe('text files attached to a request (#1925)', () => {
       capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 },
       isMutation: () => false,
       revision: 1,
-      ...(evictAttached === undefined ? {} : { evictAttached })
+      ...(evictParts === undefined ? {} : { evictParts })
     });
     return {
       items,
@@ -301,15 +301,15 @@ describe('text files attached to a request (#1925)', () => {
     expect(kept.r.overflow).toBe(true);
     expect(kept.bodies.every((b) => typeof b.text === 'string')).toBe(true);
     // Refused by the provider's own count: the oldest part outside the latest turns goes, one at a time.
-    expect(collapseOldestAttached(kept.items, 1)).toBe(true);
+    expect(collapseOldestPart(kept.items, 1)).toBe(true);
     const after = kept.items
       .filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result')
       .map((i) => JSON.parse(i.content));
     expect(after[0].superseded).toMatch(/characters 0–10000 of 60000/);
     expect(after.slice(1).every((b) => typeof b.text === 'string')).toBe(true);
-    for (let n = 1; n < 4; n++) expect(collapseOldestAttached(kept.items, 1)).toBe(true);
+    for (let n = 1; n < 4; n++) expect(collapseOldestPart(kept.items, 1)).toBe(true);
     // The latest two turns' parts are being worked from: never given up.
-    expect(collapseOldestAttached(kept.items, 1)).toBe(false);
+    expect(collapseOldestPart(kept.items, 1)).toBe(false);
   });
 
   it('asks again with an older part given up when the provider refuses a later step as too long', async () => {
