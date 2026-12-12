@@ -21,7 +21,9 @@ The model can use `request_tools` in any language. A request opens its groups fo
 | Components and data | Work on reusable designs, source, collections, posts, layouts, external data, endpoints and shop bindings. | The workspace, Developer mode, available integrations and author permissions determine the offer. |
 | Project and review | Navigate the editor, work with the brief and tasks, use the library, inspect layouts, preview and work with versions. | Sensitive actions retain their existing confirmation and role checks. Publishing and control of credentials stay with the author. |
 
-There are 38 tool groups. With Developer mode on, the site disclosure test opens every applicable group and compares all 80 operations in the general edit schema with the unfiltered offer. It repeats the comparison with Developer mode off. Dedicated tools handle work such as patching a source file against its current hash. This is a reachability check. It does not measure any model's success rate.
+There are 39 tool groups. With Developer mode on, the site disclosure test opens every applicable group and compares all 80 operations in the general edit schema with the unfiltered offer. It repeats the comparison with Developer mode off. Dedicated tools handle work such as patching a source file against its current hash. This is a reachability check. It does not measure any model's success rate.
+
+For example, `brand` opens `update_site_brand`. It accepts an exact Fontsource name without putting the font catalogue in the prompt. A compact component task starts with creation and inspection. The model can request `component_details` for slots and other optional fields, `checks` to read the surrounding project or `component_source` for code when permitted. A component request keeps the page and site editing tools out of the way.
 
 ## Attach Builder's local runtime
 
@@ -67,22 +69,33 @@ Measured on the small fixture in [the prompt benchmark](../scripts/perf/README.m
 | --- | ---: | ---: | ---: | ---: |
 | Make a selected heading warmer | 18 tools, 146,929 | 5 tools, 14,053 | 5 tools, 8,288 | 4 tools, 3,666 |
 | Edit a heading and search description | 18 tools, 134,966 | 12 tools, 39,107 | 10 tools, 16,654 | 7 tools, 7,930 |
-| Edit a heading and brand, add a page and build a component | 27 tools, 342,329 | 12 tools, 109,521 | 10 tools, 20,169 | 7 tools, 7,929 |
+| Edit a heading and brand, add a page and build a component | 27 tools, 342,329 | 12 tools, 109,381 | 10 tools, 20,169 | 7 tools, 7,929 |
 | Ask about the home page | 14 tools, 42,616 | 6 tools, 17,110 | 6 tools, 10,604 | 4 tools, 5,486 |
 
 The OpenAI system message for the selected heading fell from 23,697 to 1,520 characters. The three student profiles received 624 characters. The site scenario deliberately triggers component creation. Expanding the catalogue and opening more groups on later turns also costs context.
 
+For token counts, the audit used Transformers 5.24.0 with the tokenizer files from [0.8B at 2fc0636](https://huggingface.co/Qwen/Qwen3.5-0.8B/tree/2fc06364715b967f1860aea9cf38778875588b17), [2B at 15852e8](https://huggingface.co/Qwen/Qwen3.5-2B/tree/15852e8c16360a2fea060d615a32b45270f8a8fc) and [35B at c93e56b](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8). Qwen4's reference tokenizer counted 2,391 input tokens for its small-fixture heading edit. Pin the tokenizer and template with each checkpoint so changes to them can be evaluated separately.
+
 On a larger fixture with 50 pages, 500 posts, 300 images and 30 project components, the selected heading request fell from 19 tools and 159,448 characters to 6 tools and 22,706 characters on OpenAI. The two local profiles still started with four tools.
 
 On the small fixture, Builder estimated 802 input tokens for a heading edit. Both published Qwen3.5 tokenizers counted 1,099 with their chat templates, tools and generation prefix, with thinking off. In windows of 12,288 and 16,384 tokens, that leaves room for 11,189 and 15,285 output tokens respectively. This difference is why the loader can supply the final count.
+
+## Fitting a smaller allocation
+
+The first replay with the published Qwen3.5 tokenizers at those smaller allocations passed 34 of 46 tasks. Both profiles struggled with the same six tasks, including a long post and several reusable components. On the 2B profile, creating a workshop notice initially required 21,158 prompt tokens. With the shorter component schema, tool definitions fell from 58,952 to 18,330 characters and the first prompt took about 7,170 tokens. Results vary slightly with IDs.
+
+After the changes all 46 passed, as did an Ask conversation and creation of a component with a slot on each profile. The two sets of 25 tasks took 204 calls to the scripted generator. All fitted their measured budgets. The 58,894-character post was the only task to need shorter context. Both profiles read it in parts, revisited the opening and set the excerpt without changing the body.
+
+In a separate Electron run, **Build with AI** created a studio notice with an editable heading, a slot for notes and the theme's typography, colors and spacing. The 0.8B profile requested the extra fields before creating the component and placing it on Home. In a 12,288-token allocation, more than 1,300 tokens remained for the final answer. No hosted request was made. One undo removed both changes.
 
 ## Evidence and limits
 
 - Live GPT-6.2 Sol and GPT-6 Luna runs in the built editor changed only the originally selected heading while the selection moved, and created a Services page with three cards, a header link and a closing contact action. On a saved Sol project, the menu link was clickable and the page fit the viewport on four pages at both 390 and 1,280 pixels.
 - In a separate live Ask test, choosing Luna in the chat menu left Sol as the default. Luna looked up the export instructions and named the correct **Published content only** option. After reopening, the chat still used Luna and the project was unchanged.
 - Scripted Electron runs exercise the actual native loader and hosted transport, including changing weights, undo, read-only questions and a shared menu edit. After the navigation fix the hosted run verified every page at both sizes. Larger sites retain the four-extra-page sampling budget and report incomplete coverage.
-- Separate exploratory runs with stock, quantized Qwen3.5 models used the optional compatible-server path. Both sizes handled a selected heading, color, follow-up text and undo after the fixes. These runs do not establish quality for the future fine-tunes. Long-form generation and factual accuracy still require evaluation.
-- A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example during development. The final format was tested with 31 scripted examples across the three targets. All 31 were reconstructed from 12 trajectories and rendered directly through the corresponding chat templates. The input token sequence matched the prefix of each completed example with thinking off. Qwen4 used its [compatibility template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md). Verify the deployed tokenizer, the production hosted endpoint and the future weights before rollout.
+- Separate exploratory runs with stock, quantized Qwen3.5 models used the optional compatible-server path. Both sizes handled a selected heading, color, follow-up text and undo after the fixes. In a page creation task the stock 2B model invented business details. The future fine-tunes still need evaluation on unseen sites.
+- A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example during development. The final format was tested with 25 scripted runs per target. All 289 exported steps matched the recorded student inputs and menus. The three deliberately invalid requests were excluded. Six later steps were marked as repairs. The exporter produced 72 clean trajectories and 72 router examples. All 281 steps in those trajectories could be reconstructed with their original tools and messages.
+- With thinking off, the prompt tokens were a strict prefix of the completed example in all 289 cases, using the two Qwen3.5 tokenizers and [Qwen4's reference tokenizer](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md). Each complete example fit its native training window. On the long post, 14 examples exceeded the 12,288-token allocation and 11 exceeded 16,384. Use the [training window check](learning-mode.md#exporting-teacher-recordings) before choosing batches.
 - In a separate scripted Ask test, all three student paths streamed 6,000-word replies. Each matched the complete saved text after reloading and left the project unchanged.
 - Scripted replay ran 23 graded tasks under four profiles. All 92 runs passed their state checks, validated and compiled with zero scope violations. The FAQ case deliberately sends one malformed edit per profile and checks recovery. These results cover Builder’s behavior with known calls. They cannot predict how reliably a student will choose them.
 
@@ -98,6 +111,7 @@ The following checks require no paid calls. Run them from the repository root.
 ```sh
 npm run build
 node tests/e2e/ai-on-device.mjs
+node tests/e2e/ai-device-component.mjs
 node tests/e2e/ai-hosted.mjs
 npm run eval:agent -- --out .tmp/assistant-eval.json
 for profile in frontier siteorigin local-0.8b local-2b

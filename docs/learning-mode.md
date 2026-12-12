@@ -194,6 +194,26 @@ to mask the prompt by its length. A mismatch means the training and inference pa
 sampling. For Qwen4, follow the [tokenizer notes](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md)
 when checking token IDs. Count the tools and the generation prefix against the loaded context window.
 
+For example, with the target tokenizer loaded and thinking off, check each line of `examples.jsonl`
+before batching it. Use the same template settings in the loader.
+
+```python
+def check_example(tokenizer, example, window_tokens):
+    messages = example["messages"]
+    options = dict(tools=example["tools"], enable_thinking=False, tokenize=True, return_dict=False)
+    prompt = tokenizer.apply_chat_template(messages[:-1], add_generation_prompt=True, **options)
+    complete = tokenizer.apply_chat_template(messages, add_generation_prompt=False, **options)
+    if len(prompt) >= len(complete) or complete[:len(prompt)] != prompt:
+        raise ValueError("Training and inference prefixes differ")
+    return len(prompt), len(complete) - len(prompt), len(complete) <= window_tokens
+```
+
+Check the **complete** example against the training window and each planned device allocation separately.
+A long reading task can fit the native training window while needing shorter history on a device.
+For a shorter training window, keep overlength steps in a separate set and replay those tasks at that
+allocation. Truncating the end can remove the target call. Dropping messages from the start can separate
+the request from its tool results or the context that identified the edit.
+
 ```sh
 npm run learning:export -- --target siteorigin --out /data/teacher/export-1 /data/teacher/run-1
 npm run learning:export -- --target local-2b --out /data/teacher/export-2b /data/teacher/run-2b
