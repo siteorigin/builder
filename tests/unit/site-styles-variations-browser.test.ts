@@ -403,8 +403,8 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     });
 
     it('marks a scheme in use over the theme’s own look when they differ only in a color no variation sets', async () => {
-      const outline = { ...scheme('Outline', theme.tokens.find((t) => t.id === 'color.brand')!.value as string) };
-      outline.colors['color.button-secondary'] = '#123456';
+      const outline = scheme('Outline', theme.tokens.find((t) => t.id === 'color.brand')!.value as string);
+      (outline.colors as Record<string, unknown>)['color.button-secondary'] = '#123456';
       await withLibrary([outline]);
       await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.button-secondary', value: '#123456' }]));
       await expect.poll(pressed).toEqual(['Outline']);
@@ -439,11 +439,11 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await tile('Coast').click();
       await page.waitForTimeout(100);
       expect(await ops()).toHaveLength(2);
-      await page.evaluate(`window.libraryChanged(${JSON.stringify([{ ...coast, name: 'Harbour' }])})`);
-      await expect.poll(pressed).toEqual(['Harbour']);
-      await tile('Harbour').click();
+      await page.evaluate(`window.libraryChanged(${JSON.stringify([{ ...coast, name: 'Coastline' }])})`);
+      await expect.poll(pressed).toEqual(['Coastline']);
+      await tile('Coastline').click();
       await expect.poll(async () => (await ops()).length).toBe(3);
-      expect((await ops())[2].operations[0]).toMatchObject({ type: 'token.applyColorScheme', name: 'Harbour' });
+      expect((await ops())[2].operations[0]).toMatchObject({ type: 'token.applyColorScheme', name: 'Coastline' });
     });
 
     it('shows a scheme on the canvas while it is pointed at, saving nothing, and its new colors once it is updated', async () => {
