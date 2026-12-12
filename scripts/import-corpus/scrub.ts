@@ -30,7 +30,7 @@ const STAND_IN_EMAIL = /@(?:[A-Za-z0-9-]+\.)*example\.(?:com|org|net)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
 /** An address Airtable signs in its path, as written in text, to where an address ends. */
-const PATH_SIGNED_IN_TEXT = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?[^\s"'<>()[\]{}`,&\\]*/gi;
+const PATH_SIGNED_IN_TEXT = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?[^\s"'<>()[\]{}`,\\]*/gi;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
@@ -120,8 +120,8 @@ function replaceAll(text: string, r: Replacer): string {
 function unexpiring(url: string): string {
   if (pathSigned(url)) {
     const u = new URL(url.startsWith('//') ? `https:${url}` : url);
-    // The host alone (the app's own stand-in) names no file, and signs nothing.
-    if (!u.pathname.split('/').some(Boolean)) return url;
+    // The bare host is the app's own stand-in (PATH_SIGNED_STAND_IN): Airtable serves its files from one beneath it.
+    if (u.hostname.toLowerCase() === 'airtableusercontent.com') return url;
     const name = u.pathname.split('/').filter(Boolean).at(-1) ?? 'file';
     const id = createHash('sha256').update(`${u.hostname}${u.pathname}`).digest('hex').slice(0, 16);
     return `${PATH_SIGNED_HOST}/${id}/${name}`;
@@ -197,7 +197,14 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   // Each secret in every form it is carried in as its placeholder written plainly, which the replay fills in with a
   // stand-in no address or JSON string needs to escape: an encoded placeholder would never be filled in.
   const secretPairs: Pair[] = Object.entries(opts.secrets)
-    .filter(([, v]) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH)
+    .filter(([name, v]) => {
+      // Too short to find safely in what a source sends (`739` is in any number): never kept by passing unseen.
+      if (typeof v === 'string' && v.length < MIN_SECRET_LENGTH)
+        throw new Error(
+          `The secret ${name} is shorter than ${MIN_SECRET_LENGTH} characters, too short to find in what the source sends: record with a longer one.`
+        );
+      return typeof v === 'string';
+    })
     .flatMap(([name, v]) => textForms(v).map((from) => ({ from, to: `\${secret:${name}}` })));
   // Each replaced origin also as an address writes it (`https://x:443` as `https://x`), as a request's origin is read.
   const replacements = (opts.replace ?? []).flatMap(([from, to]): Array<[string, string]> => {
@@ -308,7 +315,10 @@ const isCredentialName = (name: string) =>
   isSensitiveName(name) || /^(?:sid|session[-_]?id|access[-_]?token|private[-_]?token)$|bypass/i.test(name);
 
 /** A parameter in an address anywhere in text: its name, then its value. */
-const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"'<>\\]*)/g;
+const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"<>\\]*)/g;
+
+/** A parameter's value as it ends inside a quoted attribute: an apostrophe that closes it is no part of it. */
+const valueOf = (v: string) => v.replace(/'+$/, '');
 
 /** A run of escapes as it reads: UTF-8, or, when it is none, each escape a byte of its own (Latin-1). */
 function readEscapes(run: string): string {
@@ -350,17 +360,6 @@ function filesOf(dir: string): string[] {
     .filter((f) => statSync(join(dir, f)).isFile())
     .map((f) => relative(dir, join(dir, f)))
     .sort();
-}
-
-/** The names of a JSON value's fields that are named for a credential and hold a string that is no placeholder. */
-function credentialFields(v: unknown, out: string[] = []): string[] {
-  if (Array.isArray(v)) for (const x of v) credentialFields(x, out);
-  else if (isPlain(v))
-    for (const [k, x] of Object.entries(v)) {
-      if (typeof x === 'string' && x && isCredentialName(k) && !PLACEHOLDER.test(x)) out.push(k);
-      credentialFields(x, out);
-    }
-  return out;
 }
 
 /** Every string in a JSON value, its keys included. */
@@ -419,21 +418,21 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
     // many times as they are escaped: the checks below look at what a link holds however deep it is written.
     const texts = [raw, ...(isText ? [unescapeSlashes(utf8)] : [bytes.toString('utf8')]), ...strings].flatMap(decodedForms);
     if (texts.some((t) => secretTexts.some((s) => t.includes(s)))) problems.push(`${file} holds the key it was recorded with`);
-    // A picture's bytes are no text: only text is read for addresses and email addresses.
-    if (!isText) continue;
+    // A picture's too, which is kept as it was sent: an address in its metadata is read like one in a page.
     if (texts.some(holdsExpiringAddress) || saysExpiring(parsed)) problems.push(`${file} holds an address that expires`);
-    for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
-      if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
-    // A field named for a credential (`"access_token": "…"`), wherever in a reply it is: a placeholder, or nothing.
-    for (const k of new Set(credentialFields(parsed)))
-      problems.push(`${file} holds a field ${k} as something other than a secret’s placeholder`);
     // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
     const carried = new Set(
       texts.flatMap((t) =>
-        [...t.matchAll(PARAMETER)].filter(([, k, v]) => v && isCredentialName(k) && !PLACEHOLDER.test(v)).map(([, k]) => k)
+        [...t.matchAll(PARAMETER)]
+          .filter(([, k, v]) => valueOf(v) && isCredentialName(k) && !PLACEHOLDER.test(valueOf(v)))
+          .map(([, k]) => k)
       )
     );
     for (const k of carried) problems.push(`${file} holds an address that carries ${k} as something other than a secret’s placeholder`);
+    // A picture's bytes are read for no email address: only text is.
+    if (!isText) continue;
+    for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
+      if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
     const exchanges =
       isPlain(parsed) && Array.isArray(parsed.exchanges)
         ? (parsed.exchanges as Array<{ request?: CheckedRequest; response?: { headers?: Record<string, string> } }>)

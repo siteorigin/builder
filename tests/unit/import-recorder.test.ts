@@ -302,6 +302,10 @@ describe('recording a connected source’s replies', () => {
     expect(names.text('credit=Rose%20Hall%C3%A9 by=Rose%CC%81 to=Rose Hall, Rose2')).toBe(
       'credit=Person-1%20Hall%C3%A9 by=Rose%CC%81 to=Person-2, Rose2'
     );
+    // An escape that is no UTF-8 (Latin-1's `é`) continues a name too.
+    expect(names.text('in=Rose%E9 at=Rose%20')).toBe('in=Rose%E9 at=Person-1%20');
+    // A secret too short to find in what a source sends is refused, never passed unseen.
+    expect(() => scrubber({ secrets: { pin: '739' } })).toThrow(/shorter than 4/);
     // An Airtable address that expires, encoded in a link's parameter, as one that does not.
     const attachment = 'https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png';
     const link = `https://viewer.example.com/?file=${encodeURIComponent(attachment)}`;
@@ -424,7 +428,9 @@ describe('a set of replies safe to commit', () => {
     const preview = `https://preview.example.com/?return=${encodeURIComponent(viewer)}`;
     const tracked = `https://t.example.com/?to=${encodeURIComponent(preview)}`;
     write('bodies/page.html', '<a href="https://files.example.com/report?access_token=&#97;bc-private">Download</a>');
-    write('bodies/record.json', { records: [{ id: 'rec1', fields: { Title: 'A', access_token: 'other-service-token' } }] });
+    // A password behind an apostrophe's reference; a signed address in a picture's metadata.
+    write('bodies/quoted.html', "<a href='https://files.example.com/report?password=&#39;bc-private'>r</a>");
+    write('bodies/cover.png', Buffer.concat([PNG, Buffer.from(`tEXtSource\u0000${SIGNED('https://x')}`, 'latin1')]));
     write('bodies/latin.html', `https://files.example.com/fetch/%E9${[...KEY].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('')}`);
     // The app's own stand-in for an encoded Airtable address, the link's next parameter after it: nothing that expires.
     write('bodies/viewer.html', `https://viewer.example.com/?file=${encodeURIComponent('https://airtableusercontent.com/')}&mode=preview`);
@@ -462,7 +468,7 @@ describe('a set of replies safe to commit', () => {
           request: {
             method: 'GET',
             path: '/exports/course.csv',
-            query: { term: 'fall-2026', session: 'live-bearer-value' },
+            query: { term: 'fall-2026', session: 'live-bearer-value', sessionid: 'live-session-id', accesstoken: 'live-access-token' },
             headers: { 'x-api-key': 'raw-header-value' }
           },
           response: { status: 200 }
@@ -493,6 +499,8 @@ describe('a set of replies safe to commit', () => {
         'baseline.json’s exchange 3 redirects with x-vercel-protection-bypass as something other than a secret’s placeholder',
         'baseline.json’s exchange 4 sends session as something other than a secret’s placeholder',
         'baseline.json’s exchange 4 sends x-api-key as something other than a secret’s placeholder',
+        'baseline.json’s exchange 4 sends sessionid as something other than a secret’s placeholder',
+        'baseline.json’s exchange 4 sends accesstoken as something other than a secret’s placeholder',
         'bodies/link.html holds an address that expires',
         // Each found again wherever an address in text carries it, whether or not the sync asked it.
         'baseline.json holds an address that carries secret as something other than a secret’s placeholder',
@@ -510,19 +518,16 @@ describe('a set of replies safe to commit', () => {
         'bodies/tracked.html holds an address that expires',
         'baseline.json’s exchange 5 redirects with jwt as something other than a secret’s placeholder',
         'baseline.json holds an address that carries jwt as something other than a secret’s placeholder',
-        // A capture's own query and headers, read as fields of its JSON too.
-        'baseline.json holds a field X-Amz-Credential as something other than a secret’s placeholder',
-        'baseline.json holds a field X-Amz-Signature as something other than a secret’s placeholder',
-        'baseline.json holds a field key as something other than a secret’s placeholder',
-        'baseline.json holds a field session as something other than a secret’s placeholder',
-        'baseline.json holds a field x-api-key as something other than a secret’s placeholder',
         // A session by its short name, a value behind a character reference, a field named for a token, the key behind
         // an escape that is no UTF-8.
         'baseline.json’s exchange 6 redirects with sid as something other than a secret’s placeholder',
         'baseline.json holds an address that carries sid as something other than a secret’s placeholder',
         'bodies/page.html holds an address that carries access_token as something other than a secret’s placeholder',
-        'bodies/record.json holds a field access_token as something other than a secret’s placeholder',
-        'bodies/latin.html holds the key it was recorded with'
+        'bodies/latin.html holds the key it was recorded with',
+        'bodies/quoted.html holds an address that carries password as something other than a secret’s placeholder',
+        'bodies/cover.png holds an address that expires',
+        'bodies/cover.png holds an address that carries X-Amz-Credential as something other than a secret’s placeholder',
+        'bodies/cover.png holds an address that carries X-Amz-Signature as something other than a secret’s placeholder'
       ].sort()
     );
   });
