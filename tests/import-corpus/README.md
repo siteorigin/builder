@@ -33,6 +33,10 @@ A mutant passes checks 1 to 3, and check 6 for a file given to Import whole: a r
 
 The pure readers have property tests in the unit suite, run by fast-check at a fixed seed and a low count of runs (`tests/unit/import-properties-*.test.ts`): WordPress's XML, database dumps, frontmatter, a page's bytes, `srcset`, CSV and JSON records, a CSV source's sheet, a Webflow paste, Portable Text and Notion's blocks. `IMPORT_PROPERTY_RUNS=5000` runs many more cases of each, and `IMPORT_PROPERTY_SEED` replays another seed.
 
+## Scale
+
+`tests/unit/import-scale-slow.test.ts` grows the WordPress seed to the import's limits at test time, with the generator in `tests/unit/helpers/import-scale.ts`, and imports what it makes through the harness. The export, dump and backup get 1,101 posts and 212 pages, past the 1,000 and 200 one import brings (#3652), so each is imported a second time for the rest. The backup also holds 1,200 small pictures, a JPEG 8,000 pixels wide under the 25 MB limit and one over it, both after a member of more than 2 GiB written sparse. Nothing is committed: each run writes to `.tmp/import-scale/` and removes it. `npx tsx --tsconfig tsconfig.base.json tests/unit/helpers/import-scale.ts` makes them by hand, into `.tmp/import-scale/by-hand/`.
+
 ## Reference content
 
 Where no published suite covers a platform, its seed is made by hand from the reference content in `reference/`: the same posts, pages and pictures on every platform, so their imports can be compared. `reference/README.md` says what it covers and how a platform's seed is made from it. Its posts are also the Markdown seed, imported as `reference/posts` in `manifest.json`.
