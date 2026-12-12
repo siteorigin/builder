@@ -506,7 +506,8 @@ export async function wordpressSource(
       continue;
     }
     const { id } = item;
-    const key = `wp:${id || accepted.length + 1}`;
+    // One with no ID by its place, which never takes the key of a post whose ID is a number.
+    const key = `wp:${id || `post-${accepted.length + 1}`}`;
     if (keys.has(key) || (id && leftIds.has(id))) continue;
     if (!room(item, false)) {
       if (id) leftIds.add(id);

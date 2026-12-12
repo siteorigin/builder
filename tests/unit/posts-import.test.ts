@@ -977,6 +977,52 @@ describe('planning an import', () => {
     expect(preview.update).toMatchObject({ pictures: 3, problems: [] });
   });
 
+  it('knows a post or page with no ID or slug again by the ID its query address names (#5559)', async () => {
+    // As WordPress's own theme-preview.xml writes them: no wp:post_id or wp:post_name, a `?p=` link and guid that
+    // differ in their scheme, a page by its `?page_id=`.
+    const noId = (title: string, link: string, guid: string, type = 'post') =>
+      `<title>${title}</title><link>${link}</link><guid isPermaLink="false">${guid}</guid><wp:post_type>${type}</wp:post_type><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><content:encoded><![CDATA[<p>${title}.</p>]]></content:encoded>`;
+    const file = wxr([
+      noId('Worth a thousand words', 'https://old.example/?p=19', 'http://old.example/?p=19'),
+      noId('Elements', '', 'http://old.example/?p=20'),
+      noId('Visit us', 'https://old.example/?page_id=2', 'http://old.example/?page_id=2', 'page'),
+      // Never by another site's guid, one another item gives as its own, or one two items both name.
+      noId('Borrowed', '', 'https://wordpress.org/?p=31'),
+      noId('Shadow', 'https://old.example/?p=41', ''),
+      item(41, { title: 'Owner', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' }),
+      noId('Twin one', 'https://old.example/?p=50', ''),
+      noId('Twin two', 'https://old.example/?p=50', '')
+    ]);
+    const read = (s: ProjectState) => readWordPress(file, readerPages(s), undefined, knownPosts(s), true);
+    const source = await read(site());
+    expect(source.posts.map((p) => [p.title, p.postId])).toEqual([
+      ['Worth a thousand words', '19'],
+      ['Elements', '20'],
+      ['Borrowed', undefined],
+      ['Shadow', undefined],
+      ['Owner', '41'],
+      ['Twin one', undefined],
+      ['Twin two', undefined]
+    ]);
+    const first = selectPlan(planPostImport(site(), source, '2026-11-24'), 'skip');
+    const again = 'Importing this export again will add this post again, because the export gives it no ID.';
+    expect(first.posts.map((p) => [p.title, p.notes.includes(again)])).toEqual([
+      ['Worth a thousand words', false],
+      ['Elements', false],
+      ['Borrowed', true],
+      ['Shadow', true],
+      ['Owner', false],
+      ['Twin one', true],
+      ['Twin two', true]
+    ]);
+    const { after } = commit(site(), source);
+    // Imported again and skipping what is here, only the posts with no ID come in a second time.
+    const plan = planPostImport(after, await read(after), '2026-11-24');
+    expect(plan.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual(['Borrowed', 'Shadow', 'Twin one', 'Twin two']);
+    expect(plan.pages.map((p) => [p.title, !!p.existing])).toEqual([['Visit us', true]]);
+    expect(selectPlan(plan, 'skip').pages).toEqual([]);
+  });
+
   it('recognises the posts of a Markdown folder imported before by their files, and skips or updates them (#2241)', async () => {
     const dir = markdownFolder();
     const { after: first } = commit(site(), await readMarkdownFolder(dir, pages(site())));
