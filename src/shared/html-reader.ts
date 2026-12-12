@@ -497,6 +497,8 @@ const BREAKOUT = new Set([
   'ul',
   'var'
 ]);
+/** A tag's name, as a browser reads it: to a space, a slash or the tag's end. */
+const TAG_NAME = /[A-Za-z][^\s/>]*/y;
 /** A table's own parts, which start where a table is open whatever is left open in it. */
 const TABLE_PARTS = new Set(['caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th']);
 /** Where a table holds its parts: what is written straight into one of these is shown before the table. */
@@ -688,7 +690,7 @@ function parseHtml(
       continue;
     }
     // A drawing's CDATA is its text, whatever it holds, up to its own end: never in a page's own markup inside it.
-    if (dropping && drawnAt(dropping) && html.startsWith('<![CDATA[', i)) {
+    if (dropping && foreignNode(dropping) && html.startsWith('<![CDATA[', i)) {
       const end = html.indexOf(']]>', i + 9);
       i = end < 0 ? n : end + 3;
       continue;
@@ -701,14 +703,16 @@ function parseHtml(
     const closing = html[i + 1] === '/';
     const nameAt = closing ? i + 2 : i + 1;
     // A tag's name runs to a space, a slash or its end, as a browser reads it (`<textarea_widget>` is no text area).
-    const nameMatch = /^[A-Za-z][^\s/>]*/.exec(html.slice(nameAt, nameAt + 64));
+    TAG_NAME.lastIndex = nameAt;
+    const nameMatch = TAG_NAME.exec(html);
     if (!nameMatch) {
       // A "<" that starts no tag is text.
       if (!dropping) add('<');
       i++;
       continue;
     }
-    const tag = nameMatch[0].toLowerCase();
+    // Only its ASCII letters are folded, as a browser folds them (`linK`, with a Kelvin sign, is no `link`).
+    const tag = nameMatch[0].replace(/[A-Z]+/g, (c) => c.toLowerCase());
     // The attributes, up to the ">" outside quotes.
     let j = nameAt + nameMatch[0].length;
     const attrs: Record<string, string> = {};
@@ -764,6 +768,8 @@ function parseHtml(
           inner.length = at;
           continue;
         }
+        // In a page's own markup inside a drawing, an end tag of nothing open there is nothing, as a browser ignores it.
+        if (!foreignNode(dropping) && hasDrawing(dropping)) continue;
         if (tag === dropping.tag) {
           endDrop();
           continue;
@@ -931,8 +937,8 @@ function parseHtml(
  * another button.
  */
 function endsDrop(dropping: { tag: string; inner: string[] }, tag: string, inTable: boolean): boolean {
-  // Nothing in a template inside it ends it.
-  if (templated(dropping)) return false;
+  // Nothing in a template inside it ends it, nor anything in a drawing's markup (a drawing's own `<button>`).
+  if (templated(dropping) || drawnAt(dropping)) return false;
   if (dropping.tag === 'select')
     return tag === 'select' || tag === 'input' || tag === 'keygen' || tag === 'textarea' || (inTable && TABLE_PARTS.has(tag));
   return dropping.tag === 'button' && tag === 'button';
@@ -957,13 +963,36 @@ function drawnAt(dropping: { tag: string; inner: string[] }, at = dropping.inner
 
 /** How many of the elements open in a dropped element hold a page's own markup innermost, or -1 for none. */
 function pageDepth(dropping: { tag: string; inner: string[] }): number {
-  for (let keep = dropping.inner.length; keep >= 0; keep--) if (!drawnAt(dropping, keep - 1)) return keep;
-  return -1;
+  let drawn = FOREIGN.has(dropping.tag);
+  let keep = drawn ? -1 : 0;
+  dropping.inner.forEach((t, k) => {
+    if (FOREIGN.has(t)) drawn = true;
+    else if (INTEGRATION.has(t)) drawn = false;
+    if (!drawn) keep = k + 1;
+  });
+  return keep;
 }
 
 /** Whether a dropped element is, or holds open, a page's template, whose content is kept apart from the page's. */
-const templated = (dropping: { tag: string; inner: string[] }) =>
-  dropping.tag === 'template' || dropping.inner.some((t, j) => t === 'template' && !drawnAt(dropping, j - 1));
+function templated(dropping: { tag: string; inner: string[] }): boolean {
+  if (dropping.tag === 'template') return true;
+  let drawn = FOREIGN.has(dropping.tag);
+  for (const t of dropping.inner) {
+    if (t === 'template' && !drawn) return true;
+    if (FOREIGN.has(t)) drawn = true;
+    else if (INTEGRATION.has(t)) drawn = false;
+  }
+  return false;
+}
+
+/** Whether the innermost element open in a dropped element (or it, with none) is a drawing's own element. */
+function foreignNode(dropping: { tag: string; inner: string[] }): boolean {
+  const n = dropping.inner.length;
+  return n ? FOREIGN.has(dropping.inner[n - 1]) || drawnAt(dropping, n - 2) : FOREIGN.has(dropping.tag);
+}
+
+/** Whether a dropped element is a drawing or holds one open. */
+const hasDrawing = (dropping: { tag: string; inner: string[] }) => FOREIGN.has(dropping.tag) || dropping.inner.some((t) => FOREIGN.has(t));
 
 /** An element of markup read by parseMarkup: its tag in lower case, its attributes and what it holds. */
 export type MarkupElement = HElement;

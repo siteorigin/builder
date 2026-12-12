@@ -188,6 +188,19 @@ describe('the HTML reader', () => {
     );
     expect(plain('<svg><foreignObject><svg><p>in</p></svg></foreignObject></svg><p>Article</p>')).toBe('Article');
     expect(plain('<button><svg><path></svg><p>label</p></button><p>Article</p>')).toBe('Article');
+    // An end tag of nothing open in a page's markup inside a drawing is nothing; a drawing's own button ends no button;
+    // CDATA right inside a foreign object is the drawing's.
+    expect(plain('<svg><foreignObject><svg><p></svg>Hidden</p></foreignObject></svg><p>Keep</p>')).toBe('Keep');
+    expect(plain('<button><svg><template><button/>Label</template></svg></button><p>Article</p>')).toBe('Article');
+    expect(plain('<svg><foreignObject><![CDATA[></svg>Draft]]></foreignObject></svg><p>Article</p>')).toBe('Article');
+    // However long a tag's name, none of it is read as an attribute, and only its ASCII letters are folded.
+    const long = `x-${'_'.repeat(62)}hidden`;
+    expect(htmlToPlain(`<${long}>Article</${long}>`, {})).toBe('Article');
+    expect(plain('<lin\u212a>Shown</lin\u212a>')).toBe('Shown');
+    // Many templates inside a drawing are read in about the time their length takes.
+    const started = performance.now();
+    expect(plain(`<svg>${'<template>'.repeat(500)}${'<g/>'.repeat(5000)}</svg><p>ok</p>`)).toBe('ok');
+    expect(performance.now() - started).toBeLessThan(1000);
     // A tag's name runs to a space, a slash or its end: a custom element is no text area.
     expect(plain('<div><textarea_shell-widget>Shown</textarea_shell-widget></div>')).toBe('Shown');
     // A page's body breaking out of a drawing is nothing, as its head is.
