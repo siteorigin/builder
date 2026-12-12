@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { safeFetch } from '../../src/main/safe-fetch';
 import { checkHost } from '../../src/main/sources/fetch-image';
 import type { Fetch } from '../../src/main/sources/transport';
@@ -71,6 +72,10 @@ async function main() {
       const [name, env] = pair(s, '--secret');
       const value = process.env[env];
       if (!value) throw new Error(`The environment variable ${env}, which --secret names for ${name}, is not set.`);
+      if (value.length < MIN_SECRET_LENGTH)
+        throw new Error(
+          `${name} is shorter than ${MIN_SECRET_LENGTH} characters, too short to find in what the source sends: record with a longer one.`
+        );
       return [name, value];
     })
   );
