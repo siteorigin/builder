@@ -236,7 +236,7 @@ const SCENARIOS: Record<string, Scenario> = {
               text: 'Reading the home page.',
               tool: { name: 'read_page', args: { pageId: home } },
               offered: ['update_page_seo', 'apply_operations'],
-              withheld: ['update_site_brand', 'upsert_managed_component']
+              withheld: ['update_site_brand', 'upsert_managed_component', 'search_site_content', 'replace_site_text']
             },
             {
               text: 'Changing the hero heading.',

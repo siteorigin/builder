@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { modelProfile } from '@agent/models';
 import { offeredGroups, type ToolGroup } from '@agent/tool-groups';
-import { MUTATING_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
+import { asksToManagePages, MUTATING_TOOLS, toolDefinitions, toolsForRun } from '@agent/tools';
 import type { CanonicalModelRequest, ModelCapabilities, ToolDefinition } from '@agent/types';
 import type { ProjectState } from '@shared/types';
 import { call, calls, finish, setup, useTempDirs } from './helpers/agent-harness';
@@ -167,6 +167,39 @@ describe('Frontier tool disclosure', () => {
       expect(menu(more)).toEqual([]);
       expect(more.items.at(-1)).toMatchObject({ kind: 'tool_result', isError: false });
     }
+  });
+
+  it('separates a page action from a change on that page', () => {
+    for (const text of ['Rename the Services page', 'Reorder pages', 'Set About as the homepage', 'Switch the home page to About'])
+      expect(asksToManagePages(text), text).toBe(true);
+    for (const text of [
+      'Make the heading bigger on the home page',
+      'Delete this image from the page',
+      'Fix copy for the Services page',
+      'Set the home page title',
+      'Set the heading on the home page to Welcome'
+    ])
+      expect(asksToManagePages(text), text).toBe(false);
+  });
+
+  it('keeps page management and bulk replacement out of an edit to the home page search description', async () => {
+    const env = await setup([() => [group('more', 'find_replace', 'page_manage')], () => finish('Here are some suggestions.')], frontier);
+    await env.run('Improve the home page search title and search description.', { scope: 'site' });
+    const [first, more] = env.adapter.requests;
+    expect(names(first)).toContain('update_page_seo');
+    expect(names(first).join(' ')).not.toMatch(/replace_site_text|search_site_content|manage_pages|delete_page/);
+    expect(operations(first.tools).join(' ')).not.toMatch(/page\.setHome|page\.reorder/);
+    expect(menu(first)).toEqual(expect.arrayContaining(['find_replace', 'page_manage']));
+    expect(names(more)).toEqual(expect.arrayContaining(['replace_site_text', 'search_site_content']));
+    expect(operations(more.tools)).toEqual(expect.arrayContaining(['page.setHome', 'page.reorder']));
+  });
+
+  it('still opens the requested groups for a homepage switch and a separate search for words', async () => {
+    const env = await setup([() => finish('Here are the choices.')], frontier);
+    await env.run('Make About the home page. Search for “limited offer” and change the search title.', { scope: 'site' });
+    const [first] = env.adapter.requests;
+    expect(names(first)).toEqual(expect.arrayContaining(['search_site_content', 'update_page_seo']));
+    expect(operations(first.tools)).toEqual(expect.arrayContaining(['page.setHome', 'page.reorder']));
   });
 
   it('never opens unrelated operations when a single domain is requested, even for a request in another language', async () => {

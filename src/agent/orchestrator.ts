@@ -140,7 +140,9 @@ import {
   minimalTool,
   asksForBlocks,
   asksForCollection,
+  asksForSeo,
   asksToFindText,
+  asksToManagePages,
   asksForComponent,
   operationsOutside,
   pageOutside,
@@ -2989,11 +2991,8 @@ export class Orchestrator extends ConversationStore {
       collection_layouts: collectionAsked && /\b(layouts?|templates?|indexes|index|archives?)\b/i.test(gateText),
       // Convenience shortcuts only. A model can ask for any applicable domain with request_tools, in any language.
       brand: /\b(brand(?:ing)?|palette|typography|fonts?|site (?:name|title|logo))\b/i.test(gateText),
-      seo: /\b(seo|meta description|redirects?|search (?:settings|description|results?|engines?)|sitemap)\b/i.test(gateText),
-      page_manage:
-        /\b(?:rename|delete|remove|duplicate|reorder|move|copy)\b[^.!?]*\bpages?\b|\b(?:home page|header menu|change the route)\b/i.test(
-          gateText
-        ),
+      seo: asksForSeo(gateText),
+      page_manage: asksToManagePages(gateText),
       data_sources: sourceAsked,
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,

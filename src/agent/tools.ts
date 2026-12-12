@@ -1802,13 +1802,27 @@ const WEB_PAGE_TOOLS: ToolName[] = ['fetch_web_page', 'map_website'];
 const CONTENT_TOOLS: ToolName[] = ['search_site_content', 'replace_site_text'];
 const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
 
+const SEARCH_METADATA = /\bsearch\s+(?:settings|titles?|descriptions?|results?|engines?|visibility|snippets?)\b/gi;
+export const asksForSeo = (text: string): boolean =>
+  !!text.match(SEARCH_METADATA) || /\b(?:seo|meta (?:titles?|descriptions?)|redirects?|sitemap)\b/i.test(text);
+
+/** Offer page management for a page-level action. Editing something *on* the home page is an ordinary edit. */
+export function asksToManagePages(text: string): boolean {
+  if (/\b(?:header menu|change the route|(?:switch|change|set) (?:the |our |my )?home\s?page to)\b/i.test(text)) return true;
+  const actions = text.match(
+    /\b(?:rename|delete|remove|duplicate|reorder|move|copy)\b[^.!?]{0,64}?\bpages?\b|\b(?:make|set|choose)\b[^.!?]{0,64}?\bhome\s?page\b(?! (?:search|title|heading|description|image|text)\b)/gi
+  );
+  return !!actions?.some((phrase) => !/\b(?:on|from|in|to|for|of)\b/i.test(phrase));
+}
+
 /**
  * Whether a request typed into the chat asks to find words or change them wherever they are (#1948): a run that may
  * change the site is offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
  */
 export const asksToFindText = (text: string): boolean =>
   /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(
-    text
+    // A search title or a search box doesn't ask to search the site. A separate request to find words still counts.
+    text.replace(SEARCH_METADATA, ' ').replace(/\bsearch\s+(?:box|bar|field|form|button)\b/gi, ' ')
   ) ||
   // Where words are used ("Where is ‘Old Name’ used?").
   /\bwhere\b.{0,80}\b(?:used|appears?|mentioned|says?|said|written|shown)\b/i.test(text) ||
