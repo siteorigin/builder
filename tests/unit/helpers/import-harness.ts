@@ -65,8 +65,19 @@ export interface ImportSummary {
 /** JavaScript's own errors: a reader that throws one has failed, whatever its message says. */
 const CRASHES = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError];
 
-/** Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. */
-export const isRefusal = (e: unknown): e is Error => e instanceof Error && !!e.message && !CRASHES.some((E) => e instanceof E);
+/** A check of the harness's own failing inside a read: never a reader's refusal, whatever it says. */
+export class HarnessFailure extends Error {}
+
+/**
+ * Check 1: whether `e` is a reader refusing a file, with its reason, rather than a failure. A failed assertion, or a
+ * HarnessFailure, thrown inside a read is the harness's, and fails the case.
+ */
+export const isRefusal = (e: unknown): e is Error =>
+  e instanceof Error &&
+  !!e.message &&
+  !CRASHES.some((E) => e instanceof E) &&
+  !(e instanceof HarnessFailure) &&
+  e.name !== 'AssertionError';
 
 /** How long one read and plan may take, generous enough for a slow machine running other tests. */
 export const READ_LIMIT_MS = 60_000;

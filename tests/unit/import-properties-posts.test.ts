@@ -94,7 +94,8 @@ describe('the XML reader', () => {
   it('decodes every character a reference names, and keeps an entity no document declared as written', () => {
     check(
       fc.property(wellFormed({ maxLength: 20 }), xmlName, (s, entity) => {
-        const refs = [...s].map((c) => `&#x${c.codePointAt(0)!.toString(16)};`).join('');
+        // Each by its number in hexadecimal or in decimal, in turn.
+        const refs = [...s].map((c, i) => (i % 2 ? `&#${c.codePointAt(0)!};` : `&#x${c.codePointAt(0)!.toString(16)};`)).join('');
         expect(decodeXmlText(refs)).toBe(s.replace(/\u0000/g, '�'));
         if (!['lt', 'gt', 'amp', 'quot', 'apos'].includes(entity) && /^[A-Za-z][A-Za-z0-9]*$/.test(entity))
           expect(decodeXmlText(`&${entity};`)).toBe(`&${entity};`);
@@ -308,7 +309,8 @@ describe('a Markdown file’s frontmatter', () => {
 // A web page's bytes
 // ---------------------------------------------------------------------------
 
-const pageText = wellFormed({ maxLength: 200 }).filter((s) => !s.startsWith('﻿'));
+/** A page's text that names no character set of its own, which would be read in place of UTF-8. */
+const pageText = wellFormed({ maxLength: 200 }).filter((s) => !s.startsWith('\ufeff') && !/charset/i.test(s));
 
 describe('a web page’s bytes', () => {
   it('reads any bytes as text', () => {
@@ -358,7 +360,10 @@ describe('a web page’s bytes', () => {
             return false;
           }
         })();
-        expect(decodePage(b).notUtf8).toBe(!valid);
+        const read = decodePage(b);
+        expect(read.notUtf8).toBe(!valid);
+        // What can't be read is a stand-in character, never lost along with the rest.
+        if (!valid) expect(read.text).toContain('\ufffd');
       }),
       200
     );

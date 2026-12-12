@@ -422,10 +422,12 @@ export function mutateZip(
       return done(writeZip(list));
     }
     case 'ratio': {
-      // Up to 32 MB of zeros: a ratio of about a thousand to one, bounded so the fuzzer itself stays small.
+      // Up to 32 MB of zeros, beside a member already there (in its folder, so a website's ZIP file still has one top):
+      // a ratio of about a thousand to one, bounded so the fuzzer itself stays small.
       const size = (1 + rng.int(32)) * 1024 * 1024;
       const e = list[pickIndex()];
-      list.splice(rng.int(list.length + 1), 0, { name: e && rng.next() < 0.5 ? `${e.name}.big` : 'big.html', data: Buffer.alloc(size) });
+      const folder = e ? e.name.replace(/[^/]*$/, '') : '';
+      list.splice(rng.int(list.length + 1), 0, { name: `${folder}big-${rng.int(1000)}.html`, data: Buffer.alloc(size) });
       return done(writeZip(list));
     }
     case 'size': {
@@ -433,33 +435,40 @@ export function mutateZip(
       const records = directoryRecords(zip);
       if (!records.length) return done(zip);
       const r = rng.pick(records);
-      // The size it inflates to, or the size it takes, as the directory says it: zero, one more, or far more.
+      // The size it inflates to, or the size it takes, as the directory says it: zero, one more, or far more. Never the
+      // size it was.
       const field = rng.pick([20, 24]);
-      zip.writeUInt32LE(rng.pick([0, (zip.readUInt32LE(r + field) + 1) >>> 0, 0xfffffffe, 0xffffffff]), r + field);
+      const was = zip.readUInt32LE(r + field);
+      const size = rng.pick([0, (was + 1) >>> 0, 0xfffffffe, 0xffffffff]);
+      zip.writeUInt32LE(size === was ? (was + 1) >>> 0 : size, r + field);
       return done(zip);
     }
     case 'directory': {
       const zip = writeZip(list);
       const end = zip.length - 22;
+      const start = zip.readUInt32LE(end + 16);
       const records = directoryRecords(zip);
-      switch (rng.int(5)) {
+      // Each way changes at least one byte of the file.
+      switch (records.length ? rng.int(5) : rng.int(2)) {
         case 0:
           zip.writeUInt16LE((zip.readUInt16LE(end + 10) + 1 + rng.int(0xfffe)) & 0xffff, end + 10);
           break;
         case 1:
-          zip.writeUInt32LE((zip.readUInt32LE(end + 16) + 1 + rng.int(1000)) >>> 0, end + 16);
+          zip.writeUInt32LE((start + 1 + rng.int(1000)) >>> 0, end + 16);
           break;
         case 2:
-          if (records.length) zip.writeUInt32LE(0xdeadbeef, rng.pick(records));
+          zip.writeUInt32LE(0xdeadbeef, rng.pick(records));
           break;
-        case 3:
-          if (records.length) zip.writeUInt32LE(rng.pick([0xffffffff, zip.length, rng.int(zip.length)]), rng.pick(records) + 42);
+        case 3: {
+          const at = rng.pick(records) + 42;
+          const was = zip.readUInt32LE(at);
+          const offset = rng.pick([0xffffffff, zip.length, rng.int(zip.length)]);
+          zip.writeUInt32LE(offset === was ? 0xffffffff : offset, at);
           break;
+        }
         default:
-          // The directory cut off, its end record kept: as a download that lost its middle.
-          return done(
-            Buffer.concat([zip.subarray(0, zip.readUInt32LE(end + 16) + rng.int(end - zip.readUInt32LE(end + 16) + 1)), zip.subarray(end)])
-          );
+          // The directory cut off partway, its end record kept: as a download that lost its middle.
+          return done(Buffer.concat([zip.subarray(0, start + rng.int(end - start)), zip.subarray(end)]));
       }
       return done(zip);
     }

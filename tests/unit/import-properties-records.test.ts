@@ -62,6 +62,10 @@ describe('a CSV or JSON file of records', () => {
       fc.property(records, fc.stringMatching(/^[a-z]{1,8}$/), (list, key) => {
         const bare = readJsonTable('file.json', JSON.stringify(list));
         expect(readJsonTable('file.json', JSON.stringify({ [key]: list }))).toEqual(bare);
+        // Every name any record gives is a column, and every record a row.
+        expect(new Set(bare.columns)).toEqual(new Set(list.flatMap((r) => Object.keys(r))));
+        expect(bare.columns).toHaveLength(new Set(bare.columns).size);
+        expect(bare.rows).toHaveLength(list.length);
         list.forEach((r, i) =>
           bare.columns.forEach((c, n) => expect(bare.rows[i]![n], `record ${i + 1}, ${c}`).toEqual(Object.hasOwn(r, c) ? r[c] : undefined))
         );

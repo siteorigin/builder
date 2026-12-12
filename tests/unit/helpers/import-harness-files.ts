@@ -5,7 +5,7 @@
  * its review extracts it. A backup or dump of a WordPress network is read for its first site, as if the author chose it.
  * Check 6 applies too: nothing is written beside the file.
  */
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { expect } from 'vitest';
 import type { ProjectState } from '@shared/types';
@@ -18,23 +18,23 @@ import { readMarkdownFolder } from '../../../src/main/posts-import/folder';
 import { readStaticSite } from '../../../src/main/posts-import/static-site';
 import { extractSiteZip } from '../../../src/main/posts-import/site-zip';
 import { knownPosts, readerPages } from '../../../src/main/posts-import/plan';
-import type { NetworkRead, ParsedSource } from '../../../src/main/posts-import/source';
-import { checkRead, isRefusal } from './import-harness';
+import type { NetworkRead, ParsedSource, SourcePost } from '../../../src/main/posts-import/source';
+import { checkRead, HarnessFailure, isRefusal, READ_LIMIT_MS } from './import-harness';
 import { checkRecords } from './import-harness-sources';
 
 export type FileOutcome = { refused: string } | { ok: true; kind: ImportKind['kind'] };
 
-/** Every file under `dir`, with its size and time. */
-function listing(dir: string): string[] {
+/** Every file, folder and link under `dir`, with its size and time. */
+export function listing(dir: string): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
+      const st = lstatSync(p, { throwIfNoEntry: false });
+      out.push(
+        `${relative(dir, p)}${e.isDirectory() ? '/' : e.isSymbolicLink() ? ' ->' : ''} ${e.isDirectory() ? '' : (st?.size ?? '?')} ${st?.mtimeMs ?? '?'}`
+      );
       if (e.isDirectory()) walk(p);
-      else {
-        const st = statSync(p, { throwIfNoEntry: false });
-        out.push(`${relative(dir, p)} ${st?.size ?? '?'} ${st?.mtimeMs ?? '?'}`);
-      }
     }
   };
   walk(dir);
@@ -47,9 +47,9 @@ async function oneSite(
   again: (site: NetworkRead['sites'][number], network: NetworkRead) => Promise<ParsedSource | NetworkRead>
 ): Promise<ParsedSource> {
   if (!('sites' in first)) return first;
-  if (!first.sites.length) throw new Error('A network with no sites was read without a refusal.');
+  if (!first.sites.length) throw new HarnessFailure('A network with no sites was read without a refusal.');
   const site = await again(first.sites[0]!, first);
-  if ('sites' in site) throw new Error('A network read for one of its sites gave its sites again.');
+  if ('sites' in site) throw new HarnessFailure('A network read for one of its sites gave its sites again.');
   return site;
 }
 
@@ -71,19 +71,24 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
     }
     case 'wordpress': {
       const { backup, zip, dump } = kind;
-      if (backup?.format === 'duplicator')
-        return oneSite(await readDuplicator(path, pages, undefined, known, true, undefined, undefined, undefined, backup.stamp), (s) =>
-          readDuplicator(path, pages, undefined, known, true, undefined, undefined, undefined, backup.stamp, s.id)
-        );
-      if (backup?.format === 'wpress')
-        return oneSite(await readWpressBackup(path, pages, undefined, known, true, undefined, undefined, undefined, backup.stamp), (s) =>
-          readWpressBackup(path, pages, undefined, known, true, undefined, undefined, undefined, backup.stamp, undefined, s.id)
-        );
-      if (dump)
-        return oneSite(await readWordPressDump(path, pages, undefined, known, true), (s, n) =>
-          readWordPressDump(path, pages, undefined, known, true, undefined, undefined, undefined, undefined, { ...n.dump!, site: s.id })
-        );
-      return readWordPress(path, pages, undefined, known, true, undefined, undefined, undefined, zip);
+      // Posts come in batches as they are read, as the reader process sends them, the rest with the source (client.ts).
+      const batches: SourcePost[] = [];
+      const emit = (posts: SourcePost[]) => void batches.push(...posts);
+      const read: ParsedSource =
+        backup?.format === 'duplicator'
+          ? await oneSite(await readDuplicator(path, pages, emit, known, true, undefined, undefined, undefined, backup.stamp), (s) =>
+              readDuplicator(path, pages, emit, known, true, undefined, undefined, undefined, backup.stamp, s.id)
+            )
+          : backup?.format === 'wpress'
+            ? await oneSite(await readWpressBackup(path, pages, emit, known, true, undefined, undefined, undefined, backup.stamp), (s) =>
+                readWpressBackup(path, pages, emit, known, true, undefined, undefined, undefined, backup.stamp, undefined, s.id)
+              )
+            : dump
+              ? await oneSite(await readWordPressDump(path, pages, emit, known, true), (s, n) =>
+                  readWordPressDump(path, pages, emit, known, true, undefined, undefined, undefined, undefined, { ...n.dump!, site: s.id })
+                )
+              : await readWordPress(path, pages, emit, known, true, undefined, undefined, undefined, zip);
+      return batches.length ? { ...read, posts: [...batches, ...read.posts] } : read;
     }
     case 'records':
     case 'other':
@@ -99,30 +104,39 @@ async function readKind(path: string, kind: ImportKind, state: ProjectState, scr
 export async function checkImport(path: string, label: string, scratch: string): Promise<FileOutcome> {
   const around = statSync(path).isDirectory() ? path : dirname(path);
   const beside = listing(around);
-  let kind: ImportKind;
+  const started = performance.now();
+  let outcome: FileOutcome | undefined;
+  let kind: ImportKind | undefined;
   try {
     kind = await identifyImport(path);
   } catch (e) {
-    if (isRefusal(e)) return { refused: `identify: ${e.message}` };
-    throw new Error(`${label} crashed Import telling what it is: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, { cause: e });
+    if (!isRefusal(e))
+      throw new Error(`${label} crashed Import telling what it is: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, {
+        cause: e
+      });
+    outcome = { refused: `identify: ${e.message}` };
   }
-  let outcome: FileOutcome;
-  if (kind.kind === 'other') outcome = { refused: kind.looks };
+  if (!kind) {
+    // Refused while telling what it is, above.
+  } else if (kind.kind === 'other') outcome = { refused: kind.looks };
   else if (kind.kind === 'records') {
     const r = await checkRecords(kind.format, path, label);
     outcome = 'refused' in r ? r : { ok: true, kind: kind.kind };
   } else {
     const extractTo = mkdtempSync(join(scratch, 'extract-'));
+    const k = kind;
     try {
-      const r = await checkRead((state) => readKind(path, kind, state, extractTo), label);
-      outcome = 'refused' in r ? r : { ok: true, kind: kind.kind };
+      const r = await checkRead((state) => readKind(path, k, state, extractTo), label);
+      outcome = 'refused' in r ? r : { ok: true, kind: k.kind };
       // An extraction that failed leaves nothing behind.
       expect(readdirSync(extractTo), `what extracting ${label} left behind`).toEqual([]);
     } finally {
       rmSync(extractTo, { recursive: true, force: true });
     }
   }
+  // Check 2, however it ended: telling what it is included.
+  expect(performance.now() - started, `telling, reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
   // Check 6.
   expect(listing(around), `files in or beside ${label} after reading it`).toEqual(beside);
-  return outcome;
+  return outcome!;
 }

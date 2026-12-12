@@ -30,4 +30,4 @@ export const anyText = (specials: readonly string[], maxLength = 400) =>
 
 /** Characters that are each one code point and never half of one, which every encoding round trip keeps. */
 export const wellFormed = (o: { minLength?: number; maxLength?: number } = {}) =>
-  fc.string({ unit: 'binary', ...o }).filter((s) => s.isWellFormed());
+  fc.string({ unit: 'binary', ...o }).filter((s) => !/\p{Cs}/u.test(s));

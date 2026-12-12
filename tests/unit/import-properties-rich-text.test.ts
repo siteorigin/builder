@@ -11,7 +11,8 @@ import { richTextToPlain } from '@shared/richtext';
 import { notionBlocks, portableText, type LinkRead } from '../../src/main/sources/richtext';
 import { notionValue } from '../../src/main/sources/notion';
 import { readPortableText, TextRefused, writePortableText } from '../../src/main/sources/portable-text';
-import { check } from './helpers/properties';
+import { pickledValue } from '../../src/main/webflow-clipboard';
+import { check, wellFormed } from './helpers/properties';
 
 /** Any value a source's JSON may hold, with the shapes these readers look for mixed in. */
 const anyJson = fc.oneof(
@@ -113,6 +114,36 @@ const payload = (nodes: unknown[]) => ({
   meta: {}
 });
 
+/**
+ * A section Designer copies that the reader brings in: headings and paragraphs of words in a Section, and the words in
+ * the order they come. A second section may stand beside it.
+ */
+const readableSection = fc
+  .array(fc.tuple(fc.constantFrom('Heading', 'Paragraph'), fc.stringMatching(/^[A-Za-z]{1,12}( [A-Za-z]{1,12}){0,3}$/)), {
+    minLength: 1,
+    maxLength: 6
+  })
+  .map((kids) => {
+    const nodes: RawNode[] = [{ _id: 'root', type: 'Section', tag: 'section', classes: [], children: [], data: {} }];
+    kids.forEach(([type, words], i) => {
+      nodes[0]!.children!.push(`k${i}`);
+      nodes.push({ _id: `k${i}`, type, tag: type === 'Heading' ? 'h2' : 'p', classes: [], children: [`t${i}`], data: {} });
+      nodes.push({ _id: `t${i}`, text: true, v: words });
+    });
+    return { nodes, words: kids.map(([, w]) => w) };
+  });
+
+/** Every text a reading's blocks hold, in order. */
+const blockWords = (blocks: unknown): string[] =>
+  Array.isArray(blocks)
+    ? blocks.flatMap(blockWords)
+    : blocks && typeof blocks === 'object'
+      ? [
+          ...(typeof (blocks as { text?: unknown }).text === 'string' ? [(blocks as { text: string }).text] : []),
+          ...blockWords((blocks as { children?: unknown }).children)
+        ]
+      : [];
+
 describe('a section pasted from Webflow', () => {
   it('reads any value or text without throwing, refusing what is no payload with a reason', () => {
     check(
@@ -124,6 +155,17 @@ describe('a section pasted from Webflow', () => {
     );
   });
 
+  it('brings in the headings and paragraphs of a section, their words in order, from its object or its text', () => {
+    check(
+      fc.property(readableSection, ({ nodes, words }) => {
+        const r = readWebflow(payload(nodes));
+        if (!r.ok) throw new Error(r.error);
+        expect(blockWords(r.blocks)).toEqual(words);
+        expect(readWebflow(JSON.stringify(payload(nodes)))).toEqual(r);
+      })
+    );
+  });
+
   it('reads a payload the same as its text', () => {
     check(
       fc.property(designerNodes, (nodes) => {
@@ -132,51 +174,112 @@ describe('a section pasted from Webflow', () => {
     );
   });
 
-  it('refuses a payload whose elements don’t fit together: an ID twice, a child that isn’t there, or a loop', () => {
+  it('refuses a section it would bring in once its elements don’t fit together: an ID twice, a child that isn’t there, or a loop', () => {
     check(
-      fc.property(
-        designerNodes.filter((n) => n.length > 1),
-        fc.nat(),
-        fc.constantFrom('twice', 'missing', 'loop'),
-        (nodes, at, damage) => {
-          const copy = structuredClone(nodes);
-          const parents = copy.filter((n) => n.children?.length);
-          if (damage === 'twice') copy[1 + (at % (copy.length - 1))]!._id = copy[0]!._id;
-          else if (damage === 'missing' || !parents.length)
-            (parents[0] ?? copy.find((n) => !n.text) ?? copy[0]!).children = ['no-such-node'];
-          else {
-            // The first element with a child is made a child of that child's own subtree, its last element.
-            const top = parents[0]!;
-            const below = (id: string): RawNode[] => {
-              const n = copy.find((x) => x._id === id)!;
-              return [n, ...(n.children ?? []).flatMap(below)];
-            };
-            const inner = below(top.children![0]!).filter((n) => !n.text);
-            const holder = inner.at(-1) ?? copy.find((n) => n._id === top.children![0])!;
-            if (holder.text) holder.text = undefined;
-            holder.children = [...(holder.children ?? []), top._id];
-          }
-          expect(readWebflow(payload(copy)).ok).toBe(false);
-        }
-      )
+      fc.property(readableSection, readableSection, fc.nat(), fc.constantFrom('twice', 'missing', 'loop'), (one, other, at, damage) => {
+        // A good section beside the damaged one, renamed so the two share no ID.
+        const beside = other.nodes.map((n) => ({
+          ...n,
+          _id: `b-${n._id}`,
+          ...(n.children ? { children: n.children.map((c) => `b-${c}`) } : {})
+        }));
+        const nodes = [...structuredClone(one.nodes), ...beside];
+        expect(readWebflow(payload(nodes)).ok, 'the payload before it is damaged').toBe(true);
+        const kid = nodes[1 + 2 * (at % ((one.nodes.length - 1) / 2))]!;
+        if (damage === 'twice') kid._id = 'root';
+        else if (damage === 'missing') kid.children = ['no-such-node'];
+        // The section made a child of its own heading or paragraph.
+        else kid.children = [...kid.children!, 'root'];
+        const r = readWebflow(payload(nodes));
+        expect(r.ok, damage).toBe(false);
+        if (!r.ok) expect(r.error).toMatch(/damaged/);
+      })
     );
   });
 
-  it('refuses elements nested deeper than its limit', () => {
+  it('takes elements nested as deep as its limit, and refuses one level deeper', () => {
+    const chain = (depth: number) => [
+      ...Array.from({ length: depth - 1 }, (_, i) => ({
+        _id: `d${i}`,
+        type: 'Block',
+        tag: 'div',
+        classes: [],
+        children: [`d${i + 1}`],
+        data: {}
+      })),
+      { _id: `d${depth - 1}`, type: 'Paragraph', tag: 'p', classes: [], children: ['words'], data: {} },
+      { _id: 'words', text: true, v: 'Deep down' }
+    ];
     check(
       fc.property(fc.integer({ min: 1, max: 20 }), (extra) => {
-        const depth = WEBFLOW_LIMITS.depth + extra;
-        const nodes = Array.from({ length: depth }, (_, i) => ({
-          _id: `d${i}`,
-          type: 'Block',
-          tag: 'div',
-          classes: [],
-          children: i + 1 < depth ? [`d${i + 1}`] : [],
-          data: {}
-        }));
-        expect(readWebflow(payload(nodes)).ok).toBe(false);
+        expect(readWebflow(payload(chain(WEBFLOW_LIMITS.depth - extra))).ok).toBe(true);
+        expect(readWebflow(payload(chain(WEBFLOW_LIMITS.depth + extra))).ok).toBe(false);
       }),
       10
+    );
+  });
+});
+
+/** Web custom data as Chromium writes it: the payload's size, how many types, then each type and its value in UTF-16. */
+function pickle(entries: Array<[string, string]>): Uint8Array {
+  const parts: number[] = [];
+  const u32 = (n: number) => parts.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255);
+  const str = (s: string) => {
+    u32(s.length);
+    for (let i = 0; i < s.length; i++) parts.push(s.charCodeAt(i) & 255, s.charCodeAt(i) >>> 8);
+    while (parts.length % 4) parts.push(0);
+  };
+  u32(0);
+  u32(entries.length);
+  for (const [type, value] of entries) {
+    str(type);
+    str(value);
+  }
+  const bytes = new Uint8Array(parts);
+  new DataView(bytes.buffer).setUint32(0, bytes.length - 4, true);
+  return bytes;
+}
+
+describe('Webflow’s paste on the clipboard, in Chromium’s web custom data', () => {
+  const entries = fc
+    .uniqueArray(fc.tuple(fc.stringMatching(/^[a-z]{1,8}\/[a-z.+-]{1,12}$/), wellFormed({ maxLength: 300 })), {
+      minLength: 3,
+      maxLength: 6,
+      selector: ([t]) => t
+    })
+    .chain((list) => fc.tuple(fc.constant(list), fc.nat({ max: list.length - 1 })));
+
+  it('finds a type’s value wherever it is among the others', () => {
+    check(
+      fc.property(entries, ([list, i]) => {
+        const [type, value] = list[i]!;
+        expect(pickledValue(pickle(list), type)).toEqual({ length: value.length, head: value.slice(0, 200), text: value });
+        expect(pickledValue(pickle(list), 'no/such-type')).toBeNull();
+      })
+    );
+  });
+
+  it('never claims a whole value from bytes cut short, wherever they are cut', () => {
+    check(
+      fc.property(entries, fc.nat(), ([list, i], cut) => {
+        const [type, value] = list[i]!;
+        const bytes = pickle(list);
+        const got = pickledValue(bytes.subarray(0, cut % (bytes.length + 1)), type);
+        if (got === null) return;
+        expect(got.length).toBe(value.length);
+        // Cut inside a character of two halves, the head ends in a stand-in for it: only ever sniffed and stamped.
+        expect(value.startsWith(got.head.replace(/\ufffd$/, ''))).toBe(true);
+        if (got.text !== null) expect(got.text).toBe(value);
+      })
+    );
+  });
+
+  it('reads any bytes without throwing', () => {
+    check(
+      fc.property(fc.uint8Array({ maxLength: 200 }), fc.string({ maxLength: 12 }), (bytes, type) => {
+        pickledValue(bytes, type);
+      }),
+      200
     );
   });
 });
@@ -232,15 +335,32 @@ describe('Portable Text', () => {
     );
   });
 
-  it('writes back text read and left as it was, reading the same again', () => {
+  it('reads every document it is given as text to edit, its words in order', () => {
     check(
       fc.property(ptDoc, (doc) => {
         const read = readPortableText(doc);
-        if (!read) return;
+        expect(read, 'the draft of a document of paragraphs').not.toBeNull();
+        expect(read!.kept).toEqual([]);
+        expect(richTextToPlain(read!.runs.flat())).toBe(words(doc).join('\n\n'));
+      })
+    );
+  });
+
+  it('writes back text left as it was, reading the same again, and an edit as the author made it', () => {
+    check(
+      fc.property(ptDoc, fc.stringMatching(/^[A-Za-z]{1,12}$/), (doc, added) => {
+        const read = readPortableText(doc)!;
         let n = 0;
-        const written = writePortableText(doc, read, () => `k${++n}`);
+        const same = writePortableText(doc, read, () => `k${++n}`);
+        expect(readPortableText(same)).toEqual(read);
+        // A paragraph added at the end: the rest as it was, and the new one's words after them.
+        const edited = { ...read, runs: [[...read.runs[0]!, { type: 'p' as const, spans: [{ text: added }] }], ...read.runs.slice(1)] };
+        const written = writePortableText(doc, edited, () => `k${++n}`);
         expect(written).not.toBeNull();
-        expect(readPortableText(written)).toEqual(read);
+        expect(written).not.toEqual(doc);
+        expect(richTextToPlain(readPortableText(written)!.runs.flat())).toBe([...words(doc), added].join('\n\n'));
+        // The document it was written from is left as it was.
+        expect(readPortableText(doc)).toEqual(read);
       })
     );
   });
@@ -248,8 +368,7 @@ describe('Portable Text', () => {
   it('writes text into any value or refuses it, never throwing anything else', () => {
     check(
       fc.property(anyJson, ptDoc, (orig, doc) => {
-        const read = readPortableText(doc);
-        if (!read) return;
+        const read = readPortableText(doc)!;
         let n = 0;
         try {
           writePortableText(orig, read, () => `k${++n}`);

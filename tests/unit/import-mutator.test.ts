@@ -30,6 +30,17 @@ const SEEDS: Record<MutantFormat, string> = {
   binary: '\u0000\u0001PK\u0003\u0004 bytes'
 };
 
+/** The names a ZIP file's central directory gives, in order. */
+function directoryNames(zip: Buffer): string[] {
+  const out: string[] = [];
+  for (let i = zip.readUInt32LE(zip.length - 6); zip.readUInt32LE(i) === 0x02014b50;) {
+    const n = zip.readUInt16LE(i + 28);
+    out.push(zip.subarray(i + 46, i + 46 + n).toString('utf8'));
+    i += 46 + n + zip.readUInt16LE(i + 30) + zip.readUInt16LE(i + 32);
+  }
+  return out;
+}
+
 /** A ZIP file's bytes, as the app's reader takes them. */
 const source = (zip: Buffer): ZipSource => ({
   size: zip.length,
@@ -53,6 +64,8 @@ describe('the import mutator', () => {
     expect(run(5558)).toEqual([577099, 488400, 684573, 594361, 453765]);
     expect(caseSeed(5558, 'case', 1)).toBe(caseSeed(5558, 'case', 1));
     expect(caseSeed(5558, 'case', 1)).not.toBe(caseSeed(5558, 'case', 2));
+    expect(caseSeed(5558, 'case', 1)).not.toBe(caseSeed(5558, 'other', 1));
+    expect(caseSeed(5558, 'case', 1)).not.toBe(caseSeed(5559, 'case', 1));
   });
 
   for (const [format, seedText] of Object.entries(SEEDS) as Array<[MutantFormat, string]>)
@@ -156,19 +169,37 @@ describe('the import mutator', () => {
     await archive.close();
   });
 
-  it('breaks a ZIP file each way, the same way for the same seed', () => {
+  it('breaks a ZIP file each way, the same way for the same seed, always changing it', async () => {
     const entries = [
       { name: 'site/index.html', data: Buffer.from('<h1>Home</h1>') },
       { name: 'site/about.html', data: Buffer.from('<h1>About</h1>') }
     ];
+    const whole = writeZip(entries);
     for (const mutation of ZIP_MUTATIONS)
-      for (let n = 0; n < 10; n++) {
+      // A high-ratio member is megabytes to compress: two of those are enough here, the slow suite makes the rest.
+      for (let n = 0; n < (mutation === 'ratio' ? 2 : 12); n++) {
         const a = mutateZip(entries, seededRandom(n), mutation);
         expect(a.zipMutation).toBe(mutation);
+        expect(a.bytes.equals(whole), `${mutation} ${n} changed the ZIP file`).toBe(false);
         expect(a.bytes.equals(mutateZip(entries, seededRandom(n), mutation).bytes), `${mutation} ${n}`).toBe(true);
       }
-    // A hostile name, as written.
-    const named = mutateZip(entries, seededRandom(2), 'names').bytes.toString('latin1');
-    expect(HOSTILE_NAMES.some((h) => h && named.includes(Buffer.from(h).toString('latin1')))).toBe(true);
+    // What each way of building one leaves, read by the app's reader.
+    const read = async (zip: Buffer) => (await readZipArchive(source(zip))).members;
+    const link = await read(mutateZip(entries, seededRandom(1), 'link').bytes);
+    expect(link.some((m) => m.special)).toBe(true);
+    const big = (await read(mutateZip(entries, seededRandom(1), 'ratio').bytes)).find((m) => /big-\d+\.html$/.test(m.path))!;
+    expect(big.path.startsWith('site/')).toBe(true);
+    expect(big.size / big.compressedSize).toBeGreaterThan(500);
+    // A hostile name, written in the central directory in a member's place.
+    for (let n = 0; n < 6; n++) {
+      const names = directoryNames(mutateZip(entries, seededRandom(n), 'names').bytes);
+      expect(
+        names.filter((name) => !entries.some((e) => e.name === name)),
+        `names ${n}`
+      ).toHaveLength(1);
+      expect(
+        names.filter((name) => !entries.some((e) => e.name === name)).every((name) => HOSTILE_NAMES.some((h) => name.endsWith(h)))
+      ).toBe(true);
+    }
   });
 });

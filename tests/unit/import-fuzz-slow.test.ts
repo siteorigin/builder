@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { corpusCases, corpusManifest, corpusPath, type CorpusFile } from './helpers/import-corpus';
 import { checkCase, checkFile } from './helpers/import-harness';
 import { checkRecords, feedChecker } from './helpers/import-harness-sources';
-import { checkImport } from './helpers/import-harness-files';
+import { checkImport, listing } from './helpers/import-harness-files';
 import type { ImportKind } from '../../src/main/import-kind';
 import {
   caseSeed,
@@ -61,34 +61,52 @@ const tally = (): Tally => ({ imported: 0, refused: 0, failures: [] });
 /** A mutant's ID as a folder name. */
 const folderName = (id: string) => id.replace(/[^\w.-]+/g, '_').slice(-120);
 
+/** How many mutants ran: with IMPORT_FUZZ_ONLY, one, or its ID matched none (a typo, say) and the run fails. */
+let ran = 0;
+afterAll(() => {
+  if (ONLY) expect(ran, `mutants IMPORT_FUZZ_ONLY='${ONLY}' names`).toBe(1);
+});
+
+/** Whether a group whose IDs all start with `prefix` has a mutant to run: every group does, unless one is asked for. */
+const wanted = (prefix: string) => !ONLY || ONLY.startsWith(prefix);
+
 /**
- * Run one mutant: `make` builds it from its seed's random numbers and writes it at a path in a folder of its own, and
- * `check` imports it. The folder is removed when the check passes and kept, named in the failure, when it doesn't.
+ * Run one mutant: `make` builds it from its seed's random numbers, `stage` puts it in a folder of its own (by default
+ * as file `name`) and says what to import, and `check` imports that. Check 6 holds for every mutant: the folder holds
+ * the same after the check as before it. The folder is removed when the check passes and kept, named in the failure,
+ * when it doesn't.
  */
 async function trial(
   t: Tally,
   id: string,
   make: (rng: ReturnType<typeof seededRandom>) => Mutant & { zipMutation?: string },
   name: string,
-  check: (file: string, bytes: Buffer) => Promise<{ refused: string } | { ok: true }>
+  check: (path: string, bytes: Buffer) => Promise<{ refused: string } | { ok: true }>,
+  stage: (dir: string, bytes: Buffer) => string = (dir, bytes) => {
+    writeFileSync(join(dir, name), bytes);
+    return join(dir, name);
+  }
 ): Promise<void> {
   if (ONLY && id !== ONLY) return;
+  ran++;
   const seed = caseSeed(RUN, id);
   const m = make(seededRandom(seed));
   const dir = join(OUT, folderName(id));
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, name);
-  writeFileSync(file, m.bytes);
+  const path = stage(dir, m.bytes);
   try {
-    const r = await check(file, m.bytes);
+    const before = listing(dir);
+    const r = await check(path, m.bytes);
+    // Check 6.
+    expect(listing(dir), `files in or beside ${id} after reading it`).toEqual(before);
     if ('refused' in r) t.refused++;
     else t.imported++;
     rmSync(dir, { recursive: true, force: true });
   } catch (e) {
     t.failures.push(
       `${id} (run ${RUN}, seed ${seed}, ${m.zipMutation ?? m.mutation}): ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n` +
-        `  input: ${file}\n  replay: IMPORT_FUZZ_SEED=${RUN} IMPORT_FUZZ_ONLY='${id}' npx vitest run --project slow tests/unit/import-fuzz-slow.test.ts`
+        `  input: ${path}\n  replay: IMPORT_FUZZ_SEED=${RUN} IMPORT_FUZZ_ONLY='${id}' npx vitest run --project slow tests/unit/import-fuzz-slow.test.ts`
     );
   }
 }
@@ -126,14 +144,14 @@ async function markdownMutant(t: Tally, file: CorpusFile, path: string, id: stri
     t,
     id,
     (rng) => mutate(readFileSync(join(path, post)), 'markdown', rng, nth('markdown', `${file.suite}/${file.path}`, n)),
-    'mutant.md',
-    async (mutant, bytes) => {
-      // The folder, copied beside the mutant, with the mutant in its post's place.
-      const folder = join(mutant, '..', 'folder');
+    'folder',
+    (folder) => checkFile('markdown-folder', folder, `${id} (${post})`),
+    // The folder, copied, with the mutant in its post's place.
+    (dir, bytes) => {
+      const folder = join(dir, 'folder');
       cpSync(path, folder, { recursive: true });
       writeFileSync(join(folder, post), bytes);
-      rmSync(mutant);
-      return checkFile('markdown-folder', folder, `${id} (${post})`);
+      return folder;
     }
   );
 }
@@ -208,8 +226,9 @@ describe('the import fuzzer', () => {
   it(`reads ${PER_FILE} mutants of each whole file of the corpus without a crash`, { timeout: 900_000 }, async () => {
     const t = tally();
     for (const file of manifest.files) {
-      const path = await corpusPath(manifest, file);
       const name = `${file.suite ?? 'repo'}/${file.path}`;
+      if (!wanted(`file:${name}#`)) continue;
+      const path = await corpusPath(manifest, file);
       for (let n = 0; n < PER_FILE; n++) {
         const id = `file:${name}#${n}`;
         if (file.reader === 'markdown-folder') await markdownMutant(t, file, path, id, n);
@@ -232,10 +251,12 @@ describe('the import fuzzer', () => {
 
   for (const entry of manifest.cases)
     it(`reads a mutant of every case of ${entry.suite}/${entry.path} without a crash`, { timeout: 900_000 }, async () => {
+      if (!wanted('case:')) return;
       const t = tally();
       const checkFeed = entry.reader === 'feed' ? await feedChecker() : undefined;
       for (const c of corpusCases(entry)) {
-        const id = `case:${c.label}`;
+        // Named with forward slashes on every system, so a replay's ID is the same everywhere.
+        const id = `case:${c.label.replaceAll('\\', '/')}`;
         const format: MutantFormat =
           entry.reader === 'web-page' ? 'html' : entry.reader === 'feed' ? 'xml' : entry.reader === 'csv' ? 'csv' : 'json';
         // A case read from its own file is mutated as its bytes, so bytes that are not UTF-8 stay as they are.
@@ -259,6 +280,7 @@ describe('the import fuzzer', () => {
 
   for (const seed of ARCHIVES)
     it(`imports ${PER_ARCHIVE} mutants of ${seed.label} without a crash`, { timeout: 900_000 }, async () => {
+      if (!wanted(`archive:${seed.label}#`)) return;
       // The seed itself first: Import takes it as what it is, and reads it whole.
       const dir = join(SCRATCH, 'seed');
       mkdirSync(dir, { recursive: true });

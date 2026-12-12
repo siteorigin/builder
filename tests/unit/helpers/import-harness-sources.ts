@@ -4,7 +4,8 @@
  * harness (import-harness.ts):
  *
  * 1. the read ends with records, or a refusal saying why: never one of JavaScript's own errors, nor a sync that fails
- *    without a reason. A record the engine can't write as an entry stops a sync, as the app's sync is stopped, saying why;
+ *    without a reason. A record whose text is longer than an entry takes stops a sync, as the app's sync is stopped,
+ *    saying why (#5577);
  * 2. reading and planning finish within a time limit;
  * 3. applying the plan adds no diagnostic that blocks saving;
  * 4. the same feed again changes nothing: a second sync plans nothing. A file of records is only known again by a
@@ -53,13 +54,17 @@ const entryCount = (s: ProjectState, collectionId: string) => Object.keys(s.coll
  */
 export async function checkRecords(format: RecordFormat, file: string, label: string): Promise<CaseOutcome> {
   const started = performance.now();
+  const refused = (why: string): CaseOutcome => {
+    expect(performance.now() - started, `reading ${label}`).toBeLessThan(READ_LIMIT_MS);
+    return { refused: why };
+  };
   const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
-  if (!read.ok) return { refused: read.problem };
+  if (!read.ok) return refused(read.problem);
   let table;
   try {
     table = readRecordTable(label, read.text, format);
   } catch (e) {
-    if (isRefusal(e)) return { refused: e.message };
+    if (isRefusal(e)) return refused(e.message);
     throw new Error(`${label} crashed the ${format} reader: ${String(e)}`, { cause: e });
   }
   const fields = Object.fromEntries(
@@ -71,7 +76,7 @@ export async function checkRecords(format: RecordFormat, file: string, label: st
   const mapping: RecordMapping = table.columns.map((_, i): RecordTarget => (i === 0 ? 'title' : `field:f${i}`));
   const plan = planRecordImport(state, 'records', table, mapping, 'skip');
   expect(performance.now() - started, `reading and planning ${label}`).toBeLessThan(READ_LIMIT_MS);
-  if (plan.problems.length) return { refused: plan.problems.join(' ') };
+  if (plan.problems.length) return refused(plan.problems.join(' '));
   const after = applyOperations(
     state,
     checked(
@@ -94,6 +99,9 @@ export async function checkRecords(format: RecordFormat, file: string, label: st
   expect(added, `entries importing ${label} again added`).toBe(mapping.includes('slug') ? 0 : entryCount(after, 'records'));
   return { ok: true, entries: entryCount(after, 'records') };
 }
+
+/** The engine's refusal of an entry's text longer than it takes (values.ts), which a sync doesn't cut to fit yet (#5577). */
+const TEXT_TOO_LONG = /: text is too long: it (?:is longer than [\d,]+ characters|has more than \d+ paragraphs, headings and lists)\.$/;
 
 /** Where a feed is served from, to the sync as to the reader. */
 export const FEED_URL = 'https://feeds.example.com/corpus.xml';
@@ -137,6 +145,7 @@ export async function feedChecker() {
     // Check 1: a sync that fails says why; one that fails with no reason met an error nothing expected.
     if (!r.ok) {
       if (r.code === 'failed' && !r.detail) throw new Error(`${label} failed the feed sync with no reason`);
+      expect(performance.now() - started, `syncing ${label}`).toBeLessThan(READ_LIMIT_MS);
       return { refused: `${r.code}: ${r.detail ?? ''}` };
     }
     const plan = planSourceSync(project, source, r.records, SYNCED_AT);
@@ -159,12 +168,15 @@ export async function feedChecker() {
     })) as EditOperation[];
     const ids = new Map(keys.map((key, i) => [key, `a_feed${i}`]));
     const withPictures = applyOperations(project, checked(assets, label)).state;
+    const ops = checked(syncOperations(plan, withPictures, ids), label);
     let after: ProjectState;
     try {
-      after = applyOperations(withPictures, checked(syncOperations(plan, withPictures, ids), label), grant).state;
+      after = applyOperations(withPictures, ops, grant).state;
     } catch (e) {
-      // A record the engine can't write as an entry (its text too long, say) stops the sync, which says why (sync.ts).
-      if (e instanceof EngineError) return { refused: `not synced: ${e.message.replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+      // A record whose text is longer than an entry takes stops the whole sync, which says why, as the app's sync does
+      // (sync.ts): #5577. Any other refusal by the engine is a plan it should never have made.
+      if (e instanceof EngineError && TEXT_TOO_LONG.test(e.message))
+        return { refused: `not synced (#5577): ${e.message.replace(/^Operation \d+ \([\w.]+\): /, '')}` };
       throw e;
     }
     noBlocking(withPictures, after, `syncing ${label}`);
