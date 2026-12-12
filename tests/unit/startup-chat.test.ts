@@ -198,6 +198,72 @@ async function started(chat: ReturnType<typeof harness>['chat'], text: string, m
 }
 
 describe('a startup chat run', () => {
+  it('uses the actual response allowance and keeps text-only requests inside the model window', async () => {
+    const large = new FakeAdapter([said('Welcome.')], { contextWindowTokens: 1_048_576, maxOutputTokens: 131_072 });
+    const h = harness({ configured: large });
+    await h.ended(await started(h.chat, 'My studio'));
+    expect(large.requests[0].maxOutputTokens).toBe(131_072);
+
+    const small = new FakeAdapter([calls('', ['search_designs', { query: 'business' }]), said('A studio.')], {
+      contextWindowTokens: 8192,
+      maxOutputTokens: 32_768
+    });
+    const local = harness({ bundled: { adapter: small, state: 'ready' } });
+    expect(await local.ended(await started(local.chat, 'My business'))).toMatchObject({ type: 'answer' });
+    expect(small.requests).toHaveLength(2);
+    for (const r of small.requests) {
+      expect(r.maxOutputTokens).toBe(8192 - estimateRequestTokens(r.system, r.tools, r.items));
+      expect(r.maxOutputTokens).toBeGreaterThan(4096);
+    }
+  });
+
+  it('keeps the provider out of a request when the text alone would overflow', async () => {
+    const adapter = new FakeAdapter([said('Too large.')], { contextWindowTokens: 512, maxOutputTokens: 4096 });
+    const h = harness({ configured: adapter });
+    expect(await h.ended(await started(h.chat, 'Studio'))).toMatchObject({ type: 'failed', error: { code: 'limit' } });
+    expect(adapter.requests).toHaveLength(0);
+    expect(h.chat.state().messages).toEqual([]);
+  });
+
+  it('makes room for the latest design details without splitting an earlier call from its result', async () => {
+    let count = 0;
+    const specs: StartupChatTool = {
+      definition: { name: 'read_specs', description: 'Get details.', parameters: { type: 'object', properties: {} } },
+      run: async () => ({ ok: true, content: { version: ++count, details: 'a'.repeat(9600) } })
+    };
+    const base = estimateRequestTokens(STARTUP_SYSTEM_PROMPT, [...startupDesignToolDefinitions(), specs.definition], []);
+    const adapter = new FakeAdapter([calls('', ['read_specs', {}]), calls('', ['read_specs', {}]), said('Studio fits.')], {
+      contextWindowTokens: base + 4000
+    });
+    const h = harness({ configured: adapter, tools: [specs] });
+    expect(await h.ended(await started(h.chat, 'My studio'))).toMatchObject({ type: 'answer' });
+    expect(adapter.requests).toHaveLength(3);
+    const sent = adapter.requests[2];
+    const [question, call, result] = sent.items;
+    expect(sent.items).toHaveLength(3);
+    expect(question).toEqual({ kind: 'user', text: 'My studio' });
+    if (call.kind !== 'assistant' || result.kind !== 'tool_result') throw new Error('Missing the most recent design.');
+    expect(call.toolCalls[0].id).toBe(result.callId);
+    expect(JSON.parse(result.content)).toMatchObject({ version: 2 });
+    expect(estimateRequestTokens(sent.system, sent.tools, sent.items) + sent.maxOutputTokens).toBe(base + 4000);
+  });
+
+  it('keeps checked recommendations if the latest details alone leave no room for a reply', async () => {
+    const specs: StartupChatTool = {
+      definition: { name: 'read_specs', description: 'Get details.', parameters: { type: 'object', properties: {} } },
+      run: async () => ({ ok: true, content: { details: 'a'.repeat(30000) } })
+    };
+    const adapter = new FakeAdapter(
+      [calls('', ['recommend_designs', { designs: [BUSINESS] }]), calls('', ['read_specs', {}]), said('Too large.')],
+      { contextWindowTokens: 6000 }
+    );
+    const h = harness({ configured: adapter, tools: [specs] });
+    expect(await h.ended(await started(h.chat, 'My business'))).toMatchObject({
+      type: 'answer',
+      message: { recommendations: [{ kitId: 'business' }] }
+    });
+    expect(adapter.requests).toHaveLength(2);
+  });
   it('streams text, tool steps and an answer with checked recommendations, with no project open', async () => {
     const adapter = new FakeAdapter([
       calls('Let me look.', ['search_designs', { query: 'business' }]),
@@ -576,6 +642,9 @@ describe('a startup chat run', () => {
     expect(last).toMatchObject({ type: 'failed', error: { code: 'limit' } });
     expect(adapter.requests).toHaveLength(MAX_MODEL_STEPS);
     expect(adapter.requests.at(-1)?.system).toContain('without calling a tool');
+    expect(adapter.requests.at(-1)?.tools).toEqual([]);
+    expect(adapter.requests.at(-1)?.stableTools).toBe(0);
+    expect(adapter.requests[4].tools).toEqual([]);
     expect(adapter.requests[0].system).toBe(STARTUP_SYSTEM_PROMPT);
     // Every call past the limit is answered with a refusal the model can't retry.
     const results = adapter.requests.at(-1)!.items.flatMap((i) => (i.kind === 'tool_result' ? [JSON.parse(i.content)] : []));

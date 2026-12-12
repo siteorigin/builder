@@ -71,6 +71,8 @@ export function envelopeSchema(tools: ToolDefinition[], opts: { compact?: boolea
  * signature and its brief: the system prompt above it does not describe the tools again.
  */
 export function envelopeInstructions(tools: ToolDefinition[]): string {
+  if (!tools.length)
+    return `\n\nAnswer now with one JSON object: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}`;
   const { types, tools: sigs } = signatures(tools.map((t) => toStrictSchema(t.parameters)));
   const open = [...types, ...sigs].some((s) => /(?<![\w-])json(?![\w-])|json-object/.test(s));
   const lines = tools.map((t, i) => {

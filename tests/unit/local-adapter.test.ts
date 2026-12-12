@@ -1329,6 +1329,27 @@ describe('constrained JSON', () => {
     expect(doneOf(await run(adapter()))).toMatchObject({ stopReason: 'end', text: 'Updated the headline.', toolCalls: [] });
   });
 
+  it('withdraws the last tool without switching a constrained conversation to native calls', async () => {
+    server.script(envelopeReply('read_page', { pageId: 'home' }), envelopeReply('finish', { message: 'Home.' }));
+    const a = adapter();
+    const done = doneOf(await run(a));
+    const answer = await run(a, {
+      tools: [],
+      items: [
+        { kind: 'user', text: 'Which page?' },
+        { kind: 'assistant', text: done.text, toolCalls: done.toolCalls, providerData: done.providerData },
+        { kind: 'tool_result', callId: done.toolCalls[0].id, name: 'read_page', content: '{"title":"Home"}' }
+      ]
+    });
+    expect(doneOf(answer)).toMatchObject({ stopReason: 'end', text: 'Home.', toolCalls: [] });
+    const { messages, response_format } = posts()[1].body;
+    expect(response_format.json_schema.schema).toEqual(envelopeSchema([], { compact: true }));
+    expect(messages[0].content).toContain('"tool":"finish"');
+    expect(messages[0].content).not.toContain('read_page');
+    expect(messages[3]).toMatchObject({ role: 'user', content: expect.stringContaining('Result of read_page') });
+    expect(() => renderStrictTemplate(messages)).not.toThrow();
+  });
+
   it('replays the exact envelope and sends tool results as user messages', async () => {
     server.script(envelopeReply('set_value', { value: { $json: '[1]' } }), envelopeReply('finish', { message: 'Done.' }));
     const a = adapter();

@@ -69,8 +69,6 @@ export const MAX_MODEL_STEPS = 6;
 export const MAX_TOOL_CALLS = 12;
 /** The most answered exchanges a run sends again, before the context window cuts them further. */
 const REPLAYED_EXCHANGES = 8;
-/** The most tokens an answer may take, whatever the model allows. */
-const MAX_OUTPUT_TOKENS = 4096;
 /** How much of the model's context window a request may fill before older exchanges are left out. */
 const CONTEXT_SHARE = 0.75;
 
@@ -255,8 +253,10 @@ export function createStartupChat(deps: StartupChatDeps) {
     // A model on the minimal prompt profile is sent its tools' parameters without their descriptions (#5499), as the
     // editor's chat sends them; each tool keeps its own description here, which the welcome chat's prompt leans on.
     const tools = caps.prompt === 'minimal' ? defined.map((t) => ({ ...t, parameters: withoutDescriptions(t.parameters) })) : defined;
-    const maxOutputTokens = Math.min(caps.maxOutputTokens, MAX_OUTPUT_TOKENS);
-    const room = Math.max(0, caps.contextWindowTokens * CONTEXT_SHARE - maxOutputTokens);
+    const { maxOutputTokens, contextWindowTokens } = caps;
+    // A model's maximum reply can be as large as the allocated window. Reserve at most
+    // a quarter of the window when replaying history, then fit the actual reply at each step.
+    const room = Math.max(0, contextWindowTokens * CONTEXT_SHARE - Math.min(maxOutputTokens, Math.floor(contextWindowTokens / 4)));
     const current: CanonicalItem = { kind: 'user', text: run.user.text };
     // A conversation holding messages answered on this computer goes to a model elsewhere only when the author has been
     // told which, and agreed, for the whole conversation as it was: an answer since may repeat what one before it said,
@@ -303,34 +303,49 @@ export function createStartupChat(deps: StartupChatDeps) {
      * (the first `seen` items) are left out, oldest first, but never the latest picture; and whatever still leaves no room
      * for an answer is left out too, oldest first. Each result says why. The answer asked for fits beside what is left.
      */
-    const fitPictures = (request: CanonicalModelRequest, seen: number) => {
-      const size = () => estimateRequestTokens(request.system, tools, items, constrained, !!caps.sharedSchemas);
+    const fitStep = (request: CanonicalModelRequest, seen: number) => {
+      const size = () => estimateRequestTokens(request.system, request.tools, items, constrained, !!caps.sharedSchemas);
+      const minimum = Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens);
       const pictured = items.flatMap((item, i) => (item.kind === 'tool_result' && item.image ? [{ item, seen: i < seen }] : []));
       for (const p of pictured.slice(0, -1)) {
         if (size() <= room) break;
         if (p.seen) dropPicture(p.item, PICTURE_LEFT_OUT);
       }
       for (const p of pictured) {
-        if (caps.contextWindowTokens - size() >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) break;
+        if (contextWindowTokens - size() >= minimum) break;
         dropPicture(p.item, p.seen ? PICTURE_LEFT_OUT : PICTURE_NO_ROOM);
       }
-      // A request still carrying pictures asks for no longer an answer than the window has room for beside them, as the
-      // editor's chat asks (applyContextBudget): a provider counting the two together would refuse it otherwise.
-      if (pictured.some((p) => p.item.kind === 'tool_result' && p.item.image))
-        request.maxOutputTokens = Math.max(1, Math.min(maxOutputTokens, caps.contextWindowTokens - size()));
+      // Search results can fill the window on their own. Keep the current question and complete
+      // call/result groups. Drop entire earlier exchanges and only then superseded search steps.
+      while (items[0] !== current && contextWindowTokens - size() < minimum) items.splice(0, 2);
+      while (contextWindowTokens - size() < minimum) {
+        const first = items.indexOf(current) + 1;
+        const next = items.findIndex((item, index) => index > first && item.kind === 'assistant');
+        if (next < 0) break;
+        items.splice(first, next - first);
+      }
+      request.maxOutputTokens = Math.min(maxOutputTokens, contextWindowTokens - size());
+      return request.maxOutputTokens >= minimum;
     };
     for (let step = 1; step <= MAX_MODEL_STEPS; step++) {
+      const final = step === MAX_MODEL_STEPS || calls >= MAX_TOOL_CALLS;
+      const available = final ? [] : tools;
       const request: CanonicalModelRequest = {
         model: model.id,
-        // The last request may not call a tool: it is told so after the instructions, which stay as they were.
-        system: step === MAX_MODEL_STEPS ? `${STARTUP_SYSTEM_PROMPT}\n${LAST_STEP}` : STARTUP_SYSTEM_PROMPT,
+        system: final ? `${STARTUP_SYSTEM_PROMPT}\n${LAST_STEP}` : STARTUP_SYSTEM_PROMPT,
         items,
-        tools,
+        tools: available,
         maxOutputTokens,
-        stableTools: tools.length,
+        stableTools: available.length,
         stableSystem: STARTUP_SYSTEM_PROMPT.length
       };
-      fitPictures(request, sent);
+      if (!fitStep(request, sent)) {
+        if (recommendations.length) return answer();
+        return fail(run, {
+          code: 'limit',
+          message: 'This design search needs more room than the model has. Try a shorter request or a model with a larger context.'
+        });
+      }
       sent = items.length;
       let done: Extract<ModelEvent, { type: 'done' }> | null = null;
       let failed: Extract<ModelEvent, { type: 'error' }> | null = null;

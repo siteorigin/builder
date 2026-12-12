@@ -857,8 +857,9 @@ export class LocalAdapter implements AgentModelAdapter {
       yield fail({ code: 'invalid_request', message: keyProblem, setup: 'server' });
       return;
     }
-    // The code fixer sends no tools and expects a plain text answer.
-    const constrained = this.mode === 'constrained-json' && req.tools.length > 0;
+    // A final step can withdraw every tool. Keep its call history in the same format and
+    // offer only the finish action. Plain text requests such as the code fixer have neither.
+    const constrained = this.mode === 'constrained-json' && (req.tools.length > 0 || req.items.some((item) => item.kind === 'tool_result'));
     const corrections: ChatMessage[] = [];
     let fallbacks = 0;
     let shownStatus = false;
