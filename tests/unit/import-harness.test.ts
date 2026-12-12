@@ -173,7 +173,12 @@ describe('the import harness’s Webflow readers (#5609)', () => {
     expect([field('Post Body')[1].type, field('Main Image')[1].type, field('Featured?')[1].type]).toEqual(['richtext', 'image', 'boolean']);
     const entry = (slug: string) => Object.values(records.entries).find((e) => e.slug === slug)!;
     expect(
-      Object.fromEntries(['planting-a-winter-garden', 'soil-compost-and-you', 'our-2023-seed-swap', 'pruning-roses-old-notes'].map((s) => [s, entry(s).draft]))
+      Object.fromEntries(
+        ['planting-a-winter-garden', 'soil-compost-and-you', 'our-2023-seed-swap', 'pruning-roses-old-notes'].map((s) => [
+          s,
+          entry(s).draft
+        ])
+      )
     ).toEqual({
       'planting-a-winter-garden': false,
       'soil-compost-and-you': true,
@@ -193,7 +198,10 @@ describe('the import harness’s Webflow readers (#5609)', () => {
     const dir = scratch();
     try {
       const file = join(dir, 'damaged.csv');
-      const csv = readFileSync(join(WEBFLOW, 'blog-posts.csv'), 'utf8').replace('https://cdn.prod.website-files.com/6571d2a0e4b0c1a2f3d4e4ff/6571d2c1_tomato.jpg', 'htps:/cdn');
+      const csv = readFileSync(join(WEBFLOW, 'blog-posts.csv'), 'utf8').replace(
+        'https://cdn.prod.website-files.com/6571d2a0e4b0c1a2f3d4e4ff/6571d2c1_tomato.jpg',
+        'htps:/cdn'
+      );
       writeFileSync(file, csv);
       expect(await checkWebflowCsv(file, 'damaged.csv')).toEqual({ refused: expect.stringMatching(/Main Image: .*htps:\/cdn/) });
     } finally {

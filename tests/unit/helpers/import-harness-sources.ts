@@ -207,9 +207,9 @@ function fieldFor(cells: string[], column: string, at: number): CollectionFieldS
   if (filled.some(isHtmlCell)) return { type: 'richtext', label, default: [] } as CollectionFieldSchema;
   // Any one picture's address makes it a picture's column: a damaged address in another row is then refused as a
   // picture's, as Import refuses it, rather than taken in as text.
-  if (filled.some((c) => PICTURE_ADDRESS.test(c)))
-    return { type: 'image', label, default: { src: '', alt: '' } } as CollectionFieldSchema;
-  if (filled.length && filled.every((c) => /^(?:true|false)$/i.test(c))) return { type: 'boolean', label, default: false } as CollectionFieldSchema;
+  if (filled.some((c) => PICTURE_ADDRESS.test(c))) return { type: 'image', label, default: { src: '', alt: '' } } as CollectionFieldSchema;
+  if (filled.length && filled.every((c) => /^(?:true|false)$/i.test(c)))
+    return { type: 'boolean', label, default: false } as CollectionFieldSchema;
   return { type: 'string', label, default: '' } as CollectionFieldSchema;
 }
 
