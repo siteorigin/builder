@@ -54,6 +54,8 @@ export interface ToolRouterDecision {
 
 /** The longest name of an ignored answer kept for the record: a router's answer is never trusted to be short. */
 const NAME_CHARS = 64;
+/** The most names of an answer read. */
+const ANSWER_READ = 1000;
 /** The most ignored names kept for the record. */
 const IGNORED_KEPT = 20;
 
@@ -116,13 +118,14 @@ export async function askToolRouter(
   // Read by index, never through the answer's own iterator, which a router could have made throw.
   let names: unknown[];
   try {
-    names = Array.from({ length: Math.min(answer.length, 1000) }, (_, i) => answer[i]);
+    names = Array.from({ length: Math.min(answer.length, ANSWER_READ) }, (_, i) => answer[i]);
   } catch {
     return { outcome: 'invalid', chosen: [], ignored: [], ms };
   }
   const chosen: ToolGroup[] = [];
   const ignored: ToolRouterDecision['ignored'] = [];
-  let invalid = false;
+  // More names than any menu has is no answer to it: the rest are not read.
+  let invalid = answer.length > ANSWER_READ;
   for (const name of names) {
     if (typeof name === 'string' && offered.has(name)) {
       if (!chosen.includes(name as ToolGroup)) chosen.push(name as ToolGroup);

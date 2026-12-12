@@ -353,6 +353,24 @@ describe('askToolRouter', () => {
       outcome: 'error',
       error: 'The router failed.'
     });
+    expect(await askToolRouter(() => Promise.reject('weights missing'), input, never)).toMatchObject({
+      outcome: 'error',
+      error: 'weights missing'
+    });
+    const hostile = new Error('x');
+    Object.defineProperty(hostile, 'message', {
+      get() {
+        throw new Error('no');
+      }
+    });
+    expect(await askToolRouter(() => Promise.reject(hostile), input, never)).toMatchObject({
+      outcome: 'error',
+      error: 'The router failed.'
+    });
+    expect(await askToolRouter(async () => [...Array(1000).fill('brand'), 'seo'], input, never)).toMatchObject({
+      outcome: 'invalid',
+      chosen: ['brand']
+    });
   });
 
   it('reads an answer by index, never through an iterator a router could make throw', async () => {
@@ -361,11 +379,23 @@ describe('askToolRouter', () => {
       throw new Error('no');
     };
     expect(await askToolRouter(async () => tricky, input, new AbortController().signal)).toMatchObject({ outcome: 'ok', chosen: ['seo'] });
+    const unreadable = ['seo', 'brand'];
+    Object.defineProperty(unreadable, 1, {
+      get() {
+        throw new Error('no');
+      }
+    });
+    expect(await askToolRouter(async () => unreadable, input, new AbortController().signal)).toMatchObject({
+      outcome: 'invalid',
+      chosen: []
+    });
   });
 
   it('counts a synchronous answer that held the timer back as late', async () => {
+    let signalled: AbortSignal | undefined;
     const d = await askToolRouter(
-      () => {
+      (_i, signal) => {
+        signalled = signal;
         const until = Date.now() + 40;
         while (Date.now() < until);
         return ['seo'];
@@ -375,6 +405,7 @@ describe('askToolRouter', () => {
       10
     );
     expect(d).toMatchObject({ outcome: 'timeout', chosen: [] });
+    expect(signalled?.aborted).toBe(true);
   });
 
   it('chooses from the menu as it was when asked, whatever the router does to its input', async () => {

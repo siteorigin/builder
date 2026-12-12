@@ -3033,6 +3033,11 @@ export class Orchestrator extends ConversationStore {
     const routed = new Set<ToolGroup>();
     /** The router has been asked for this run, or will not be. */
     let routerAsked = false;
+    /**
+     * The compaction setting, held for the first step asked again after the router (#5501): only that step weighs it,
+     * never a later one or another tier's attempt.
+     */
+    let compactRetry: { setting: typeof run.compactAt } | null = null;
     const macros = newMacroMemory();
     /** The groups request_tools offered on a teacher's first request (#5498): what its recording says the run chose from. */
     let firstMenu: { initialMenu: ToolGroup[]; initialGroupTools: Record<string, string[]> } | undefined;
@@ -6452,7 +6457,8 @@ export class Orchestrator extends ConversationStore {
         // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
         // weighed once a run, on the first request as it would go out, against this model's window.
         // Nothing chosen, a small window compacts at its default (#5306).
-        const setting = run.compactAt;
+        const setting = compactRetry ? compactRetry.setting : run.compactAt;
+        compactRetry = null;
         const compactAt = setting !== undefined ? autoCompactAt(setting, caps.contextWindowTokens) : null;
         const compacts = () =>
           !!compactAt &&
@@ -6501,7 +6507,7 @@ export class Orchestrator extends ConversationStore {
             if (signal.aborted) throw new Error('Canceled');
             if (asked) {
               // The step is weighed for compaction again, with what the author sent meanwhile.
-              run.compactAt = setting;
+              compactRetry = { setting };
               turns--;
               continue outer;
             }
