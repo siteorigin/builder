@@ -30,7 +30,7 @@ const STAND_IN_EMAIL = /@(?:[A-Za-z0-9-]+\.)*example\.(?:com|org|net)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
 /** An address Airtable signs in its path, as written in text, to where an address ends. */
-const PATH_SIGNED_IN_TEXT = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?[^\s"'<>()[\]{}`,\\]*/gi;
+const PATH_SIGNED_IN_TEXT = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?[^\s"'<>()[\]{}`,&\\]*/gi;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
@@ -68,15 +68,7 @@ function escapedNeighbour(text: string, at: number, after: boolean): string | un
   if (after) while (ESCAPE.test(text.slice(i, i + 3))) i += 3;
   else while (i >= 3 && ESCAPE.test(text.slice(i - 3, i))) i -= 3;
   if (i === at) return undefined;
-  const run = after ? text.slice(at, i) : text.slice(i, at);
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(run);
-  } catch {
-    // No UTF-8: each escape a byte of its own (Latin-1).
-    decoded = run.replace(/%([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
-  }
-  const chars = [...decoded];
+  const chars = [...readEscapes(after ? text.slice(at, i) : text.slice(i, at))];
   return after ? chars[0] : chars.at(-1);
 }
 
@@ -312,26 +304,39 @@ export const isTextType = (type: string) =>
  * Whether a parameter or header name carries a credential, by the app's own words for one (isSensitiveName: `key`,
  * `token`, `secret`, `session`, `signature`, `jwt`), or a bypass (`x-vercel-protection-bypass`).
  */
-const isCredentialName = (name: string) => isSensitiveName(name) || /bypass/i.test(name);
+const isCredentialName = (name: string) =>
+  isSensitiveName(name) || /^(?:sid|session[-_]?id|access[-_]?token|private[-_]?token)$|bypass/i.test(name);
 
 /** A parameter in an address anywhere in text: its name, then its value. */
 const PARAMETER = /[?&;]([A-Za-z0-9_.-]{1,100})=([^&#;\s"'<>\\]*)/g;
 
+/** A run of escapes as it reads: UTF-8, or, when it is none, each escape a byte of its own (Latin-1). */
+function readEscapes(run: string): string {
+  try {
+    return decodeURIComponent(run);
+  } catch {
+    return run.replace(/%([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+  }
+}
+
+/** HTML's character references as they read (`&#97;` as `a`, `&amp;` as `&`): a link in a page as a reader follows it. */
+const readReferences = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#x([0-9A-Fa-f]{1,6})|(amp|quot|apos|lt|gt));/gi, (m, dec?: string, hex?: string, name?: string) => {
+    if (name) return { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }[name.toLowerCase()] ?? m;
+    const code = dec ? Number(dec) : parseInt(hex!, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
+
 /**
- * Text and each form it reads as with its escapes read (`%2F` as `/`), once and again, until reading them changes
- * nothing: an address in a link in a link (`?to=https%3A%2F%2F…%253Ffile%253D…`) as written out.
+ * Text and each form it reads as with its escapes and character references read (`%2F` as `/`, `&#97;` as `a`), once
+ * and again, until reading them changes nothing: an address in a link in a link (`?to=https%3A%2F%2F…%253Ffile%253D…`)
+ * as written out.
  */
 function decodedForms(text: string): string[] {
   const out = [text];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     const last = out.at(-1)!;
-    const next = last.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
-      try {
-        return decodeURIComponent(run);
-      } catch {
-        return run;
-      }
-    });
+    const next = readReferences(last).replace(/(?:%[0-9A-Fa-f]{2})+/g, readEscapes);
     if (next === last) break;
     out.push(next);
   }
@@ -345,6 +350,17 @@ function filesOf(dir: string): string[] {
     .filter((f) => statSync(join(dir, f)).isFile())
     .map((f) => relative(dir, join(dir, f)))
     .sort();
+}
+
+/** The names of a JSON value's fields that are named for a credential and hold a string that is no placeholder. */
+function credentialFields(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) for (const x of v) credentialFields(x, out);
+  else if (isPlain(v))
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === 'string' && x && isCredentialName(k) && !PLACEHOLDER.test(x)) out.push(k);
+      credentialFields(x, out);
+    }
+  return out;
 }
 
 /** Every string in a JSON value, its keys included. */
@@ -408,6 +424,9 @@ export function replySetProblems(dir: string, secrets: readonly string[] = []): 
     if (texts.some(holdsExpiringAddress) || saysExpiring(parsed)) problems.push(`${file} holds an address that expires`);
     for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
       if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
+    // A field named for a credential (`"access_token": "…"`), wherever in a reply it is: a placeholder, or nothing.
+    for (const k of new Set(credentialFields(parsed)))
+      problems.push(`${file} holds a field ${k} as something other than a secret’s placeholder`);
     // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
     const carried = new Set(
       texts.flatMap((t) =>

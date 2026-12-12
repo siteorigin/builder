@@ -299,8 +299,8 @@ describe('recording a connected source’s replies', () => {
     expect(chained.text('alpha.test and beta.test')).toBe('beta.test and gamma.test');
     // A longer name that is no word here leaves a shorter one that is; an escaped accent continues a name.
     const names = scrubber({ secrets: {}, personal: ['Rose', 'Rose Hall'] });
-    expect(names.text('credit=Rose%20Hall%C3%A9 by=Rose%CC%81 to=Rose Hall')).toBe(
-      'credit=Person-1%20Hall%C3%A9 by=Rose%CC%81 to=Person-2'
+    expect(names.text('credit=Rose%20Hall%C3%A9 by=Rose%CC%81 to=Rose Hall, Rose2')).toBe(
+      'credit=Person-1%20Hall%C3%A9 by=Rose%CC%81 to=Person-2, Rose2'
     );
     // An Airtable address that expires, encoded in a link's parameter, as one that does not.
     const attachment = 'https://v5.airtableusercontent.com/v3/u/1/abc/def/photo.png';
@@ -423,6 +423,11 @@ describe('a set of replies safe to commit', () => {
     const viewer = `https://viewer.example.com/?file=${encodeURIComponent(att)}`;
     const preview = `https://preview.example.com/?return=${encodeURIComponent(viewer)}`;
     const tracked = `https://t.example.com/?to=${encodeURIComponent(preview)}`;
+    write('bodies/page.html', '<a href="https://files.example.com/report?access_token=&#97;bc-private">Download</a>');
+    write('bodies/record.json', { records: [{ id: 'rec1', fields: { Title: 'A', access_token: 'other-service-token' } }] });
+    write('bodies/latin.html', `https://files.example.com/fetch/%E9${[...KEY].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('')}`);
+    // The app's own stand-in for an encoded Airtable address, the link's next parameter after it: nothing that expires.
+    write('bodies/viewer.html', `https://viewer.example.com/?file=${encodeURIComponent('https://airtableusercontent.com/')}&mode=preview`);
     write('bodies/tracked.html', `<a href="https://out.example.com/?u=${encodeURIComponent(tracked)}">`);
     write(
       'bodies/link.html',
@@ -465,6 +470,10 @@ describe('a set of replies safe to commit', () => {
         {
           request: { method: 'GET', path: '/export.csv' },
           response: { status: 302, headers: { location: 'https://blog.example.com/report.csv?jwt=eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl' } }
+        },
+        {
+          request: { method: 'GET', path: '/daily.csv' },
+          response: { status: 302, headers: { location: 'https://blog.example.com/export.csv?sid=demo-session-credential' } }
         }
       ]
     });
@@ -500,7 +509,20 @@ describe('a set of replies safe to commit', () => {
         'bodies/post.json holds an address that expires',
         'bodies/tracked.html holds an address that expires',
         'baseline.json’s exchange 5 redirects with jwt as something other than a secret’s placeholder',
-        'baseline.json holds an address that carries jwt as something other than a secret’s placeholder'
+        'baseline.json holds an address that carries jwt as something other than a secret’s placeholder',
+        // A capture's own query and headers, read as fields of its JSON too.
+        'baseline.json holds a field X-Amz-Credential as something other than a secret’s placeholder',
+        'baseline.json holds a field X-Amz-Signature as something other than a secret’s placeholder',
+        'baseline.json holds a field key as something other than a secret’s placeholder',
+        'baseline.json holds a field session as something other than a secret’s placeholder',
+        'baseline.json holds a field x-api-key as something other than a secret’s placeholder',
+        // A session by its short name, a value behind a character reference, a field named for a token, the key behind
+        // an escape that is no UTF-8.
+        'baseline.json’s exchange 6 redirects with sid as something other than a secret’s placeholder',
+        'baseline.json holds an address that carries sid as something other than a secret’s placeholder',
+        'bodies/page.html holds an address that carries access_token as something other than a secret’s placeholder',
+        'bodies/record.json holds a field access_token as something other than a secret’s placeholder',
+        'bodies/latin.html holds the key it was recorded with'
       ].sort()
     );
   });
