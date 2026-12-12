@@ -19,13 +19,11 @@
  * A sync that fails leaves the project exactly as it was: the same state, unchanged within, and revision, with nothing
  * written.
  */
-import { createHash } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import type { AssetRecord, EntryDoc, ProjectState } from '@shared/types';
+import type { EntryDoc, ProjectState } from '@shared/types';
 import type { SourceSyncResult } from '@shared/api';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { orderedEntries } from '@shared/collections';
@@ -34,20 +32,15 @@ import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { sourceSyncRefusal } from '@engine/sources';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
-import { createSyncRunner, syncFailureMessage, type SyncHandle, type SyncRunner } from '../../../src/main/sources/client';
-import { ADAPTERS } from '../../../src/main/sources/adapters';
+import { createSyncRunner, syncFailureMessage, type SyncRunner } from '../../../src/main/sources/client';
 import { createFetchImage, SYNC_PICTURES } from '../../../src/main/sources/fetch-image';
-import type { SyncReply, SyncRequest } from '../../../src/main/sources/protocol';
-import { runSync } from '../../../src/main/sources/run';
 import type { SecretStore } from '../../../src/main/sources/secrets';
 import { readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
+import { COLLECTION, importImage, inProcessWorker, NAME, SOURCE } from '../../../scripts/import-corpus/sync-rig';
 import { CORPUS, type CorpusReplay, type ReplayOutcome, type ReplayVariant } from './import-corpus';
 import { crashed, HarnessFailure, READ_LIMIT_MS } from './import-harness';
 import { replayServer, type Replay, type ReplayAsk, type ReplayFault } from './import-replay';
 
-const SOURCE = 'replay';
-const NAME = 'Replay';
-const COLLECTION = 'posts';
 const SYNCED_AT = '2026-12-11T10:00:00.000Z';
 /**
  * How long past the time the same sync took without it a sync waits for a reply held back, as the runner's own limit
@@ -111,47 +104,6 @@ function memorySession(start: ProjectState, label: string) {
   return { session, batches };
 }
 
-/** The sync worker, run in this process by the code the real one runs, reading through the replay. */
-function inProcessWorker(replay: Replay) {
-  const requests: SyncRequest[] = [];
-  const replies: SyncReply[] = [];
-  const crashes: unknown[] = [];
-  const running = new Set<Promise<unknown>>();
-  // As the worker fetches a sync's pictures (worker.ts), on the replay's network.
-  const fetchImage = createFetchImage(replay.safeFetch, { expect: SYNC_PICTURES });
-  const spawn = (): SyncHandle => {
-    const events = new EventEmitter();
-    const abort = new AbortController();
-    return {
-      postMessage: (m: SyncRequest) => {
-        requests.push(structuredClone(m));
-        const run = runSync(m, {
-          adapters: ADAPTERS,
-          fetch: replay.fetch,
-          safeFetch: replay.safeFetch,
-          fetchImage,
-          signal: abort.signal
-        }).then(
-          (reply: SyncReply) => {
-            replies.push(reply);
-            events.emit('message', reply);
-          },
-          (e: unknown) => {
-            crashes.push(e);
-            events.emit('exit', 1);
-          }
-        );
-        running.add(run);
-        void run.finally(() => running.delete(run));
-      },
-      on: (ev: string, l: (x: never) => void) => (events.on(ev, l as (x: unknown) => void), undefined),
-      // The runner ends a sync it gave up on: its reads are stopped.
-      kill: () => (abort.abort(), true)
-    } as unknown as SyncHandle;
-  };
-  return { spawn, requests, replies, crashes, settled: () => Promise.all([...running]) };
-}
-
 /** Each entry of the collection by the external ID of the record it came from. */
 function entriesOf(state: ProjectState): Map<string, EntryDoc> {
   const c = state.collections[COLLECTION];
@@ -200,8 +152,11 @@ export interface ReplayChecker {
   close(): Promise<void>;
 }
 
-/** A checker of the replies `entry` names, with a replay of its own; close it when done. */
-export async function replayChecker(entry: CorpusReplay): Promise<ReplayChecker> {
+/**
+ * A checker of the replies `entry` names, with a replay of its own; close it when done. `dir` reads them from another
+ * folder than the corpus's (a set just recorded, #5607).
+ */
+export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entry.path)): Promise<ReplayChecker> {
   const label = `${entry.path}`;
   const project = applyOperations(
     createStarterState('business', 'Corpus', false),
@@ -235,12 +190,17 @@ export async function replayChecker(entry: CorpusReplay): Promise<ReplayChecker>
   const spoolRoot = mkdtempSync(join(tmpdir(), 'replay-spool-'));
   let replay: Replay;
   try {
-    replay = await replayServer(join(CORPUS, entry.path), secretValues);
+    replay = await replayServer(dir, secretValues);
   } catch (e) {
     rmSync(spoolRoot, { recursive: true, force: true });
     throw e;
   }
-  const worker = inProcessWorker(replay);
+  // As the worker fetches a sync's pictures (worker.ts), on the replay's network.
+  const worker = inProcessWorker({
+    fetch: replay.fetch,
+    safeFetch: replay.safeFetch,
+    fetchImage: createFetchImage(replay.safeFetch, { expect: SYNC_PICTURES })
+  });
   const runner = createSyncRunner(worker.spawn);
   /** Every runner a case made, so a case that ran past its test's time is stopped before the next starts. */
   const runners = new Set<SyncRunner>([runner]);
@@ -260,22 +220,7 @@ export async function replayChecker(entry: CorpusReplay): Promise<ReplayChecker>
       spoolRoot,
       current: () => true,
       now: () => new Date(SYNCED_AT),
-      importImage: async (img, known, createdAt) => {
-        const hash = createHash('sha256').update(img.bytes).digest('hex');
-        const same = known.find((a) => a.hash === hash);
-        if (same) return { record: same, existing: true };
-        const record = {
-          id: `a_${hash.slice(0, 12)}`,
-          name: img.name,
-          file: `static/assets/picture-${hash.slice(0, 8)}${img.ext}`,
-          mime: img.mime,
-          bytes: img.bytes.length,
-          hash,
-          kind: 'image',
-          createdAt
-        } as AssetRecord;
-        return { record, existing: false };
-      }
+      importImage
     };
     /** The exchanges that fetched its baseline's pictures, each hop of the way. */
     return { session, batches, deps, pictures: new Set<number>() };

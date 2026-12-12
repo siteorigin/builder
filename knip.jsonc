@@ -11,6 +11,8 @@
     "scripts/app-icon/*.mjs",
     "scripts/{extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",
+    // Run by hand through tsx to record a connected source's replies for the import corpus (#5607).
+    "scripts/import-corpus/record.ts",
     // Benchmark fixtures read or copied by path: the bridge probe a page runs as text, and the sequence fixture's
     // controllers and component, built in a scratch project.
     "scripts/perf/bridge-probe.js",
