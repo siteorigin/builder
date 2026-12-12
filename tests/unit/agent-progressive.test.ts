@@ -285,6 +285,8 @@ describe('Frontier tool disclosure', () => {
     expect(answer(theme)).toContain('Change theme');
     expect(answer(phone)).toContain('All sizes');
     expect(answer(phone)).not.toContain('Change theme');
+    expect(builderHelp(state, 'ai_models')).toContain('On this computer only');
+    expect(builderHelp(state, 'ai_models')).toContain('pauses if the model unloads');
     for (const topic of lookup) {
       const text = builderHelp(state, topic);
       expect(text.length).toBeLessThan(650);

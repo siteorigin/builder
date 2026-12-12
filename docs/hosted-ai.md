@@ -1,8 +1,8 @@
 # The free SiteOrigin AI tier: service contract
 
-SiteOrigin Builder's free AI tier is a fine-tuned Qwen 4 35B-A3B that SiteOrigin hosts. It is used without an API key. This document is the contract between the app (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Both sides are built against it, and the app's unit tests (`tests/unit/siteorigin-*.test.ts`) play the service by this contract.
+SiteOrigin Builder targets a hosted, fine-tuned Qwen4-35B-A3B for its free tier. The author needs no API key. This is the proposed contract between Builder (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Before enabling the service, check its model ID, output budget and tool protocol against this document. The app's unit tests and `tests/e2e/ai-hosted.mjs` exercise the contract with a simulated service.
 
-Routing between the local, free and frontier tiers is #3866. The minimal prompt profile (#3862) and progressive tool selection (#3863) read the model's declarations below.
+See the [assistant audit](ai-audit.md) for the local runtime, routing and tool profiles.
 
 ## Origin
 

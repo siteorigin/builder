@@ -1,0 +1,109 @@
+# Assistant audit and model integration
+
+Builder chooses a recipient, builds the tools that recipient may use in this editor view, and measures the request including those tools. Each change goes through the same validated edit pipeline as a manual edit. The installed theme supplies the catalogue, properties, slots, variants, tokens and examples.
+
+## What reaches the model
+
+| Model | First request | Additional capabilities |
+| --- | --- | --- |
+| OpenAI and Anthropic | Task-specific instructions and progressive tools. Clear requests can open relevant groups immediately. | Each group adds tools or extends the arguments of a tool already present. |
+| Hosted Qwen4-35B-A3B | Short instructions, progressive tools and the full context budget. Page edits include menu and metadata fields. | Can open the editor domains available to the frontier model in the same scope. Existing source is separate from component design. |
+| On-device Qwen3.5 0.8B and 2B | Short instructions and a compact set. A selected heading gets text, style, wider-scope and tool requests. Page creation starts with slug, title and sections. | Ask for selection fields, advanced styles, page options, section details or another applicable group. Both sizes learn the same basic calls. |
+
+The model can use `request_tools` in any language. A request opens its groups for subsequent steps in that run. The next user request starts with its own menu. Calling a hidden tool or guessing a hidden operation does not open it. Asking for tools cannot widen a user's scope, override a lock, grant Developer mode or turn an Ask conversation into an edit.
+
+| Area | What the assistant can do | Boundary |
+| --- | --- | --- |
+| Welcome and Personalize | Recommend a design from the catalogue. Draft the home page lead from a quick brief. | Welcome verifies its catalogue entries. Personalize uses the loaded model and applies an accepted draft as one undoable edit. |
+| Ask | Read the project, locate a field and look up 17 Builder help topics on demand, including themes, navigation, previews, versions and model choices. | The offered tools are read-only. |
+| Selection | Set one editable field or style directly. More tools handle variants, links, tables, lists, parts and placement styles. | The original target is pinned. Repeating a completed assignment at the same revision adds no edit. |
+| Page and site | Find pages, compose sections and nested blocks, edit navigation, search details, brand, structure and site settings. | Page-level and selection-level checks still apply. Large page indexes can be searched and paged. |
+| Components and data | Work on reusable designs, source, collections, posts, layouts, external data, endpoints and shop bindings. | The workspace, Developer mode, available integrations and author permissions determine the offer. |
+| Project and review | Navigate the editor, work with the brief and tasks, use the library, inspect layouts, preview and work with versions. | Sensitive actions retain their existing confirmation and role checks. Publishing and control of credentials stay with the author. |
+
+There are 38 tool groups. With Developer mode on, the site disclosure test opens every applicable group and compares all 80 operations in the general edit schema with the unfiltered offer. It repeats the comparison with Developer mode off. Dedicated tools handle work such as patching a source file against its current hash. This is a reachability check. It does not measure any model's success rate.
+
+## Attach Builder's local runtime
+
+Attach the loaded weights in the main process. The loader owns weight selection, allocation, the chat template, decoding and resource release. Builder connects the runtime to Welcome, Personalize, the chat model menu and automatic routing.
+
+Choose **On this computer only** under the loaded model in the chat menu to pin the conversation. Builder pauses it if the loader stops or replaces that model. The draft survives, and the author can wait or choose another model. Automatic can select a hosted model or hand a failed edit to one. A separate compatible server with the same model ID cannot take a pinned request.
+
+```ts
+import { onDeviceModels } from './on-device';
+
+const detach = onDeviceModels.attach({
+  target: 'local-2b',
+  windowTokens: runtime.allocatedContextTokens,
+  generate: (input, signal) => runtime.generate(input, signal)
+});
+
+// Before releasing these weights
+detach();
+```
+
+Use the `LoadedStudent` and `DeviceInput` types in [on-device.ts](../src/agent/on-device.ts). The input carries ordered messages, native function definitions and a request-specific output allowance. Return an async iterable of [ModelEvent](../src/agent/types.ts). A finished tool step has `type: 'done'`, `stopReason: 'tool_use'` and the complete list of calls. Each has an ID, name and raw JSON argument string. A final answer uses `stopReason: 'end'` and an empty list. Honor the abort signal. Replacing weights cancels old requests. An earlier detach cannot remove a later installation.
+
+Set `canDescribeImages` only if the runtime supports the separate single-image description task. That request supplies `input.image` and no tools. Ordinary student chats and teacher examples remain text-only. The manually configured compatible-server provider is independent of this runtime.
+
+The same message and tool encoding feeds inference and training export through [student-wire.ts](../src/agent/student-wire.ts). The runtime supplies its actual window. Builder caps it at the model profile, budgets for history and tools, and reduces the reply allowance when space runs short. A smaller allocation can therefore receive a shorter history than the native-window training profile.
+
+| Target | Native context | Planned reply allowance |
+| --- | ---: | ---: |
+| [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | 262,144 | 32,768 |
+| [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) | 262,144 | 32,768 |
+| [Qwen4 35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | 1,048,576 | 131,072 |
+
+The published recommendations inform these allowances. The proposed hosted contract budgets reasoning separately. The loader or serving environment determines the actual limits.
+
+## First-request measurements
+
+Measured on the small fixture in [the prompt benchmark](../scripts/perf/README.md#prompts). Each cell gives **tool count and serialized request length**. Length is the number of UTF-16 code units in compact JSON, including schemas and context. These measurements describe payload size. Tokenizers, inference latency and costs vary. The benchmark captures actual adapter input using scripted responses.
+
+| Scenario | OpenAI before | OpenAI now | Hosted now | Both native sizes |
+| --- | ---: | ---: | ---: | ---: |
+| Make a selected heading warmer | 18 tools, 146,929 | 5 tools, 14,053 | 5 tools, 8,288 | 4 tools, 3,666 |
+| Edit a heading and search description | 18 tools, 134,966 | 12 tools, 39,107 | 10 tools, 16,654 | 7 tools, 7,930 |
+| Edit a heading and brand, add a page and build a component | 27 tools, 342,329 | 12 tools, 109,521 | 10 tools, 20,169 | 7 tools, 7,929 |
+| Ask about the home page | 14 tools, 42,616 | 6 tools, 17,110 | 6 tools, 10,604 | 4 tools, 5,486 |
+
+The OpenAI system message for the selected heading fell from 23,697 to 1,520 characters. The three student profiles received 624 characters. The site scenario deliberately triggers component creation. Expanding the catalogue and opening more groups on later turns also costs context.
+
+## Evidence and limits
+
+- Live OpenAI runs in the built editor changed only the originally selected heading while the selection moved, and created a Services page with three cards, a header link and a closing contact action. On a saved live project, the menu link was clickable and the page fit the viewport on four pages at both 390 and 1,280 pixels.
+- Scripted Electron runs exercise the actual native loader and hosted transport, including changing weights, undo, read-only questions and a shared menu edit. After the navigation fix the hosted run verified every page at both sizes. Larger sites retain the four-extra-page sampling budget and report incomplete coverage.
+- Separate exploratory runs with stock, quantized Qwen3.5 models used the optional compatible-server path. Both sizes handled a selected heading, color, follow-up text and undo after the fixes. These runs do not establish quality for the future fine-tunes. Long-form generation and factual accuracy still require evaluation.
+- A live OpenAI teacher turn targeting the 2B student exported two examples, one trajectory and one router example. The other profiles have scripted contract coverage. The production hosted endpoint and the future weights have not been certified.
+- Scripted replay ran 23 graded tasks under four profiles. All 92 runs passed their state checks, validated and compiled with zero scope violations. The FAQ case deliberately sends one malformed edit per profile and checks recovery. These results cover Builder’s behavior with known calls. They cannot predict how reliably a student will choose them.
+
+## Before training or rollout
+
+1. Follow [learning mode](learning-mode.md) and keep targets separate. Use project copies cleared for recording. Inspect rejected and repaired examples before sampling training data.
+2. For tool selection use the original menu, the groups actually required and the matching tool schemas at each step. Reserve complete projects and conversations for evaluation so follow-up edits stay with the original task.
+3. Run the same held-out tasks at the intended device allocations and the full target window. Check exact resulting state, undo, scope mistakes, unnecessary group requests, repeated writes, compilation and visible layout. Record latency and token usage on the real runtime.
+4. Check the deployed service against [the hosted contract](hosted-ai.md), including the model ID and its allowance for final answers. Reasoning, if enabled, is budgeted by the service.
+
+The following checks require no paid calls. Run them from the repository root.
+
+```sh
+npm run build
+node tests/e2e/ai-on-device.mjs
+node tests/e2e/ai-hosted.mjs
+npm run eval:agent -- --out .tmp/assistant-eval.json
+for profile in frontier siteorigin local-0.8b local-2b
+do
+  npm run eval:agent -- --scripted-profile "$profile" --out ".tmp/assistant-$profile.json"
+done
+npm run perf:prompt -- --fixture small --iterations 1 --dump .tmp/assistant-wire --out .tmp/assistant-prompt.json
+```
+
+## Evaluate a checkpoint directly
+
+Create a trusted local TypeScript or JavaScript module that exports `loadStudent()`. It can return the same `LoadedStudent` passed to the editor, or a promise of one, with an optional asynchronous `dispose()` method. The [evaluation runner](../scripts/eval/device.ts) executes that module in the CLI process, loads it once and releases it at the end. The reported model and context come from the loader. Keep module paths and weights under your control.
+
+```sh
+npm run eval:agent -- --live --device-loader ./my-loader.ts --cases copy-edit-hero-heading --out .tmp/checkpoint.json
+```
+
+Omit `--cases` to grade all tasks. Add `--trace .tmp/checkpoint.jsonl` to inspect prompts and actions. The live provider test in `tests/e2e/ai.mjs` is a separate paid check.
