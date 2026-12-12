@@ -16,14 +16,25 @@ export function signedEncoding(bytes: Uint8Array): 'utf-8' | 'utf-16le' | 'utf-1
   return null;
 }
 
-/** The declaration at the very start of a document of ASCII-compatible bytes: `<?xml version="1.0" encoding="…"?>`. */
-const DECLARED = /^<\?xml[\x20\t\r\n][^>]*?[\x20\t\r\n]encoding[\x20\t\r\n]*=[\x20\t\r\n]*(?:"([^"<>]*)"|'([^'<>]*)')/;
+/**
+ * The declaration at the very start of a document: `<?xml version="1.0" encoding="…"?>`, its `encoding` read only as one
+ * of its attributes, never from inside another's value.
+ */
+const DECLARED =
+  /^<\?xml(?:[\x20\t\r\n]+(?!encoding\b)[A-Za-z_:][\w.:-]*[\x20\t\r\n]*=[\x20\t\r\n]*(?:"[^"<>]*"|'[^'<>]*'))*[\x20\t\r\n]+encoding[\x20\t\r\n]*=[\x20\t\r\n]*(?:"([^"<>]*)"|'([^'<>]*)')/;
+/** How far into a document its declaration is looked for: as far as any declaration WordPress, or an editor, writes. */
+const DECLARATION_BYTES = 4096;
 
-/** The encoding the declaration of `bytes` names, as it names it, when the document is in a byte-wise encoding. */
-function declaredEncoding(bytes: Uint8Array): string | undefined {
-  // The declaration is ASCII in every encoding a declaration read this way can name; it is short, and comes first.
-  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 512)).toString('latin1');
-  const m = DECLARED.exec(head);
+/** The encoding the declaration of `bytes` names, as it names it, read in the encoding its bytes show (UTF-8 when none). */
+function declaredEncoding(bytes: Uint8Array, signed: string | null): string | undefined {
+  const head = bytes.subarray(0, DECLARATION_BYTES);
+  // Byte-wise, the declaration is ASCII in every encoding it can name; in UTF-16, it is read as UTF-16, its mark left off.
+  const text = signed?.startsWith('utf-16')
+    ? new TextDecoder(signed).decode(head)
+    : Buffer.from(head.buffer, head.byteOffset, head.length)
+        .toString('latin1')
+        .slice(signed ? 3 : 0);
+  const m = DECLARED.exec(text);
   const name = (m?.[1] ?? m?.[2])?.trim();
   return name || undefined;
 }
@@ -39,40 +50,52 @@ function decoder(label: string, fatal: boolean): InstanceType<typeof TextDecoder
 
 /** A name as the review shows it, never long enough to fill it. */
 const shown = (name: string) => `“${[...name].slice(0, 40).join('')}”`;
+const isUtf16 = (encoding: string | null | undefined) => !!encoding?.startsWith('utf-16');
+/** An encoding as the review names it. */
+const named = (encoding: string) => (encoding === 'utf-8' ? 'UTF-8' : isUtf16(encoding) ? 'UTF-16' : encoding);
+
+/**
+ * The encoding XML document `bytes` is read in: the one its bytes show, else the one its declaration names, else UTF-8.
+ * `note` when what it says can't be followed: a name no decoder knows, or an encoding other than the one its bytes show.
+ */
+function xmlDecoding(bytes: Uint8Array): { label: string; said: boolean; note?: string } {
+  const signed = signedEncoding(bytes);
+  const declared = declaredEncoding(bytes, signed);
+  const known = declared ? decoder(declared, false)?.encoding : undefined;
+  // A document of bytes that are plainly not UTF-16 is no UTF-16 document, whatever its declaration says.
+  const shows = signed ?? (isUtf16(known) ? 'utf-8' : null);
+  if (declared && !known)
+    return {
+      label: shows ?? 'utf-8',
+      said: !!signed,
+      note: `The export says its text is written in ${shown(declared)}, an encoding SiteOrigin Builder can’t read, so it was read as ${named(shows ?? 'utf-8')} and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.`
+    };
+  if (shows && known && known !== shows && !(isUtf16(known) && isUtf16(shows)))
+    return {
+      label: shows,
+      said: true,
+      note: `The export says its text is written in ${shown(declared!)}, but it starts as text in ${named(shows)} does, so it was read as ${named(shows)} and some of its letters may have come out wrong. Check the imported text.`
+    };
+  return { label: shows ?? known ?? 'utf-8', said: !!(shows ?? known) };
+}
 
 /**
  * The text of XML document `bytes`, read in the encoding it says it is written in. `note`, for the review, when the
- * text may have come out wrong: its declaration names an encoding no decoder knows (read as UTF-8), or its bytes are not
- * what it says they are (each one that isn't read as a replacement character).
+ * text may have come out wrong: what it says can't be followed (xmlDecoding), or its bytes are not what it says they
+ * are (each one that isn't read as a replacement character).
  */
 export function decodeXml(bytes: Uint8Array): { text: string; note?: string } {
-  const signed = signedEncoding(bytes);
-  let label: string = signed ?? 'utf-8';
-  let said = signed?.startsWith('utf-16') ? 'UTF-16' : 'UTF-8';
-  let says = !!signed;
-  let note: string | undefined;
-  if (!signed) {
-    const declared = declaredEncoding(bytes);
-    const known = declared ? decoder(declared, false)?.encoding : undefined;
-    if (declared && !known)
-      note = `The export says its text is written in ${shown(declared)}, an encoding SiteOrigin Builder can’t read, so it was read as UTF-8 and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.`;
-    // A declaration of UTF-16 in bytes that are plainly not is no UTF-16 document: its bytes say what they are.
-    else if (declared && known && !known.startsWith('utf-16')) {
-      label = known;
-      said = known === 'utf-8' ? 'UTF-8' : shown(declared);
-      says = true;
-    }
-  }
+  const { label, said, note } = xmlDecoding(bytes);
   // The byte order mark is the decoder's to take off, as it is no part of the text.
-  const strict = decoder(label, true)!;
   try {
-    return { text: strict.decode(bytes), ...(note ? { note } : {}) };
+    return { text: decoder(label, true)!.decode(bytes), ...(note ? { note } : {}) };
   } catch {
+    const name = named(label) === label ? shown(label) : named(label);
     return {
       text: decoder(label, false)!.decode(bytes),
       note:
         note ??
-        `Some of the export’s text isn’t written in ${said}${says ? ' as it says' : ''}, so some of its letters may have come out wrong. Check the imported text.`
+        `Some of the export’s text isn’t written in ${name}${said ? ' as it says' : ''}, so some of its letters may have come out wrong. Check the imported text.`
     };
   }
 }
@@ -82,9 +105,5 @@ export function decodeXml(bytes: Uint8Array): { text: string; note?: string } {
  * off at the end of the sample, or any other byte that doesn't fit, read as a replacement character.
  */
 export function decodeXmlHead(bytes: Uint8Array): string {
-  const signed = signedEncoding(bytes);
-  const declared = signed ? undefined : declaredEncoding(bytes);
-  const known = declared ? decoder(declared, false) : null;
-  const d = signed ? decoder(signed, false)! : known && !known.encoding.startsWith('utf-16') ? known : new TextDecoder('utf-8');
-  return d.decode(bytes);
+  return decoder(xmlDecoding(bytes).label, false)!.decode(bytes);
 }
