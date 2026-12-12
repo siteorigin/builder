@@ -59,8 +59,8 @@ import {
 } from '../../src/main/posts-import/client';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
-import { readContained } from '../../src/main/posts-import/files';
-import { segmentsWithin } from '../../src/main/posts-import/media';
+import { readContained, readContainedHead } from '../../src/main/posts-import/files';
+import { leaveOutHeic, segmentsWithin } from '../../src/main/posts-import/media';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { BackupLocked, POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
@@ -506,6 +506,11 @@ describe('reading a folder of Markdown posts', () => {
     await expect(readContained(real, join(dir, 'images', 'linked.jpg'), 1000)).rejects.toThrow();
     await expect(readContained(real, join(dir, 'elsewhere', 'secret.jpg'), 1000)).rejects.toThrow(/outside the chosen folder/);
     expect((await readContained(real, join(dir, 'images', 'oven.png'), 1000)).toString()).toBe('png');
+    // So is the start of one the review reads to tell a JPEG named .heic from a HEIC photo (#5603).
+    await expect(readContainedHead(real, join(dir, 'images', 'linked.jpg'), 2)).rejects.toThrow(/link/);
+    await expect(readContainedHead(real, join(dir, 'elsewhere', 'secret.jpg'), 2)).rejects.toThrow(/outside the chosen folder/);
+    expect((await readContainedHead(real, join(dir, 'images', 'oven.png'), 2)).toString()).toBe('pn');
+    expect((await readContainedHead(real, join(dir, 'images', 'oven.png'), 4096)).toString()).toBe('png');
   });
 
   it('reads references within the folder only', () => {
@@ -6706,7 +6711,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     expect(preview.missingCount).toBe(3);
     expect(plan.posts.find((p) => p.title === 'One')!.notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).'
     ]);
   });
 
@@ -6735,7 +6740,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       'c.bmp': 'BM'
     });
     expect(planPostImport(site(), await readMarkdownFolder(dir, {})).posts[0].notes).toEqual([
-      '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
+      '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).'
     ]);
   });
 
@@ -6747,7 +6752,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toEqual([
       'A picture it shows was not found in the chosen folder, so it was left out.',
-      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).',
+      'A picture it shows (diagram.bmp) was left out: it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF).',
       'A picture it shows (https://example.com/w.jpg) was left out: it is on the web (example.com), and only pictures in the chosen folder are imported.'
     ]);
     expect(plan.missing.map((m) => [m.ref, m.notFound ?? false, m.problem === NOT_IN_FOLDER])).toEqual([
@@ -6755,6 +6760,46 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       ['gone.jpg', true, true],
       ['https://example.com/w.jpg', false, false]
     ]);
+  });
+
+  it('takes a HEIC photo or a TIFF image a post shows, which the library converts, and says it will be converted (#5603)', async () => {
+    const dir = mdFolder({
+      'one.md': post(
+        'title: One\ndate: 2020-01-01',
+        '![p](packet.heic)\n\n![s](scan.TIF)\n\n![b](bed.jpg)\n\n![q](./packet.heic)\n\n![h](photo.HEIF)'
+      ),
+      'packet.heic': 'heic',
+      'scan.TIF': 'tiff',
+      'bed.jpg': 'jpg',
+      'photo.HEIF': 'heif'
+    });
+    const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
+    expect(plan.posts[0].notes).toEqual([]);
+    expect(plan.missing).toEqual([]);
+    const preview = postImportPreview('r', plan);
+    // The photo shown twice is one picture, and one copy.
+    expect([preview.pictures, preview.converted]).toEqual([4, 3]);
+    // Where this computer has no converter for HEIC photos, the review leaves them out, saying why, before planning.
+    const source = await readMarkdownFolder(dir, {});
+    await leaveOutHeic(source.media, 'no converter here', async () => true);
+    const without = planPostImport(site(), source);
+    expect(without.posts[0].notes).toEqual(['2 pictures it shows (packet.heic and 1 more) were left out, each because no converter here.']);
+    const left = postImportPreview('r', without);
+    expect([left.pictures, left.converted, left.missingCount, left.missing.map((m) => [m.ref, m.problem, m.notFound])]).toEqual([
+      2,
+      1,
+      2,
+      [
+        ['packet.heic', 'no converter here', undefined],
+        ['./packet.heic', 'no converter here', undefined],
+        ['photo.HEIF', 'no converter here', undefined]
+      ]
+    ]);
+    // One whose bytes are not a HEIC photo's (a JPEG under that name) still comes in as itself.
+    const some = await readMarkdownFolder(dir, {});
+    await leaveOutHeic(some.media, 'no converter here', async (m) => !m.path!.endsWith('.HEIF'));
+    const kept = postImportPreview('r', planPostImport(site(), some));
+    expect([kept.pictures, kept.converted, kept.missingCount]).toEqual([3, 2, 1]);
   });
 });
 

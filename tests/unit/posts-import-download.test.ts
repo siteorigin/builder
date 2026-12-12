@@ -285,6 +285,45 @@ describe('downloading the pictures the author asked for', () => {
     expect(basename(got.path)).toBe('loaf-300x200.png');
   });
 
+  it('keeps a HEIC photo and a TIFF image its server sends, for the import to convert, and refuses a cut or false one (#5603)', async () => {
+    const s = await store();
+    const heic = new Uint8Array(readFileSync(join(import.meta.dirname, 'fixtures', 'portrait-rotated.heic')));
+    const tiff = new Uint8Array(
+      await sharp({ create: { width: 8, height: 6, channels: 3, background: { r: 9, g: 8, b: 7 } } })
+        .tiff()
+        .toBuffer()
+    );
+    // The same picture as a second page: its first directory leads on to a copy of itself.
+    const two = Buffer.from(tiff);
+    const first = two.readUInt32LE(4);
+    const entries = two.readUInt16LE(first);
+    const at = two.length + (two.length % 2);
+    const copy = Buffer.alloc(2 + entries * 12 + 4);
+    two.copy(copy, 0, first, first + 2 + entries * 12);
+    const pages = Buffer.concat([two, Buffer.alloc(at - two.length), copy]);
+    pages.writeUInt32LE(at, first + 2 + entries * 12);
+    const { fetchImage } = fakeFetch({
+      'https://riverside.example/a.heic': { mime: 'image/heic', bytes: heic },
+      'https://riverside.example/b.tif': { mime: 'image/tiff', bytes: tiff },
+      'https://riverside.example/c.heic': { mime: 'image/heif', bytes: heic.slice(0, heic.length - 100) },
+      'https://riverside.example/d.tif': { mime: 'image/tiff', bytes: new TextEncoder().encode('<html>not found</html>') },
+      'https://riverside.example/e.tif': { mime: 'image/tiff', bytes: new Uint8Array(pages) }
+    });
+    const urls = ['a.heic', 'b.tif', 'c.heic', 'd.tif', 'e.tif'].map((n) => `https://riverside.example/${n}`);
+    await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage });
+    const got = urls.map((u) => s.outcomes.get(u)!);
+    expect(got.map((g) => ('path' in g ? basename(g.path) : g.problem))).toEqual([
+      'a.heic',
+      'b.tiff',
+      'it arrived incomplete',
+      'it is damaged, or not the picture its type says',
+      // Never counted on in place of a picture that would come: Assets would not convert it.
+      'it is a TIFF with more than one page'
+    ]);
+    expect(new Uint8Array(readFileSync((got[0] as { path: string }).path))).toEqual(heic);
+    expect(new Uint8Array(readFileSync((got[1] as { path: string }).path))).toEqual(tiff);
+  });
+
   it('names a file within what a file name holds, whatever script its address is written in', async () => {
     const s = await store();
     const url = `https://riverside.example/${encodeURIComponent('写'.repeat(90))}.jpg`;
@@ -328,7 +367,7 @@ describe('downloading the pictures the author asked for', () => {
     await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage });
     expect(urls.map((u) => s.outcomes.get(u))).toEqual([
       { problem: 'riverside.example answered 404' },
-      { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture' },
+      { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF picture' },
       { problem: 'it arrived incomplete' },
       { problem: 'it is damaged, or not the picture its type says' },
       { problem: 'it is larger than 25 MB' },

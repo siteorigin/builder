@@ -7,6 +7,7 @@
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
 import { isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
+import { CONVERTED_PICTURE_EXTENSIONS } from '@shared/picture-formats';
 import { decodeEntities } from '@shared/html-entities';
 import {
   MAX_POST_GALLERY_PICTURES,
@@ -1321,7 +1322,7 @@ function postIdOf({ id }: WordPressItem): { postId?: string } {
 }
 
 /** The picture extensions WordPress's uploads hold: a link to one stays a link to the old site's file. */
-const PICTURE_FILES = [...PICTURE_EXTENSIONS, 'svg', 'bmp', 'tif', 'tiff', 'heic', 'ico'];
+const PICTURE_FILES = [...PICTURE_EXTENSIONS, 'svg', 'bmp', 'ico', ...CONVERTED_PICTURE_EXTENSIONS];
 
 /**
  * Whether a link of the old site goes to a file of its uploads that is not a picture (#3876): a PDF, a document, a

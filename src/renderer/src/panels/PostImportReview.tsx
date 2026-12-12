@@ -2186,6 +2186,12 @@ export function PostImportReviewModal({
                 {!!chosen.downloads?.downloaded && (
                   <span data-testid="post-import-downloaded">{` (${chosen.downloads.downloaded.toLocaleString()} downloaded from the old site)`}</span>
                 )}
+                {/* HEIC photos and TIFF images come in as the library's web-sized copies, as Assets adds them (#5603). */}
+                {!!chosen.converted && (
+                  <span data-testid="post-import-converted">
+                    {`, ${chosen.converted.toLocaleString()} converted to ${chosen.converted === 1 ? 'a web-sized copy' : 'web-sized copies'}`}
+                  </span>
+                )}
                 {missing.length > 0 && (
                   <>
                     {', '}

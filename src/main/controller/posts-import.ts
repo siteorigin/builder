@@ -32,8 +32,11 @@ import {
   importAssetBatch,
   importFileBytes,
   importPackageImage,
+  importPhotoBytes,
   libraryFileKind,
+  noConverterReason,
   originalNameOf,
+  photoType,
   pictureMime,
   type WriteFence
 } from '../project/assets';
@@ -63,11 +66,14 @@ import {
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { offeredDownloads, postImportPreview } from '../posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
+import { leaveOutHeic } from '../posts-import/media';
+import { readContainedHead } from '../posts-import/files';
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
 import { isArchiveOrigin } from '../posts-import/picture-client';
 import { isImageBlock } from '@shared/richtext';
+import { isConvertedPicture } from '@shared/picture-formats';
 import {
   MAX_PICTURE_BYTES,
   MAX_STYLESHEET_BYTES,
@@ -1231,6 +1237,23 @@ export class PostsImport {
         }
       }
       applyDownloads(source.media, downloads);
+      // Without a converter for HEIC photos (anywhere but macOS), the review leaves them out now, saying why (#5603). A
+      // file on this computer (a folder's, or one downloaded) is known by its first bytes, read as the import reads it:
+      // only one that holds a JPEG, PNG, GIF, WebP or AVIF comes, as itself. An archive's member goes by its name.
+      if (!this.peers.assets.photoDecoder) {
+        const pictures = source.pictures;
+        await leaveOutHeic(source.media, noConverterReason(process.platform, 'in Assets'), async (m) => {
+          const root = m.downloaded ? downloads?.realDir : pictures.kind === 'folder' ? pictures.realRoot : undefined;
+          if (!root || !current()) return true;
+          const head = await readContainedHead(root, m.path!, 4096).catch(() => null);
+          const type = head && photoType(head);
+          return !(type && typeof type === 'object');
+        });
+        if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+        if (!current()) return { ok: false };
+        if (s.revision !== revision)
+          return { ok: false, message: 'The project changed while the pictures were being read. Choose Import… again.' };
+      }
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
@@ -1592,9 +1615,11 @@ export class PostsImport {
             const shown = basename(m.path);
             try {
               const mime = pictureMime(ext);
+              // A HEIC photo or a TIFF image comes in as the web-sized copy the library makes of it (#5603).
+              const photo = !m.file && !mime && isConvertedPicture(ext);
               // A file a post links to (#3876) is a document, video or recording; a picture is an image.
               const kind = libraryFileKind(shown);
-              if (m.file ? !kind || kind === 'image' : !mime)
+              if (m.file ? !kind || kind === 'image' : !mime && !photo)
                 throw new Error(
                   `${shown} was not imported: ${m.file ? 'it is not a kind of file the library takes' : 'it is not a picture the library takes'}.`
                 );
@@ -1612,13 +1637,18 @@ export class PostsImport {
               const { record, existing } =
                 m.file || mime === 'image/svg+xml'
                   ? await importFileBytes(s.dir, got.name, got.bytes, known, this.peers.assets.writeFence(s), stillOpen, createdAt)
-                  : await importPackageImage(
-                      s.dir,
-                      { name, mime: mime!, ext, bytes: got.bytes },
-                      known,
-                      this.peers.assets.writeFence(s),
-                      createdAt
-                    );
+                  : photo
+                    ? await importPhotoBytes(s.dir, `${name}${ext}`, got.bytes, known, this.peers.assets.writeFence(s), {
+                        decoder: this.peers.assets.photoDecoder,
+                        createdAt
+                      })
+                    : await importPackageImage(
+                        s.dir,
+                        { name, mime: mime!, ext, bytes: got.bytes },
+                        known,
+                        this.peers.assets.writeFence(s),
+                        createdAt
+                      );
               if (!existing) {
                 // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
                 record.originalName = originalNameOf(got.name);

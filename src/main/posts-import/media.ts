@@ -10,7 +10,7 @@ import { extname } from 'node:path';
 import type { ReportProgress, SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
-import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
+import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, HEIC_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
@@ -40,8 +40,9 @@ export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, wh
 export const oversizeProblem = (size: number, ext: string) => {
   const mb = Math.ceil(size / (1024 * 1024));
   const head = `it is ${mb} MB, and an import takes pictures up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
-  // Assets reads a JPEG or PNG up to 64 MB and keeps a web-sized copy of it.
-  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png'].includes(ext)
+  // Assets reads a JPEG, PNG or TIFF up to 64 MB and keeps a web-sized copy of it. A HEIC photo needs a converter
+  // this computer may not have, so it is never sent there without one.
+  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png', ...TIFF_EXTENSIONS].includes(ext)
     ? `${head}: add it in Assets`
     : `${head}: make it smaller, then add it in Assets`;
 };
@@ -350,13 +351,14 @@ export class MediaTable {
         if (p.download) p.media.download = p.download;
       } else {
         const ext = extname(found.path).toLowerCase();
-        // A file is the kind its link's address names (add); a picture is one the library takes, an SVG drawing included.
+        // A file is the kind its link's address names (add); a picture is one the library takes, an SVG drawing and a
+        // photo it converts (HEIC, TIFF) included.
         const refused = p.file
           ? formatOfExtension(ext)
             ? null
             : unsupportedFileProblem(ext.slice(1))
           : !PICTURE_PLACES.includes(ext.slice(1))
-            ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)'
+            ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF)'
             : null;
         if (refused) {
           p.media.problem = refused;
@@ -370,8 +372,30 @@ export class MediaTable {
   }
 }
 
-/** The pictures an import takes, by extension: an SVG drawing is stored as the library rebuilds it. */
-const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg'];
+/**
+ * The pictures an import takes, by extension: an SVG drawing is stored as the library rebuilds it, and a HEIC photo or
+ * a TIFF image as the web-sized copy the library makes of it (#5603).
+ */
+const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg', ...CONVERTED_PICTURE_EXTENSIONS];
+
+/**
+ * Leave out the HEIC photos found where this computer has no converter for them (anywhere but macOS), with `reason`,
+ * as Assets refuses one (#5603): the review says so before anything is imported, and a picture a post would show
+ * in its place (a featured picture for its sharing picture) is used instead. `photo` says whether a file named so is
+ * left out: one whose bytes are a JPEG or an AVIF under that name still comes in as itself. A file a post links to
+ * is not a picture.
+ */
+export async function leaveOutHeic(media: SourceMedia[], reason: string, photo: (m: SourceMedia) => Promise<boolean>): Promise<void> {
+  for (const m of media) {
+    if (m.file || !m.path || !HEIC_EXTENSIONS.includes(extname(m.path).slice(1).toLowerCase())) continue;
+    if (!(await photo(m))) continue;
+    m.problem = reason;
+    m.picture = `file:${m.path}`;
+    delete m.path;
+    delete m.stamp;
+    delete m.downloaded;
+  }
+}
 
 /**
  * A WordPress upload (`2019/03/photo-300x200.jpg`) as the file it may be: its original first, when `resized` says its

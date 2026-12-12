@@ -189,6 +189,8 @@ export interface SiteShape {
   options?: Record<string, string>;
   /** File the first post under Uncategorized as well as News, News marked as its primary category by Yoast (#4104). */
   primaryCategory?: boolean;
+  /** The featured picture's file under the uploads folder, when not `2019/03/snow.jpg` (a phone's `snow.heic`, #5603). */
+  snowFile?: string;
 }
 
 interface Post {
@@ -213,7 +215,7 @@ const TERMS: Array<[number, string, string, string]> = [
 ];
 
 /** The site's database tables, with something private in each a database has. */
-export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false }: SiteShape = {}): Table[] {
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', uploadsConstant = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.', name = 'Riverside Bakery', postedUploads, noUsers = false, options: extra = {}, primaryCategory = false, snowFile = '2019/03/snow.jpg' }: SiteShape = {}): Table[] {
   const folder = uploadsConstant || uploadPath;
   const uploads = postedUploads ?? (uploadUrl || (folder ? `${home}/${folder}` : `${home}/wp-content/uploads`));
   const posts: Post[] = [
@@ -240,8 +242,8 @@ export function siteTables({ home = 'https://riverside.example', uploadPath = ''
       title: 'Snow',
       date: '2019-03-01 09:00:00',
       parent: 10,
-      mime: 'image/jpeg',
-      meta: [['_wp_attached_file', '2019/03/snow.jpg']]
+      mime: snowFile.endsWith('.heic') ? 'image/heic' : 'image/jpeg',
+      meta: [['_wp_attached_file', snowFile]]
     },
     {
       id: 10,

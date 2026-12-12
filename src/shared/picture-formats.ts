@@ -35,6 +35,22 @@ export const MAX_VARIANT_PIXELS = 100_000_000;
 /** The largest photo the library reads to make a web-sized copy of; what it stores is still held to 25 MB. */
 export const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 
+/** TIFF images, converted by the media worker itself (#4639). */
+export const TIFF_EXTENSIONS = ['tif', 'tiff'];
+
+/** Phone photos, which only the platform's own converter decodes (photo-convert.ts): there is none but on macOS. */
+export const HEIC_EXTENSIONS = ['heic', 'heif'];
+
+/**
+ * Pictures browsers can't show, by extension, that the library stores a web-sized JPEG or PNG copy of instead (#230):
+ * phone photos (HEIC) and TIFF images. Adding one to Assets and importing a post that shows one both convert it (#5603).
+ */
+export const CONVERTED_PICTURE_EXTENSIONS = [...HEIC_EXTENSIONS, ...TIFF_EXTENSIONS];
+
+/** Whether a file, by its name or its extension (".heic" or "heic"), is a picture the library converts. */
+export const isConvertedPicture = (name: string): boolean =>
+  CONVERTED_PICTURE_EXTENSIONS.includes(/(?:^|\.)([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '');
+
 /** Whether a picture of these recorded dimensions is too large for the library to make copies of (an SVG never is). */
 export const overPixelLimit = (mime: unknown, width: unknown, height: unknown): boolean =>
   mime !== 'image/svg+xml' && typeof width === 'number' && typeof height === 'number' && width * height > MAX_VARIANT_PIXELS;

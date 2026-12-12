@@ -82,6 +82,25 @@ export async function oversizeFile(realRoot: string, base: string, segments: str
 }
 
 /**
+ * The first `length` bytes of a file (fewer when it is shorter), read only as readContained reads one: a regular file
+ * inside `realRoot`, opened without following a link or waiting on something that is not a file.
+ */
+export async function readContainedHead(realRoot: string, path: string, length: number): Promise<Buffer> {
+  const { handle, stat: st } = await openRegularFile(path);
+  try {
+    const real = await fs.realpath(path);
+    if (!isInsideRoot(realRoot, real)) throw new Error('it is outside the chosen folder.');
+    const there = await fs.stat(real);
+    if (there.ino !== st.ino || there.dev !== st.dev) throw new Error('it changed while it was being read.');
+    const head = Buffer.alloc(Math.min(length, st.size));
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
  * A file's bytes, read only when it is a regular file inside `realRoot`, opened without following a link, and the
  * very file the folder holds at that path (so one swapped for a link meanwhile is refused). With `stamp`, only the
  * file it was stamped as (containedFile), before and after it is read: one replaced or written to since is refused.
