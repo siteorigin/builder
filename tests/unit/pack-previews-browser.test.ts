@@ -399,8 +399,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     expect(loaded.siteKits[0].covers?.filter((c) => !c.variation).length).toBe(pack.siteKits![0].pages.length * 2);
     const cache = emptyCache();
     const drawn = await renderCovers(pack, files, cache, { require: true, media });
-    const phones = drawn.list.filter((c) => c.viewport === 'phone');
-    const heaviest = Math.max(...phones.map((c) => drawn.bytes.get(c.file)!.length));
+    const heaviest = Math.max(...drawn.list.map((c) => drawn.bytes.get(c.file)!.length));
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
     const limits = CATALOGUE_PICTURE_LIMITS as { bytes: number };
     const [embedded, allowed] = [phone.maxBytes, limits.bytes];
@@ -410,13 +409,13 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       const heavy = await renderCovers(pack, files, emptyCache(), { require: true, media });
       expect(heavy.list).toEqual(drawn.list);
       for (const c of heavy.list) expect(heavy.bytes.get(c.file)!.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
-      // The heaviest phone cover a byte over what the app fetches at the first quality: encoded at a lower one, within
+      // The heaviest cover a byte over what the app fetches at the first quality: encoded at a lower one, within
       // it, and its kit keeps every cover (#5210).
       limits.bytes = heaviest - 1;
       const lighter = await renderCovers(pack, files, emptyCache(), { require: true, media });
       expect(lighter.list).toEqual(drawn.list);
-      for (const c of phones) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(limits.bytes);
-      expect(phones.some((c) => lighter.bytes.get(c.file)!.length < drawn.bytes.get(c.file)!.length)).toBe(true);
+      for (const c of drawn.list) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(limits.bytes);
+      expect(drawn.list.some((c) => lighter.bytes.get(c.file)!.length < drawn.bytes.get(c.file)!.length)).toBe(true);
       // Allowed 1 KB, a cover weighs more at every quality. The limit bounds its quality, so it is drawn again rather
       // than found in the cache as drawn for another limit, and refused.
       limits.bytes = 1024;
