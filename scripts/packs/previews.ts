@@ -21,6 +21,7 @@ import type { GraphNode, ProjectState } from '@shared/types';
 import { SHOP_SLOTS } from '@catalogue/showcase';
 import { registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { CATALOGUE_PICTURE_LIMITS } from '@catalogue/catalogue-index';
 import { previewFile, previewFiles, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
 import { kitSheetCases, type SheetSection } from '@catalogue/kit-sheets';
 import { installComponent, makeInstance } from '@engine/install';
@@ -425,15 +426,15 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
 const COVER_SITE_NAME = 'Studio';
 /**
  * Part of every cover's cache key, so a change to how covers are drawn draws them all again: v2 draws them at
- * COVER_SCALE (#5210).
+ * COVER_SCALE (#5210), and v3 encodes each at the first quality, whatever it weighs.
  */
-const COVER_RENDERER = 'cover-v2';
+const COVER_RENDERER = 'cover-v3';
 /** How a cover is encoded: one setting for every cover, so the same page always makes the same bytes. */
 const COVER_WEBP = { quality: 80, effort: 6 } as const;
 /**
- * The WebP qualities a cover is encoded at, in turn, until one is within its screen's weight (#5210): a page whose
- * first screen is one large photograph, drawn at COVER_SCALE, can weigh more than its budget at the first, and one
- * heavy cover would leave its kit with none.
+ * The WebP qualities a cover is encoded at, in turn, until one is within what the app fetches for one picture
+ * (CATALOGUE_PICTURE_LIMITS). The first is the one a cover has: a detailed photograph weighs what it weighs, and only a
+ * picture the app would refuse is encoded again.
  */
 const COVER_QUALITIES = [COVER_WEBP.quality, 72, 64, 56] as const;
 /** Where the site's own head files are asked for; a cover has none of the site's icons to show, and needs none. */
@@ -783,11 +784,11 @@ async function drawKitPages(
               const want = coverPixels(viewport);
               if (drawn.width !== want.width || drawn.height !== want.height)
                 throw new Error(`its cover was drawn ${drawn.width}×${drawn.height}, not ${want.width}×${want.height}.`);
-              // The first quality within the screen's weight; past the last, the lightest, which the build then refuses.
+              // The first quality the app would fetch; past the last, the lightest, which the build then refuses.
               let webp = Buffer.alloc(0);
               for (const quality of COVER_QUALITIES) {
                 webp = await sharp(png).webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
-                if (webp.length <= COVER_VIEWPORTS[viewport].maxBytes) break;
+                if (webp.length <= CATALOGUE_PICTURE_LIMITS.bytes) break;
               }
               writeWhole(shot.cached, webp);
             } else {
@@ -942,12 +943,13 @@ export function captureAlt(
 
 /**
  * The part of a cover's cache key on `viewport` that says how covers are drawn: its screen's size, how densely it is
- * drawn (`scale`), and the weight it may have, which picks the quality it is encoded at. A cover drawn another way is
- * never found in the cache under this key (#5210).
+ * drawn (`scale`), and the most the app fetches for one picture, which bounds the quality it is encoded at. A cover
+ * drawn another way is never found in the cache under this key (#5210).
  */
 export function coverCacheSettings(viewport: CoverViewport, scale: number = COVER_SCALE): string {
+  const { width, height } = COVER_VIEWPORTS[viewport];
   return createHash('sha256')
-    .update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS[viewport], scale, COVER_QUALITIES, COVER_WEBP.effort]))
+    .update(JSON.stringify([COVER_RENDERER, width, height, scale, COVER_QUALITIES, COVER_WEBP.effort, CATALOGUE_PICTURE_LIMITS.bytes]))
     .digest('hex');
 }
 
@@ -1073,12 +1075,12 @@ export async function renderKitPictures(
           continue;
         }
         const webp = readFileSync(shot.cached);
-        const { maxBytes } = COVER_VIEWPORTS[d.viewport];
+        const maxBytes = CATALOGUE_PICTURE_LIMITS.bytes;
         // Its real size in pixels, which the release's record of it gives and the loader and the catalogue check.
         const { width, height } = coverPixels(d.viewport);
         if (webp.length > maxBytes) {
           problems.push(
-            `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`
+            `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB the app fetches for one picture.`
           );
           continue;
         }

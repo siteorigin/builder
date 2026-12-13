@@ -209,7 +209,8 @@ export interface SiteKit extends ContentCard {
 
 /**
  * The screens a site kit's covers show each page on, the first screen of it: their size in CSS pixels, and the most a
- * cover may weigh, which the pack build and the loader hold each one to.
+ * cover carried inside a release may weigh, which the loader holds each one to. A cover drawn beside a release, which
+ * the catalogue publishes, is bounded only by what the app fetches for one picture (CATALOGUE_PICTURE_LIMITS).
  *
  * A cover is drawn at COVER_SCALE device pixels to each CSS pixel (#5210), so the Themes stage, which shows a desktop
  * cover up to its screen's width, never enlarges one on a 2× display. The budgets were set for covers drawn at 1×

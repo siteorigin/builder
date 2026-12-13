@@ -287,7 +287,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     return dir;
   };
 
-  it('draw the first screen of each kit page at desktop width and on a phone, in each style, within their weight, the same bytes every time', async () => {
+  it('draw the first screen of each kit page at desktop width and on a phone, in each style, within what the app fetches, the same bytes every time', async () => {
     const { pack, kit, files, media } = business();
     const cache = emptyCache();
     const drawn = await renderCovers(pack, files, cache, { require: true, media });
@@ -319,7 +319,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       expect([screen.width * COVER_SCALE, screen.height * COVER_SCALE]).toEqual(pixels);
       expect([picture.format, picture.width, picture.height], c.file).toEqual(['webp', ...pixels]);
       expect([c.width, c.height], c.file).toEqual(pixels);
-      expect(webp.length, c.file).toBeLessThanOrEqual(screen.maxBytes);
+      expect(webp.length, c.file).toBeLessThanOrEqual(CATALOGUE_PICTURE_LIMITS.bytes);
     }
     // What a cover is cached under says how densely it is drawn: one drawn at 1× is never found for one drawn at 2×.
     for (const viewport of ['desktop', 'phone'] as const) expect(coverCacheSettings(viewport, 1)).not.toBe(coverCacheSettings(viewport));
@@ -387,7 +387,7 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     expect(readdirSync(join(out, 'covers')).sort()).toEqual(covers.map((c) => c.file.slice('covers/'.length)).sort());
   }, 120_000);
 
-  it('give a kit no covers when a cover is heavier than its screen allows, or its pictures do not load, and fail a build that requires them', async () => {
+  it('keep a heavy cover at full quality, give a kit none when one is heavier than the app fetches, or its pictures do not load, and fail a build that requires them', async () => {
     // The kit as a loaded release lists it, with covers of its own (taken before a draw registers the pack without them):
     // a build that cannot draw them lists none.
     const loaded = {
@@ -402,27 +402,34 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
     const phones = drawn.list.filter((c) => c.viewport === 'phone');
     const heaviest = Math.max(...phones.map((c) => drawn.bytes.get(c.file)!.length));
     const phone = COVER_VIEWPORTS.phone as { maxBytes: number };
-    const allowed = phone.maxBytes;
-    // The heaviest phone cover a byte over its screen's weight at the first quality: encoded at a lower one, within
-    // it, and its kit keeps every cover (#5210).
-    phone.maxBytes = heaviest - 1;
+    const limits = CATALOGUE_PICTURE_LIMITS as { bytes: number };
+    const [embedded, allowed] = [phone.maxBytes, limits.bytes];
     try {
+      // What a cover inside a release may weigh never lowers the quality of one drawn beside it, nor refuses it.
+      phone.maxBytes = 1024;
+      const heavy = await renderCovers(pack, files, emptyCache(), { require: true, media });
+      expect(heavy.list).toEqual(drawn.list);
+      for (const c of heavy.list) expect(heavy.bytes.get(c.file)!.equals(drawn.bytes.get(c.file)!), c.file).toBe(true);
+      // The heaviest phone cover a byte over what the app fetches at the first quality: encoded at a lower one, within
+      // it, and its kit keeps every cover (#5210).
+      limits.bytes = heaviest - 1;
       const lighter = await renderCovers(pack, files, emptyCache(), { require: true, media });
       expect(lighter.list).toEqual(drawn.list);
-      for (const c of phones) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(phone.maxBytes);
+      for (const c of phones) expect(lighter.bytes.get(c.file)!.length, c.file).toBeLessThanOrEqual(limits.bytes);
       expect(phones.some((c) => lighter.bytes.get(c.file)!.length < drawn.bytes.get(c.file)!.length)).toBe(true);
-      // A phone cover allowed 1 KB weighs more at every quality. The weight it may have picks its quality, so it is
-      // drawn again rather than found in the cache as drawn for another weight, and refused.
-      phone.maxBytes = 1024;
+      // Allowed 1 KB, a cover weighs more at every quality. The limit bounds its quality, so it is drawn again rather
+      // than found in the cache as drawn for another limit, and refused.
+      limits.bytes = 1024;
       const without = await renderCovers(loaded, files, cache, { media });
       expect(without.drawn).toBeGreaterThan(0);
       expect(without.list).toEqual([]);
       expect([without.bytes.size, without.count]).toEqual([0, 0]);
       await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
-        /the Business site kit's Home page on a phone screen weighs \d+ KB, more than the 1 KB a phone cover may\./
+        /the Business site kit's Home page on a (desktop|phone) screen weighs \d+ KB, more than the 1 KB the app fetches for one picture\./
       );
     } finally {
-      phone.maxBytes = allowed;
+      phone.maxBytes = embedded;
+      limits.bytes = allowed;
     }
     // Pictures the release has but no browser can show.
     const junk = new Map([...media.keys()].map((f) => [f, Buffer.from('not a picture')]));
