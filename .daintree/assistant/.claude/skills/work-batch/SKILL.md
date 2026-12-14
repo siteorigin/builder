@@ -18,7 +18,7 @@ Arguments: `$ARGUMENTS`
 
 ## This repository
 
-SiteOrigin Studio (`siteorigin/builder`, base branch `develop`) is working towards a full, highly polished 1.0 release: an Electron + React editor that generates portable SvelteKit sites. Read `CLAUDE.md` in the main worktree at Preflight. These facts override anything below that assumes otherwise:
+SiteOrigin Studio (`siteorigin/studio`, base branch `develop`) is working towards a full, highly polished 1.0 release: an Electron + React editor that generates portable SvelteKit sites. Read `CLAUDE.md` in the main worktree at Preflight. These facts override anything below that assumes otherwise:
 
 - **No CI on pull requests: spotexec is the check.** GitHub Actions runs nothing on a pull request or a push to `develop` (CLAUDE.md, Where the project is). `/work` proves its change through spotexec (`sx`) before its PR opens, and `/merge-prs` rebases each PR onto the base, tests it through spotexec, fixes small failures and merges it. A run never adds, changes, dispatches or waits on a workflow, never watches a PR's checks and never sends an agent back for CI.
 - **The full suites are `/stabilize`'s.** A change runs only the tests it can affect; the whole surface (unit, e2e, build and packaged, on the merged tree) is driven to green by the `stabilize` skill, local and macOS only for now, and only a person starts it. A batch run never launches it, runs the full suites or chases e2e failures. The final report gives the merged tip and says `/stabilize` is the next step when anything landed, passing on the merge's hand-off block.
