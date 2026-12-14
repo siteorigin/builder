@@ -6291,7 +6291,8 @@ export function Chat() {
                                 ? [
                                     {
                                       info: true,
-                                      label: 'Variations can’t be tried with screenshots attached. Remove them to try variations, or send as one request.'
+                                      label:
+                                        'Variations can’t be tried with screenshots attached. Remove them to try variations, or send as one request.'
                                     }
                                   ]
                                 : []),

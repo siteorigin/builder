@@ -217,7 +217,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.keyboard.press('Escape');
     expect(await calls('ai.tryVariations')).toEqual([]);
     // Without them the choices are offered again.
-    await page.evaluate("so.shots([])");
+    await page.evaluate('so.shots([])');
     await trigger.click();
     await variations.waitFor();
     expect(await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).isDisabled()).toBe(false);
