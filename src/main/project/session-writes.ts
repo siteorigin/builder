@@ -102,7 +102,10 @@ import type {
 import {
   DiskConflictError,
   GuardRefusal,
+  HistoryReturnedError,
   historyText,
+  listCameBack,
+  listWritten,
   LOCAL_DIR,
   LOCK_UNCHECKED,
   manifestText,
@@ -306,8 +309,10 @@ export interface WritesHost {
   state: ProjectState;
   stillOwner: () => Promise<boolean>;
   storeBlobs: (blobs: Map<string, string>) => Promise<void>;
-  /** History's file could not be read as the project opened (#6424): a change never writes it. */
-  readonly historyUnread: boolean;
+  /** The versions in History's store as the project opened with no History file (#6424, listCameBack). */
+  readonly storedUnlisted: ReadonlySet<string> | null;
+  /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
+  listStamp: string | null;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -622,9 +627,6 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     planned = { ...planned, history: rest };
   } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
-  // History's file as the change leaves it: never written over one that could not be read as the project opened
-  // (#6424), which may hold every earlier step. The change's step is kept in memory then, its revision recorded alone.
-  const listed = planned && !session.historyUnread ? planned.history : null;
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
   const guard = opts.guard;
@@ -634,6 +636,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     return true;
   };
   stillAllowed();
+  // Never saved over a History file put back while a project opened without one is open (#6424): it may hold every
+  // earlier step. Turned away now, nothing of the change is on disk but its blobs.
+  if (planned && (await listCameBack(session))) throw new HistoryReturnedError();
   // A page this change empties, or takes more than half the nodes of, is kept as it is on disk first (#4572), each
   // copy flushed before the journal that could finish the change takes its place. Best-effort: never stops the save.
   // A page whose file is already gone has nothing on disk to keep.
@@ -773,11 +778,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       await session.finishSave(staged, [
         ...session.blobWrites(blobs),
         // A change that records History records its revision there (HistoryFile.revision): one file and folder fewer to flush.
-        ...(listed ? [{ path: session.local('history', 'history.json'), data: historyText(listed, session.revision) }] : []),
+        ...(planned ? [{ path: session.local('history', 'history.json'), data: historyText(planned.history, session.revision) }] : []),
         ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-        ...(listed ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
+        ...(planned ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
       session.savedRevision = session.revision;
+      if (planned) await listWritten(session);
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));
@@ -821,7 +827,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
  * the journal is about to take its place.
  */
 export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
-  const [journal] = await stageWrites([{ path: session.local('journal.json'), data: journalText(session, j) }]);
+  const [journal] = await stageWrites([
+    { path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }
+  ]);
   try {
     if (await journal.replace(beforeReplace)) session.journalInPlace = true;
     await syncStaged([journal]);
@@ -853,18 +861,9 @@ export async function writeJournal(
   // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
   return atomicWrite(
     session.local('journal.json'),
-    journalText(session, j),
+    toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal),
     beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {}
   );
-}
-
-/** A journal as written: one that History couldn't be read for (#6424) never has its History installed by recovery. */
-function journalText(session: WritesHost, j: Omit<Journal, 'schemaVersion'>): string {
-  return toJson({
-    schemaVersion: SCHEMA_VERSION,
-    ...j,
-    ...(j.history && session.historyUnread ? { historyHeld: true as const } : {})
-  } satisfies Journal);
 }
 
 /**

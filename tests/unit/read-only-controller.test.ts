@@ -85,6 +85,7 @@ const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
 const { listThemes, registerPacks } = await import('@catalogue/index');
 const { installMissingTheme, missingThemeOffer } = await import('../../src/main/packs/missing-theme');
+const { HISTORY_UNREADABLE } = await import('../../src/main/project/session-shared');
 
 /** A theme catalogue that offers exactly the release a pin names. */
 const exactCatalogue = {
@@ -884,4 +885,20 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
     await c.close();
     expect(snapshotTree(dir)).toEqual(before);
   }, 60_000);
+});
+
+describe('a project whose History can’t be read just now (#6424)', () => {
+  it('opens read-only, and leaves History’s file and store as they were', async () => {
+    const dir = await makeProject();
+    const list = join(dir, '.siteorigin', 'history', 'history.json');
+    mkdirSync(join(dir, '.siteorigin', 'history'), { recursive: true });
+    writeFileSync(list, '');
+    const before = snapshotTree(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toMatchObject({ reason: HISTORY_UNREADABLE, canUnlock: false });
+    await c.close();
+    // Learnt only under the lock, so the project's own folder is written to and its lock let go again.
+    expect(snapshotTree(dir)).toEqual({ ...before, '.siteorigin': expect.objectContaining({ kind: 'dir' }) });
+  });
 });

@@ -61,9 +61,13 @@ export const writtenByHand = (path: string) =>
 export const UNSETTLED =
   'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
-/** Said as a project opens with History's file there but unreadable just then (#6424): denied, failing or emptied. */
+/** Why a project opens read-only with History's file there but unreadable just then (#6424): denied, failing or emptied. */
 export const HISTORY_UNREADABLE =
-  'History could not be read as the project opened, so earlier steps can’t be undone for now. It was left as it is: open the project again once it can be read to get them back. Changes you make until then can be undone only until the project closes.';
+  'History could not be read as the project opened, so it is open read-only and every step in it was kept. Once its file in the .siteorigin folder can be read, open the project again to edit it.';
+
+/** Why a change wasn't saved in a project opened without History's file, once that file is back (#6424). */
+export const HISTORY_RETURNED =
+  'History’s file came back while the project was open, so your edit was not saved over it: it may hold every earlier step. Close the project and open it again to carry on.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
@@ -107,6 +111,49 @@ export class DiskConflictError extends Error {
   ) {
     super(`${path} was changed outside SiteOrigin Studio. Your edit was not saved so the external change is kept.`);
   }
+}
+
+/** History's file came back while a project opened without one is open (#6424): a change is never saved over it. */
+export class HistoryReturnedError extends DiskConflictError {
+  constructor() {
+    super(join(LOCAL_DIR, 'history', 'history.json'), true);
+    this.message = HISTORY_RETURNED;
+  }
+}
+
+/** What a session knows of History's file when it opened without one (#6424, listCameBack). */
+export interface ListHost {
+  /** The versions in History's store as the project opened with no History file, or null when it opened with one. */
+  readonly storedUnlisted: ReadonlySet<string> | null;
+  /** History's file as this session last wrote it (stampOf), or null before it has. */
+  listStamp: string | null;
+  local: (...parts: string[]) => string;
+}
+
+/** A file told apart from any other put in its place, or null when there is none. */
+async function stampOf(path: string): Promise<string | null> {
+  try {
+    const s = await fs.stat(path);
+    return `${s.ino}:${s.size}:${s.mtimeMs}`;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Whether History's file is there and not as this session wrote it, in a session that opened without one (#6424): a
+ * list moved away and put back while the project is open, which may hold every earlier step, so it is never written over.
+ */
+export async function listCameBack(session: ListHost): Promise<boolean> {
+  if (!session.storedUnlisted) return false;
+  const now = await stampOf(session.local('history', 'history.json')).catch(() => 'unknown');
+  return now !== null && now !== session.listStamp;
+}
+
+/** Note History's file as this session just wrote it, in a session that opened without one (listCameBack). */
+export async function listWritten(session: ListHost): Promise<void> {
+  if (session.storedUnlisted) session.listStamp = await stampOf(session.local('history', 'history.json')).catch(() => null);
 }
 
 /** Validation codes that make a project unsafe to generate from. */

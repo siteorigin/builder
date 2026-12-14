@@ -1645,7 +1645,7 @@ export async function recoverJournal(
     }
     return historyRevision(file) || undefined;
   };
-  if (usableJournalHistory(journal.history) && journal.historyHeld !== true)
+  if (usableJournalHistory(journal.history))
     await atomicWrite(session.local('history', 'history.json'), historyText(journal.history, revision ?? (await kept())));
   if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';

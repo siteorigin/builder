@@ -38,6 +38,13 @@ export class ThemeUnavailableError extends ProjectFormatError {
   }
 }
 
+/** History's file is there but can't be read just now (#6424), so the project opens read-only, with nothing written. */
+export class HistoryUnavailableError extends ProjectFormatError {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Project lock
 // ---------------------------------------------------------------------------

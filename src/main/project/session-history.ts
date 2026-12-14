@@ -29,7 +29,16 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, HISTORY_UNREADABLE, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
+import {
+  DiskConflictError,
+  historyText,
+  listCameBack,
+  listWritten,
+  LOCAL_DIR,
+  stepsSavedAs,
+  UNSETTLED,
+  withNotesPending
+} from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -202,10 +211,10 @@ export interface HistoryHost {
   getBlob: (h: string) => Promise<string>;
   history: HistoryFile;
   readonly historyByteLimit: number;
-  /** History's file could not be read as the project opened (#6424): it is never written, and nothing is collected. */
-  readonly historyUnread: boolean;
   /** The versions in History's store as the project opened with no History file (#6424): none is collected. */
   readonly storedUnlisted: ReadonlySet<string> | null;
+  /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
+  listStamp: string | null;
   importing: number;
   installHistory: (history: HistoryFile) => Promise<void>;
   local: (...parts: string[]) => string;
@@ -403,9 +412,10 @@ export function recordStep(
 
 export async function installHistory(session: HistoryHost, history: HistoryFile) {
   session.history = history;
-  // Never over a list that could not be read (#6424): it may hold every earlier step.
-  if (session.historyUnread) return;
+  // Never over a list put back while the project is open (#6424): kept in memory alone, as the next save is refused.
+  if (await listCameBack(session)) return;
   await atomicWrite(session.local('history', 'history.json'), historyText(history, session.savedRevision));
+  await listWritten(session);
 }
 
 /** Record a step for a change already on disk (one made outside the app, or a settled conflict). */
@@ -532,9 +542,8 @@ export function sweepSoon(session: HistoryHost) {
 export async function sweep(session: HistoryHost): Promise<void> {
   const sweeping = perf.span('session.sweep');
   try {
-    // A save waiting for reopening may need files only its journal names, and a History that could not be read as the
-    // project opened (#6424) may name any version in its store and any imported file.
-    if (session.unsettled || session.historyUnread || !(await session.stillOwner())) return;
+    // A save waiting for reopening may need files only its journal names.
+    if (session.unsettled || !(await session.stillOwner())) return;
     session.gcCountdown = 25;
     try {
       await session.collectGarbageNow();
@@ -627,8 +636,9 @@ export async function collectGarbageNow(session: HistoryHost) {
   while (turns.length && total(true) > session.historyByteLimit) turns = turns.slice(1);
   const gone = new Set(design.turns.slice(0, design.turns.length - turns.length).map((t) => t.runId));
   const trimmed = gone.size ? withoutTurns(next, (t) => gone.has(t.runId)) : next;
-  if (dropped || trimmed !== next) {
+  if ((dropped || trimmed !== next) && !(await listCameBack(session))) {
     await atomicWrite(session.local('history', 'history.json'), historyText(trimmed, session.savedRevision));
+    await listWritten(session);
     session.history = trimmed;
     session.emit('history');
   }
@@ -923,7 +933,8 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
   if (session.unsettled) return UNSETTLED;
   if (session.activeRun) return 'Wait for the AI to finish, then try again.';
   if (session.pending.size) return 'Resolve the file conflicts in Project health first.';
-  if (session.historyUnread) return HISTORY_UNREADABLE;
+  // What it would free may be what a History file missing as the project opened needs (#6424).
+  if (session.storedUnlisted) return 'Space can’t be freed from History until the project is opened again.';
   return undefined;
 }
 
@@ -1076,14 +1087,12 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
         }
       };
-      // Not while History's file was missing as the project opened (#6424): a list back later may need them too.
-      for (const f of session.storedUnlisted ? [] : drop.files)
+      for (const f of drop.files)
         if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
       // Forgotten first, so a design state made later stores again what goes here even if a removal fails, and again
       // once they are gone, so a read outside the queue (storageInfo) that overlapped a removal is not cached.
       session.designCache.forget(drop.blobs.keys());
-      for (const [b, bytes] of drop.blobs)
-        if (!session.storedUnlisted?.has(b)) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
+      for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
       session.designCache.forget(drop.blobs.keys());
       // The documents as saved (#6376), as History is left: storing again any text of theirs that went here.
       await session.keepSavedDocuments().catch(() => undefined);

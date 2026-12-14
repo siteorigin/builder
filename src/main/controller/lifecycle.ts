@@ -90,7 +90,15 @@ import {
   replaceEmptyFolder,
   writeExportedSources
 } from '../export';
-import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import {
+  HistoryUnavailableError,
+  LOCAL_DIR,
+  NO_LOCK,
+  ProjectLockedError,
+  ProjectSession,
+  ThemeUnavailableError,
+  type AiTurnCommitted
+} from '../project/session';
 import { otherProjectIn, replacedInfo, replacedReopenMessage } from '../project/replaced-project';
 import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
@@ -2556,14 +2564,18 @@ export class ProjectLifecycle {
       trace('open', `could not be read after ${Date.now() - began}ms: ${(e as Error)?.constructor?.name ?? 'Error'}: ${traced(e)}`);
       const replacedBy = (e as { replacedBy?: string }).replacedBy;
       if (replacedBy !== undefined) return { ok: false, message: replacedReopenMessage(replacedBy, asked) };
-      // A project another app is editing, or whose theme is not here, opens for inspection instead (spec 16.6, 18.1).
+      // A project another app is editing, whose theme is not here, or whose History can't be read just now (#6424), opens
+      // for inspection instead (spec 16.6, 18.1).
       const locked = e instanceof ProjectLockedError;
-      if (locked || e instanceof ThemeUnavailableError) {
+      const unread = e instanceof HistoryUnavailableError;
+      if (locked || unread || e instanceof ThemeUnavailableError) {
         try {
           session = await ProjectSession.openReadOnly(dir, {
             reason: locked
               ? `${e.message} It is open read-only here. If that app is no longer running, unlock the project to edit it.`
-              : `${e.message} It is open read-only.`,
+              : unread
+                ? e.message
+                : `${e.message} It is open read-only.`,
             canUnlock: locked,
             lockToken: locked ? e.owner.token : undefined,
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})

@@ -182,7 +182,8 @@ import {
   NO_LOCK,
   ProjectLockedError,
   readLock,
-  ThemeUnavailableError
+  ThemeUnavailableError,
+  HistoryUnavailableError
 } from './project-lock';
 import * as projectLocking from './session-lock';
 import { otherProjectIn } from './replaced-project';
@@ -217,6 +218,7 @@ export {
   browserGlobalDiagnostics,
   CLEAN_HASHES,
   DiskConflictError,
+  HistoryUnavailableError,
   LOCAL_DIR,
   LOCK_HEARTBEAT_MS,
   LOCK_STALE_MS,
@@ -874,16 +876,12 @@ export class ProjectSession extends EventEmitter {
   /** History retention: the oldest groups are pruned past this many bytes of history blobs (spec 18.4). */
   historyByteLimit = 512 * 1024 * 1024;
   /**
-   * History's file was there as the project opened but could not be read, or was empty (#6424). What it holds is unknown,
-   * so it is never written over and nothing its steps may name is collected: History is kept in memory alone until the
-   * project is opened again with the file readable.
-   */
-  private historyUnread = false;
-  /**
    * The versions in History's store as the project opened with no History file (#6424): any of them may be a step of a
    * list moved away just then, so none is collected while the project stays open, nor any file its steps may name.
    */
   private storedUnlisted: ReadonlySet<string> | null = null;
+  /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
+  private listStamp: string | null = null;
   private gcCountdown = 0;
   private heartbeat: NodeJS.Timeout | null = null;
   /** The folder was found gone, or holding a different project (#6368): this session never writes or reads it again. */
@@ -1256,12 +1254,11 @@ export class ProjectSession extends EventEmitter {
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
-    // A History there but unreadable just now is never taken for none (#6424): opening says so, and nothing is collected.
-    const listed = await readHistoryFile(s.local('history', 'history.json'));
-    const historyText = listed || null;
-    s.historyUnread = listed === false;
-    if (s.historyUnread) s.openNotes.push(HISTORY_UNREADABLE);
-    else if (listed === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
+    // A History there but unreadable just now is never taken for none (#6424): the project opens read-only instead, so
+    // nothing is written over it or collected from its store.
+    const historyText = await readHistoryFile(s.local('history', 'history.json'));
+    if (historyText === false) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+    if (historyText === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
     const missing = await s.holdMissingDocuments(historyText);
@@ -1355,7 +1352,7 @@ export class ProjectSession extends EventEmitter {
    */
   private async holdMissingDocuments(historyText: string | null): Promise<{ held: string[]; note: string | null }> {
     const none = { held: [], note: null };
-    if (this.readOnly || this.historyUnread) return none;
+    if (this.readOnly) return none;
     let history: HistoryFile;
     try {
       history = usableHistory(historyText ? (JSON.parse(historyText) as HistoryFile) : null);
@@ -1390,9 +1387,7 @@ export class ProjectSession extends EventEmitter {
    * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
    */
   private async keepSavedDocuments(): Promise<void> {
-    // The record names History's steps: with History unread (#6424), the one on disk is left as it is.
-    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
-      return;
+    if (this.readOnly || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder())) return;
     const hashes = this.designCache.leaves(this.docs);
     const stored = this.designCache.stored;
     const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
@@ -2107,11 +2102,6 @@ export class ProjectSession extends EventEmitter {
         this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
         this.docs = nextDocs;
         this.history = history;
-        // Read whole now, History is the session's to write again (#6424).
-        if (Array.isArray(historyFile?.entries) && this.historyUnread) {
-          this.historyUnread = false;
-          this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE);
-        }
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.
@@ -4510,7 +4500,6 @@ type SessionSees = {
   heartbeat: ProjectSession['heartbeat'];
   history: ProjectSession['history'];
   historyByteLimit: ProjectSession['historyByteLimit'];
-  historyUnread: ProjectSession['historyUnread'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
@@ -4534,6 +4523,7 @@ type SessionSees = {
   listAuto: ProjectSession['listAuto'];
   loadedHolds: ProjectSession['loadedHolds'];
   loadSavedCopies: ProjectSession['loadSavedCopies'];
+  listStamp: ProjectSession['listStamp'];
   local: ProjectSession['local'];
   lockOwner: ProjectSession['lockOwner'];
   lockState: ProjectSession['lockState'];
