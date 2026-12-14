@@ -877,8 +877,9 @@ export class ProjectSession extends EventEmitter {
   /** History retention: the oldest groups are pruned past this many bytes of history blobs (spec 18.4). */
   historyByteLimit = 512 * 1024 * 1024;
   /**
-   * The versions in History's store as the project opened with no History file (#6424): any of them may be a step of a
-   * list moved away just then, so none is collected while the project stays open, nor any file its steps may name.
+   * The versions in History's store (by hash) and the imported files (by project path) as the project opened with no
+   * History file (#6424): any may be a step of a list moved away just then, or a file one names, so none is collected
+   * or freed while the project stays open, nor any other imported file collected.
    */
   private storedUnlisted: ReadonlySet<string> | null = null;
   /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
@@ -1259,7 +1260,7 @@ export class ProjectSession extends EventEmitter {
     // nothing is written over it or collected from its store.
     const historyText = await readHistoryFile(s.local('history', 'history.json'));
     if (historyText === false) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
-    if (historyText === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
+    if (historyText === null) s.storedUnlisted = await storedFiles(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
     const missing = await s.holdMissingDocuments(historyText);
@@ -4729,10 +4730,11 @@ async function readHistoryFile(path: string): Promise<string | null | false> {
   }
 }
 
-/** The hashes of the versions History's store holds. */
-async function storedVersions(blobDir: string): Promise<Set<string>> {
+/** The versions History's store holds, by hash, and the imported files in static/assets/, by project path. */
+async function storedFiles(blobDir: string, assetDir: string): Promise<Set<string>> {
   const names = await fs.readdir(blobDir).catch(() => [] as string[]);
-  return new Set(names.flatMap((n) => /^([a-f0-9]{64})\.json$/.exec(n)?.[1] ?? []));
+  const assets = await fs.readdir(assetDir).catch(() => [] as string[]);
+  return new Set([...names.flatMap((n) => /^([a-f0-9]{64})\.json$/.exec(n)?.[1] ?? []), ...assets.map((n) => `static/assets/${n}`)]);
 }
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */

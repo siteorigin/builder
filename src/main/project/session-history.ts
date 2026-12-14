@@ -212,7 +212,10 @@ export interface HistoryHost {
   getBlob: (h: string) => Promise<string>;
   history: HistoryFile;
   readonly historyByteLimit: number;
-  /** The versions in History's store as the project opened with no History file (#6424): none is collected. */
+  /**
+   * The versions in History's store (by hash) and the imported files (by project path) as the project opened with no
+   * History file (#6424): none is collected.
+   */
   readonly storedUnlisted: ReadonlySet<string> | null;
   /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
   listStamp: string | null;
@@ -1088,9 +1091,10 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
         }
       };
-      // Not while History's file was missing as the project opened (#6424): a list back later may need them too.
-      for (const f of session.storedUnlisted ? [] : drop.files)
-        if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
+      // Nor one there as the project opened without History's file (#6424): a list back later may need it too.
+      for (const f of drop.files)
+        if (!session.storedUnlisted?.has(`static/assets/${f.name}`) && !namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f)))
+          await remove(join(drop.dir, f.name), f.bytes);
       // Forgotten first, so a design state made later stores again what goes here even if a removal fails, and again
       // once they are gone, so a read outside the queue (storageInfo) that overlapped a removal is not cached.
       session.designCache.forget(drop.blobs.keys());
