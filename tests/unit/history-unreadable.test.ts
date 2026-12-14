@@ -139,10 +139,6 @@ describe('opening while History can’t be read', () => {
     expect(s.historyInfo().entries).toEqual([]);
     expect([...s.recoveryNotes, ...s.openNotes]).toEqual([]);
     await s.collectGarbage();
-    // Nor is space freed from History meanwhile.
-    const blocked = 'Space can’t be freed from History until the project is opened again.';
-    expect((await s.storageInfo()).blocked).toBe(blocked);
-    expect(await s.reclaimStorage('any')).toEqual({ ok: false, message: blocked });
     await close(s);
     expect(blobs()).toEqual(expect.arrayContaining(stored));
     restore();

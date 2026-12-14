@@ -150,6 +150,7 @@ import {
   GuardRefusal,
   HISTORY_UNREADABLE,
   historyRevision,
+  listWritten,
   LOCAL_DIR,
   LOCK_UNCHECKED,
   missingCodeMessage,
@@ -2102,6 +2103,8 @@ export class ProjectSession extends EventEmitter {
         this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
         this.docs = nextDocs;
         this.history = history;
+        // As this session's own from now, whatever finishing the save wrote of it (#6424, listCameBack).
+        await listWritten(this.host);
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.

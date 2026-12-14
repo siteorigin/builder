@@ -31,6 +31,7 @@ import type {
 } from './session-types';
 import {
   DiskConflictError,
+  HISTORY_RETURNED,
   historyText,
   listCameBack,
   listWritten,
@@ -933,8 +934,6 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
   if (session.unsettled) return UNSETTLED;
   if (session.activeRun) return 'Wait for the AI to finish, then try again.';
   if (session.pending.size) return 'Resolve the file conflicts in Project health first.';
-  // What it would free may be what a History file missing as the project opened needs (#6424).
-  if (session.storedUnlisted) return 'Space can’t be freed from History until the project is opened again.';
   return undefined;
 }
 
@@ -1071,7 +1070,9 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       );
       noteDropped(next, h.entries.slice(0, drop.from), 'applied');
       noteDropped(next, h.entries.slice(drop.to), 'undone');
+      if (await listCameBack(session)) return { ok: false, message: HISTORY_RETURNED };
       await atomicWrite(session.local('history', 'history.json'), historyText(next, session.savedRevision));
+      await listWritten(session);
       session.history = next;
       session.emit('history');
       // Another app may have saved a file naming one of them while the plan was worked out: that file stays.
@@ -1087,12 +1088,14 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
         }
       };
-      for (const f of drop.files)
+      // Not while History's file was missing as the project opened (#6424): a list back later may need them too.
+      for (const f of session.storedUnlisted ? [] : drop.files)
         if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
       // Forgotten first, so a design state made later stores again what goes here even if a removal fails, and again
       // once they are gone, so a read outside the queue (storageInfo) that overlapped a removal is not cached.
       session.designCache.forget(drop.blobs.keys());
-      for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
+      for (const [b, bytes] of drop.blobs)
+        if (!session.storedUnlisted?.has(b)) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
       session.designCache.forget(drop.blobs.keys());
       // The documents as saved (#6376), as History is left: storing again any text of theirs that went here.
       await session.keepSavedDocuments().catch(() => undefined);
