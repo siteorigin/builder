@@ -3304,6 +3304,20 @@ export function Chat() {
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
     const ctx: ChatContext = context ?? draftContext(named);
+    // Screenshots and comment pins stay with the message that carries them, so no variation could read them (#5746): said
+    // here, before anything is sent, whichever way the variations were asked for, and the screenshots are read as they
+    // are now (one captured while the menu was open is not in this render's context).
+    if (
+      opts?.variations &&
+      (ctx.screenshots?.length || ctx.pins?.length || (!context && screenshotsFor(getState().chatScreenshots, conversationId).length))
+    ) {
+      clearVariationsRefusal();
+      variationsRefusal.current = toastWithId(
+        'Variations can’t be tried with screenshots or comment pins attached. Remove them, then try again.',
+        'error'
+      );
+      return false;
+    }
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
     // where the author has it.
     if (!opts?.keepFocus) taRef.current?.focus();
@@ -3387,6 +3401,14 @@ export function Chat() {
         setState({ conversationsEdited: now.conversationsEdited + 1, ...(here ? { conversation: r.conversation } : {}) });
       }
       if (opts?.variations) {
+        // Refused by main for screenshots that have been removed since: nothing is left to say.
+        if (
+          r.message?.includes('screenshots') &&
+          ctx.screenshots?.length &&
+          !screenshotsFor(getState().chatScreenshots, conversationId).length &&
+          !ctx.pins?.length
+        )
+          return false;
         clearVariationsRefusal();
         variationsRefusal.current = toastWithId(r.message ?? 'Could not start the request.', 'error');
         return false;
