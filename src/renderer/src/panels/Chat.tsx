@@ -369,6 +369,17 @@ const watchNetwork = (changed: () => void) => {
 };
 const ignoreNetwork = () => () => {};
 
+/** The notice of a refused Try variations for screenshots or pins (#5746), taken away once they are removed or variations are tried. */
+let variationsRefusal: number | null = null;
+function clearVariationsRefusal() {
+  if (variationsRefusal !== null) dismissToast(variationsRefusal);
+  variationsRefusal = null;
+}
+function refuseVariationsForAttachments(text: string) {
+  clearVariationsRefusal();
+  variationsRefusal = toastWithId(text, 'error');
+}
+
 export function Chat() {
   const conversation = useStore((s) => s.conversation);
   // The request running in this thread: what the panel shows, stops and answers. A request in another thread holds
@@ -3241,12 +3252,6 @@ export function Chat() {
     }
   };
   const sendLock = useRef(false);
-  /** The notice of a refused Try variations (#5746), taken away once what it asked to change has been changed. */
-  const variationsRefusal = useRef<number | null>(null);
-  const clearVariationsRefusal = () => {
-    if (variationsRefusal.current !== null) dismissToast(variationsRefusal.current);
-    variationsRefusal.current = null;
-  };
   const hasShots = shots.length > 0;
   useEffect(() => {
     if (!hasShots) clearVariationsRefusal();
@@ -3311,11 +3316,7 @@ export function Chat() {
       opts?.variations &&
       (ctx.screenshots?.length || ctx.pins?.length || (!context && screenshotsFor(getState().chatScreenshots, conversationId).length))
     ) {
-      clearVariationsRefusal();
-      variationsRefusal.current = toastWithId(
-        'Variations can’t be tried with screenshots or comment pins attached. Remove them, then try again.',
-        'error'
-      );
+      refuseVariationsForAttachments('Variations can’t be tried with screenshots or comment pins attached. Remove them, then try again.');
       return false;
     }
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
@@ -3409,8 +3410,8 @@ export function Chat() {
           !ctx.pins?.length
         )
           return false;
-        clearVariationsRefusal();
-        variationsRefusal.current = toastWithId(r.message ?? 'Could not start the request.', 'error');
+        if (r.message?.includes('screenshots')) refuseVariationsForAttachments(r.message);
+        else toast(r.message ?? 'Could not start the request.', 'error');
         return false;
       }
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
