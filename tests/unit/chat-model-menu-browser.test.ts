@@ -216,6 +216,12 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await variations.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).isDisabled()).toBe(true);
     await page.keyboard.press('Escape');
     expect(await calls('ai.tryVariations')).toEqual([]);
+    // A menu opened before the screenshot is attached closes when it is, rather than keep offering the choices.
+    await page.evaluate('so.shots([])');
+    await trigger.click();
+    await variations.waitFor();
+    await page.evaluate(([x]) => (globalThis as unknown as { so: { shots(l: object[]): void } }).so.shots([x]), [shot]);
+    await expect.poll(() => variations.count()).toBe(0);
     // Without them the choices are offered again.
     await page.evaluate('so.shots([])');
     await trigger.click();

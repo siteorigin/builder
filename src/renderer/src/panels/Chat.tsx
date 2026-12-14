@@ -3253,6 +3253,12 @@ export function Chat() {
   };
   const sendLock = useRef(false);
   const hasShots = shots.length > 0;
+  // The open Try variations menu lists its choices as they were when it opened: a screenshot attached or removed since
+  // closes it, so what it offers is never out of date (#5746).
+  const closeVariationsMenu = variationsMenu.close;
+  useEffect(() => {
+    closeVariationsMenu();
+  }, [hasShots, closeVariationsMenu]);
   useEffect(() => {
     if (!hasShots) clearVariationsRefusal();
     // eslint-disable-next-line react-hooks/exhaustive-deps
