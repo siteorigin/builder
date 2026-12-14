@@ -3241,6 +3241,17 @@ export function Chat() {
     }
   };
   const sendLock = useRef(false);
+  /** The notice of a refused Try variations (#5746), taken away once what it asked to change has been changed. */
+  const variationsRefusal = useRef<number | null>(null);
+  const clearVariationsRefusal = () => {
+    if (variationsRefusal.current !== null) dismissToast(variationsRefusal.current);
+    variationsRefusal.current = null;
+  };
+  const hasShots = shots.length > 0;
+  useEffect(() => {
+    if (!hasShots) clearVariationsRefusal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasShots]);
   /** `started` hears the request main started for it, with the conversation it was filed in. */
   type SendOpts = {
     keepFocus?: boolean;
@@ -3375,8 +3386,14 @@ export function Chat() {
         const here = now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
         setState({ conversationsEdited: now.conversationsEdited + 1, ...(here ? { conversation: r.conversation } : {}) });
       }
+      if (opts?.variations) {
+        clearVariationsRefusal();
+        variationsRefusal.current = toastWithId(r.message ?? 'Could not start the request.', 'error');
+        return false;
+      }
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
     }
+    if (opts?.variations) clearVariationsRefusal();
     if (r.runId) opts?.started?.({ runId: r.runId, conversationId });
     if (opts?.variations) {
       // The request and the reply saying where its variations are join this conversation; each variation is a new one,
@@ -6270,14 +6287,24 @@ export function Chat() {
                         ...(canFanOut
                           ? [
                               { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
+                              ...(hasShots
+                                ? [
+                                    {
+                                      info: true,
+                                      label: 'Variations can’t be tried with screenshots attached. Remove them to try variations, or send as one request.'
+                                    }
+                                  ]
+                                : []),
                               {
                                 label: 'Try 2 variations',
                                 icon: <Shuffle />,
+                                disabled: hasShots,
                                 onSelect: () => void send(undefined, undefined, { variations: 2 })
                               },
                               {
                                 label: 'Try 3 variations',
                                 icon: <Shuffle />,
+                                disabled: hasShots,
                                 onSelect: () => void send(undefined, undefined, { variations: 3 })
                               }
                             ]

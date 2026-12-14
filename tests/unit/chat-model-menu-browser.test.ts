@@ -57,7 +57,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { shots: (list) => useStore.setState({ chatScreenshots: { c_m: list } }), arm: () => useStore.setState((s) => ({ chatVariations: variationsKey(s) })), armed: () => useStore.getState().chatVariations !== null, draft: (text) => useStore.setState((s) => ({ chatDrafts: { ...s.chatDrafts, c_m: text } })), mode: (chatMode) => useStore.setState({ chatMode }), running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, variationsStage: () => useStore.getState().designVariations, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -192,6 +192,35 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const [text, , count, conversationId] = (await calls('ai.tryVariations'))[0];
     expect([text, count, conversationId]).toEqual(['Which pages need images?', 3, 'c_m']);
     expect(await calls('ai.send')).toEqual([]);
+  });
+
+  it('does not offer Try variations while screenshots are attached, and drops its refusal once they are removed (#5746)', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit')");
+    const shot = {
+      id: 's_abcdefgh',
+      mediaType: 'image/png',
+      width: 40,
+      height: 30,
+      viewport: { width: 1280, height: 800, breakpoint: 'desktop' },
+      region: { x: 0, y: 0, width: 40, height: 30 },
+      capturedAt: '2026-11-24T00:00:00.000Z'
+    };
+    await page.evaluate((x) => (globalThis as unknown as { so: { shots(l: object[]): void } }).so.shots([x]), shot);
+    const trigger = page.getByRole('button', { name: 'Try variations of this request', exact: true });
+    await trigger.click();
+    const variations = page.getByRole('menu', { name: 'Try variations' });
+    await variations.waitFor();
+    expect(await variations.innerText()).toContain('can’t be tried with screenshots attached');
+    expect(await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).isDisabled()).toBe(true);
+    expect(await variations.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).isDisabled()).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(await calls('ai.tryVariations')).toEqual([]);
+    // Without them the choices are offered again.
+    await page.evaluate("so.shots([])");
+    await trigger.click();
+    await variations.waitFor();
+    expect(await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).isDisabled()).toBe(false);
   });
 
   it('shows the two requests before Enter, with a way back to one without sending or losing the draft', async () => {
