@@ -5,6 +5,7 @@
  */
 import {
   existsSync,
+  promises as fs,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -19,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { placeTools, toolsLocation } from '../../src/main/runtime/project-tools';
-import { linkTools, toolsViewCurrent, ToolsViewError } from '../../src/main/runtime/tools-view';
+import { isToolsView, linkTools, toolsViewCurrent, ToolsViewError } from '../../src/main/runtime/tools-view';
 
 const dirs: string[] = [];
 const releases: Array<() => void> = [];
@@ -89,6 +90,130 @@ describe('a project’s view of website tools kept outside it', () => {
     rmSync(join(view, 'vite'));
     symlinkSync(relative(view, join(modules, 'vite')), join(view, 'vite'), 'junction');
     expect(await toolsViewCurrent(toolsLocation(project))).toBe(true);
+  });
+
+  it('checks independent package links together and rechecks the last group after a change', async () => {
+    const { project, modules, view } = placed();
+    const tools = toolsLocation(project);
+    for (let i = 0; i < 35; i++) mkdirSync(join(modules, 'package-' + i));
+    await linkTools(tools);
+    let pending = 0,
+      peak = 0;
+    const lstat = fs.lstat;
+    const seen: string[] = [];
+    const checking = vi.spyOn(fs, 'lstat').mockImplementation((async (file: string) => {
+      seen.push(file);
+      peak = Math.max(peak, ++pending);
+      try {
+        return await lstat(file);
+      } finally {
+        pending--;
+      }
+    }) as typeof fs.lstat);
+    try {
+      expect(await toolsViewCurrent(tools)).toBe(true);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(pending).toBe(0);
+      for (let i = 0; i < 35; i++) expect(seen).toContain(join(view, 'package-' + i));
+      expect(seen.indexOf(join(view, '@sveltejs'))).toBeLessThan(seen.indexOf(join(view, '@sveltejs', 'kit')));
+      rmSync(join(view, 'vite'));
+      expect(await toolsViewCurrent(tools)).toBe(false);
+      expect(pending).toBe(0);
+    } finally {
+      checking.mockRestore();
+    }
+  });
+
+  it('reports a conflicting package before a later unreadable one, with no link changed', async () => {
+    const { project, view } = placed();
+    mkdirSync(join(view, 'svelte'), { recursive: true });
+    const lstat = fs.lstat;
+    const checking = vi.spyOn(fs, 'lstat').mockImplementation((async (file: string) => {
+      if (file === join(view, 'vite')) throw new Error('unreadable');
+      return lstat(file);
+    }) as typeof fs.lstat);
+    try {
+      await expect(linkTools(toolsLocation(project))).rejects.toThrow(/its own copy of svelte/);
+      expect(names(view)).toEqual(['svelte']);
+    } finally {
+      checking.mockRestore();
+    }
+  });
+
+  it('reads independent scopes together and never lists a linked scope in the project', async () => {
+    const { project, modules, view } = placed();
+    for (let i = 0; i < 6; i++) mkdirSync(join(modules, '@group' + i, 'package'), { recursive: true });
+    const tools = toolsLocation(project);
+    await linkTools(tools);
+    rmSync(join(view, '@group3'), { recursive: true });
+    symlinkSync(join(modules, '@group3'), join(view, '@group3'), 'junction');
+    const readdir = fs.readdir;
+    const listed: string[] = [];
+    let active = 0,
+      peak = 0;
+    const looking = vi.spyOn(fs, 'readdir').mockImplementation((async (dir: string, opts: never) => {
+      listed.push(dir);
+      peak = Math.max(peak, ++active);
+      try {
+        return await readdir(dir, opts);
+      } finally {
+        active--;
+      }
+    }) as typeof fs.readdir);
+    try {
+      expect(await toolsViewCurrent(tools)).toBe(false);
+      expect(listed).not.toContain(join(view, '@group3'));
+      expect(listed).toContain(join(view, '@group4'));
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(active).toBe(0);
+    } finally {
+      looking.mockRestore();
+    }
+    await linkTools(tools);
+    expect(linked(join(view, '@group3'))).toBe(false);
+    expect(await toolsViewCurrent(tools)).toBe(true);
+  });
+
+  it('checks links to the store together and rejects an outside link in the last scope', async () => {
+    const store = folder('so store ', {});
+    const install = join(store, 'entries', 'first', 'node_modules', 'package');
+    mkdirSync(install, { recursive: true });
+    const view = folder('so view ', {});
+    for (let i = 0; i < 20; i++) {
+      mkdirSync(join(view, '@scope' + i));
+      symlinkSync(install, join(view, '@scope' + i, 'item'), 'junction');
+      symlinkSync(install, join(view, 'package' + i), 'junction');
+    }
+    const read = fs.readlink;
+    let active = 0,
+      peak = 0,
+      count = 0;
+    const checking = vi.spyOn(fs, 'readlink').mockImplementation(async (path, opts) => {
+      count++;
+      peak = Math.max(peak, ++active);
+      try {
+        return await read(path, opts);
+      } finally {
+        active--;
+      }
+    });
+    const check = () => isToolsView(view, [store, realpathSync(store)]);
+    try {
+      expect(await check()).toBe(true);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(count).toBe(40);
+      expect(active).toBe(0);
+      const pkg = join(view, '@scope9', 'item');
+      rmSync(pkg);
+      symlinkSync(view, pkg, 'junction');
+      expect(await check()).toBe(false);
+      expect(active).toBe(0);
+    } finally {
+      checking.mockRestore();
+    }
   });
 
   it('is made whole by refreshes at once, from nothing and over stale links', async () => {

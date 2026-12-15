@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
+import { normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import type * as Notices from './build/notices.cjs';
 import type * as OneByte from './build/one-byte.cjs';
@@ -57,11 +58,23 @@ const alias = {
   '@runtime': resolve('src/runtime')
 };
 
+// The main process and its task threads can hash with Node, including the full Help index on
+// first search. Match the resolved file so relative imports inside shared code take the same path
+// as @shared/sha256. The renderer, preload and website keep the portable implementation.
+const sharedSha = normalizePath(resolve('src/shared/sha256.ts'));
+const nodeSha = {
+  name: 'siteorigin-node-sha256',
+  enforce: 'pre' as const,
+  load(id: string) {
+    if (id === sharedSha) return "export { sha256Hex } from '../main/sha256'";
+  }
+};
+
 export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [browserBundlePlugin(), notices('main'), syncCli(), projectCli(), help, oneByteScriptsPlugin('main')],
+    plugins: [nodeSha, browserBundlePlugin(), notices('main'), syncCli(), projectCli(), help, oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       // Node has to read the whole main script even when it can reuse compiled code. As in the renderer, keep

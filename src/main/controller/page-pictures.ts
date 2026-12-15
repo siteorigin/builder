@@ -191,8 +191,9 @@ export class PagePictures {
     const found = await kept.peek(at, settleMs, { check: false }).catch(() => null);
     // Its check begins too, unless a cloud drive left some of the project's files in the cloud only (#3413): each read
     // would then wait on a download of its own, holding one of the few threads every file read here shares. The open
-    // downloads them first, many at once, and begins the check itself.
-    if (found)
+    // downloads them first, many at once, and begins the check itself. Leave that to the open if
+    // it is already looking. Scanning the same folder twice would compete with it on every file.
+    if (found && ![...this.peers.opener.openAborts.values()].includes(at))
       void cloudFiles()
         .cloudOnlyFiles(at, { first: true })
         .then(

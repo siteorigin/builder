@@ -6,11 +6,12 @@
  * thread hands back only what a task returns.
  */
 import { createHash } from 'node:crypto';
-import { promises as fs, type Stats } from 'node:fs';
+import { promises as fs, lstatSync, type Stats } from 'node:fs';
+import { isMainThread } from 'node:worker_threads';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT, PACK_MANIFEST } from '@catalogue/pack';
-import { readRegularBytes } from '../regular-file';
+import { readRegularBytes, readRegularBytesSync } from '../regular-file';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
 
 /** Why a release is refused (a Refused in loader.ts), or what else stopped a check ("It could not be read: …"). */
@@ -55,8 +56,12 @@ export type ManifestResult = (
 
 /** A path that is a real folder or file, never a link to somewhere else: its stat, or why it is not one. */
 export async function plainPath(abs: string, kind: 'dir' | 'file'): Promise<Stats | string> {
-  const st = await fs.lstat(abs).catch(() => null);
-  if (!st) return `${abs} is missing.`;
+  let st: Stats;
+  try {
+    st = isMainThread ? await fs.lstat(abs) : lstatSync(abs);
+  } catch {
+    return `${abs} is missing.`;
+  }
   if (st.isSymbolicLink()) return `${abs} is a link, which packs may not contain.`;
   if (kind === 'dir' ? !st.isDirectory() : !st.isFile()) return `${abs} is not a ${kind === 'dir' ? 'folder' : 'file'}.`;
   return st;
@@ -235,7 +240,8 @@ export async function checkPackFiles({ dir, files }: FilesInput): Promise<FilesR
       return `${rel} is ${fst.size} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`;
     let bytes: Buffer;
     try {
-      bytes = await readRegularBytes(abs, size);
+      // The desktop can also check a pack here before its task pool is set up.
+      bytes = isMainThread ? await readRegularBytes(abs, size) : readRegularBytesSync(abs, size);
       done.reads++;
     } catch (e) {
       return `${rel} could not be read: ${(e as Error).message}`;

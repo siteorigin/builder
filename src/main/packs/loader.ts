@@ -888,7 +888,11 @@ async function checkFiles(dir: string, files: ListedFile[]): Promise<PackProblem
       stop = Math.min(stop, i);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(FILE_BATCHES_AT_ONCE, batches.length) }, lane));
+  // The task thread that checked the manifest is already warm. A few batches can finish
+  // there in the time it takes to start another thread. Allow one thread per four batches,
+  // still up to three. The in-process check has no startup cost.
+  const lanes = threads ? Math.ceil(batches.length / 4) : batches.length;
+  await Promise.all(Array.from({ length: Math.min(FILE_BATCHES_AT_ONCE, lanes) }, lane));
   const first = outcomes.find((o) => o !== undefined);
   if (first && 'thrown' in first) throw first.thrown;
   return first?.problem;

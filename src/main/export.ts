@@ -7,7 +7,16 @@ import { isSvgIconAsset } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
-import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
+import nodeFs, {
+  constants as fsConstants,
+  existsSync,
+  lstatSync,
+  promises as fs,
+  readdirSync,
+  statSync,
+  type BigIntStats,
+  type Dirent
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   SCHEMA_VERSION,
@@ -105,7 +114,7 @@ import {
   tunesCachingOnly,
   VERCEL_CONFIG_FILE
 } from '@generator/host-redirects';
-import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
+import { atomicWrite, eachAtMost, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
 import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -2607,6 +2616,20 @@ export async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>, s
 /** Hashes of a project's files an export has taken, by absolute path, each with the stamp it stands for. */
 export type ExportHashes = Map<string, { stamp: string; hash: string }>;
 
+// A cached pass mostly consists of these checks, twice per picture. One stat callback
+// avoids the extra promises from the async filesystem wrapper for each of thousands
+// of files. Any failure means we have to read the file rather than trust an old hash.
+function inventoryStat(abs: string): Promise<BigIntStats | null> {
+  perf.count('files.stats');
+  return new Promise((resolve) => {
+    try {
+      nodeFs.stat(abs, { bigint: true }, (error, value) => resolve(error ? null : value));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /**
  * The SHA-256 of the file at `abs`, from `known` when it holds one under the stamp the path has now. A hash is kept (in
  * `kept`) only when its file was read whole without changing, and had been left alone for `settleMs` before it was
@@ -2620,8 +2643,8 @@ async function stableHash(
   settleMs: number
 ): Promise<{ hash: string; stamp: string | null; trusted: boolean }> {
   const started = Date.now();
-  const before = await lookAt(abs);
-  if (typeof before !== 'string') {
+  const before = await inventoryStat(abs);
+  if (before) {
     const stamp = stampOf(before);
     // Trusted now, as when it was kept: a later rule (a longer settleMs) or a clock set back says otherwise.
     const trusted = statTrusted(before, started, settleMs);
@@ -2682,23 +2705,23 @@ export async function projectInventory(
   const stamps: InventoryStamps = new Map();
   const known = opts.cache ?? new Map();
   const kept: ExportHashes = new Map();
-  const hashOf = async (abs: string) =>
-    opts.cache
-      ? stableHash(abs, known, kept, opts.settleMs ?? 3000)
-      : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false };
-  const files: Array<{ top: string; f: string }> = [];
+  // Most passes can reuse a settled file's hash. Use the check's own promise and one portable
+  // path per file. The fingerprint still uses the file's original path on this platform.
+  const hashOf = opts.cache
+    ? (abs: string) => stableHash(abs, known, kept, opts.settleMs ?? 3000)
+    : async (abs: string) => ({ hash: sha(await readExportFile(abs)), stamp: null, trusted: false });
+  const files: Array<{ path: string; rel: string }> = [];
   for (const top of ['src', 'static', 'siteorigin'])
-    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort())
-      // Never copied (sourcePathKept), and removed by an opening once it is taken in: no change to the project.
-      if (`${top}/${f.split(sep).join('/')}` !== SAMPLE_REVIEWS_FILE) files.push({ top, f });
-  // A few files at a time, so the disk's waits overlap (one at a time when each is read whole); the fingerprint is put
-  // together in the same order as ever.
-  const found = await inBatches(files, ({ top, f }) => hashOf(join(dir, top, f)), opts.cache ? 16 : 1);
-  files.forEach(({ top, f }, i) => {
-    const rel = `${top}/${f.split(sep).join('/')}`;
+    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) {
+      const path = `${top}/${f}`;
+      const rel = sep === '/' ? path : path.split(sep).join('/');
+      if (rel !== SAMPLE_REVIEWS_FILE) files.push({ path, rel });
+    }
+  const found = await inBatches(files, ({ path }) => hashOf(join(dir, path)), opts.cache ? 16 : 1);
+  files.forEach(({ path, rel }, i) => {
     hashes.set(rel, found[i].hash);
     stamps.set(rel, { stamp: found[i].stamp, trusted: found[i].trusted });
-    parts.push(`${top}/${f}:${found[i].hash}`);
+    parts.push(`${path}:${found[i].hash}`);
   });
   // Read only as a plain file: anything else there (a pipe, say) is no file of the website's.
   const vercel = isPlainFile(join(dir, VERCEL_CONFIG_FILE)) ? await readExportFile(join(dir, VERCEL_CONFIG_FILE)).catch(() => null) : null;
@@ -3207,14 +3230,36 @@ export default {
 };
 `;
 
+/** A page per route can mean hundreds of siblings. Two reads at a time overlap the waits
+ * without making many readers contend for the same folder. Reserve each folder's place before
+ * its read starts so the order is still depth first even when a later read finishes first.
+ */
 export async function listFiles(dir: string, base = ''): Promise<string[]> {
-  const out: string[] = [];
-  for (const e of await fs.readdir(join(dir, base), { withFileTypes: true }).catch(() => [])) {
-    const rel = base ? join(base, e.name) : e.name;
-    if (e.isDirectory()) out.push(...(await listFiles(dir, rel)));
-    else if (e.isFile()) out.push(rel);
+  type Listing = (string | Listing)[];
+  const root: Listing = [];
+  let level = [{ base, entries: root }];
+  while (level.length) {
+    const next: typeof level = [];
+    await eachAtMost(2, level, async ({ base, entries }) => {
+      for (const e of await fs.readdir(join(dir, base), { withFileTypes: true }).catch(() => [])) {
+        const rel = base ? join(base, e.name) : e.name;
+        if (e.isDirectory()) {
+          const children: Listing = [];
+          entries.push(children);
+          next.push({ base: rel, entries: children });
+        } else if (e.isFile()) entries.push(rel);
+      }
+    });
+    level = next;
   }
-  return out;
+  const files: string[] = [];
+  const append = (entries: Listing) => {
+    for (const e of entries)
+      if (typeof e === 'string') files.push(e);
+      else append(e);
+  };
+  append(root);
+  return files;
 }
 
 const README_INTRO = 'This website was created with [SiteOrigin Studio](https://siteorigin.com).';

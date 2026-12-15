@@ -7,6 +7,35 @@ import { publicationTempPrefix, stageEach } from '../../src/main/project/fsutil'
 import { unwatched } from '../../src/runtime/policy';
 
 describe('what the preview server does not watch', () => {
+  it('checks exact directory, copy and root boundaries even when the project folder itself has spaces and numbers', () => {
+    const ignore = unwatched('/projects/Studio 2/siteorigin 3//', 'darwin');
+    const root = '/projects/Studio 2/siteorigin 3/';
+    for (const p of [
+      '.svelte-kit/output',
+      'build/',
+      'build 2',
+      'build 2/nested',
+      'node_modules 10/',
+      'node_modules 10/src',
+      'package.json',
+      '.ENV.local'
+    ])
+      expect(ignore(root + p), p).toBe(true);
+    for (const p of [
+      '.svelte-kit/output-old',
+      'buildMore/page',
+      'build 02',
+      'build 2-more',
+      'outer/build 2',
+      'nested/package.json',
+      'src/.env',
+      'package.json/child',
+      'src/lib/siteorigin/page.svelte'
+    ])
+      expect(ignore(root + p), p).toBe(false);
+    expect(ignore('/projects/Studio 2/siteorigin 32/build')).toBe(false);
+  });
+
   it('ignores only this publisher’s temporary names in this project', () => {
     const prefix = '.so-0123456789abcdef-';
     const file = prefix + 'fedcba987654.tmp';

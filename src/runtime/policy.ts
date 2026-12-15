@@ -65,25 +65,30 @@ export function unwatched(
     const s = (windows ? p.replace(/\\/g, '/') : p).replace(/\/+$/, '');
     return windows ? s.toLowerCase() : s;
   };
-  const root = norm(dir);
-  const dirs = UNWATCHED_DIRS.map((d) => norm(`${root}/${d}`));
-  const files = new Set(UNWATCHED_FILES.map((f) => norm(`${root}/${f}`)));
-  const copied = [...dirs, ...UNWATCHED_COPIES.map((d) => norm(`${root}/${d}`))];
-  const copyOf = (p: string, d: string) => p.startsWith(d) && CONFLICT_COPY.test(p.slice(d.length));
-  const top = `${root}/`;
+  // Vite asks about every file more than once. Compare the project path once per lookup,
+  // then compare short names, even when a project lives deep inside another folder.
+  const top = norm(dir) + '/';
+  const files = new Set(UNWATCHED_FILES);
+  const dirs = new Set(UNWATCHED_DIRS);
+  const below = UNWATCHED_DIRS.map((d) => d + '/');
+  const copied = [...UNWATCHED_DIRS, ...UNWATCHED_COPIES];
   return (path: string) => {
-    const p = norm(path);
+    const absolute = norm(path);
+    if (!absolute.startsWith(top)) return false;
+    const p = absolute.slice(top.length);
     // A staged write's final name is still watched. A large import can otherwise hand Vite several
     // events per file before a single one takes its name. Do not ignore arbitrary .tmp files.
-    if (publicationTempPrefix && p.endsWith('.tmp') && p.startsWith(top)) {
+    if (publicationTempPrefix && p.endsWith('.tmp')) {
       const name = p.slice(p.lastIndexOf('/') + 1);
       if (name.startsWith(publicationTempPrefix) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(publicationTempPrefix.length))) return true;
     }
-    if (files.has(p) || dirs.some((d) => p === d || p.startsWith(`${d}/`)) || copied.some((d) => copyOf(p, d))) return true;
+    if (dirs.has(p)) return true;
+    for (const folder of below) if (p.startsWith(folder)) return true;
+    if (p.includes(' ')) for (const folder of copied) if (p.startsWith(folder) && CONFLICT_COPY.test(p.slice(folder.length))) return true;
     // The local environment files Vite reads (.env, .env.local, .env.development, …, and the editor's own temporary
     // copies of one): Vite would restart the server in place when one changed, around the publication gate; the editor
     // starts the preview again itself once it has changed one (#1481).
-    return p.startsWith(top) && !p.slice(top.length).includes('/') && LOCAL_ENV.test(p.slice(top.length));
+    return !p.includes('/') && (files.has(p) || LOCAL_ENV.test(p));
   };
 }
 
