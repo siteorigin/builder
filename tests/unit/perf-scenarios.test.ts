@@ -88,6 +88,7 @@ import {
   thumbs,
   toolCallsReply,
   layers,
+  layersSampleClean,
   LAYERS_KINDS,
   LAYERS_SAMPLES,
   LAYERS_SIZES,
@@ -102,10 +103,12 @@ import {
 import type { MemoryProbe, MemoryReading } from '../../scripts/perf/memory';
 import { LIBRARY_COUNT, PHOTO_COUNT, photoSpec } from '../../scripts/perf/photos';
 import { FIXTURES } from '../../scripts/perf/fixtures';
+import { validateOperation } from '../../src/shared/ops';
 import { PROJECT_DEFINITION_ID } from '../../src/shared/component-ids';
 import {
   framesOf,
   cmdk,
+  checkMenuResults,
   CMDK_QUERY,
   assets,
   ASSET_LIBRARIES,
@@ -1912,7 +1915,18 @@ describe('firstShow metrics', () => {
     );
 
   it('show every panel the project does not open on, the SEO view last', () => {
-    expect(FIRST_SHOW.map((p) => p.id)).toEqual(['posts', 'layers', 'insert', 'assets', 'inspect', 'styles', 'project', 'seo']);
+    expect(FIRST_SHOW.map((p) => p.id)).toEqual([
+      'posts',
+      'layers',
+      'insert',
+      'components',
+      'assets',
+      'site',
+      'chat',
+      'inspect',
+      'styles',
+      'seo'
+    ]);
   });
 
   it('time each panel’s first show from its watch, with the renders and commits of its window, and their sum', () => {
@@ -2039,6 +2053,25 @@ describe('layers pages', () => {
 });
 
 describe('layers metrics', () => {
+  it('counts the one edited document and its status updates without admitting other changes', () => {
+    const received = (t: number, content: string, revision = 11) => r('renderer.snapshotReceived', t, { attrs: { revision, content } });
+    const clean = (...records: PerfRecord[]) => layersSampleClean(new Trace(records), 'edit', 1, 100);
+    const req = r('edit.requested', 10, { attrs: { revision: 10 } });
+    const doc = received(20, 'documents');
+    const status = received(30, 'metadata');
+    expect(clean(req, doc)).toBe(true);
+    expect(clean(req, doc, status, received(40, 'metadata'))).toBe(true);
+    expect(clean(req)).toBe(false);
+    expect(clean(req, status)).toBe(false);
+    expect(clean(req, received(15, 'metadata'), doc)).toBe(false);
+    expect(clean(req, doc, received(30, 'documents'))).toBe(false);
+    expect(clean(req, doc, received(30, 'metadata', 12))).toBe(false);
+    expect(clean(req, received(20, 'whole'))).toBe(false);
+    expect(clean(req, doc, m('session.reloadFromDisk', 30))).toBe(false);
+    expect(layersSampleClean(new Trace([]), 'click', 1, 100)).toBe(true);
+    expect(layersSampleClean(new Trace([status]), 'key', 1, 100)).toBe(false);
+  });
+
   /** The editor's counters at a mark. */
   const counters = (rows: number, renders: number, ms: number, walks: number, commits: number) => ({
     'layers.rows': rows,
@@ -2062,7 +2095,7 @@ describe('layers metrics', () => {
       const rev = 10 + i;
       out.push(
         r('edit.requested', t + 5, { attrs: { revision: rev, operations: 1 } }),
-        r('renderer.snapshotReceived', t + 20, { attrs: { revision: rev + 1 } }),
+        r('renderer.snapshotReceived', t + 20, { attrs: { revision: rev + 1, content: 'documents' } }),
         r('renderer.commit', t + 20 + ms, { attrs: { revision: rev + 1 } })
       );
     } else {
@@ -2640,13 +2673,14 @@ describe('export metrics', () => {
     span('export.copyTools', at + 300, 100, { dc: { 'export.filesCopied': 1800 * scale } }),
     span('export.build', at + 800, 450),
     span('export.verify.cleanBuilt', at + 880, 40),
+    span('export.verify.browser', at + 900, 20, { dc: { 'export.pagesChecked': 600 } }),
     span('export.publish', at + 940, 30),
     span('export.cleanup', at + 1005, 4),
     span('controller.exportStatic', at + 1010, 1000, {
       dc: { 'export.filesRead': 900 * scale, 'export.bytesRead': 7_000_000 * scale, 'fs.writes': 40, 'export.filesCopied': 3000 * scale }
     }),
-    m('export.output', at + 1500, { attrs: { scenario: name, files: 700, bytes: 3_000_000 } }),
-    r('export.output', at + 1500, { attrs: { scenario: name, files: 700, bytes: 3_000_000 } }),
+    m('export.output', at + 1500, { attrs: { scenario: name, files: 700, bytes: 3_000_000, pages: 600 } }),
+    r('export.output', at + 1500, { attrs: { scenario: name, files: 700, bytes: 3_000_000, pages: 600 } }),
     m('scenario.end', at + 3000, { attrs: { scenario: name } })
   ];
   const trace = (drop: (x: PerfRecord) => boolean = () => false) =>
@@ -2667,6 +2701,8 @@ describe('export metrics', () => {
       'export.build': '450 ms',
       // From the build's end (800) to the publication starting (910).
       'export.verify': '110 ms',
+      'export.browser': '20 ms',
+      'export.pagesChecked': '600 count',
       'export.publish': '30 ms',
       // From the publication's end (940) to the cleanup starting (1001).
       'export.finish': '61 ms',
@@ -2686,6 +2722,38 @@ describe('export metrics', () => {
     });
   });
 
+  it('times the link to external tools, without counting a copy or using another export’s tools', () => {
+    const linked = one('export', 10_000).map((record) =>
+      record.name === 'export.copyTools' ? span('export.linkTools', record.t, 5) : record
+    );
+    const t = new Trace([...linked, ...one('exportAgain', 20_000)]);
+    const got = exportSite.measure(t, facts);
+    expect(got.missing).toEqual([]);
+    const metrics = show(got);
+    expect(metrics['export.assets']).toBe('195 ms');
+    expect(metrics['export.linkTools']).toBe('5 ms');
+    expect(metrics['export.toolsCopied']).toBe('0 count');
+    expect(metrics['export.copyTools']).toBeUndefined();
+    const again = exportAgain.measure(t, facts);
+    expect(again.missing).toEqual([]);
+    expect(show(again)['exportAgain.copyTools']).toBe('100 ms');
+    expect(show(again)['exportAgain.linkTools']).toBeUndefined();
+  });
+
+  it('requires one completed browser check per page, entries and archives included', () => {
+    for (const pages of [0, 599, 601]) {
+      const gap = one('export', 10_000).map((record) =>
+        record.name === 'export.verify.browser' ? { ...record, dc: { 'export.pagesChecked': pages } } : record
+      );
+      expect(exportSite.measure(new Trace(gap), facts).missing).toEqual(['one browser check per exported page']);
+    }
+  });
+
+  it('rejects two tools phases in one export', () => {
+    const both = new Trace([...one('export', 10_000), span('export.linkTools', 10_370, 2)]);
+    expect(exportSite.measure(both, facts).missing).toEqual(['one of export.copyTools or export.linkTools']);
+  });
+
   it('take the second export’s records for exportAgain, never the first’s', () => {
     const got = exportAgain.measure(trace(), facts);
     expect(got.missing).toEqual([]);
@@ -2696,13 +2764,21 @@ describe('export metrics', () => {
   });
 
   it('name a phase that is missing instead of reporting the export without it', () => {
-    for (const name of ['export.lockHeld', 'export.build', 'export.copyTools', 'export.publish', 'export.cleanup', 'export.library'])
+    for (const name of [
+      'export.lockHeld',
+      'export.build',
+      'export.copyTools',
+      'export.verify.browser',
+      'export.publish',
+      'export.cleanup',
+      'export.library'
+    ])
       expect(
         exportSite.measure(
           trace((x) => x.name === name && x.t < 20_000),
           facts
         ).missing
-      ).toEqual([name]);
+      ).toEqual([name === 'export.copyTools' ? 'one of export.copyTools or export.linkTools' : name]);
     // Without its own export's span, the scenario never takes the next export's.
     const without = exportSite.measure(
       trace((x) => x.name === 'controller.exportStatic' && x.t < 20_000),
@@ -3817,8 +3893,8 @@ describe('memory', () => {
   });
 
   it('memoryPanels: 30 edits, the sidebar views that leave the canvas uncovered and every dock view besides the Inspector shown in turn between them', () => {
-    expect([PANEL_EDITS, PANEL_SIDE_VIEWS.length, PANEL_DOCK_VIEWS.length]).toEqual([30, 6, 3]);
-    expect(PANEL_SIDE_TURNS).toEqual(['pages', 'layers', 'insert', 'assets']);
+    expect([PANEL_EDITS, PANEL_SIDE_VIEWS.length, PANEL_DOCK_VIEWS.length]).toEqual([30, 8, 2]);
+    expect(PANEL_SIDE_TURNS).toEqual(['pages', 'layers', 'insert', 'components', 'assets']);
     expect(PANEL_DOCK_VIEWS).not.toContain('inspect');
     expect([memoryPanels.memory, memoryPanels.after]).toEqual([true, 'launch']);
     expect(chainFor(['memoryPanels']).map((s) => s.name)).toEqual(['launch', 'memoryPanels']);
@@ -4697,6 +4773,7 @@ describe('previewImages', () => {
     const ops = galleryPlacements(['pc_a', 'pc_b']);
     expect(ops.map((o) => o.type)).toEqual(['page.create', 'node.insert', 'node.insert', 'node.insert', 'node.insert']);
     expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/' });
+    expect(validateOperation(ops[0])).toMatchObject({ ok: true });
     expect(ops[2]).toMatchObject({ parentId: 'n_gals01', slot: 'content', definitionId: 'pc_a', newNodeId: 'n_galc01' });
     expect(ops[3]).toMatchObject({ parentId: null, componentId: 'layout.section', newNodeId: 'n_gals02' });
     expect(galleryComponent(7)).toMatchObject({
@@ -4922,11 +4999,25 @@ describe('colour metrics', () => {
   });
 
   it('pick a different colour at every step of the drag', () => {
-    const path = colourPath();
+    const steps = colourPath('#bd2828', { x: 0, width: 360 });
+    expect(steps.map((p) => p.hue)).toEqual(Array.from({ length: 60 }, (_, i) => i * 5));
+    const path = steps.map((p) => p.hex);
     expect(path).toHaveLength(COLOUR_STEPS);
     for (const hex of path) expect(hex).toMatch(/^#[0-9a-f]{6}$/);
     expect(new Set(path).size).toBe(COLOUR_STEPS);
     expect(path[0]).toBe('#bd2828');
+    expect(path[12]).toBe('#bdbd28');
+    expect(path[24]).toBe('#28bd28');
+    expect(path[36]).toBe('#28bdbd');
+    expect(path[48]).toBe('#2828bd');
+  });
+
+  it('checks the picker against its actual hue at a whole pixel of the slider', () => {
+    const steps = colourPath('#1f5a4c', { x: 12.5, width: 240 });
+    expect(steps[0].x).toBe(13);
+    expect(steps.at(-1)).toEqual({ x: 209, hue: 295, hex: '#551f5a' });
+    expect(new Set(steps.map((p) => p.hex)).size).toBe(60);
+    expect(steps.every((p) => Number.isInteger(p.x))).toBe(true);
   });
 });
 
@@ -5091,6 +5182,23 @@ describe('thumbs metrics', () => {
       facts
     );
     expect(unmarked.missing[0]).toBe('thumbs.asked and thumbs.captures (none while Insert filled from cold)');
+  });
+});
+
+describe('command menu results', () => {
+  it('requires all three named Contact sections, a full Home preview and five word matches each', () => {
+    const common = ['page_3a', ...Array.from({ length: 5 }, (_, i) => `find_3a${i}`)];
+    const contact = [...common, ...['Contact details', 'Page introduction', 'FAQ'].map((x, i) => `sec_3a${i} ${x}Contact`)];
+    const home = [...common, ...Array.from({ length: 6 }, (_, i) => `sec_3a${i}`)];
+    checkMenuResults(contact, CMDK_QUERY);
+    checkMenuResults(home, 'home');
+    expect(() => checkMenuResults([...contact.slice(0, -1), contact.at(-2)!], CMDK_QUERY)).toThrow(/Contact/);
+    expect(() => checkMenuResults([...home.slice(0, -1), 'sec_3amore'], 'home')).toThrow(/sections/);
+    for (const q of [CMDK_QUERY, 'home'] as const) {
+      const rows = q === CMDK_QUERY ? contact : home;
+      expect(() => checkMenuResults(rows.slice(1), q)).toThrow(/page/);
+      expect(() => checkMenuResults([rows[0], 'find_3aall', ...rows.slice(2)], q)).toThrow(/words/);
+    }
   });
 });
 

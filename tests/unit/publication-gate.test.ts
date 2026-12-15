@@ -69,11 +69,14 @@ describe('publication gate', () => {
     gate.hold('1');
     vite.watcher.emit('add', abs('src/lib/.0123456789ab.tmp'));
     vite.watcher.emit('unlink', abs('src/lib/.0123456789ab.tmp'));
+    vite.watcher.emit('add', abs('src/lib/.so-0123456789abcdef-0123456789ab.tmp'));
+    vite.watcher.emit('unlink', abs('src/lib/.so-0123456789abcdef-0123456789ab.tmp'));
+    vite.watcher.emit('change', abs('src/lib/notes.tmp'));
     vite.watcher.emit('change', abs('src/lib/A.svelte'));
     // B.svelte is never reported: the batch waits it out.
     gate.release('1', ['src/lib/A.svelte', 'src/lib/B.svelte']);
     await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 50);
-    expect(counts).toEqual({ watchEvents: 3, tmpEvents: 2, settleTimeouts: 1, updates: 1 });
+    expect(counts).toEqual({ watchEvents: 6, tmpEvents: 4, settleTimeouts: 1, updates: 1 });
   });
 
   it('passes each file straight through when no batch is held', async () => {

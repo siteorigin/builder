@@ -4,8 +4,28 @@ import type { ProjectState } from '../../src/shared/types';
 import { Trace } from '../../scripts/perf/results';
 import type { MemoryReading } from '../../scripts/perf/memory';
 import { FIXTURES } from '../../scripts/perf/fixtures';
-import { chainFor, type FixtureFacts, importedPostsDigest, POSTS_IMPORT_READINGS, postsImport } from '../../scripts/perf/scenarios';
-import { WP_DRAFT_EVERY, WP_DRAFTS, WP_PICTURES, WP_POSTS, wpContent, wpExport, wpPost } from '../../scripts/perf/wordpress';
+import {
+  chainFor,
+  checkImportSummary,
+  checkImportAddresses,
+  type FixtureFacts,
+  importedPostsDigest,
+  POSTS_IMPORT_READINGS,
+  postsImport
+} from '../../scripts/perf/scenarios';
+import {
+  WP_AUTHORS,
+  WP_UNVERIFIED,
+  WP_DRAFT_EVERY,
+  WP_DRAFTS,
+  WP_MENU_ITEMS,
+  WP_PAGES,
+  WP_PICTURES,
+  WP_POSTS,
+  wpContent,
+  wpExport,
+  wpPost
+} from '../../scripts/perf/wordpress';
 
 let seq = 0;
 const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({
@@ -51,6 +71,42 @@ const scenario = (name: string, t: number, extra: Record<string, unknown> = {}) 
   m(name, t, { attrs: { scenario: 'postsImport', ...extra } });
 
 describe('postsImport', () => {
+  it('requires the review to show the whole export, including the source in Import details', () => {
+    const details = 'From\nexport.xml (https://harbour-notes.example)';
+    const facts = [
+      `Posts\n${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} published and ${WP_DRAFTS} drafts`,
+      'Into\nPosts, a new collection at /blog/',
+      `Pages\n${WP_PAGES} published`,
+      `Pictures\n${WP_PICTURES} found`,
+      `Old addresses\n${(WP_POSTS - WP_DRAFTS + WP_PAGES + WP_AUTHORS.length).toLocaleString('en-US')} keep working, ${WP_DRAFTS} once their posts are published, ${WP_UNVERIFIED.length} unverified`,
+      `Not imported\n${WP_MENU_ITEMS} menu items: they are in no menu the import can bring.`
+    ];
+    const summary = facts.join('\n');
+    checkImportSummary(summary, details, true);
+    checkImportSummary(summary.replace(', a new collection', ''), details, false);
+    expect(() => checkImportSummary(summary, details, false)).toThrow();
+    expect(() => checkImportSummary(summary, '', true)).toThrow();
+    expect(() => checkImportSummary(summary.replace('found', 'found, 1 missing'), details, true)).toThrow(/missing/);
+    for (const fact of facts) expect(() => checkImportSummary(summary.replace(fact, ''), details, true)).toThrow();
+  });
+
+  it('checks the destination of each old address, including drafts and archives', () => {
+    const posts = Array.from({ length: WP_POSTS }, (_, i) => wpPost(i + 1));
+    const entries = posts.map((p) => ({ id: `id_${p.slug}`, slug: p.slug, draft: p.draft }));
+    const rules = posts.map((p, i) => ({ from: p.path, entryId: entries[i].id }));
+    const archives = [...WP_AUTHORS, ...WP_UNVERIFIED].map((from) => ({ from, to: `/blog${from}`, archiveOf: 'posts' }));
+    const feed = { from: '/feed/', to: '/rss.xml' };
+    const check = () => checkImportAddresses(entries, [...rules, ...archives, feed]);
+    expect([rules.length, archives.length, WP_AUTHORS.length]).toEqual([1000, 75, 3]);
+    check();
+    archives[0].to = '/';
+    expect(check).toThrow(/archive/);
+    rules[WP_DRAFT_EVERY - 1].entryId = entries[0].id;
+    expect(check).toThrow(/publication/);
+    rules[0].entryId = entries[1].id;
+    expect(check).toThrow(posts[0].path);
+  });
+
   it('is a memory scenario run on its own after the launch', () => {
     expect([postsImport.memory, postsImport.after]).toEqual([true, 'launch']);
     expect(chainFor(['postsImport']).map((s) => s.name)).toEqual(['launch', 'postsImport']);

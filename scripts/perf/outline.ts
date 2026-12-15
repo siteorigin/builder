@@ -47,6 +47,15 @@ const BLEND_REACH = 110;
 const lum = (p: Rgb) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
 const SELECT_LUM = lum(OUTLINE_SELECT);
 
+// At one device pixel per CSS pixel a fitted page can spread *both* rows of the blue
+// keyline over their neighbours. Neither then has the core colour. Test the hue and the
+// strength of each blend against its own neighbour, independently of the hero's position.
+function blendedWith(p: Rgb, neighbour: Rgb): boolean {
+  const vector = neighbour.map((v, i) => v - OUTLINE_SELECT[i]);
+  const mix = vector.reduce((n, v, i) => n + v * (p[i] - OUTLINE_SELECT[i]), 0) / vector.reduce((n, v) => n + v * v, 0);
+  return mix >= 0.05 && mix <= 0.45 && p.every((v, i) => Math.abs(v - OUTLINE_SELECT[i] - mix * vector[i]) <= 10);
+}
+
 /**
  * The bottom edges (device pixels from the frame's top, fractional) of every selection outline crossing column `x`
  * between rows `y0` and `y1`. The keylines are 1, 2 and 1 CSS pixels of the editor (ink outside, the selection colour,
@@ -71,6 +80,9 @@ export function outlineBottoms(img: Pixels, x: number, y0: number, y1: number, d
     const b = end;
     y = end;
     if (b - a + 1 > 2 * k + 1 || a - k - 1 < 0 || b + k + 1 >= img.height) continue;
+    // One darkened blue pixel can lie just inside the core tolerance. On its own above
+    // ink, with none of the blue in the lighter pixel above it, it is only a hairline.
+    if (k === 1 && a === b && blendedWith(at(img, x, a), OUTLINE_INK) && dist(a - 1) >= BLEND_REACH) continue;
     let weight = 0;
     let sum = 0;
     for (let r = a - k; r <= b + k; r++) {
@@ -84,6 +96,18 @@ export function outlineBottoms(img: Pixels, x: number, y0: number, y1: number, d
     for (let r = b + 1; r <= b + k; r++) below = Math.min(below, lum(at(img, x, r)));
     if (below < SELECT_LUM && below < above - 40) out.push(sum / weight + 2 * k);
   }
+  // The two halves meet at the centre. Require the inner white above the lighter half and
+  // the outer ink below the darker one. A lone blue line or the reverse sequence does not count.
+  if (k === 1 && !out.length)
+    for (let y = from + 1; y + 2 < to; y++) {
+      const upper = at(img, x, y);
+      if (upper[2] <= upper[0] || !blendedWith(upper, OUTLINE_WHITE)) continue;
+      const lower = at(img, x, y + 1);
+      if (!blendedWith(lower, OUTLINE_INK)) continue;
+      const white = lum(at(img, x, y - 1)),
+        ink = lum(at(img, x, y + 2));
+      if (white > lum(upper) + 40 && ink < lum(upper) - 8 && white > ink + 70) out.push(y + 3);
+    }
   return out;
 }
 
