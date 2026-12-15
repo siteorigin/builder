@@ -336,9 +336,12 @@ describe('the sources an answer cites', () => {
   it('are read back from a stored answer as references alone, each once and no more than an answer cites (#5815)', () => {
     expect(storedHelpSources([{ ref: EXISTING }])).toEqual([{ ref: EXISTING }]);
     // Fresh objects, with nothing else a file put beside the reference.
-    const kept = storedHelpSources([{ ref: EXISTING, label: 'Open anything', href: 'https://example.com' }]);
+    const stored = { ref: EXISTING, label: 'Open anything', href: 'https://example.com' };
+    const kept = storedHelpSources([stored]);
     expect(kept).toEqual([{ ref: EXISTING }]);
     expect(Object.keys(kept[0])).toEqual(['ref']);
+    expect(kept[0]).not.toBe(stored);
+    expect(stored).toEqual({ ref: EXISTING, label: 'Open anything', href: 'https://example.com' });
     for (const raw of [undefined, null, 'importing.wordpress', { ref: EXISTING }, 7, [null, 1, 'x', [], [{ ref: EXISTING }]]])
       expect(storedHelpSources(raw)).toEqual([]);
     const forged = ['', 'javascript:alert(1)', `help:${EXISTING}`, 'https://example.com', 'Importing.WordPress', 'a#b#c', 'a'.repeat(201)];
@@ -349,6 +352,9 @@ describe('the sources an answer cites', () => {
     ]);
     const many = Array.from({ length: 50 }, (_, i) => ({ ref: `guide.page#part-${i}` }));
     expect(storedHelpSources(many)).toEqual(many.slice(0, HELP_SOURCES_MAX));
+    // Only so many entries are looked at: a long list of junk hides nothing after it.
+    const junk = Array.from({ length: HELP_SOURCES_MAX * 4 - 1 }, () => ({ ref: 'Not A Ref' }));
+    expect(storedHelpSources([...junk, { ref: EXISTING }, { ref: 'importing.wordpress' }])).toEqual([{ ref: EXISTING }]);
   });
 });
 

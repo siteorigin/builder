@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import type { ChatMessage } from '@shared/api';
 import { HelpSources } from '../../components/HelpSources';
 import type { HelpHere } from '../../lib/help-destinations';
-import { getState, useStore } from '../../store';
+import { aiShown } from '../../lib/right-rail';
+import { getState, navigationMark, useStore } from '../../store';
 
 const PROJECT: HelpHere = { surface: 'project' };
 
@@ -11,13 +12,21 @@ const ANSWERED: ReadonlySet<string> = new Set(['completed', 'partial', 'no-chang
 
 /**
  * The Studio Help a finished turn's answer was given from (#5815), under it in the editor's chat. Only a turn that ended
- * with its answer cites any, as stored, and not one a live session's guest asked for or one History holds as undone;
- * a row or its action does anything only while the conversation it is in is still the one on screen.
+ * with its answer cites any, as stored, and not one a live session's guest asked for or one History holds as undone.
+ * A row or its action does anything only while the chat is shown, in the conversation it was pressed in, with no move
+ * to another conversation asked for since. Each conversation has its own: a fork keeps the answer's ID, never its rows'
+ * state.
  */
 export function AnswerSources({ m, reverted = false }: { m: ChatMessage; reverted?: boolean }) {
   const conversationId = useStore((s) => s.conversation?.id ?? null);
-  const still = useCallback(() => !!conversationId && getState().conversation?.id === conversationId, [conversationId]);
+  const guard = useCallback(() => {
+    const mark = navigationMark();
+    return () => {
+      const s = getState();
+      return !!conversationId && s.conversation?.id === conversationId && aiShown(s) && navigationMark() === mark;
+    };
+  }, [conversationId]);
   const r = m.result;
   if (!r || m.guest || reverted || !ANSWERED.has(r.status) || !conversationId) return null;
-  return <HelpSources sources={r.helpSources} here={PROJECT} still={still} />;
+  return <HelpSources key={conversationId} sources={r.helpSources} here={PROJECT} guard={guard} />;
 }

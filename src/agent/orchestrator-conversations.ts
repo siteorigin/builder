@@ -217,12 +217,13 @@ export abstract class ConversationStore {
     c.title = storedTitle(c);
     // The Help an answer cites (#5815) is read back as references alone, each valid and no more than an answer cites:
     // whatever else the file holds there never reaches the editor or a fork.
+    // Only an assistant's answer cites any, whatever role a message claims.
     for (const m of c.messages) {
-      const r = m?.role === 'assistant' ? m.result : undefined;
+      const r: unknown = m && typeof m === 'object' ? m.result : undefined;
       if (!r || typeof r !== 'object' || !('helpSources' in r)) continue;
-      const kept = storedHelpSources(r.helpSources);
-      if (kept.length) r.helpSources = kept;
-      else delete r.helpSources;
+      const kept = m.role === 'assistant' ? storedHelpSources(r.helpSources) : [];
+      if (kept.length) (r as { helpSources: unknown }).helpSources = kept;
+      else delete (r as { helpSources?: unknown }).helpSources;
     }
     return c;
   }

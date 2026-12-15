@@ -31,21 +31,22 @@ interface Cited {
   destination: HelpDestination | null;
 }
 
-/** What has been read for the answer's references, in one language. */
+/** What has been read for the answer's references (`refs`, joined), in one language. */
 interface Read {
-  key: string;
+  refs: string;
   cited: Cited[];
 }
 
 /**
  * `sources`: what the answer carries, as stored. `here`: where the answer is shown, which says where its sections can
- * take the person. `still`: whether the answer is still the one on screen (the same conversation), asked as a row or
- * its action is pressed and after every wait in between.
+ * take the person. `guard`: asked as a row or its action is pressed, it answers whether the answer is still the one on
+ * screen as it was then, asked again then and after every wait in between.
  */
-export function HelpSources({ sources, here, still }: { sources: unknown; here: HelpHere; still?: () => boolean }) {
+export function HelpSources({ sources, here, guard }: { sources: unknown; here: HelpHere; guard?: () => () => boolean }) {
   const { t, locale } = useI18n('help');
   const refs = useMemo(() => storedHelpSources(sources).map((s) => s.ref), [sources]);
-  const key = `${locale}\n${refs.join('\n')}`;
+  const joined = refs.join('\n');
+  const key = `${locale}\n${joined}`;
   const [read, setRead] = useState<Read | null>(null);
   const live = useRef(true);
   useEffect(() => {
@@ -68,25 +69,30 @@ export function HelpSources({ sources, here, still }: { sources: unknown; here: 
         if (destination) offered.add(destination);
         cited.push({ ref: s.ref, title: s.anchor === null ? s.articleTitle : s.heading, locale: s.locale, destination });
       }
-      setRead({ key, cited });
+      setRead({ refs: joined, cited });
     });
     return () => void (current = false);
     // `key` is the references and the language; `here` is fixed for the surface showing the answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  const cited = read?.key === key ? read.cited : [];
+  // In another language the rows read so far stay, the same elements, until the new words come: focus on one, or a
+  // dialog it opened that gives focus back to it, keeps its place.
+  const cited = read?.refs === joined ? read.cited : [];
   if (!cited.length) return null;
-  /** Whether the answer is still as it was shown, and nothing else holds the screen. */
-  const standing = () => live.current && (still?.() ?? true);
+  /** From a press: whether the answer is still as it was shown then. */
+  const standing = () => {
+    const still = guard?.();
+    return () => live.current && (still?.() ?? true);
+  };
   const openHelp = (ref: string) => {
-    if (!standing() || getState().modal || getConfirm() || openDialogs.length) return;
+    if (!standing()() || getState().modal || getConfirm() || openDialogs.length) return;
     setState({ modal: { kind: 'help', ref } });
   };
   const context = (): DestinationContext => ({
     surface: here.surface,
     opener: dialogOpener(),
     replacing: null,
-    still: standing,
+    still: standing(),
     ...(here.openWelcomeGuide ? { openWelcomeGuide: here.openWelcomeGuide } : {})
   });
   return (

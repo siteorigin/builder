@@ -25,6 +25,7 @@ import { createRoot } from 'react-dom/client';
 import { listHelpSections, readHelpSection } from ${src('shared/help-docs/reader')};
 import { HelpReader } from ${src('renderer/src/components/StudioHelp')};
 import { HelpSources } from ${src('renderer/src/components/HelpSources')};
+import { AnswerSources } from ${src('renderer/src/panels/chat/AnswerSources')};
 import { Md } from ${src('renderer/src/panels/chat/Markdown')};
 import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};
 import { followEditorLocale, setEditorLocale, useI18n } from ${src('renderer/src/lib/i18n')};
@@ -54,12 +55,14 @@ window.calls = [];
 answers['help.list'] = async (locale) => ({ status: 'ok', sections: listHelpSections(content, locale) });
 answers['help.read'] = async (ref, locale) => {
   const r = readHelpSection(content, ref, locale);
-  return r.status === 'ok' ? r : { status: 'unavailable', ref, reason: 'unknown' };
+  // As the main process answers a reference no section has: missing.
+  return r.status === 'ok' ? r : { status: 'missing', ref };
 };
 followEditorLocale();
 window.setLocale = setEditorLocale;
 window.store = () => useStore.getState();
 window.closeHelp = () => useStore.setState({ modal: null });
+window.setStore = (s) => useStore.setState(s);
 window.guide = [];
 window.imports = [];
 window.still = true;
@@ -83,17 +86,28 @@ window.show = (sources, surface, project) => {
   shown = { sources, here, key: Math.random() };
   render();
 };
+/**
+ * Shows \`message\` as the editor's chat does (AnswerSources), in conversation \`conversation\` with the AI column open, in a
+ * project open to edit; \`reverted\` as History holds it undone.
+ */
+window.showMessage = (message, conversation, reverted) => {
+  useStore.setState({ snapshot: { workspaceKey: 'w#1' }, remote: { phase: 'idle' }, conversation: { id: conversation, messages: [message] }, aiOpen: true });
+  shown = { message, reverted, key: Math.random() };
+  render();
+};
 function Answer() {
   const [, set] = useState(0);
   render = () => set((n) => n + 1);
   return h('div', { className: 'msg-ai', id: 'answer' },
     h('div', { className: 'text' }, h(Md, { text: window.text })),
-    shown && h(HelpSources, { key: shown.key, sources: shown.sources, here: shown.here, still: () => window.still }));
+    shown && (shown.message
+      ? h(AnswerSources, { key: shown.key, m: shown.message, reverted: !!shown.reverted })
+      : h(HelpSources, { key: shown.key, sources: shown.sources, here: shown.here, guard: () => () => window.still })));
 }
 function App() {
   useI18n('app');
   const modal = useStore((s) => s.modal);
-  return h(Fragment, null, h(Answer), modal?.kind === 'help' && h(HelpReader, { start: modal.ref, here: shown?.here }), h(ConfirmHost));
+  return h(Fragment, null, h(Answer), modal?.kind === 'help' && h(HelpReader, { start: modal.ref, here: shown?.here ?? { surface: 'project' } }), h(ConfirmHost));
 }
 createRoot(document.getElementById('root')).render(h(StrictMode, null, h(App)));
 window.ready = true;
@@ -103,6 +117,7 @@ window.ready = true;
 const ACTIONS = `
 import { useStore } from ${src('renderer/src/store')};
 export async function importIntoSite(platform, handoff) {
+  if (window.importGate) await window.importGate;
   const still = handoff.still();
   window.imports.push([platform, handoff.opener?.textContent ?? null, handoff.replacing, still]);
   if (still) useStore.setState({ modal: { kind: 'import', platform, opener: handoff.opener } });
@@ -270,6 +285,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await page.waitForTimeout(100);
     expect(await sources().count()).toBe(0);
     expect(await page.locator('#answer [data-help-action]').count()).toBe(0);
+    expect(await page.locator('#answer').innerText()).not.toContain('Saved versions');
   });
 
   it('opens Help at the cited heading by keyboard, and focus comes back to the row as Help closes', async () => {
@@ -318,18 +334,118 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await expect.poll(focused).toBe('# Import into this project');
     await page.evaluate('window.closeHelp()');
 
-    await show([{ ref: EXISTING }], 'project', { phase: 'connected' });
+    await show([{ ref: EXISTING }], 'project', { phase: 'admitted' });
     await expect.poll(() => sources().innerText()).toContain('This is done on the computer that hosts this live session.');
     expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
 
+    await show([{ ref: EXISTING }], 'project', { store: { viewAs: { opening: 'w#1' } } });
+    await expect
+      .poll(() => sources().innerText())
+      .toContain('Not while you’re viewing the editor as another role. Go back to your own editor first.');
+    expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
+
     // An import already under way is said under the button as it is pressed, with nothing to close first.
-    await show([{ ref: EXISTING }], 'project', { store: { postRead: { opening: 'w#1' } } });
+    await show([{ ref: EXISTING }], 'project', { store: { viewAs: null, postRead: { opening: 'w#1' } } });
     await page.getByRole('button', { name: 'Open WordPress import' }).click();
     await expect
       .poll(() => sources().innerText())
       .toContain('Another import is under way in this project. Try again once it has finished.');
     expect(await sources().innerText()).not.toContain('Close Help');
     expect(await page.evaluate('window.imports')).toEqual([]);
+  });
+
+  it('opens Saved versions from the answer, on its tab, focus going back to the action', async () => {
+    await show([{ ref: 'history.versions#saved-versions' }], 'project', {});
+    await page.getByRole('button', { name: 'Open Saved versions' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const m = (window as unknown as { store: () => { modal: { kind: string; tab?: string; opener?: HTMLElement } | null } }).store()
+            .modal;
+          return m && [m.kind, m.tab, m.opener?.textContent];
+        })
+      )
+      .toEqual(['history', 'versions', 'Open Saved versions']);
+  });
+
+  it('in the editor’s chat, cites Help only under a turn that ended with its answer, never a guest’s or an undone one', async () => {
+    const turn = (status: string, extra: Record<string, unknown> = {}) => ({
+      id: 'm_a',
+      role: 'assistant',
+      text: 'Choose Import.',
+      time: '2026-12-15T00:00:00.000Z',
+      runId: 'run_a',
+      ...extra,
+      result: { status, summary: 'Choose Import.', changes: [], validation: [], canUndo: false, helpSources: [{ ref: EXISTING }] }
+    });
+    const showMessage = (m: unknown, conversation: string, reverted = false) =>
+      page.evaluate(([x, c, r]) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, c, r), [
+        m,
+        conversation,
+        reverted
+      ] as const);
+    for (const [m, reverted] of [
+      [turn('failed'), false],
+      [turn('cancelled'), false],
+      [turn('running'), false],
+      [turn('completed', { guest: { id: 'g1', name: 'Guest' } }), false],
+      [turn('completed'), true]
+    ] as const) {
+      await showMessage(m, 'c_one', reverted);
+      await page.waitForTimeout(100);
+      expect(await sources().count()).toBe(0);
+    }
+    expect(await reads()).toEqual([]);
+    for (const status of ['completed', 'partial', 'no-changes']) {
+      await showMessage(turn(status), 'c_one');
+      await sources().waitFor();
+      expect(await rows()).toEqual(['Import into this project\nRead in Studio Help']);
+    }
+  });
+
+  it('in the editor’s chat, follows nothing once the conversation has moved on or the chat is hidden', async () => {
+    const m = {
+      id: 'm_a',
+      role: 'assistant',
+      text: 'Choose Import.',
+      time: '2026-12-15T00:00:00.000Z',
+      runId: 'run_a',
+      result: {
+        status: 'no-changes',
+        summary: 'Choose Import.',
+        changes: [],
+        validation: [],
+        canUndo: false,
+        helpSources: [{ ref: EXISTING }]
+      }
+    };
+    await page.evaluate((x) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
+    const action = page.getByRole('button', { name: 'Open WordPress import' });
+    for (const away of [{ conversation: { id: 'c_fork', messages: [m] } }, { aiOpen: false }]) {
+      // Pressed while Import's way in waits (an entry saving), and the conversation switched or the chat hidden meanwhile.
+      await page.evaluate(() => {
+        const w = window as unknown as { importGate: Promise<void> | null; openGate: () => void };
+        w.importGate = new Promise((go) => (w.openGate = go));
+      });
+      await action.click();
+      await page.evaluate((s) => {
+        const w = window as unknown as { setStore: (s: unknown) => void; openGate: () => void };
+        w.setStore(s);
+        w.openGate();
+      }, away);
+      await expect.poll(() => page.evaluate('window.imports.length')).toBe(1);
+      expect(await page.evaluate('window.imports[0][3]')).toBe(false);
+      expect(await page.evaluate(() => (window as unknown as { store: () => { modal: unknown } }).store().modal)).toBe(null);
+      await page.evaluate(() => {
+        const w = window as unknown as { imports: unknown[]; importGate: unknown };
+        w.imports = [];
+        w.importGate = null;
+      });
+      await page.evaluate((x) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
+    }
+    // Back as it was, it opens Import.
+    await action.click();
+    await expect.poll(() => page.evaluate('window.imports')).toEqual([['wordpress', 'Open WordPress import', null, true]]);
   });
 
   it('on Welcome, offers the guide to importing from WordPress and never the editor’s Import', async () => {
@@ -372,7 +488,23 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       w.text = 'See [Import](help:importing.wordpress#existing-project) or [the guide](https://example.com/guide).';
     });
     await show([], 'project', {});
-    await page.locator('#answer .text').click({ position: { x: 4, y: 4 } });
+    // A click on the words the link would have had.
+    const at = await page.evaluate(() => {
+      const root = document.querySelector('#answer .text')!;
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const i = n.textContent!.indexOf('Import');
+        if (i < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, i);
+        range.setEnd(n, i + 'Import'.length);
+        const r = range.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }
+      return null;
+    });
+    expect(at).not.toBeNull();
+    await page.mouse.click(at!.x, at!.y);
     await page.waitForTimeout(100);
     expect(await help().count()).toBe(0);
     expect(await page.locator('#answer .text a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual([

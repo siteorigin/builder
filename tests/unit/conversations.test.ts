@@ -525,6 +525,18 @@ describe('managing conversations (#235)', () => {
     ] as never;
     const other = thread('c_helpbad', [['What is Studio?', '2026-11-21T09:00:00.000Z']]);
     other.messages[1].result!.helpSources = { ref: 'importing.wordpress' } as never;
+    // Only an assistant's answer cites Help, whatever role a message claims.
+    Object.assign(other.messages[0], {
+      role: 'tool',
+      result: {
+        status: 'completed',
+        summary: '',
+        changes: [],
+        validation: [],
+        canUndo: false,
+        helpSources: [{ ref: 'importing.wordpress' }]
+      }
+    });
     env.write(c);
     env.write(other);
     const opened = await env.orch.openConversation('c_helpsrc');
@@ -539,6 +551,7 @@ describe('managing conversations (#235)', () => {
     expect(env.stored(fork.id).messages.at(-1)?.result?.helpSources).toEqual(cited);
     const bad = await env.orch.openConversation('c_helpbad');
     expect(bad.messages[1].result).not.toHaveProperty('helpSources');
+    expect(bad.messages[0].result).not.toHaveProperty('helpSources');
   });
 
   it('names a new conversation by its first request, cut at a word', async () => {

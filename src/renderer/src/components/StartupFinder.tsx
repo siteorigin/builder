@@ -705,7 +705,7 @@ function Answer({
   // Its Help sources go nowhere while Welcome is covered or a project is on its way (#5815).
   const shown = useRef(!covered);
   shown.current = !covered;
-  const still = useCallback(() => shown.current, []);
+  const guard = useCallback(() => () => shown.current, []);
   return (
     <div className="msg-ai">
       <span className="sr-only">AI: </span>
@@ -714,7 +714,7 @@ function Answer({
           <Md text={m.text} />
         </div>
       )}
-      <HelpSources sources={m.helpSources} here={help} still={still} />
+      <HelpSources sources={m.helpSources} here={help} guard={guard} />
       {m.recommendations.length > 0 && (
         <RecommendedDesigns designs={m.recommendations} brief={m.brief} disabled={covered} onStart={onStart} />
       )}

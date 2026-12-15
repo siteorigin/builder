@@ -598,12 +598,28 @@ await followSource(
   posted(projectServer)
 );
 
-step('the project answer’s source is kept with the conversation: after a reload it opens Help and Import again, asking nothing');
-await win.reload();
+step('the project answer’s source is kept with the conversation: reopened, it opens Help and Import again, asking nothing');
+const askedBefore = posted(projectServer)();
+const chatDir = join(dir, '.siteorigin', 'sessions', 'chat');
+await eventually(async () => {
+  const saved = readdirSync(chatDir)
+    .filter((f) => f.endsWith('.json'))
+    .flatMap((f) => JSON.parse(readFileSync(join(chatDir, f), 'utf8')).messages ?? []);
+  assert.deepEqual(
+    saved.filter((m) => m.text === projectReply).map((m) => m.result?.helpSources),
+    [[{ ref: 'importing.wordpress#existing-project' }]],
+    'the saved conversation cites the section'
+  );
+});
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+const reopenedProject = await win.evaluate((d) => window.builder.projects.open(d), dir);
+assert.ok(reopenedProject.ok, `the project opens again: ${JSON.stringify(reopenedProject)}`);
 await win.waitForSelector('.editor');
 if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
   await win.locator('.rail-right [data-rail="ai"]').click();
 await chatLog.getByText(projectReply).waitFor();
+assert.equal(posted(projectServer)(), askedBefore, 'reopening asked the model nothing');
 await followSource(
   'reopened project answer',
   chatLog.getByRole('list', { name: 'From Studio Help' }),

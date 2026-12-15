@@ -8015,7 +8015,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/no-themes.mjs',
         kind: 'e2e',
-        step: 'the project answer’s source is kept with the conversation: after a reload it opens Help and Import again, asking nothing'
+        step: 'the project answer’s source is kept with the conversation: reopened, it opens Help and Import again, asking nothing'
       },
       { test: 'tests/unit/help-sources-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-tools.test.ts', kind: 'unit' },
