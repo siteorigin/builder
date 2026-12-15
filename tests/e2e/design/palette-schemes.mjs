@@ -169,7 +169,7 @@ await shot('toggle-on', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 
 await choosePalette('Dark');
 await shot('toggle-dark', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 });
 // The colour rows below, which belong to the palette shown.
-await shot('dark-rows', `${PANEL} .ss-color`, { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
+await shot('dark-rows', '#site-styles-panel-tok-color .ss-color', { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
 
 // ---- Light and dark from the visitor's device, the light palette shown with the palette from brand ----
 await choosePalette('Light');

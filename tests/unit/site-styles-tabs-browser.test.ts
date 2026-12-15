@@ -320,6 +320,32 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await expect.poll(look).toMatchObject({ swatch: 'rgb(101, 67, 33)', button: 'rgb(101, 67, 33)' });
   });
 
+  it('lands on the controls Get started and Unused styles ask for, from the list or another section (#6719)', async () => {
+    // The requests as FirstSteps' openColors and openChangeView (lib/open-destination, for Unused styles) send them.
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.custom = [{ id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#0a7a8f' }];
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(() => nav().isVisible()).toBe(true);
+    const ask = (id: string, focus: string) =>
+      page.evaluate(
+        `window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: ${JSON.stringify(id)}, scroll: true, focus: ${JSON.stringify(focus)} } }))`
+      );
+    const brand = '#site-styles-panel-tok-basics button[data-color-pick]';
+    const sea = '#site-styles-panel-tok-custom [data-token-id="color.custom-sea"] .ss-custom-toggle';
+    // Get started's brand colour, from the list.
+    await ask('tok-basics', 'button[data-color-pick]');
+    await expect.poll(shownSections).toEqual(['Basics']);
+    await expect.poll(() => page.evaluate<boolean>(`!!document.activeElement?.matches(${JSON.stringify(brand)})`)).toBe(true);
+    // Unused styles' own style, from Basics.
+    await ask('tok-custom', '[data-token-id="color.custom-sea"] .ss-custom-toggle');
+    await expect.poll(shownSections).toEqual(['Yours']);
+    await expect.poll(() => page.evaluate<boolean>(`!!document.activeElement?.matches(${JSON.stringify(sea)})`)).toBe(true);
+    // And Get started again, from Yours.
+    await ask('tok-basics', 'button[data-color-pick]');
+    await expect.poll(shownSections).toEqual(['Basics']);
+    await expect.poll(() => page.evaluate<boolean>(`!!document.activeElement?.matches(${JSON.stringify(brand)})`)).toBe(true);
+  });
+
   it('opens Colors at a colour from its line in Review, in place of Basics (#6719)', async () => {
     const s = createStarterState('business', 'Test Studio', false);
     s.tokens.overrides = { ...s.tokens.overrides, 'color.brand': '#123456' };
