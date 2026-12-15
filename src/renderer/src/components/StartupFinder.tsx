@@ -1,6 +1,6 @@
 import '../panels/Chat.css';
 import './StartupFinder.css';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   ChevronDown,
@@ -55,6 +55,8 @@ import { AiSetup } from '../panels/chat/AiSetup';
 import { sizeToFit } from '../panels/chat/layout';
 import type { ChosenDesign } from '../lib/design-gallery-state';
 import { RecommendedDesigns } from './RecommendedDesigns';
+import { HelpSources } from './HelpSources';
+import type { HelpHere } from '../lib/help-destinations';
 import { Tooltip } from './Tooltip';
 import { openDialogs, Spinner, useMenu, watchDialogs, type MenuItem } from './ui';
 
@@ -91,6 +93,8 @@ export interface StartupFinderProps {
   opening?: boolean;
   /** New project, on naming the site, for a recommended design chosen with Start with this design (#5340). */
   onStart(design: ChosenDesign): void;
+  /** Where an answer's Help sources can take the person (#5815): Welcome's, with its import guide. */
+  help: HelpHere;
 }
 
 /**
@@ -110,7 +114,8 @@ export function StartupFinder({
   onHide,
   over = false,
   opening,
-  onStart
+  onStart,
+  help
 }: StartupFinderProps) {
   const { t } = useI18n('welcome');
   const settings = useStore((s) => s.settings);
@@ -498,7 +503,9 @@ export function StartupFinder({
               <span className="sr-only">You: </span>
               {user.text}
             </div>
-            {answer && <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered || !!opening} onStart={onStart} />}
+            {answer && (
+              <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered || !!opening} onStart={onStart} help={help} />
+            )}
           </Fragment>
         ))}
         {view.active && (
@@ -684,15 +691,21 @@ function Answer({
   m,
   steps,
   covered,
-  onStart
+  onStart,
+  help
 }: {
   m: StartupChatAssistantMessage;
   steps: StartupChatToolStep[];
   covered: boolean;
   onStart(design: ChosenDesign): void;
+  help: HelpHere;
 }) {
   const { t } = useI18n('welcome');
   const [open, setOpen] = useState(false);
+  // Its Help sources go nowhere while Welcome is covered or a project is on its way (#5815).
+  const shown = useRef(!covered);
+  shown.current = !covered;
+  const guard = useCallback(() => () => shown.current, []);
   return (
     <div className="msg-ai">
       <span className="sr-only">AI: </span>
@@ -701,6 +714,7 @@ function Answer({
           <Md text={m.text} />
         </div>
       )}
+      <HelpSources sources={m.helpSources} here={help} guard={guard} />
       {m.recommendations.length > 0 && (
         <RecommendedDesigns designs={m.recommendations} brief={m.brief} disabled={covered} onStart={onStart} />
       )}

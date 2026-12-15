@@ -34,5 +34,11 @@ export default {
   'blocked.viewAs': 'Not while you’re viewing the editor as another role. Go back to your own editor first.',
   'blocked.busy': 'Another import is under way in this project. Close Help to see it, and try again once it has finished.',
   'blocked.unsaved': 'The entry you’re writing has a change that couldn’t be saved. Close Help to see the note beside it, then try again.',
-  'blocked.dialog': 'Close the other dialog first, then try again.'
+  'blocked.dialog': 'Close the other dialog first, then try again.',
+  // The Help an assistant's answer was given from (#5815), under the answer: each section opens Help at its heading.
+  'sources.label': 'From Studio Help',
+  'sources.read': 'Read in Studio Help',
+  // The same notes as a section's under an answer, where there is no Help to close first.
+  'answer.blocked.busy': 'Another import is under way in this project. Try again once it has finished.',
+  'answer.blocked.unsaved': 'The entry you’re writing has a change that couldn’t be saved. See the note beside it, then try again.'
 } as const satisfies Catalog;

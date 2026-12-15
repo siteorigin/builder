@@ -16,6 +16,7 @@ import { putRequestBack } from './putBack';
 import { useFindOpens, useRevealOnOpen } from './layout';
 import { ForkFromHere } from './TurnFork';
 import { DesignDirections } from './DesignDirections';
+import { AnswerSources } from './AnswerSources';
 
 export function Reply({
   m,
@@ -68,6 +69,7 @@ export function Reply({
       </div>
       {locations.length > 0 && <Locations list={locations} />}
       {files.length > 0 && <GeneratedFiles files={files} />}
+      <AnswerSources m={m} reverted={turn.standing === 'undone'} />
       <DesignDirections m={m} />
       {latest && r.needs === 'developer-mode' && (
         <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />

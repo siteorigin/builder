@@ -32,5 +32,9 @@ export default {
   'blocked.viewAs': '以其他角色檢視編輯器時無法執行。請先返回你自己的編輯器。',
   'blocked.busy': '此專案中有另一個匯入正在進行。請關閉輔助說明查看，待其完成後再試一次。',
   'blocked.unsaved': '你正在撰寫的項目有一項變更無法儲存。請關閉輔助說明查看旁邊的提示，然後再試一次。',
-  'blocked.dialog': '請先關閉另一個對話方塊，然後再試一次。'
+  'blocked.dialog': '請先關閉另一個對話方塊，然後再試一次。',
+  'sources.label': '來自 Studio 輔助說明',
+  'sources.read': '在 Studio 輔助說明中閱讀',
+  'answer.blocked.busy': '此專案中有另一個匯入正在進行。待其完成後再試一次。',
+  'answer.blocked.unsaved': '你正在撰寫的項目有一項變更無法儲存。請查看旁邊的提示，然後再試一次。'
 } satisfies Translation<typeof english>;
