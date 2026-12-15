@@ -385,7 +385,7 @@ for (const [question, heading, ref, reply] of [
   ]
 ]) {
   server.script(toolCallReply('search_builder_help', { query: 'import wordpress' }), readHeaded(heading), textReply(reply));
-  const box = finder.getByRole('textbox', { name: 'Describe the site you want' });
+  const box = finder.getByRole('textbox', { name: 'Message the AI' });
   await box.waitFor();
   await box.fill(question);
   await box.press('Enter');

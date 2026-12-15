@@ -287,7 +287,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const providers = useStore((s) => s.providers);
   const aiOn = !!settings && settings.ai.enabled !== false;
   const [bundled] = useBundledModel(aiOn);
-  const finderChat = useStartupChat();
+  // A project an answer of the finder was asked to open (#6720), opened as its card is: set beside `open` below.
+  // `current`: whether what asked for it still stands (its conversation not cleared), checked once main has answered.
+  // `chosen`: the author's own click on a project the finder found, which no answer's open arriving after it overrides.
+  const openFromFinder = useRef<(dir: string, current: () => boolean, chosen?: boolean) => void>(() => undefined);
+  // The click on a found project still waiting on main, by its number, if any.
+  const finderChosen = useRef<number | null>(null);
+  // Whether the editor's outline covers Welcome now, for an open that waited on main.
+  const coveredNow = useRef(covered);
+  coveredNow.current = covered;
+  // Each finder open waiting on main, by its number: any open begun since, or Welcome going, leaves it to nothing.
+  const finderAsk = useRef(0);
+  useEffect(() => () => void finderAsk.current++, []);
+  const finderChat = useStartupChat((project, current) => openFromFinder.current(project.dir, current));
   const [finderChoice, setFinderChoice] = useStartupChoice();
   const finderTarget = settings ? startupTarget(finderChoice, settings.ai, bundled) : null;
   const finderReady = !!finderTarget && !!settings && startupReadiness(finderTarget, providers, bundled, settings.ai).kind === 'ready';
@@ -713,6 +725,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
     openingRef.current = true;
+    // A finder open still waiting on main is this one, or gives way to it.
+    finderAsk.current++;
     // A project or folder named now takes the place of one the system handed over that has waited (lib/folder-handoff);
     // one chosen in a chooser does once it is chosen, so a chooser cancelled leaves the handed one to open.
     if (dir !== undefined) forgetHandedPath();
@@ -796,6 +810,35 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // File → Open Recent's project (#4146), opened as its card would. Whether its folder is still there is asked again
   // rather than taken from the cards, which may be older than the menu: a missing one is looked for by Find folder… (#217).
   openRecent.current = (dir: string) => void open(dir, { recent: true });
+  // A recent project the finder found and was asked to open, or one of its matches chosen there (#6720), opened as its
+  // card is, unless another open, a dialog or the editor's outline is in the way.
+  openFromFinder.current = (dir: string, current: () => boolean, chosen = false) => {
+    if (openingRef.current || covered || openDialogs.length) return;
+    // The author's click waiting on main goes first: an answer that asks to open something else after it gives way.
+    if (!chosen && finderChosen.current !== null && finderChosen.current === finderAsk.current) return;
+    const ask = ++finderAsk.current;
+    finderChosen.current = chosen ? ask : null;
+    const stands = () => ask === finderAsk.current && current();
+    // Only a project the list holds now, its folder answering: asked of main as it is now (the cards may be older, or
+    // still loading), so one removed since the answer, or whose folder has gone or stopped answering, is said to be so
+    // rather than opened from an old answer (or looked for with a chooser nobody asked for).
+    void Promise.resolve()
+      .then(() => api.projects.recentChoices())
+      .then(
+        (choices) => {
+          if (finderChosen.current === ask) finderChosen.current = null;
+          if (!stands()) return;
+          const listed = choices.find((r) => r.dir === dir);
+          if (!listed || listed.missing) return toast(t('finder.projects.unavailable'), 'error');
+          if (openingRef.current || coveredNow.current || openDialogs.length) return;
+          void open(dir);
+        },
+        (e: unknown) => {
+          if (finderChosen.current === ask) finderChosen.current = null;
+          if (stands()) toast(`Could not open the project: ${errorText(e)}`, 'error');
+        }
+      );
+  };
   // A folder or file the system handed to the app (#4563), opened as one dropped here is, once nothing is in the way.
   openDropped.current = (dir: string) => {
     if (openingRef.current || covered || openDialogs.length) return false;
@@ -1208,6 +1251,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const startFrom = async (chooser: typeof WORDPRESS_CHOOSER | typeof WEBSITE_CHOOSER) => {
     if (openingRef.current) return;
     openingRef.current = true;
+    // A finder open still waiting on main is this one, or gives way to it.
+    finderAsk.current++;
     returnFocus.current =
       document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     setOpening(chooser);
@@ -1902,7 +1947,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             >
               <Sparkles aria-hidden="true" />
               {/* Its name, on the strip itself, read down the edge: a bare glyph would leave the finder unfound. */}
-              <span className="welcome-finder-show-label">{t('actions.findDesign')}</span>
+              <span className="welcome-finder-show-label">{t('actions.askAi')}</span>
             </button>
           </Tooltip>
         </div>
@@ -1922,6 +1967,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             opening={!!opening}
             onStart={(design) => !opening && openCreating({ design })}
             help={helpHere}
+            onOpenProject={(dir) => openFromFinder.current(dir, () => true, true)}
           />
         </Suspense>
       )}

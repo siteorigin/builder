@@ -144,6 +144,20 @@ export interface StartupChatAssistantMessage {
    * in this run, never anything the model wrote. Absent when it read none.
    */
   helpSources?: HelpSource[];
+  /**
+   * The projects on Welcome's recent list that the answer's last lookup by name or description found (#6720), best
+   * match first, for the author to open: each one main read from the list, never a folder the model named. Absent when
+   * the answer looked none up.
+   */
+  projects?: StartupChatProject[];
+}
+
+/** A project on Welcome's recent list, as an answer offers it (#6720). */
+export interface StartupChatProject {
+  dir: string;
+  name: string;
+  /** Its folder isn't there now: it can't be opened until it is found again (Welcome's Find folder…). */
+  missing?: true;
 }
 
 export type StartupChatMessage = StartupChatUserMessage | StartupChatAssistantMessage;
@@ -195,7 +209,16 @@ export type StartupChatEvent =
       | { type: 'model'; model: StartupChatModel }
       | { type: 'text'; delta: string }
       | { type: 'tool'; step: StartupChatToolStep }
-      | { type: 'answer'; message: StartupChatAssistantMessage }
+      | {
+          type: 'answer';
+          message: StartupChatAssistantMessage;
+          /**
+           * The project the author asked this answer to open (#6720), which Welcome opens as its card does: the one
+           * project the lookup found, its folder there. Only on the event, never in the conversation, so it is acted on
+           * once, as the answer arrives, and never again when the conversation is read back.
+           */
+          open?: StartupChatProject;
+        }
       | { type: 'failed'; error: StartupChatError }
       | { type: 'stopped'; reason: StartupChatStopReason }
     ));

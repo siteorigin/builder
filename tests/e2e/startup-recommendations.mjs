@@ -64,7 +64,7 @@ try {
   );
   // The finder is a column beside Home in a window this wide, open from the start.
   const finder = win.locator('.welcome-finder');
-  const box = finder.getByRole('textbox', { name: 'Describe the site you want' });
+  const box = finder.getByRole('textbox', { name: 'Message the AI' });
   await box.waitFor();
   await box.fill('A site for my pottery studio, Clay & Kiln');
   await box.press('Enter');

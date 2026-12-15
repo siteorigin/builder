@@ -12,16 +12,16 @@ See the [assistant audit](ai-audit.md) for the local runtime, routing and tool p
 
 ## Model
 
-| Field | Value |
-|---|---|
-| Provider ID | `siteorigin` |
-| Model ID | `siteorigin-qwen4-35b-a3b` (the only one; the app refuses any other before sending) |
-| Context window | 1,048,576 tokens |
-| Maximum final output | 131,072 tokens, bounded by the space left in the context |
-| Input | Text only (`vision: false`): pictures from tools are left out |
-| Tool calls | Native, streamed, parallel |
-| Prompt profile | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on SiteOrigin Studio's work |
-| Tool selection | `progressive` with the authorized editor operations available by group |
+| Field                | Value                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider ID          | `siteorigin`                                                                                                                            |
+| Model ID             | `siteorigin-qwen4-35b-a3b` (the only one; the app refuses any other before sending)                                                     |
+| Context window       | 1,048,576 tokens                                                                                                                        |
+| Maximum final output | 131,072 tokens, bounded by the space left in the context                                                                                |
+| Input                | Text only (`vision: false`): pictures from tools are left out                                                                           |
+| Tool calls           | Native, streamed, parallel                                                                                                              |
+| Prompt profile       | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on SiteOrigin Studio's work |
+| Tool selection       | `progressive` with the authorized editor operations available by group                                                                  |
 
 The [Qwen4-35B-A3B model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) gives the native context size and recommends a separate final response budget for agentic tasks. The service contract uses that budget for the text and tool calls returned to SiteOrigin Studio. The server manages any internal reasoning. SiteOrigin Studio can ask for less when a long input leaves less room. The base model supports vision, while this service accepts text only.
 
@@ -112,17 +112,17 @@ Both endpoints use one envelope, as an HTTP response body and as an SSE `event: 
 
 `message` is a diagnostic for the service's own logs. The app never shows or records it, for any code, since it could echo the request's credentials: every message the app shows is its own. A rate limit sends `Retry-After` (seconds or an HTTP date) on an HTTP refusal; inside a stream it uses `retry_after_ms`.
 
-| HTTP | `error.code` | The app |
-|---|---|---|
-| 401 | `unauthenticated` | Before anything streamed: forgets that token, gets a new one, and sends once more. A second refusal, a refused session request, or a refusal inside a stream ends the request as `auth`, repaired in Settings (never "update your API key"). |
-| 429 | `rate_limited` | `rate_limit` with the wait. A run waits the whole of it before asking again, since asking sooner only meets another refusal, and ends when the run's time limit would come first. |
-| 429 | `quota_exhausted` | `quota_exhausted`, with `reset_at` when given. Never retried, never a billing page: the run says when the allowance resets and points to Settings for another provider. |
-| 503 | `overloaded` | `overloaded`, retried like a rate limit. |
-| 400, 413, 422 | `context_length_exceeded` or another | `invalid_request`. |
-| none | (no answer) | `unreachable` when nothing answered at the address, `network` when the connection dropped or stalled. |
+| HTTP          | `error.code`                         | The app                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401           | `unauthenticated`                    | Before anything streamed: forgets that token, gets a new one, and sends once more. A second refusal, a refused session request, or a refusal inside a stream ends the request as `auth`, repaired in Settings (never "update your API key"). |
+| 429           | `rate_limited`                       | `rate_limit` with the wait. A run waits the whole of it before asking again, since asking sooner only meets another refusal, and ends when the run's time limit would come first.                                                            |
+| 429           | `quota_exhausted`                    | `quota_exhausted`, with `reset_at` when given. Never retried, never a billing page: the run says when the allowance resets and points to Settings for another provider.                                                                      |
+| 503           | `overloaded`                         | `overloaded`, retried like a rate limit.                                                                                                                                                                                                     |
+| 400, 413, 422 | `context_length_exceeded` or another | `invalid_request`.                                                                                                                                                                                                                           |
+| none          | (no answer)                          | `unreachable` when nothing answered at the address, `network` when the connection dropped or stalled.                                                                                                                                        |
 
 Without a known code (none, or one this table doesn't list), the HTTP status decides, keeping its `Retry-After`: 401 and 403 are `auth`, 429 a rate limit, 5xx overloaded. No error the app shows or records carries a token or the installation secret.
 
 ## Privacy
 
-What the tier receives is said wherever it can be chosen: in Settings › AI assistant, and in the confirm step that **Set up free SiteOrigin AI** opens in the empty chat and in Welcome's Find a theme with AI column, before **Use free SiteOrigin AI** turns it on for that chat (#6137): "SiteOrigin receives your messages, the project content the assistant reads, and its tool results, to answer this chat. The free tier has usage limits." The service uses what it receives to answer the request. The installation secret and any token in memory are among the secrets a publication is searched for before it goes out, and the session file is kept out of projects, previews and exports like the app's other credential files.
+What the tier receives is said wherever it can be chosen: in Settings › AI assistant, and in the confirm step that **Set up free SiteOrigin AI** opens in the empty chat and in Welcome's Ask AI column, before **Use free SiteOrigin AI** turns it on for that chat (#6137): "SiteOrigin receives your messages, the project content the assistant reads, and its tool results, to answer this chat. The free tier has usage limits." The service uses what it receives to answer the request. The installation secret and any token in memory are among the secrets a publication is searched for before it goes out, and the session file is kept out of projects, previews and exports like the app's other credential files.
