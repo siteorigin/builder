@@ -81,6 +81,7 @@ import {
   useStore
 } from '../store';
 import { afterEditsSettle } from '../lib/pending';
+import { styleName } from '../lib/edit-label';
 import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
@@ -2661,6 +2662,8 @@ function ThemedSiteStyles() {
   const theme = siteTheme(st);
   const overrides = st.tokens.overrides;
   const byId = (id: string) => tokens.find((t) => t.id === id);
+  /** A style as History names its change (#6140): "Brand color", "Small spacing", or its id when it is not found. */
+  const nameOf = (id: string) => ((t) => (t ? styleName(t.label, t.group) : id))(byId(id));
   // The style variation the site's styles start from (TokensDoc.variation, #4064): the values it gave are where the
   // site's own changes are counted from and go back to, as the theme's are for every style it leaves alone.
   const start = recordedVariation(st.tokens);
@@ -2686,7 +2689,7 @@ function ThemedSiteStyles() {
   };
   /** Save a change of a style a variation set: refused if the project moved on, so it never overwrites a newer variation. */
   const setOnVariation = (ops: Op<'token.set'>[], id: string) =>
-    sendTokens(st, ops, () => commitOps(ops, `Change ${byId(id)?.label ?? id}`, undefined, snap.revision));
+    sendTokens(st, ops, () => commitOps(ops, `Change ${nameOf(id)}`, undefined, snap.revision));
   /**
    * Put a style back where the site's styles start: the theme's value, or the variation's as it gave it. A text style's
    * value is merged metric by metric with the one it replaces, so it is put back from none at all, in the same step.
@@ -2731,9 +2734,9 @@ function ThemedSiteStyles() {
     );
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */
   const set = (id: string, value: unknown, by?: 'picker') =>
-    send({ type: 'token.set', tokenId: id, value }, `Change ${byId(id)?.label ?? id}`, by ? `token:${id}:${by}` : `token:${id}`, by);
+    send({ type: 'token.set', tokenId: id, value }, `Change ${nameOf(id)}`, by ? `token:${id}:${by}` : `token:${id}`, by);
   /** Linking and unlinking are steps of their own, so undo always returns to the link before. */
-  const relink = (id: string, value: unknown) => send({ type: 'token.set', tokenId: id, value }, `Change ${byId(id)?.label ?? id}`);
+  const relink = (id: string, value: unknown) => send({ type: 'token.set', tokenId: id, value }, `Change ${nameOf(id)}`);
   /** A value being typed for a site style, shown on the canvas as it is typed (null: nothing to show). */
   const live = (id: string, value: unknown) => showTyped(getState().snapshot?.state, { type: 'token.set', tokenId: id, value }, value);
   const group = (g: TokenDef['group']) => tokens.filter((t) => t.group === g);
@@ -2745,7 +2748,7 @@ function ThemedSiteStyles() {
   const layoutListed = (g: TokenDef['group']) => listed(g).filter((t) => !isGridStyle(t.id));
   /** Take a suggested text color: one change of its own, refused if the project moved on while the author chose. */
   const chooseReadable = (s: ForegroundSuggestion, trigger: HTMLElement) => {
-    const label = byId(s.token)?.label ?? s.token;
+    const label = nameOf(s.token);
     // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics.
     const row = trigger.closest('[data-ss-row]');
     const panel = trigger.closest('.ss-pane');
@@ -2848,14 +2851,14 @@ function ThemedSiteStyles() {
     palette === 'dark'
       ? send(
           { type: 'token.set', tokenId: id, value, scheme: 'dark' },
-          `Change ${byId(id)?.label ?? id} (dark colors)`,
+          `Change ${nameOf(id)} (dark colors)`,
           by ? `token:dark:${id}:${by}` : `token:dark:${id}`,
           by
         )
       : set(id, value, by);
   const relinkShown = (id: string, value: unknown) =>
     palette === 'dark'
-      ? send({ type: 'token.set', tokenId: id, value, scheme: 'dark' }, `Change ${byId(id)?.label ?? id} (dark colors)`)
+      ? send({ type: 'token.set', tokenId: id, value, scheme: 'dark' }, `Change ${nameOf(id)} (dark colors)`)
       : relink(id, value);
   /** The palette shown's op for a colour, to show a pick or typed colour on the canvas as it comes. */
   const shownOp = (id: string, value: unknown): Op<'token.set'> =>

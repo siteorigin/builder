@@ -22,6 +22,7 @@ import {
   placeWords,
   refTo,
   styleLabel,
+  styleName,
   subjectWords
 } from '../../src/renderer/src/lib/edit-label';
 import { codeTextTarget, treeFor, type CodeTextTarget } from '@shared/model';
@@ -248,6 +249,61 @@ describe('the words a History label is made from', () => {
       }
     } as ProjectState;
     expect(subjectWords(named, refTo(header, st.site.shell.header.rootIds[0]))).toBe('the shared header');
+  });
+});
+
+describe('a site style as History names it (#6140)', () => {
+  it.each([
+    // Each group's kind, after the name.
+    ['Brand', 'color', 'Brand color'],
+    ['Display', 'font', 'Display font'],
+    ['Heading 1', 'text', 'Heading 1 text style'],
+    ['Small', 'space', 'Small spacing'],
+    ['Content', 'container', 'Content page width'],
+    ['Small', 'radius', 'Small corners'],
+    ['Small', 'shadow', 'Small shadow'],
+    ['Standard', 'border', 'Standard border'],
+    // A name that already says its kind, in whatever case, stays as it is.
+    ['Body font', 'font', 'Body font'],
+    ['Body Font', 'font', 'Body Font'],
+    ['Button corners', 'radius', 'Button corners'],
+    ['Standard border', 'border', 'Standard border'],
+    ['Content width', 'container', 'Content width'],
+    ['Text on brand color', 'color', 'Text on brand color'],
+    ['Sea Colour', 'color', 'Sea Colour'],
+    ['Card style', 'text', 'Card style'],
+    // Part of a longer word, or a word for another group, doesn't count.
+    ['Watercolor', 'color', 'Watercolor color'],
+    ['Border', 'color', 'Border color'],
+    ['Muted text', 'color', 'Muted text color'],
+    ['Button label', 'text', 'Button label text style'],
+    ['Body', 'text', 'Body text style'],
+    // A text style named "… text" takes only "style".
+    ['Caption text', 'text', 'Caption text style'],
+    // The kind goes after the whole name, brackets included.
+    ['Brand (strong)', 'color', 'Brand (strong) color'],
+    // The layout names that say what they are.
+    ['Grid gutter', 'space', 'Grid gutter'],
+    ['Page gutter', 'container', 'Page gutter'],
+    ['Grid columns', 'container', 'Grid columns'],
+    ['Secondary button edge width', 'space', 'Secondary button edge width'],
+    // Spaces around a name typed in a form are not part of it.
+    ['  Sea glass ', 'color', 'Sea glass color']
+  ] as const)('%s (%s) is “%s”', (label, group, name) => {
+    expect(styleName(label, group)).toBe(name);
+  });
+
+  it('repeats no word of its kind', () => {
+    const names = ['Small', 'Medium', 'Large'].flatMap((n) => (['space', 'radius', 'shadow', 'text'] as const).map((g) => styleName(n, g)));
+    expect(new Set(names).size).toBe(names.length);
+    for (const [label, group] of [
+      ['Body font', 'font'],
+      ['Button corners', 'radius'],
+      ['Brand color', 'color'],
+      ['Content width', 'container'],
+      ['Caption text', 'text']
+    ] as const)
+      expect(styleName(label, group)).not.toMatch(/\b(\w+) \1\b/i);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { ElementRef, OwnerRef, ProjectState, StyleState } from '@shared/types';
+import type { ElementRef, OwnerRef, ProjectState, StyleState, TokenGroup } from '@shared/types';
 import { STATE_WORDS, STYLE_PROP_MAP } from '@shared/styles';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import { isVariableStyleKey, partVariable } from '@shared/part-variables';
@@ -100,3 +100,35 @@ export function contentLabel(state: ProjectState, field: string, ref: ElementRef
 
 /** An element at the top of `owner`'s tree, as a reference to name it by. */
 export const refTo = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
+
+/**
+ * What each kind of site style is called after its name (#6140), and the words that already say it: a style is named
+ * by its kind as well as its name, since a theme uses the same names in several groups ("Small" spacing, corners,
+ * shadow and text style), and a color's name ("Brand") need not say it is one.
+ */
+const STYLE_KINDS: Record<TokenGroup, { kind: string; says: string[] }> = {
+  color: { kind: 'color', says: ['color', 'colors', 'colour', 'colours'] },
+  font: { kind: 'font', says: ['font', 'fonts'] },
+  text: { kind: 'text style', says: ['style', 'styles'] },
+  space: { kind: 'spacing', says: ['spacing', 'space', 'gap', 'gutter', 'width'] },
+  container: { kind: 'page width', says: ['width', 'gutter', 'columns'] },
+  radius: { kind: 'corners', says: ['corner', 'corners', 'radius'] },
+  shadow: { kind: 'shadow', says: ['shadow', 'shadows'] },
+  border: { kind: 'border', says: ['border', 'borders'] }
+};
+
+/**
+ * A site style as History names it: its name with its kind after it, "Brand color", "Small spacing", "Heading 1 text
+ * style", unless a whole word of the name already says the kind ("Body font", "Button corners", "Grid gutter"). Only
+ * the words of the style's own group count, so the color "Border" is "Border color". A text style named "… text" takes
+ * only "style". A group with no kind leaves the name as it is.
+ */
+export function styleName(label: string, group: TokenGroup | undefined): string {
+  const name = label.trim();
+  const kind = group && Object.hasOwn(STYLE_KINDS, group) ? STYLE_KINDS[group] : undefined;
+  if (!kind) return name;
+  const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.some((w) => kind.says.includes(w))) return name;
+  if (group === 'text' && /(?:^|[^\p{L}\p{N}])text$/iu.test(name)) return `${name} style`;
+  return name ? `${name} ${kind.kind}` : kind.kind;
+}

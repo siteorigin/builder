@@ -7,6 +7,7 @@ import { FluidZoomNotes } from './FluidZoomNotes';
 import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, getState, toast, undoAction, useStore } from '../store';
 import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import { styleName } from '../lib/edit-label';
 import type { Op } from '@shared/ops';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
@@ -173,9 +174,10 @@ function NewStyle({
       group === 'text' ? (base ? textMetrics(tokens, base.id) : null) : group === 'color' ? normalizeColorText(value) : value.trim();
     if (!v) return;
     pending.current = true;
-    const added = await applyOps([{ type: 'token.create', group, label: label.trim(), value: v }], `Add ${label.trim()}`).finally(
-      () => (pending.current = false)
-    );
+    const added = await applyOps(
+      [{ type: 'token.create', group, label: label.trim(), value: v }],
+      `Add ${styleName(label, group)}`
+    ).finally(() => (pending.current = false));
     if (added) {
       say(`${label.trim()} added to your styles.`);
       const id = added[0]?.tokenId;
@@ -449,7 +451,12 @@ export function StyleRow({
   // Each change shows on the canvas at once and is handed to its save (lib/token-preview); a picker shows its own picks.
   const opOf = (value: unknown): Op<'token.set'> => ({ type: 'token.set', tokenId: t.id, value });
   const send = (value: unknown, key?: string, by?: 'picker') =>
-    sendTokens(getState().snapshot?.state, [opOf(value)], () => commitOps([opOf(value)], `Change ${t.label}`, key), by !== 'picker');
+    sendTokens(
+      getState().snapshot?.state,
+      [opOf(value)],
+      () => commitOps([opOf(value)], `Change ${styleName(t.label, t.group)}`, key),
+      by !== 'picker'
+    );
   const set = (value: unknown, by?: 'picker') => send(value, by ? `token:${t.id}:${by}` : `token:${t.id}`, by);
   /** Linking and unlinking are steps of their own, so undo always returns to the link before. */
   const relink = (value: unknown) => send(value);
@@ -475,7 +482,7 @@ export function StyleRow({
           ...(!used ? {} : replacement === '__keep' ? { detach: true } : { replacementTokenId: replacement })
         }
       ],
-      `Remove ${t.label}`
+      `Remove ${styleName(t.label, t.group)}`
     );
     if (!r?.ok) return;
     // Seen and heard (the notices are a live region), with the way back beside it.
@@ -835,7 +842,9 @@ export function StyleRow({
                   className="input sm"
                   value={t.label}
                   onCommit={(v) =>
-                    v.trim() ? void applyOps([{ type: 'token.rename', tokenId: t.id, label: v.trim() }], `Rename ${t.label}`) : false
+                    v.trim()
+                      ? void applyOps([{ type: 'token.rename', tokenId: t.id, label: v.trim() }], `Rename ${styleName(t.label, t.group)}`)
+                      : false
                   }
                 />
               </Field>
