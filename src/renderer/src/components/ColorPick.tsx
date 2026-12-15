@@ -271,26 +271,6 @@ export function ColorPick({
     return () => el.removeEventListener(OPEN_PICK_EVENT, onAsk);
   }, [canOpen]);
 
-  /**
-   * A typed colour, saved through `onType` rather than as a pick. Until it lands it is what the next pick starts from
-   * (an opacity moved after typing blue is blue's), as a pick in flight is, and the swatch shows it.
-   */
-  const typed = (text: string) => {
-    if (!onType) return;
-    setDraft(text);
-    const mine = { text };
-    inflight.current.push(mine);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(settle, SAVE_WAIT_MS);
-    const retire = () => {
-      inflight.current = inflight.current.filter((p) => p !== mine);
-      if (!inflight.current.length) settle();
-    };
-    const saved = Promise.resolve(onType(text));
-    saved.then((r) => (r === null || r === false ? retire() : void setTimeout(retire, LANDED_MS)), retire);
-    return saved;
-  };
-
   /** Send a colour, worked out from the last one sent (or the saved value) so a drag never snaps back. */
   const pick = (next: Hsva | string, withAlpha = false) => {
     if (!onPick) return;
@@ -436,7 +416,7 @@ export function ColorPick({
           extras={extras}
           compactPresets={!!compactPresets}
           onLiveText={onLiveText}
-          onType={onType && typed}
+          onType={onType}
           asked={asked}
           ask={ask}
           onClose={(refocus) => {

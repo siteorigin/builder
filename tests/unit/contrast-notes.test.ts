@@ -332,7 +332,18 @@ describe('a colour’s picker in Colors (#6742)', () => {
     const owners = contrastOwners(m);
     expect(owners.get('color.background')!.map((r) => r.pair.id)).toContain('text-background');
     expect(owners.get('color.text')?.some((r) => r.pair.id === 'text-background') ?? false).toBe(false);
-    expect(fix(m, 'color.background')).toMatch(/It and Primary text come to the same color through a link/);
+    expect(fix(m, 'color.background')).toMatch(
+      /It and Primary text come to the same color through a link\. Choose its own color in Link to\./
+    );
+  });
+
+  it('never ties text to a tint that barely shows in its background', () => {
+    // The callout is 6% Brand over Cards: Brand following Primary text is no reason the text is hard to read there.
+    const m = model({ 'color.text': '#222222', 'color.surface': '#333333', 'color.brand': { token: 'color.text' } as unknown as string });
+    const callout = [...contrastOwners(m)].find(([, rs]) => rs.some((r) => r.pair.id === 'callout-text'));
+    expect(callout).toBeDefined();
+    expect(callout![0]).not.toBe('color.brand');
+    expect(fix(m, 'color.brand')).not.toMatch(/come to the same color/);
   });
 
   it('says nothing in Colors of a pair drawn with no colour it lists', () => {
