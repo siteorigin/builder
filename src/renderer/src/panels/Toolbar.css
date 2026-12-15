@@ -505,16 +505,16 @@
     background: var(--accent);
     box-shadow: 0 0 0 1.5px var(--bar-bg);
   }
-  /* On the Project menu it sits on its chevron's shoulder, just clear of the stroke (which starts 12.5px down the
-     28px rail), so it reads as the menu's own mark rather than a speck at the bar's top edge (#5223). It needs no halo
-     there, and inside the menu's edge it never paints over the ring an open menu draws. */
+  /* On the Project menu it sits high on its chevron's shoulder, clear of the chevron's whole box (#5223), and a
+     pixel or two in from the menu's end, off the slash after it. It needs no halo there: nothing is under it to part
+     it from, and a halo would cut into the ring an open menu draws. */
   .toolbar-project .version-reminder {
-    top: 5px;
+    top: 1px;
     inset-inline-end: 2px;
     box-shadow: none;
   }
   .toolbar-project .version-reminder.due {
-    top: 4px;
+    top: -1px;
     inset-inline-end: 1px;
     box-shadow: none;
   }
