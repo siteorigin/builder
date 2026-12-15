@@ -328,6 +328,11 @@ export function installCommands() {
               bridge.pendingScroll = { descs, change, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
             break;
           }
+          case 'handoff': {
+            // The replacement frame needs time to read its scripts before another edit changes them.
+            if (!measuring && import.meta.hot) import.meta.hot.send('siteorigin:opening', m.payload.next);
+            break;
+          }
           case 'navigate': {
             const path = String(m.payload.path || '/');
             if (!path.startsWith('/') || path.startsWith('//')) return;
@@ -340,6 +345,7 @@ export function installCommands() {
             stopScrollMotionPreview();
             askedFor(path);
             if (m.payload.fullReload === true) {
+              if (!measuring && import.meta.hot) import.meta.hot.send('siteorigin:opening', sessionId);
               location.assign(path);
               break;
             }

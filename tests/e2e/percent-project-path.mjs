@@ -28,10 +28,10 @@ try {
     await eventually(async () => assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/about/'));
     assert.equal(await frame.locator('html').evaluate(() => window.percentPathTest), true);
 
-    step('add a page while that preview is running');
+    step('add a page that takes the client module number of the page already shown');
     const result = await win.evaluate(() =>
       window.builder.project.apply({
-        operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', layoutId: 'intro' }]
+        operations: [{ type: 'page.create', title: 'Workshop details', route: '/a-workshop/', layoutId: 'intro' }]
       })
     );
     assert.equal(result.ok, true, result.error?.message);
@@ -41,7 +41,7 @@ try {
     await win.locator('.side-panel-view:not([hidden]) [data-page]').filter({ hasText: 'Workshop details' }).click();
     await frame.getByRole('heading', { name: 'Workshop details' }).waitFor({ timeout: 20000 });
     await frame.locator('html[data-so-editing]').waitFor();
-    assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/workshop-details/');
+    assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/a-workshop/');
     await chooseMenu(app, ['File', 'Close Project']);
     await win.locator('.welcome').waitFor();
   }

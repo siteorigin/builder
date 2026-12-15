@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { PREVIEW_RELOAD_WAIT_MS } from '@shared/preview-start';
 
 /** The watcher's file events: these wait while a batch is held. */
 const FILE_EVENTS = new Set(['add', 'change', 'unlink', 'addDir', 'unlinkDir', 'all']);
@@ -46,11 +47,13 @@ type Update = { type: string; path: string; acceptedPath: string; timestamp: num
 export type GateServer = {
   watcher: { emit: Emit } & Watched;
   environments: Record<string, { hot: { send: Send } } | undefined>;
+  ws: { clients: ReadonlySet<object> };
 };
 type Hmr = (environment: never) => Promise<void>;
 
 /** A reload of whatever page is open: what a batch the gate could not gather whole is shown with. */
 const RELOAD = { type: 'full-reload', path: '*' };
+const wholeReload = (path: unknown) => typeof path !== 'string' || !path.endsWith('.html');
 
 /**
  * Many sends of one environment as few as say the same: every update in one message (the page then applies them
@@ -62,10 +65,7 @@ export function mergeHotPayloads(sent: unknown[][]): unknown[][] {
   const payload = (args: unknown[]): Payload | null =>
     args.length === 1 && args[0] && typeof args[0] === 'object' ? (args[0] as Payload) : null;
   const reloads = sent.filter((args) => payload(args)?.type === 'full-reload');
-  const whole = reloads.filter((args) => {
-    const path = payload(args)!.path;
-    return typeof path !== 'string' || !path.endsWith('.html');
-  });
+  const whole = reloads.filter((args) => wholeReload(payload(args)!.path));
   if (whole.length) {
     const first = payload(whole[0])!;
     // Reloaded for files of its own, a runner goes over every entry again.
@@ -164,7 +164,13 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
    */
   let sentBatch = 0;
   let appliedBatch = 0;
+  // Vite schedules a full reload. The outgoing page can acknowledge the revision, then the socket count
+  // briefly drops to zero. Neither means the new page has finished loading its scripts against its HTML.
+  let loadingPage: { since: number; session?: string; outgoing?: WeakSet<object>; recovering?: boolean } | null = null;
   let server: GateServer | null = null;
+  // The editor's hidden measuring frames share the server. Only the canvas can acknowledge a save.
+  const canvases = new WeakSet<object>();
+  const canvasOpen = () => !!server && [...server.ws.clients].some((client) => canvases.has(client));
   let emit: Emit | null = null;
 
   /**
@@ -389,18 +395,26 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       server = s;
       const own = s.watcher.emit.bind(s.watcher) as Emit;
       emit = own;
-      if (opts.count) {
-        // What the page is sent, however it is sent (through the gate or past it).
-        const client = s.environments.client?.hot;
-        if (client) {
-          const send = client.send;
-          client.send = (...args: unknown[]) => {
-            const type = (args[0] as Payload | null)?.type;
-            if (type === 'update') count('updates');
-            else if (type === 'full-reload') count('fullReloads');
-            return send.apply(client, args);
-          };
-        }
+      // What the page is sent, however it is sent (through the gate or past it).
+      const client = s.environments.client?.hot;
+      if (client) {
+        const send = client.send;
+        client.send = (...args: unknown[]) => {
+          const payload = args[0] as Payload | null;
+          if (payload?.type === 'update') count('updates');
+          else if (payload?.type === 'full-reload') {
+            count('fullReloads');
+            if (wholeReload(payload.path) && (loadingPage || canvasOpen())) {
+              const now = Date.now();
+              // A reload goes to every frame. A handoff in progress still needs its particular new one.
+              if (!loadingPage || now - loadingPage.since >= PREVIEW_RELOAD_WAIT_MS) loadingPage = { since: now };
+              // A second reload can reach the page just before it installs its bridge. Only a fresh
+              // connection can answer for the next document, even though the frame name stays the same.
+              loadingPage.outgoing = new WeakSet(s.ws.clients);
+            }
+          }
+          return send.apply(client, args);
+        };
       }
       s.watcher.emit = (event: string | symbol, ...args: unknown[]) => {
         if (typeof event === 'string' && UPDATE_EVENTS.has(event)) {
@@ -441,6 +455,14 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     /** Hold the watcher's events until `release(id)`; a hold never released ends after GATE_LIMITS.holdMs. */
     hold(id: string) {
       if (holds.has(id) || releasedEarly.delete(id)) return;
+      // The wait for a replacement page ran out. It may still import the files we are about to replace,
+      // so restart it from this batch's HTML rather than sending an update for a page that never mounted.
+      if (loadingPage) {
+        partial = true;
+        // A slow page may have connected to Vite but not installed the bridge yet. Give the replacement
+        // one chance to load before the following edit. A failed startup must not delay every save.
+        loadingPage = !loadingPage.recovering && server?.ws.clients.size ? { since: Date.now(), recovering: true } : null;
+      }
       opened++;
       holds.set(
         id,
@@ -474,15 +496,30 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       if (Number.isSafeInteger(batch) && batch <= sentBatch) appliedBatch = Math.max(appliedBatch, batch);
     },
 
+    /** A page switch can leave the old page on screen until the new one has loaded. */
+    opening(session: string) {
+      loadingPage = { session, since: Date.now() };
+    },
+
+    /** The new canvas document has hydrated and installed its bridge. */
+    loaded(session: string, client: object) {
+      if (loadingPage?.outgoing?.has(client)) return;
+      canvases.add(client);
+      if (!loadingPage?.session || loadingPage.session === session) loadingPage = null;
+    },
+
     /**
-     * Resolves once the batches before have reached the pages and a page shows their revision (or none is open to),
-     * or after `capMs`: a new batch then replaces no file the page may still be fetching for the last one.
+     * True once the previous batch is on screen (or no page is open). A full reload needs the new bridge even
+     * when the old one answered. Its extra wait expires once, so a broken page never holds up later saves.
      */
-    caughtUp(capMs: number, pages: () => number): Promise<void> {
-      const end = Date.now() + capMs;
-      return new Promise<void>((resolve) => {
+    caughtUp(capMs: number): Promise<boolean> {
+      const start = Date.now();
+      return new Promise<boolean>((resolve) => {
         const look = () => {
-          if ((idle() && (appliedBatch >= sentBatch || pages() === 0)) || Date.now() >= end) return resolve();
+          const reloadEnd = loadingPage ? Math.min(start, loadingPage.since) + PREVIEW_RELOAD_WAIT_MS : 0;
+          const loading = reloadEnd > start;
+          if (!loading && idle() && (appliedBatch >= sentBatch || !canvasOpen())) return resolve(true);
+          if (Date.now() >= (loading ? reloadEnd : start + capMs)) return resolve(false);
           setTimeout(look, GATE_LIMITS.pollMs);
         };
         look();

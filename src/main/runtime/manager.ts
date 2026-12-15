@@ -13,6 +13,7 @@ import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { envNameProblem, isPublicEnvName } from '@shared/endpoint-env';
 import {
+  PREVIEW_RELOAD_WAIT_MS,
   PREVIEW_START_LABELS,
   PREVIEW_START_STEPS,
   PREVIEW_STEP_LIMIT_MS,
@@ -74,7 +75,7 @@ export type RuntimeStatus =
  * How long a save waits for the preview to say it holds its updates (after showing the save before, see
  * src/runtime/worker.ts CATCH_UP_MS) before it goes ahead without.
  */
-export const HOLD_ACK_MS = 1000;
+export const HOLD_ACK_MS = PREVIEW_RELOAD_WAIT_MS + 400;
 
 function workerPath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), 'runtime-worker.js');

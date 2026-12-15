@@ -2,6 +2,24 @@ import { existsSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
+const CLIENT_ROUTE = /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/;
+
+/**
+ * SvelteKit numbers its route modules. Adding a page before Contact can give it Contact's old number. Vite
+ * must forget both the loader table and the loaded modules it points at, or the new HTML can run Contact's
+ * code. Its graph keys use forward slashes even on Windows.
+ */
+export function invalidatePreviewRoutes<T>(
+  dir: string,
+  graph: { fileToModulesMap: Map<string, Set<T>>; invalidateModule(module: T, seen: Set<T>): void }
+) {
+  const prefix = dir.split(sep).join('/').replace(/\/$/, '') + PREVIEW_CLIENT_DIRECTORY;
+  const seen = new Set<T>();
+  for (const [file, modules] of graph.fileToModulesMap) {
+    if (!file.startsWith(prefix) || !CLIENT_ROUTE.test(file.slice(prefix.length))) continue;
+    for (const module of modules) graph.invalidateModule(module, seen);
+  }
+}
 
 /** How a browser spells Vite's absolute file URL, with one slash before either a drive letter or a POSIX root. */
 function browserPath(dir: string) {
@@ -23,7 +41,7 @@ export function previewClientAlias(projectDir: string, modules?: string | null):
     if (tools && url.startsWith(tools.prefix)) return tools.escaped + url.slice(tools.prefix.length);
     if (!prefix || !url.startsWith(prefix)) return url;
     const suffix = url.slice(prefix.length);
-    return /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
+    return CLIENT_ROUTE.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
   };
 }
 

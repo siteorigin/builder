@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   homeClientModules,
+  invalidatePreviewRoutes,
   PREVIEW_CLIENT_DIRECTORY,
   previewClientAlias,
   waitForEndpointRoute,
@@ -13,6 +14,25 @@ import {
 import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
+  it('drops the loaded numbered routes with the manifest when a page takes another page’s number', () => {
+    const dir = join('C:/', 'My sites', 'Café');
+    const client = 'C:/My sites/Café' + PREVIEW_CLIENT_DIRECTORY;
+    const invalidateModule = vi.fn();
+    invalidatePreviewRoutes(dir, {
+      fileToModulesMap: new Map([
+        [client + 'app.js', new Set(['manifest'])],
+        [client + 'nodes/5.js', new Set(['old contact', 'old contact with query'])],
+        [client + 'nodes/12.js', new Set(['old work'])],
+        [client + 'nodes/mine.js', new Set(['unrelated'])],
+        [client + 'matchers.js', new Set(['matchers'])],
+        ['C:/Another site' + PREVIEW_CLIENT_DIRECTORY + 'nodes/5.js', new Set(['other project'])],
+        ['C:/My sites/Café/src/routes/+page.svelte', new Set(['page'])]
+      ]),
+      invalidateModule
+    });
+    expect(invalidateModule.mock.calls.map(([id]) => id)).toEqual(['manifest', 'old contact', 'old contact with query', 'old work']);
+  });
+
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
     const alias = previewClientAlias(`/projects/${folder}`)!;
     const browserPath = (file: string) => {

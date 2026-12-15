@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPublicationGate, GATE_LIMITS, mergeHotPayloads } from '@runtime/publication-gate';
+import { PREVIEW_RELOAD_WAIT_MS } from '@shared/preview-start';
 
 const ROOT = join('/project');
 const abs = (rel: string) => join(ROOT, ...rel.split('/'));
@@ -16,10 +17,11 @@ const ignored = (p: string) => p.startsWith(join(ROOT, 'siteorigin')) || p.start
  * update to the environment at once. `delays` sets how long each file takes.
  */
 function fakeVite(gate: ReturnType<typeof createPublicationGate>, delays: Record<string, number> = {}) {
+  const clients = new Set<object>();
   const watcher = new EventEmitter();
   const sent: Record<string, unknown[]> = { client: [], ssr: [] };
   const env = (name: string) => ({ name, hot: { send: (payload: unknown) => void sent[name].push(payload) } });
-  const server = { watcher, environments: { client: env('client'), ssr: env('ssr') } };
+  const server = { watcher, ws: { clients }, environments: { client: env('client'), ssr: env('ssr') } };
   let t = 0;
   const onFile = (type: string) => (file: string) => {
     const timestamp = ++t;
@@ -46,7 +48,14 @@ function fakeVite(gate: ReturnType<typeof createPublicationGate>, delays: Record
         ? (p as { updates: Array<{ path: string }> }).updates.map((u) => u.path)
         : (p as { type: string }).type
     );
-  return { watcher, sent, messages };
+  // A measuring frame has a socket too, but never says it is the canvas.
+  function connect(session?: string) {
+    const client = {};
+    clients.add(client);
+    if (session) gate.loaded(session, client);
+    return client;
+  }
+  return { watcher, sent, messages, clients, connect };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -507,14 +516,14 @@ describe('publication gate', () => {
   it('lets a new batch go ahead once a page shows the one before, or none is open', async () => {
     const gate = createPublicationGate({ root: ROOT, ignored });
     const vite = fakeVite(gate);
-    let pages = 1;
+    vite.connect('so-canvas');
     const batches: number[] = [];
     const ready = vi.fn();
     gate.hold('1');
     vite.watcher.emit('change', abs('src/lib/A.svelte'));
     gate.release('1', ['src/lib/A.svelte']);
     gate.revision((batch) => batches.push(batch));
-    void gate.caughtUp(600, () => pages).then(ready);
+    void gate.caughtUp(600).then(ready);
     await vi.advanceTimersByTimeAsync(100);
     // Sent, but the page is still fetching and applying it.
     expect(vite.messages()).toHaveLength(1);
@@ -530,17 +539,156 @@ describe('publication gate', () => {
     gate.applied(1);
     gate.applied(7);
     const capped = vi.fn();
-    void gate.caughtUp(600, () => pages).then(capped);
+    void gate.caughtUp(600).then(capped);
     await vi.advanceTimersByTimeAsync(590);
     expect(capped).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(20);
     expect(capped).toHaveBeenCalledOnce();
     // With no page open, nothing is waited for.
-    pages = 0;
+    vite.clients.clear();
+    vite.connect();
     const none = vi.fn();
-    void gate.caughtUp(600, () => pages).then(none);
+    void gate.caughtUp(600).then(none);
     await vi.advanceTimersByTimeAsync(0);
     expect(none).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the next save out of a full reload, through the old page answering and its socket disappearing', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    vite.connect('so-home');
+    gate.hold('1');
+    vite.watcher.emit('unlink', abs('src/app.html'));
+    gate.release('1', ['src/app.html']);
+    gate.revision(() => {});
+    const ready = vi.fn();
+    void gate.caughtUp(600).then(ready);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(vite.messages()).toEqual(['full-reload']);
+    gate.applied(1);
+    await vi.advanceTimersByTimeAsync(50);
+    vite.clients.clear();
+    await vi.advanceTimersByTimeAsync(100);
+    const replacement = vite.connect();
+    // Cold scripts can take longer than the cap on an ordinary hot update.
+    await vi.advanceTimersByTimeAsync(750);
+    expect(ready).not.toHaveBeenCalled();
+    gate.loaded('so-home', replacement);
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.pollMs);
+    expect(ready).toHaveBeenCalledWith(true);
+  });
+
+  it('waits for the selected page when a paste follows a page switch, ignoring the frame being replaced', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    vite.connect('so-home');
+    gate.opening('so-contact');
+    const ready = vi.fn();
+    void gate.caughtUp(600).then(ready);
+    // Both frames can reload while the editor keeps the last page visible.
+    vite.watcher.emit('unlink', abs('src/app.html'));
+    await vi.advanceTimersByTimeAsync(30);
+    vite.connect('so-home');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ready).not.toHaveBeenCalled();
+    vite.connect('so-contact');
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.pollMs);
+    expect(ready).toHaveBeenCalledWith(true);
+  });
+
+  it('ignores a late bridge from a document that was itself told to reload during startup', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    vite.connect('so-home');
+    vite.watcher.emit('unlink', abs('src/app.html'));
+    await vi.advanceTimersByTimeAsync(20);
+    vite.clients.clear();
+    const halfway = vite.connect();
+    vite.watcher.emit('unlink', abs('src/app.html'));
+    await vi.advanceTimersByTimeAsync(20);
+    gate.loaded('so-home', halfway);
+    const ready = vi.fn();
+    void gate.caughtUp(600).then(ready);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ready).not.toHaveBeenCalled();
+    vite.connect('so-home');
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.pollMs);
+    expect(ready).toHaveBeenCalledWith(true);
+  });
+
+  it('never holds up a preview with no page or waits indefinitely for a page that failed to reload', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    const reload = async () => {
+      vite.watcher.emit('unlink', abs('src/app.html'));
+      await vi.advanceTimersByTimeAsync(10);
+      const ready = vi.fn();
+      void gate.caughtUp(600).then(ready);
+      await vi.advanceTimersByTimeAsync(0);
+      return ready;
+    };
+    expect(await reload()).toHaveBeenCalledOnce();
+    vite.connect();
+    expect(await reload()).toHaveBeenCalledOnce();
+    vite.connect('so-home');
+    const ready = await reload();
+    expect(ready).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(PREVIEW_RELOAD_WAIT_MS);
+    expect(ready).toHaveBeenCalledWith(false);
+    const next = vi.fn();
+    void gate.caughtUp(600).then(next);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('reloads the complete next save if a slow page was still reading the previous one when the wait ran out', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    vite.connect('so-home');
+    gate.opening('so-about');
+    const caughtUp = gate.caughtUp(600);
+    await vi.advanceTimersByTimeAsync(PREVIEW_RELOAD_WAIT_MS);
+    expect(await caughtUp).toBe(false);
+    // The new page's socket is open but it has not run the bridge yet, and the original page is gone.
+    vite.clients.clear();
+    const slow = vite.connect();
+    const save = async (id: string) => {
+      gate.hold(id);
+      vite.watcher.emit('change', abs('src/lib/A.svelte'));
+      gate.release(id, ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(30);
+    };
+    await save('1');
+    expect(vite.messages()).toEqual(['full-reload']);
+    const ready = vi.fn();
+    void gate.caughtUp(600).then(ready);
+    gate.loaded('so-about', slow);
+    await vi.advanceTimersByTimeAsync(90);
+    expect(ready).not.toHaveBeenCalled();
+    vite.connect('so-about');
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.pollMs);
+    expect(ready).toHaveBeenCalledWith(true);
+    await save('2');
+    expect(vite.messages()).toEqual(['full-reload', [abs('src/lib/A.svelte')]]);
+  });
+
+  it('gives a failed page one recovery reload without blocking every subsequent save', async () => {
+    const gate = createPublicationGate({ root: ROOT, ignored });
+    const vite = fakeVite(gate);
+    vite.connect();
+    gate.opening('so-about');
+    for (const id of ['1', '2']) {
+      const ready = gate.caughtUp(600);
+      await vi.advanceTimersByTimeAsync(PREVIEW_RELOAD_WAIT_MS);
+      expect(await ready).toBe(false);
+      gate.hold(id);
+      gate.release(id, []);
+      await vi.advanceTimersByTimeAsync(40);
+    }
+    const done = vi.fn();
+    void gate.caughtUp(600).then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledWith(true);
   });
 
   it('sends an update Vite was working on when the batch was held with the batch, never during it', async () => {

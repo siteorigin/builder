@@ -115,14 +115,15 @@ describe('the frame a page is measured in', () => {
             // Loaded again (a full reload by the preview server): a new document in the same frame, with its name.
             if (--left > 0) return void (frame.src = 'http://preview.test/page?again=' + left);
             frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: ${JSON.stringify(name)}, type: 'mode', payload: { mode: 'preview' } }, '*');
+            frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: ${JSON.stringify(name)}, type: 'handoff', payload: { next: 'so-next' } }, '*');
             setTimeout(() => frame.contentWindow.postMessage({ playRevision: true }, '*'), 50);
             setTimeout(() => done(got), 800);
           };
           document.body.appendChild(frame);
         })`);
-        expect(await sent('so-canvas')).toContain('siteorigin:applied');
-        expect(await sent(`${MEASURING_SESSION_PREFIX}one`)).not.toContain('siteorigin:applied');
-        expect(await sent(`${MEASURING_SESSION_PREFIX}two`, 2)).not.toContain('siteorigin:applied');
+        expect(await sent('so-canvas')).toEqual(['siteorigin:loaded', 'siteorigin:opening', 'siteorigin:applied']);
+        expect(await sent(`${MEASURING_SESSION_PREFIX}one`)).toEqual([]);
+        expect(await sent(`${MEASURING_SESSION_PREFIX}two`, 2)).toEqual([]);
       } finally {
         await browser.close();
       }

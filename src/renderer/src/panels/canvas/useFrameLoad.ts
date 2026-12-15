@@ -152,8 +152,11 @@ export function useFrameLoad(canvas: { site: CanvasSite; frame: FrameSession; pr
   // the preview has failed since it began, for a frame whose process was ended, nor past HANDOFF_MS for a frame that
   // never says it is ready (a server's own start aside, which reports its own progress and failure).
   const currentLoad: FrameLoad | null = initialSrc ? { session, src: initialSrc, opening: workspaceKey ?? null } : null;
+  // A restart can keep the page on screen. During Close Project, idle releases it before its server stops.
+  const closingProject = useStore((s) => s.leaving && s.runtime.state === 'idle');
   const handoffHold =
     !!shownState &&
+    !closingProject &&
     keepFrom.current === shownState.session &&
     handoffExpired !== shownState.session &&
     endedFrame.current !== shownState.session &&
