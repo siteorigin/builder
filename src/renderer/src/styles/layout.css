@@ -52,9 +52,6 @@
     width: 18px;
     height: 18px;
   }
-  .rail .icon-btn:focus-visible {
-    outline-offset: 1px;
-  }
   /* A solid mark for the open view on each rail, distinct from both hover and the selected row in the panel. */
   .rail .icon-btn[aria-pressed='true']:not(:disabled, [aria-disabled='true']) {
     background: var(--accent-fill);
@@ -63,6 +60,12 @@
   }
   .rail .icon-btn[aria-pressed='true']:not(:disabled, [aria-disabled='true']):hover {
     background: var(--accent-fill-hover);
+  }
+  /* Focused, the open view's button takes the house ring (2px, 2px out, as a primary button does), never a tighter one:
+     a hair off the fill, the ring is the fill's own blue, so the two read as one doubled border. The shadow goes while
+     the ring is there, so nothing but the rail lies between them. */
+  .rail .icon-btn[aria-pressed='true']:not(:disabled, [aria-disabled='true']):focus-visible {
+    box-shadow: none;
   }
   .rail-group {
     flex: none;

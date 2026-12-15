@@ -63,7 +63,7 @@ export function PagesGroup({
     if (reveal && !open) toggle();
   }, [reveal]);
   return (
-    <section className="pages-collections" aria-labelledby={`${headId}-label`} data-testid={testId}>
+    <section className="pages-collections" aria-labelledby={`${headId}-label`} data-testid={testId} data-group={group}>
       <h4 className="pages-group-head">
         <button type="button" id={headId} className="pages-group-toggle" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
           <ChevronRight aria-hidden="true" />

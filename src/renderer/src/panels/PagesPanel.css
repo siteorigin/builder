@@ -126,6 +126,27 @@
   .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible {
     outline-offset: -2px;
   }
+  /* Find's field is the rows' box: the band reserves the list's scrollbar gutter (as Layers' footer and Assets' search
+     do) and takes the list's own inset, so the field's edges are the rows' edges at every width, with or without a
+     scrollbar to make room for. With subpages in the site it starts past the chevron lane, where the top-level rows'
+     boxes start. The band clips, so its padding keeps the field's focus ring (2px, 2px out) inside it; its negative top
+     margin leaves the field where it was. */
+  .pages-find-band {
+    --find-inset: 6px;
+    flex: none;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    margin-block-start: -4px;
+    padding-block: 4px 6px;
+    padding-inline: calc(var(--find-inset) + var(--lane, 0px)) var(--find-inset);
+  }
+  .pages-find-band.lane {
+    --lane: 20px;
+  }
+  .pages-find-band > .search.pages-find {
+    margin: 0;
+  }
   .pages-find.has-query .input {
     padding-inline-end: 30px;
   }
@@ -182,10 +203,10 @@
   /* Once the list is scrolled under Find, a hairline at the top of the body says rows run on under it (as a scrolled
      modal's header does); its edge is always there, transparent at rest, so nothing shifts. Without Find the header's
      own divider says it. */
-  .pages-panel:has(> .pages-find) > .panel-body {
+  .pages-panel:has(> .pages-find-band) > .panel-body {
     border-top: 1px solid transparent;
   }
-  .pages-panel:has(> .pages-find) > .panel-body.scrolled {
+  .pages-panel:has(> .pages-find-band) > .panel-body.scrolled {
     border-top-color: var(--border);
   }
   .pages-list.list {
@@ -857,6 +878,10 @@
       --pages-indent: 16px;
       padding-inline: 4px;
     }
+    /* Find keeps the rows' tighter inset; 4px still holds its focus ring. */
+    .pages-find-band {
+      --find-inset: 4px;
+    }
     /* A title takes up to two lines here rather than ending in an ellipsis after a few letters; the … stays on the
        first. Past two lines it is cut, and the row's card has the rest. */
     .pages-panel .pages-list:not(.finding) .page-head {
@@ -930,6 +955,51 @@
   /* A bar across the panel, ruled above and below, so the section's start shows before its name is read. */
   .pages-group-head {
     margin: 0;
+  }
+  /* The bar reaches the panel's edge through the list's scrollbar gutter (PagesGutter in PagesPanel.tsx): a scroller's
+     content stops at its gutter, so the rest of each bar is a band behind the list, in the gutter's column, that the
+     list's own scroll timeline moves with it. The list is positioned, after the bands, so it paints over them: its clear
+     track lets the band show and its thumb stays on top. The band repeats the bar: the section's rule (not when a folded
+     group above already ends with one), the bar's fill and its rule. */
+  .pages-panel {
+    position: relative;
+    timeline-scope: --pages-scroll;
+  }
+  .pages-panel > .panel-body {
+    position: relative;
+    scroll-timeline: --pages-scroll y;
+  }
+  .pages-gutter {
+    position: absolute;
+    inset-inline-end: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .pages-gutter-band {
+    position: absolute;
+    inset-inline: 0;
+    background:
+      linear-gradient(var(--border), var(--border)) 0 100% / 100% 1px no-repeat,
+      var(--band-fill, var(--panel-2));
+    background-clip: padding-box;
+  }
+  .pages-gutter-band.ruled {
+    border-top: 1px solid var(--border);
+  }
+  @keyframes pages-gutter-follow {
+    to {
+      transform: translateY(calc(-1 * var(--pages-scroll-max)));
+    }
+  }
+  .pages-panel:has([data-group='collections'] .pages-group-toggle:hover) .pages-gutter-band[data-group='collections'],
+  .pages-panel:has([data-group='storefront'] .pages-group-toggle:hover) .pages-gutter-band[data-group='storefront'] {
+    --band-fill: var(--hover);
+  }
+  /* Forced colours draw the bar as a system button with its own edges; the band, all fills, stands down. */
+  @media (forced-colors: active) {
+    .pages-gutter {
+      display: none;
+    }
   }
   .pages-group-body {
     padding: 4px 6px 10px;

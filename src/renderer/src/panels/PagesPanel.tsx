@@ -539,21 +539,34 @@ export function PagesPanel() {
   const [scrolled, setScrolled] = useState(false);
   // Whether rows run on below the list's foot, for the hairline over Get started: the list ends there, not under it.
   const [more, setMore] = useState(false);
+  // Where the groups' heading bars sit beside the list's scrollbar gutter, which they can't paint into (PagesGutter).
+  const [gutter, setGutter] = useState<Gutter | null>(null);
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
     const measure = () => setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 1);
+    // Measured as the list's layout changes, never as it scrolls: the bands follow the scroll on their own.
+    const place = () => {
+      const next = measureGutter(body);
+      setGutter((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
     // The list's own size, and its parts' as they come and go (settings opened, a page added).
-    const seen = new ResizeObserver(measure);
+    const seen = new ResizeObserver(() => (measure(), place()));
+    const panel = body.parentElement;
     const watch = () => {
       seen.disconnect();
       seen.observe(body);
       for (const child of Array.from(body.children)) seen.observe(child);
+      // And what sits over the list in the panel (Find, its count, the review line), which can move it without
+      // resizing it. Not the gutter's own bands, which this places.
+      for (const el of Array.from(panel?.children ?? [])) if (el !== body && !el.classList.contains('pages-gutter')) seen.observe(el);
       measure();
+      place();
     };
     watch();
     const parts = new MutationObserver(watch);
     parts.observe(body, { childList: true });
+    if (panel) parts.observe(panel, { childList: true });
     body.addEventListener('scroll', measure, { passive: true });
     return () => {
       seen.disconnect();
@@ -1994,30 +2007,34 @@ export function PagesPanel() {
         </div>
       )}
       {showFind && (
-        <div className={`search pages-find${query ? ' has-query' : ''}`}>
-          <Search aria-hidden="true" />
-          <input
-            ref={findInput}
-            className="input"
-            placeholder={`Find among ${destinations.length} pages`}
-            aria-label={marks ? 'Find a page by title, address or language' : 'Find a page by title or address'}
-            aria-controls="pages-tree"
-            value={query}
-            spellCheck={false}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onFindKey}
-          />
-          {query && (
-            <Tooltip side="right" label="Clear find" shortcut="clearSearch">
-              <button
-                className="icon-btn sm pages-find-clear"
-                aria-label="Clear find"
-                onClick={() => (setQuery(''), findInput.current?.focus())}
-              >
-                <X />
-              </button>
-            </Tooltip>
-          )}
+        // The band reserves the list's scrollbar gutter, so the field's box is the rows' box at every width. It keeps the
+        // chevron lane whenever the site has subpages, never only while they show, so it holds still as a find narrows.
+        <div className={`pages-find-band${hasSubpages ? ' lane' : ''}`}>
+          <div className={`search pages-find${query ? ' has-query' : ''}`}>
+            <Search aria-hidden="true" />
+            <input
+              ref={findInput}
+              className="input"
+              placeholder={`Find among ${destinations.length} pages`}
+              aria-label={marks ? 'Find a page by title, address or language' : 'Find a page by title or address'}
+              aria-controls="pages-tree"
+              value={query}
+              spellCheck={false}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onFindKey}
+            />
+            {query && (
+              <Tooltip side="right" label="Clear find" shortcut="clearSearch">
+                <button
+                  className="icon-btn sm pages-find-clear"
+                  aria-label="Clear find"
+                  onClick={() => (setQuery(''), findInput.current?.focus())}
+                >
+                  <X />
+                </button>
+              </Tooltip>
+            )}
+          </div>
         </div>
       )}
       {matches && matches.size > 0 && (
@@ -2040,6 +2057,7 @@ export function PagesPanel() {
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
+      {gutter && <PagesGutter gutter={gutter} />}
       <div
         className={`panel-body${scrolled ? ' scrolled' : ''}${more ? ' more' : ''}`}
         ref={bodyRef}
@@ -2763,6 +2781,70 @@ export function PagesPanel() {
         <StorefrontTemplates state={st} />
       </div>
       {menu.node}
+    </div>
+  );
+}
+
+/** A group's heading bar as the gutter beside it shows it, in the list's scroll coordinates. */
+type GutterBand = { group: string; top: number; height: number; ruled: boolean };
+/** The list's scrollbar gutter (its place in the panel and width), how far the list scrolls, and the bars beside it. */
+type Gutter = { top: number; height: number; width: number; max: number; bands: GutterBand[] };
+
+/** Null when there is nothing to draw: an overlay scrollbar (no gutter), or no group's bar showing (Find hides them). */
+function measureGutter(body: HTMLElement): Gutter | null {
+  // Its borders aside (clientLeft would count a right-to-left list's gutter too: it is on the left there).
+  const edge = getComputedStyle(body);
+  const width = body.offsetWidth - body.clientWidth - parseFloat(edge.borderLeftWidth) - parseFloat(edge.borderRightWidth);
+  if (width <= 0) return null;
+  const port = body.getBoundingClientRect().top + body.clientTop;
+  const bands: GutterBand[] = [];
+  for (const section of Array.from(body.querySelectorAll<HTMLElement>(':scope > .pages-collections'))) {
+    const bar = section.querySelector<HTMLElement>('.pages-group-toggle');
+    if (!bar || !bar.getClientRects().length) continue;
+    const top = section.getBoundingClientRect().top;
+    bands.push({
+      group: section.dataset.group ?? '',
+      top: top - port + body.scrollTop,
+      height: bar.getBoundingClientRect().bottom - top,
+      ruled: parseFloat(getComputedStyle(section).borderTopWidth) > 0
+    });
+  }
+  if (!bands.length) return null;
+  return { top: body.offsetTop + body.clientTop, height: body.clientHeight, width, max: body.scrollHeight - body.clientHeight, bands };
+}
+
+/** The scroll-linked animation, set on the element with priority: following the list's own scroll is position, not
+ *  motion, so reduce motion's blanket `animation: none !important` (reset.css) must not stop it. */
+function followListScroll(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.setProperty('animation', 'pages-gutter-follow linear both', 'important');
+  el.style.setProperty('animation-timeline', '--pages-scroll', 'important');
+}
+
+/**
+ * The groups' heading bars carried through the list's scrollbar gutter to the panel's edge. Nothing in a scroller paints
+ * into its gutter, so each bar's rest of the way is drawn here, behind the list (whose track is clear, so the thumb stays
+ * on top), and moved with the list's scroll by a scroll-driven animation, which runs with the scroll itself, never a
+ * frame behind it. Measured only as the list's layout changes (PagesPanel).
+ */
+function PagesGutter({ gutter }: { gutter: Gutter }) {
+  return (
+    <div
+      className="pages-gutter"
+      aria-hidden="true"
+      style={
+        { top: gutter.top, height: gutter.height, width: gutter.width, '--pages-scroll-max': `${gutter.max}px` } as React.CSSProperties
+      }
+    >
+      {gutter.bands.map((band) => (
+        <div
+          key={band.group}
+          ref={followListScroll}
+          className={`pages-gutter-band${band.ruled ? ' ruled' : ''}`}
+          data-group={band.group}
+          style={{ top: band.top, height: band.height }}
+        />
+      ))}
     </div>
   );
 }
