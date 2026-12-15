@@ -1228,6 +1228,11 @@
     position: absolute;
     inset: -3px -1px;
   }
+  /* The options are positioned, so a later one paints over an earlier one's focus ring: the focused one is lifted
+     above its neighbours, and its ring is whole. */
+  .segmented button:focus-visible {
+    z-index: 1;
+  }
   .segmented button svg {
     width: 14px;
     height: 14px;

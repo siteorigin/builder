@@ -340,13 +340,16 @@ export function Toolbar() {
   const roomForShare = toolbarTier(windowWidth - TOOLBAR_SHARE_LABEL_ROOM[session], chrome, session) === 'full';
   // Notes & tasks' count and the Edit and Preview glyphs, only where the names are whole beside them (#2890).
   const roomForDetail = toolbarTier(windowWidth - TOOLBAR_DETAIL_ROOM[session], chrome, session) === 'full';
+  // The column grid's toggle takes its room only once the full toolbar's names are whole beside it (TOOLBAR_GRID_ROOM);
+  // narrower, the grid is Zoom's menu row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
+  const gridButton = toolbarTier(windowWidth - TOOLBAR_GRID_ROOM[session], chrome, session) === 'full';
   // The overflow tier puts Preview colors into Zoom's menu (More), on a site with a dark palette; the trigger still says
   // the scale.
   const moreMenu = tier === 'overflow' && hasDarkPalette(snap?.state.tokens);
-  // A tier change swaps Zoom and Preview colors for More (or back), and the canvas covered takes its controls away. A
-  // menu open from one of them closes, and a keyboard user on the control that left (or in its menu) lands on the one
-  // that took its place: at once, or as soon as that menu has closed, before the menu's own focus return looks for
-  // somewhere to go.
+  // A tier change swaps Zoom and Preview colors for More (or back), the column grid's toggle comes and goes at its own
+  // width, and the canvas covered takes its controls away. A menu open from one of them closes, and a keyboard user on
+  // the control that left (or in its menu) lands on the one that took its place: at once, or as soon as that menu has
+  // closed, before the menu's own focus return looks for somewhere to go.
   const header = useRef<HTMLElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusAfterMenu = useRef(false);
@@ -378,17 +381,28 @@ export function Toolbar() {
   // The bar's height changes when it stacks (and as its rows wrap): what hangs below it (the Share popover, the
   // notices' room) reads where it ends from --toolbar-bottom, and the notices hear of it (TOOLBAR_MOVED) to measure
   // their room again, since a row can wrap with no window resize (a live session's pill widening).
+  // Wrapped (Toolbar.css), the actions can take a row of their own, with all of it to spare: Share says its word there
+  // again. Whether they need that row is measured with Share as its icon alone (.share-probe, SharePopover.css), so its
+  // word never keeps a second row the bar would not otherwise need, whichever way the window is resized.
+  const [endOwnRow, setEndOwnRow] = useState(false);
   useLayoutEffect(() => {
     const el = header.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const root = document.documentElement;
     const observer = new ResizeObserver(() => {
+      const end = el.querySelector<HTMLElement>(':scope > .toolbar-end');
+      const before = [...el.querySelectorAll<HTMLElement>(':scope > :is(.toolbar-start, .toolbar-center)')];
+      el.classList.add('share-probe');
+      setEndOwnRow(!!end && before.every((p) => end.offsetTop >= p.offsetTop + p.offsetHeight));
+      el.classList.remove('share-probe');
       const bottom = `${Math.ceil(el.getBoundingClientRect().bottom)}px`;
       if (root.style.getPropertyValue('--toolbar-bottom') === bottom) return;
       root.style.setProperty('--toolbar-bottom', bottom);
       window.dispatchEvent(new Event(TOOLBAR_MOVED));
     });
     observer.observe(el);
+    // The groups too: one can change width (Comment pins coming or going) with the bar's own size unchanged.
+    for (const part of el.querySelectorAll(':scope > :is(.toolbar-center, .toolbar-end)')) observer.observe(part);
     return () => {
       observer.disconnect();
       root.style.removeProperty('--toolbar-bottom');
@@ -428,7 +442,7 @@ export function Toolbar() {
       else if (active.closest('[role="menu"]')) focusAfterMenu.current = true;
     }
     closeIfTriggerGone();
-  }, [tier, moreMenu, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tier, moreMenu, gridButton, covered, closeIfTriggerGone]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (menu.isOpen) return;
     if (crumbAfterMenu.current) {
@@ -546,6 +560,8 @@ export function Toolbar() {
     kind: 'saved' | 'pending' | 'ai' | 'ask' | 'wait' | 'error';
     icon: ReactNode;
     text: string;
+    /** A recurring quiet state's shorter words, shown where the names are crowded (Toolbar.css); `text` is still its name. */
+    short?: string;
     title: string;
     go?: () => void;
   };
@@ -574,6 +590,7 @@ export function Toolbar() {
               kind: 'ai',
               icon: ai,
               text: 'Stopping AI…',
+              short: 'Stopping',
               title: stoppingForEdit
                 ? 'Your edit is applied once the AI’s changes are undone. Open the AI panel'
                 : 'Anything the AI changed in this request is undone. Open the AI panel'
@@ -594,6 +611,7 @@ export function Toolbar() {
                     kind: 'ai',
                     icon: ai,
                     text: 'AI is checking',
+                    short: 'Checking',
                     title: 'The AI’s changes are saved once they pass checks. Open the AI panel'
                   }
                 : phase
@@ -601,6 +619,7 @@ export function Toolbar() {
                       kind: 'ai',
                       icon: ai,
                       text: 'AI is working',
+                      short: 'Working',
                       title: 'The AI is editing this site, and its changes are saved once they pass checks. Open the AI panel'
                     }
                   : held
@@ -642,6 +661,7 @@ export function Toolbar() {
                                 kind: 'pending',
                                 icon: <Pencil />,
                                 text: 'Unsaved change',
+                                short: 'Unsaved',
                                 title:
                                   workspace === 'write' && writerTyped
                                     ? 'Your text is saved as you pause typing'
@@ -792,7 +812,7 @@ export function Toolbar() {
   const zoomOutTo = steppedZoom(zoom, fitScale, -1);
   // With Component Studio's board open over the canvas, its frames have a zoom bar of their own (#4534), which the zoom
   // keys reach too: the menu's levels, the hidden canvas's, wait until the board closes.
-  const zoomItems: MenuItem[] = [
+  const scaleItems: MenuItem[] = [
     {
       id: 'zoom-in',
       label: 'Zoom in',
@@ -827,10 +847,11 @@ export function Toolbar() {
       ...(z === 1 && { shortcut: canvasKeys('zoom-100') }),
       disabled: boardOpen,
       onSelect: () => setZoom(z)
-    })),
-    // How the page is shown, one group: as a visitor who asks for reduced motion sees it (#3491), the author's view
-    // only and never saved, and at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
-    { separator: true },
+    }))
+  ];
+  // How the page is shown, one group: as a visitor who asks for reduced motion sees it (#3491), the author's view only
+  // and never saved, and at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
+  const viewItems: MenuItem[] = [
     {
       id: 'reduced-motion',
       label: 'Reduced motion',
@@ -872,23 +893,32 @@ export function Toolbar() {
       onSelect: () => void requestAnimationFrame(() => setState({ columnGridOpen: true }))
     }
   ];
+  const zoomItems: MenuItem[] = [...scaleItems, { separator: true }, ...viewItems];
   // Why the column grid can't be shown here, if it can't: the toolbar's toggle says so rather than leaving, so Edit and
   // Preview keep their place.
   const gridRefusal = mode !== 'edit' ? 'Shown in Edit only' : definitionMode?.studio ? 'Shown over pages, not in Component Studio' : null;
   const gridOn = gridShown && !gridRefusal;
-  // The toggle's pressed state says the grid is on. It takes its room only once the full toolbar's names are whole
-  // beside it (TOOLBAR_GRID_ROOM); narrower, the grid is Zoom's menu row alone, and Zoom's trigger (or More) notes it
-  // as it notes reduced motion.
-  const gridButton = toolbarTier(windowWidth - TOOLBAR_GRID_ROOM[session], chrome, session) === 'full';
+  // The toggle's pressed state says the grid is on (gridButton, above, says whether the bar has its toggle).
   const gridNoted = gridOn && !gridButton;
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid without its toggle.
   const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridNoted ? '; column grid' : ''}`;
+  // Zoom's tooltip names the view options its menu holds too, which its scale alone gives no hint of (the column grid
+  // among them while the bar has no room for its toggle), leaving out any its state already says is on.
+  const viewOptions = [
+    !reducedMotion && 'reduced motion',
+    !compareSizes && 'compare sizes',
+    !gridButton && !gridNoted && 'the column grid'
+  ].filter((o): o is string => !!o);
+  const viewHint = viewOptions.length
+    ? `Its menu also has ${viewOptions.length > 1 ? `${viewOptions.slice(0, -1).join(', ')} and ${viewOptions.at(-1)}` : viewOptions[0]}`
+    : '';
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   // The field shows four digits, and no width past four is allowed: a longer draft scrolls inside it, so it is refused
   // as it is typed, before its hidden digits can pass for a width ("11280" showing "1280").
   const widthRefused = widthError > 0 || widthDraft.trim().length > 4;
   const commitWidth = (fromEnter: boolean, el: HTMLInputElement) => {
-    const v = validWidth(widthDraft);
+    // The same rule as while typing: a draft past four characters is refused, whatever number it reads as ("01280").
+    const v = widthDraft.trim().length > 4 ? null : validWidth(widthDraft);
     if (v !== null) {
       reported.current = null;
       setWidthError(0);
@@ -917,12 +947,17 @@ export function Toolbar() {
   schemeRows.current = schemeItems;
   // Covered, the canvas has none of them, and there is no More (#2887). Its rows go without the palettes' glyphs, so both
   // sections mark their choice in the same column.
+  // The palettes follow the scale, as the trigger's own name says, and the view options come last, under their own
+  // heading.
   moreRows.current = [
     { heading: 'Zoom' },
-    ...zoomItems,
+    ...scaleItems,
     ...(dualPalette
       ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems.map(({ icon: _icon, ...row }) => row)]
-      : [])
+      : []),
+    { separator: true },
+    { heading: 'View' },
+    ...viewItems
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -1250,6 +1285,11 @@ export function Toolbar() {
                 <button className={`save-state ${save.kind}`} onClick={act}>
                   {save.icon}
                   <span className="save-text">{save.text}</span>
+                  {save.short && (
+                    <span className="save-short" aria-hidden="true">
+                      {save.short}
+                    </span>
+                  )}
                   <ChevronRight className="go" aria-hidden="true" />
                 </button>
               </Tooltip>
@@ -1359,11 +1399,14 @@ export function Toolbar() {
             {!moreMenu && (
               <Tooltip
                 label="Zoom"
-                state={
+                state={[
                   [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : '', gridNoted ? 'Column grid' : '']
                     .filter(Boolean)
-                    .join('; ') || undefined
-                }
+                    .join('; '),
+                  viewHint
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
               >
                 <button
                   className={`btn btn-sm btn-ghost zoom-btn${reducedMotion || gridNoted ? ' noted' : ''}`}
@@ -1396,7 +1439,12 @@ export function Toolbar() {
               <Tooltip
                 key="more"
                 label="Zoom and preview colors"
-                state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${motionNote}`}
+                state={[
+                  `${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${motionNote}`,
+                  viewHint
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
               >
                 <button
                   className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || gridNoted || previewScheme !== 'system' ? ' noted' : ''}`}
@@ -1540,7 +1588,7 @@ export function Toolbar() {
           <>
             {/* A live session of this project (#764): who is in it, who waits, and its link. Not while the author views the
                 editor as another role (#5206): the preview's band under the toolbar says which, with the way back. */}
-            {!viewing && <ShareControl compact={!roomForShare} />}
+            {!viewing && <ShareControl compact={!roomForShare && !endOwnRow} />}
             <ViewAsStatus />
             {/* The bound target's state (#2649) and Publish, or once the project publishes to a host, Publish changes in one
                 click (#2650), which share a popover (#2898). Publishing waits for Author view in a preview. */}

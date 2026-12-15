@@ -27,6 +27,15 @@
     width: 16px;
     height: 16px;
   }
+  /* While the toolbar measures whether its actions need a row of their own (Toolbar.tsx), Share is drawn as its icon
+     alone, for that one synchronous layout, so its word never decides the wrap it is shown for. */
+  .toolbar.share-probe .share-btn.idle:has(.share-text) {
+    width: 28px;
+    padding: 0;
+  }
+  .toolbar.share-probe .share-btn.idle .share-text {
+    display: none;
+  }
   /* The pill's edge is what makes the pale tint a button: green or amber at --live-edge holds the 3:1 control edge on
      the toolbar (light 4.0 and 3.7:1 at 80%, dark 4.0 and 4.2:1 at 60%). The guest's pill (RemoteSession.css) takes the
      same edge. */

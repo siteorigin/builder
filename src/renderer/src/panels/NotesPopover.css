@@ -32,7 +32,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--text-2);
-    box-shadow: 0 0 0 1.5px var(--panel);
+    box-shadow: 0 0 0 1.5px var(--bar-bg);
   }
 
   /* The popover is a small app of its own, built from the editor's own two materials: the panel ground (--panel) it
