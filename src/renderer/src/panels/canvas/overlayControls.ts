@@ -28,6 +28,7 @@ const HANDLE_ZOOM = 0.75;
 const HANDLE_MIN_H = 64;
 /** The room on screen a spacing handle needs between the selected box and the words beside it, below HANDLE_ZOOM. */
 const HANDLE_CLEAR = 16;
+const NO_TEXT: OverlayOutlines['selNear'] = [];
 
 /** The width of an empty container's frame name in page pixels, measured in the font the page writes it in (see
  *  EMPTY_LABEL); none where the editor can't measure text. */
@@ -109,6 +110,9 @@ export function overlayControls(canvas: {
   // would end the change unsaved.
   const handleHeld = dragging || !!document.activeElement?.closest('.ov-space-group');
   const handlesCrowd = !handleHeld && (boxSmall || (z < HANDLE_ZOOM && selBoxes.length > 0 && tightNeighbours));
+  // The words a margin handle keeps off (#6725): at HANDLE_ZOOM and closer, where its handles show however near the
+  // words are. Further out, words this near take the handles away altogether (above).
+  const marginText = z >= HANDLE_ZOOM ? selNear : NO_TEXT;
   const spaceShown =
     selBoxes.length > 0 &&
     !handlesCrowd &&
@@ -260,6 +264,7 @@ export function overlayControls(canvas: {
 
   return {
     chipShown,
+    marginText,
     splitParts,
     splitRows,
     componentOnly,

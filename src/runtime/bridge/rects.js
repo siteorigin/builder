@@ -10,7 +10,7 @@ import { placeGhost } from './ghost.js';
 import { handlePartsReport, handleRowsReport, layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
-import { nearbyBoxes, ownBoxes } from './nearby.js';
+import { nearbyBoxes, ownBoxes, selectedNearby } from './nearby.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
 import { reconcileHidden } from './hidden-reveal.js';
@@ -241,10 +241,10 @@ export function sendRects() {
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   // The lines of text around the selection and inside it, near its top and foot, while editing: the grip on its outline
-  // keeps off them, and so does the outline of a design's root no taller than a line or two. Text alone: a grip over a
-  // picture still leaves it seen. Measured on its first box, as the grip and the spacing handles are.
+  // keeps off them, and so do its margin handles and the outline of a design's root no taller than a line or two. Text
+  // alone: a grip over a picture still leaves it seen. Measured on its first box, as the grip and the spacing handles are.
   const selWords = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined;
-  const selNearby = selWords ? nearbyBoxes(selEls[first], selBoxes[first], false) : [];
+  const selNearby = selWords ? selectedNearby(selEls[first], selBoxes[first]) : [];
   const selWithin = selWords ? ownBoxes(selEls[first], selBoxes[first], false) : [];
   const report = {
     selected: [...sel, ...anchors],

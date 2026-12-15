@@ -89,6 +89,7 @@ import {
   hitHalves,
   LONG_HALF,
   reachableClearOf,
+  clearOfText,
   type HandleView,
   planCorner,
   planGap,
@@ -340,6 +341,7 @@ export function SpacingHandles({
   componentOnly = false,
   tryEdge,
   view,
+  nearbyText = [],
   pasteboard
 }: {
   state: ProjectState;
@@ -388,6 +390,9 @@ export function SpacingHandles({
   /** Where a handle can be pressed: what the canvas shows of the page, less a header that stays in view over the
    *  selection (whose outline it hides too). A handle outside it slides along its edge into it, or is not drawn. */
   view?: HandleView;
+  /** The lines of the page's text above and below the selection, on screen inside the overlay: a margin handle slides
+   *  along its edge off them, or is not drawn where they cover the whole of it, so it never hides the words (#6725). */
+  nearbyText?: HandleView['covers'];
   /** What the canvas shows across, from the page's left on screen, the pasteboard beside the page included (short of
    *  the open panels' seams): where a readout too wide for the page goes instead, so it never covers its own handle. */
   pasteboard?: { left: number; right: number };
@@ -909,6 +914,12 @@ export function SpacingHandles({
         // Padding handles on a box smaller than two of them, and a margin handle that would touch one already drawn (a
         // box shorter than two handles), slide along their edge to the nearest clear place (see edgeSpot). One with no
         // room anywhere is not drawn.
+        // A margin being dragged stays along its edge where it was pressed, which may have slid off the page's words
+        // (#6725), and follows its outer edge across it.
+        if (h === heldH && dragged && h.box === 'margin') {
+          const at = spaceAt(h);
+          pinned = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
+        }
         const isPinned = h === heldH && pinned !== null;
         let at = isPinned && pinned ? pinned : spaceAt(h);
         if (!isPinned) {
@@ -2095,7 +2106,15 @@ export function SpacingHandles({
             : g.axis === 'x'
               ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
               : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
-        const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken], g.kind);
+        let at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken], g.kind);
+        // A margin handle also keeps off the words beside the selection, where it would otherwise stand on the next
+        // element's text (#6725); with nowhere clear of them it is left out, unless it is held or has keyboard focus,
+        // which keep it where it would be without them, so a change is never cut short.
+        if (at && g.kind === 'margin' && nearbyText.length) {
+          const clear = clearOfText(at, hitHalves(g), view, slide, [...addCovers, ...taken], nearbyText);
+          if (clear) at = clear;
+          else if (g.id !== focusedGrip && g.id !== dragged?.id) return [];
+        }
         // An edge with no clear place in sight is left out rather than drawn over another handle's target.
         // Within half a pixel, as the placement allows.
         const covers = (r: Rect) =>

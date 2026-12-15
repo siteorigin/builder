@@ -6,6 +6,9 @@ import { bridge } from './state.js';
 
 /** How far above and below the element is looked, in the editor's pixels: the name, and the room the outline keeps. */
 const REACH = 30;
+/** How far past the selection a margin handle's press target can reach, in the editor's pixels, with little or no margin:
+ *  the padding grip just past its edge, the margin grip STACK beyond that, and half its target (SpacingHandles). */
+const HANDLE_REACH = 12 + 26 + 12 + 2;
 /** The most nodes looked at and boxes reported, since this runs on every frame of a hover. */
 const MAX_NODES = 200;
 const MAX_BOXES = 24;
@@ -16,10 +19,22 @@ const read = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
 let readers = null;
 
 /**
+ * The lines of text around the selected `el` (whose box is `box`): as far out as its margin handles reach, which stand
+ * at least HANDLE_REACH out and otherwise on its margin's outer edge, so a handle keeps off the words it would cover
+ * (#6725). The outline and the grip on it read the nearest of them.
+ */
+export function selectedNearby(el, box) {
+  const s = getComputedStyle(el);
+  const margin = Math.max(0, parseFloat(s.marginTop) || 0, parseFloat(s.marginBottom) || 0) * bridge.chromeScale;
+  return nearbyBoxes(el, box, false, Math.max(REACH, HANDLE_REACH, margin + 12 + 2));
+}
+
+/**
  * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it: from its
  * siblings and its ancestors' siblings, and what those hold. Never its own content. Without `pictures`, the text alone.
+ * `far`: how far above and below it is looked, in the editor's pixels.
  */
-export function nearbyBoxes(el, box, pictures = true) {
+export function nearbyBoxes(el, box, pictures = true, far = REACH) {
   readers ??= {
     type: read(Node.prototype, 'nodeType'),
     name: read(Element.prototype, 'localName'),
@@ -30,7 +45,7 @@ export function nearbyBoxes(el, box, pictures = true) {
     next: read(Node.prototype, 'nextSibling')
   };
   const end = box.y + box.height;
-  const reach = REACH / bridge.chromeScale;
+  const reach = far / bridge.chromeScale;
   const from = Math.max(0, box.y - reach);
   const to = Math.min(innerHeight, end + reach);
   const out = [];

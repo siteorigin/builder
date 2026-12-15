@@ -1322,6 +1322,39 @@ export function reachableAt(
 }
 
 /**
+ * Where a margin handle can sit clear of the page's words beside the selection (`text`, #6725) as well as of what
+ * reachableClearOf kept it off (`also`, and the view's covers): where it is when its target touches none of the words,
+ * else the nearest place along `slide` that touches none of them (and no Add button or handle in `also`, where there is
+ * such a place). Null when the words cover its whole edge in sight: the handle is then left out, and the Style panel
+ * still sets the margin.
+ */
+export function clearOfText(
+  at: { x: number; y: number },
+  half: { hx: number; hy: number },
+  view: HandleView,
+  slide: { along: 'x' | 'y'; from: number; to: number } | null,
+  also: HandleView['covers'],
+  text: HandleView['covers']
+): { x: number; y: number } | null {
+  // Half a pixel either way, as reachableAt allows, for boxes the page and the zoom round differently.
+  const e = 0.5;
+  const touches = (t: HandleView['covers'][number]) =>
+    t.width > 0 &&
+    t.height > 0 &&
+    t.left < at.x + half.hx - e &&
+    t.left + t.width > at.x - half.hx + e &&
+    t.top < at.y + half.hy - e &&
+    t.top + t.height > at.y - half.hy + e;
+  if (!text.some(touches)) return at;
+  // As reachableClearOf does, kept off an Add button where there is room, and never left out only for one.
+  const words = [...view.covers, ...text];
+  return (
+    (also.length ? reachableAt(at, half, { ...view, covers: [...words, ...also] }, slide) : null) ??
+    reachableAt(at, half, { ...view, covers: words }, slide)
+  );
+}
+
+/**
  * Where a handle can be pressed in `view` (reachableAt), clear of `also` too: the canvas's Add buttons, drawn over the
  * handles, whose press they would take, and the handles already placed. Where its edge has no such place in sight, the
  * view's own covers alone, so a handle is never left out only for an Add button in its way.
