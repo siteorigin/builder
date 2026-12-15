@@ -48,15 +48,24 @@ Definition of done for a change: typecheck green, unit tests covering the change
 
 ## Audit, issue and PR screenshots (R2)
 
-GitHub CLI cannot upload local images into issue or pull request bodies directly, so visual evidence for GitHub issues, pull requests and usability audits goes into the public Cloudflare R2 bucket `siteorigin-builder-audit`. The repository is public, so all objects in this bucket are served publicly by default at `https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev`.
+GitHub CLI cannot upload local images into issue or pull request bodies directly, so visual evidence for GitHub issues, pull requests and usability audits goes into a public Cloudflare R2 bucket. By default that is SiteOrigin's bucket `siteorigin-builder-audit`, served publicly at `https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev`.
 
-Organize uploads in date-stamped folders (`YYYY-MM-DD/<category>/<filename>.png`, for example `2026-11-27/annotated/01-issue.png` or `2026-11-27/deep-dives/example.png`):
+**Using your own bucket.** Someone whose Cloudflare login can't reach SiteOrigin's account uses an R2 bucket of their own: create it, turn on its public `r2.dev` access (Settings, Public access) so the images load for everyone else, log `wrangler` in to that account, and set two environment variables, in the shell profile or in the `env` of the gitignored `.claude/settings.local.json`:
+
+- `SITEORIGIN_AUDIT_BUCKET`: the bucket's name.
+- `SITEORIGIN_AUDIT_URL`: its public URL, with no trailing slash (`https://pub-<id>.r2.dev`).
+
+Left unset, both fall back to SiteOrigin's bucket. Every upload goes through them, so the same commands work for everyone:
 
 ```bash
-wrangler r2 object put "siteorigin-builder-audit/$(date +%F)/annotated/example.png" \
+bucket="${SITEORIGIN_AUDIT_BUCKET:-siteorigin-builder-audit}"
+url="${SITEORIGIN_AUDIT_URL:-https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev}"
+key="$(date +%F)/annotated/example.png"
+wrangler r2 object put "$bucket/$key" \
   --file path/to/example.png --content-type "image/png" --remote
+echo "$url/$key"
 ```
 
-Embed the resulting URL directly in GitHub issue or pull request markdown (`![Short description](https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/YYYY-MM-DD/annotated/example.png)`).
+Organize uploads in date-stamped folders (`YYYY-MM-DD/<category>/<filename>.png`, for example `2026-11-27/annotated/01-issue.png` or `2026-11-27/deep-dives/example.png`), and embed the printed URL directly in GitHub issue or pull request markdown (`![Short description](<url>/YYYY-MM-DD/annotated/example.png)`). When it's quicker, dragging an image into the comment box on GitHub's website works too.
 
 **Pull requests get screenshots too.** Images make a PR easier to review, so add them whenever a picture shows the change better than words: always for design reviews (`/design-review` PRs show the final result, with before and after where it changed), and for any visible UI change, layout fix or new surface. Upload them to the same bucket, under a `pr` category (for example `2026-12-02/pr/3025-before.png`), and embed them in the PR description.
