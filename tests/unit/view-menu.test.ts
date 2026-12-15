@@ -324,28 +324,23 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(cancelledComposer!.focus).not.toHaveBeenCalled();
   });
 
-  it('shows the focus ring on the AI heading only when a key pressed the rail button (#6141)', async () => {
-    // A mouse click: the heading still takes focus, with no ring.
-    const { chatTab: clicked } = stubDocument({ hasComposer: false });
-    viewMenu.openAiPanel('rail', false);
-    await vi.runAllTimersAsync();
-    expect(clicked.focus).toHaveBeenCalledTimes(1);
-    expect(clicked.focus).toHaveBeenCalledWith({ focusVisible: false });
+  // The rail moves focus in a microtask, before a space in the author's first words can press its button again.
+  it.each([false, true])(
+    'focuses the AI heading from the rail with focusVisible %s, the ring only for a key press (#6141)',
+    async (byKey) => {
+      const { chatTab } = stubDocument({ hasComposer: false });
+      viewMenu.openAiPanel('rail', byKey);
+      await Promise.resolve();
+      expect(chatTab.focus.mock.calls).toEqual([[{ focusVisible: byKey }]]);
+    }
+  );
 
-    // Enter or Space: the ring shows.
-    store.setState({ aiOpen: false });
-    const { chatTab: pressed } = stubDocument({ hasComposer: false });
-    viewMenu.openAiPanel('rail', true);
-    await vi.runAllTimersAsync();
-    expect(pressed.focus).toHaveBeenCalledWith({ focusVisible: true });
-
-    // With a message box, the caret goes there whatever pressed the button.
-    store.setState({ aiOpen: false });
-    const { composer, chatTab: unused } = stubDocument({ hasComposer: true });
+  it('puts the caret in the message box from the rail whatever pressed the button (#6141)', async () => {
+    const { composer, chatTab } = stubDocument({ hasComposer: true });
     viewMenu.openAiPanel('rail', false);
-    await vi.runAllTimersAsync();
+    await Promise.resolve();
     expect(composer!.focus).toHaveBeenCalledTimes(1);
-    expect(unused.focus).not.toHaveBeenCalled();
+    expect(chatTab.focus).not.toHaveBeenCalled();
   });
 
   it('hides the AI column when AI Assistant is chosen while it shows, bringing nothing back in its place (#2895, #3008)', () => {

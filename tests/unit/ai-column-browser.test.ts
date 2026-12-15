@@ -606,6 +606,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await toggle().focus();
     await page!.keyboard.press('Enter');
     await expect.poll(() => heading()).toEqual({ focused: true, outline: '2px solid' });
+    // And with Space, which presses the button as the key comes up.
+    await toggle().click();
+    expect(await state('s.aiOpen')).toBe(false);
+    await toggle().focus();
+    await page!.keyboard.press('Space');
+    await expect.poll(() => heading()).toEqual({ focused: true, outline: '2px solid' });
     expect(errors).toEqual([]);
   });
 
