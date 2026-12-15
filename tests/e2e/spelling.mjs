@@ -280,6 +280,12 @@ const previewMenu = async (element, selector, start) => {
     await win.mouse.click(target.x, target.y, { button: 'right' });
   });
 };
+// Windows checks a word at the space following it. Typing the next word at once in the hidden frame
+// can cancel that check altogether, so leave the caret at the boundary for the native result.
+const finishWord = async () => {
+  await win.keyboard.press('Space');
+  if (process.platform === 'win32') await settle();
+};
 assert.ok(await h1.getAttribute('contenteditable'), 'the heading is still being edited');
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await h1.innerText(), 'recieve confirmation', 'Escape cancels the edit'));
@@ -291,7 +297,9 @@ await dblclickCanvas(h1);
 await eventually(async () => assert.ok(await h1.getAttribute('contenteditable'), 'the heading is being edited'));
 // A double-click starts at the word clicked; Select All takes the whole heading.
 await win.keyboard.press(`${MOD}+a`);
-await win.keyboard.type('Gret recieve confirmation', { delay: 20 });
+await win.keyboard.type('Gret recieve', { delay: 20 });
+await finishWord();
+await win.keyboard.type('confirmation', { delay: 20 });
 await settle();
 const chipBefore = await chip();
 const inlineMenu = await previewMenu(h1, 'h1', 'Gret '.length);
@@ -337,7 +345,8 @@ await win.keyboard.type('We ', { delay: 20 });
 await win.keyboard.press(`${MOD}+b`);
 await win.keyboard.type('recieve', { delay: 20 });
 await win.keyboard.press(`${MOD}+b`);
-await win.keyboard.type(' every enquiry', { delay: 20 });
+await finishWord();
+await win.keyboard.type('every enquiry', { delay: 20 });
 await settle();
 const richMenu = await previewMenu(rich, '.so-rich[contenteditable=true]', 'We '.length);
 assertWritingMenu(richMenu, 'rich text');
