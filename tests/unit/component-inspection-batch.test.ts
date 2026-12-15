@@ -175,6 +175,50 @@ describe('a batch of component previews in hidden windows', () => {
     expect(w.released).toEqual(['k1']);
   });
 
+  it('measures the replacement document if the preview reloads while a width is being checked', async () => {
+    vi.useFakeTimers();
+    const w = world({ quiet: (win) => win.posted.length === 3 });
+    const done = run(both(spec()), w.deps, { readability: true });
+    await vi.advanceTimersByTimeAsync(50);
+    const win = w.windows[0];
+    const first = win.posted[2].payload;
+    expect(first.width).toBe(1280);
+    const path = new URL(win.loads[0]).pathname;
+    win.loads.push(win.loads[0]);
+    win.say('ready', { path, preview: { mounted: true } });
+    // An answer to the interrupted check cannot stand in for the replacement's measurement.
+    await vi.advanceTimersByTimeAsync(0);
+    win.say('inspectResult', { requestId: first.requestId, report: { error: 'stale' } });
+    await vi.advanceTimersByTimeAsync(PREVIEW_MEASURE_MS);
+    expect((await done).map((r) => [r.state, r.bounds?.width])).toEqual([
+      ['ready', 390],
+      ['ready', 1280]
+    ]);
+    expect(win.posted.map((p) => p.type)).toEqual(['mode', 'inspect', 'inspect', 'mode', 'inspect']);
+    expect(win.posted[4].payload).toMatchObject({ width: 1280, readability: true });
+    expect(win.posted[4].payload.requestId).not.toBe(first.requestId);
+    expect(w.prepared).toHaveLength(1);
+    expect(w.released).toEqual(['k1']);
+  });
+
+  it('keeps the measurement deadline through reloads and reports a component that stopped mounting', async () => {
+    vi.useFakeTimers();
+    for (const mounted of [true, false]) {
+      const w = world({ quiet: (win) => win.posted.length > 0 });
+      const done = run([both(spec())[0]], w.deps);
+      await vi.advanceTimersByTimeAsync(PREVIEW_MEASURE_MS - 100);
+      const win = w.windows[0];
+      win.loads.push(win.loads[0]);
+      win.say('ready', { path: new URL(win.loads[0]).pathname, preview: { mounted, error: 'stopped' } });
+      await vi.advanceTimersByTimeAsync(110);
+      expect(w.open()).toBe(0);
+      expect((await done)[0].error).toBe(
+        mounted ? 'Timed out measuring the component preview.' : 'The component could not be shown: stopped'
+      );
+      expect(win.posted.filter((p) => p.type === 'inspect')).toHaveLength(mounted ? 2 : 1);
+    }
+  });
+
   it('loads a newly prepared preview for a new case, releasing the one before only once the frame moved on', async () => {
     const w = world();
     const results = await run([...both(spec('cmp_a')), ...both(spec('cmp_b'))], w.deps);
