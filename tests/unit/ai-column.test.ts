@@ -197,6 +197,7 @@ describe('one panel on the right (#3008)', () => {
     expect(pressedByKey({ detail: 0, isTrusted: true, nativeEvent: device })).toBe(true);
     // A mouse, pen or touch click: a count and an input device.
     expect(pressedByKey({ detail: 1, isTrusted: true, nativeEvent: device })).toBe(false);
+    expect(pressedByKey({ detail: 2, isTrusted: true, nativeEvent: device })).toBe(false);
     // Chromium's accessibility default action: a count of 1 with no input device behind it.
     expect(pressedByKey({ detail: 1, isTrusted: true, nativeEvent: noDevice })).toBe(true);
     // A page's own click with a count is no assistive technology, nor is a browser without the property.
