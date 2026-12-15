@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, RichText } from '@shared/types';
+import type { ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, RichText, TokenGroup } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
@@ -22,6 +22,7 @@ import {
   placeWords,
   refTo,
   styleLabel,
+  styleName,
   subjectWords
 } from '../../src/renderer/src/lib/edit-label';
 import { codeTextTarget, treeFor, type CodeTextTarget } from '@shared/model';
@@ -248,6 +249,87 @@ describe('the words a History label is made from', () => {
       }
     } as ProjectState;
     expect(subjectWords(named, refTo(header, st.site.shell.header.rootIds[0]))).toBe('the shared header');
+  });
+});
+
+describe('a site style as History names it (#6140)', () => {
+  it.each([
+    // Each group's kind, after the name.
+    ['Brand', 'color', 'Brand color'],
+    ['Display', 'font', 'Display font'],
+    ['Heading 1', 'text', 'Heading 1 text style'],
+    ['Small', 'space', 'Small spacing'],
+    ['Content', 'container', 'Content page width'],
+    ['Small', 'radius', 'Small corners'],
+    ['Small', 'shadow', 'Small shadow'],
+    ['Standard', 'border', 'Standard border'],
+    // A name that already says its kind, in whatever case, stays as it is.
+    ['Body font', 'font', 'Body font'],
+    ['Body Font', 'font', 'Body Font'],
+    ['Button corners', 'radius', 'Button corners'],
+    ['Standard border', 'border', 'Standard border'],
+    ['Content width', 'container', 'Content width'],
+    ['Text on brand color', 'color', 'Text on brand color'],
+    ['Sea Colour', 'color', 'Sea Colour'],
+    ['Card style', 'text', 'Card style'],
+    // Part of a longer word, or a word for another group, doesn't count.
+    ['Watercolor', 'color', 'Watercolor color'],
+    ['Border', 'color', 'Border color'],
+    ['Muted text', 'color', 'Muted text color'],
+    ['Button label', 'text', 'Button label text style'],
+    ['Body', 'text', 'Body text style'],
+    // A text style named "… text" takes only "style".
+    ['Caption text', 'text', 'Caption text style'],
+    ['Caption text!', 'text', 'Caption text! style'],
+    // Only a name that ends in "text" does, and a word of its kind comes first.
+    ['Text caption', 'text', 'Text caption text style'],
+    ['Card style text', 'text', 'Card style text'],
+    // Every word for a kind counts.
+    ...(
+      [
+        ['color', ['color', 'colors', 'colour', 'colours']],
+        ['font', ['font', 'fonts']],
+        ['text', ['style', 'styles']],
+        ['space', ['spacing', 'space', 'gap', 'gutter', 'width']],
+        ['container', ['width', 'gutter', 'columns']],
+        ['radius', ['corner', 'corners', 'radius']],
+        ['shadow', ['shadow', 'shadows']],
+        ['border', ['border', 'borders']]
+      ] as const
+    ).flatMap(([group, says]) => says.map((w) => [`Card ${w}`, group, `Card ${w}`] as const)),
+    // An underscore joins the words either side, as an identifier's do.
+    ['Brand_color', 'color', 'Brand_color color'],
+    ['Off-white', 'color', 'Off-white color'],
+    // An accent written as a mark of its own is part of its word, which is then not "color".
+    ['Sea colo\u0301r', 'color', 'Sea colo\u0301r color'],
+    ['Color\u0301', 'color', 'Color\u0301 color'],
+    // The kind goes after the whole name, brackets included.
+    ['Brand (strong)', 'color', 'Brand (strong) color'],
+    // The layout names that say what they are.
+    ['Grid gutter', 'space', 'Grid gutter'],
+    ['Page gutter', 'container', 'Page gutter'],
+    ['Grid columns', 'container', 'Grid columns'],
+    ['Secondary button edge width', 'space', 'Secondary button edge width'],
+    // Spaces around a name typed in a form are not part of it.
+    ['  Sea glass ', 'color', 'Sea glass color'],
+    // A name of spaces alone is the kind, and a group with no kind leaves the name as it is.
+    ['   ', 'color', 'color'],
+    [' Small ', 'unknown' as unknown as TokenGroup, 'Small']
+  ] as const)('%s (%s) is “%s”', (label, group, name) => {
+    expect(styleName(label, group)).toBe(name);
+  });
+
+  it('repeats no word of its kind', () => {
+    const names = ['Small', 'Medium', 'Large'].flatMap((n) => (['space', 'radius', 'shadow', 'text'] as const).map((g) => styleName(n, g)));
+    expect(new Set(names).size).toBe(names.length);
+    for (const [label, group] of [
+      ['Body font', 'font'],
+      ['Button corners', 'radius'],
+      ['Brand color', 'color'],
+      ['Content width', 'container'],
+      ['Caption text', 'text']
+    ] as const)
+      expect(styleName(label, group)).not.toMatch(/\b(\w+) \1\b/i);
   });
 });
 
