@@ -37,7 +37,7 @@ class FakeAdapter implements AgentModelAdapter {
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
+      contextWindowTokens: 128000,
       maxOutputTokens: 32000
     } as ReturnType<AgentModelAdapter['capabilities']>;
   }
