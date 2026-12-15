@@ -284,9 +284,13 @@ useStore.subscribe((s, prev) => {
 // ---------------------------------------------------------------------------
 
 /** Drafts the canvas has open now, which are not offered: their text is still on the page. */
-let liveIds: () => ReadonlySet<string> = () => new Set();
-export function setLiveCanvasDrafts(read: () => ReadonlySet<string>): void {
+const noDrafts = (): ReadonlySet<string> => new Set();
+let liveIds = noDrafts;
+export function setLiveCanvasDrafts(read: () => ReadonlySet<string>): () => void {
   liveIds = read;
+  return () => {
+    if (liveIds === read) liveIds = noDrafts;
+  };
 }
 
 /**
@@ -449,5 +453,5 @@ export function resetCanvasDraftsForTests(): void {
   heldDrafts.clear();
   refusedDrafts.clear();
   loadedFor = null;
-  liveIds = () => new Set();
+  liveIds = noDrafts;
 }

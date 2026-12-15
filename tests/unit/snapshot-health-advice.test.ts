@@ -221,6 +221,31 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     await settled(c, editor.reader);
   });
 
+  it('drops a version check on window close and works it out again when the same project gets a new editor', async () => {
+    const { c, session, editor } = await openProject();
+    await vi.waitFor(() => expect(editor.reader.snapshot?.matchingVersions).toBeDefined(), { timeout: 10_000 });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const check = vi.spyOn(session, 'matchingVersions').mockImplementationOnce(async () => {
+      await held;
+      // Even if the check finished just as the window closed, its result belongs to the old editor.
+      return [];
+    });
+    partOf<{ filesChanged(): void }>(c, 'snapshots').filesChanged();
+    await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    const gone = editor.sent.length;
+    c.forgetEditorCopy();
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(editor.sent).toHaveLength(gone);
+    expect(check.mock.calls[0][1]()).toBe(true);
+    editor.reader.forget();
+    expect(c.resyncEditor()).toBe(true);
+    expect(editor.reader.snapshot?.matchingVersions).toBeUndefined();
+    await vi.waitFor(() => expect(editor.reader.snapshot?.matchingVersions).toBeDefined(), { timeout: 10_000 });
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
   it('works nothing out for an editor that has gone, and sends the advice to the next one', async () => {
     const { c, session, editor } = await openProject();
     let gone = 0;

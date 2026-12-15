@@ -32,6 +32,20 @@
   .canvas-scroll.first-wait {
     cursor: progress;
   }
+  /* Dim the two pages as a unit. The page on top stays opaque to the one preparing underneath. */
+  .page-frames {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+  }
+  .frame-leaving {
+    z-index: 1;
+  }
+  /* Keep the incoming page inside the opaque part of the current one, including at the rounded corners.
+     The edge and shadow are drawn just once, by the page on top. */
+  .frame-leaving + .frame-box {
+    clip-path: inset(2px round 6px);
+  }
   /* The frame, and the page kept on screen in its place while a frame that replaces it loads (#4508), drawn alike so
      nothing about the page or its edge changes as one takes the other's place. */
   .frame-box,
@@ -1809,8 +1823,7 @@
   .frame-wrap.waiting {
     cursor: progress;
   }
-  .frame-wrap.stale .frame-box,
-  .frame-wrap.stale .frame-leaving {
+  .frame-wrap.stale .page-frames {
     opacity: 0.7;
     transition: opacity 160ms ease 300ms;
   }

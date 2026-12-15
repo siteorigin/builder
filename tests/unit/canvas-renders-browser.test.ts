@@ -6,7 +6,7 @@
  * canvas's renders with the editor's own counter (`canvas.renders`, which counts only while marks are on: the page
  * offers the perf bridge, as the preload does).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -690,6 +690,46 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await open(PREVIEW_THIRD);
     await expect.poll(() => old.isDetached()).toBe(true);
     expect(await page.locator('.frame-wrap iframe').count()).toBe(1);
+  });
+
+  it('paints the arriving page behind the previous one while keeping every visible pixel of the previous page', async () => {
+    // Include the real dimming of a stale page. A translucent front frame on its own would show
+    // the new page through it. Disable just the transition so each sample is the final colour.
+    await page.addStyleTag({
+      content: readFileSync('src/renderer/src/panels/Canvas.css', 'utf8') + '\n* { transition: none !important; }'
+    });
+    await page.evaluate('window.routeReady = true');
+    const next = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
+    const old = frame;
+    const paint = (f: Frame, color: string) => f.evaluate(`document.documentElement.style.background = '${color}'`);
+    await paint(old, 'rgb(21,52,249)');
+    await page.evaluate(`window.so.page(${JSON.stringify(next.id)})`);
+    const incoming = page.locator(`iframe[title="Website preview"][src="${PREVIEW}${next.route}"]`);
+    await incoming.waitFor({ state: 'attached' });
+    const nextFrame = (await (await incoming.elementHandle())!.contentFrame())!;
+    await nextFrame.waitForFunction("typeof window.send === 'function'");
+    await nextFrame.evaluate('window.holdFirstScreen=true');
+    await paint(nextFrame, 'rgb(224,12,36)');
+    const leaving = page.locator('.frame-leaving');
+    const box = (await leaving.boundingBox())!;
+    expect(box.width).toBeGreaterThan(100);
+    const clip = { x: Math.round(box.x), y: Math.round(box.y), width: 100, height: 100 };
+    const pixels = async () => (await page.screenshot({ clip })).toString('base64');
+    const before = await pixels();
+    await nextFrame.evaluate(`send('ready',{path:${JSON.stringify(next.route)},title:'Next'})`);
+    await nextFrame.waitForFunction(`window.got.some(m=>m.type==='firstScreen')`);
+    // At opacity zero Chromium can throttle the very animation frames we are waiting for.
+    await expect.poll(() => page.evaluate(`getComputedStyle(document.querySelector('.frame-box')).opacity`)).toBe('1');
+    expect(await incoming.getAttribute('tabindex')).toBe('-1');
+    expect(await incoming.evaluate((el) => (el as unknown as { style: { pointerEvents: string } }).style.pointerEvents)).toBe('none');
+    expect(await page.locator('main.canvas').getAttribute('data-frame')).toBe('loading');
+    expect((await pixels()) === before).toBe(true);
+    await paint(nextFrame, 'rgb(18,232,113)');
+    expect((await pixels()) === before).toBe(true);
+    expect(old.isDetached()).toBe(false);
+    await nextFrame.evaluate("send('firstScreen', {})");
+    await expect.poll(() => old.isDetached()).toBe(true);
+    await expect.poll(async () => (await pixels()) !== before).toBe(true);
   });
 
   it('keeps the current page on screen during a page switch until the new page’s first screen settles', async () => {

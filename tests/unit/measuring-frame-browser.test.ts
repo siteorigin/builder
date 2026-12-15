@@ -60,6 +60,15 @@ describe('the frame a page is measured in', () => {
           document.body.appendChild(frame);
         })`);
         expect(await frameWait(measuringFrameStyle(1280), 'so-here')).toBeLessThan(1000);
+        // The host window is already hidden. Chromium can otherwise throttle this cross-origin
+        // frame to 1 Hz on a subsequent load, even if the first pair of frames arrived promptly.
+        expect(
+          await page.evaluate(`(() => {
+          const frame = document.querySelector('iframe[name="so-here"]');
+          const style = getComputedStyle(frame);
+          return [style.opacity, style.visibility, style.pointerEvents, frame.clientWidth, frame.clientHeight];
+        })()`)
+        ).toEqual(['1', 'visible', 'none', 1280, 900]);
         // Outside the window, the same page never gets its frames: it waits until its 4 s are up.
         expect(await frameWait(OUTSIDE, 'so-outside')).toBeGreaterThanOrEqual(3900);
       } finally {

@@ -1,5 +1,6 @@
 import './PagesPanel.css';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDocumentSnapshot } from '../lib/document-snapshot';
 import { flushSync } from 'react-dom';
 import {
   ChevronDown,
@@ -313,8 +314,8 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
  * Type a page's first letters to jump to it; on a long site, the find field matches words anywhere in a title or
  * address.
  */
-export function PagesPanel() {
-  const snap = useStore((s) => s.snapshot);
+export const PagesPanel = memo(function PagesPanel() {
+  const snap = useDocumentSnapshot();
   const pageId = useStore((s) => s.pageId);
   const indexes = snap && collectionPages(snap.state);
   const indexRequest = useStore((s) => s.indexReveal);
@@ -2783,7 +2784,7 @@ export function PagesPanel() {
       {menu.node}
     </div>
   );
-}
+});
 
 /** A group's heading bar as the gutter beside it shows it, in the list's scroll coordinates. */
 type GutterBand = { group: string; top: number; height: number; ruled: boolean };

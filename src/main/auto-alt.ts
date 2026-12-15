@@ -286,6 +286,11 @@ export function createAutoAlt(deps: AutoAltDeps) {
     described(s: AutoAltSession, current: () => boolean, asset: Pick<AssetRecord, 'id' | 'hash'>) {
       workOf(s, current).described.add(keyOf(asset));
     },
+    /** No future model change needs to revisit a closed project. Release both it and its current check. */
+    detach(s: AutoAltSession) {
+      if (last?.s === s) last = null;
+      work.get(s)?.ctl?.abort();
+    },
     /** Stop the description under way (the switch turned off or moved to another model, AI features off). */
     stop(s: AutoAltSession | undefined = last?.s) {
       if (s) work.get(s)?.ctl?.abort();

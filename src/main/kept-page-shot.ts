@@ -113,7 +113,10 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
       case 'Network.responseReceived': {
         if (fetches.has(id) && (p.response as { status: number }).status >= 400)
           failed ??= `a request of the page's answered ${(p.response as { status: number }).status}`;
-        if (!pending.has(id)) return;
+        if (!pending.has(id)) {
+          if (failed) wake?.();
+          return;
+        }
         const response = p.response as { status: number; url: string };
         if (p.type === 'Document' && p.frameId === mainFrame) documentStatus = { status: response.status, url: response.url };
         else if (response.status >= 400) failed ??= `${response.url} answered ${response.status}`;
@@ -124,7 +127,10 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
         break;
       case 'Network.loadingFailed':
         if (fetches.delete(id) && p.canceled !== true) failed ??= `a request of the page's failed (${String(p.errorText ?? 'failed')})`;
-        if (!pending.delete(id)) return;
+        if (!pending.delete(id)) {
+          if (failed) wake?.();
+          return;
+        }
         // A request the page called off itself (a responsive image it chose another size of) took nothing away.
         if (p.canceled !== true) failed ??= `a request failed (${String(p.errorText ?? 'failed')})`;
         break;
@@ -149,19 +155,33 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
   });
   ended.catch(() => undefined);
   const race = <T>(p: Promise<T>): Promise<T> => Promise.race([p, ended]);
-  const until = async (ready: () => boolean) => {
-    let tick: ReturnType<typeof setInterval> | undefined;
+  // Loading is event-driven. Once the network is quiet, wake at the end of its quiet
+  // interval. Any new activity moves that deadline, including while a timer is pending.
+  const until = async (phase: 'load' | 'quiet') => {
+    let tick: ReturnType<typeof setTimeout> | undefined;
     try {
       await race(
         new Promise<void>((resolve) => {
-          const look = () => void (ready() && resolve());
-          tick = setInterval(look, 50);
+          const look = () => {
+            if (failed) return resolve();
+            if (phase === 'load') {
+              if (loaded) resolve();
+              return;
+            }
+            if (pending.size || tick) return;
+            const left = lastActivity + QUIET_MS - Date.now();
+            if (left <= 0) return resolve();
+            tick = setTimeout(() => {
+              tick = undefined;
+              look();
+            }, left);
+          };
           wake = look;
           look();
         })
       );
     } finally {
-      clearInterval(tick);
+      clearTimeout(tick);
       wake = null;
     }
   };
@@ -217,11 +237,11 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     mainFrame = tree.frameTree.frame.id;
     const nav = (await race(page.send('Page.navigate', { url }))) as { errorText?: string };
     if (nav.errorText) throw new Stop(`The page could not be opened (${nav.errorText}).`);
-    await until(() => loaded || !!failed);
+    await until('load');
     const doc = documentStatus as { status: number; url: string } | null;
     if (!doc || doc.status < 200 || doc.status >= 300 || doc.url !== url) throw new Stop('The preview did not answer with the page.');
     if (!(await evaluate<boolean>(SETTLE))) throw new Stop('The page’s bridge did not start.');
-    await until(() => !!failed || (pending.size === 0 && Date.now() - lastActivity >= QUIET_MS));
+    await until('quiet');
     await shows();
     let format: 'png' | 'jpeg' = 'png';
     let picture = await shoot('png');

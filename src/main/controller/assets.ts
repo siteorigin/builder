@@ -243,7 +243,7 @@ export class AssetCoordinator {
 
   /** Have the pictures of `s` admitted for automatic alt text described (#4269), while it is the project open. */
   altPending(s: ProjectSession) {
-    if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, this.openNow(s));
+    if (this.context.session === s && this.autoAlt && !s.readOnly) this.autoAlt.kick(s, this.openNow(s));
   }
 
   /** The model new pictures wait for automatic alt text from (#4269), while the switch takes them, else null. */
@@ -256,7 +256,8 @@ export class AssetCoordinator {
    * it marked them): admitted for that model alone, and described after the import.
    */
   admitAlt(s: ProjectSession, assets: readonly AssetRecord[], route: DescriberRoute | null) {
-    if (this.autoAlt && route && assets.some((a) => a.altPending)) this.autoAlt.admit(s, this.openNow(s), assets, route);
+    if (this.context.session === s && this.autoAlt && route && assets.some((a) => a.altPending))
+      this.autoAlt.admit(s, this.openNow(s), assets, route);
   }
 
   /** An image added now, waiting for automatic alt text (#4269) when the switch takes it (`route`): one with no words of its own. */

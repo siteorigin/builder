@@ -17,6 +17,7 @@ const ENTRY = [
   "import { createElement as h, useEffect, useLayoutEffect, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
+  `import { useDocumentSnapshot } from ${renderer('lib/document-snapshot')};`,
   `import { Hideable, usePanelHidden } from ${renderer('lib/hideable')};`,
   `import { Modal } from ${renderer('components/ui')};`,
   `import { getState, selectedRatio, setOverlay, useOverlay, useStore } from ${renderer('store')};`,
@@ -33,6 +34,7 @@ const ENTRY = [
   '  const [q, setQ] = useState("");',
   '  const [dialog, setDialog] = useState(false);',
   '  window.openDialog = () => flushSync(() => setDialog(true));',
+  '  window.doc = useDocumentSnapshot();',
   '  window.log.hidden = usePanelHidden();',
   '  window.log.panel++;',
   '  useLayoutEffect(() => { window.log.effects.push(String(zoom)); }, [zoom]);',
@@ -48,6 +50,7 @@ const ENTRY = [
   '}',
   "flushSync(() => useStore.setState({ leftTab: 'insert', zoom: 1, pageId: 'p1', snapshot: { workspaceKey: 'w1' } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));",
+  'window.patchSnapshot = (patch) => window.so.set({ snapshot: { ...getState().snapshot, ...patch } });',
   'window.so = { set: (patch) => flushSync(() => useStore.setState(patch)), box: (b) => flushSync(() => setOverlay({ rects: { selected: [b], hovered: [], revealed: [], headers: [] } })) };'
 ].join('\n');
 
@@ -122,6 +125,34 @@ describe.skipIf(!browserInstalled)('a hidden panel (#968)', { timeout: 30_000 },
   const log = () =>
     page.evaluate<{ panel: number; row: number; shape: number; effects: string[]; heard: string[]; hidden: boolean }>('window.log');
   const text = (id: string) => page.locator(`#${id}`).textContent();
+
+  it('follows the document and permissions without drawing again for preview updates', async () => {
+    const patch = (value: Record<string, unknown>) => page.evaluate(`patchSnapshot(${JSON.stringify(value)})`);
+    const state = { pages: {} };
+    const first = { workspaceKey: 'w1', dir: '/one', revision: 1, state, readOnly: null };
+    await patch(first);
+    const initial = await log();
+    await patch({ runtime: { state: 'ready' }, diagnostics: [] });
+    await patch({ history: { canUndo: true }, aiBusy: true });
+    expect(await log()).toEqual(initial);
+    expect(await page.evaluate('window.doc')).toEqual(first);
+
+    // The state can be replaced at the same revision, and access can change without an edit.
+    let count = initial.panel;
+    for (const next of [
+      { state: { pages: { home: {} } } },
+      { readOnly: { reason: 'Viewing' } },
+      { revision: 2 },
+      { dir: '/two' },
+      { workspaceKey: 'w2' }
+    ]) {
+      await patch(next);
+      expect((await log()).panel).toBe(++count);
+      expect(await page.evaluate('window.doc')).toMatchObject(next);
+    }
+    await set({ snapshot: null });
+    expect(await page.evaluate('window.doc')).toBeNull();
+  });
 
   it('does nothing for store changes or the editor drawing while hidden, and is up to date the moment it shows', async () => {
     await page.locator('#q').fill('hero');

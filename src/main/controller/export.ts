@@ -310,7 +310,7 @@ import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
 import { holdCodeMarkers } from '../project/held-code-markers';
 import { holdSampleReviews } from '../project/held-sample-reviews';
-import { readIfExists, safeJoin, sha, toJson } from '../project/fsutil';
+import { eachAtMost, readIfExists, safeJoin, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
 import { atScheduleMoment, generationDay, scheduleNow } from '@shared/generation-day';
@@ -3715,41 +3715,46 @@ export class ExportCoordinator {
     const measureUntil = opts.measuring ? Date.now() + opts.measuring : undefined;
     const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: opts.outOfTime } });
     try {
-      return await inBatches(
-        pages,
-        async (page): Promise<{ page: ReviewPage; check: PageCheck } | null> => {
-          if (failed || gone()) return null;
-          if (timeUp) return outOfTime(page);
-          opts.onBegin?.(page);
-          // A check that does not end when called off is not waited for.
-          let onEnd: (() => void) | undefined;
-          const ended = new Promise<PageCheck>((resolve) => {
-            onEnd = () => resolve({ status: 'unchecked', detail: 'The check was stopped.' });
-            rest.signal.addEventListener('abort', onEnd, { once: true });
-          });
-          const r = await Promise.race([
-            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status, opts.cookie).catch(
-              (e: unknown): PageCheck => ({
-                status: 'unchecked',
-                detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}`
-              })
-            ),
-            ended
-          ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
-          if (r.status === 'error-page') {
-            if (opts.stopOnError) {
-              failed = true;
-              rest.abort();
-            }
-            return { page, check: r };
+      type Result = { page: ReviewPage; check: PageCheck } | null;
+      const open = async (page: ReviewPage): Promise<Result> => {
+        if (failed || gone()) return null;
+        if (timeUp) return outOfTime(page);
+        opts.onBegin?.(page);
+        // A check that does not end when called off is not waited for.
+        let onEnd: (() => void) | undefined;
+        const ended = new Promise<PageCheck>((resolve) => {
+          onEnd = () => resolve({ status: 'unchecked', detail: 'The check was stopped.' });
+          rest.signal.addEventListener('abort', onEnd, { once: true });
+        });
+        const r = await Promise.race([
+          check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status, opts.cookie).catch(
+            (e: unknown): PageCheck => ({
+              status: 'unchecked',
+              detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}`
+            })
+          ),
+          ended
+        ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
+        if (r.status === 'error-page') {
+          if (opts.stopOnError) {
+            failed = true;
+            rest.abort();
           }
-          // Called off: the export stops for another page or its project, or ran out of time for this one.
-          if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
-          opts.onDone?.(page);
           return { page, check: r };
-        },
-        PAGE_CHECKS_AT_ONCE
-      );
+        }
+        // Called off: the export stops for another page or its project, or ran out of time for this one.
+        if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
+        opts.onDone?.(page);
+        return { page, check: r };
+      };
+      // A manual recheck rotates through the unchecked pages in batches, resuming at the first it did not begin.
+      if (!opts.stopOnError) return await inBatches(pages, open, PAGE_CHECKS_AT_ONCE);
+      // A page waiting for a script should only occupy its own slot. Keep the report in site order.
+      const results = new Array<Result>(pages.length);
+      await eachAtMost(PAGE_CHECKS_AT_ONCE, [...pages.keys()], async (i) => {
+        results[i] = await open(pages[i]);
+      });
+      return results;
     } finally {
       clearTimeout(timer);
     }

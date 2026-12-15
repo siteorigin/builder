@@ -97,6 +97,33 @@ describe.skipIf(!browserInstalled)('what is around the hovered element', () => {
     await expect.poll(async () => (await report())?.nearby).toBeUndefined();
   });
 
+  it('checks the style of nearby boxes without resolving styles for a run of distant siblings', async () => {
+    await post('mode', { mode: 'edit' });
+    await frame.evaluate(`{
+      const column = document.getElementById('heading').parentElement;
+      column.insertAdjacentHTML('beforeend','<div class="far" style="position:absolute;top:3000px">Far</div>'.repeat(40));
+      const read=window.getComputedStyle;
+      window.styleReads={near:0,far:0};
+      window.getComputedStyle=(el,...args)=>{
+        if(el.id==='pic')window.styleReads.near++;
+        if(el.classList.contains('far'))window.styleReads.far++;
+        return read.call(window,el,...args);
+      };
+      window.restoreStyles=()=>{window.getComputedStyle=read;column.querySelectorAll('.far').forEach(n=>n.remove())};
+    }`);
+    try {
+      await post('track', { selected: null, hovered: { ctx: 'page:p', node: 'heading', items: '' } });
+      const pic = await boxOf('pic');
+      await expect.poll(async () => (await report())?.nearby).toContainEqual(pic);
+      expect(await frame.evaluate('window.styleReads.near')).toBeGreaterThan(0);
+      expect(await frame.evaluate('window.styleReads.far')).toBe(0);
+    } finally {
+      await frame.evaluate('window.restoreStyles()');
+      await post('track', { selected: null, hovered: null });
+      await expect.poll(async () => (await report())?.nearby).toBeUndefined();
+    }
+  });
+
   it('looks only as far as the name reaches at the canvas’s zoom, and before anything deep in a neighbour', async () => {
     await post('mode', { mode: 'edit' });
     // A long body after the heading, nested deeper than the eyebrow: it never keeps the eyebrow from being seen.

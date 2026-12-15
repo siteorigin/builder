@@ -85,7 +85,7 @@ interface Drafts {
   dropUnsavedCanvasDrafts: (since: number) => void;
   refusalMark: () => number;
   canvasDraftRefused: (opening: string, id: string) => void;
-  setLiveCanvasDrafts: (read: () => ReadonlySet<string>) => void;
+  setLiveCanvasDrafts: (read: () => ReadonlySet<string>) => () => void;
   releaseCanvasDrafts: (ids: string[]) => void;
   takeCanvasDraftOffer: (id: string) => void;
   loadCanvasDrafts: (opening: string) => Promise<void>;
@@ -365,9 +365,14 @@ describe('offering canvas drafts back', () => {
     expect(dropped).toEqual([]);
 
     stored = [record('live', typed())];
-    drafts.setLiveCanvasDrafts(() => new Set(['live']));
+    const previous = drafts.setLiveCanvasDrafts(() => new Set());
+    const close = drafts.setLiveCanvasDrafts(() => new Set(['live']));
+    previous();
     await drafts.loadCanvasDrafts('/p#3');
     expect(store.getState().canvasDrafts).toEqual([]);
+    close();
+    await drafts.loadCanvasDrafts('/p#3');
+    expect(store.getState().canvasDrafts.map((o) => o.id)).toEqual(['live']);
   });
 
   it('offers at once what was kept of an edit the canvas lost, and Discard drops it', async () => {

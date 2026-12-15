@@ -10,7 +10,7 @@ import {
   type DragEvent,
   type FocusEvent,
   type KeyboardEvent,
-  type PointerEvent
+  type MouseEvent
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -915,9 +915,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const card = target instanceof Element ? target.closest<HTMLButtonElement>('.recent-card') : null;
     return card && !card.disabled ? (card.dataset.warm ?? null) : null;
   };
-  const pointAt = (e: PointerEvent<HTMLElement>) => {
-    // A touch has no resting pointer, and a pointer with a button down is dragging, not pointing.
-    if (e.pointerType === 'touch' || e.buttons !== 0) return;
+  // Chromium sends pointermove as the list reappears under the mouse on close, which would restart
+  // the preview we just stopped. A real move also sends mousemove, even when the first delta is zero.
+  const pointAt = (e: MouseEvent<HTMLElement>) => {
+    const event = e.nativeEvent as UIEvent & { sourceCapabilities?: { firesTouchEvents: boolean } | null };
+    // Neither the mouse events synthesized for a tap nor a drag indicate a resting pointer.
+    if (event.sourceCapabilities?.firesTouchEvents || e.buttons !== 0) return;
     intent.current?.pointer(warmCard(e.target), e.clientX, e.clientY);
   };
   // Only focus the keyboard brought: a click's focus comes with the click itself.
@@ -1829,7 +1832,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               className="recent-scroll scroll"
               onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}
               onKeyDown={moveBetweenCards}
-              onPointerMove={pointAt}
+              onMouseMove={pointAt}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'pen') pointAt(e);
+              }}
+              onPointerOut={(e) => {
+                // A scroll can take a card away without moving the mouse.
+                if (warmCard(e.target) !== warmCard(e.relatedTarget)) intent.current?.pointer(null);
+              }}
               onPointerLeave={() => intent.current?.pointer(null)}
               onFocus={focusOn}
               onBlur={focusOff}

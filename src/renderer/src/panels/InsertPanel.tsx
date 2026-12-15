@@ -712,7 +712,8 @@ export function LivePreview({
     }
     let gone = false;
     let key: string | null = null;
-    let measure = '';
+    let measure: { id: string; sent: number } | null = null;
+    let followUp: ReturnType<typeof setTimeout> | undefined;
     const origin = new URL(url).origin;
     let path = '';
     /** The load of `path` the frame reported, which every later report must come from. */
@@ -721,26 +722,61 @@ export function LivePreview({
     let poll: ReturnType<typeof setInterval> | undefined;
     let sized = false;
     let over = false;
+    const cancelFollowUp = () => {
+      clearTimeout(followUp);
+      followUp = undefined;
+    };
+    const stopMeasuring = () => {
+      measure = null;
+      cancelFollowUp();
+      clearInterval(poll);
+      remeasure.forEach(clearTimeout);
+      remeasure.length = 0;
+    };
+    const ask = () => {
+      if (gone || over || !view) return;
+      // Layout waits for fonts, pictures and two frames. Replacing its request on every
+      // poll discards every answer that takes longer than a poll. Let the current one
+      // finish and do one follow-up, with the same eight seconds as a page inspection
+      // for a request that never answers.
+      const now = performance.now();
+      const remaining = measure ? measure.sent + 8000 - now : 0;
+      if (remaining > 0) {
+        // The first usable size stops the poll. Even then, a lost answer must not swallow
+        // the last request to check the size once fonts and pictures have loaded.
+        followUp ??= setTimeout(() => {
+          followUp = undefined;
+          ask();
+        }, Math.ceil(remaining));
+        return;
+      }
+      cancelFollowUp();
+      measure = { id: newSessionId(), sent: now };
+      postToFrame(frame.current, origin, session, 'inspect', { requestId: measure.id, ...(perfOn ? { timing: true } : {}) }, view);
+    };
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, frame.current, origin, session, view);
       if (!m || gone || over) return;
       // Only the load of the preview prepared here counts (an earlier one in the same frame says nothing of it).
       if (m.type === 'ready' && (!path || (m.payload as { path?: unknown }).path !== path)) return;
+      const prior = view;
       view = viewAfter(m, view);
       if (m.type === 'ready') {
+        stopMeasuring();
+        sized = false;
         if (!(m.payload as { preview?: { mounted?: boolean } }).preview?.mounted) return setLive({ phase: 'failed' });
         postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view);
         // Measured at once, and again as late images and fonts settle its height.
-        const ask = () => {
-          if (gone) return;
-          measure = newSessionId();
-          postToFrame(frame.current, origin, session, 'inspect', { requestId: measure, ...(perfOn ? { timing: true } : {}) }, view);
-        };
         ask();
         remeasure.push(setTimeout(ask, 700), setTimeout(ask, 1800));
         // Nothing to show yet: keep asking until it has a size, or the deadline passes.
         poll = setInterval(() => !sized && ask(), 600);
-      } else if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === measure) {
+      } else if (measure && (prior?.navigationId !== view?.navigationId || prior?.revision !== view?.revision)) {
+        // A reply from the old view is no longer eligible.
+        measure = null;
+        ask();
+      } else if (m.type === 'inspectResult' && measure && (m.payload as { requestId?: unknown }).requestId === measure.id) {
+        measure = null;
         // The pictures the preview held at each measurement (scripts/perf).
         if (perfOn) perfMark('livePreview.measured', { session, ...picturesOf((m.payload as { report?: unknown }).report) });
         const b = (m.payload as { report?: { preview?: { bounds?: { y: number; height: number } | null } } }).report?.preview?.bounds;
@@ -751,13 +787,14 @@ export function LivePreview({
           clearInterval(poll);
           setLive((l) => ({ phase: 'ready', src: l.src, top: Math.max(0, b.y), height: b.height }));
         }
+        if (followUp !== undefined) ask();
       }
     };
     window.addEventListener('message', onMsg);
     setLive({ phase: 'loading' });
     const late = setTimeout(() => {
       over = true;
-      clearInterval(poll);
+      stopMeasuring();
       if (!gone) setLive((l) => (l.phase === 'loading' ? { phase: 'failed' } : l));
     }, 20000);
     api.project.prepareComponentPreview(spec).then(
@@ -773,8 +810,7 @@ export function LivePreview({
     return () => {
       gone = true;
       clearTimeout(late);
-      remeasure.forEach(clearTimeout);
-      clearInterval(poll);
+      stopMeasuring();
       window.removeEventListener('message', onMsg);
       if (key) void api.project.releaseComponentPreview(key).catch(() => undefined);
     };
@@ -799,14 +835,14 @@ export function LivePreview({
           src={live.src}
           title=""
           aria-hidden="true"
+          inert={live.phase !== 'ready'}
           tabIndex={-1}
           sandbox="allow-scripts allow-same-origin"
           style={{
             width,
             height: Math.max(900, Math.ceil((live.top ?? 0) + (live.height ?? 0)) + 4),
             left: inset,
-            transform: `scale(${scale}) translateY(${-(live.top ?? 0)}px)`,
-            visibility: live.phase === 'ready' ? undefined : 'hidden'
+            transform: `scale(${scale}) translateY(${-(live.top ?? 0)}px)`
           }}
         />
       )}

@@ -665,6 +665,7 @@ export class ProjectLifecycle {
     if (this.context.session === s) this.context.session = null;
     // No backup is made of it from here, and one being made is called off (its copy of the files is already done).
     this.peers.backups.detach(s);
+    this.peers.assets.autoAlt?.detach(s);
     if (this.peers.hosting.formerOffer?.s === s) this.peers.hosting.formerOffer = null;
     // Its notes go with it: a change to them still being made ends as it would, but tells nobody (noteChange).
     if (this.peers.notes.notesStore?.session === s) this.peers.notes.notesStore = null;
@@ -715,8 +716,6 @@ export class ProjectLifecycle {
       // A preview at rest went with the project.
       this.peers.runtime.previewRest = 'none';
       this.peers.snapshots.shared = null;
-      // Nor which saved versions it matched, nor its documents' hashes (#4216).
-      this.peers.snapshots.versionMatch.forget();
       // The editor's copy is let go of before the editor is told, so a send that fails cannot keep it.
       this.peers.snapshots.forgetEditorCopy();
       this.context.send('project:closed');

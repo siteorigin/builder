@@ -26,7 +26,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { useStore, setState } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   `import { comparePick, compareSelection } from ${src('renderer/src/lib/compare-pick')};`,
   'window.comparePick = comparePick;',
@@ -40,6 +40,7 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Canvas)));",
   '};',
   'window.so = {',
+  '  update: (patch) => flushSync(() => setState(patch)),',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
   '  get: (key) => useStore.getState()[key]',
   '};'
@@ -264,14 +265,23 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     // All sizes on a phone's preview says it too; the desktop, where a page is designed, needs no label.
     await set({ viewport: 390, styleScope: 'base', dockOpen: true, rightTab: 'styles' });
     await says('Site styles change every size');
-    // In Preview too, where the panel still edits.
-    await set({ mode: 'preview' });
+    // Enter Preview through the editor's store action. A raw state patch can
+    // leave the dock open until an unrelated update puts the panels away.
+    const update = (patch: Record<string, unknown>) =>
+      page.evaluate((p) => (globalThis as unknown as { so: { update(p: unknown): void } }).so.update(p), patch);
+    // Preview puts the panels away. Wait for that change, then open Site styles in
+    // Preview. Otherwise we can read the last label from Edit as the panel closes.
+    await update({ mode: 'preview' });
+    expect(await get('dockOpen')).toBe(false);
+    await says('');
+    await update({ dockOpen: true, rightTab: 'styles' });
+    expect(await get('dockOpen')).toBe(true);
     await says('Site styles change every size');
     await label.hover();
     await expect
       .poll(() => page.locator('.tip').textContent())
       .toContain('Changes in Site styles reach every screen size, not only the one previewed');
-    await set({ mode: 'edit', viewport: 1280 });
+    await update({ mode: 'edit', viewport: 1280 });
     await says('');
     // Desktop styled alone is one size as well.
     await set({ styleScope: 'desktop' });

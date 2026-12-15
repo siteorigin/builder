@@ -144,7 +144,12 @@ const STYLE_FETCHES = /\b(url|image|image-set|cross-fade|element)\s*\(/i;
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** OpenType features and variable axes (#4527), as shared/font-features writes them: quoted four-letter tags and numbers. */
 const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
-const FONT_SETTINGS_PROPS = new Set(['font-feature-settings', 'font-variation-settings']);
+// A text style supplies both settings by token, even when the fallback wins. Match only the form
+// styleToCss writes for each property. Dropping one would withhold the whole style until the save.
+const FONT_SETTINGS_TOKEN = new Map([
+  ['font-feature-settings', /^var\(--so-text-[a-z0-9-]+-features, normal\)$/],
+  ['font-variation-settings', /^var\(--so-text-[a-z0-9-]+-variations, normal\)$/]
+]);
 /** The class the saved rule names: a page element's, or a placement's override of one of its parts. */
 const STYLE_CLASS = /^so-[A-Za-z0-9_-]{1,300}$/;
 /**
@@ -177,7 +182,8 @@ function validStyleDecls(decls, props, max) {
     const layer = props === STYLE_PREVIEW_PROPS && typeof prop === 'string' && STYLE_LAYER_VARIABLE.test(prop);
     if (!(layer || props.has(prop)) || typeof value !== 'string') return null;
     if (value.length > (layer ? STYLE_LAYER_MAX : (STYLE_VALUE_MAX[prop] ?? 300))) return null;
-    if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
+    const settings = FONT_SETTINGS_TOKEN.get(prop);
+    if (settings ? !FONT_SETTINGS_VALUE.test(value) && !settings.test(value) : !STYLE_PREVIEW_VALUE.test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.
     if (value.includes('/*') || value.includes('*/') || STYLE_FETCHES.test(value)) return null;
     if (window.CSS && CSS.supports && !CSS.supports(prop, value)) return null;

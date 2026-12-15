@@ -25,7 +25,7 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { InsertPanel } from ${renderer('panels/InsertPanel')};`,
+  `import { InsertPanel, LivePreview } from ${renderer('panels/InsertPanel')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { setStandInSink, standInReport } from ${renderer('lib/stand-ins')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
@@ -39,6 +39,11 @@ const ENTRY = [
   '  show(id, entries) { queueMicrotask(() => standInReport(id, entries.map((_, i) => i))); return true; },',
   '  clear() {}, handoff() {}',
   '});',
+  'window.live = () => {',
+  "  flushSync(() => useStore.setState({runtime:{state:'ready',url:'http://preview.insert.test'},viewport:1280}));",
+  "  flushSync(() => root.render(h(LivePreview,{spec:{definitionId:'photo'},fallback:h('span',null,'Picture')})));",
+  '};',
+  'window.stopLive = () => flushSync(() => root.unmount());',
   'window.sent = [];',
   'window.engineApply = async ({ operations }) => {',
   '  window.sent.push(...operations);',
@@ -58,7 +63,9 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (path === 'project.apply' ? window.engineApply(args[0]) : new Promise(() => {}))
+    apply: (_, __, args) => (path === 'project.apply' ? window.engineApply(args[0])
+    : path === 'project.prepareComponentPreview' ? Promise.resolve({ok:true, key:'photo', path:'/photo'})
+    : path === 'project.releaseComponentPreview' ? Promise.resolve(window.released = args[0]) : new Promise(() => {}))
   });
   window.builder = any('');
 `;
@@ -184,6 +191,102 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await page.waitForFunction('(id) => !!window.view().pages[window.view().site.homePageId].nodes[id]', stack);
     await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))');
     expect(Object.values((await state()).pages[s.site.homePageId].nodes).filter((n) => n.kind === 'link')).toEqual([]);
+  });
+
+  const showLive = async () => {
+    await page.addStyleTag({
+      content:
+        readFileSync('src/renderer/src/panels/InsertPanel.css', 'utf8') +
+        '\n:root { --panel-2:#eceff4; --r-sm:6px; } * {transition:none!important}'
+    });
+    await page.route('http://preview.insert.test/**', (r) =>
+      r.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><style>html{background:#f00}</style>
+      <script>
+        window.issue=(type,payload)=>parent.postMessage({ type,payload,protocolVersion:1,sessionId:window.name,navigationId:'live.0',revision:0 },'*')
+        window.ids=[]
+        window.addEventListener('message',e=>{
+          if(e.data.type==='inspect')window.ids.push(e.data.payload.requestId)
+        });
+        window.reply=(id,height=500)=>issue('inspectResult',{requestId:id,report:{preview:{bounds:{y:0,height}}}});
+        issue('ready',{path:'/photo',preview:{mounted:true}})
+      </script>`
+      })
+    );
+    await page.evaluate('window.live()');
+    const preview = page.locator('.insert-live');
+    const iframe = preview.locator('iframe');
+    const content = await (await iframe.elementHandle())!.contentFrame();
+    await content!.waitForFunction('window.ids?.length > 0');
+    return { preview, iframe, content: content! };
+  };
+
+  it('keeps a live preview drawing behind its sketch until the current measurement arrives', async () => {
+    const { preview, iframe, content } = await showLive();
+    // A hidden iframe can lose the animation frames needed to finish measuring it.
+    expect(await page.evaluate("getComputedStyle(document.querySelector('.insert-live iframe')).visibility")).toBe('visible');
+    expect(await iframe.getAttribute('tabindex')).toBe('-1');
+    expect(await page.evaluate("getComputedStyle(document.querySelector('.insert-live iframe')).pointerEvents")).toBe('none');
+    const drawing = async () => (await preview.screenshot()).toString('base64');
+    const sketch = await drawing();
+    await content.evaluate("document.documentElement.style.background='#0f0';reply('earlier')");
+    expect(await preview.getAttribute('data-preview-state')).toBe('loading');
+    expect((await drawing()) === sketch).toBe(true);
+    await content.evaluate('reply(window.ids.at(-1))');
+    await page.waitForSelector('.insert-live[data-preview-state="ready"]');
+    expect(await preview.locator('.insert-live-wait').count()).toBe(0);
+    expect((await drawing()) === sketch).toBe(false);
+    await page.evaluate('window.stopLive()');
+    await expect.poll(() => page.evaluate('window.released')).toBe('photo');
+  });
+
+  it('finishes a slow live measurement even when more measurements came due', async () => {
+    await page.clock.install();
+    const { preview, content } = await showLive();
+    const requests = () => content.evaluate('window.ids.length');
+    await page.clock.runFor(2400);
+    // All four polls and both later sizes came due during the one request.
+    expect(await requests()).toBe(1);
+    await content.evaluate('reply(window.ids[0])');
+    await expect.poll(() => preview.getAttribute('data-preview-state')).toBe('ready');
+    await expect.poll(requests).toBe(2);
+    await content.evaluate('reply(window.ids[1])');
+    await page.clock.runFor(2500);
+    expect(await requests()).toBe(2);
+  });
+
+  it('retries a lost measurement and still ignores that request’s late reply', async () => {
+    await page.clock.install();
+    const { preview, content } = await showLive();
+    await page.clock.runFor(9200);
+    await expect.poll(() => content.evaluate('window.ids.length')).toBe(2);
+    await content.evaluate('reply(window.ids[0])');
+    await page.clock.runFor(300);
+    expect(await preview.getAttribute('data-preview-state')).toBe('loading');
+    await content.evaluate('reply(window.ids[1])');
+    await expect.poll(() => preview.getAttribute('data-preview-state')).toBe('ready');
+  });
+
+  it('still takes the final size when an earlier follow-up never answered and polling has stopped', async () => {
+    await page.clock.install();
+    const { preview, content } = await showLive();
+    const requests = () => content.evaluate('window.ids.length');
+    const height = () => page.evaluate<string>('document.querySelector(".insert-live").style.height');
+    await content.evaluate('reply(window.ids[0])');
+    await expect.poll(() => preview.getAttribute('data-preview-state')).toBe('ready');
+    expect(await height()).toBe('129px');
+    // The first size stopped the poll. The 700 ms request is lost and the 1800 ms one has to wait for it.
+    await page.clock.runFor(2400);
+    await expect.poll(requests).toBe(2);
+    await page.clock.runFor(6800);
+    await expect.poll(requests).toBe(3);
+    await content.evaluate('reply(window.ids[2], 100)');
+    await expect.poll(height).toBe('56px');
+    await content.evaluate('reply(window.ids[1])');
+    await page.clock.runFor(10_000);
+    expect(await height()).toBe('56px');
+    expect(await requests()).toBe(3);
   });
 
   it('offers no theme choice while the site’s is the only theme, and leaves development fixtures out', async () => {

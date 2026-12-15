@@ -13,6 +13,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppSettings, ProviderStatus, RecentProject } from '@shared/api';
+import { REST_MS } from '../../src/renderer/src/lib/recent-preview-intent';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { StartupChatEvent, StartupChatModel, RecommendedDesign } from '@shared/startup-chat';
 // Imported so a change to the finder reaches this test through the import graph (test:changed runs the tests a branch's
@@ -262,6 +263,41 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
   const box = (page: Page) => finder(page).getByRole('textbox', { name: 'Message the AI' });
   const focused = (page: Page) =>
     page.evaluate(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim()`);
+
+  it('warms a recent site for a mouse that moves onto the card, never just for revealing the card', async () => {
+    const { page, errors, close } = await open({ recents: [project(1), project(2)], providers: OPENAI });
+    try {
+      const first = page.locator('.recent-card').first();
+      const second = page.locator('.recent-card').nth(1);
+      const box = (await first.boundingBox())!;
+      const x = Math.floor(box.x + box.width / 2),
+        y = Math.floor(box.y + box.height / 2);
+      // On return to Welcome the list can appear beneath a stationary mouse. Cover it then uncover it,
+      // and replay the pointermove Chromium can send as the card's hover style takes effect.
+      await page.evaluate(
+        `document.body.insertAdjacentHTML('beforeend','<div id="blank" style="position:fixed;inset:0;z-index:100000"></div>')`
+      );
+      await page.mouse.move(x, y);
+      await page.evaluate(`document.getElementById('blank').remove()`);
+      await first.dispatchEvent('pointermove', { pointerType: 'mouse', clientX: x, clientY: y, movementX: 0, movementY: 0 });
+      await page.waitForTimeout(REST_MS * 3);
+      expect(await calls(page, 'projects.warm')).toEqual([]);
+      // On macOS a genuine first move can itself report zero movement.
+      await first.dispatchEvent('mousemove', { clientX: x, clientY: y, movementX: 0, movementY: 0 });
+      const warmed = async () => (await calls(page, 'projects.warm')).map((c) => c.args[0]);
+      await expect.poll(warmed).toEqual([project(1).dir]);
+      // A site left before the delay, even under a stationary pointer, must not start a preview.
+      await second.dispatchEvent('mousemove', { clientX: x, clientY: y + 100 });
+      await second.dispatchEvent('pointerout', { pointerType: 'mouse' });
+      await page.waitForTimeout(REST_MS * 2);
+      expect(await warmed()).toEqual([project(1).dir]);
+      await second.hover();
+      await expect.poll(warmed).toEqual([project(1).dir, project(2).dir]);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
 
   it('takes the site from the first-run hero while the on-device model is ready and the finder hidden, and streams the answer with its steps; Stop and Clear conversation', async () => {
     sequence = 0;

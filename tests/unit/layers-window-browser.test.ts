@@ -255,6 +255,30 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
   });
 
+  it('schedules no row release when focus moves between controls outside Layers', async () => {
+    // No row has held focus. A delayed release here can cause a Layers commit during the next keystroke.
+    const result = await page.evaluate(`(() => {
+      const a = document.createElement('input');
+      const b = document.createElement('textarea');
+      document.body.append(a, b);
+      const schedule = window.setTimeout;
+      let calls = 0;
+      window.setTimeout = (...args) => {
+        calls++;
+        return schedule(...args);
+      };
+      try {
+        a.focus();
+        const first = document.activeElement === a;
+        b.focus();
+        return { first, second: document.activeElement === b, calls };
+      } finally {
+        window.setTimeout = schedule;
+      }
+    })()`);
+    expect(result).toEqual({ first: true, second: true, calls: 0 });
+  });
+
   it('keeps the row with keyboard focus drawn wherever the tree scrolls, and the row a menu was opened from', async () => {
     const focusRow = (nodeId: string) => page.evaluate(`document.querySelector('.layers-tree [data-node="${nodeId}"]').focus()`);
     const scrollTo = (top: number) => page.evaluate(`document.querySelector('.layers-tree').scrollTop = ${top}`);

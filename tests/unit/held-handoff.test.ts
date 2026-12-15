@@ -110,6 +110,7 @@ interface StoreState {
   workspace: string | null;
 }
 interface StoreModule {
+  ownSince(opening: string, from: number, to: number): boolean;
   provideEditing(apply: typeof applyOperations): void;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string, expectedRevision?: number): Promise<unknown>;
   commitOps(
@@ -2120,6 +2121,30 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
 });
 
 describe('Rapid typed edits of different fields in one window (#2177)', () => {
+  it('keeps the saves from this opening only, even when the last answer arrives after switching', async () => {
+    const { session, about } = await setup([]);
+    const { workspaceKey, revision } = snapshot()!;
+    const mine = (from: number) => store.ownSince(workspaceKey, from, from + 1);
+    await typeAndCommit(browserTitle(about, 'First title'), 'Change title', 'First title');
+    store.setState({ snapshot: snapshot() });
+    expect(mine(revision)).toBe(true);
+    beforeApply = () => store.setState({ snapshot: { ...snapshot()!, workspaceKey: workspaceKey + '-next' } });
+    await typeAndCommit(browserTitle(about, 'Second title'), 'Change title', 'Second title');
+    expect(session.revision).toBe(revision + 2);
+    expect(store.getState().snapshot?.workspaceKey).toBe(workspaceKey + '-next');
+    expect([mine(revision), mine(revision + 1)]).toEqual([false, false]);
+  });
+
+  it('does not remember a gesture that finishes after leaving the project', async () => {
+    const { session, about } = await setup([]);
+    const { workspaceKey, revision } = snapshot()!;
+    beforeApply = () => store.setState({ snapshot: null });
+    await store.commitOps([{ type: 'page.update', pageId: about, title: 'Our story' }], 'Rename');
+    expect(session.revision).toBe(revision + 1);
+    expect(session.state.pages[about].title).toBe('Our story');
+    expect(store.ownSince(workspaceKey, revision, revision + 1)).toBe(false);
+  });
+
   it('saves every field when several commits from the same revision race, and holds nothing', async () => {
     const { session } = await setup([]);
     const pages = Object.keys(session.state.pages);

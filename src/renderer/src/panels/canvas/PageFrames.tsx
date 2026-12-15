@@ -20,7 +20,7 @@ export function PageFrames(canvas: {
   basis: ChromeBasis;
 }) {
   const { viewport, frameScheme } = canvas.site;
-  const { session, frameRef } = canvas.frame;
+  const { session, frameRef, keptHolding } = canvas.frame;
   const { dragging } = canvas.drops;
   const { leavingFrame, initialSrc } = canvas.load;
   const { frameH } = canvas.layout;
@@ -32,37 +32,40 @@ export function PageFrames(canvas: {
   const frameBox = { width: viewport, height: frameH, transform: `scale(${z})` };
   return (
     <>
-      {/* The page shown before, kept on screen while the frame after it loads (#4508): the same frame, in the same
+      <div className="page-frames">
+        {/* The page shown before, kept on screen while the frame after it loads (#4508): the same frame, in the same
           place, so its page stays as it was drawn, out of reach and unheard (its reports are another session's). */}
-      {leavingFrame && (
-        <div key={leavingFrame.session} className="frame-leaving" style={frameBox} inert aria-hidden="true">
-          <iframe
-            name={leavingFrame.session}
-            title="Website preview, leaving"
-            src={leavingFrame.src}
-            sandbox="allow-scripts allow-same-origin allow-forms"
-            style={{ pointerEvents: 'none', colorScheme: frameScheme }}
-            tabIndex={-1}
-          />
-        </div>
-      )}
-      {/* Keyed by the frame's session, so the frame becomes the one kept above when another replaces it. Out of sight
-          while one is kept, and loading under it at full size. */}
-      <div key={session} className="frame-box" style={leavingFrame ? { ...frameBox, opacity: 0 } : frameBox}>
-        {/* Given its page once the preview has one to give: until then the box holds the place of the picture
-            kept of it. */}
-        {initialSrc && (
-          <iframe
-            ref={frameRef}
-            name={session}
-            title="Website preview"
-            src={initialSrc}
-            sandbox="allow-scripts allow-same-origin allow-forms"
-            // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-            style={{ pointerEvents: dragging || staleFrame || leavingFrame ? 'none' : undefined, colorScheme: frameScheme }}
-            tabIndex={staleFrame || noEntries || leavingFrame ? -1 : undefined}
-          />
+        {leavingFrame && (
+          <div key={leavingFrame.session} className="frame-leaving" style={frameBox} inert aria-hidden="true">
+            <iframe
+              name={leavingFrame.session}
+              title="Website preview, leaving"
+              src={leavingFrame.src}
+              sandbox="allow-scripts allow-same-origin allow-forms"
+              style={{ pointerEvents: 'none', colorScheme: frameScheme }}
+              tabIndex={-1}
+            />
+          </div>
         )}
+        {/* The keyed frame stays in place when it becomes the one leaving. Once the new document is
+          ready, let it paint behind that page. At opacity zero Chromium can throttle the very frames
+          firstScreen waits for after the fonts and pictures arrive. */}
+        <div key={session} className="frame-box" style={leavingFrame && !keptHolding ? { ...frameBox, opacity: 0 } : frameBox}>
+          {/* Given its page once the preview has one to give: until then the box holds the place of the picture
+            kept of it. */}
+          {initialSrc && (
+            <iframe
+              ref={frameRef}
+              name={session}
+              title="Website preview"
+              src={initialSrc}
+              sandbox="allow-scripts allow-same-origin allow-forms"
+              // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
+              style={{ pointerEvents: dragging || staleFrame || leavingFrame ? 'none' : undefined, colorScheme: frameScheme }}
+              tabIndex={staleFrame || noEntries || leavingFrame ? -1 : undefined}
+            />
+          )}
+        </div>
       </div>
       {keptShown && standingBitmap && <KeptPage bitmap={standingBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
     </>
