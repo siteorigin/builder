@@ -63,6 +63,8 @@ import {
   stateToDocs
 } from './documents';
 import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
+import type { OwnList } from './own-list';
+import { HistoryUnavailableError } from './project-lock';
 import type {
   ActiveRunInfo,
   Attempt,
@@ -83,11 +85,13 @@ import {
   DiskConflictError,
   EntryArrivedError,
   foreignJournal,
+  HISTORY_UNREADABLE,
   historyRevision,
   historyText,
   LOCAL_DIR,
   LOCK_UNCHECKED,
   notesOf,
+  readHistoryFile,
   readPresent,
   runMarkerOf,
   sameContent,
@@ -108,6 +112,10 @@ const ENTRY_KEPT_PART_WAY =
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
+
+/** Said of a save finished after the list its session opened without had come back (#6424). */
+const RETURNED_PART_WAY =
+  'History’s file came back before an interrupted save was finished, so it was kept as it is. What that save changed is in your site, but can’t be undone.';
 
 /**
  * How a design's edited file is converted, or a merge (#4624) written: `expect` is the hash of the bytes on disk the
@@ -208,6 +216,8 @@ export interface ConflictsHost {
   readonly attempts: Map<string, Attempt>;
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   readonly branchOwner: string | null;
+  /** History's list, in a session that opened without one (#6424). */
+  readonly ownList: OwnList | null;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
   readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
@@ -1770,8 +1780,13 @@ export async function recoverJournal(
     }
     return historyRevision(file) || undefined;
   };
-  if (usableJournalHistory(journal.history) && journal.historyHeld !== true)
-    await atomicWrite(session.local('history', 'history.json'), historyText(journal.history, revision ?? (await kept())));
+  if (usableJournalHistory(journal.history)) {
+    const text = historyText(journal.history, revision ?? (await kept()));
+    if (await replacesOwnList(session, journal.ownLists, text)) {
+      session.ownList?.writing(text);
+      await atomicWrite(session.local('history', 'history.json'), text);
+    } else session.recoveryNotes.push(RETURNED_PART_WAY);
+  }
   if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';
   if (finished) await removeDurable(marker);
@@ -1790,6 +1805,18 @@ export async function recoverJournal(
         : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
   );
   return 'finished';
+}
+
+/**
+ * Whether a save's History may take the place of the list there now: always, but for one saved in a session that opened
+ * without a list (`own`, Journal.ownLists), which replaces only a list of that session's. Any other came back since, and
+ * stays. One that can't be read to tell stops recovery, its journal kept for the next opening.
+ */
+async function replacesOwnList(session: ConflictsHost, own: unknown, text: string): Promise<boolean> {
+  if (!Array.isArray(own)) return true;
+  const there = await readHistoryFile(session.local('history', 'history.json'));
+  if (there === false) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  return there === null || [...own, sha(text)].includes(sha(there));
 }
 
 /**

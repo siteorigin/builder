@@ -128,6 +128,14 @@ describe('opening with a damaged record', () => {
     await close(s);
     const again = await open(dir);
     await again.collectGarbage();
+    // Its new list is its own to write, though what the damaged one named is still kept.
+    const more = await again.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: DRAFT, title: 'Ticket order 702' }] },
+      { label: 'Rename post' }
+    );
+    expect(more.ok).toBe(true);
+    expect((await again.undo()).ok).toBe(true);
+    expect(again.state.collections.posts?.entries[DRAFT]?.title).toBe('Ticket order 701');
     await close(again);
     expect(readdirSync(blobDir)).toEqual(expect.arrayContaining(stored));
   });

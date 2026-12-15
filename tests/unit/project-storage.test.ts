@@ -670,6 +670,80 @@ describe('the Free up space dialog wording', () => {
     );
   });
 
+  it('offers to free only what came after the project opened without its History, as a list back later may need the rest (#6424)', async () => {
+    const { dir, s } = await make();
+    const early = image(dir, 'early', '1a2b3c4d');
+    await add(s, [early.asset], 'Import early');
+    await s.collectGarbage();
+    await s.close();
+    const list = join(dir, '.siteorigin/history/history.json');
+    renameSync(list, `${list}.aside`);
+    const again = await reopen(dir);
+    const late = image(dir, 'late', '5e6f7a8b', 10);
+    await add(again, [late.asset], 'Import late');
+    await remove(again, [early.asset], 'Remove early');
+    await remove(again, [late.asset], 'Remove late');
+    const { kept, reclaim } = await again.storageInfo();
+    expect(kept).toEqual({ files: 6, bytes: 3030 });
+    // Said as it will be: the early image's files are neither counted nor freed, and the steps they need not lose stay.
+    expect(reclaim!.files).toEqual({ files: 3, bytes: 30 });
+    const r = await again.reclaimStorage(reclaim!.key);
+    expect(r).toMatchObject({ ok: true, freed: 30 + reclaim!.historyBytes });
+    for (const f of early.files) expect(has(dir, f)).toBe(true);
+    for (const f of late.files) expect(has(dir, f)).toBe(false);
+  });
+
+  it('keeps everything when what the project held could not be listed as it opened without its History (#6424)', async () => {
+    const { dir, s } = await make();
+    const early = image(dir, 'early', '1a2b3c4d');
+    await add(s, [early.asset], 'Import early');
+    await s.collectGarbage();
+    await s.close();
+    const list = join(dir, '.siteorigin/history/history.json');
+    renameSync(list, `${list}.aside`);
+    const blobs = readdirSync(join(dir, '.siteorigin/history/blobs'));
+    const readdir = fsp.readdir.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+    let failed = 0;
+    vi.spyOn(fsp, 'readdir').mockImplementation(((path: unknown, ...rest: unknown[]) => {
+      const at = String(path);
+      if ((at === join(dir, ASSETS) || at === join(dir, '.siteorigin/history/blobs')) && failed < 2) {
+        failed++;
+        return Promise.reject(Object.assign(new Error('EIO: i/o error, scandir'), { code: 'EIO' }));
+      }
+      return readdir(path, ...rest);
+    }) as typeof fsp.readdir);
+    const again = await reopen(dir);
+    expect(failed).toBe(2);
+    vi.restoreAllMocks();
+    await remove(again, [early.asset], 'Remove early');
+    expect((await again.storageInfo()).reclaim).toBeNull();
+    await again.collectGarbage();
+    expect(readdirSync(join(dir, '.siteorigin/history/blobs'))).toEqual(expect.arrayContaining(blobs));
+    for (const f of early.files) expect(has(dir, f)).toBe(true);
+  });
+
+  it('never writes a shorter History at an earlier revision than the list it replaces (#6532)', async () => {
+    const { dir, s } = await make();
+    await site(s, { description: 'One' }, 'One');
+    await site(s, { description: 'Two' }, 'Two');
+    const list = join(dir, '.siteorigin/history/history.json');
+    const recorded = () => JSON.parse(readFileSync(list, 'utf8')).revision as number;
+    // A change from outside records its step, then its revision can't be.
+    writeFileSync(join(dir, 'siteorigin/site.json'), readFileSync(join(dir, 'siteorigin/site.json'), 'utf8').replace('Two', 'Outside'));
+    vi.spyOn(s as unknown as { saveLocalState: () => Promise<void> }, 'saveLocalState').mockRejectedValueOnce(new Error('disk full'));
+    await s.reloadFromDisk().catch(() => undefined);
+    expect(labels(s).at(-1)).toBe('External change');
+    await s.collectGarbage();
+    const before = recorded();
+    expect(before).toBe(s.revision);
+    s.historyByteLimit = 1;
+    await s.collectGarbage();
+    expect(labels(s)).toHaveLength(1);
+    expect(recorded()).toBeGreaterThanOrEqual(before);
+    await s.close();
+    await reopen(dir);
+  });
+
   it('lists Undo history and versions in the footer breakdown only when they take space, the total adding up every row (issue 4222)', () => {
     const info = (history: { steps: number; bytes: number }, versions: { count: number; bytes: number; historyBytes?: number }) =>
       ({ media: { files: 2, bytes: 3000 }, kept: { files: 0, bytes: 0 }, history, versions, reclaim: null }) as StorageInfo;

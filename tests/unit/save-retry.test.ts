@@ -332,6 +332,36 @@ describe('retrying a save that stopped part way (#3840)', () => {
     ).toEqual(['Rename', 'Describe']);
   });
 
+  it.each([
+    ['emptied', /could not be read/],
+    ['removed', /could not be read/],
+    ['earlier', /earlier copy/]
+  ] as const)('never goes on from a list %s since it was last read', async (how, why) => {
+    const { dir, s } = await make();
+    const list = join(dir, '.siteorigin', 'history', 'history.json');
+    const rename = (name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: name });
+    expect((await rename('First')).ok).toBe(true);
+    const earlier = readFileSync(list);
+    expect((await rename('Second')).ok).toBe(true);
+    await s.collectGarbage();
+    const current = readFileSync(list);
+    // A save whose journal holds no History, stopped once it was in place.
+    (s as unknown as { unsettled: boolean }).unsettled = true;
+    const before = s.historyInfo();
+    const revision = s.revision;
+    if (how === 'removed') rmSync(list);
+    else writeFileSync(list, how === 'emptied' ? '' : earlier);
+    const r = await s.retrySave();
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(why) });
+    expect(s.saveUnfinished).toBe(true);
+    expect(s.historyInfo()).toEqual(before);
+    expect(s.revision).toBe(revision);
+    writeFileSync(list, current);
+    expect((await s.retrySave()).ok).toBe(true);
+    expect(s.historyInfo().undoLabel).toBe('Second');
+    expect((await rename('Third')).ok).toBe(true);
+  });
+
   it('never writes over a file it cannot read: a new page’s replay waits for it, then keeps the file found there', async () => {
     const { dir, s } = await make();
     failOnce(s, 'publishing', 'placeJournal');

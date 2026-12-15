@@ -17,6 +17,7 @@ import type { FileText } from '@shared/api';
 import { type ComponentDefinition, GENERATOR_VERSION, type ProjectState } from '@shared/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { browserGlobalLine } from '../codecheck';
+import { perf } from '../perf';
 import { formatRefusal } from '@shared/format';
 import { join } from 'node:path';
 
@@ -67,12 +68,19 @@ export const writtenByHand = (path: string) =>
 export const UNSETTLED =
   'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
-/** Said as a project opens with History's file there but unreadable just then (#6424): denied, failing or emptied. */
-export const HISTORY_UNREADABLE =
-  'History could not be read as the project opened, so earlier steps can’t be undone for now. It was left as it is: open the project again once it can be read to get them back. Changes you make until then can be undone only until the project closes.';
+/** How a project open read-only for its History is edited again, whether or not the list can be brought back. */
+const HISTORY_WAY_OUT =
+  'If a sync is still running, wait for it to finish, then open the project again. If History’s file, .siteorigin/history/history.json, can’t be put right, move it out of the project folder: the project then opens for editing, and History starts again.';
 
-export const HISTORY_BEHIND =
-  'History opened as an earlier list than the one last saved, perhaps while a sync catches up, so its latest steps can’t be undone for now. It was left as it is: open the project again once the sync has finished to get them back. Changes you make until then can be undone only until the project closes.';
+/** Why a project opens read-only with History's file there but unreadable just then (#6424): denied, failing or emptied. */
+export const HISTORY_UNREADABLE = `History could not be read, so this project is open read-only. History was left as it is. ${HISTORY_WAY_OUT}`;
+
+/** Why a project opens read-only with History's file an earlier list than the one last saved (#6532). */
+export const HISTORY_BEHIND = `History is an earlier copy than the one last saved, so this project is open read-only. History was left as it is. ${HISTORY_WAY_OUT}`;
+
+/** Why a project opened without History's file is read-only once a list is found back in its place (#6424). */
+export const HISTORY_RETURNED =
+  'History’s file came back while the project was open, so nothing more is saved here: it may hold every earlier step. Close the project and open it again to carry on.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
@@ -296,6 +304,20 @@ export function historyText(history: HistoryFile, revision: number | undefined):
 export function historyRevision(file: HistoryFile | null): number {
   const r = file?.revision;
   return Number.isSafeInteger(r) && r! >= 0 ? r! : 0;
+}
+
+/**
+ * History's file as opening and recovery read it (#6424): its text, null when there is none, or false when it is there but
+ * can't be read just now (denied, a disk error) or holds nothing (emptied by a sync, say). The app never writes it empty.
+ */
+export async function readHistoryFile(path: string): Promise<string | null | false> {
+  try {
+    const text = await fs.readFile(path, 'utf8');
+    perf.count('files.read');
+    return text.trim() ? text : false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : false;
+  }
 }
 
 /** A file's text, or null when it is not there. Any other failure to read it is thrown: never taken for no file. */

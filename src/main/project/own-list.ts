@@ -1,0 +1,73 @@
+/**
+ * History's file in a session that opened without one (#6424). Nothing tells a list never written from one moved away
+ * for a moment, so the session starts History again and knows each list it writes by its content: any other file found in
+ * its place is one that came back, which may hold every earlier step and is never written over.
+ */
+import { promises as fs } from 'node:fs';
+import { sha } from './fsutil';
+import { SETTLE_MS } from './settled-scan';
+import { lookAt, readFileAt, stampOf, statTrusted } from './stable-read';
+
+/** How many of the lists it wrote last a session knows: the one on disk, and any a write that failed may have left. */
+const KNOWN_LISTS = 8;
+
+export class OwnList {
+  private written: string[] = [];
+  /** The stat of the file last read as this session's own, once it can stand for its bytes. */
+  private seen: string | null = null;
+
+  /** `before`: the revision of the list the project last recorded, which is the one that may come back (0 for none). */
+  constructor(
+    private readonly path: string,
+    readonly before: number
+  ) {}
+
+  /** The hashes of the lists this session wrote, the latest last. */
+  get hashes(): readonly string[] {
+    return this.written;
+  }
+
+  /** Told before `text` takes the list's place, so a look while it lands knows it too. */
+  writing(text: string): void {
+    this.written = [...this.written, sha(text)].slice(-KNOWN_LISTS);
+  }
+
+  /** Whether the list is this session's (or not there), one that came back, or can't be read to tell just now. */
+  async look(): Promise<'own' | 'back' | 'unknown'> {
+    const now = Date.now();
+    const st = await lookAt(this.path);
+    if (st === 'missing') return 'own';
+    if (st === 'failed') return 'unknown';
+    if (stampOf(st) === this.seen) return 'own';
+    const read = await readFileAt(this.path);
+    if (read === 'missing') return 'own';
+    if (typeof read === 'string') return 'unknown';
+    if (!this.written.includes(sha(read.bytes))) return 'back';
+    this.seen = read.stamp === stampOf(st) && statTrusted(st, now, SETTLE_MS) ? read.stamp : null;
+    return 'own';
+  }
+}
+
+/**
+ * What the project held as it opened with no list naming it (#6424): the versions in History's store, by hash, and the
+ * imported files in static/assets/, by name. Any may be a step's of a list moved away or set aside, so none is collected
+ * or freed. Null where the folder could not be listed: everything in it is kept.
+ */
+export interface Unlisted {
+  blobs: ReadonlySet<string> | null;
+  assets: ReadonlySet<string> | null;
+}
+
+export async function unlistedIn(blobDir: string, assetDir: string): Promise<Unlisted> {
+  const names = (dir: string) => fs.readdir(dir).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : null));
+  const [blobs, assets] = await Promise.all([names(blobDir), names(assetDir)]);
+  return {
+    blobs: blobs && new Set(blobs.flatMap((n) => /^([a-f0-9]{64})\.json$/.exec(n)?.[1] ?? [])),
+    assets: assets && new Set(assets)
+  };
+}
+
+/** Whether `name` is one of those kept in case a list that isn't here names it. */
+export function keptUnlisted(unlisted: Unlisted | null, kind: keyof Unlisted, name: string): boolean {
+  return !!unlisted && (unlisted[kind]?.has(name) ?? true);
+}

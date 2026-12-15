@@ -85,6 +85,7 @@ import {
 import { perf, timed } from '../perf';
 import { type Published, recordReopen, type ReopenMemo, reopenPublished } from './reopen-record';
 import { absent, handleStamp, isMissing, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import type { OwnList } from './own-list';
 import { foldName } from './snapshot-inventory';
 import type {
   ActiveRunInfo,
@@ -221,7 +222,7 @@ export interface WritesHost {
   arrivingUnknown: boolean | null;
   designPuts: number;
   failedSave: { label: string; message: string } | null;
-  finishSave: (documents: StagedWrite[], files: Array<{ path: string; data: string }>) => Promise<void>;
+  finishSave: (documents: StagedWrite[], files: Array<{ path: string; data: string; still?: () => Promise<boolean> }>) => Promise<void>;
   gcCountdown: number;
   generate: (state: ProjectState, instrument: boolean, today?: string, at?: number) => Map<string, string>;
   generated: GeneratedManifest;
@@ -299,7 +300,6 @@ export interface WritesHost {
   runMarker: (before: Map<string, string>, docs: Map<string, string>) => Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }>;
   saveCopy: (path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null) => Promise<void>;
   savedCopies: SavedCopy[];
-  savedRevision: number;
   seenHash: (abs: string, looked?: Looked) => Promise<string | undefined>;
   readonly seenOnDisk: Map<string, { stamp: string; hash: string; written?: true }>;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
@@ -308,8 +308,9 @@ export interface WritesHost {
   state: ProjectState;
   stillOwner: () => Promise<boolean>;
   storeBlobs: (blobs: Map<string, string>) => Promise<void>;
-  /** History's file could not be read as the project opened (#6424): a change never writes it. */
-  readonly historyUnread: boolean;
+  /** History's list, in a session that opened without one (#6424). */
+  readonly ownList: OwnList | null;
+  listStillOwn: () => Promise<boolean>;
   /** The revision History's file was written at as the session last read or wrote it (#6532). */
   listedRevision: number;
   sweepSoon: () => void;
@@ -626,9 +627,6 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     planned = { ...planned, history: rest };
   } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
-  // History's file as the change leaves it: never written over one that could not be read as the project opened
-  // (#6424), which may hold every earlier step. The change's step is kept in memory then, its revision recorded alone.
-  const listed = planned && !session.historyUnread ? planned.history : null;
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
   const guard = opts.guard;
@@ -780,15 +778,27 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       // versions, History and revision to take their places and the journal to go; a failure to finish them still
       // says the project must be reopened. One with no journal has only its revision to record, so that comes first.
       if (journaled) announce();
+      const listed = planned ? historyText(planned.history, session.revision) : null;
+      if (listed !== null) session.ownList?.writing(listed);
       await session.finishSave(staged, [
         ...session.blobWrites(blobs),
         // A change that records History records its revision there (HistoryFile.revision): one file and folder fewer to flush.
-        ...(listed ? [{ path: session.local('history', 'history.json'), data: historyText(listed, session.revision) }] : []),
+        // Not over a list that came back since the save began (#6424): the change stands, its revision recorded alone.
+        ...(listed !== null
+          ? [
+              {
+                path: session.local('history', 'history.json'),
+                data: listed,
+                ...(session.ownList ? { still: () => session.listStillOwn() } : {})
+              }
+            ]
+          : []),
         ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-        ...(listed ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
+        ...(listed !== null && !session.ownList
+          ? []
+          : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
-      session.savedRevision = session.revision;
-      if (listed) session.listedRevision = session.revision;
+      if (listed !== null) session.listedRevision = session.revision;
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));
@@ -844,12 +854,17 @@ export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schema
 /**
  * The end of a save, once the preview has its update: the versions its journal carries, the History that names them
  * and the revision (`files`, flushed together) take their places after the documents (`documents`, in place already),
- * then every folder a file of the save was renamed in is flushed, together, before its journal goes.
+ * then every folder a file of the save was renamed in is flushed, together, before its journal goes. A file with a
+ * `still` that says no as it is about to take its place is left out.
  */
-export async function finishSave(session: WritesHost, documents: StagedWrite[], files: Array<{ path: string; data: string }>) {
+export async function finishSave(
+  session: WritesHost,
+  documents: StagedWrite[],
+  files: Array<{ path: string; data: string; still?: () => Promise<boolean> }>
+) {
   const staged = await stageWrites(files);
   try {
-    for (const f of staged) await f.replace();
+    for (const [i, f] of staged.entries()) await f.replace(files[i].still);
     await syncStaged([...documents, ...staged]);
   } finally {
     await Promise.all(staged.map((f) => f.discard()));
@@ -869,12 +884,12 @@ export async function writeJournal(
   );
 }
 
-/** A journal as written: one that History couldn't be read for (#6424) never has its History installed by recovery. */
+/** A journal as written: in a session that opened without History's file (#6424), it names the lists that are its own. */
 function journalText(session: WritesHost, j: Omit<Journal, 'schemaVersion'>): string {
   return toJson({
     schemaVersion: SCHEMA_VERSION,
     ...j,
-    ...(j.history && session.historyUnread ? { historyHeld: true as const } : {})
+    ...(j.history && session.ownList ? { ownLists: session.ownList.hashes } : {})
   } satisfies Journal);
 }
 
@@ -2046,5 +2061,4 @@ export async function saveLocalState(session: WritesHost) {
 
 export async function writeRevision(session: WritesHost, revision: number) {
   await atomicWrite(session.local('state.json'), toJson({ revision }));
-  session.savedRevision = revision;
 }

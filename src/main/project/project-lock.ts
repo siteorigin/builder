@@ -38,6 +38,12 @@ export class ThemeUnavailableError extends ProjectFormatError {
   }
 }
 
+/**
+ * History's file is there but can't be read just now (#6424), or is an earlier list than the one last saved (#6532): the
+ * project opens read-only instead, so no change is made that its steps don't know of.
+ */
+export class HistoryUnavailableError extends ProjectFormatError {}
+
 // ---------------------------------------------------------------------------
 // Project lock
 // ---------------------------------------------------------------------------

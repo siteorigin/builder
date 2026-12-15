@@ -13,7 +13,7 @@ import { adoptionProblem, themeRepairable, type ThemeAdoption } from '../packs/m
 import { lockPins } from '../packs/kept-releases';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
 import { aroundChosen, notAProject } from '../near-project';
-import { NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError } from '../project/session';
+import { HistoryUnavailableError, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError } from '../project/session';
 import { otherProjectIn, replacedReopenMessage } from '../project/replaced-project';
 import { MANIFEST_FILE, InconsistentProjectError, ProjectFormatError } from '../project/documents';
 import { trustSummary } from '../project/trust-summary';
@@ -423,26 +423,32 @@ export class ProjectOpening {
       trace('open', `could not be read after ${Date.now() - began}ms: ${(e as Error)?.constructor?.name ?? 'Error'}: ${traced(e)}`);
       const replacedBy = (e as { replacedBy?: string }).replacedBy;
       if (replacedBy !== undefined) return { ok: false, message: replacedReopenMessage(replacedBy, asked) };
-      // A project another app is editing, or whose theme is not here, opens for inspection instead (spec 16.6, 18.1).
+      // A project another app is editing, whose theme is not here, or whose History can't be gone on from just now
+      // (#6424), opens for inspection instead (spec 16.6, 18.1).
       const locked = e instanceof ProjectLockedError;
-      if (locked || e instanceof ThemeUnavailableError) {
+      const unread = e instanceof HistoryUnavailableError;
+      if (locked || unread || e instanceof ThemeUnavailableError) {
         try {
           session = await ProjectSession.openReadOnly(dir, {
             reason: locked
               ? `${e.message} It is open read-only here. If that app is no longer running, unlock the project to edit it.`
-              : `${e.message} It is open read-only.`,
+              : unread
+                ? e.message
+                : `${e.message} It is open read-only.`,
             canUnlock: locked,
             lockToken: locked ? e.owner.token : undefined,
-            ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
+            ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {}),
+            ...(unread ? { preview: e.message } : {})
           });
           // A theme the catalogue could bring (#4993): its lock records the copy, and no theme the app ships has its ID,
           // unless that is a newer release SiteOrigin signed, which the project may be updated to (#5459).
           if (e instanceof ThemeUnavailableError && themeRepairable(session.state)) session.readOnly!.themeMissing = true;
         } catch (again) {
-          // Behind another app's lock, a damaged file is what really stops the project opening.
-          if (locked && again instanceof ProjectFormatError && again.damaged)
+          // Behind another app's lock or an unreadable History, a damaged file is what really stops the project opening.
+          if ((locked || unread) && again instanceof ProjectFormatError && again.damaged)
             return this.peers.damaged.damagedProject(dir, again.damaged, inFolder(again.message, dir));
-          return { ok: false, message: inFolder(e.message, dir) };
+          // Not open after all, so never said to be, read-only or not.
+          return { ok: false, message: inFolder(unread ? (again as Error).message : e.message, dir) };
         }
       } else if (e instanceof ProjectFormatError) {
         if (e.damaged) return this.peers.damaged.damagedProject(dir, e.damaged, inFolder(e.message, dir));

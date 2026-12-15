@@ -17,7 +17,8 @@ import { projectDisplayName } from '@shared/project-name';
 import type { ProjectState } from '@shared/types';
 import { otherProjectIn, replacedInfo } from './replaced-project';
 import type { ReadOnlyInfo } from './session-types';
-import { LOCAL_DIR } from './session-shared';
+import { HISTORY_RETURNED, LOCAL_DIR } from './session-shared';
+import type { OwnList } from './own-list';
 import {
   claimLock,
   createExclusive,
@@ -88,11 +89,14 @@ export interface LockHost {
   folderGone: boolean;
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
+  listStillOwn: () => Promise<boolean>;
   local: (...parts: string[]) => string;
   noteReplaced: (other: string, claimed?: boolean) => Promise<void>;
   lockOwner: string | null;
   lockState: 'none' | 'held' | 'released';
   lockToken: string | null;
+  /** History's list, in a session that opened without one (#6424). */
+  readonly ownList: OwnList | null;
   readOnly: ReadOnlyInfo | null;
   refreshLock: () => Promise<'mine' | 'lost' | 'unknown'>;
   scanned: Map<string, ScannedDoc> | null;
@@ -248,7 +252,8 @@ export async function acquireLock(
 
 /**
  * Before a write: is this session still the lock's owner? Only a lock positively read back as this session's own
- * says yes. A takeover found here makes the session read-only at once; anything inconclusive says no.
+ * says yes. A takeover found here makes the session read-only at once; anything inconclusive says no. So does a History
+ * list found back in a session that opened without one (listStillOwn).
  *
  * Inside a command (or while one runs), that command's claim on the lock generation covers the check. Called from
  * outside one (the preview, an export, the workspace save), it holds the claim just for the check.
@@ -258,8 +263,25 @@ export async function stillOwner(session: LockHost): Promise<boolean> {
   if (session.lockState === 'none') return true;
   if (session.lockState !== 'held') return false;
   // Only the command itself, or the heartbeat, moves the lock's time.
-  if (session.fence) return (await session.checkLock(session.fence.claimed, false)) === 'mine';
-  return (await session.withOwnClaim((claimed) => session.checkLock(claimed, false))) === 'mine';
+  const lock = session.fence
+    ? await session.checkLock(session.fence.claimed, false)
+    : await session.withOwnClaim((claimed) => session.checkLock(claimed, false));
+  return lock === 'mine' && (await session.listStillOwn());
+}
+
+/**
+ * Whether History's file may be written: in a session that opened without one (#6424), only while none but its own is
+ * there. One that came back makes the session read-only at once, as a takeover does, so nothing is saved, collected or
+ * recorded against a History that isn't the one on disk. One that can't be read to tell just now says no.
+ */
+export async function listStillOwn(session: LockHost): Promise<boolean> {
+  const look = (await session.ownList?.look()) ?? 'own';
+  if (look === 'back' && !session.readOnly) {
+    session.readOnly = { reason: HISTORY_RETURNED, preview: HISTORY_RETURNED, canUnlock: false };
+    session.emit('lock-lost');
+    session.emit('history');
+  }
+  return look === 'own';
 }
 
 /** Run `fn` holding this lock generation's claim (`claimed`: it could be had), one user in this app at a time. */
