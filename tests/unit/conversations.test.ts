@@ -2083,9 +2083,8 @@ describe('forking a conversation (#5166)', () => {
         /no longer kept/
       );
       expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(await before);
-      // No branch was recorded for it (no History was written at all).
-      const historyFile = join(env.dir, '.siteorigin', 'history', 'history.json');
-      expect(existsSync(historyFile) ? (history(env.dir).branches ?? {}) : {}).toEqual({});
+      // The new project's History still names no branch.
+      expect(history(env.dir).branches).toBeUndefined();
       // The latest reply always can.
       const latest = await env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parenta2', requireDesign: true });
       expect(latest.designState?.baseStateRef).toMatch(/^[a-f0-9]{64}$/);
@@ -2177,7 +2176,7 @@ describe('forking a conversation (#5166)', () => {
       const release = hold(env.orch);
       const forking = env.orch.forkConversation('c_parent', undefined, () => current);
       // The parent, open in the editor, became a branch as the fork was asked for.
-      await until(() => existsSync(join(env.dir, '.siteorigin', 'history', 'history.json')), 'the parent to become a branch');
+      await until(() => !!history(env.dir).branches?.c_parent, 'the parent to become a branch');
       expect(Object.keys(history(env.dir).branches!)).toEqual(['c_parent']);
       current = false;
       release();
