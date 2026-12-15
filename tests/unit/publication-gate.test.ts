@@ -306,6 +306,66 @@ describe('publication gate', () => {
       return { ...vite, told };
     }
 
+    it('ignores the late change for the route module Vite just loaded, but not a new route at that number', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      const client = '.svelte-kit/generated/dev/client/';
+      mkdirSync(file(client + 'nodes'), { recursive: true });
+      const rel = client + 'nodes/4.js';
+      const path = file(rel);
+      const id = path.split(sep).join('/');
+      const report = () => {
+        gate.primeClientModule(id);
+        vite.watcher.emit('change', path);
+        vite.watcher.emit('all', 'change', path);
+      };
+      writeFileSync(path, 'export { default } from "/src/routes/about/+page.svelte"');
+      report();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.told).toEqual([]);
+      expect(vite.messages()).toEqual([]);
+      writeFileSync(path, 'export { default } from "/src/routes/a-workshop/+page.svelte"');
+      report();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.told).toEqual([`change ${rel}`]);
+      expect(vite.messages()).toEqual([[path]]);
+    });
+
+    it('keeps a first navigation through late reports of the route options, then takes a real change to them', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      mkdirSync(file('src/routes/about'), { recursive: true });
+      for (const rel of ['src/routes/+layout.js', 'src/routes/about/+page.js']) {
+        writeFileSync(file(rel), 'export const prerender = true');
+        const id = file(rel).split(sep).join('/');
+        gate.primeClientModule(id + '?t=111');
+        vite.watcher.emit('change', id);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(vite.messages()).toEqual([]);
+      }
+      const path = file('src/routes/about/+page.js');
+      writeFileSync(path, 'export const prerender = false');
+      vite.watcher.emit('change', path);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toEqual([[path]]);
+    });
+
+    it('only treats SvelteKit’s own startup modules as already reported, and only briefly', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      const client = '.svelte-kit/generated/dev/client/';
+      mkdirSync(file(client), { recursive: true });
+      for (const rel of ['src/lib/A.svelte', client + 'app.js', client + 'matchers.js']) {
+        if (rel.startsWith(client)) writeFileSync(file(rel), 'export {}');
+        gate.primeClientModule(file(rel).split(sep).join('/'));
+        vite.watcher.emit('all', 'change', file(rel));
+      }
+      expect(vite.told).toEqual(['change src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.lateMs);
+      vite.watcher.emit('all', 'change', file(client + 'app.js'));
+      expect(vite.told.at(-1)).toBe('change ' + client + 'app.js');
+    });
+
     it('reports a change the editor made at its release, as the watcher would, without waiting for the watcher', async () => {
       const gate = createPublicationGate({ root, ignored: () => false });
       const vite = knowing(gate);

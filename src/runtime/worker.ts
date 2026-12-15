@@ -214,6 +214,9 @@ function clientManifestPlugin(dir: string, external: string | null, held: Public
   return {
     name: 'siteorigin-client-manifest-freshness',
     enforce: 'pre',
+    transform(_code, id) {
+      held.primeClientModule(id);
+    },
     configureServer(s) {
       let previousStamp = stamp();
       let previousRoutes = routes();

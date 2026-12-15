@@ -13,8 +13,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { PREVIEW_RELOAD_WAIT_MS } from '@shared/preview-start';
+import { PREVIEW_CLIENT_DIRECTORY } from './preview-ready';
 
 /** The watcher's file events: these wait while a batch is held. */
 const FILE_EVENTS = new Set(['add', 'change', 'unlink', 'addDir', 'unlinkDir', 'all']);
@@ -132,6 +133,7 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
    * still holds the same bytes (or is still gone).
    */
   const reported = new Map<string, { event: 'change' | 'unlink'; content: string; until: number }>();
+  const root = opts.root.split(sep).join('/').replace(/\/$/, '');
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * The waiting events may not be a whole batch: a hold ran out with the batch maybe still landing. The page is then
@@ -366,14 +368,32 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
    */
   function repeat(event: string, path: unknown): boolean {
     if (typeof path !== 'string') return false;
-    const r = reported.get(path);
+    const abs = sep === '\\' ? path.replaceAll('/', sep) : path;
+    const r = reported.get(abs);
     if (!r) return false;
-    if (r.until > Date.now() && event === r.event && contentOf(path) === r.content) return true;
-    reported.delete(path);
+    if (r.until > Date.now() && event === r.event && contentOf(abs) === r.content) return true;
+    reported.delete(abs);
     return false;
   }
 
   return {
+    /**
+     * The watcher can report SvelteKit's startup writes after the first page has loaded, reloading it mid-click.
+     * Count Vite's first read of each generated route module before the first edit as its report. A rewrite that
+     * gives a route number to a different page is news, even if Vite reads the new file before the event arrives.
+     */
+    primeClientModule(id: string) {
+      if (opened || !id.startsWith(root)) return;
+      const rel = id.slice(root.length).split('?')[0];
+      if (rel.startsWith(PREVIEW_CLIENT_DIRECTORY)) {
+        if (!/^(?:app|matchers|nodes\/\d+)\.js$/.test(rel.slice(PREVIEW_CLIENT_DIRECTORY.length))) return;
+      } else if (!/^\/src\/routes\/(?:[^/]+\/)*\+(?:layout|page)\.js$/.test(rel) || rel.includes('/../')) return;
+      const abs = join(opts.root, rel);
+      if (reported.has(abs)) return;
+      const content = contentOf(abs);
+      if (content && content !== 'missing') reported.set(abs, { event: 'change', content, until: Date.now() + GATE_LIMITS.lateMs });
+    },
+
     /** Vite's `server.hotUpdateEnvironments`: holds each file's update while a batch's updates are gathered. */
     hotUpdateEnvironments(viteServer: unknown, hmr: Hmr): Promise<void> {
       const all = () =>
