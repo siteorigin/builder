@@ -10,12 +10,13 @@ import type { HistoryFile } from './session-types';
 import { SETTLE_MS } from './settled-scan';
 import { lookAt, readFileAt, stampOf, statTrusted } from './stable-read';
 
-/** How many of the lists it wrote last a session knows: the one on disk, and any a write that failed may have left. */
+/** How many of the lists it wrote last a save's journal names: the one on disk, and any a write that failed may have left. */
 const KNOWN_LISTS = 8;
 
 export class OwnList {
-  private written: string[] = [];
-  /** The hash of the file last found in the list's place, so no number of writes that fail makes it a stranger. */
+  /** The hash of every list this session wrote, oldest first: an earlier one of its own is never one that came back. */
+  private readonly written = new Set<string>();
+  /** The hash of the file last found in the list's place, so no number of writes that fail leaves it out of `hashes`. */
   private there: string | null = null;
   /** The stat of the file last read as this session's own, once it can stand for its bytes. */
   private seen: string | null = null;
@@ -41,14 +42,18 @@ export class OwnList {
     return back !== null && (this.awaited === null || (listed !== null && back === this.known)) ? back : this.awaited;
   }
 
-  /** The hashes of the lists that are this session's. */
+  /** The hashes of this session's lists that may be in place, for a save's journal (Journal.ownLists). */
   get hashes(): readonly string[] {
-    return this.there === null ? this.written : [...new Set([this.there, ...this.written])];
+    const last = [...this.written].slice(-KNOWN_LISTS);
+    return this.there === null || last.includes(this.there) ? last : [this.there, ...last];
   }
 
   /** Told before `text` takes the list's place, so a look while it lands knows it too. */
   writing(text: string): void {
-    this.written = [...this.written, sha(text)].slice(-KNOWN_LISTS);
+    const hash = sha(text);
+    // Written again, it is the latest.
+    this.written.delete(hash);
+    this.written.add(hash);
   }
 
   /** Whether the list is this session's (or not there), one that came back, or can't be read to tell just now. */
@@ -64,7 +69,7 @@ export class OwnList {
     // Emptied, it is no list, as opening reads it (readHistoryFile).
     if (!read.bytes.toString('utf8').trim()) return 'unknown';
     const hash = sha(read.bytes);
-    if (!this.hashes.includes(hash)) {
+    if (!this.written.has(hash)) {
       this.returnedAt = revisionOf(read.bytes);
       return 'back';
     }

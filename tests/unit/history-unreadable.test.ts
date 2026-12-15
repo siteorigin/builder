@@ -590,6 +590,45 @@ describe('opening while History can’t be read', () => {
     expect(again.conflicts).toEqual([]);
   });
 
+  it('records what a save removed though the list was found back while it was at work', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_new1', 'New')).ok).toBe(true);
+    const inner = s as unknown as { removeCanonical(path: string): Promise<void>; listStillOwn(): Promise<boolean> };
+    const real = inner.removeCanonical.bind(s);
+    let found: boolean | null = null;
+    inner.removeCanonical = async (path) => {
+      restore();
+      // As the preview asks, outside the command at work.
+      found = await inner.listStillOwn();
+      return real(path);
+    };
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    expect(found).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('never takes an earlier list of its own for one that came back, however many it wrote since', async () => {
+    const { dir, list } = await project();
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    const s = await open(dir);
+    expect((await edit(s, 'en_many0', 'N0')).ok).toBe(true);
+    const first = readFileSync(list);
+    for (let i = 1; i <= 10; i++) expect((await edit(s, `en_many${i}`, `N${i}`)).ok).toBe(true);
+    const last = readFileSync(list);
+    writeFileSync(list, first);
+    await close(s);
+    expect(s.readOnly).toBeNull();
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, last);
+    expect((await open(dir)).historyInfo().undoLabel).toBe('New N10');
+  }, 30_000);
+
   it('still tells a document a sync removed as it put the list back, though it was read again meanwhile', async () => {
     const { dir, list } = await project();
     const restore = lose(list, 'removed');

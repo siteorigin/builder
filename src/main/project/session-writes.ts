@@ -314,6 +314,8 @@ export interface WritesHost {
   listStillOwn: () => Promise<boolean>;
   /** The revision History's file was written at as the session last read or wrote it (#6532). */
   listedRevision: number | null;
+  readonly docsAtReturn: ReadonlyMap<string, string> | null;
+  keepAtReturn: () => void;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -743,6 +745,8 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
         if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun)
           session.activeRun = { ...session.runCheckpoint(opts.checkpointRun, session.activeRun.conversationId), stepped: true };
+        // A list found back meanwhile (by the preview, say) kept the documents from before these.
+        if (session.docsAtReturn) session.keepAtReturn();
         return session.publishGenerated(false, generated);
       });
       // The project files it moves with them, once the documents are in place: a crash from here on finishes them. An

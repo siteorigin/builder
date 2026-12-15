@@ -4774,6 +4774,7 @@ type SessionSees = {
   listStillOwn: ProjectSession['listStillOwn'];
   lockStillMine: ProjectSession['lockStillMine'];
   keepAtReturn: ProjectSession['keepAtReturn'];
+  docsAtReturn: ProjectSession['docsAtReturn'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
