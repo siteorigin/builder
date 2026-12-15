@@ -595,6 +595,26 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await page.keyboard.press('Escape');
   });
 
+  it('opens a colour whose link is lost at its Link to, and sends a pair only an element makes to Elements (#6742)', async () => {
+    const pane = page.locator('#site-styles-panel-tok-color');
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.overrides = { ...s.tokens.overrides, 'color.accent': { token: 'color.gone' } };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('#site-styles-row-tok-color').click();
+    await pane.locator('[data-token-id="color.accent"] [data-color-pick]').press('Enter');
+    // Nothing else to begin with: focus goes to the select that gives it a colour again.
+    await expect.poll(() => focused('.color-pop .ss-pick-link select')).toBe(true);
+    await page.keyboard.press('Escape');
+
+    // Paragraphs given the page's own colour: the one failing pair is in Elements, and the summary goes there.
+    const p = createStarterState('business', 'Test Studio', false);
+    p.tokens.elementDefaults = { p: { color: { token: 'color.background' } } };
+    // Mounted again, the panel opens on Colors, the section last open.
+    await page.evaluate(`window.mount(${JSON.stringify(p)}, ${PANEL_DEFAULTS.right})`);
+    await pane.getByRole('button', { name: /Show the first/ }).click();
+    await expect.poll(() => focused('[data-element-field="p:color"]')).toBe(true);
+  });
+
   it('land on a control already in view without scrolling the theme card under the section’s head (#5217)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
     const brand = 'button[data-color-pick]';

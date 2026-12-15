@@ -778,21 +778,55 @@ export function ContrastFlags({
   );
 }
 
+/** Each colour's pairs, as its row speaks for them (a secondary button that takes the text around it counts for the text). */
+const rowsOf = new WeakMap<ContrastModel, Map<string, Set<string>>>();
+const pairsOfRows = (model: ContrastModel) => {
+  let out = rowsOf.get(model);
+  if (!out) {
+    out = new Map(model.tokens.filter((t) => t.group === 'color').map((t) => [t.id, rowPairIds(model, t.id)] as const));
+    rowsOf.set(model, out);
+  }
+  return out;
+};
+
+/** Whether a linked colour comes to the same colour as a ground it fails on: a link to break, not a shade to take. */
+const tiedPair = (model: ContrastModel, r: FailingPair) =>
+  bgTokens(r.pair).some((id) => id !== r.pair.fg && rootOf(model, id) === rootOf(model, r.pair.fg));
+const isTied = (model: ContrastModel, fg: string) =>
+  model.results.some((r) => isFailing(r) && r.pair.fg === fg && !r.pair.id.startsWith(ELEMENT_PAIR_PREFIX) && tiedPair(model, r));
+
+/**
+ * The colour whose nearest readable shade fixes a failing pair, for Colors: as shadeOwner, and also a colour the pair
+ * takes through the text around it (Primary text, for a secondary button that follows it), so its shade is offered once.
+ */
+function pickShadeOwner(model: ContrastModel, r: PairResult): string | null {
+  const explicit = [r.pair.fg, ...bgTokens(r.pair)].map((id) => rootOf(model, id));
+  const through = [...pairsOfRows(model)].filter(([, ids]) => ids.has(r.pair.id)).map(([id]) => id);
+  const ids = [...new Set([...explicit, ...through])].filter((id) => shadeFor(model, id));
+  return ids.sort((a, b) => failingFor(model, b).length - failingFor(model, a).length)[0] ?? null;
+}
+
 /**
  * The colour to change for a failing pair, so the problem is said, and fixed, in one place: the colour whose nearest
  * shade fixes it (Brand, over the text on it), else the text colour a readable offer sets, else the colour only it can
- * move (the text, for brand-coloured links), else the background the text sits on.
+ * move (the text, for brand-coloured links), else the background the advice names. Always one of Colors' rows.
  */
 export function fixOwner(model: ContrastModel, r: FailingPair): string {
-  const known = (id: string) => model.tokens.some((t) => t.id === id);
-  const shade = shadeOwner(model, r);
-  if (shade) return shade;
+  const isRow = (id: string) => model.tokens.some((t) => t.id === id && t.group === 'color');
+  // A colour linked to a ground it is drawn on (Errors to Page background): only its own colour parts them, so every
+  // pair it fails is its own, whatever a shade of the colour it follows would do for the rest.
+  if (isRow(r.pair.fg) && isTied(model, r.pair.fg)) return r.pair.fg;
+  const shade = pickShadeOwner(model, r);
+  if (shade && isRow(shade)) return shade;
   const offer = model.offers.get(r.pair.id);
-  if (offer && known(offer.token)) return offer.token;
+  if (offer && isRow(offer.token)) return offer.token;
+  const grounds = bgTokens(r.pair).filter((id) => id !== r.pair.fg);
   const fg = rootOf(model, r.pair.fg);
-  if (r.pair.fixable === false) return known(fg) ? fg : r.pair.fg;
-  const ground = rootOf(model, bgTokens(r.pair).find((id) => id !== r.pair.fg) ?? r.pair.fg);
-  return known(ground) ? ground : known(fg) ? fg : r.pair.fg;
+  // Text and ground that come to the same colour (Errors linked to the page background) only part by breaking the link.
+  const same = grounds.some((id) => rootOf(model, id) === fg);
+  if (r.pair.fixable === false || !grounds.length || same) return isRow(fg) && !same ? fg : r.pair.fg;
+  // The ground as the advice names it (ChangeInstead), not the colour it follows.
+  return grounds.find(isRow) ?? r.pair.fg;
 }
 
 const owners = new WeakMap<ContrastModel, Map<string, FailingPair[]>>();
@@ -844,31 +878,48 @@ export function ContrastFix({
   const shade = useShade(model, tokenId);
   const failing = contrastOwners(model).get(tokenId) ?? [];
   if (!failing.length) return null;
-  const byShade = !!shade && failing.some((r) => shadeOwner(model, r) === tokenId);
+  const byShade = !!shade && failing.some((r) => pickShadeOwner(model, r) === tokenId);
   const offers = byShade ? [] : offersFor(model, failing).filter((s) => s.token === tokenId);
+  // What the offers leave (a pair no readable text fixes beside one it does) still gets its own advice.
+  const offered = (r: FailingPair) =>
+    offers.some((s) => {
+      const o = model.offers.get(r.pair.id);
+      return (o && o.token === s.token && o.value === s.value) || s.after.some((a) => a.pair.id === r.pair.id && a.status === 'pass');
+    });
+  // Text and ground that come to one colour through a link: only giving this colour its own parts them, and once it has
+  // its own, the rest is said of that colour.
+  const tied = byShade ? undefined : failing.find((r) => r.pair.fg === tokenId && tiedPair(model, r));
+  const tiedTo = tied && bgTokens(tied.pair).find((id) => id !== tokenId && rootOf(model, id) === rootOf(model, tokenId));
+  const rest = byShade || tied ? [] : failing.filter((r) => !offered(r));
   // Text only its own colour can fix (brand-coloured links): which way to move it, and how far.
-  const own = byShade || offers.length ? [] : [...new Set(failing.filter((r) => r.pair.fixable === false).map((r) => r.pair.group))];
+  const own = [...new Set(rest.filter((r) => r.pair.fixable === false && rootOf(model, r.pair.fg) === tokenId).map((r) => r.pair.group))];
   return (
-    <div className="ss-contrast-flags ss-pick-contrast">
+    <div className="ss-contrast-flags ss-pick-contrast" tabIndex={-1}>
       <p className="ss-flag" id={`${id}-what`}>
         <TriangleAlert aria-hidden="true" />
         <span>{problemSentence(failing)}</span>
       </p>
       {byShade ? (
         <ShadeFix model={model} tokenId={tokenId} shade={shade!} onUse={onUse} describedBy={`${id}-what`} />
-      ) : offers.length ? (
-        offers.map((s) => <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own />)
       ) : (
         <>
+          {offers.map((s) => (
+            <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own />
+          ))}
+          {tiedTo && (
+            <p className="ss-contrast-note ss-contrast-lead">
+              It is linked to {labelOf(model, tiedTo)}, the color behind it. Choose its own color in Link to.
+            </p>
+          )}
           {own.map((group) => {
-            const r = failing.find((x) => x.pair.group === group)!;
+            const r = rest.find((x) => x.pair.group === group)!;
             return (
               <p key={group} className="ss-contrast-note ss-contrast-lead">
                 {wayText(directionFor(model, group), labelOf(model, tokenId), subjectOf(r.pair.use), r.min, true)}
               </p>
             );
           })}
-          <ChangeInstead model={model} results={failing} onJump={onJump} self={tokenId} />
+          <ChangeInstead model={model} results={rest} onJump={onJump} self={tokenId} />
         </>
       )}
     </div>
@@ -876,7 +927,10 @@ export function ContrastFix({
 }
 
 /** Whether a colour has any pair to show in its details (ContrastDetail renders nothing without one). */
-export const hasContrastDetail = (model: ContrastModel, tokenId: string) => rowPairIds(model, tokenId).size > 0;
+export const hasContrastDetail = (model: ContrastModel, tokenId: string) => {
+  const ids = rowPairIds(model, tokenId);
+  return model.results.some((r) => ids.has(r.pair.id));
+};
 
 /** Every pair a token belongs to, with its sample and ratio, for the row's details. Focus lands here from "Show all". */
 export function ContrastDetail({ model, tokenId }: { model: ContrastModel; tokenId: string }) {

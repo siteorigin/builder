@@ -127,7 +127,7 @@ import {
   type ContrastPair,
   type ForegroundSuggestion
 } from '@shared/contrast';
-import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
+import { ELEMENT_DEFAULT_LABELS, elementContrastPairs, elementOfPair } from '@shared/element-defaults';
 import { SiteElementsControls, type ElementLook, type ElementSampleKit } from './SiteElements';
 import './SiteStyles.css';
 import {
@@ -227,7 +227,8 @@ const COLOR_GROUPS: Array<{ label: string; ids: string[] }> = [
 const PICK_AT = {
   value: '.color-pop-hex',
   link: '.ss-pick-link select',
-  fix: '.ss-contrast-fix button',
+  // Its fix's button, or the advice itself when the fix is a way to move it rather than a button.
+  fix: '.ss-contrast-fix button || .ss-pick-contrast',
   contrast: '.ss-contrast-block'
 } as const;
 
@@ -3056,6 +3057,8 @@ function ThemedSiteStyles() {
         {/* Its own for each palette, as the value's field is: a choice begun in one never lands in the other. */}
         <select
           key={`link-${palette}`}
+          // A colour whose link is lost has nothing else to begin with: its picker opens here.
+          data-autofocus={d.lost ? true : undefined}
           className="select sm"
           value={d.ref ?? (d.textual ? TEXT_CHOICE : '')}
           onChange={(e) =>
@@ -3181,6 +3184,7 @@ function ThemedSiteStyles() {
           onPick={(next) => setShown(t.id, next, 'picker')}
           onPreview={(next) => previewPick(t.id, next)}
           onLiveText={(v) => liveShown(t.id, v)}
+          onType={(v) => setShown(t.id, v)}
           presets={colorPresets(t.id)}
           compactPresets
           label={label}
@@ -4640,7 +4644,13 @@ function ThemedSiteStyles() {
           contrast={contrast}
           otherContrast={otherContrast}
           revision={snap.revision}
-          onJump={(id, fix) => openColor(id, fix ? 'fix' : 'contrast')}
+          onJump={(id, fix, pairId) => {
+            // A pair only an element default makes: that element's colour, in Elements, as Project health goes there.
+            const element = pairId ? elementOfPair(pairId, { elementDefaults: elementTokens }, tokens) : null;
+            if (element)
+              return (setOpenElement(element), openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` }));
+            openColor(id, fix ? 'fix' : 'contrast');
+          }}
         />
         {[...COLOR_GROUPS, { label: 'Other colors', ids: colorIds.filter((id) => !COLOR_GROUPS.some((g) => g.ids.includes(id))) }]
           .map((g) => ({ ...g, list: g.ids.map(byId).filter((t): t is TokenDef => !!t && t.group === 'color') }))

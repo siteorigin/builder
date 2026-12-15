@@ -156,6 +156,7 @@ export function ColorPick({
   paint,
   onLive,
   onLiveText,
+  onType,
   row,
   alert,
   extras,
@@ -206,6 +207,11 @@ export function ColorPick({
   onLive?: (css: string | null) => void;
   /** Each value typed in the picker's field that could be saved, as it is typed, and null when it is put back. */
   onLiveText?: (css: string | null) => void;
+  /**
+   * A value typed in the picker's field, saved as typing is everywhere else (its own undo step, never merged with the
+   * picks around it, and never replaced by one still waiting), rather than as a pick. Without it, typing is a pick.
+   */
+  onType?: (css: string) => unknown;
   /**
    * The trigger as a whole row (a list of colours): the swatch, then this (a name, the value), one button that opens the
    * picker. `className` is then the row's.
@@ -410,6 +416,7 @@ export function ColorPick({
           extras={extras}
           compactPresets={!!compactPresets}
           onLiveText={onLiveText}
+          onType={onType}
           asked={asked}
           ask={ask}
           onClose={(refocus) => {
@@ -450,6 +457,7 @@ function ColorPopover({
   extras,
   compactPresets,
   onLiveText,
+  onType,
   asked,
   ask,
   onClose
@@ -477,6 +485,7 @@ function ColorPopover({
   extras?: PickExtras;
   compactPresets: boolean;
   onLiveText?: (css: string | null) => void;
+  onType?: (css: string) => unknown;
   /** Where OPEN_PICK_EVENT asked focus to go, taken once it is there. */
   asked: { current: string | null };
   /** Which request that was: a new one while open moves focus again. */
@@ -635,8 +644,15 @@ function ColorPopover({
     if (!placedAt) return;
     const want = asked.current;
     asked.current = null;
+    // A request may name fallbacks, the first that is there taken: "a fix's button || the advice itself".
     const el =
-      (want && box.current?.querySelector<HTMLElement>(want)) || box.current?.querySelector<HTMLElement>('[data-autofocus]') || null;
+      (want
+        ?.split('||')
+        .map((sel) => box.current?.querySelector<HTMLElement>(sel.trim()))
+        .find(Boolean) ??
+        null) ||
+      box.current?.querySelector<HTMLElement>('[data-autofocus]') ||
+      null;
     if (!el) return;
     const fold = el.closest('details');
     if (fold && !fold.open) fold.open = true;
@@ -728,8 +744,15 @@ function ColorPopover({
           const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button, select, [tabindex]') ?? [])].filter(
             (n) => n.tabIndex >= 0 && !(n as HTMLButtonElement).disabled && n.offsetParent
           );
-          const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
-          if (edge && document.activeElement !== edge) return;
+          // By place, not by identity: focus put on a part that is no stop (the contrast list) is past the edge too.
+          const at = document.activeElement;
+          const beyond = stops.some(
+            (n) =>
+              n !== at &&
+              !!at &&
+              !!(at.compareDocumentPosition(n) & (e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING))
+          );
+          if (beyond) return;
           e.preventDefault();
           flush();
           close.current(true);
@@ -910,7 +933,12 @@ function ColorPopover({
             errorClassName="color-pop-error"
             value={text ?? shown}
             ariaLabel={`${label} value`}
-            onSave={(v) => take(v)}
+            onSave={(v) => {
+              if (!onType) return take(v);
+              // Saved as typed, after any pick still waiting, so the picks never land on top of it.
+              flush();
+              return onType(v);
+            }}
             onLive={onLiveText}
           />
           {extras?.fix}
