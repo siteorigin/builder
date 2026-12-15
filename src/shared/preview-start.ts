@@ -48,6 +48,9 @@ export const PREVIEW_STEP_LIMIT_MS = 120_000;
  */
 export const PREVIEW_FIRST_PAGE = { timeoutMs: PREVIEW_STEP_LIMIT_MS - 40_000, requestMs: 30_000, answeredMs: 20_000 };
 
+/** A cold reload on Windows can take several seconds to fetch and hydrate a document even on loopback. */
+export const PREVIEW_RELOAD_WAIT_MS = 4000;
+
 /** A duration as the canvas and the details say it: “39 s”, “2 min 5 s”. */
 export function formatStepTime(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

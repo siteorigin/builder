@@ -62,11 +62,21 @@ try {
     const y = Math.max(r.y, box.y);
     return { x, y, width: Math.min(r.x + r.width, box.x + box.width) - x, height: Math.min(r.y + r.height, box.y + box.height) - y };
   };
-  /** The share of a picture's pixels in the editor's own blue, which its marks on the canvas are drawn in. */
+  /** The share of the picture covered by the editor's blue marks. On Windows, subpixel text smoothing puts
+   *  one or two blue pixels along letters even in the clean reference. Look for continuous strokes there. */
   const editorBlue = async (picture) => {
     const { data, info } = await sharp(picture).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const stroke = process.platform === 'win32' ? 3 : 1;
     let n = 0;
-    for (let i = 0; i < data.length; i += 3) if (data[i + 2] > data[i] + 60 && data[i + 2] > data[i + 1] + 25) n++;
+    for (let y = 0; y < info.height; y++) {
+      let run = 0;
+      for (let x = 0; x < info.width; x++) {
+        const i = (y * info.width + x) * 3;
+        run = data[i + 2] > data[i] + 60 && data[i + 2] > data[i + 1] + 25 ? run + 1 : 0;
+        if (run === stroke) n += stroke;
+        else if (run > stroke) n++;
+      }
+    }
     return n / (info.width * info.height);
   };
   /** How far apart two pictures of a region are, drawn small and grey: 0 is the same. */
@@ -171,9 +181,12 @@ try {
   copyFileSync(file, join(SHOTS, 'ai-screenshots-captured.png'));
   const blue = await editorBlue(file);
   const fromClean = await apart(file, clean);
+  const fromMarked = await apart(file, marked);
   console.log(
-    `  editor blue: ${(blue * 100).toFixed(3)}%; from the clean page: ${fromClean.toFixed(2)}, from the marked one: ${(await apart(file, marked)).toFixed(2)}`
+    `  editor blue: ${(blue * 100).toFixed(3)}%; from the clean page: ${fromClean.toFixed(2)}, from the marked one: ${fromMarked.toFixed(2)}`
   );
+  assert.ok((await editorBlue(clean)) < 0.0005, 'the clean page itself has no marks');
+  assert.ok(fromClean < fromMarked, 'the capture matches the clean page more closely than the selection');
   assert.ok(blue < 0.0005, 'none of the canvas marks are in it');
   assert.ok(fromClean < 1.5, 'it is the region dragged out, as the page shows it');
   const snap = await win.evaluate(() => window.builder.project.snapshot());

@@ -99,7 +99,7 @@ describe.skipIf(!browserInstalled)('a number an entry never gave (#2227)', { tim
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.builder = { platform: ${JSON.stringify(process.platform)} };</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);

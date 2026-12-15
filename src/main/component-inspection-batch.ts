@@ -99,6 +99,7 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
   let address: string | null = null;
   /** The load of `address` the frame reported: every later report must come from it. */
   let view: FrameView | null = null;
+  let mountError: string | null = null;
   let disposed = false;
   let queue: Promise<unknown> = Promise.resolve();
   /** The one message being waited for: settled by it, by its deadline, or by dispose. */
@@ -112,6 +113,17 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
     // Only the load of the preview asked for counts (an earlier one in the same frame says nothing of it).
     if (m.type === 'ready' && (!address || (m.payload as { path?: unknown }).path !== address)) return;
     view = viewAfter(m, view);
+    if (m.type === 'ready' && surface) {
+      const state = (m.payload as { preview?: PreviewState }).preview;
+      mountError = null;
+      if (!state?.mounted) {
+        shownFrom = null;
+        mountError = state?.error ? `The component could not be shown: ${state.error}` : 'The component could not be shown.';
+      } else {
+        // Every document starts in Edit, including one Vite reloaded between two widths.
+        void post(surface, 'mode', { mode: 'preview' }).catch(() => undefined);
+      }
+    }
     if (waiting?.accept(m)) waiting.done(m);
   };
 
@@ -275,29 +287,33 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
       release(previous);
       if (disposed || surface !== target) return closed();
       if (!ready) return fail('Timed out loading the component preview.');
-      const state = (ready.payload as { preview?: PreviewState }).preview;
-      if (!state?.mounted)
-        return fail(state?.error ? `The component could not be shown: ${state.error}` : 'The component could not be shown.');
+      if (mountError) return fail(mountError);
       shownFrom = from;
-      // Shown as visitors see it: what only the author sees in Edit (a button with nowhere to go) stays hidden.
-      void post(target, 'mode', { mode: 'preview' }).catch(() => undefined);
     }
-    const requestId = newSessionId();
-    const measured = await next(
-      (m) => m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === requestId,
-      PREVIEW_MEASURE_MS,
-      () =>
-        post(target, 'inspect', {
-          requestId,
-          width,
-          animations: true,
-          ...(measure?.readability ? { readability: true } : {}),
-          ...(measure?.gaps ? { gaps: true } : {}),
-          ...(deps.timing ? { timing: true } : {})
-        })
-    );
-    if (disposed || surface !== target) return closed();
-    if (!measured) return fail('Timed out measuring the component preview.');
+    // A reload interrupts an inspection. Ask the replacement document at the same width, with a fresh request
+    // so a late answer cannot count, and only the time left of this step.
+    const deadline = Date.now() + PREVIEW_MEASURE_MS;
+    let measured: BridgeMessage | null = null;
+    while (Date.now() < deadline) {
+      const requestId = newSessionId();
+      measured = await next(
+        (m) => m.type === 'ready' || (m.type === 'inspectResult' && m.payload.requestId === requestId),
+        deadline - Date.now(),
+        () =>
+          post(target, 'inspect', {
+            requestId,
+            width,
+            animations: true,
+            ...(measure?.readability ? { readability: true } : {}),
+            ...(measure?.gaps ? { gaps: true } : {}),
+            ...(deps.timing ? { timing: true } : {})
+          })
+      );
+      if (disposed || surface !== target) return closed();
+      if (mountError) return fail(mountError);
+      if (measured?.type !== 'ready') break;
+    }
+    if (measured?.type !== 'inspectResult') return fail('Timed out measuring the component preview.');
     // Said in the palette it was measured in, and never in one it was not.
     const report = withMeasuredScheme((measured.payload as { report?: unknown }).report, scheme) as
       { preview?: PreviewState; error?: unknown } | undefined;

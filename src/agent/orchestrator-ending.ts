@@ -193,8 +193,7 @@ export async function finish(
   }
   // The Help sections the reply was given from (#5810), as the path that ends with the model's answer passes them:
   // never a stopped or failed request's.
-  const cited =
-    (status === 'completed' || status === 'partial' || status === 'no-changes') && extra.helpSources ? extra.helpSources : [];
+  const cited = (status === 'completed' || status === 'partial' || status === 'no-changes') && extra.helpSources ? extra.helpSources : [];
   endRun({ status });
   if (!drafts.reverted && drafts.applied.length) {
     // The run's changes are kept: the project holds what those copies hold. A copy that cannot be removed is

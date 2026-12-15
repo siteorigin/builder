@@ -576,8 +576,8 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(made.has(join(dir, 'a', 'b'))).toBe(false);
     writeFileSync(join(dir, 'a', 'b', 'kept.txt'), 'edited');
     rmSync(join(dir, 'a', 'b', 'gone.txt'));
-    // Only its inode's change time moves.
-    fs.chmodSync(join(dir, 'a', 'b', 'mode.txt'), 0o600);
+    // Only its change time moves. Windows only honours the owner's write bit, so make the file read-only.
+    fs.chmodSync(join(dir, 'a', 'b', 'mode.txt'), 0o400);
     read.release();
     await vi.waitFor(() =>
       expect(events).toEqual(expect.arrayContaining([join('a', 'b', 'kept.txt'), join('a', 'b', 'mode.txt'), join('a', 'b')]))
@@ -988,9 +988,12 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     // Each told and gone at once: by the time their turn comes, a read of the folder finds none of them.
     for (let i = 0; i <= 1000; i++) made.get(dir)![0].emit('change', 'change', `burst-${i}.txt`);
     expect(events.filter((e) => e === null)).toEqual([]);
+    expect(new Set(events).size).toBe(1001);
     read.release();
     await ready;
-    await vi.waitFor(() => expect(events).toContain(null));
+    // The 1000 named changes ahead of it each check the disk, in order.
+    await vi.waitFor(() => expect(events).toContain(null), { timeout: 10_000 });
+    expect(events.filter((e) => e === null)).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 

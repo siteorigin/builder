@@ -14,12 +14,13 @@ import { clickPreview, copiesMade, eventually, scratch, step } from './harness.m
 
 const { WORK, SHOTS, cleanup } = scratch('make-it-my-own');
 // The app as built here, with Broadsheet beside the releases committed to this checkout (fixtures/reviewed-theme.ts).
-const appRoot = join(WORK, 'app');
-const made = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/reviewed-theme.ts', appRoot], {
-  encoding: 'utf8',
-  shell: process.platform === 'win32'
-});
-assert.equal(made.status, 0, made.stderr);
+const appRoot = join(WORK, 'Broadsheet Studio');
+const made = spawnSync(
+  process.execPath,
+  [join('node_modules', 'tsx', 'dist', 'cli.mjs'), '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/reviewed-theme.ts', appRoot],
+  { encoding: 'utf8', windowsHide: true, timeout: 120000 }
+);
+assert.equal(made.status, 0, made.error?.message ?? made.stderr);
 
 const session = new Session({ parentDir: WORK, appRoot });
 let passed = false;
@@ -185,6 +186,9 @@ try {
   };
 
   step('made the author’s own from its preview in Components');
+  // Inserting returns to the page and selects the placement. The project snapshot can arrive before that
+  // switch, when picking the card again would just close its preview.
+  await page().getByRole('button', { name: 'More actions for Split hero' }).waitFor();
   await openSection('Split hero');
   const offer = preview().locator('[data-preview-rebuild]');
   assert.equal(await offer.getAttribute('aria-disabled'), null);

@@ -129,7 +129,7 @@ describe.skipIf(!browserInstalled)('searching a reference field (#1521)', { time
           })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.builder = { platform: ${JSON.stringify(process.platform)} };</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);

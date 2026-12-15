@@ -368,29 +368,31 @@ export class Controller {
       await s.whileOwner(() => writeThumbReads(root, base, reads, undefined, spare));
     },
     // A token, base or Custom CSS stylesheet edited outside the app is what the preview shows, and no key says what is
-    // in it; nor does one for the private copy a project this app may not write to is previewed from.
+    // in it. A writable project in a long Windows path still owns its styles, even with a separate preview folder.
     ownStyles: () => {
       const s = this.session;
       const styles: readonly string[] = [...PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES];
-      return !!s && !s.readOnly && !this.previewStage.stage && !s.conflicts.some((c) => styles.includes(c.path));
+      return !!s && !s.readOnly && !s.conflicts.some((c) => styles.includes(c.path));
     },
     showsStyles: async ({ tokens, baseCss, globalCss }) => {
       const s = this.session;
-      if (!s || s.readOnly || this.previewStage.stage) return false;
-      // The preview server shows the project's file, or the editor's copy of it in the dev cache: both must be these.
+      if (!s || s.readOnly) return false;
+      // Check the files the server actually serves, including any overrides in its dev cache. A preview copy
+      // can still be catching up with a save in the project's folder.
+      const dir = this.previewStage.stage ?? s.dir;
       for (const [rel, want] of [
         [PREVIEW_PROJECT_STYLES[0], tokens],
         [PREVIEW_PROJECT_STYLES[1], baseCss],
         [PREVIEW_SITE_STYLES, globalCss]
       ] as const) {
-        for (const root of [s.dir, join(s.dir, '.siteorigin', 'cache', 'dev')]) {
+        for (const root of [dir, join(dir, '.siteorigin', 'cache', 'dev')]) {
           const got = await fs
             .readFile(safeJoin(root, rel), 'utf8')
-            .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' && root !== s.dir ? undefined : null));
+            .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' && root !== dir ? undefined : null));
           if (got !== undefined && got !== want) return false;
         }
       }
-      return true;
+      return this.session === s && !s.readOnly && (this.previewStage.stage ?? s.dir) === dir;
     },
     scheme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
   });

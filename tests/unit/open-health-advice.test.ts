@@ -172,11 +172,36 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
   it('works nothing out for an opening closed before its preview is forked', async () => {
     const { c, editor, fork } = await openProject();
     const sent = editor.sent.length;
+    // A background check (e.g. which saved versions match) finishes after the opening has been given up,
+    // but before close has finished with its session.
+    c.onSessionClosing = async () => {
+      c.broadcast();
+      expect(c.editorFeed()).toBeNull();
+    };
     await c.close();
     fork();
     await turns(10);
     expect(advised).toHaveLength(0);
     expect(editor.sent.length).toBe(sent);
+  });
+
+  it('sends the restored opening after a failed close, with its advice still held for the preview', async () => {
+    const { c, session, editor, fork } = await openProject();
+    const opening = c.openingKey;
+    const sent = editor.sent.length;
+    c.onSessionClosing = async () => {
+      c.broadcast();
+      throw new Error('Could not close');
+    };
+    try {
+      await expect(c.close()).rejects.toThrow('Could not close');
+    } finally {
+      c.onSessionClosing = null;
+    }
+    expect(editor.sent.slice(sent).map((s) => s.snapshot?.workspaceKey)).toEqual([opening]);
+    expect(advised).toHaveLength(0);
+    fork();
+    await adviceSentSoon(editor, session);
   });
 
   it('works nothing out for an opening a newer one has replaced', async () => {

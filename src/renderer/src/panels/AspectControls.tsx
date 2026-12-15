@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import type { StyleValue } from '@shared/types';
 import { MAX_RATIO_SIDE, formatRatioPair, parseRatioPair, ratioPreset, readRatioSide, stepRatioSide, type RatioPair } from '@shared/ratio';
 import { DraftInput, Segmented, type DraftHandle } from '../components/ui';
-import { useStore } from '../store';
+import { commitDraft, useStore } from '../store';
 
 type Side = keyof RatioPair;
 const SIDE_NAME: Record<Side, string> = { w: 'Width', h: 'Height' };
@@ -73,9 +73,9 @@ export function RatioControl({
 
   /**
    * Save a value ('' removes the rule). Sent at once, as every typed field's is, so the project takes edits, resets and
-   * Undo in the order they were made. A refusal puts back what was showing, Custom or not (`was`).
+   * Undo in the order they were made. A refusal puts back what was showing, Custom or not.
    */
-  const send = (text: string, was = custom) => {
+  const send = (text: string) => {
     const mine: { text: string; until?: number } = { text };
     latest.current = { pair: parseRatioPair(text) ?? latest.current.pair, shown: text };
     setPending(mine);
@@ -89,27 +89,28 @@ export function RatioControl({
           const at = sent.current.indexOf(text);
           if (at >= 0) sent.current.splice(at, 1);
           // Only the newest says what shows: an earlier refusal leaves a later change as it is.
-          if (!sent.current.length) setCustom(was);
+          if (!sent.current.length) setCustom(custom);
         }
         setPending((p) => (p !== mine ? p : made === undefined ? null : { text, until: made }));
       });
   };
 
+  // The menu and both fields save one value. Typing can start while Custom's initial pair is still on its way.
+  const [oneValue] = useState(() => ({}));
   const choose = (choice: string) => {
+    const pick = (text: string) => commitDraft(useStore.getState().snapshot, () => send(text), null, { control: oneValue });
     setBad({});
     if (choice === 'custom') {
       setCustom(true);
       // Set here only when no pair is.
-      if (!parseRatioPair(shown)) send(formatRatioPair(pair), false);
+      if (!parseRatioPair(shown)) pick(formatRatioPair(pair));
       return;
     }
     setCustom(false);
-    if (choice !== shown) send(choice);
+    if (choice !== shown) pick(choice);
   };
 
   const id = useId();
-  // The two fields save one value, so the store takes them as one control.
-  const [oneValue] = useState(() => ({}));
   const width = useRef<DraftHandle | null>(null);
   const height = useRef<DraftHandle | null>(null);
   const handles: Record<Side, RefObject<DraftHandle | null>> = { w: width, h: height };

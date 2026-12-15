@@ -231,7 +231,7 @@ assert.equal(
   'Warnings counts the project’s own warnings, not the sample details to review nor a readiness finding'
 );
 // The entry's picture is also one of the project's own warnings, and leads to the same place there.
-const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'picture 2 in its text has no alt text' });
+const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'No alt text in Posts' }).filter({ hasText: 'river' });
 assert.equal(
   await generalAlt.getByRole('button', { name: 'Go to picture' }).count(),
   1,
@@ -358,11 +358,8 @@ await eventually(async () => assert.equal(await writer.count(), 0, 'no post is o
 for (const where of ['seo', 'warnings']) {
   health = await openHealth();
   await watchPictures();
-  const list = where === 'warnings' ? health.locator('[data-group="warnings"]') : health.getByTestId('health-seo');
-  await list
-    .locator('.health-row', { hasText: 'picture 2 in its text has no alt text' })
-    .getByRole('button', { name: 'Go to picture' })
-    .click();
+  const picture = where === 'warnings' ? generalAlt : row('picture 2 in its text has no alt text');
+  await picture.getByRole('button', { name: 'Go to picture' }).click();
   await modal.waitFor({ state: 'detached' });
   await writer.waitFor();
   assert.equal(await writer.locator('.post-title-input').inputValue(), 'Spring pottery classes', `${where}: the post is open`);

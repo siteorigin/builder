@@ -12,7 +12,7 @@ import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
 import { bakeryExport, bakeryItem } from './fixtures/posts-import/bakery-export';
 
-/** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
+const trashLabel = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
 const trash = vi.hoisted(() => ({ items: [] as string[], fails: null as Error | null, before: null as null | ((path: string) => void) }));
 vi.mock('electron', () => ({
@@ -274,7 +274,7 @@ describe('Delete project after a WordPress start that can’t be read (#4106)', 
     expect(aside).toBeDefined();
     expect(r).toEqual({
       ok: false,
-      message: `The project was closed, but its folder couldn’t be moved to the Trash: The Trash is not available. It is still in ${join(parent, aside)}.`
+      message: `The project was closed, but its folder couldn’t be moved to the ${trashLabel}: The Trash is not available. It is still in ${join(parent, aside)}.`
     });
     // The new folder is left as it is, and the project is whole where it was moved.
     expect(readdirSync(dir)).toEqual([]);
@@ -286,7 +286,7 @@ describe('Delete project after a WordPress start that can’t be read (#4106)', 
     trash.fails = new Error('The Trash is not available.');
     expect(await c.discardWordPressStart(opening)).toEqual({
       ok: false,
-      message: `The project was closed, but its folder couldn’t be moved to the Trash: The Trash is not available. It is still in ${dir}.`
+      message: `The project was closed, but its folder couldn’t be moved to the ${trashLabel}: The Trash is not available. It is still in ${dir}.`
     });
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     expect(staged(parent)).toEqual([]);

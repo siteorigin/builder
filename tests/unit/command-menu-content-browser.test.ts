@@ -34,10 +34,11 @@ const ENTRY = [
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, post: s.post, postView: s.postView, leftTab: s.leftTab, contentCollection: s.contentCollection }; };',
   "window.__reopen = (post = null) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, mode: 'edit', post, postView: 'write', leftTab: 'pages', contentCollection: null, toasts: [] }));",
   'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
+  'window.__adding = () => !!useStore.getState().contentAdding;',
   // A writer holding an entry whose fields can, or cannot, be saved.
   'window.__writer = (saves, text = true) => { window.__unregister?.(); window.__unregister = setOpenWriter(async () => text, async () => saves); };',
   // A writer whose save waits to be let go, with Preview chosen or not meanwhile.
-  'window.__slowWriter = () => { window.__unregister?.(); const wait = new Promise((r) => (window.__finish = () => r(true))); window.__unregister = setOpenWriter(async () => true, () => wait); };',
+  'window.__slowWriter = () => { window.__unregister?.(); const wait = new Promise((r) => (window.__finish = (saved = true) => r(saved))); window.__unregister = setOpenWriter(async () => true, () => wait); };',
   "window.__preview = () => useStore.setState({ mode: 'preview' });",
   // A post previewed on the canvas, with a page tool's list beside it or the Content list.
   "window.__previewing = (post, leftTab) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, mode: 'preview', post, postView: 'preview', leftTab, workspace: leftTab === 'posts' ? 'posts' : null, toasts: [] }));",
@@ -467,6 +468,29 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     await type('ord-2026-42', ada);
     await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
     expect((await enter()).post).toEqual(cycling);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens New collection after saving from the writer, unless the author goes back to writing', async () => {
+    await page.keyboard.press('Escape');
+    await page.evaluate("document.body.insertAdjacentHTML('beforeend', '<input class=post-writer>')");
+    const field = page.locator('input.post-writer');
+    for (const outcome of ['failed', 'back', 'saved']) {
+      await field.focus();
+      await page.evaluate('window.__slowWriter()');
+      await type('New collection', cycling);
+      await expect.poll(() => first().textContent()).toContain('New collection');
+      expect((await enter()).post).toEqual(cycling);
+      if (outcome === 'back') await field.focus();
+      await page.evaluate(`window.__finish(${outcome !== 'failed'})`);
+      await settle();
+      const opened = outcome === 'saved';
+      expect(await page.evaluate('window.__store()')).toMatchObject({ modal: null, post: opened ? null : cycling });
+      expect(await page.evaluate('window.__adding()')).toBe(opened);
+      if (!opened) expect(await page.locator('input.post-writer:focus').count()).toBe(1);
+    }
+    await page.evaluate("document.querySelector('input.post-writer').remove()");
+    await page.evaluate('window.__writer(true)');
     expect(errors).toEqual([]);
   });
 

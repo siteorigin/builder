@@ -130,7 +130,7 @@ export {
   commitIfUnchanged
 } from './store/drafts';
 export { switchingIn, switchingHere, SWITCHING, siteHeldHere } from './store/switching';
-export { typedLanded, ownSince } from './store/sending';
+export { typedLanded, ownSince, latestOwnRevision } from './store/sending';
 export {
   trackHistory,
   historyInterruptions,

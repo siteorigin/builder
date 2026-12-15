@@ -44,11 +44,20 @@ it('keeps a stale page options import alive across a switch to an interactive pr
   expect(plugin.load(file)).toBeNull();
   put(dir, '.siteorigin/cache/dev/src/routes/about/+page.svelte', VARIANT);
   expect(await plugin.resolveId('/' + rel)).toBe(file);
+  // SvelteKit's client loader still imports the old options until the numbered files are regenerated.
+  const root = dir.replaceAll('\\', '/');
+  const importer = root + '/.svelte-kit/generated/dev/client/nodes/5.js';
+  const id = '../../../../../' + rel;
+  expect(await plugin.resolveId(id, importer)).toBe(file);
+  expect(await plugin.resolveId(id + '?raw', importer)).toBeNull();
+  expect(await plugin.resolveId(id.replace('about', 'missing'), importer)).toBeNull();
+  expect(await plugin.resolveId(id, root + '/src/lib/a/b/c/request.js')).toBeNull();
   expect(plugin.load(file)).toContain('export const csr = true;');
   expect(plugin.load(file + '?raw')).toBeNull();
   expect(await plugin.resolveId('/src/routes/../routes/about/+page.js')).toBeNull();
   put(dir, rel, 'export const prerender = true;');
   expect(await plugin.resolveId('/' + rel)).toBeNull();
+  expect(await plugin.resolveId(id, importer)).toBeNull();
   expect(plugin.load(file)).toBeNull();
 });
 
@@ -187,6 +196,14 @@ describe('clean-file digests across preview module loads', () => {
 
   it('never takes bytes read before the path was led to another file for that file’s', () => {
     const { dir, load, counts } = project();
+    const folder = join(dir, dirname(REL));
+    if (process.platform === 'win32') {
+      // NTFS refuses to move a folder with an open file. Move its junction instead: the same path changes
+      // underneath the read while the file the handle points to, including its change time, stays untouched.
+      const target = join(dir, 'before');
+      renameSync(folder, target);
+      symlinkSync(target, folder, 'junction');
+    }
     settle();
     // Just after its bytes were read, the file's folder is moved aside and another put in its place, holding an edited
     // file of as many bytes: the file read, and its stat, are untouched, so only looking at the path again tells.
@@ -196,7 +213,7 @@ describe('clean-file digests across preview module loads', () => {
       const st = fstatSync(fd, { bigint: true });
       if (st.dev !== dev || st.ino !== ino) return false;
       swaps++;
-      renameSync(join(dir, dirname(REL)), join(dir, 'moved-aside'));
+      renameSync(folder, join(dir, 'moved-aside'));
       put(dir, REL, CLEAN.replace('Hero', 'Hera'));
       return true;
     };

@@ -1,13 +1,14 @@
 /**
- * What the running preview serves: the private copy it runs from while the project may not be written to, the revision
- * it has published, its routes, and the shop view it shows.
+ * What the running preview serves: its private copy when the project cannot be previewed in place, the revision it
+ * has published, its routes, and the shop view it shows.
  */
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { temporaryProjectRoot, unservableProject } from '../project-location';
 import { LOCAL_DIR, type ProjectSession } from '../project/session';
 import type { FolderWatch } from '../folder-watch';
-import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
+import { createPreviewStage, previewStagePrefix, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
 import { nativeStore } from '../runtime/native-store';
 import { canonicalDir } from '../../runtime/policy';
 import { waitForPreviewPage } from '../../runtime/preview-ready';
@@ -28,7 +29,7 @@ export class PreviewStage {
     this.peers = peers;
   }
 
-  /** The private copy the preview runs from while the project may not be written to (spec 16.6, 18.1). */
+  /** A private copy for a read-only project or a path too long for the Windows preview process. */
   stage: string | null = null;
 
   stageSync: Promise<unknown> = Promise.resolve();
@@ -65,28 +66,39 @@ export class PreviewStage {
 
   publishedTicket = 0;
 
-  /** Copy a project this app may not write to into a private folder to preview it from, or say why it cannot be. */
+  /** Prepare a private copy for a project that cannot be previewed in place. */
   async stagePreview(session: ProjectSession): Promise<string | null> {
     const fail = (message: string, detail?: string) => {
       if (this.context.session === session) this.peers.runtime.status({ state: 'error', message, detail });
       return null;
     };
-    const root = join(app.getPath('userData'), 'preview-staging');
+    const own = join(app.getPath('userData'), 'preview-staging');
+    // Never put a copy beside a read-only project.
+    // Include the six characters mkdtemp appends when checking the working directory's length.
+    const usable = (dir: string) => !unservableProject(previewStagePrefix(dir) + 'XXXXXX');
+    const root = usable(own) ? own : temporaryProjectRoot(usable);
+    if (!root) {
+      if (this.context.session === session)
+        this.peers.runtime.status({
+          state: 'unavailable',
+          message:
+            'The preview needs a temporary folder without “#” or “?” in its path. Choose a system temporary folder with a short path and restart SiteOrigin Studio.'
+        });
+      return null;
+    }
     // The copies are made, cleared and swept inside this folder, so it must not be (or lead to) the project itself.
     if (isInside(session.dir, root) || isInside(session.dir, canonicalDir(root)))
-      return fail(
-        'The preview is not available while this project is read-only, because SiteOrigin Studio keeps its own data inside the project folder.'
-      );
+      return fail('The preview is not available because its temporary folder is inside the project.');
     // Clearing old copies there must never reach a project that lives inside that folder.
-    if (isInside(canonicalDir(root), session.dir))
+    if (isInside(canonicalDir(own), session.dir))
       return fail('The preview is not available for a project kept inside SiteOrigin Studio’s own data folder.');
-    this.peers.runtime.status({ state: 'preparing', message: 'Copying the project to preview it without changing it…' });
+    this.peers.runtime.status({ state: 'preparing', message: 'Preparing a copy of the project for the preview…' });
     let stage: string;
     try {
-      await sweepPreviewStages(root);
+      if (root === own) await sweepPreviewStages(root);
       stage = await createPreviewStage(session.dir, root, nativeStore(app.getPath('userData')));
     } catch (e) {
-      return fail('The read-only preview could not be prepared.', (e as Error).message);
+      return fail('The preview copy could not be prepared.', (e as Error).message);
     }
     // The copy runs the project's build settings, which the app editing it may have changed since they were trusted.
     const trusted = await isTrusted(session.dir, await configHash(stage)).catch(() => false);
@@ -236,18 +248,25 @@ export class PreviewStage {
     this.stageSync = this.stageSync
       .then(async () => {
         if (!stage || this.stage !== stage || this.context.session !== session || this.stageTicket !== ticket) return;
-        const revision = session.revision;
         // The copy's files reach its preview as one update, as a save's do.
         const dev = this.context.dev;
         const release = dev ? await dev.hold() : null;
         let copied: string[] = [];
+        let revision: number | undefined;
         try {
-          copied = await syncPreviewStage(session.dir, stage);
+          // The mirror reads the dev variants and their hashes before the ordinary site. If another save
+          // lands between them, the preview can discard the editor variant or hydrate different HTML.
+          // Wait for the server above, outside the writer queue, then copy one complete revision.
+          await session.exclusive(async () => {
+            if (this.stage !== stage || this.context.session !== session || this.stageTicket !== ticket) return;
+            copied = await syncPreviewStage(session.dir, stage);
+            revision = session.revision;
+          });
         } finally {
           release?.(copied);
         }
-        this.filesChangedAt = Date.now();
-        if (this.stage === stage) {
+        if (this.stage === stage && revision !== undefined) {
+          this.filesChangedAt = Date.now();
           this.stagedRevision = revision;
           this.notifyPreview(revision);
         }

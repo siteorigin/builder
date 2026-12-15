@@ -81,6 +81,7 @@ export function useFrameSession(canvas: { site: CanvasSite }) {
    */
   const handoffFrame = (route: string): string => {
     const next = newSessionId();
+    post('handoff', { next });
     handoffRoute.current = { session: next, route };
     keepFrom.current = shownNow.current?.session ?? null;
     keptError.current = getState().previewIssue;

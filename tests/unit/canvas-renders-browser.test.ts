@@ -61,6 +61,7 @@ const ENTRY = [
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   // The preview server in any other state: stopped and starting again, or failed.
   '  runtime: (runtime) => flushSync(() => useStore.setState({ runtime })),',
+  '  leave: () => flushSync(() => useStore.setState({ leaving: true })),',
   // The problem the canvas reports with the page.
   '  issue: () => useStore.getState().previewIssue,',
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
@@ -618,6 +619,16 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await rects({ hovered: [{ x: 40, y: 150, width: 300, height: 40 }], hoveredDesc: desc });
     await expect.poll(() => topOf(hoverBox())).toBe('150px');
     expect(await listens()).toEqual(before);
+  });
+
+  it('lets go of the frame as the project closes, before the preview server goes away', async () => {
+    const old = frame;
+    await page.evaluate('so.leave()');
+    // The author can still cancel while the editor checks pending work.
+    expect(old.isDetached()).toBe(false);
+    await page.evaluate("so.runtime({state: 'idle'})");
+    expect(await page.locator('.frame-wrap iframe').count()).toBe(0);
+    await expect.poll(() => old.isDetached()).toBe(true);
   });
 
   it('keeps the page shown on screen, out of reach, while the preview server restarts, until the new frame is ready (#4508)', async () => {

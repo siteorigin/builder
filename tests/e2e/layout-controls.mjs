@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, pageStyles, scratch, setDeveloperMode, step, withTimeout } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, pageStyles, scratch, setDeveloperMode, step, withTimeout } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('layout-controls');
 // Wide enough that the canvas isn't zoomed far out, where a section right under the header's menu has no handles (#5922).
@@ -56,7 +56,8 @@ try {
   const [first, second] = (await apply([insert, insert], 'Insert two')).map((r) => r.nodeId);
   const share = (s, id) => s.state.pages[homeId].nodes[id].overrides?.row?.base?.['var:copyShare'];
   const def = async () => (await snap()).state.components[definitionId];
-  const intro = (id) => frame.locator(`[data-so-node="${id}"] section.intro`).first();
+  // The new component's HTML can arrive before the page is listening for clicks after a reload.
+  const intro = (id) => frame.locator(`html[data-so-editing] [data-so-node="${id}"] section.intro`).first();
   const width = (id, part) =>
     intro(id)
       .locator(`.intro-${part}`)
@@ -65,8 +66,9 @@ try {
   const select = async (id) => {
     // The preview may still be reloading with the components just placed.
     await eventually(async () => {
-      await intro(id).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      await intro(id).click({ position: { x: 6, y: 6 }, timeout: 5000 });
+      await intro(id).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      // In the section's top padding, clear of the selected section's move handle at its corner.
+      await clickPreview(win, intro(id), { position: { x: 132, y: 40 } });
     }, 30000);
   };
   const modal = win.locator('.modal').filter({ has: win.locator('.code-dialog') });
@@ -115,12 +117,20 @@ try {
     await divider.waitFor({ timeout: 15000 });
     const box = await win.locator('.frame-box iframe').boundingBox();
     const zoom = box.width / (await frame.locator('html').evaluate(() => innerWidth));
-    const row = await intro(id)
-      .locator('.intro-row')
-      .evaluate((el) => el.getBoundingClientRect().width);
+    // Both placements show the same handle. The first one's can still be there until the new pick reaches the editor.
+    const row = await eventually(async () => {
+      const rect = await intro(id)
+        .locator('.intro-row')
+        .evaluate((el) => el.getBoundingClientRect().toJSON());
+      const b = await divider.boundingBox();
+      const mid = (b.y + b.height / 2 - box.y) / zoom;
+      assert.ok(mid > rect.top && mid < rect.bottom, 'the divider is on the selected placement');
+      return rect.width;
+    }, 15000);
+    // Wait for a handle that has stopped moving and takes the pointer, as the section scrolls into view.
+    await divider.hover();
     const b = await divider.boundingBox();
     const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    await win.mouse.move(at.x, at.y);
     await win.mouse.down();
     await win.mouse.move(at.x + (columns * row * zoom) / 12, at.y, { steps: 8 });
     if (id === first) await win.screenshot({ path: join(OUT, 'layout-controls-drag.png') });
@@ -129,18 +139,26 @@ try {
   const even = await width(first, 'copy');
   await drag(first, 5);
   await eventually(async () => assert.equal(share(await snap(), first), 8, 'it stops at the largest'), 15000);
+  await eventually(async () => assert.ok((await width(first, 'copy')) > even, 'the first is wider before the next drag'), 15000);
   await drag(second, -5);
   await eventually(async () => assert.equal(share(await snap(), second), 5, 'and at the smallest'), 15000);
   await eventually(async () => {
     assert.ok((await width(first, 'copy')) > even, 'the first is wider');
     assert.ok((await width(second, 'copy')) < even, 'the second is narrower');
   }, 15000);
-  await win.locator('[aria-label^="Undo"]').first().click();
+  await win
+    .locator('.toolbar')
+    .getByRole('button', { name: /^Undo Set copy share/ })
+    .click();
   await eventually(async () => {
     const s = await snap();
     assert.deepEqual([share(s, first), share(s, second)], [8, undefined]);
+    assert.equal(await width(second, 'copy'), even, 'Undo puts the second placement back to even');
   }, 15000);
-  await win.locator('[aria-label^="Redo"]').first().click();
+  await win
+    .locator('.toolbar')
+    .getByRole('button', { name: /^Redo Set copy share/ })
+    .click();
   await eventually(async () => assert.equal(share(await snap(), second), 5), 15000);
 
   step('the site’s own files hold each placement’s value, and the component stacks on a phone');

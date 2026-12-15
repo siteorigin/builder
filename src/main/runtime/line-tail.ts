@@ -1,4 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
+import { stripVTControlCharacters } from 'node:util';
 import { maskSecrets } from '../../runtime/build-diagnostics';
 
 type Entry = { n: number; text: string };
@@ -28,8 +29,15 @@ export class LineTail {
     private maxLine = 2000,
     private important?: (line: string) => boolean,
     private maxGroups = 30,
-    private contextLines = 10
+    private contextLines = 10,
+    private terminalCodes: 'keep' | 'strip' = 'keep'
   ) {}
+
+  // Strip colors on assembled lines when requested, before matching failures or clipping visible text.
+  // The raw build log keeps its formatting for diagnostics.
+  private clean(line: string) {
+    return maskSecrets(this.terminalCodes === 'strip' ? stripVTControlCharacters(line) : line);
+  }
 
   write(chunk: string | Uint8Array): void {
     this.partial += typeof chunk === 'string' ? chunk : this.decoder.write(Buffer.from(chunk));
@@ -41,7 +49,7 @@ export class LineTail {
     }
     // A line that goes on past the limit keeps its start, and says so when it ends (unless all that goes on is blank).
     if (this.partial.length > this.maxLine) {
-      this.partial = maskSecrets(this.partial);
+      this.partial = this.clean(this.partial);
       if (this.partial.slice(this.maxLine).trim()) this.clipped = true;
       // What was cut may have held the end of a URL's password: the part that is left is not shown.
       this.partial = this.partial.slice(0, this.maxLine).replace(/(:\/\/)[^\s/:@?#]+:[^\s/@?#]*$/, '$1…');
@@ -49,7 +57,7 @@ export class LineTail {
   }
 
   private push(line: string): void {
-    const masked = maskSecrets(line).trimEnd();
+    const masked = this.clean(line).trimEnd();
     if (!masked.trim()) return;
     const entry = { n: this.count++, text: masked.length > this.maxLine ? `${masked.slice(0, this.maxLine)}…` : masked };
     this.tail.push(entry);
@@ -70,7 +78,7 @@ export class LineTail {
 
   /** The lines so far, in the order they were written, including a last line that has not ended yet. */
   read(): string[] {
-    const last = maskSecrets(this.partial).trimEnd();
+    const last = this.clean(this.partial).trimEnd();
     const unfinished = last.trim() || this.clipped ? [{ n: this.count, text: this.clipped ? `${last}…` : last }] : [];
     const tail = [...this.tail, ...unfinished].slice(-this.maxLines);
     const seen = new Set(tail.map((e) => e.n));

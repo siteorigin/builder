@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   homeClientModules,
+  invalidatePreviewRoutes,
   PREVIEW_CLIENT_DIRECTORY,
   previewClientAlias,
+  previewToolAlias,
   waitForEndpointRoute,
   waitForPreviewPage,
   WARM_SERVER_MODULES,
@@ -13,6 +16,40 @@ import {
 import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
+  it.each(['Zoë #1', 'Which?'])('loads Vite and SvelteKit through the project view when the tools live under %s', (name) => {
+    const dir = resolve('sites', 'Café 50%');
+    const modules = resolve(name, 'website-tools', 'node_modules');
+    const alias = previewToolAlias(dir, modules)!;
+    for (const path of ['@sveltejs/kit/src/runtime/client/start.js', 'vite/dist/node/index.js']) {
+      const url = (base: string) => pathToFileURL(join(base, path)).href + '?import#part';
+      expect(alias(url(modules))).toBe(url(join(dir, 'node_modules')));
+      expect(alias(url(modules + '-copy'))).toBe(url(modules + '-copy'));
+      expect(alias(url(dir))).toBe(url(dir));
+    }
+    expect(alias('node:fs')).toBe('node:fs');
+    expect(previewToolAlias(dir, null)).toBeNull();
+    expect(previewToolAlias(dir, resolve('Zoë 50%', 'node_modules'))).toBeNull();
+  });
+
+  it('drops the loaded numbered routes with the manifest when a page takes another page’s number', () => {
+    const dir = join('C:/', 'My sites', 'Café');
+    const client = 'C:/My sites/Café' + PREVIEW_CLIENT_DIRECTORY;
+    const invalidateModule = vi.fn();
+    invalidatePreviewRoutes(dir, {
+      fileToModulesMap: new Map([
+        [client + 'app.js', new Set(['manifest'])],
+        [client + 'nodes/5.js', new Set(['old contact', 'old contact with query'])],
+        [client + 'nodes/12.js', new Set(['old work'])],
+        [client + 'nodes/mine.js', new Set(['unrelated'])],
+        [client + 'matchers.js', new Set(['matchers'])],
+        ['C:/Another site' + PREVIEW_CLIENT_DIRECTORY + 'nodes/5.js', new Set(['other project'])],
+        ['C:/My sites/Café/src/routes/+page.svelte', new Set(['page'])]
+      ]),
+      invalidateModule
+    });
+    expect(invalidateModule.mock.calls.map(([id]) => id)).toEqual(['manifest', 'old contact', 'old contact with query', 'old work']);
+  });
+
   it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
     const alias = previewClientAlias(`/projects/${folder}`)!;
     const browserPath = (file: string) => {
@@ -27,6 +64,33 @@ describe('generated preview client URLs', () => {
 
   it('needs no alias for ordinary and Unicode folder names', () => {
     expect(previewClientAlias('/projects/café 講座')).toBeNull();
+    expect(previewClientAlias('/projects/site', 'C:/Users/Zoë/AppData/tools/node_modules')).toBeNull();
+  });
+
+  it.each(['C:/Users/50% café/AppData', '/Users/50%20 café', '/Users/100%25'])(
+    'protects a literal percent in the external tools folder %s without changing the package or query',
+    (profile) => {
+      const modules = profile + '/website-tools/entries/key/node_modules';
+      const alias = previewClientAlias('/projects/site', modules)!;
+      const raw = new URL('/@fs/' + modules.replace(/^\//, '') + '/', 'http://localhost').pathname;
+      const suffix = '@sveltejs/kit/src/runtime/client/entry.js?v=1%202';
+      const corrected = alias(raw + suffix);
+      expect(decodeURI(corrected.split('?')[0])).toBe('/@fs/' + modules.replace(/^\//, '') + '/' + suffix.split('?')[0]);
+      expect(corrected.endsWith(suffix)).toBe(true);
+      expect(alias(corrected)).toBe(corrected);
+      expect(alias(raw.replace('/node_modules/', '/node_modules-copy/') + suffix)).toBe(
+        raw.replace('/node_modules/', '/node_modules-copy/') + suffix
+      );
+      expect(alias('/images/50%20off.jpg')).toBe('/images/50%20off.jpg');
+    }
+  );
+
+  it('keeps both aliases when the project and the shared tools have percent signs', () => {
+    const alias = previewClientAlias('/sites/50%', '/profiles/10%/node_modules')!;
+    expect(alias('/@fs/sites/50%/.svelte-kit/generated/dev/client/app.js')).toBe(PREVIEW_CLIENT_DIRECTORY + 'app.js');
+    expect(alias('/@fs/profiles/10%/node_modules/vite/dist/client/env.mjs')).toBe(
+      '/@fs/profiles/10%25/node_modules/vite/dist/client/env.mjs'
+    );
   });
 });
 

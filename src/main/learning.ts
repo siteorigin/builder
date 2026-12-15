@@ -115,8 +115,8 @@ export function readLearningConfig(
   launch: {
     automated?: boolean;
     argv?: readonly string[];
-    /** Other folders ordinary recordings go to, such as the person's own profile's while a test names another. */
-    ordinary?: readonly string[];
+    /** Other folders ordinary recordings go to. An isolated Windows launch may have no AppData folder to ask for. */
+    ordinary?: () => readonly string[];
   } = {}
 ): LearningConfig | { refused: string } | null {
   const on = ON.test(env[LEARNING_ENV.on]?.trim() ?? '');
@@ -133,7 +133,14 @@ export function readLearningConfig(
   const dir = resolve(named);
   const holder = projectHolding(dir);
   if (holder) return off(`${dir} is inside the project ${holder}, and teacher recordings must stay outside every project.`);
-  const ordinary = [defaultDir, ...(launch.ordinary ?? [])].find((folder) => holds(folder, dir));
+  // Only teacher mode needs the other profile. If it cannot be located, we cannot rule out recording into it.
+  let folders: readonly string[];
+  try {
+    folders = launch.ordinary?.() ?? [];
+  } catch {
+    return off('the folder for ordinary recordings could not be located to check that teacher recordings stay separate.');
+  }
+  const ordinary = [defaultDir, ...folders].find((folder) => holds(folder, dir));
   if (ordinary)
     return off(`${dir} is the folder ordinary recordings go to, ${ordinary}, or inside it: name a folder of teacher recordings' own.`);
   // Only an open model teaches (@shared/teacher-endpoints): never the provider Settings name.
@@ -169,7 +176,7 @@ export function openLearning(opts: {
   automated: boolean;
   defaultDir: string;
   /** readLearningConfig's `ordinary`. */
-  ordinary?: readonly string[];
+  ordinary?: () => readonly string[];
   app: LearningRecorderOptions['app'];
   log: (level: 'start' | 'warn', message: string) => void;
   /**

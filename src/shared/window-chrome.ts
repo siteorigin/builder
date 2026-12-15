@@ -26,6 +26,16 @@ export function windowChrome(platform: string): WindowChrome {
 /** The window the app first opens at, before the author has sized it: the size the editor's layout is written for. */
 export const DEFAULT_WINDOW = { width: 1480, height: 920 } as const;
 
+/** A restored window must be able to fit above the taskbar or Dock, even at high display scaling.
+ * Windows rounds the frame and content separately. At 175% a requested 1098px can occupy 1101px. */
+export function minimumWindowSize(platform: string, workArea: { width: number; height: number }) {
+  const rounding = platform === 'win32' ? 3 : 0;
+  return {
+    minWidth: Math.max(1, Math.min(1100, workArea.width - rounding)),
+    minHeight: Math.max(1, Math.min(700, workArea.height - rounding))
+  };
+}
+
 /** The top bar's height (--toolbar-h in styles/tokens.css), which the caption buttons fill on Windows. */
 export const TOP_BAR_HEIGHT = 52;
 

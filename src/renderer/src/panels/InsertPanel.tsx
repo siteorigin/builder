@@ -53,6 +53,7 @@ import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
 import {
+  afterEarly,
   insert,
   insertionPoint,
   insertPattern,
@@ -62,6 +63,7 @@ import {
   openComponentStudio,
   openLayout,
   selectPage,
+  waitsForEarly,
   type InsertSpec,
   type Where
 } from '../lib/actions';
@@ -1416,6 +1418,7 @@ export function InsertPanel() {
   const browseTop = useRef(0);
   // The last insert, confirmed in the strip with an Undo for it. `entryId`: the history entry it made, so that Undo
   // takes back that change and no other.
+  type NextInsert = { key: string; tile?: HTMLElement; keyboard: boolean; target: typeof selection };
   const [added, setAdded] = useState<{
     key: string;
     kind: Kind;
@@ -1424,6 +1427,7 @@ export function InsertPanel() {
     n: number;
     selection: unknown;
     entryId?: string;
+    next?: NextInsert;
   } | null>(null);
   // The section shown larger beside the panel, and the tile or result it is for.
   const [peek, setPeek] = useState<{ key: string; rect: DOMRect } | null>(null);
@@ -1444,7 +1448,7 @@ export function InsertPanel() {
   const [holdPointer, setHoldPointer] = useState(false);
   const [holdFocus, setHoldFocus] = useState(false);
   const hold = holdPointer || holdFocus;
-  const adding = useRef(false);
+  const adding = useRef<{ key: string; next?: Promise<NextInsert | undefined> } | null>(null);
   /** The press that began on a tile became a drag onto the canvas: the click it ends with adds nothing. */
   const dragged = useRef(false);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -1644,6 +1648,14 @@ export function InsertPanel() {
   useEffect(() => {
     if (added && selection !== added.selection) setAdded(null);
   }, [selection, added]);
+  // Only this confirmation can release a click made on its stand-in. Use the fresh panel's destinations and
+  // refusals, and leave the click behind if the author has moved on or the item is no longer available.
+  useEffect(() => {
+    const next = added?.next;
+    if (!next || !open || !snap || selection !== next.target || selection !== added.selection || slotTarget) return;
+    const item = byKey.get(next.key);
+    if (item) void add(item, next.tile, next.keyboard);
+  }, [added]);
   // The personal library (#372), listed for the project open now (lib/use-saved-library), whenever Insert opens.
   const { library, saved: savedList } = useSavedLibrary(open);
   // The saved row taken out of the library from its menu, until the list without it is shown: focus stays in the list
@@ -2003,13 +2015,19 @@ export function InsertPanel() {
   // none, the column layouts).
   const topKind: Kind = mine.length ? 'component' : savedItems.length ? 'saved' : 'element';
 
-  // One insert at a time: a second click or Enter before the first has landed would read the same insertion point
-  // and put both in one place.
+  // One insert at a time. Once the canvas selects the new element, another tile can already be meant for it.
+  // Keep that click until the project has the element too, without treating a double click as two inserts.
   const add = async (it: Item, tile?: HTMLElement, keyboard = false) => {
-    if (adding.current) return;
+    if (adding.current) {
+      if (!adding.current.next && it.key !== adding.current.key && waitsForEarly()) {
+        const target = getState().selection;
+        adding.current.next = afterEarly().then((ok) => (ok ? { key: it.key, tile, keyboard, target } : undefined));
+      }
+      return;
+    }
     // Not tried: the tile, its tooltip and the line under the search already say why it can't go where it would.
     if (refusalOf(it)) return;
-    adding.current = true;
+    adding.current = { key: it.key };
     clearTimeout(peekTimer.current);
     setPeek(null);
     try {
@@ -2044,10 +2062,11 @@ export function InsertPanel() {
         placed?.kind === 'instance' && Object.hasOwn(s.snapshot!.state.components, placed.definitionId)
           ? s.snapshot!.state.components[placed.definitionId].name
           : name;
-      setAdded((a) => ({ key: it.key, kind: it.kind, name: landedName, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId }));
+      const next = adding.current.next && (await adding.current.next);
+      setAdded((a) => ({ key: it.key, kind: it.kind, name: landedName, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId, next }));
       if (stripRef.current?.matches(':hover')) setHoldPointer(true);
     } finally {
-      adding.current = false;
+      adding.current = null;
     }
   };
   // The insert's own history entry, while it is still applied: what the confirmation's Undo takes back.

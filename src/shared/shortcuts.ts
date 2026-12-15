@@ -69,9 +69,10 @@ function chordKey(k: Pick<ShortcutChord, 'key' | 'code' | 'shift'>): string | nu
 /**
  * Whether exactly the platform's command modifier is held: Command on a Mac, Ctrl elsewhere, never both. Every command
  * key asks this rather than for either one: a Mac's Control keys are its text fields' own (Control-E goes to the end of
- * the line, Control-K deletes to it).
+ * the line, Control-K deletes to it). On other platforms Ctrl+Alt can be AltGr typing a backslash or a pipe.
  */
-export const hasCommandModifier = (k: Pick<ShortcutChord, 'meta' | 'ctrl'>, mac: boolean) => (mac ? k.meta && !k.ctrl : k.ctrl && !k.meta);
+export const hasCommandModifier = (k: Pick<ShortcutChord, 'meta' | 'ctrl' | 'alt'>, mac: boolean) =>
+  mac ? k.meta && !k.ctrl : k.ctrl && !k.meta && !k.alt;
 
 /**
  * Whether a key press is the binding on this platform (`mac`): Command there and Ctrl elsewhere, alone; Shift held

@@ -19,3 +19,8 @@ export function chromePlatform(argv: readonly string[], actual: string): string 
   const asked = argv.find((a) => a.startsWith(CHROME_PLATFORM_ARG))?.slice(CHROME_PLATFORM_ARG.length);
   return asked && PLATFORMS.includes(asked) ? asked : actual;
 }
+
+/** Where the author can recover a deleted project or file, as the system names it. */
+export function trashName(platform: string): string {
+  return platform === 'win32' ? 'Recycle Bin' : 'Trash';
+}

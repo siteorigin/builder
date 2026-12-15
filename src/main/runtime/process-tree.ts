@@ -1,8 +1,17 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { join } from 'node:path';
+import type { LineTail } from './line-tail';
 
 /** How a child process is started: node's own `spawn`, or a stand-in in tests. */
 export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
+
+/** On Windows a failed spawn can also report ENOTCONN on either pipe, even after the child reported
+ * the real failure. Keep those errors with the output instead of letting them escape the run. */
+export function recordPipeErrors(child: ChildProcess, tail: LineTail) {
+  const record = (e: Error) => tail.write(`\n${e.message}\n`);
+  child.stdout?.on('error', record);
+  child.stderr?.on('error', record);
+}
 
 /** End a run's whole tree of processes: its group on macOS and Linux, its tree through taskkill on Windows. */
 export function endTree(child: ChildProcess, platform: NodeJS.Platform, signal: NodeJS.Signals, spawn: SpawnFn) {

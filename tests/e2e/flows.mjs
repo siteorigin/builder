@@ -1480,15 +1480,28 @@ await eventually(async () => {
     "on the moved card's own button"
   );
 });
-// Reaching either end disables the button that was used, so focus goes to the card's disclosure.
+// At either end the move button stays focused (#5926). Another Enter must not open the card or move it again.
+const atLimit = async (dir) => {
+  const button = cards.getByRole('button', { name: `Move ${subject} ${dir}`, exact: true });
+  await eventually(async () => {
+    assert.equal(await focusedId(), await button.getAttribute('id'));
+    assert.equal(await focusedCard(), subject);
+    assert.equal(await button.getAttribute('aria-disabled'), 'true');
+  });
+  const before = await titles();
+  const title = rows.nth(dir === 'up' ? 0 : count - 1);
+  const expanded = await title.getAttribute('aria-expanded');
+  await win.keyboard.press('Enter');
+  assert.equal(await title.getAttribute('aria-expanded'), expanded);
+  assert.deepEqual(await titles(), before);
+  assert.equal(await focusedId(), await button.getAttribute('id'));
+};
 await moveTo('up', 0);
-await eventually(async () => assert.match(await focusedId(), /^list-head-/, 'focus lands on the disclosure at the top'));
-assert.equal(await focusedCard(), subject, 'the disclosure is the moved card');
+await atLimit('up');
 await moveTo('down', 1);
 await moveTo('down', 2);
 await moveTo('down', 3);
-await eventually(async () => assert.match(await focusedId(), /^list-head-/, 'focus lands on the disclosure at the bottom'));
-assert.equal(await focusedCard(), subject, 'the disclosure is still the moved card');
+await atLimit('down');
 
 // At the maximum Add stays in the tab order, says why, and adds nothing.
 const addButton = cards.getByRole('button', { name: /^Add / });

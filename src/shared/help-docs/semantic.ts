@@ -142,7 +142,7 @@ export function loadHelpSemantic(
       const place = at < 0 ? catalogue.sections.length : at;
       const name = (ref: string | undefined) => ref ?? 'nothing';
       differs.push(
-        `the semantic data's section ${place + 1} is ${name(scorer.sections[place])}, but the catalogue has ${name(catalogue.sections[place]?.ref)}`
+        `the semantic data's section ${place + 1} is ${name(scorer.sections[place])}, but the catalog has ${name(catalogue.sections[place]?.ref)}`
       );
     }
     return differs.length ? refuse(...differs) : { status: 'ok', value: scorer };

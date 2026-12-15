@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { MAX_CODE_FILE_BYTES, codeLanguage, codePathProblem } from '@shared/code-workspace';
+import { trashName } from '@shared/chrome-platform';
 import { isEndpointFile } from '@shared/endpoints';
 import { codeIntelFile, type CodeIntelQuestion } from '@shared/code-intel';
 import { api, confirmDialog, markDraft, setState, switchingIn, SWITCHING, toast, useStore } from '../store';
@@ -91,9 +92,6 @@ const changeResult = (r: unknown, fallback: string): CodeFileChange => {
     ? v
     : { ok: false, reason: 'refused', message: fallback };
 };
-
-/** Where a deleted file goes, as the system names it. */
-const trashName = () => (api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 
 /** Where in a file to open the workspace: a line, and a column on it, each from 1. */
 export type WorkspaceSpot = CodeSpot;
@@ -1403,7 +1401,7 @@ function ProjectFileEditor({
   const remove = async () => {
     if (!file || !canChange) return;
     const hash = file.hash;
-    const trash = trashName();
+    const trash = trashName(api.platform);
     const ok = await confirmDialog({
       title: 'Delete this file?',
       body: `The file moves to the ${trash}. Code that imports it stops working until it is back.`,

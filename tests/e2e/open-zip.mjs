@@ -8,8 +8,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { killTree } from '../driver/processes.ts';
 import {
   answerChoosers,
   chooseMenu,
@@ -20,7 +20,8 @@ import {
   menuItem,
   scratch,
   step,
-  withTimeout
+  withTimeout,
+  zipFixture
 } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('open-zip');
@@ -176,14 +177,12 @@ assert.equal(await trust.count(), 0, 'nothing is offered to trust');
 assert.equal((await snapshot()).dir, first, 'the first copy is still the project open');
 
 step('a website ZIP is explained, with how to ask for the editable version');
-const zipTool = spawnSync('zip', ['-v'], { encoding: 'utf8' });
-if (zipTool.status === 0) {
-  const site = join(WORK, 'site');
-  mkdirSync(join(site, '_app'), { recursive: true });
-  writeFileSync(join(site, 'index.html'), '<h1>Harbour Lane Studio</h1>');
-  writeFileSync(join(site, '_app', 'start.js'), '');
-  const siteZip = join(exportsDir, 'harbour-lane-studio-site.zip');
-  assert.equal(spawnSync('zip', ['-rq', siteZip, '.'], { cwd: site }).status, 0, 'the website ZIP is made');
+const site = join(WORK, 'site');
+mkdirSync(join(site, '_app'), { recursive: true });
+writeFileSync(join(site, 'index.html'), '<h1>Harbour Lane Studio</h1>');
+writeFileSync(join(site, '_app', 'start.js'), '');
+const siteZip = join(exportsDir, 'harbour-lane-studio-site.zip');
+if (zipFixture(site, siteZip)) {
   await answerPickers([siteZip]);
   await openProjectCommand();
   // It says to ask for the editable version, the way the sender's Export dialog names it.
@@ -251,16 +250,21 @@ const late = join(WORK, 'late');
 mkdirSync(late);
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-// The last step, the hidden folder moving into the empty one made for it, never comes.
-await app.evaluate(() => {
-  const fsp = process.getBuiltinModule('node:fs').promises;
-  const rename = fsp.rename;
-  fsp.rename = function (from, to) {
-    if (!/\.siteorigin-open-[^/\\]+$/.test(String(from))) return rename.call(this, from, to);
-    globalThis.__moving = true;
-    return new Promise(() => {});
-  };
-});
+// Stop with both folders still present. Windows has to remove the empty one before it can rename the other.
+const at = realpathSync(late);
+await app.evaluate(
+  (_, dest) => {
+    const fsp = process.getBuiltinModule('node:fs').promises;
+    const operation = process.platform === 'win32' ? 'rmdir' : 'rename';
+    const move = fsp[operation];
+    fsp[operation] = function (...args) {
+      if (args[operation === 'rmdir' ? 0 : 1] !== dest) return move.apply(this, args);
+      globalThis.__moving = true;
+      return new Promise(() => {});
+    };
+  },
+  join(at, 'harbour-lane-studio')
+);
 await answerPickers([zip, late]);
 await openProjectCommand();
 await eventually(
@@ -268,8 +272,10 @@ await eventually(
   60000
 );
 const gone = new Promise((r) => app.process().once('exit', r));
-app.process().kill('SIGKILL');
+// End the test app's children too. Windows can still have the old profile open when the next launch asks for it.
+const stopped = await killTree(app.process().pid);
 await withTimeout(gone, 30000, 'The stopped app’s exit');
+assert.deepEqual(stopped.survivors, [], 'the interrupted app has released its profile');
 const hidden = readdirSync(late).find((n) => n.startsWith('.siteorigin-open-'));
 assert.deepEqual(readdirSync(late).sort(), [hidden, 'harbour-lane-studio'], 'the stop left the hidden folder and the empty one');
 const next = await launch(WORK);
@@ -283,8 +289,9 @@ const shot = async (file) => {
   await said.evaluate((el) => Promise.all(el.parentElement.getAnimations({ subtree: true }).map((a) => a.finished)));
   await next.win.screenshot({ path: join(SHOTS, `${file}.png`) });
 };
-const at = realpathSync(late);
 assert.deepEqual(await paths.allTextContents(), [join(at, hidden), join(at, 'harbour-lane-studio')], 'both folders are named');
+const trash = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+await said.getByText('Clear moves the unfinished files to the ' + trash + ' and removes the empty folder.', { exact: true }).waitFor();
 await shot('open-zip-interrupted');
 await said.getByRole('button', { name: 'Close' }).last().click();
 // Opened again, the copy takes the name the stopped one had, and the dialog says which folder is the one to use.

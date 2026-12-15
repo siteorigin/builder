@@ -1,7 +1,7 @@
 // The startup assistant's recommended designs in the built app (#5340), with the large signed gallery catalogue
 // (tests/e2e/fixtures/gallery-catalogue.ts) and a local OpenAI-compatible server in this process as the model,
 // scripted reply by reply: the assistant recommends Foundation's Studio in its Night style with a name for the site,
-// and the answer shows it as a card in the gallery's words. Preview opens it in the Themes view in that style, and
+// ahead of two designs to download. Only the installed design gets a badge. Preview opens it in that style, and
 // Start with Studio there opens New project on naming the site with the name suggested; Back returns to the
 // preview. The card's own Start with Studio does the same from Welcome, and Create makes the project, which opens
 // in the editor in the theme, kit, style and name recommended.
@@ -56,9 +56,10 @@ try {
           variation: 'night',
           rationale: 'A calm studio site with room for your pots.',
           suggestedSiteName: 'Clay & Kiln'
-        }
-      ],
-      fewer: 'Only Studio is a studio site with a page for classes.'
+        },
+        { themeId: 'cinder', kitId: 'workshop', rationale: 'Show the pieces you make alongside the story of your workshop.' },
+        { themeId: 'lumen', kitId: 'boutique', rationale: 'Put your pots first with a shop and a way to get in touch.' }
+      ]
     }),
     textReply('Studio suits a pottery studio, in its Night style.')
   );
@@ -68,13 +69,20 @@ try {
   await box.waitFor();
   await box.fill('A site for my pottery studio, Clay & Kiln');
   await box.press('Enter');
-  const card = finder.getByRole('region', { name: 'Recommended designs' }).getByRole('listitem', { name: 'Studio', exact: true });
+  const designs = finder.getByRole('region', { name: 'Recommended designs' });
+  const card = designs.getByRole('listitem', { name: 'Studio', exact: true });
   await card.waitFor({ timeout: 60000 });
+  assert.deepEqual(await designs.locator('.design-name strong').allInnerTexts(), ['Studio', 'Workshop', 'Boutique']);
   assert.equal(await card.locator('.design-theme-name').innerText(), 'Foundation theme', 'its theme');
   assert.equal(await card.locator('.design-installed').count(), 1, 'installed');
+  assert.equal(await designs.locator('.design-installed').count(), 1, 'only the theme already on this computer');
   assert.equal(await card.locator('.finder-rec-style-name').innerText(), 'In its Night style', 'in the style recommended');
   assert.equal(await card.locator('.finder-rec-why').innerText(), 'A calm studio site with room for your pots.', 'and why');
   await win.screenshot({ path: join(SHOTS, 'startup-recommendation-card.png') });
+  await designs.getByRole('button', { name: 'Next design' }).click();
+  await eventually(async () => assert.equal(await designs.locator('.finder-rec-count').innerText(), '2 of 3'));
+  await designs.getByRole('button', { name: 'Previous design' }).click();
+  await eventually(async () => assert.equal(await designs.locator('.finder-rec-count').innerText(), '1 of 3'));
 
   step('Preview opens it in place beside Home in its style, and Start with Studio there names the site as suggested');
   await card.getByRole('button', { name: 'Preview Studio', exact: true }).click();
@@ -106,6 +114,11 @@ try {
   assert.equal(snapshot.state.tokens.variation?.id, 'night', 'in the style recommended');
   const titles = Object.values(snapshot.state.pages).map((p) => p.title);
   for (const title of ['Home', 'Work', 'Process', 'About', 'Contact']) assert.ok(titles.includes(title), `with the Studio kit’s ${title}`);
+  // The project can be open while the canvas still shows a placeholder. Check the recommended style on the live page.
+  const home = win.frameLocator('.canvas[data-frame="ready"] .frame-wrap:not([inert]) iframe').locator('main h1').first();
+  await home.waitFor({ timeout: 90000 });
+  const background = await home.evaluate((heading) => getComputedStyle(heading).getPropertyValue('--so-color-background').trim());
+  assert.equal(background, snapshot.state.tokens.overrides['color.background'], 'Home uses the recommended background');
   await win.screenshot({ path: join(SHOTS, 'startup-recommendation-editor.png') });
 
   // The model was asked twice: once for the recommendation, once for the answer after it.

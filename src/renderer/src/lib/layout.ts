@@ -19,6 +19,22 @@ export const RAILS_WIDTH = 2 * RAIL_WIDTH;
 /** The panels leave the canvas at least this much. At the 1100px minimum window both panels still fit, the sidebar
  *  giving way a little, and the desktop preview at Fit is 384px wide (30%). */
 export const CANVAS_MIN = 440;
+
+/**
+ * Room for the page and its margins inside the canvas, excluding any scrollbars. At fractional display scaling
+ * or interface zoom, clientWidth and clientHeight can round up past the space laid out. Even a fraction too tall
+ * brings both scrollbars back on Windows. Fit then alternates between the two sizes on every resize observation.
+ */
+export function canvasClientSize(
+  bounds: { width: number; height: number },
+  el: { offsetWidth: number; offsetHeight: number; clientWidth: number; clientHeight: number }
+): { w: number; h: number } {
+  return {
+    w: Math.floor(bounds.width - Math.max(0, el.offsetWidth - el.clientWidth)),
+    h: Math.floor(bounds.height - Math.max(0, el.offsetHeight - el.clientHeight))
+  };
+}
+
 /**
  * The canvas the panels give way to before anything else does: a page at a readable scale on a laptop. Short of it,
  * a sidebar at its default width narrows (down to its minimum, where its lists still work), then a right side at its

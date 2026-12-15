@@ -18,6 +18,8 @@ const apply = async (operations, label) => {
   return r;
 };
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
+// A new collection can redraw the page while a card is scrolling into view. Take the target in the ready page again.
+const reveal = (target) => eventually(() => target.scrollIntoViewIfNeeded({ timeout: 2000 }));
 
 step('Team, shown on Home by the Team grid below the fold');
 await apply(
@@ -67,7 +69,7 @@ await eventually(async () => assert.equal(await frame.locator('.team__member').c
 await openInspector(win);
 
 step('a click on her card selects the grid, which offers Team and each person it shows');
-await hannah.scrollIntoViewIfNeeded();
+await reveal(hannah);
 await clickPreview(win, hannah.locator('.team__role'));
 await eventually(async () => assert.equal(await inspected.innerText(), 'Team', 'the first click selects the grid'));
 await eventually(async () =>
@@ -136,7 +138,7 @@ await eventually(async () => assert.equal(await frame.locator('.team__member', {
 
 step('a double-click on a card’s name types nothing there, and says where it is changed, with the way to it');
 const marcus = frame.locator('.team__member', { hasText: 'Marcus Lee' }).first();
-await marcus.scrollIntoViewIfNeeded();
+await reveal(marcus);
 // Clicking the card itself steps straight to the card from the section.
 await clickPreview(win, marcus.locator('.team__role'));
 await eventually(async () => assert.match(await inspector.innerText(), /From “Marcus Lee” in Team/));
@@ -173,9 +175,9 @@ await win.locator('.posts-panel [data-collection="news"]').click();
 await win.getByTestId('collection-options-news').waitFor();
 await win.locator('.rail [data-rail="pages"]').click();
 await win.locator('.pages-list').getByText('Home', { exact: true }).first().click();
-const feedSection = frame.locator(`[data-so-node="${feedId}"]`).first();
+const feedSection = frame.locator(`html[data-so-editing] [data-so-node="${feedId}"]`).first();
 const feedHeading = feedSection.locator('h2').first();
-await feedHeading.scrollIntoViewIfNeeded();
+await reveal(feedHeading);
 await clickPreview(win, feedHeading);
 const unfilled = inspector.locator('.computed-empty');
 await eventually(async () => assert.match(await unfilled.innerText(), /The entries in Team have no pages of their own/));
@@ -226,7 +228,7 @@ await apply(
 await win.locator('.rail [data-rail="layers"]').click();
 const kiln = frame.locator('.posts__title', { hasText: 'Hand-Thrown' }).first();
 await eventually(async () => assert.equal(await frame.locator('.posts__title').count(), 2, 'the feed shows two projects'), 30000);
-await kiln.scrollIntoViewIfNeeded();
+await reveal(kiln);
 await clickPreview(win, kiln, { clickCount: 2 });
 const projectRows = inspector.locator('.computed-row:visible');
 await eventually(async () => assert.match(await inspector.innerText(), /This section shows entries from Projects/));

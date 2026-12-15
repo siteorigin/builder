@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://aspect-controls.test';
@@ -20,7 +21,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { FitControl, RatioControl } from ${renderer('panels/AspectControls')};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { commitOps, useStore } from ${renderer('store')};`,
   `import { STYLE_PROPS } from ${JSON.stringify(resolve('src/shared/styles'))};`,
   'const options = (id) => STYLE_PROPS.find((p) => p.id === id).options;',
   'window.sets = [];',
@@ -29,15 +30,28 @@ const ENTRY = [
   'function App() {',
   '  const [value, setValue] = useState(window.initial);',
   '  const [fit, setFit] = useState(undefined);',
-  '  const land = (v) => { useStore.setState({ snapshot: { revision } }); setValue(v ?? undefined); };',
+  '  const land = (v) => {',
+  '    if (window.project) {',
+  '      const state = structuredClone(window.project);',
+  '      state.pages[state.site.homePageId].nodes.n_box.styles = { base: { aspectRatio: v } };',
+  "      useStore.setState({ snapshot: { state, revision, workspaceKey: 'ratio' } });",
+  '    } else useStore.setState({ snapshot: { revision } });',
+  '    setValue(v ?? undefined);',
+  '  };',
   '  window.change = (v) => { revision++; land(v); };',
-  '  const save = (v) => {',
+  '  window.apply = (v) => {',
   '    window.sets.push(v);',
   '    if (window.refuse) return Promise.resolve(null);',
-  '    const made = { revision: ++revision };',
+  '    const made = { ok: true, revision: ++revision, results: [] };',
   '    if (!window.hold) { land(v); return Promise.resolve(made); }',
   '    return new Promise((done) => window.held.push(() => { land(v); done(made); }));',
   '  };',
+  '  const save = (value) => {',
+  '    if (!window.project) return window.apply(value);',
+  "    const owner = { kind: 'page', id: window.project.site.homePageId };",
+  "    return commitOps([{ type: 'node.setStyle', owner, nodeId: 'n_box', scope: 'base', property: 'aspectRatio', value }], 'Set aspect ratio');",
+  '  };',
+  '  window.store = useStore;',
   "  return h('div', null,",
   "    h(RatioControl, { label: 'Aspect ratio', value, under: window.under, options: options('aspectRatio'),",
   "      ghost: h('option', { value: '' }, 'Default'), stateClass: '', onSet: save }),",
@@ -50,7 +64,7 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => any('')
+    apply: (_, _this, [batch]) => path === 'project.apply' ? window.apply(batch.operations[0].value) : any('')
   });
   window.builder = any('');
 `;
@@ -193,6 +207,33 @@ describe.skipIf(!browserInstalled)('the aspect ratio and image fit controls', { 
     await page.evaluate('window.held.splice(0).forEach((land) => land())');
     expect(await fields()).toEqual(['4', '5']);
     expect(await menu().inputValue()).toBe('custom');
+  });
+
+  it('recognises the starting ratio saved by Custom when typing begins before it lands', async () => {
+    await open(undefined, '4/3');
+    const state = createStarterState('blank', 'Ratio', false);
+    const home = state.pages[state.site.homePageId];
+    home.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] };
+    home.rootIds = ['n_box'];
+    await page.evaluate(`window.project = ${JSON.stringify(state)}; window.change(); window.hold = true`);
+    await menu().selectOption('custom');
+    await width().fill('21');
+    expect(await sets()).toEqual(['4/3']);
+    await page.evaluate('window.hold = false; window.held.shift()()');
+    await width().press('Tab');
+    await height().fill('8');
+    await height().press('Enter');
+    await page.waitForFunction('window.store.getState().pendingSave === 0');
+    expect(await sets()).toEqual(['4/3', '21/3', '21/8']);
+    expect(await page.evaluate('window.store.getState().heldEdits')).toEqual([]);
+
+    // A different edit arriving while typing still needs the author's review.
+    await width().fill('31');
+    await change('23/8');
+    await width().press('Tab');
+    await page.waitForFunction('window.store.getState().pendingSave === 0');
+    expect(await sets()).toEqual(['4/3', '21/3', '21/8']);
+    expect(await page.evaluate('window.store.getState().heldEdits.length')).toBe(1);
   });
 
   it('keeps Custom and its numbers when choosing a preset is refused', async () => {

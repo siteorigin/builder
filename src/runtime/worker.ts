@@ -3,7 +3,7 @@
  * Runs the project's own Vite/SvelteKit toolchain: dev server for preview and production builds.
  * Its environment is constructed explicitly by the main process and never contains provider credentials.
  */
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -32,8 +32,10 @@ import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleColl
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import {
   homeClientModules,
+  invalidatePreviewRoutes,
   PREVIEW_CLIENT_DIRECTORY,
   previewClientAlias,
+  previewToolAlias,
   waitForPreviewPage,
   warmRouteModules,
   type WarmServer
@@ -82,7 +84,7 @@ const post = (m: unknown) => port.postMessage(m);
 /** Say which step of the start begins now (#3264): the editor shows it, and takes a step ending as the start's progress. */
 const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
-type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
+type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown, client: object) => void) => void };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
 /** The project folder `server` serves, as Vite names it, for warmRoute. */
 let serverDir: string | null = null;
@@ -188,10 +190,10 @@ async function loadVite(root: string) {
 
 /** SvelteKit writes the client route loader table under .svelte-kit. Vite's original URL can retain an old transform
  * after that file changes, even while a cache-busted request sees the new table. A newly added page then hydrates
- * against an undefined loader. Invalidate only this module when its file changes. */
-function clientManifestPlugin(dir: string): Plugin {
+ * against a missing loader or the wrong page. Refresh the table and its numbered modules together. */
+function clientManifestPlugin(dir: string, external: string | null, held: PublicationGate): Plugin {
   const file = join(dir, PREVIEW_CLIENT_DIRECTORY, 'app.js');
-  const alias = previewClientAlias(dir);
+  const alias = previewClientAlias(dir, external);
   const stamp = () => {
     try {
       const s = statSync(file);
@@ -213,25 +215,33 @@ function clientManifestPlugin(dir: string): Plugin {
   return {
     name: 'siteorigin-client-manifest-freshness',
     enforce: 'pre',
+    transform(_code, id) {
+      held.primeClientModule(id);
+    },
     configureServer(s) {
-      if (alias) {
-        s.middlewares.use((req, _res, next) => {
-          if (req.url && (req.method === 'GET' || req.method === 'HEAD')) req.url = alias(req.url);
-          next();
-        });
-      }
       let previousStamp = stamp();
       let previousRoutes = routes();
-      const timer = setInterval(() => {
+      const refresh = () => {
         const next = stamp();
         if (next === previousStamp) return;
         previousStamp = next;
         const nextRoutes = routes();
         if (nextRoutes === previousRoutes) return;
         previousRoutes = nextRoutes;
-        const graph = s.environments.client.moduleGraph;
-        for (const module of graph.getModulesByFile(file) ?? []) graph.invalidateModule(module);
-      }, 200);
+        invalidatePreviewRoutes(dir, s.environments.client.moduleGraph);
+      };
+      s.middlewares.use((req, _res, next) => {
+        if (req.url && (req.method === 'GET' || req.method === 'HEAD')) {
+          if (alias) req.url = alias(req.url);
+          // A page opened immediately after a save can ask before the next check.
+          if (req.url.includes(PREVIEW_CLIENT_DIRECTORY + 'app.js')) refresh();
+          // Pasting the moment a page is picked can put the document request in the middle of the save.
+          // Serve the frame's HTML from the same batch its scripts will read.
+          if (req.headers['sec-fetch-dest'] === 'iframe') return held.afterBatch(next);
+        }
+        next();
+      });
+      const timer = setInterval(refresh, 200);
       timer.unref?.();
       s.httpServer?.once('close', () => clearInterval(timer));
     }
@@ -295,6 +305,17 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   }
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
+  // Node loads the tools and the Vite config. Vite then has to keep the same links for its own imports.
+  const alias = previewToolAlias(dir, external);
+  const hook =
+    alias &&
+    registerHooks({
+      resolve(specifier, context, next) {
+        const resolved = next(specifier, context);
+        const url = alias(resolved.url);
+        return url === resolved.url ? resolved : { ...resolved, url };
+      }
+    });
   const vite = await loadVite(root);
   mark('runtime.viteLoaded');
   step('creating');
@@ -323,6 +344,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       {
         root: dir,
         configFile: join(dir, 'vite.config.js'),
+        ...(alias ? { resolve: { preserveSymlinks: true } } : {}),
         // The project's own, wherever its tools are (project-tools.ts): relative, so Vite resolves it from this root.
         cacheDir: tools.viteCache,
         logLevel: 'warn',
@@ -344,7 +366,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
             )),
             configResolved: compiler?.configResolved
           },
-          clientManifestPlugin(dir),
+          clientManifestPlugin(dir, external, held),
           framePolicyPlugin(frameAncestorsCsp(packaged)),
           liveGuestPlugin(),
           // There whether marks are on or not: the plugins' names key Vite's dependency cache (first-page.ts).
@@ -379,7 +401,10 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       } as never,
       'serve'
     );
-    const resolved = await resolving.finally(() => compiler?.stop());
+    const resolved = await resolving.finally(() => {
+      hook?.deregister();
+      compiler?.stop();
+    });
     timer.resolved();
     const s = await vite.createServer(resolved);
     mark('runtime.serverCreated');
@@ -393,6 +418,12 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
     held.attach(s as unknown as GateServer);
     gate = held;
     const ws = (s as unknown as { ws: Ws }).ws;
+    ws.on('siteorigin:opening', (session) => {
+      if (typeof session === 'string') held.opening(session);
+    });
+    ws.on('siteorigin:loaded', (session, client) => {
+      if (typeof session === 'string') held.loaded(session, client);
+    });
     // The bridge says which batch its page shows once it has applied it.
     ws.on('siteorigin:applied', (data) => {
       quiet.activity();
@@ -555,11 +586,11 @@ port.on(
         else if (m.type === 'hold') {
           const held = gate;
           const asked = performance.now();
-          if (held) await held.caughtUp(CATCH_UP_MS, () => server?.ws.clients.size ?? 0);
+          const caughtUp = !held || (await held.caughtUp(CATCH_UP_MS));
           if (marks) {
             const waited = performance.now() - asked;
             count('catchUpMs', waited);
-            if (waited >= CATCH_UP_MS) count('catchUpCapped');
+            if (!caughtUp) count('catchUpCapped');
           }
           held?.hold(m.id);
           post({ type: 'held', id: m.id });

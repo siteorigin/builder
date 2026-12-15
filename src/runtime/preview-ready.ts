@@ -1,21 +1,64 @@
 import { existsSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
+const CLIENT_ROUTE = /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/;
 
 /**
- * SvelteKit emits absolute /@fs imports for its generated development client. A browser encodes spaces and
- * non-ASCII characters in those URLs but preserves a literal percent sign, which SvelteKit decodes as an escape.
- * Serve those exact local modules through their project-relative URLs so both readiness checks and browsers can load them.
+ * Vite and SvelteKit build server and browser URLs from their own module paths. A # or ? in the shared
+ * install (e.g. the Windows profile) truncates those URLs before the server sees a request. Give the two
+ * packages the paths of their links inside the project instead, keeping the rest of Node's resolution.
  */
-export function previewClientAlias(projectDir: string): ((url: string) => string) | null {
-  if (!projectDir.includes('%')) return null;
-  const folder = projectDir.split(sep).join('/');
-  const prefix = new URL(`/@fs${folder.startsWith('/') ? '' : '/'}${folder}${PREVIEW_CLIENT_DIRECTORY}`, 'http://localhost').pathname;
+export function previewToolAlias(dir: string, modules: string | null): ((url: string) => string) | null {
+  if (!modules || !/[?#]/.test(modules.replace(/^\\\\\?\\/, ''))) return null;
+  const from = pathToFileURL(modules + sep).href;
+  const view = pathToFileURL(join(dir, 'node_modules') + sep).href;
   return (url) => {
-    if (!url.startsWith(prefix)) return url;
+    if (!url.startsWith(from)) return url;
+    const file = url.slice(from.length);
+    return file.startsWith('vite/') || file.startsWith('@sveltejs/kit/') ? view + file : url;
+  };
+}
+
+/**
+ * SvelteKit numbers its route modules. Adding a page before Contact can give it Contact's old number. Vite
+ * must forget both the loader table and the loaded modules it points at, or the new HTML can run Contact's
+ * code. Its graph keys use forward slashes even on Windows.
+ */
+export function invalidatePreviewRoutes<T>(
+  dir: string,
+  graph: { fileToModulesMap: Map<string, Set<T>>; invalidateModule(module: T, seen: Set<T>): void }
+) {
+  const prefix = dir.split(sep).join('/').replace(/\/$/, '') + PREVIEW_CLIENT_DIRECTORY;
+  const seen = new Set<T>();
+  for (const [file, modules] of graph.fileToModulesMap) {
+    if (!file.startsWith(prefix) || !CLIENT_ROUTE.test(file.slice(prefix.length))) continue;
+    for (const module of modules) graph.invalidateModule(module, seen);
+  }
+}
+
+/** How a browser spells Vite's absolute file URL, with one slash before either a drive letter or a POSIX root. */
+function browserPath(dir: string) {
+  const folder = dir.split(sep).join('/');
+  return new URL(`/@fs${folder.startsWith('/') ? '' : '/'}${folder}/`, 'http://localhost').pathname;
+}
+
+/**
+ * SvelteKit emits absolute /@fs imports for its generated client and the packages it uses. The browser encodes
+ * spaces and non-ASCII characters but preserves a literal percent sign, which Vite decodes as an escape. Serve the
+ * generated modules by their project-relative URLs. For packages outside the project, escape just the percent
+ * signs in the known folder on disk, before the browser's own escapes are added. Vite still resolves each file.
+ */
+export function previewClientAlias(projectDir: string, modules?: string | null): ((url: string) => string) | null {
+  const prefix = projectDir.includes('%') ? browserPath(projectDir) + PREVIEW_CLIENT_DIRECTORY.slice(1) : null;
+  const tools = modules?.includes('%') ? { prefix: browserPath(modules), escaped: browserPath(modules.replaceAll('%', '%25')) } : null;
+  if (!prefix && !tools) return null;
+  return (url) => {
+    if (tools && url.startsWith(tools.prefix)) return tools.escaped + url.slice(tools.prefix.length);
+    if (!prefix || !url.startsWith(prefix)) return url;
     const suffix = url.slice(prefix.length);
-    return /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
+    return CLIENT_ROUTE.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
   };
 }
 

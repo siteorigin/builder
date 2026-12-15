@@ -335,7 +335,7 @@ describe('the committed theme releases', () => {
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(
-      /^resources\/packs\/foundation: its code does not match its manifest\. Component features\.grid: .*eyebrow/
+      /^resources\/packs\/foundation: its code does not match its manifest\. Component features\.grid: .*“Eyebrow” has different defaults .*“Something else” in Properties/
     );
   });
 

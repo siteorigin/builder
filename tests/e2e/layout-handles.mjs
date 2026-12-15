@@ -5,7 +5,7 @@
 // change its Column span, Column start and Row span across twelve columns (#4897).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, zoomForHandles } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('layout-handles');
 const { app, win, errors } = await launch(WORK);
@@ -253,6 +253,7 @@ try {
   await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Columns' }).first().click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Columns/));
+  await zoomForHandles(win, zoom);
   // The divider needs room in the visible canvas to sit on the gutter.
   await grid.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const divider = win.getByTestId('layout-split-0');
