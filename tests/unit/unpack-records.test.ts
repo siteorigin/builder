@@ -331,8 +331,12 @@ describe('clearing what a stopped unpacking left', () => {
   it('says so when the Trash refuses it, and keeps it listed', async () => {
     await unpack('claimed');
     const { id } = await left();
-    const refuse = async () => Promise.reject(new Error('No Trash on this disk.'));
-    expect(await nextRun().clear(id, refuse)).toMatchObject({ ok: false, message: expect.stringContaining('No Trash on this disk.') });
+    const refuse = async () => Promise.reject(new Error('Disk unavailable.'));
+    const destination = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
+    expect(await nextRun().clear(id, refuse)).toEqual({
+      ok: false,
+      message: `The unfinished files couldn’t be moved to the ${destination}: Disk unavailable.`
+    });
     expect(await left()).toMatchObject({ files: hiddenPath(), empty: join(parent, 'fynbos') });
   });
 });

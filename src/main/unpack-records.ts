@@ -17,6 +17,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { z } from 'zod';
 import type { InterruptedUnpack } from '@shared/api';
+import { trashName } from '@shared/chrome-platform';
 import { atomicWrite } from './project/fsutil';
 import { HANDOVER_MARKER, handoverMarked } from './project/handover-marker';
 import { entryStartCrc, folderBase, isSystemClutter, MANIFEST, MAX_ENTRIES, PRIVATE_FOLDER, type UnpackLog } from './unzip';
@@ -56,9 +57,6 @@ const LOOK_MS = 1500;
  */
 const APP_MARKS = new RegExp(`^(${HANDOVER_MARKER.replace('.', '\\.')}|\\.[0-9a-f]{12}\\.tmp|\\.siteorigin/unpacked-[0-9a-f]{32})$`);
 const MAX_MARK_BYTES = 4096;
-
-/** The trash's name where the app runs. */
-const TRASH = process.platform === 'win32' ? 'Recycle Bin' : 'Trash';
 
 /**
  * The folder at `path`, by its number on its disk: null when the disk gives none, undefined when no folder is there (a
@@ -369,7 +367,7 @@ export class UnpackRecords {
       try {
         await trash(left.files);
       } catch (e) {
-        return { ok: false, message: `The unfinished files couldn’t be moved to the ${TRASH}: ${why(e)}` };
+        return { ok: false, message: `The unfinished files couldn’t be moved to the ${trashName(process.platform)}: ${why(e)}` };
       }
     }
     if (left.empty)
