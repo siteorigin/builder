@@ -456,9 +456,12 @@ export async function recordHistory(session: HistoryHost, docs: HistoryEntry['do
   const next = branched ?? planned.history;
   stepsSavedAs(next, session.history, planned.entryId, opts.branch);
   // The change is the project's already: where its step can't be kept, as a list came back (#6424), it still goes on to be
-  // announced at its revision, in a session read-only from now on.
+  // announced at its revision, in a session read-only from now on. Where the write failed, the step stays in memory for the
+  // next save to write: nothing would make it again.
   await session.installHistory(next).catch((e: unknown) => {
-    if (!session.readOnly) throw e;
+    if (session.readOnly) return;
+    session.history = next;
+    throw e;
   });
   // Kept as the site's owner's, it makes the site that conversation's own design, known from now (#5170).
   if (branched && opts.branch === session.branchOwner) session.ownerUnknown = false;

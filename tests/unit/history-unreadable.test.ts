@@ -492,6 +492,53 @@ describe('opening while History can’t be read', () => {
     expect(s.missingHeld()).toEqual([entryDocPath('posts', 'en_new1')]);
   });
 
+  it('never brings back a document deleted before a sweep recorded anything, once the list is back', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    // Recorded with the post still there and no step of its own.
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    restore();
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('keeps the step of a change made outside the app when its list could not be written, for the next save', async () => {
+    const { dir } = await project();
+    const s = await open(dir);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"Cafe"', '"Bistro"'));
+    const real = fsp.rename.bind(fsp);
+    let failed = 0;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json') && ++failed) throw Object.assign(new Error('no'), { code: 'EIO' });
+      return real(from, to);
+    });
+    await s.reloadChanged(['siteorigin/site.json']).catch(() => undefined);
+    expect(failed).toBeGreaterThan(0);
+    vi.restoreAllMocks();
+    expect((await edit(s, 'en_next1', 'Next')).ok).toBe(true);
+    await close(s);
+    const again = await open(dir);
+    expect(
+      again
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(-2)
+    ).toEqual(['External change', 'New Next']);
+    expect((await again.undo()).ok).toBe(true);
+    expect((await again.undo()).ok).toBe(true);
+    expect(again.state.site.name).toBe('Cafe');
+  });
+
   it('never brings back a document deleted before the awaited list came back, though the record still names it', async () => {
     const { dir, list } = await project();
     const restore = lose(list, 'removed');
