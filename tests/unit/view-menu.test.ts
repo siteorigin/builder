@@ -335,11 +335,11 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     }
   );
 
-  it('puts the caret in the message box from the rail whatever pressed the button (#6141)', async () => {
+  it.each([false, true])('puts the caret in the message box from the rail whatever pressed the button (byKey %s, #6141)', async (byKey) => {
     const { composer, chatTab } = stubDocument({ hasComposer: true });
-    viewMenu.openAiPanel('rail', false);
+    viewMenu.openAiPanel('rail', byKey);
     await Promise.resolve();
-    expect(composer!.focus).toHaveBeenCalledTimes(1);
+    expect(composer!.focus.mock.calls).toEqual([[]]);
     expect(chatTab.focus).not.toHaveBeenCalled();
   });
 
