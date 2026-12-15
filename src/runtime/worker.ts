@@ -189,9 +189,9 @@ async function loadVite(root: string) {
 /** SvelteKit writes the client route loader table under .svelte-kit. Vite's original URL can retain an old transform
  * after that file changes, even while a cache-busted request sees the new table. A newly added page then hydrates
  * against an undefined loader. Invalidate only this module when its file changes. */
-function clientManifestPlugin(dir: string): Plugin {
+function clientManifestPlugin(dir: string, external: string | null): Plugin {
   const file = join(dir, PREVIEW_CLIENT_DIRECTORY, 'app.js');
-  const alias = previewClientAlias(dir);
+  const alias = previewClientAlias(dir, external);
   const stamp = () => {
     try {
       const s = statSync(file);
@@ -344,7 +344,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
             )),
             configResolved: compiler?.configResolved
           },
-          clientManifestPlugin(dir),
+          clientManifestPlugin(dir, external),
           framePolicyPlugin(frameAncestorsCsp(packaged)),
           liveGuestPlugin(),
           // There whether marks are on or not: the plugins' names key Vite's dependency cache (first-page.ts).

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { chooseMenu, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('percent-project-path');
-const { app, win, errors } = await launch(WORK);
+// SvelteKit also loads its browser runtime from the shared website tools, outside the project. That profile
+// can have its own literal percent sign (for example in a Windows user name).
+const { app, win, errors } = await launch(WORK, { SITEORIGIN_USER_DATA: join(WORK, 'Zoë 50%', 'userdata') });
 
 try {
   for (const folder of ['Fieldwork 50% café', 'Fieldwork 50%20']) {

@@ -3,17 +3,25 @@ import { join, sep } from 'node:path';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
 
+/** How a browser spells Vite's absolute file URL, with one slash before either a drive letter or a POSIX root. */
+function browserPath(dir: string) {
+  const folder = dir.split(sep).join('/');
+  return new URL(`/@fs${folder.startsWith('/') ? '' : '/'}${folder}/`, 'http://localhost').pathname;
+}
+
 /**
- * SvelteKit emits absolute /@fs imports for its generated development client. A browser encodes spaces and
- * non-ASCII characters in those URLs but preserves a literal percent sign, which SvelteKit decodes as an escape.
- * Serve those exact local modules through their project-relative URLs so both readiness checks and browsers can load them.
+ * SvelteKit emits absolute /@fs imports for its generated client and the packages it uses. The browser encodes
+ * spaces and non-ASCII characters but preserves a literal percent sign, which Vite decodes as an escape. Serve the
+ * generated modules by their project-relative URLs. For packages outside the project, escape just the percent
+ * signs in the known folder on disk, before the browser's own escapes are added. Vite still resolves each file.
  */
-export function previewClientAlias(projectDir: string): ((url: string) => string) | null {
-  if (!projectDir.includes('%')) return null;
-  const folder = projectDir.split(sep).join('/');
-  const prefix = new URL(`/@fs${folder.startsWith('/') ? '' : '/'}${folder}${PREVIEW_CLIENT_DIRECTORY}`, 'http://localhost').pathname;
+export function previewClientAlias(projectDir: string, modules?: string | null): ((url: string) => string) | null {
+  const prefix = projectDir.includes('%') ? browserPath(projectDir) + PREVIEW_CLIENT_DIRECTORY.slice(1) : null;
+  const tools = modules?.includes('%') ? { prefix: browserPath(modules), escaped: browserPath(modules.replaceAll('%', '%25')) } : null;
+  if (!prefix && !tools) return null;
   return (url) => {
-    if (!url.startsWith(prefix)) return url;
+    if (tools && url.startsWith(tools.prefix)) return tools.escaped + url.slice(tools.prefix.length);
+    if (!prefix || !url.startsWith(prefix)) return url;
     const suffix = url.slice(prefix.length);
     return /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
   };

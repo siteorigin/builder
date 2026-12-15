@@ -27,6 +27,33 @@ describe('generated preview client URLs', () => {
 
   it('needs no alias for ordinary and Unicode folder names', () => {
     expect(previewClientAlias('/projects/café 講座')).toBeNull();
+    expect(previewClientAlias('/projects/site', 'C:/Users/Zoë/AppData/tools/node_modules')).toBeNull();
+  });
+
+  it.each(['C:/Users/50% café/AppData', '/Users/50%20 café', '/Users/100%25'])(
+    'protects a literal percent in the external tools folder %s without changing the package or query',
+    (profile) => {
+      const modules = profile + '/website-tools/entries/key/node_modules';
+      const alias = previewClientAlias('/projects/site', modules)!;
+      const raw = new URL('/@fs/' + modules.replace(/^\//, '') + '/', 'http://localhost').pathname;
+      const suffix = '@sveltejs/kit/src/runtime/client/entry.js?v=1%202';
+      const corrected = alias(raw + suffix);
+      expect(decodeURI(corrected.split('?')[0])).toBe('/@fs/' + modules.replace(/^\//, '') + '/' + suffix.split('?')[0]);
+      expect(corrected.endsWith(suffix)).toBe(true);
+      expect(alias(corrected)).toBe(corrected);
+      expect(alias(raw.replace('/node_modules/', '/node_modules-copy/') + suffix)).toBe(
+        raw.replace('/node_modules/', '/node_modules-copy/') + suffix
+      );
+      expect(alias('/images/50%20off.jpg')).toBe('/images/50%20off.jpg');
+    }
+  );
+
+  it('keeps both aliases when the project and the shared tools have percent signs', () => {
+    const alias = previewClientAlias('/sites/50%', '/profiles/10%/node_modules')!;
+    expect(alias('/@fs/sites/50%/.svelte-kit/generated/dev/client/app.js')).toBe(PREVIEW_CLIENT_DIRECTORY + 'app.js');
+    expect(alias('/@fs/profiles/10%/node_modules/vite/dist/client/env.mjs')).toBe(
+      '/@fs/profiles/10%25/node_modules/vite/dist/client/env.mjs'
+    );
   });
 });
 
