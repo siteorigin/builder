@@ -3,7 +3,7 @@
  * Runs the project's own Vite/SvelteKit toolchain: dev server for preview and production builds.
  * Its environment is constructed explicitly by the main process and never contains provider credentials.
  */
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -35,6 +35,7 @@ import {
   invalidatePreviewRoutes,
   PREVIEW_CLIENT_DIRECTORY,
   previewClientAlias,
+  previewToolAlias,
   waitForPreviewPage,
   warmRouteModules,
   type WarmServer
@@ -304,6 +305,17 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   }
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
+  // Node loads the tools and the Vite config. Vite then has to keep the same links for its own imports.
+  const alias = previewToolAlias(dir, external);
+  const hook =
+    alias &&
+    registerHooks({
+      resolve(specifier, context, next) {
+        const resolved = next(specifier, context);
+        const url = alias(resolved.url);
+        return url === resolved.url ? resolved : { ...resolved, url };
+      }
+    });
   const vite = await loadVite(root);
   mark('runtime.viteLoaded');
   step('creating');
@@ -332,6 +344,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       {
         root: dir,
         configFile: join(dir, 'vite.config.js'),
+        ...(alias ? { resolve: { preserveSymlinks: true } } : {}),
         // The project's own, wherever its tools are (project-tools.ts): relative, so Vite resolves it from this root.
         cacheDir: tools.viteCache,
         logLevel: 'warn',
@@ -388,7 +401,10 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       } as never,
       'serve'
     );
-    const resolved = await resolving.finally(() => compiler?.stop());
+    const resolved = await resolving.finally(() => {
+      hook?.deregister();
+      compiler?.stop();
+    });
     timer.resolved();
     const s = await vite.createServer(resolved);
     mark('runtime.serverCreated');

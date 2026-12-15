@@ -238,6 +238,32 @@ describe('an export’s staging folder', () => {
     }
   });
 
+  it('builds away from a # in the profile and copies the verified tools instead of resolving links back into it', async () => {
+    env.userData = temp('Zoë #1');
+    const c = await openProject();
+    const dir = (c as unknown as { session: { dir: string } }).session.dir;
+    const tools = join(env.userData, 'website-tools');
+    mkdirSync(join(tools, 'node_modules/vite'), { recursive: true });
+    writeFileSync(join(tools, 'node_modules/vite/package.json'), '{"name":"vite"}');
+    const release = placeTools(dir, tools);
+    try {
+      env.pick = async () => temp('out');
+      env.tools = { real: true, exited: true };
+      expect((await c.exportStatic('folder')).ok).toBe(true);
+      const [run] = env.ranOn;
+      expect(env.copiesAsked).toEqual([run.dir]);
+      expect(run.dir).not.toContain('#');
+      expect(run.root).toBe(run.dir);
+      expect(run.linked).toBe(false);
+      expect(run.vite).toBeTruthy();
+      expect(run.vite).not.toContain('#');
+      expect(existsSync(dirname(run.dir))).toBe(false);
+      expect(toolsLocation(dir).root).toBe(tools);
+    } finally {
+      release();
+    }
+  });
+
   it('builds nothing on tools kept outside the project that are not those of the lock its staged copy holds (#3826)', async () => {
     const c = await openProject();
     const dir = (c as unknown as { session: { dir: string } }).session.dir;

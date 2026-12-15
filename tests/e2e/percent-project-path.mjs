@@ -1,8 +1,8 @@
 // Projects under percent-bearing paths still get a hydrated preview and pick up new routes.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chooseMenu, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { answerChoosers, chooseMenu, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('percent-project-path');
 // SvelteKit also loads its browser runtime from the shared website tools, outside the project. That profile
@@ -49,5 +49,32 @@ try {
 } finally {
   await app.close();
   cleanup();
+}
+
+step('preview and export when the profile and system temporary folder both contain #');
+const other = scratch('profile-path');
+const profile = join(other.WORK, 'Zoë #1');
+const temp = join(profile, 'Temp');
+mkdirSync(temp, { recursive: true });
+const second = await launch(other.WORK, { SITEORIGIN_USER_DATA: join(profile, 'userdata'), TEMP: temp, TMP: temp, TMPDIR: temp });
+try {
+  const frame = await createProject(second.win, {
+    name: 'Fieldwork Studio',
+    parentDir: join(other.WORK, 'Sites 50%'),
+    starter: 'business',
+    sampleImages: false
+  });
+  const heading = await frame.locator('main h1').first().innerText();
+  assert.ok(heading.trim());
+  const out = join(other.WORK, 'Export');
+  mkdirSync(out);
+  await answerChoosers(second.app, [{ dialog: 'open', selection: 'folder', paths: [out] }]);
+  const result = await second.win.evaluate(() => window.builder.project.exportStatic());
+  assert.equal(result.ok, true, result.message);
+  assert.ok(readFileSync(join(result.path, 'index.html'), 'utf8').includes(heading), 'exported the page that was previewed');
+  assert.deepEqual(second.errors, []);
+} finally {
+  await second.app.close();
+  other.cleanup();
 }
 console.log('percent-project-path: passed');

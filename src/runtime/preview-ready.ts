@@ -1,8 +1,25 @@
 import { existsSync } from 'node:fs';
 import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
 const CLIENT_ROUTE = /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/;
+
+/**
+ * Vite and SvelteKit build server and browser URLs from their own module paths. A # or ? in the shared
+ * install (e.g. the Windows profile) truncates those URLs before the server sees a request. Give the two
+ * packages the paths of their links inside the project instead, keeping the rest of Node's resolution.
+ */
+export function previewToolAlias(dir: string, modules: string | null): ((url: string) => string) | null {
+  if (!modules || !/[?#]/.test(modules.replace(/^\\\\\?\\/, ''))) return null;
+  const from = pathToFileURL(modules + sep).href;
+  const view = pathToFileURL(join(dir, 'node_modules') + sep).href;
+  return (url) => {
+    if (!url.startsWith(from)) return url;
+    const file = url.slice(from.length);
+    return file.startsWith('vite/') || file.startsWith('@sveltejs/kit/') ? view + file : url;
+  };
+}
 
 /**
  * SvelteKit numbers its route modules. Adding a page before Contact can give it Contact's old number. Vite

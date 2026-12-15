@@ -4,7 +4,9 @@
  */
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unservableFolder } from '../project-location';
 import { LOCAL_DIR, type ProjectSession } from '../project/session';
 import type { FolderWatch } from '../folder-watch';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
@@ -71,19 +73,22 @@ export class PreviewStage {
       if (this.context.session === session) this.peers.runtime.status({ state: 'error', message, detail });
       return null;
     };
-    const root = join(app.getPath('userData'), 'preview-staging');
+    const own = join(app.getPath('userData'), 'preview-staging');
+    // A # in the profile breaks Vite's module paths. Use a fresh system temporary directory in
+    // that case. Only the app's own staging folder can be swept for old copies.
+    const root = unservableFolder(own) ? tmpdir() : own;
     // The copies are made, cleared and swept inside this folder, so it must not be (or lead to) the project itself.
     if (isInside(session.dir, root) || isInside(session.dir, canonicalDir(root)))
       return fail(
         'The preview is not available while this project is read-only, because SiteOrigin Studio keeps its own data inside the project folder.'
       );
     // Clearing old copies there must never reach a project that lives inside that folder.
-    if (isInside(canonicalDir(root), session.dir))
+    if (isInside(canonicalDir(own), session.dir))
       return fail('The preview is not available for a project kept inside SiteOrigin Studio’s own data folder.');
     this.peers.runtime.status({ state: 'preparing', message: 'Copying the project to preview it without changing it…' });
     let stage: string;
     try {
-      await sweepPreviewStages(root);
+      if (root === own) await sweepPreviewStages(root);
       stage = await createPreviewStage(session.dir, root, nativeStore(app.getPath('userData')));
     } catch (e) {
       return fail('The read-only preview could not be prepared.', (e as Error).message);

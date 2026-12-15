@@ -310,7 +310,7 @@ import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
 import { holdCodeMarkers } from '../project/held-code-markers';
 import { holdSampleReviews } from '../project/held-sample-reviews';
-import { readIfExists, sha, toJson } from '../project/fsutil';
+import { readIfExists, safeJoin, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
 import { atScheduleMoment, generationDay, scheduleNow } from '@shared/generation-day';
@@ -319,7 +319,7 @@ import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
 import { linkTools } from '../runtime/tools-view';
 import { canonicalDir } from '../../runtime/policy';
-import { unservableLocation } from '../project-location';
+import { unservableFolder, unservableLocation } from '../project-location';
 import { isTrusted, keyValues, loadSettings } from '../settings';
 import { exportBaseName } from '@shared/project-name';
 import { formDestinationProblems } from '@engine/collection-sources';
@@ -2107,7 +2107,19 @@ export class ExportCoordinator {
         .filter((name) => name.startsWith('export-') && !this.stagingInUse.has(join(stagingRoot, name)))
         .map((name) => removeStaging(join(stagingRoot, name)))
     );
-    const staging = mkdtempSync(join(stagingRoot, 'export-'));
+    // Vite treats # and ? in a source path as URL punctuation. On Windows both AppData and TEMP
+    // can be under the same profile. In that case use the open project's private cache while we own it.
+    let prefix = join(stagingRoot, 'export-');
+    if (unservableFolder(stagingRoot)) {
+      prefix = join(tmpdir(), 'siteorigin-export-');
+      const session = this.context.session;
+      if (unservableFolder(prefix) && session && (await session.stillOwner())) {
+        const cache = safeJoin(session.dir, '.siteorigin/cache');
+        await fs.mkdir(cache, { recursive: true });
+        prefix = join(cache, 'export-');
+      }
+    }
+    const staging = mkdtempSync(prefix);
     sweeping();
     this.stagingInUse.add(staging);
     try {
@@ -2545,13 +2557,19 @@ export class ExportCoordinator {
     let tools: BuildTools;
     const placement = toolsLocation(s.dir);
     try {
-      // Tools kept outside the project are never copied: the staged copy links to the same install (tools-view.ts), so
-      // what the build writes lands in the copy all the same, and is served by it until the staging folder goes.
+      // A staged copy normally links to the same install (tools-view.ts). When Vite cannot use its
+      // path, verify the lock just as usual, then build with a private copy of those tools instead.
       if (placement.placement === 'external') {
         this.stagingTools.set(staging, placeTools(project, placement.root));
         // Those of the lock the copy holds: a project moved onto another install since it was copied (its lock edited
         // outside the app) is not built with tools that are not the copy's.
         if (!(await copyServed(project))) throw new Error(EXTERNAL_TOOLS_UNSET);
+        if (unservableFolder(placement.root)) {
+          this.stagingTools.get(staging)?.();
+          this.stagingTools.delete(staging);
+        }
+      }
+      if (this.stagingTools.has(staging)) {
         await timed('export.linkTools', () => linkTools(toolsLocation(project)))();
         tools = { keep: async () => undefined };
       } else

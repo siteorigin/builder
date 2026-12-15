@@ -225,6 +225,22 @@ const stagingRoot = () => join(env.userData, 'preview-staging');
 const stages = () => (existsSync(stagingRoot()) ? readdirSync(stagingRoot()) : []);
 
 describe('a project another app is editing', () => {
+  it('keeps the read-only preview out of a profile with # and removes only its private copy', async () => {
+    env.userData = temp('user #1');
+    const dir = await makeProject();
+    lockByAnother(dir);
+    const before = snapshotTree(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    const stage = workers[0].cwd;
+    expect(stage).not.toContain('#');
+    expect(inside(dir, stage)).toBe(false);
+    await c.close();
+    expect(existsSync(stage)).toBe(false);
+    expect(snapshotTree(dir)).toEqual(before);
+  });
+
   it('previews from a private copy and leaves the folder byte-identical', async () => {
     const dir = await makeProject();
     lockByAnother(dir);

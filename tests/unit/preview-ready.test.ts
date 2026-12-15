@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   homeClientModules,
   invalidatePreviewRoutes,
   PREVIEW_CLIENT_DIRECTORY,
   previewClientAlias,
+  previewToolAlias,
   waitForEndpointRoute,
   waitForPreviewPage,
   WARM_SERVER_MODULES,
@@ -14,6 +16,21 @@ import {
 import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
+  it.each(['Zoë #1', 'Which?'])('loads Vite and SvelteKit through the project view when the tools live under %s', (name) => {
+    const dir = resolve('sites', 'Café 50%');
+    const modules = resolve(name, 'website-tools', 'node_modules');
+    const alias = previewToolAlias(dir, modules)!;
+    for (const path of ['@sveltejs/kit/src/runtime/client/start.js', 'vite/dist/node/index.js']) {
+      const url = (base: string) => pathToFileURL(join(base, path)).href + '?import#part';
+      expect(alias(url(modules))).toBe(url(join(dir, 'node_modules')));
+      expect(alias(url(modules + '-copy'))).toBe(url(modules + '-copy'));
+      expect(alias(url(dir))).toBe(url(dir));
+    }
+    expect(alias('node:fs')).toBe('node:fs');
+    expect(previewToolAlias(dir, null)).toBeNull();
+    expect(previewToolAlias(dir, resolve('Zoë 50%', 'node_modules'))).toBeNull();
+  });
+
   it('drops the loaded numbered routes with the manifest when a page takes another page’s number', () => {
     const dir = join('C:/', 'My sites', 'Café');
     const client = 'C:/My sites/Café' + PREVIEW_CLIENT_DIRECTORY;
