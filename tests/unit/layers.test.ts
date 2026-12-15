@@ -3,7 +3,7 @@ import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { breadcrumb } from '@shared/model';
+import { breadcrumb } from '@shared/breadcrumb';
 import { contentSection, installThemeDesigns, servicesGrid } from './fixtures/inspector-workflows-designs';
 import {
   clip,

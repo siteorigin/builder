@@ -24,7 +24,7 @@ import { directionIn, languageKey, pageLanguage, siteDirection, siteLanguage } f
 import { publicUrl } from '@shared/public-url';
 import { localizedSiteNames } from '@shared/site-text';
 import { siteEntries } from '@shared/collections';
-import { prepareLoops } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { archiveFile, collectionArchives } from './archive';
 import { archivePages, isIndexArchive } from '@shared/archives';
 import { browseControls, browseIndexFile, browseParameters, browsingCollections } from './collection-browse';

@@ -20,7 +20,8 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
+import { NOTE_TEXT_MAX, normalizeNoteText } from '@shared/live/note-text';
+import type { LiveNote } from '@shared/live/notes';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { MAX_TASKS, newTaskId, noteTaskParts, projectTasks, taskFromNote } from '@shared/tasks';
 import { projectDisplayName } from '@shared/project-name';

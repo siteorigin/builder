@@ -14,7 +14,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { breadcrumb } from '@shared/model';
+import { breadcrumb } from '@shared/breadcrumb';
 
 /** What page code here reads of an element and the document. */
 type El = {

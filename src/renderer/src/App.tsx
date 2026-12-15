@@ -27,7 +27,7 @@ import {
   type PreviewScheme
 } from './store';
 import { cleanDrafts, cleanDraftSettings, cleanGrants, cleanImages, cleanScreenshots, cleanTextFiles, restorePlan } from './lib/chatDrafts';
-import { readFirstSteps } from '@shared/first-steps';
+import { readFirstSteps } from '@shared/first-steps-record';
 import { readPersonalizeRecord } from '@shared/personalize';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
 import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
@@ -530,7 +530,7 @@ export function App() {
       <UnpackingModal />
       <DownloadingModal />
       <DamagedProjectModal />
-      <Toasts />
+      <Toasts>{editor && <editor.RenameOffer />}</Toasts>
       <ConfirmHost />
       {/* The app's question before an AI change to where a form sends, in its own dialog wherever the chat is (#1130). */}
       <FormRoutingHost />

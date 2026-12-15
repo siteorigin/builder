@@ -2,7 +2,7 @@ import './RemoteViewer.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, Hourglass, LogOut, MessageSquare, Radio, RefreshCw } from 'lucide-react';
 import type { GuestNotes, LiveNote } from '@shared/live/notes';
-import { NOTE_TEXT_MAX, notesChecklist } from '@shared/live/notes';
+import { NOTE_TEXT_MAX, notesChecklist } from '@shared/live/note-text';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import { externalLink } from '@shared/links';
 import { readablePath } from '@shared/routes';

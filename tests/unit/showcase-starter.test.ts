@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AssetRecord, InstanceNode, NodeTree, ProjectState } from '@shared/types';
-import { getTheme, listThemes } from '@catalogue/index';
+import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState, starterProblem, startersFor, starterTakesSamples, themeSamples } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
-import { showcaseKind, showcasePages } from '@catalogue/showcase';
+import { showcaseHome, showcaseKind, showcasePages } from '@catalogue/showcase-pages';
 import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { P, prop } from '@catalogue/dsl';
@@ -131,6 +131,23 @@ describe('Component showcase starter', () => {
     });
     // No block stands outside a section.
     expect(shop.rootIds.every((r) => s.components[(shop.nodes[r] as InstanceNode).definitionId].insertAs !== 'element')).toBe(true);
+  });
+
+  it('classifies each component once for the pages and their Home selection', () => {
+    let reads = 0;
+    const components = FOUNDATION.components.map((def) => ({
+      ...def,
+      get tags() {
+        reads++;
+        return def.tags;
+      }
+    }));
+    registerPacks([{ ...FOUNDATION, components }]);
+    reads = 0;
+    const pages = showcasePages(FOUNDATION.id);
+    expect(showcaseHome(pages)).toContain('hero.split');
+    expect(reads).toBe(components.length);
+    for (const page of pages) expect(page.components).toEqual(components.filter((d) => showcaseKind(d) === page.kind));
   });
 
   it('links every page from the header and footer, and gives the post lists something to show', () => {

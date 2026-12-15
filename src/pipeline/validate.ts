@@ -136,7 +136,7 @@ import {
 import { isCarouselTrack } from '@engine/card-links';
 import {
   apacheRuleMessage,
-  EXCESS_RULES_MESSAGE,
+  excessRulesMessage,
   excessHostRules,
   overlongHostRules,
   overlongRuleMessage,
@@ -743,7 +743,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     out.push({ severity: 'warning', code: 'REDIRECT_TOO_LONG', message: overlongRuleMessage(from), site: redirectPlace(from) });
   // More rules than Cloudflare Pages reads (#3101): one finding for the whole list, fixed under Redirects.
   if (excessHostRules(published) !== null)
-    out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: EXCESS_RULES_MESSAGE, site: 'redirect:' });
+    out.push({ severity: 'warning', code: 'REDIRECT_TOO_MANY_RULES', message: excessRulesMessage(), site: 'redirect:' });
   for (const from of unwrittenApacheRules(published))
     out.push({ severity: 'warning', code: 'REDIRECT_UNWRITTEN', message: apacheRuleMessage(from), site: redirectPlace(from) });
   // Collections and their entries hold addresses of their own, in the same namespace.

@@ -2,7 +2,7 @@
 import type { AiEvent, ChatMessage, ChatMode, Conversation, ConversationCheckout, RunState, RunStatus } from '@shared/api';
 import { openingInSite } from '@shared/editor-opening';
 import { waitingQuestion } from '../lib/chatQuestions';
-import { pauseQueuesAfter } from '../lib/chatQueue';
+import { pauseQueuesAfter } from '../lib/chat-queue-state';
 import { assetWritesUnderWay, isLeaving, settle } from '../lib/pending';
 import { leaveTypingField } from '../lib/leave-field';
 import type { RunEnd } from './types';

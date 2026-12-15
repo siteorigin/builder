@@ -1,6 +1,7 @@
 // The icon catalogue (#1915): the platform marks a site's footer needs, every drawing something the generated site's
 // Icon component can draw, the picker's groups and search over all of it, and refusals that stay short.
 import { describe, expect, it } from 'vitest';
+import { ICON_NAMES } from '@shared/icon-names';
 import { ICONS } from '@shared/icons';
 import { closeIcons, unknownIconMessage } from '@shared/icon-suggest';
 import { iconSvelte } from '@generator/runtime-files';
@@ -31,6 +32,10 @@ const PLATFORMS = [
 ];
 
 describe('icon catalogue', () => {
+  it('checks and suggests exactly the available drawings, in catalogue order', () => {
+    expect([...ICON_NAMES]).toEqual(Object.keys(ICONS));
+  });
+
   it('has a mark for every platform the issue names, and keeps X the brand apart from x the cross', () => {
     for (const k of PLATFORMS) {
       expect(Object.hasOwn(ICONS, k), k).toBe(true);

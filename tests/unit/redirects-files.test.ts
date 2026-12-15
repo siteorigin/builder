@@ -15,7 +15,7 @@ import { generateProject, generateSiteHandle, redirectFile, redirectModuleFile }
 import { publishedState } from '@engine/published-state';
 import {
   CLOUDFLARE_RULES_MAX,
-  EXCESS_RULES_MESSAGE,
+  excessRulesMessage,
   excessHostRules,
   generateHostRedirects,
   generateHtaccess,
@@ -281,8 +281,9 @@ describe('a file as an old address', () => {
       validateState(over.state)
         .filter((d) => d.code === 'REDIRECT_TOO_MANY_RULES')
         .map((d) => [d.severity, d.message, d.site])
-    ).toEqual([['warning', EXCESS_RULES_MESSAGE, 'redirect:']]);
-    expect(hostRuleMessages(over.state)).toContain(EXCESS_RULES_MESSAGE);
+    ).toEqual([['warning', excessRulesMessage(), 'redirect:']]);
+    expect(excessRulesMessage()).toContain('more than the 2,000 rules');
+    expect(hostRuleMessages(over.state)).toContain(excessRulesMessage());
     // The whole file is still written, for Netlify, which reads every rule.
     expect(generateHostRedirects(over.state)).toContain('/s/brochure-2.pdf /about/ 301\n');
     // A line too long for Pages to read is never counted: Project health names it on its own (overlongHostRules). A

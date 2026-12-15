@@ -17,7 +17,8 @@ import {
 import { Tooltip } from '../components/Tooltip';
 import { selectSlot, setState, useStore } from '../store';
 import { refKey } from '@shared/types';
-import { breadcrumb, inDefinition, slotTargetPath, type Crumb } from '@shared/model';
+import { breadcrumb, slotTargetPath, type Crumb } from '@shared/breadcrumb';
+import { inDefinition } from '@shared/model';
 import { slotTargetHolds } from '@shared/slot-target';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { pageCanvasCovered } from '../lib/asset-view';

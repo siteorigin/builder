@@ -169,11 +169,16 @@ export function excessHostRules(state: ProjectState): number | null {
   return count > CLOUDFLARE_RULES_MAX ? count : null;
 }
 
+// Only format the fixed limit if a project runs over it. This module also loads at launch.
+let warning: string | undefined;
+
 /**
  * What Project health and the export say about them: the same however many there are, so an export's note stays open
  * until the list is short enough (destinations.ts noteState).
  */
-export const EXCESS_RULES_MESSAGE = `The website’s _redirects holds more than the ${CLOUDFLARE_RULES_MAX.toLocaleString('en-US')} rules Cloudflare Pages reads (an old page address takes three, a file’s two), so there it leaves out the old addresses past them. Remove old addresses that no longer matter in Site settings, under Redirects.`;
+export function excessRulesMessage() {
+  return (warning ??= `The website’s _redirects holds more than the ${CLOUDFLARE_RULES_MAX.toLocaleString('en-US')} rules Cloudflare Pages reads (an old page address takes three, a file’s two), so there it leaves out the old addresses past them. Remove old addresses that no longer matter in Site settings, under Redirects.`);
+}
 
 /**
  * The site's `_redirects`, for Cloudflare Pages and Netlify at once (see the top of this file): null while it keeps no
@@ -305,7 +310,7 @@ export function hostRuleMessages(state: ProjectState): string[] {
   const excess = excessHostRules(state);
   return [
     ...overlongHostRules(state).map(overlongRuleMessage),
-    ...(excess === null ? [] : [EXCESS_RULES_MESSAGE]),
+    ...(excess === null ? [] : [excessRulesMessage()]),
     ...unwrittenApacheRules(state).map(apacheRuleMessage)
   ];
 }

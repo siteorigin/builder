@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { MAX_NOTES, MAX_NOTES_BYTES, NOTE_SCHEMA } from '@shared/live/notes';
-import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
+import { tasksDocProblem } from '@shared/task-schemas';
+import { TASKS_FILE } from '@shared/tasks';
 import type { ProjectTasksDoc } from '@shared/types';
 import { readRegularFile } from './packs/files';
 

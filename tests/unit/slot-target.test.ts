@@ -12,7 +12,7 @@ import { insertAt, insertOps, slotWhere, whereText } from '@shared/insert-at';
 import { layerSlots, placeOps } from '../../src/renderer/src/lib/layer-drop';
 import { shownSlots, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { insertLanding } from '../../src/renderer/src/lib/command-inserts';
-import { breadcrumb, slotTargetPath } from '@shared/model';
+import { breadcrumb, slotTargetPath } from '@shared/breadcrumb';
 
 /*
  * Empty slots of a placed component in Layers (#653): each slot its component shows is listed, empty or not, can be

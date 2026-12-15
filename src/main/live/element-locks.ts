@@ -1,5 +1,6 @@
 import type { ElementTarget } from '@shared/live/messages';
-import { lockKey, type LockCommand, type LockHolder, type LockView } from '@shared/live/element-locks';
+import { lockKey } from '@shared/live/lock-target';
+import type { LockCommand, LockHolder, LockView } from '@shared/live/element-locks';
 import { GUEST_OWNER_KINDS } from '@shared/live/roles';
 
 /**

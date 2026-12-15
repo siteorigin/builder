@@ -62,7 +62,7 @@ import { publishedProblem } from '@shared/table-cells';
 import { fail, findParent } from './tree';
 import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
-import { ICONS } from '@shared/icons';
+import { ICON_NAMES } from '@shared/icon-names';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { isGroupValue } from '@shared/site-grid';
 
@@ -1312,7 +1312,7 @@ export function dividerProblem(node: GraphNode, assets: Readonly<Record<string, 
     return `has a shape that is not one of ${DIVIDER_SHAPES.join(', ')}, so it shows as a plain line.`;
   if (icon === undefined) return null;
   if (shape !== 'icon') return 'names an icon, which only a divider of shape "icon" shows.';
-  if (typeof icon !== 'string' || !(Object.hasOwn(ICONS, icon) || resolveAssetIcon(assets, icon)))
+  if (typeof icon !== 'string' || !(ICON_NAMES.has(icon) || resolveAssetIcon(assets, icon)))
     return 'names an icon that is not available, so it shows the default icon.';
   return null;
 }

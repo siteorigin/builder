@@ -26,7 +26,8 @@ import { contentMode } from '../../lib/content-mode';
 import type { ContentLanguage } from '../../lib/content-language';
 import { isHeadingLevel, isMotionProp } from '../../lib/component-contract';
 import { announce } from './reveal';
-import { holderName, type LockHolder } from '@shared/live/element-locks';
+import { holderName } from '@shared/live/lock-target';
+import type { LockHolder } from '@shared/live/element-locks';
 import { displacedFocus, takeOverElement } from '../../lib/element-lock';
 
 /**

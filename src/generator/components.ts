@@ -12,7 +12,7 @@
 import type { ComponentDefinition, ProjectState, PropSchema } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { repeatedPartList } from '@shared/item-styles';
-import { prepareLoops } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { paintPropertiesCss } from './background';
 import { designRises, scrollMotionCss } from './scroll-motion';
 import { inGenerationRun } from './structured-data';

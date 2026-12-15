@@ -16,7 +16,7 @@ import { toRichText } from '@shared/richtext';
 import { entryRoute } from '@shared/collections';
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import type { EntryNeighbours } from '@shared/entry-fields';
-import { prepareLoops } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { archiveLoopIds } from './collection-browse';
 import { hasMarkdownMirror } from './llms';
 import { entryMetadata } from './seo-metadata';

@@ -24,7 +24,7 @@ import { entryRow, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { archiveEntries } from '@shared/archive-sort';
 import { allTrees, childLists } from '@engine/tree';
 import { siteArchives } from './archive';
-import { prepareLoops } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { entrySearchHidden, FOLD_JS } from './search';
 import { resolveImage } from './index';
 

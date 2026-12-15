@@ -100,7 +100,6 @@ export const ALLOWED = [
   'src/shared/model.ts -> src/engine/insert-role.ts',
   'src/shared/model.ts -> src/engine/published-state.ts',
   'src/shared/model.ts -> src/engine/tree.ts',
-  'src/shared/model.ts -> src/generator/checks.ts',
   'src/shared/model.ts -> src/generator/collection-loops.ts',
   'src/shared/model.ts -> src/generator/entry-template.ts',
   'src/shared/outline.ts -> src/generator/checks.ts',

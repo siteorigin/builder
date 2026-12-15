@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { checkRpcRequest } from '@shared/live/capabilities';
 import { encodeFrame } from '@shared/live/messages';
+import { NOTE_TEXT_MAX, normalizeNoteText } from '@shared/live/note-text';
 import {
   fitNotePlace,
   isGuestNotes,
@@ -14,8 +15,6 @@ import {
   NOTE_DRAFT_SCHEMA,
   NOTE_PATH_MAX,
   NOTE_PLACE_MAX,
-  NOTE_TEXT_MAX,
-  normalizeNoteText,
   NOTES_CHANGED,
   type LiveNote
 } from '@shared/live/notes';

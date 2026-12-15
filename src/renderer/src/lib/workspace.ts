@@ -2,7 +2,7 @@
  * What the editor puts in front of its page: the SEO view (#700), Site settings (#2894) or the Posts workspace (#578),
  * each over the canvas, which stays loaded underneath. Plain functions over the editor's state, so every reader asks the same question.
  */
-import { postWorkspace, type PostRef } from './posts';
+import { postWorkspace, type PostRef } from './post-view';
 
 /**
  * The workspace held in the centre (#2886), its own state apart from the sidebar: whether the sidebar shows, and which

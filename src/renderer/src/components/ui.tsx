@@ -102,7 +102,6 @@ import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
 import { isEmptyPropValue, requiredHint } from '@shared/required';
-import { RenameOffer } from './RenameOffer';
 import { HostThemeOffers } from './HostThemeOffer';
 import { JoinRequests } from './JoinRequests';
 import { dismissTooltip, quietFocus, Tooltip } from './Tooltip';
@@ -4006,7 +4005,7 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   };
 }
 
-export function Toasts() {
+export function Toasts({ children }: { children?: ReactNode }) {
   const toasts = useStore((s) => s.toasts);
   const held = useStore((s) => s.heldEdits);
   const unsent = useStore((s) => s.unsentTexts);
@@ -4348,7 +4347,7 @@ export function Toasts() {
       <div className="toast-group" role="alert" aria-live="assertive" aria-atomic="false">
         {shownToasts.filter((t) => t.kind === 'error').map(renderToast)}
       </div>
-      <RenameOffer />
+      {children}
       <JoinRequests />
       <HostThemeOffers />
       {held.length > 0 && (

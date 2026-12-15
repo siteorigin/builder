@@ -1,4 +1,4 @@
-import { ICONS } from './icons';
+import { ICON_NAMES } from './icon-names';
 
 /** Icons offered when nothing in a name points anywhere. */
 const EXAMPLES = ['sparkles', 'star', 'check', 'heart', 'phone', 'mail'];
@@ -14,7 +14,7 @@ export function closeIcons(name: string, max = 6): string[] {
     .filter(Boolean);
   if (!words.length) return [];
   const scored: [string, number][] = [];
-  for (const k of Object.keys(ICONS)) {
+  for (const k of ICON_NAMES) {
     const parts = k.split('-');
     // A whole word counts double; a short word ("tv", "x") counts only whole, so it never matches by prefix.
     const score = words.reduce(
@@ -38,5 +38,5 @@ export function unknownIconMessage(value: unknown): string {
   if (typeof value !== 'string')
     return `expected an icon name, such as ${EXAMPLES.slice(0, 3).join(', ')}. read_project with sections ["icons"] lists every icon.`;
   const close = closeIcons(value);
-  return `"${value.slice(0, 40)}" is not an available icon. ${close.length ? `Close names: ${close.join(', ')}` : `Icons include ${EXAMPLES.join(', ')}`}; read_project with sections ["icons"] lists all ${Object.keys(ICONS).length}.`;
+  return `"${value.slice(0, 40)}" is not an available icon. ${close.length ? `Close names: ${close.join(', ')}` : `Icons include ${EXAMPLES.join(', ')}`}; read_project with sections ["icons"] lists all ${ICON_NAMES.size}.`;
 }

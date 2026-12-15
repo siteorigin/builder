@@ -9,7 +9,8 @@
  */
 import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { codePartTagsAt } from '@shared/code-text';
-import { braceEnd, outcomes, tagAttrs } from './checks';
+import { outcomes } from './checks';
+import { braceEnd, tagAttrs } from '@shared/component-tag';
 
 /** A property holding a picture: an image of its own, or an image field of an object property or of a list's items. */
 export type PictureSource = { prop: string; field?: string };

@@ -187,7 +187,7 @@ export type DefinitionMode = { definitionId: string; returnPageId: string; retur
 /** A placement of the component, by the tree it is in and its node there. */
 export type StudioPlacementRef = PlacementRef;
 
-export const NEW_STUDIO: StudioView = { variants: {}, sample: 'defaults' };
+export { NEW_STUDIO } from './studio-view';
 
 /** The variant look the Inspector is styling (see ContractControls' styleVariant), when it is one of `def`'s. */
 type Styled = { definitionId: string; axis: string; variant: string } | null | undefined;

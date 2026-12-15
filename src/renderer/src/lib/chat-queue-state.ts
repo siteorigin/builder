@@ -1,0 +1,272 @@
+/**
+ * Follow-ups written while a request runs (#1998, #4540): queued by the composer, they go one at a time, each once the
+ * request before it has ended cleanly. Anything else pauses the queue by the composer until the author resumes it.
+ */
+import type { ChatContext, ChatDraftTarget, ProviderId } from '@shared/api';
+import type { LocalStudent } from '@shared/ai-students';
+import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
+import { MAX_CHAT_SCREENSHOTS } from '@shared/chat-screenshots';
+import {
+  draftFor,
+  imagesFor,
+  MAX_CHAT_IMAGES,
+  screenshotsFor,
+  textFilesFor,
+  withDraft,
+  withDraftSettings,
+  withImages,
+  withScreenshots,
+  withTextFiles,
+  type ChatDraftSettings,
+  type ChatDrafts,
+  type ChatImages,
+  type ChatScreenshots,
+  type ChatTextFiles
+} from './chatDrafts';
+
+/** One queued follow-up. */
+export interface QueuedMessage {
+  id: string;
+  /** As typed; trimmed when it is sent, as the composer's own message is. */
+  text: string;
+  /** What it goes with, fixed when it was queued: its mode, page, element, reach, images and text files. */
+  context: ChatContext;
+  /** The edit target as shown to the author, when this returns as part of a draft on restart. */
+  target?: ChatDraftTarget;
+  /**
+   * Where the composer said the next message goes when it was queued, and the local server then: it goes on its own
+   * only there. Null when the AI was not set up.
+   */
+  /**
+   * `routed`: written for a chat that routes automatically (#3866), so it goes wherever routing sends it, with
+   * `frontier` the paid model routing could send it to then (`routingFrontier`; null: none).
+   */
+  recipient: {
+    provider: ProviderId;
+    id: string | null;
+    onDevice?: LocalStudent;
+    localServer?: string;
+    routed?: true;
+    frontier?: string | null;
+  } | null;
+  /** It is going back into the message box (Edit): nothing sends or removes it meanwhile. */
+  editing?: boolean;
+}
+
+/** A conversation's queued follow-ups (#4540), sent in the order they were queued. */
+export interface ConversationQueue {
+  /** The opening they were written in: a project opened since never sends them. */
+  workspaceKey: string;
+  conversationId: string;
+  /** Oldest first: the first goes next. */
+  items: QueuedMessage[];
+  /** The request the first waits for. Each one sent becomes the request the next waits for. */
+  afterRunId: string;
+  /** How many questions that request had asked when the queue began waiting on it: only a later one pauses it. */
+  asked?: number;
+  /** Why the queue waits for the author: nothing goes by itself until they resume it. */
+  paused?: string;
+  /** The message being sent, or sent into the running request, now: nothing else leaves the queue meanwhile. */
+  sending?: string;
+}
+
+/** Each conversation's queue, by conversation ID. */
+export type ChatQueue = Record<string, ConversationQueue>;
+
+export function queueFor(queue: ChatQueue, conversationId: string | null | undefined): ConversationQueue | null {
+  return (conversationId && Object.hasOwn(queue, conversationId) && queue[conversationId]) || null;
+}
+
+/** A queued follow-up is separate from a draft. A paused one needs the author's attention. */
+export function queueLabel(queue: ChatQueue, id: string): string | null {
+  const q = queueFor(queue, id);
+  return q ? (q.paused ? 'Queue paused' : `${q.items.length} queued`) : null;
+}
+
+/** The queue with this conversation's queue set, or removed (`null`, or none left in it). */
+export function withQueue(queue: ChatQueue, conversationId: string, q: ConversationQueue | null): ChatQueue {
+  if (!q || !q.items.length) {
+    if (!Object.hasOwn(queue, conversationId)) return queue;
+    const next = { ...queue };
+    delete next[conversationId];
+    return next;
+  }
+  return { ...queue, [conversationId]: q };
+}
+
+/**
+ * The queue with `item` added at the end of this conversation's. A queue already there keeps the request it waits for
+ * and any pause; a new one waits for `after` (the request it was written during, and how many questions that had
+ * asked), paused from the start with `paused` when it says why.
+ */
+export function enqueue(
+  queue: ChatQueue,
+  at: { workspaceKey: string; conversationId: string; afterRunId: string; asked?: number; paused?: string },
+  item: QueuedMessage
+): ChatQueue {
+  const was = queueFor(queue, at.conversationId);
+  if (was && was.workspaceKey === at.workspaceKey) return withQueue(queue, at.conversationId, { ...was, items: [...was.items, item] });
+  const { paused, ...rest } = at;
+  return withQueue(queue, at.conversationId, { ...rest, items: [item], ...(paused ? { paused } : {}) });
+}
+
+/** The queue with this conversation's queue changed by `change`, while it is still there. */
+export function changeQueue(queue: ChatQueue, conversationId: string, change: (q: ConversationQueue) => ConversationQueue): ChatQueue {
+  const q = queueFor(queue, conversationId);
+  return q ? withQueue(queue, conversationId, change(q)) : queue;
+}
+
+/** The queue with the message `id` changed, or taken out (`null`), only while it is still queued. */
+export function updateQueued(queue: ChatQueue, conversationId: string, id: string, change: Partial<QueuedMessage> | null): ChatQueue {
+  const q = queueFor(queue, conversationId);
+  if (!q || !q.items.some((i) => i.id === id)) return queue;
+  const items = change ? q.items.map((i) => (i.id === id ? { ...i, ...change } : i)) : q.items.filter((i) => i.id !== id);
+  return withQueue(queue, conversationId, { ...q, items, ...(q.sending === id && !change ? { sending: undefined } : {}) });
+}
+
+/** The queue with this conversation's paused for the author, `reason` saying why; one paused already keeps its reason. */
+export function pauseQueue(queue: ChatQueue, conversationId: string, reason: string): ChatQueue {
+  const q = queueFor(queue, conversationId);
+  return q && !q.paused ? withQueue(queue, conversationId, { ...q, paused: reason }) : queue;
+}
+
+/** The queue with every conversation's that waits for `runId` paused for the author, `reason` saying why. */
+export function pauseQueuesAfter(queue: ChatQueue, runId: string, reason: string): ChatQueue {
+  let next = queue;
+  for (const [id, q] of Object.entries(queue)) if (q.afterRunId === runId && !q.paused) next = { ...next, [id]: { ...q, paused: reason } };
+  return next;
+}
+
+/**
+ * The queue once its message `id` has started request `runId`: out of the queue, and the rest wait for that request
+ * from its start. A pause that arrived while it was being sent stays, and so does one the author pressed Stop for:
+ * `paused` says why.
+ */
+export function dispatched(queue: ChatQueue, conversationId: string, id: string, runId: string, paused?: string): ChatQueue {
+  const q = queueFor(queue, conversationId);
+  if (!q) return queue;
+  const { sending: _sending, ...rest } = q;
+  return withQueue(queue, conversationId, {
+    ...rest,
+    items: q.items.filter((i) => i.id !== id),
+    afterRunId: runId,
+    asked: 0,
+    ...(q.paused || paused ? { paused: q.paused ?? paused } : {})
+  });
+}
+
+/** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */
+type KeptLists = { drafts: ChatDrafts; preferences: ChatDraftSettings; images: ChatImages; files: ChatTextFiles; shots: ChatScreenshots };
+const keptMemo = new WeakMap<ChatQueue, KeptLists & { out: KeptLists }>();
+
+/** No screenshots, the same object each time, so a caller without them still meets the memo. */
+const NO_SHOTS: ChatScreenshots = {};
+const NO_PREFERENCES: ChatDraftSettings = {};
+
+/**
+ * The unsent messages as they are saved with the opening: each conversation's draft with its queued messages (this
+ * opening's) put back in front of it, oldest first, so a queued message closed or reloaded before it was sent comes back
+ * in the box rather than being lost. A queued message's images and text files come back with it while one message can
+ * carry them all with the draft's own and those of the messages before it; otherwise only its words come back, and the
+ * draft keeps its own. Its screenshots likewise, on their own count. If a question is among them the combined
+ * message comes back in Ask so an unsent question never becomes an edit. Unchanged lists are the same objects.
+ */
+export function keptWithQueue(
+  drafts: ChatDrafts,
+  images: ChatImages,
+  files: ChatTextFiles,
+  queue: ChatQueue,
+  workspaceKey: string | null | undefined,
+  shots: ChatScreenshots = NO_SHOTS,
+  preferences: ChatDraftSettings = NO_PREFERENCES
+): KeptLists {
+  const kept = Object.values(queue).filter((q) => q.workspaceKey === workspaceKey && q.items.length);
+  if (!kept.length) return { drafts, images, files, shots, preferences };
+  const memo = keptMemo.get(queue);
+  if (
+    memo &&
+    memo.drafts === drafts &&
+    memo.images === images &&
+    memo.files === files &&
+    memo.shots === shots &&
+    memo.preferences === preferences
+  )
+    return memo.out;
+  let d = drafts;
+  let i = images;
+  let f = files;
+  let sh = shots;
+  let savedPreferences = preferences;
+  for (const q of kept) {
+    const id = q.conversationId;
+    const typed = draftFor(d, id);
+    const readOnly = preferences[id]?.mode === 'ask' || q.items.some((m) => m.context.mode === 'ask');
+    const narrow = preferences[id]?.pageOnly || q.items.some((m) => m.context.scope === 'page' || m.context.scope === 'selection');
+    // Different edit targets cannot all be restored in one draft. Require a choice even if the
+    // project reopens on one of them. A question in the queue already keeps the entire draft read-only.
+    let target = preferences[id]?.target;
+    for (const item of q.items) {
+      if (!item.target) continue;
+      if (target && target.key !== item.target.key) {
+        target = { key: 'mixed', label: 'several different targets' };
+        break;
+      }
+      target = item.target;
+    }
+    savedPreferences = withDraftSettings(savedPreferences, id, {
+      mode: readOnly ? 'ask' : 'edit',
+      ...(narrow ? { pageOnly: true } : {}),
+      ...(!readOnly && target ? { target } : {})
+    });
+    // Nothing the draft holds is ever dropped to make room: each queued message's attachments come back, oldest first,
+    // only while they fit beside the draft's own and those already back.
+    let ids: string[] = [];
+    let own: ReturnType<typeof textFilesFor> = [];
+    let ownShots: ReturnType<typeof screenshotsFor> = [];
+    const draftIds = imagesFor(i, id);
+    const draftFiles = textFilesFor(f, id);
+    const draftShots = screenshotsFor(sh, id);
+    for (const m of q.items) {
+      const nextIds = [...ids, ...(m.context.assetIds ?? []).filter((x) => !ids.includes(x))];
+      const nextFiles = [...own, ...(m.context.textFiles ?? []).filter((x) => !own.some((o) => o.id === x.id))];
+      const allIds = [...nextIds, ...draftIds.filter((x) => !nextIds.includes(x))];
+      const allFiles = [...nextFiles, ...draftFiles.filter((x) => !nextFiles.some((o) => o.id === x.id))];
+      if (allIds.length <= MAX_CHAT_IMAGES && allFiles.length <= MAX_TEXT_FILES && filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES) {
+        ids = nextIds;
+        own = nextFiles;
+      }
+      // Screenshots come back whenever they fit themselves (#4538): their pictures are kept only while a message or a
+      // draft names them, so they never wait on the images' or files' room.
+      const nextShots = [...ownShots, ...(m.context.screenshots ?? []).filter((x) => !ownShots.some((o) => o.id === x.id))];
+      if ([...nextShots, ...draftShots.filter((x) => !nextShots.some((o) => o.id === x.id))].length <= MAX_CHAT_SCREENSHOTS)
+        ownShots = nextShots;
+    }
+    // What did not come back is named under its message's words, for the author to attach again: one draft carries no
+    // more than one message.
+    const words = q.items.flatMap((m) => {
+      const left: string[] = [];
+      const images = (m.context.assetIds ?? []).filter((x) => !ids.includes(x) && !draftIds.includes(x)).length;
+      if (images) left.push(images === 1 ? '1 image' : `${images} images`);
+      for (const file of m.context.textFiles ?? [])
+        if (!own.some((o) => o.id === file.id) && !draftFiles.some((o) => o.id === file.id)) left.push(`“${file.name}”`);
+      const missed = (m.context.screenshots ?? []).filter(
+        (x) => !ownShots.some((o) => o.id === x.id) && !draftShots.some((o) => o.id === x.id)
+      ).length;
+      if (missed) left.push(missed === 1 ? '1 screenshot' : `${missed} screenshots`);
+      const said = [
+        m.text.trim(),
+        left.length ? `(Attach again: ${left.join(', ')}. The queued messages came back as one, which can’t carry them all.)` : ''
+      ].filter(Boolean);
+      return said.length ? [said.join('\n')] : [];
+    });
+    d = withDraft(d, id, [...words, ...(typed.trim() ? [typed] : [])].join('\n\n'));
+    if (ids.length || own.length) {
+      i = withImages(i, id, [...ids, ...draftIds.filter((x) => !ids.includes(x))]);
+      f = withTextFiles(f, id, [...own, ...draftFiles.filter((x) => !own.some((o) => o.id === x.id))]);
+    }
+    if (ownShots.length) sh = withScreenshots(sh, id, [...ownShots, ...draftShots.filter((x) => !ownShots.some((o) => o.id === x.id))]);
+  }
+  const out = { drafts: d, images: i, files: f, shots: sh, preferences: savedPreferences };
+  keptMemo.set(queue, { drafts, images, files, shots, preferences, out });
+  return out;
+}

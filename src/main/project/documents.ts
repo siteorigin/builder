@@ -22,9 +22,11 @@ import type {
 } from '@shared/types';
 import { BRIEF_FILE, BRIEF_FIELDS, briefFilled, briefText } from '@shared/brief';
 import { HANDOVER_FILE, handoverNote, handoverPublication } from '@shared/handover-note';
-import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
+import { tasksDocProblem } from '@shared/task-schemas';
+import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
-import { AUTHORS_FILE, authorsDocProblem } from '@shared/authors';
+import { authorsDocProblem } from '@shared/author-schemas';
+import { AUTHORS_FILE } from '@shared/authors';
 import { WORDPRESS_MIGRATION_FILE, wordpressMigrationDocProblem, type WordpressMigrationDoc } from '@shared/wordpress-migration';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';

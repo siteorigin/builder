@@ -16,7 +16,6 @@ import type {
   ImportSiteChoice,
   PostImportChoices,
   PostImportComparison,
-  PostImportDifference,
   PostImportDestination,
   PostImportExisting,
   PostImportKeepResult,
@@ -52,51 +51,17 @@ import type { SafeFetch } from '../safe-fetch';
 import { BackupLocked } from '../posts-import/source';
 import type { SiteKeeping } from '../posts-import/wxr';
 import { isParkedRedirect, redirectRecords } from '@shared/redirects';
-import {
-  checkPlan,
-  commentThreads,
-  fileLinks,
-  comparePageHere,
-  keptPagesOf,
-  keptPostsOf,
-  knownPosts,
-  newCollectionFor,
-  onWebsite,
-  pageFileLinks,
-  planOperations,
-  planPostImport,
-  postImportTargetProblem,
-  readerPages,
-  selectPlan,
-  settingsUpdate,
-  widgetPictures,
-  type PostImportPlan
-} from '../posts-import/plan';
+import type { PostImportPlan } from '../posts-import/plan';
 import type { FieldKindChoice } from '../posts-import/custom-fields';
 import { shellMenu } from '@engine/tree';
-import { menuOperations, type MenuOffer, type MenuPart, type MenuRows } from '../posts-import/menus';
-import { oldAddressesOf, redirectionOffers, redirectionRows, type RedirectionOffer } from '../posts-import/redirections';
-import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
-import { offeredDownloads, pageDifferences, postImportPreview, updateSummary } from '../posts-import/preview';
-import {
-  BRIEF_COMPARE_LIMIT,
-  choiceDependent,
-  compareChosen,
-  comparePost,
-  comparisonSize,
-  fieldWords,
-  groupingName,
-  REVIEW_COMPARE_BUDGET,
-  REVIEW_COMPARE_LIMIT,
-  WHOLE_COMPARE_LIMIT,
-  type CompareContext
-} from '../posts-import/compare';
+import type { MenuOffer, MenuPart, MenuRows } from '../posts-import/menus';
+import type { RedirectionOffer } from '../posts-import/redirections';
+import type { StarterContent, StarterContentOptions } from '../posts-import/starter-content';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import { leaveOutHeic } from '../posts-import/media';
 import { readContainedHead } from '../posts-import/files';
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
-import { migrationBatch } from '../posts-import/wordpress-migration';
 import { newMigrationBatchId } from '@shared/wordpress-migration';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
 import { isArchiveOrigin } from '../posts-import/picture-client';
@@ -123,7 +88,14 @@ import {
 import { extractSiteZip, SiteZipTooLarge } from '../posts-import/site-zip';
 import { ArchiveChanged } from '../posts-import/pictures';
 import { ZipError } from '../unzip';
-import { collectionKind, findEntry, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
+import {
+  collectionKind,
+  findEntry,
+  importBlogId,
+  importDestination,
+  postImportTargetProblem,
+  type ImportDestination
+} from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
@@ -150,26 +122,6 @@ const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestinat
   ...(p.collectionId ? { collectionId: p.collectionId } : {}),
   title: p.title
 });
-
-/**
- * A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's
- * choices (#5953). Its old address is kept when it is sent on to the page or is its very address, each without the folder
- * the website is published in (`mount`).
- */
-const pageDestination = (p: PostImportPlan['pages'][number], mount: string): PostImportDestination => {
-  const at = p.oldPath ? onWebsite(mount, p.oldPath) : null;
-  const kept = at !== null && (p.redirectFrom === at || at === p.route);
-  const was = p.oldPath && p.oldPath !== p.route ? { path: p.oldPath, kept } : undefined;
-  return {
-    kind: 'page',
-    id: p.pageId,
-    title: p.title,
-    route: p.route,
-    ...(was ? { was } : {}),
-    ...(p.replaces ? { replaced: p.replaces.title } : {}),
-    ...(p.intoHome ? { home: true as const } : {})
-  };
-};
 
 /** What a posts review read (#2132): its source, the collection it goes into, and the post types it offers. */
 interface PostReviewRead {
@@ -273,6 +225,8 @@ const ownSettings = ({ site }: ProjectState): OwnSettings => ({ name: site.name,
  * that choice makes; `reading`: such a read under way, which its file is removed only after.
  */
 interface PendingPostImport {
+  /** Loaded by the first review. Later choices, comparisons and commit use the same planning code. */
+  tools: typeof import('../posts-import/review');
   id: string;
   session: ProjectSession;
   opening: string;
@@ -1283,6 +1237,23 @@ export class PostsImport {
         const after = stopped();
         if (after) return after;
       }
+      // Register the cancellable read before loading the planner. A close or another review can win this wait.
+      const tools = again?.from.tools ?? (await import('../posts-import/review'));
+      if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+      if (!current()) return { ok: false };
+      const {
+        checkPlan,
+        knownPosts,
+        newCollectionFor,
+        planPostImport,
+        readerPages,
+        selectPlan,
+        oldAddressesOf,
+        redirectionOffers,
+        starterContent,
+        offeredDownloads,
+        postImportPreview
+      } = tools;
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
       // Into a collection made for one custom post type (#6142): its posts alone are read, with what the project has
@@ -1575,6 +1546,7 @@ export class PostsImport {
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
       this.setPostImport({
+        tools,
         id,
         session: s,
         opening,
@@ -1742,6 +1714,7 @@ export class PostsImport {
   async reviewPostImportKeep(id: string, opening: string, keepPosts: string[], keepPages: string[] = []): Promise<PostImportKeepResult> {
     const chosen = await this.keptChoice(id, opening, keepPosts, keepPages);
     if (!chosen.ok) return chosen;
+    const { selectPlan, updateSummary, choiceDependent, compareChosen, pagesChosen } = chosen.tools;
     const { plan, reviewed, offers, redirections } = chosen;
     const update = updateSummary(plan);
     // The posts it updates otherwise than updating them all would, which the review shows again (#5708); and each post
@@ -1764,7 +1737,7 @@ export class PostsImport {
     // leaves with no published post goes to the collection's index instead, so its row says what updating it changes then.
     // With the posts kept alone, so a page kept too still says what updating it would change under this choice: a page's
     // text depends on the posts kept, never on the other pages.
-    if (chosen.keep.size) pages.push(...this.pagesChosen(selectPlan(reviewed, 'update', chosen.keep), updateAll, reviewed, state));
+    if (chosen.keep.size) pages.push(...pagesChosen(selectPlan(reviewed, 'update', chosen.keep), updateAll, reviewed, state));
     return {
       ok: true,
       update: {
@@ -1775,60 +1748,6 @@ export class PostsImport {
       ...(posts.length ? { posts } : {}),
       ...(pages.length ? { pages } : {})
     };
-  }
-
-  /**
-   * The pages already here that `chosen` (the review's plan with some posts or pages kept, selectPlan) writes otherwise
-   * than `updateAll` does (#6213), each with what updating it changes under this choice, compared with the project as
-   * it is and the review's pictures.
-   */
-  private pagesChosen(
-    chosen: PostImportPlan,
-    updateAll: PostImportPlan,
-    reviewed: PostImportPlan,
-    state: ProjectState
-  ): Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> {
-    const all = new Map(updateAll.pages.map((p) => [p.pageId, p]));
-    const ctx = this.compareContext(reviewed, state);
-    const out: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> = [];
-    let carried = 0;
-    for (const p of chosen.pages) {
-      if (!p.existing || p.existing.unread || p.existing.kept) continue;
-      const before = all.get(p.pageId);
-      if (!before || p.sections === before.sections || JSON.stringify(p.sections) === JSON.stringify(before.sections)) continue;
-      const next = comparePageHere(state, chosen, p, ctx, carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT);
-      if (next.compare) carried += comparisonSize(next.compare);
-      out.push({ key: p.pageId, differs: pageDifferences(p, next.differs), ...(next.compare ? { compare: next.compare } : {}) });
-    }
-    return out;
-  }
-
-  /** What comparing reads besides the two sides: the review's pictures, the library, and the review's term names. */
-  private compareContext(plan: PostImportPlan, state: ProjectState): CompareContext {
-    const media = new Map(plan.media.map((m) => [m.key, m]));
-    const terms = plan.termLabels;
-    return {
-      media: (k) => media.get(k),
-      assets: state.assets.assets,
-      termLabel: (tax, t) => terms[tax]?.[t] ?? t,
-      groupingLabel: groupingName(plan, state),
-      ...fieldWords(state, plan)
-    };
-  }
-
-  /** checkPlan of `plan`, chosen from `reviewed`, with the old site's menus and Redirection rules (#6157) as it leaves them. */
-  private checkChoice(
-    state: ProjectState,
-    plan: PostImportPlan,
-    reviewed: PostImportPlan
-  ): { offers: MenuOffer[]; redirections: RedirectionOffer[] } {
-    let redirections: RedirectionOffer[] = [];
-    const offers = checkPlan(state, plan, {
-      after: (after) => {
-        redirections = redirectionOffers(state, after, reviewed, oldAddressesOf(reviewed));
-      }
-    });
-    return { offers, redirections };
   }
 
   /**
@@ -1844,6 +1763,7 @@ export class PostsImport {
   ): Promise<
     | {
         ok: true;
+        tools: PendingPostImport['tools'];
         reviewed: PostImportPlan;
         plan: PostImportPlan;
         keep: Set<string>;
@@ -1873,11 +1793,12 @@ export class PostsImport {
       return { ok: false, message: 'The review could not be read back. Choose Import… again.' };
     }
     if (!current()) return { ok: false };
+    const { keptPagesOf, keptPostsOf, selectPlan, checkChoice } = pending.tools;
     const keep = keptPostsOf(reviewed, keepPosts);
     const pagesKept = keptPagesOf(reviewed, keepPages);
     const plan = selectPlan(reviewed, 'update', keep, pagesKept);
-    const { offers, redirections } = this.checkChoice(s!.state, plan, reviewed);
-    return { ok: true, reviewed, plan, keep, keepPages: pagesKept, offers, redirections };
+    const { offers, redirections } = checkChoice(s!.state, plan, reviewed);
+    return { ok: true, tools: pending.tools, reviewed, plan, keep, keepPages: pagesKept, offers, redirections };
   }
 
   /**
@@ -1908,6 +1829,7 @@ export class PostsImport {
       return null;
     }
     if (!current()) return null;
+    const { keptPostsOf, selectPlan, comparePost, WHOLE_COMPARE_LIMIT, compareContext } = pending.tools;
     const keep = keptPostsOf(
       plan,
       keepPosts.filter((k) => k !== key)
@@ -1915,7 +1837,7 @@ export class PostsImport {
     const p = selectPlan(plan, 'update', keep).posts.find((x) => x.entryId === key && x.existing && !x.existing.unread);
     const was = p ? findEntry(s!.state, p.entryId)?.entry : undefined;
     if (!p || !was) return null;
-    return comparePost(was, p, this.compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] };
+    return comparePost(was, p, compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] };
   }
 
   /**
@@ -1946,12 +1868,11 @@ export class PostsImport {
       return null;
     }
     if (!current()) return null;
+    const { comparePageHere, keptPostsOf, selectPlan, WHOLE_COMPARE_LIMIT, compareContext } = pending.tools;
     const chosen = selectPlan(plan, 'update', keptPostsOf(plan, keepPosts));
     const p = chosen.pages.find((x) => x.pageId === pageId && x.existing && !x.existing.unread && !x.existing.kept);
     if (!p) return null;
-    return (
-      comparePageHere(s!.state, chosen, p, this.compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] }
-    );
+    return comparePageHere(s!.state, chosen, p, compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] };
   }
 
   private async commitPostImportNow(
@@ -2015,6 +1936,23 @@ export class PostsImport {
     },
     password?: string
   ): Promise<PostImportResult> {
+    const {
+      commentThreads,
+      fileLinks,
+      keptPagesOf,
+      keptPostsOf,
+      pageFileLinks,
+      planOperations,
+      selectPlan,
+      settingsUpdate,
+      widgetPictures,
+      menuOperations,
+      redirectionRows,
+      starterContentAfter,
+      migrationBatch,
+      pageDestination,
+      checkChoice
+    } = pending.tools;
     const s = this.context.session;
     const closed = { ok: false, message: 'The project was closed before the posts could be imported.' };
     const stale = {
@@ -2070,7 +2008,7 @@ export class PostsImport {
     let offers = pending.menus[existing];
     let redirectionOffered = pending.redirections[existing];
     if (keep.size || pagesKept.size) {
-      ({ offers, redirections: redirectionOffered } = this.checkChoice(s.state, plan, reviewed));
+      ({ offers, redirections: redirectionOffered } = checkChoice(s.state, plan, reviewed));
       if (plan.problems.length) return { ok: false, message: plan.problems[0] };
     }
     // The menus chosen for the header and footer, as the review offered them for this way of importing: one menu for

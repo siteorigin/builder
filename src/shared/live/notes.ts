@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DISPLAY_NAME_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from './limits';
+import { NOTE_TEXT_MAX, normalizeNoteText } from './note-text';
 import { normalizeDisplayName } from './names';
 import { ELEMENT_REF_SCHEMA, PREVIEW_PATH_SCHEMA } from './messages';
 
@@ -10,8 +11,6 @@ import { ELEMENT_REF_SCHEMA, PREVIEW_PATH_SCHEMA } from './messages';
  * its export) after the session ends. Imports nothing of the app, so the relay and the guests' viewer read it as it is.
  */
 
-/** The most a note says, in characters (code points) once normalized. */
-export const NOTE_TEXT_MAX = 280;
 /** The most notes a project keeps, open and resolved. */
 export const MAX_NOTES = 200;
 /**
@@ -29,14 +28,6 @@ export const NOTE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** Who left a note: the host, or a guest in the role it held then. */
 export const NOTE_AUTHOR_ROLES = ['host', 'viewer', 'copy-editor', 'collaborator'] as const;
 export type NoteAuthorRole = (typeof NOTE_AUTHOR_ROLES)[number];
-
-/**
- * A note's text as it is kept: in Unicode normal form C, every run of spaces or line breaks made one space, trimmed,
- * 1 to NOTE_TEXT_MAX characters, with no controls or invisible characters. Null when nothing usable is left.
- */
-export function normalizeNoteText(raw: unknown): string | null {
-  return normalizeDisplayName(raw, NOTE_TEXT_MAX);
-}
 
 const noteText = z
   .string()
@@ -260,14 +251,4 @@ const QUOTED_FEEDBACK =
   /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on \[[^[\]“”\n]{1,300}\])?: “[^”]*”/gu;
 export function withoutNoteFeedback(text: string): string {
   return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
-}
-
-/** Notes as a plain-text checklist, open first and then resolved; `place` names where each is pinned (nothing when unknown). */
-export function notesChecklist(notes: readonly LiveNote[], place: (n: LiveNote) => string | null): string {
-  const line = (n: LiveNote) => {
-    // On one line, whatever a page's name holds.
-    const where = place(n)?.replace(/\s+/g, ' ').trim();
-    return `- [${n.resolved ? 'x' : ' '}] ${n.text}${where ? ` (${where})` : ''}`;
-  };
-  return [...notes.filter((n) => !n.resolved), ...notes.filter((n) => n.resolved)].map(line).join('\n');
 }

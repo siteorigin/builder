@@ -12,7 +12,7 @@ import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, restoredGroup, targetableDesign } from './chatTarget';
 import { keepTemplateValid } from '@shared/template-view';
 import { collectionPages, indexRowId } from './collection-pages';
-import { postAt } from './posts';
+import { postAt } from './post-view';
 import { canCarryOn, turnState, type TurnHistory } from '@shared/turns';
 
 /** Checks that need attention, read from the wording of results stored before checks carried a status. */

@@ -10,8 +10,9 @@ import { showsEntryText } from './checks';
 /** The longest summary taken from an entry's text, its "…" included. An author's own is never cut. */
 export const SUMMARY_LENGTH = 200;
 
-const words = new Intl.Segmenter('en', { granularity: 'word' });
-const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
+// The common cuts at a space need neither segmenter. Keep each for later entries once used.
+let words: Intl.Segmenter | undefined;
+let graphemes: Intl.Segmenter | undefined;
 
 /**
  * The start of a line of text, cut between words and ended with "…" when there is more. It ends at the last space,
@@ -24,7 +25,15 @@ export function startOfText(text: string, max = SUMMARY_LENGTH): string {
   // Far enough past the cut to read the word and the character that cross it.
   const head = text.slice(0, max * 2);
   let end = head.lastIndexOf(' ', room);
-  if (end <= room / 2) end = words.segment(head).containing(room)?.index || graphemes.segment(head).containing(room)?.index || end;
+  if (end <= room / 2) {
+    words ??= new Intl.Segmenter('en', { granularity: 'word' });
+    const boundary = words.segment(head).containing(room)?.index;
+    if (boundary) end = boundary;
+    else {
+      graphemes ??= new Intl.Segmenter('en', { granularity: 'grapheme' });
+      end = graphemes.segment(head).containing(room)?.index || end;
+    }
+  }
   const kept = head.slice(0, Math.max(0, end)).replace(/[\s,.;:–—、。，；：-]+$/u, '');
   return kept ? `${kept}…` : '';
 }

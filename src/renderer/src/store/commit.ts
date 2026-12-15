@@ -4,7 +4,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { activeWorkspace } from '../lib/workspace';
-import { renameLabels, type RenameLabel } from '../lib/page-navigation';
+import type { RenameLabel } from '../lib/page-navigation';
 import { trackApply, type ApplyOutcome } from '../lib/pending';
 import { picksSoFar } from '../lib/pick-gate';
 import {
@@ -610,6 +610,7 @@ export async function updateRenameLabels(
       { replanStale: true }
     );
     if (r && !r.ok) {
+      const { renameLabels } = await import('../lib/page-navigation');
       const now = await api.project.snapshot().catch(() => null);
       const page =
         now && now.workspaceKey === offer.opening && Object.hasOwn(now.state.pages, offer.pageId)

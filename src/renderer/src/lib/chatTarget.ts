@@ -20,8 +20,9 @@ import {
 import { entryNoun, inSentence, postEntryNoun } from '@shared/collections';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from '@shared/model';
-import { NEW_STUDIO, type DefinitionMode } from '@shared/studio';
-import { postAt, type PostRef } from './posts';
+import type { DefinitionMode } from '@shared/studio';
+import { NEW_STUDIO } from '@shared/studio-view';
+import { postAt, type PostRef } from './post-view';
 import { previewPlace } from './preview-place';
 import { collectionPages, indexRowId } from './collection-pages';
 import { keepTemplateValid, type TemplateMode } from '@shared/template-view';
