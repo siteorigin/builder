@@ -314,17 +314,21 @@ await win.screenshot({ path: join(SHOTS, 'blocks-slot-plus.png') });
 before = await newest();
 await list.getByRole('option', { name: /^Stat card/ }).click();
 await list.waitFor({ state: 'detached' });
-await eventually(async () => {
+const statInProof = await eventually(async () => {
   const page = await home();
   const held = page.nodes[proof].slots?.content ?? [];
   assert.equal(held.length, 1, 'the slot holds the chosen card');
   assert.equal(page.nodes[held[0]].definitionId, 'foundation.block.stat', 'a Stat card');
   assert.deepEqual(page.rootIds, roots, 'no new section on the page');
+  return held[0];
 });
 await oneChange(before, 'Insert Stat card on Home');
+await inPage(statInProof).waitFor();
 await undo();
 await eventually(async () => assert.deepEqual((await home()).nodes[proof].slots?.content ?? [], [], 'one Undo takes it away'));
 await eventually(async () => assert.equal((await newest())?.id, before?.id, 'and History is as it was'));
+// Wait for the slot to shrink back on the page too, before aiming the next drop at its center.
+await inPage(statInProof).waitFor({ state: 'detached' });
 
 step('the Testimonial card’s tile drags into the Proof section’s slot, in one change');
 await openInsert();
@@ -361,7 +365,8 @@ await eventually(async () =>
 assert.equal(await blockTile('Stat card').getAttribute('title'), null);
 await blockTile('Stat card').hover();
 await eventually(async () => assert.match(await win.locator('.tip .tip-state').innerText(), /holds at most one item/));
-await win.mouse.move(5, 500, { steps: 6 });
+// Dismiss it even when the Insert panel's keyboard focus is keeping it open.
+await win.keyboard.press('Escape');
 await win.locator('.tip').waitFor({ state: 'detached' });
 // A screen reader hears it too: the tile's description carries the reason as well as where it would go.
 assert.match(

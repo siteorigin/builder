@@ -210,7 +210,8 @@ const onListing = (id) =>
 await rail('Pages');
 await listing('people').waitFor();
 assert.equal(await win.locator('.pages-list [data-collection-page]').count(), 2);
-assert.equal(await listing('people').locator('.page-in-menu').count(), 1);
+// At narrow widths the marker moves from the title to the line below it.
+assert.equal(await listing('people').locator('.page-in-menu:visible').count(), 1);
 assert.equal(await listing('services').locator('.page-in-menu').count(), 0);
 await win.locator('.pages-find input').fill('Lookbook');
 await openToolbar();

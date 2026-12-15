@@ -5,7 +5,7 @@
 // padding handles and no others, and a drag saves one edit to the placement's styles for the part.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, previewPoint, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('spacing-handles');
 const { app, win, errors } = await launch(WORK);
@@ -85,6 +85,11 @@ step('select the editable hero: its vertical padding gets handles on the page');
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Editable spacing hero' }).first().click();
 await openInspector(win);
+// At laptop Fit sizes the handles would cover the neighbouring text, especially once the padding shrinks (#5922).
+await win.locator('.toolbar .zoom-btn').click();
+await win.getByRole('menuitemradio', { name: '75%' }).click();
+await eventually(async () => assert.ok(Math.abs((await zoom()) - 0.75) < 0.001));
+await hero.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await handle.waitFor();
 const handles = () =>
   win.locator('[data-testid^="spacing-"]:not([data-testid="spacing-hud"])').evaluateAll((els) => els.map((e) => e.dataset.testid).sort());
@@ -191,9 +196,16 @@ const panelOf = (s) => s.state.pages[s.state.site.homePageId].nodes[ctaId].overr
 const panel = frame.locator(`[data-so-node="${ctaId}"] .so-part--panel`).first();
 const panelPadding = () =>
   panel.evaluate((el) => [Number.parseFloat(getComputedStyle(el).paddingTop), Number.parseFloat(getComputedStyle(el).paddingBottom)]);
+// Fit both side handles of the wide panel in the visible canvas.
+await win.locator('.toolbar .zoom-btn').click();
+await win.getByRole('menuitemradio', { name: /Fit to window/ }).click();
+await win.locator('.toolbar .zoom-fit').waitFor();
 await panel.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-// Alt-click picks the element itself, not its section: in the panel's own padding, clear of its heading.
-await panel.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
+// Alt-click the panel's own top padding, clear of its heading and rounded corners, at the canvas's actual scale.
+const point = await previewPoint(win, panel, { x: await panel.evaluate((el) => el.clientWidth / 2), y: 16 });
+await win.keyboard.down('Alt');
+await win.mouse.click(point.x, point.y);
+await win.keyboard.up('Alt');
 await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Panel/));
 await handle.waitFor({ timeout: 15000 });
 // It declares Vertical and Side padding, and no size or margin: those four handles alone.

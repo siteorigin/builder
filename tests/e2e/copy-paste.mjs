@@ -11,7 +11,12 @@ import { MOD, clickPreview, createProject, eventually, launch, scratch, step } f
 
 const { WORK, cleanup } = scratch('copy-paste');
 const { app, win, errors } = await launch(WORK);
-await createProject(win, { name: 'Copy Paste Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Copy Paste Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 
 /** The names of a page's sections, top to bottom. */
 const sectionsOn = (title) =>
@@ -124,9 +129,14 @@ await eventually(async () =>
     'Gallery lands right after the section the menu named'
   )
 );
-// The pasted section is selected: its chip's More actions, and the Inspector's, list both.
-await win.locator('.ov-chip [aria-label="More actions"]').click();
-await win.locator('[role="menu"]').waitFor();
+// The snapshot can precede the preview: wait for the new section and its chip, or we open the old section's menu.
+const gallery = await win.evaluate(async () => {
+  const { state } = await window.builder.project.snapshot();
+  return Object.values(state.pages).find((p) => p.title === 'Contact').rootIds[1];
+});
+await frame.locator(`[data-so-node="${gallery}"]`).first().waitFor();
+await win.locator('.ov-chip', { hasText: 'Gallery' }).getByRole('button', { name: 'More actions' }).click();
+await win.getByRole('menu', { name: 'Gallery actions' }).waitFor();
 names = await menuItems();
 assert.ok(
   names.some((n) => COPY.test(n)) && names.some((n) => PASTE.test(n)),
