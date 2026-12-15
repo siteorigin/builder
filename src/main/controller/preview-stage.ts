@@ -5,7 +5,7 @@
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { unservableFolder } from '../project-location';
 import { LOCAL_DIR, type ProjectSession } from '../project/session';
 import type { FolderWatch } from '../folder-watch';
@@ -74,9 +74,22 @@ export class PreviewStage {
       return null;
     };
     const own = join(app.getPath('userData'), 'preview-staging');
-    // A # in the profile breaks Vite's module paths. Use a fresh system temporary directory in
-    // that case. Only the app's own staging folder can be swept for old copies.
-    const root = unservableFolder(own) ? tmpdir() : own;
+    // A # in the Windows profile can affect both AppData and TEMP. TMP can still point elsewhere.
+    // Only use configured temporary folders, never put a copy beside a read-only project.
+    const root = unservableFolder(own)
+      ? [tmpdir(), process.env.TMP, process.env.TEMP, process.env.TMPDIR].find(
+          (dir) => dir && isAbsolute(dir) && existsSync(dir) && !unservableFolder(dir)
+        )
+      : own;
+    if (!root) {
+      if (this.context.session === session)
+        this.peers.runtime.status({
+          state: 'unavailable',
+          message:
+            'The read-only preview needs a temporary folder without “#” or “?” in its path. Choose a different system temporary folder and restart SiteOrigin Studio.'
+        });
+      return null;
+    }
     // The copies are made, cleared and swept inside this folder, so it must not be (or lead to) the project itself.
     if (isInside(session.dir, root) || isInside(session.dir, canonicalDir(root)))
       return fail(

@@ -241,6 +241,46 @@ describe('a project another app is editing', () => {
     expect(snapshotTree(dir)).toEqual(before);
   });
 
+  it('can use a second temporary folder when the profile and the default one both contain #', async () => {
+    env.userData = temp('user #1');
+    const spare = temp('spare');
+    const dir = await makeProject();
+    lockByAnother(dir);
+    const before = snapshotTree(dir);
+    const { c } = controller();
+    // Node prefers TEMP on Windows and TMPDIR elsewhere. TMP can name another folder.
+    vi.stubEnv('TEMP', env.userData).stubEnv('TMPDIR', env.userData).stubEnv('TMP', spare);
+    try {
+      await c.trustAndOpen(dir);
+      await until(() => ['ready', 'unavailable'].includes(c.snapshot()?.runtime.state ?? ''), 'the preview');
+      expect(c.snapshot()?.runtime.state).toBe('ready');
+      expect(inside(spare, workers[0].cwd)).toBe(true);
+      await c.close();
+      expect(readdirSync(spare)).toEqual([]);
+      expect(snapshotTree(dir)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('explains an unusable temporary folder without asking to move the locked project', async () => {
+    env.userData = temp('user #1');
+    const dir = await makeProject();
+    lockByAnother(dir);
+    const before = snapshotTree(dir);
+    const { c } = controller();
+    vi.stubEnv('TEMP', env.userData).stubEnv('TMPDIR', env.userData).stubEnv('TMP', env.userData);
+    try {
+      await c.trustAndOpen(dir);
+      await until(() => c.snapshot()?.runtime.state === 'unavailable', 'the temporary folder advice');
+      expect(c.snapshot()?.runtime).toMatchObject({ message: expect.stringMatching(/temporary folder without/) });
+      expect(workers).toHaveLength(0);
+      expect(snapshotTree(dir)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('previews from a private copy and leaves the folder byte-identical', async () => {
     const dir = await makeProject();
     lockByAnother(dir);
