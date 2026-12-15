@@ -284,6 +284,19 @@ describe('clearing what a stopped unpacking left', () => {
     expect(readdirSync(parent)).toHaveLength(2);
   });
 
+  it('does not read the files inside a linked folder while checking what was left', async () => {
+    await unpack('claimed');
+    const { id } = await left();
+    const outside = temp();
+    writeFileSync(join(outside, 'other.txt'), 'not in the project');
+    const link = join(hiddenPath(), 'elsewhere');
+    symlinkSync(outside, link, 'junction');
+    const looked = vi.spyOn(fsp, 'lstat');
+    expect(await nextRun().clear(id, trash)).toMatchObject({ ok: false, message: expect.stringContaining('added or changed') });
+    expect(looked).not.toHaveBeenCalledWith(join(link, 'other.txt'));
+    expect(trashed).toEqual([]);
+  });
+
   it('keeps the folder of the project’s name once something is in it', async () => {
     await unpack('claimed');
     const { id } = await left();

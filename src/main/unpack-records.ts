@@ -129,11 +129,20 @@ async function crcOf(path: string): Promise<number> {
 
 /**
  * Everything in `dir`, with what changes when any of it does: two looks that differ had something change between them.
- * Read with its types, so a link to a folder is never followed, and `dir` itself last, which changes as a file arrives.
+ * Descend only into directories. Recursive readdir can also follow a link, even with withFileTypes. Check `dir`
+ * itself last, as it changes when a file arrives.
  */
 async function contents(dir: string): Promise<string> {
-  const paths = (await fs.readdir(dir, { recursive: true, withFileTypes: true })).map((e) => join(e.parentPath, e.name)).sort();
-  return JSON.stringify(await Promise.all([...paths, dir].map((p) => fs.lstat(p).then((s) => [p, s.ino, s.size, s.mtimeMs]))));
+  const paths: string[] = [];
+  const visit = async (folder: string): Promise<void> => {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      paths.push(path);
+      if (entry.isDirectory()) await visit(path);
+    }
+  };
+  await visit(dir);
+  return JSON.stringify(await Promise.all([...paths.sort(), dir].map((p) => fs.lstat(p).then((s) => [p, s.ino, s.size, s.mtimeMs]))));
 }
 
 /**
