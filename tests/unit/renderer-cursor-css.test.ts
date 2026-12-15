@@ -39,6 +39,7 @@ const LINKS = {
   'components/ui.tsx': 1,
   'lib/open-external.ts': 1,
   'panels/AssetsPanel.tsx': 2,
+  'panels/CollectionSchemaDialog.tsx': 1,
   'panels/ExportModal.tsx': 2,
   'panels/FigmaImportDialog.tsx': 1,
   'panels/HostPanelParts.tsx': 1,

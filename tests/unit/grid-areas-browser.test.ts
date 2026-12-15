@@ -126,6 +126,20 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
   const editor = () => page.locator('[data-area-editor]');
   const field = (name: string) => editor().getByLabel(name, { exact: true });
 
+  it('shows grid positions on keyboard focus and dismisses the hint without editing the grid', async () => {
+    await open({ base: { layout: 'grid', gridTemplateAreas: '"hero . side"' } });
+    const hint = page.locator('.tip');
+    for (const name of ['Add an area at column 2, row 1', 'Edit area hero, column 1, row 1']) {
+      const cell = page.getByRole('button', { name, exact: true });
+      await cell.focus();
+      await expect.poll(() => hint.allTextContents()).toEqual([name]);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => hint.count()).toBe(0);
+      expect(await cell.getAttribute('title')).toBeNull();
+    }
+    expect(await sets()).toEqual([]);
+  });
+
   it('adds an area, opens its editor, and keeps it open through a rename', async () => {
     await open({ base: { layout: 'grid' } });
     expect(await areas().textContent()).toContain('No areas');
