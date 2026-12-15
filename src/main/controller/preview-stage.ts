@@ -254,18 +254,25 @@ export class PreviewStage {
     this.stageSync = this.stageSync
       .then(async () => {
         if (!stage || this.stage !== stage || this.context.session !== session || this.stageTicket !== ticket) return;
-        const revision = session.revision;
         // The copy's files reach its preview as one update, as a save's do.
         const dev = this.context.dev;
         const release = dev ? await dev.hold() : null;
         let copied: string[] = [];
+        let revision: number | undefined;
         try {
-          copied = await syncPreviewStage(session.dir, stage);
+          // The mirror reads the dev variants and their hashes before the ordinary site. If another save
+          // lands between them, the preview can discard the editor variant or hydrate different HTML.
+          // Wait for the server above, outside the writer queue, then copy one complete revision.
+          await session.exclusive(async () => {
+            if (this.stage !== stage || this.context.session !== session || this.stageTicket !== ticket) return;
+            copied = await syncPreviewStage(session.dir, stage);
+            revision = session.revision;
+          });
         } finally {
           release?.(copied);
         }
-        this.filesChangedAt = Date.now();
-        if (this.stage === stage) {
+        if (this.stage === stage && revision !== undefined) {
+          this.filesChangedAt = Date.now();
           this.stagedRevision = revision;
           this.notifyPreview(revision);
         }

@@ -226,6 +226,38 @@ const inside = (dir: string, p: string) => {
 const stagingRoot = () => join(env.userData, 'preview-staging');
 const stages = () => (existsSync(stagingRoot()) ? readdirSync(stagingRoot()) : []);
 
+it('copies a saved page and its editor variant together before the next write can replace either', async () => {
+  const dir = await makeProject();
+  const { c } = controller();
+  const location = await import('../../src/main/project-location');
+  const deep = vi.spyOn(location, 'previewPathTooLong').mockImplementation((path) => path === dir);
+  const stage = await import('../../src/main/runtime/stage');
+  const sync = stage.syncPreviewStage;
+  const mirror = vi.spyOn(stage, 'syncPreviewStage');
+  try {
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    await c.previewRevision();
+    const s = c.session!;
+    const order: string[] = [];
+    mirror.mockImplementationOnce(async (...args) => {
+      order.push('copying');
+      // A second command joins the writer queue while the mirror is reading the generated files.
+      void s.exclusive(async () => order.push('next command'));
+      const changed = await sync(...args);
+      order.push('copied');
+      return changed;
+    });
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'First save' }] }, { label: 'Rename' })).ok).toBe(true);
+    await until(() => order.length === 3, 'both commands and the preview copy');
+    expect(order).toEqual(['copying', 'copied', 'next command']);
+    expect(await c.previewRevision()).toBe(s.revision);
+  } finally {
+    mirror.mockRestore();
+    deep.mockRestore();
+  }
+}, 60_000);
+
 it.each([
   { styles: 'current', expected: 1 },
   { styles: 'out of date', expected: 2 }
