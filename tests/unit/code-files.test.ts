@@ -748,7 +748,11 @@ describe('deleteCodeFile (#1873)', () => {
     ).toMatchObject({ ok: false, reason: 'claimed' });
     expect(
       await deleteCodeFile(dir, 'src/lib/old.ts', same, changeOpts({ trash: async () => Promise.reject(new Error('no Trash here')) }))
-    ).toMatchObject({ ok: false, reason: 'refused', message: expect.stringContaining('no Trash here') });
+    ).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      message: `src/lib/old.ts could not be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}, so it was kept: no Trash here`
+    });
     let open = true;
     expect(
       await deleteCodeFile(

@@ -3,6 +3,7 @@
  * is remembered of one just made from a WordPress site until something is imported into it.
  */
 import { app, shell } from 'electron';
+import { trashName } from '@shared/chrome-platform';
 import { firstStepsStart } from '@shared/first-steps';
 import { readStartupBrief } from '@shared/startup-brief';
 import { sampleFixtures } from '@pipeline/sample-content';
@@ -899,13 +900,14 @@ export class ProjectCreation {
     // Moved aside in one step first, then checked: whatever is at its path, it is the folder made for the project, and no
     // other app has opened it since it closed (none holds its lock), or it is put back and left as it is.
     const staged = join(dirname(made.dir), `.${basename(made.dir)}.deleting-${randomUUID().slice(0, 8)}`);
+    const trash = trashName(process.platform);
     const why = (e: unknown) => (e as Error)?.message || String(e);
     try {
       await fs.rename(made.dir, staged);
     } catch (e) {
       return {
         ok: false,
-        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${made.dir}.`
+        message: `The project was closed, but its folder couldn’t be moved to the ${trash}: ${why(e)} It is still in ${made.dir}.`
       };
     }
     // Never over anything at its path since: then it stays where it was moved.
@@ -929,7 +931,7 @@ export class ProjectCreation {
       const at = await putBack();
       return {
         ok: false,
-        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${at}.`
+        message: `The project was closed, but its folder couldn’t be moved to the ${trash}: ${why(e)} It is still in ${at}.`
       };
     }
     // A list that can't be saved doesn't undo the delete: its card then says the folder is missing.

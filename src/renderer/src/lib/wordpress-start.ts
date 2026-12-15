@@ -7,6 +7,7 @@
  */
 import { useEffect } from 'react';
 import { projectDisplayName } from '@shared/project-name';
+import { trashName } from '@shared/chrome-platform';
 import type { ContentImportResult, ContentImportTarget } from '@shared/api';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore, type State } from '../store';
 import { openDialogs, useDialogOpen } from '../components/ui';
@@ -50,9 +51,10 @@ async function discard(opening: string): Promise<void> {
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return;
   const { dir } = snap;
+  const trash = trashName(api.platform);
   const ok = await confirmDialog({
     title: 'Delete this project?',
-    body: 'Its folder moves to the Trash, with any changes made in it since it was made, and it leaves Recent projects.',
+    body: `Its folder moves to the ${trash} with all your changes. The project leaves Recent projects.`,
     confirmLabel: 'Delete project',
     cancelLabel: 'Keep project',
     tone: 'caution',
@@ -68,7 +70,7 @@ async function discard(opening: string): Promise<void> {
   // Welcome, shown as it closed, reads Recent projects again without it.
   if (r.ok) {
     setState({ removedRecent: { dir } });
-    toast('The project was moved to the Trash.', 'success');
+    toast(`The project was moved to the ${trash}.`, 'success');
   } else if (r.message) toast(r.message, 'error');
 }
 

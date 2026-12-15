@@ -35,6 +35,7 @@ const ENTRY = [
   'window.so = {',
   "  packsReady: (ready = true) => setState({ packs: { ready, refused: [], userDir: '', devDirs: [] } }),",
   '  set: (p) => setState(p),',
+  '  setPlatform: (platform) => { window.builder.platform = platform; },',
   '  modal: () => { const m = getState().modal; return m && { kind: m.kind, opening: m.opening ?? null, target: m.target ?? null, preview: m.preview?.id ?? null }; },',
   '  pending: () => getState().wordpressImport,',
   '  asking: () => getState().modal?.password ?? null,',
@@ -503,14 +504,19 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(await calls('discardWordPressStart')).toHaveLength(0);
   });
 
-  it('deletes the project made for a site that couldn’t be read by its opening, once the author confirms it (#4106)', async () => {
+  it.each([
+    ['darwin', 'Trash'],
+    ['win32', 'Recycle Bin']
+  ])('deletes only the project made for an unreadable site and names where to recover it on %s (#4106)', async (platform, trash) => {
+    await so('setPlatform', platform);
     const dialog = await failedStart();
+    expect(await dialog.innerText()).toContain(`Its folder moves to the ${trash}`);
     await dialog.getByRole('button', { name: 'Delete project' }).click();
     await expect.poll(() => calls('discardWordPressStart')).toEqual([['discardWordPressStart', '/sites/riverside#2']]);
     await answer('discardWordPressStart', { ok: true });
     // Welcome reads Recent projects again without it.
     await expect.poll(() => so('removedRecent')).toEqual({ dir: '/sites/riverside' });
-    await expect.poll(() => page.getByText('The project was moved to the Trash.').count()).toBe(1);
+    await expect.poll(() => page.getByText(`The project was moved to the ${trash}.`).count()).toBe(1);
   });
 
   it('hands a backup protected by a password to Import, which asks for it, or lets it go and reads it again once the editor is free (#3709)', async () => {
