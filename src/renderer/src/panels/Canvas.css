@@ -242,7 +242,10 @@
     position: absolute;
     inset: 0;
     overflow: clip;
-    overflow-clip-margin: 6px;
+    /* The clip margin is on all four sides. Measure it from a content box inset vertically so an outline below
+       the page never adds scroll height and changes Fit. The marks still position against the full padding box. */
+    padding-block: 6px;
+    overflow-clip-margin: content-box 6px;
     clip-path: inset(0 -6px round 6px);
   }
   /* The column grid (#4514), under everything else drawn on the page: tinted bands the height of the frame, in the

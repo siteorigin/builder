@@ -128,6 +128,36 @@ describe.skipIf(!browserInstalled)('the editor’s state on the body', { timeout
     expect(await notices()).toBe('40px');
   });
 
+  it('keeps the outline’s side gutters without scrolling a fitted page for a motion mark below its foot', async () => {
+    // In Preview, the frame ends exactly at the scroll area's foot. A mark on a container entering the page extends
+    // below it. Even a few pixels of extra scroll height bring back a scrollbar that changes Fit's scale on Windows.
+    await page.setContent(`<!doctype html><style>${STYLES}</style>
+      <div style="position:relative;width:656px;height:442px">
+        <div class="canvas-scroll" style="padding-bottom:0">
+          <div class="frame-wrap" style="position:relative;width:600px;height:400px;margin-top:14px">
+            <div class="overlay-layer"><div class="overlay-clip"><div class="motion-mark">
+              <div class="motion-mark-now" style="top:370px;left:-10px;width:620px;height:100px;pointer-events:auto"></div>
+            </div></div></div>
+          </div>
+        </div>
+      </div>`);
+    expect(
+      await page.evaluate(`(() => {
+        const canvas = document.querySelector('.canvas-scroll');
+        const mark = document.querySelector('.motion-mark-now');
+        const frame = document.querySelector('.frame-wrap').getBoundingClientRect();
+        const hits = (x) => document.elementFromPoint(x, frame.bottom - 15) === mark;
+        return {
+          extraHeight: canvas.scrollHeight - canvas.clientHeight,
+          extraWidth: canvas.scrollWidth - canvas.clientWidth,
+          leftGutter: hits(frame.left - 4),
+          rightGutter: hits(frame.right + 4),
+          beyondGutter: hits(frame.right + 8)
+        };
+      })()`)
+    ).toEqual({ extraHeight: 0, extraWidth: 0, leftGutter: true, rightGutter: true, beyondGutter: false });
+  });
+
   it('turns the preview page’s pointer events off while either seam is lit', async () => {
     const events = () => page.evaluate<string>("getComputedStyle(document.querySelector('.frame-box iframe')).pointerEvents");
     expect(await events()).toBe('auto');
