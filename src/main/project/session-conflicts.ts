@@ -223,6 +223,7 @@ export interface ConflictsHost {
   readonly branchOwner: string | null;
   /** History's list, in a session that opened without one (#6424). */
   readonly ownList: OwnList | null;
+  listedRevision: number | null;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
   readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
@@ -1789,6 +1790,8 @@ export async function recoverJournal(
     !usableJournalHistory(journal.history) ||
     (await putHistory(session, journal.history, journal.ownLists, historyText(journal.history, revision ?? (await kept()))));
   if (!listed) session.recoveryNotes.push(RETURNED_PART_WAY);
+  // Known at once, so a Retry that fails further on never takes an earlier list, or none, for this one.
+  else if (usableJournalHistory(journal.history)) session.listedRevision = revision ?? (await kept()) ?? null;
   if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';
   if (finished) await removeDurable(marker);
@@ -1827,7 +1830,13 @@ async function putHistory(session: ConflictsHost, history: HistoryFile, own: unk
   const notes = (f: HistoryFile) => (Array.isArray(f.notesPending) ? f.notesPending : []);
   const waiting = notes(history).filter((p) => !notes(back.file).some((q) => q?.id === p?.id));
   if (!waiting.length) return false;
-  const same = async () => (await listBack(session, ours))?.hash === back.hash;
+  // Of another format, it would be opened as no History, and the note changes lost with it.
+  if (!usableJournalHistory(back.file)) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  // The file itself, read last: nothing else is waited on between it and the rename.
+  const same = async () => {
+    const there = await readHistoryFile(path);
+    return typeof there === 'string' && sha(there) === back.hash;
+  };
   const added = historyText({ ...back.file, notesPending: [...notes(back.file), ...waiting] }, historyRevision(back.file));
   if (!(await atomicWrite(path, added, { beforeReplace: same, retryCheck: same }))) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
   return false;
@@ -1848,7 +1857,11 @@ async function listBack(session: ConflictsHost, ours: readonly unknown[]): Promi
   const file = parseRecord('history', session.dir, there);
   if (session.ownList || !file || file === 'damaged') throw refuse(HISTORY_RETURNED, HISTORY_UNREADABLE);
   const list = file as unknown as HistoryFile;
-  const record = readSavedDocuments(await readPresent(session.local(SAVED_DOCUMENTS_FILE)).catch(() => null));
+  // A record that can't be read just now can't tell whether the list is an earlier one: the journal waits for it.
+  const text = await readPresent(session.local(SAVED_DOCUMENTS_FILE)).catch(() => {
+    throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  });
+  const record = readSavedDocuments(text);
   if (historyBehind(record, historyRevision(list))) throw new HistoryUnavailableError(HISTORY_BEHIND);
   return { file: list, hash };
 }

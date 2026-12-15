@@ -48,6 +48,8 @@ export class OwnList {
     const read = await readFileAt(this.path);
     if (read === 'missing') return 'own';
     if (typeof read === 'string') return 'unknown';
+    // Emptied, it is no list, as opening reads it (readHistoryFile).
+    if (!read.bytes.toString('utf8').trim()) return 'unknown';
     const hash = sha(read.bytes);
     if (!this.hashes.includes(hash)) return 'back';
     this.there = hash;

@@ -126,6 +126,7 @@ import {
   absentFiles,
   expectedDocuments,
   isRecordedNote,
+  awaitedBack,
   historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -1340,13 +1341,19 @@ export class ProjectSession extends EventEmitter {
     if (listed === false || history === 'damaged') throw new HistoryUnavailableError(HISTORY_UNREADABLE);
     const historyFile = history as unknown as HistoryFile | null;
     if (historyFile && historyBehind(record, historyRevision(historyFile))) throw new HistoryUnavailableError(HISTORY_BEHIND);
-    if (listed === null)
+    // The list an earlier session was waiting for, in place of the later one it wrote: that one may come back in turn (read
+    // before a sync put it back, say), so it is watched for, and what it names kept, as with no list.
+    const back = !!historyFile && awaitedBack(record, historyRevision(historyFile));
+    if (back) {
+      s.ownList = new OwnList(s.local('history', 'history.json'), record!.listed, record!.listed);
+      s.ownList.writing(listed!);
+    } else if (listed === null)
       s.ownList = new OwnList(s.local('history', 'history.json'), record?.listed ?? null, record?.awaited ?? record?.listed ?? null);
-    if (listed === null || (await historyKeptAside(dir)))
+    if (s.ownList || (await historyKeptAside(dir)))
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
-    const missing = await s.holdMissingDocuments(historyFile, record);
+    const missing = await s.holdMissingDocuments(historyFile, record, back);
     const reading = perf.span('session.open.read');
     // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
     const held = s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
@@ -1476,16 +1483,18 @@ export class ProjectSession extends EventEmitter {
    * Hold each document the project last saved that is missing from its folder now (#6376, saved-documents.ts) as a
    * conflict with the version saved, and say so as the project opens: one removed in SiteOrigin Studio, or with the
    * siteorigin command-line tool, never is. `historyFile` is History's file as opening read it, and `record` what the
-   * project last saved, each null for none.
+   * project last saved, each null for none. With `back`, that History knows nothing of the steps the record was written
+   * after (awaitedBack), so the record alone says what was saved.
    */
   private async holdMissingDocuments(
     historyFile: HistoryFile | null,
-    record: SavedDocuments | null
+    record: SavedDocuments | null,
+    back: boolean
   ): Promise<{ held: string[]; note: string | null }> {
     const none = { held: [], note: null };
     if (this.readOnly) return none;
     // With a record there but unreadable just now (#6469), what History has is held, as with no record.
-    const expected = expectedDocuments(record, usableHistory(historyFile));
+    const expected = back ? new Map(Object.entries(record!.docs)) : expectedDocuments(record, usableHistory(historyFile));
     for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
     // Held already (conflicts.json): what Project health shows of it stands.
     for (const path of this.pending.keys()) expected.delete(path);

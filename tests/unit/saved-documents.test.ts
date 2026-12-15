@@ -20,6 +20,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
   expectedDocuments,
+  awaitedBack,
   historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -180,6 +181,9 @@ describe('what the project last saved', () => {
     // The list the record was written after, or one written since (a crash before the record caught up).
     expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
     expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
+    expect(historyBehind(record({ listed: 12, awaited: 5 }), 4)).toBe(true);
+    // Written last itself, it is no list come back in another's place.
+    expect(awaitedBack(record({ listed: 12, awaited: 12 }), 12)).toBe(false);
     // With no record, or one written with no list there, nothing tells.
     expect(historyBehind(null, 0)).toBe(false);
     expect(historyBehind(record({ listed: null }), 0)).toBe(false);
@@ -187,6 +191,8 @@ describe('what the project last saved', () => {
     for (const awaited of [0, 5]) {
       expect(historyBehind(record({ listed: 12, awaited }), awaited)).toBe(false);
       expect(historyBehind(record({ listed: 12, awaited }), awaited + 1)).toBe(true);
+      expect(awaitedBack(record({ listed: 12, awaited }), awaited)).toBe(true);
+      expect(awaitedBack(record({ listed: 12, awaited }), awaited + 1)).toBe(false);
     }
   });
 

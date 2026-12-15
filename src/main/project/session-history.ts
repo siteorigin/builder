@@ -10,7 +10,7 @@ import type { ProjectState } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
-import { atomicWrite, safeJoin, sha } from './fsutil';
+import { atomicWrite, safeJoin, sha, WriteNotDurable } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
 import { isRecordedPath, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
@@ -415,8 +415,14 @@ export function recordStep(
 }
 
 export async function installHistory(session: HistoryHost, history: HistoryFile) {
-  // Once it is written: one refused is never shown, nor saved with a later change.
-  await writeList(session, history);
+  // Once it is written: one refused is never shown, nor saved with a later change. In place but not flushed, it is the
+  // project's all the same.
+  try {
+    await writeList(session, history);
+  } catch (e) {
+    if (e instanceof WriteNotDurable) session.history = history;
+    throw e;
+  }
   session.history = history;
 }
 
@@ -434,7 +440,10 @@ async function writeList(session: HistoryHost, history: HistoryFile) {
     session.local('history', 'history.json'),
     text,
     session.ownList ? { beforeReplace: own, retryCheck: own } : {}
-  );
+  ).catch((e: unknown) => {
+    if (e instanceof WriteNotDurable) session.listedRevision = session.revision;
+    throw e;
+  });
   if (!written) throw new Error(HISTORY_RETURNED);
   session.listedRevision = session.revision;
 }

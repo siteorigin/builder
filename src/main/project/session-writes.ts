@@ -102,6 +102,7 @@ import type {
   SessionEvent
 } from './session-types';
 import {
+  HISTORY_RETURNED,
   DiskConflictError,
   EntryArrivedError,
   GuardRefusal,
@@ -789,7 +790,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
               {
                 path: session.local('history', 'history.json'),
                 data: listed,
-                ...(session.ownList ? { still: () => session.listStillOwn() } : {})
+                ...(session.ownList ? { still: () => listStillTaken(session, planned!.history) } : {})
               }
             ]
           : []),
@@ -869,6 +870,17 @@ export async function finishSave(
   } finally {
     await Promise.all(staged.map((f) => f.discard()));
   }
+}
+
+/**
+ * Whether a save's History may take its place (listStillOwn). Where a list came back and the save has note changes still to
+ * make (#2000), which are in no other file, the save is left unfinished instead: the next opening takes them from its
+ * journal into that list (putHistory, session-conflicts.ts).
+ */
+async function listStillTaken(session: WritesHost, history: HistoryFile): Promise<boolean> {
+  if (await session.listStillOwn()) return true;
+  if (history.notesPending?.length) throw new Error(HISTORY_RETURNED);
+  return false;
 }
 
 export async function writeJournal(

@@ -132,8 +132,18 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
  * one a session that opened without a list was waiting for (`awaited`, #6424) is the project's whenever it comes back.
  */
 export function historyBehind(record: SavedDocuments | null, listed: number): boolean {
-  return !!record && record.listed !== null && listed < record.listed && listed !== record.awaited;
+  return earlier(record, listed) && listed !== record?.awaited;
 }
+
+/**
+ * Whether it is the one such a session was waiting for, back in place of the later list that session wrote: a list that
+ * knows nothing of the steps the record was written after.
+ */
+export function awaitedBack(record: SavedDocuments | null, listed: number): boolean {
+  return earlier(record, listed) && listed === record?.awaited;
+}
+
+const earlier = (record: SavedDocuments | null, listed: number) => !!record && record.listed !== null && listed < record.listed;
 
 /**
  * The recorded documents the project has saved, each with the hash of its text as last saved: those `record` names,
