@@ -117,6 +117,7 @@ window.ready = true;
 const ACTIONS = `
 import { useStore } from ${src('renderer/src/store')};
 export async function importIntoSite(platform, handoff) {
+  window.waiting = (window.waiting ?? 0) + 1;
   if (window.importGate) await window.importGate;
   const still = handoff.still();
   window.imports.push([platform, handoff.opener?.textContent ?? null, handoff.replacing, still]);
@@ -427,7 +428,10 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
         const w = window as unknown as { importGate: Promise<void> | null; openGate: () => void };
         w.importGate = new Promise((go) => (w.openGate = go));
       });
+      const waited = await page.evaluate<number>('window.waiting ?? 0');
       await action.click();
+      // Under way: the switch lands while it waits.
+      await expect.poll(() => page.evaluate<number>('window.waiting ?? 0')).toBe(waited + 1);
       await page.evaluate((s) => {
         const w = window as unknown as { setStore: (s: unknown) => void; openGate: () => void };
         w.setStore(s);
