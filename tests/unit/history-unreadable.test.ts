@@ -628,6 +628,52 @@ describe('opening while History can’t be read', () => {
     expect(again.historyInfo().undoLabel).toBe('New New');
   });
 
+  it('holds a document the list tells of, where the list came only after the session without it closed', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    expect((await edit(first, 'en_new2', 'Newer')).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+    await close(s);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, 'history', 'history.json'), list);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+  });
+
+  it('brings back nothing removed of what a sync brought after an opening without local state', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    const path = entryDocPath('posts', 'en_new1');
+    const post = readFileSync(join(dir, path));
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    writeFileSync(join(dir, path), post);
+    expect(await s.reloadChanged([path])).toEqual({ ok: true });
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    await close(s);
+    // However the list is ordered against the session's own, the post stays removed.
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
   it('records what a save removed though the list was found back while it was at work', async () => {
     const { dir, list } = await project();
     const restore = lose(list, 'removed');

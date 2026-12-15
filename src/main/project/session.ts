@@ -1360,11 +1360,12 @@ export class ProjectSession extends EventEmitter {
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
-    // The one awaited knows nothing of what was saved without it, nor does one read where none was recorded, unless a
-    // session stopped before it recorded the one it wrote: it saved since the record, which state.json then tells.
+    // The one awaited knows nothing of what was saved without it, nor does one that came where none was known of: no list
+    // recorded, or another revision than the session's own, with nothing saved since the record (as state.json tells).
     const at = historyFile && historyRevision(historyFile);
-    const unrecorded = record?.listed === null && (await s.recordedRevision()) <= record.revision;
-    const unknowing = at === null || early || unrecorded || at === record?.awaited;
+    const came =
+      !!record && (record.listed === null || (!!record.removed && at !== record.listed)) && (await s.recordedRevision()) <= record.revision;
+    const unknowing = at === null || early || came || at === record?.awaited;
     const missing = await s.holdMissingDocuments(historyFile, record, unknowing);
     const reading = perf.span('session.open.read');
     // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
@@ -1410,8 +1411,8 @@ export class ProjectSession extends EventEmitter {
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
-    if (listed === null && latestListed(record) < 0)
-      s.unlistedDocs = new Set([...(record?.removed ?? []), ...[...s.docs.keys()].filter(isRecordedPath)]);
+    if (listed === null && latestListed(record) < 0) s.unlistedDocs = new Set(record?.removed ?? []);
+    s.noteFound(s.docs.keys());
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
     s.history = usableHistory(historyFile);
@@ -1684,6 +1685,9 @@ export class ProjectSession extends EventEmitter {
   }
   /** In a session that opened with no list any was known of: the recorded documents it, or one such before it, found. */
   private unlistedDocs: Set<string> | null = null;
+  private noteFound(paths: Iterable<string>): void {
+    for (const path of paths) if (isRecordedPath(path)) this.unlistedDocs?.add(path);
+  }
   /**
    * The documents as this session last saved them, kept once it is read-only and they are no longer `docs` (#6424), or
    * null: what an AI request at work had changed is put back by the next opening, and one gone from the folder is missing.
@@ -4788,6 +4792,7 @@ type SessionSees = {
   listStillOwn: ProjectSession['listStillOwn'];
   lockStillMine: ProjectSession['lockStillMine'];
   keepAtReturn: ProjectSession['keepAtReturn'];
+  noteFound: ProjectSession['noteFound'];
   docsAtReturn: ProjectSession['docsAtReturn'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];

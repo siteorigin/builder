@@ -66,6 +66,7 @@ export interface ExternalChangesHost {
   readonly docsAtReturn: ReadonlyMap<string, string> | null;
   editedSources: (next: ProjectState) => Promise<EditedSource[]>;
   keepAtReturn: () => void;
+  noteFound: (paths: Iterable<string>) => void;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   holdConflict: (
     path: string,
@@ -299,6 +300,7 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   // Read again from the files, every document is a new object: those that read the same are the project's own.
   session.state = shareUnchanged(session.state, prevDocs, next, nextDocs);
   session.docs = nextDocs;
+  session.noteFound(nextDocs.keys());
   const changedFiles = await session.publishInstalled();
   session.revision++;
   if (Object.keys(changed).length) await session.recordHistory(changed, { label: 'External change', source: 'system' });
