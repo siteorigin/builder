@@ -236,7 +236,9 @@ export async function previewPoint(win, locator, position = null) {
   const iframe = win.locator('.frame-box iframe');
   let attempts = 0;
   return eventually(async () => {
-    const point = await previewLocatorPoint(iframe, locator, position, !position && attempts++ === 1);
+    // A late scroll restoration can put the heading back under a sticky header after we have centred it.
+    // Keep checking the actual hit, centring again on a miss unless an exact position was requested.
+    const point = await previewLocatorPoint(iframe, locator, position, !position && attempts++ > 0);
     assert.ok(point, `Preview target is not under the pointer: ${locator}`);
     return point;
   });

@@ -462,6 +462,7 @@ const webflowOn = (title) =>
     return Object.values(p.nodes).filter((n) => n.kind === 'text' && n.text === 'Gardens that grow with you').length;
   }, title);
 const site = win.frameLocator('.frame-box iframe');
+const webflowHeading = site.getByText('Gardens that grow with you', { exact: true });
 try {
   await site.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
   await copyInWebflow();
@@ -473,9 +474,13 @@ try {
   );
   await win.keyboard.press(`${MOD}+v`);
   await eventually(async () => assert.equal(await webflowOn('Contact'), 1, 'the Webflow section is added from the canvas'));
+  await webflowHeading.waitFor();
   await win.locator('.toast', { hasText: 'Added Webflow section' }).first().waitFor();
   await win.keyboard.press(`${MOD}+z`);
   await eventually(async () => assert.equal(await webflowOn('Contact'), 0, 'one Undo takes it back'));
+  // The snapshot can arrive before the preview has applied Undo. Paste from the page the author sees.
+  await webflowHeading.waitFor({ state: 'detached' });
+  await site.locator('html[data-so-editing]').waitFor({ state: 'attached' });
   // With the page in the preview frame focused (a window never shown keeps focus where it was on a click), its keys reach
   // the editor only as the main process hands them on, so they are sent as native input.
   await win.locator('.frame-box iframe').focus();
@@ -491,8 +496,10 @@ try {
     );
   await nativeKey('v');
   await eventually(async () => assert.equal(await webflowOn('Contact'), 1, 'and from the page in the preview frame'));
+  await webflowHeading.waitFor();
   await nativeKey('z');
   await eventually(async () => assert.equal(await webflowOn('Contact'), 0));
+  await webflowHeading.waitFor({ state: 'detached' });
   // A section copied here after the Webflow copy is the newer one: ⌘V pastes it, never the Webflow section. Layers is
   // still open from the step before.
   const [first] = await sectionsOn('Contact');
