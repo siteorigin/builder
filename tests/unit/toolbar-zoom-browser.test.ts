@@ -417,7 +417,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     expect(await toggle.getAttribute('aria-pressed')).toBe('true');
     expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
-    expect((await hoverTip(page, zoom)).state).toBe('Fit to window');
+    // Its state, then the view options its menu holds besides the scale (the grid has its own toggle here).
+    expect((await hoverTip(page, zoom)).state).toBe('Fit to window. Its menu also has reduced motion and compare sizes');
     // Its tooltip names it and its key.
     expect(await hoverTip(page, toggle)).toEqual({ name: 'Column grid', keys: ['⇧⌘7'], state: null });
     await toggle.click();
@@ -609,7 +610,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       const macZoom = macBar.getByRole('button', { name: /^Zoom: / });
       expect(await macZoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
       expect(await macZoom.getAttribute('class')).toContain('noted');
-      expect((await hoverTip(mac, macZoom)).state).toBe('Fit to window; Column grid');
+      expect((await hoverTip(mac, macZoom)).state).toBe('Fit to window; Column grid. Its menu also has reduced motion and compare sizes');
       await mac.context().close();
     }
     // Windows's 1100px window is the overflow toolbar.

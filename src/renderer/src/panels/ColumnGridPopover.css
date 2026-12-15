@@ -111,57 +111,68 @@
     height: 14px;
   }
 
-  /* The toolbar's grid toggle and the chevron that opens its settings: one split control on the bar, drawn as the bar's
-     segmented trays are (Toolbar.css): a tray with the 3:1 ring, holding the toggle and the chevron as its two
-     segments. On (the grid shown), the toggle's segment takes the chosen face (raised, lifted, ringed); open (the
-     settings showing), the chevron's does, so the popover reads as coming from it. Off and closed, both sit flat in the
-     tray, so the pair always reads as one control and on never looks like off. */
+  /* The toolbar's grid toggle and the chevron that opens its settings: one split control on the bar, a view option
+     like Zoom beside it, so frameless at rest as Zoom is (Toolbar.css): a framed tray while off read as already on,
+     and as a third tray beside the two that lead the group. The toggle is a 28px icon button and the chevron a 16px
+     one right against it, so the chevron sits as close to the glyph as Zoom's does to its scale; the chevron's target
+     reaches 8px past its face toward the divider, so it is a full 24px target of its own (WCAG 2.5.8) that never
+     overlaps the toggle's. Under the pointer the pair takes a faint shared tile and the half the pointer is on the
+     bar's 10% one, so they read as one control with two parts. On (the grid shown), the toggle is a pressed toggle
+     (primitives.css: raised, ringed); open, the chevron is drawn pressed in as every open trigger in the bar is
+     (Toolbar.css), so the popover reads as coming from it. */
   .toolbar .column-grid-split {
     display: inline-flex;
     align-items: center;
     flex: none;
-    gap: 2px;
     height: 28px;
-    padding: 2px;
-    border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
-    background: var(--seg-tray-ringed);
+    transition: background 120ms;
   }
   .toolbar .column-grid-split > .icon-btn {
-    width: 24px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
     padding: 0;
-    border-radius: var(--r-xs);
     transition:
       background 120ms,
       color 120ms,
       box-shadow 120ms;
   }
   .toolbar .column-grid-split > .column-grid-more {
+    position: relative;
     width: 16px;
+    color: var(--text-3);
   }
+  .toolbar .column-grid-split > .column-grid-more::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 0 -8px;
+    -webkit-app-region: no-drag;
+  }
+  /* Half a pixel back, so the chevron's 1px point lands on a pixel's centre (the split starts on a whole pixel,
+     Toolbar.css) and is drawn at full strength, as crisp as Zoom's, not smeared half-strength over two. */
   .toolbar .column-grid-split .column-grid-more svg {
     width: 12px;
     height: 12px;
+    translate: -0.5px 0;
   }
-  .toolbar .column-grid-split > .icon-btn:is([aria-pressed='true'], [aria-expanded='true']):not(:disabled, [aria-disabled='true']) {
-    background: var(--seg-face);
+  /* The shared tile only while both halves can be used: in Preview the toggle is unavailable and takes no fill, so the
+     chevron answers alone. The hovered half adds 5% to the tile's 5%, the same 10% as every frameless control. */
+  .toolbar .column-grid-split:not(:has(> [aria-disabled='true'])):has(> .icon-btn:hover:not(:disabled, [aria-disabled='true'])) {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .toolbar
+    .column-grid-split:not(:has(> [aria-disabled='true']))
+    > .icon-btn:hover:not(:disabled, [aria-pressed='true'], [aria-expanded='true']) {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  /* The pressed toggle keeps its own ink (primitives.css, and the system's in forced colors). */
+  .toolbar .column-grid-split > .icon-btn:is(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true'], [aria-pressed='true']) {
     color: var(--text);
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--border-control);
   }
-  .toolbar .column-grid-split > .icon-btn[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
-    background: color-mix(in srgb, var(--text) 5%, var(--seg-face));
-  }
-  :where(:root[data-appearance='dark']) .toolbar .column-grid-split > .column-grid-more[aria-expanded='true'] {
-    background: var(--seg-face);
-  }
-  @media (forced-colors: active) {
-    .toolbar .column-grid-split > .icon-btn:is([aria-pressed='true'], [aria-expanded='true']):not(:disabled, [aria-disabled='true']) {
-      box-shadow: none;
-      background: SelectedItem;
-      color: SelectedItemText;
-    }
+  /* A focused half's ring is drawn over its neighbour, not under it. */
+  .toolbar .column-grid-split > .icon-btn:focus-visible {
+    position: relative;
+    z-index: 1;
   }
 }

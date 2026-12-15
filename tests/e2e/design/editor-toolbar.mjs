@@ -1,9 +1,9 @@
 // Design capture harness for the editor toolbar: its canvas controls (preview width, zoom, preview colors and the
 // Edit/Preview mode) and its end (Undo, Redo, Share, Publish), at rest, with something to undo, in Preview, while the
-// AI works and while it asks, with the Zoom menu open, and at the full (1440), compact (1180) and overflow (1040)
-// widths, in light and dark. A site with a dark palette adds Preview colors to the bar, and at 1040 its More menu.
-// Drives the real (built) app and writes crops of the bar with the top of the canvas under it. Opt-in only, never part
-// of `npm run test:e2e`:
+// AI works and while it asks, with the Zoom menu open, with the column grid on, and at a wide (1920), the full (1440),
+// compact (1180) and overflow (1040) widths, in light and dark. A site with a dark palette adds Preview colors to the
+// bar, and at 1040 its More menu. Drives the real (built) app and writes crops of the bar with the top of the canvas
+// under it. Opt-in only, never part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/editor-toolbar.mjs
 //
@@ -89,7 +89,10 @@ const width = async (w) => {
 };
 // AI run states, pushed through the agent's own event channel as the main process sends them.
 async function emit(e) {
-  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), e);
+  // To every window: the editor's is not always the first the app made.
+  await app.evaluate(({ BrowserWindow }, ev) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('ai:event', ev);
+  }, e);
   await pause(250);
 }
 const apply = (operations, label) =>
@@ -111,13 +114,22 @@ await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 
-for (const w of [1440, 1180, 1120, 1040]) {
+for (const w of [1920, 1440, 1180, 1120, 1040]) {
   await width(w);
   const tier = await win.locator('.toolbar').getAttribute('data-tier');
   const undo = await win.locator('.toolbar button[aria-label^="Undo"]').first().getAttribute('aria-label');
   console.log(`tier at ${w}: ${tier}; ${undo}`);
   await shot(`rest-${w}`, '.toolbar button[aria-label^="Redo"]:is([disabled], [aria-disabled="true"])');
 }
+// The column grid on, where the bar has room for its toggle.
+await width(1920);
+const grid = win.locator('.toolbar .column-grid-split > [aria-label="Column grid"]');
+await grid.click();
+await shot('grid-on-1920', '.toolbar .column-grid-split > [aria-pressed="true"]');
+await grid.click();
+await win.locator('.toolbar .column-grid-split > [aria-pressed="false"]').waitFor();
+// Off the toggle before the window narrows: at 1440 the Mode tray is where it was, and would show Preview's tooltip.
+await win.mouse.move(24, H - 60);
 await width(1440);
 
 // An edit made: Undo names it, Redo has nothing yet.
@@ -137,13 +149,20 @@ await width(1040);
 await shot('preview-1040', '.segmented[aria-label="Mode"] [role="radio"]:nth-child(2)[aria-checked="true"]');
 await width(1440);
 await win.locator('.toolbar .segmented[aria-label="Mode"] [role="radio"]').nth(0).click();
+// Back in Edit, nothing in the bar keeps focus, so no tooltip stays up into the next capture.
+await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await pause(500);
 
-// The AI working on the site, then waiting for the author's answer.
-const aiRun = { runId: 'r_toolbar', conversationId: 'c_toolbar', kind: 'status', mode: 'edit' };
+// The AI working on the site, then waiting for the author's answer, in the conversation the project has open.
+const conversationId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
+const aiRun = { runId: 'r_toolbar', conversationId, kind: 'status', mode: 'edit' };
 await emit({ ...aiRun, status: 'running' });
 await win.locator('.save-state', { hasText: 'AI is working' }).waitFor();
 await shot('ai-working-1440', '.save-state:has-text("AI is working")');
+// Where the names are crowded, the same state in its shorter words, in the slot Saved had.
+await width(1120);
+await shot('ai-working-1120', '.save-state.ai .save-short', { themes: ['light'] });
+await width(1440);
 // Sent again once the thread the request started has been read, which brings its status with it.
 await emit({ ...aiRun, status: 'awaiting-input' });
 await pause(600);

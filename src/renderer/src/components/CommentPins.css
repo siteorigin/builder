@@ -35,7 +35,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--text-2);
-    box-shadow: 0 0 0 1.5px var(--panel);
+    box-shadow: 0 0 0 1.5px var(--bar-bg);
   }
 
   .comment-pin-layer {

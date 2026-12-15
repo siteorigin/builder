@@ -6,8 +6,9 @@
      since macOS 26's are wider than the 68px earlier versions take (#3384). */
   .toolbar {
     /* What the start column needs to show the mark, an ordinary project and page name in full ("Harbour Lane
-       Studio / Home") and the save status's slot, plus the traffic lights on macOS. */
-    --start-need: 536px;
+       Studio / About us") and the save status's slot, plus the traffic lights on macOS: about 300px of names. Any
+       more and a laptop-width window (1440) pushes the centre group well right of the window's centre, toward Undo. */
+    --start-need: 476px;
     /* 14px between the three groups, so they still read as three where the centre group cannot sit centred. */
     display: grid;
     align-items: center;
@@ -29,7 +30,7 @@
       );
   }
   .toolbar.mac {
-    --start-need: calc(536px + var(--chrome-start, 68px));
+    --start-need: calc(476px + var(--chrome-start, 68px));
   }
   .toolbar.mac .toolbar-start {
     padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
@@ -55,7 +56,7 @@
      as the traffic lights' is on macOS, so the centre group still centres on the window; wrapped, the whole bar keeps
      it free, on every row. */
   .toolbar:not(.mac) {
-    --start-need: calc(536px + var(--chrome-start, 0px));
+    --start-need: calc(476px + var(--chrome-start, 0px));
   }
   .toolbar:not(.mac):not([data-tier='overflow']) .toolbar-start {
     padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
@@ -73,7 +74,7 @@
     padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .toolbar:not(.mac)[data-tier='overflow'] {
-    --start-need: 536px;
+    --start-need: 476px;
     padding-left: calc(12px + var(--chrome-start, 0px)); /* physical: clear of the window’s own controls */
     padding-right: calc(12px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
   }
@@ -85,6 +86,15 @@
   /* Its own width, so Toolbar.tsx can measure what the end group needs. */
   .toolbar-end {
     justify-self: end;
+  }
+  /* Both groups are whole pixels wide (the centre an even number, as the window's own width is), so centred or set
+     against the bar's end they start on a whole pixel, and the dividers, glyphs and 1px chevrons inside them land on
+     the pixel grid instead of smearing across two (a word's fractional width would otherwise move them all). */
+  .toolbar-center {
+    width: calc-size(max-content, round(up, size, 2px));
+  }
+  .toolbar-end {
+    width: calc-size(max-content, round(up, size, 1px));
   }
   /* The overflow toolbar is one row while it fits, as those tracks would draw it. Narrower (the editor zoomed in from
      the View menu: an 1100px window from about 110%), the identity keeps the floor its names, chevron and save
@@ -100,13 +110,12 @@
     padding-top: 12px;
     padding-bottom: 11px;
   }
-  /* The identity grows to what it needs and no further, so the room beyond it centres the canvas controls; its floor
+  /* The identity takes whatever room its row has, so the canvas controls end on the bar's end edge; its floor
      is where everything in it has given way (the switcher down to the page and chevron, a status that needs the author
      down to its glyph, a few letters and its chevron), so the bar stays one row wherever that fits. */
   .toolbar[data-tier='overflow'] .toolbar-start {
     flex: 1 1 0;
     min-width: min(100%, 260px);
-    max-width: var(--start-need);
   }
   .toolbar.mac[data-tier='overflow'] .toolbar-start {
     min-width: min(100%, calc(262px + var(--chrome-start, 68px)));
@@ -115,9 +124,10 @@
   .toolbar[data-tier='overflow'] :is(.toolbar-center, .toolbar-end) {
     flex: none;
   }
-  /* The canvas controls centre in the room their row leaves them, rather than sitting wherever the identity ends. */
+  /* The identity takes the room its row leaves, so the canvas controls end on the bar's end edge, where the actions end
+     on the row under them: one right edge for both rows, rather than the canvas controls stopping short of Publish. */
   .toolbar[data-tier='overflow'] .toolbar-center {
-    margin-inline: auto;
+    margin-inline-start: auto;
   }
   .toolbar[data-tier='overflow'] .toolbar-end {
     margin-inline-start: auto;
@@ -165,14 +175,34 @@
     width: 124px;
     min-width: min-content;
   }
-  /* In a full toolbar whose other groups crowd the names, use the quiet status's spare room first. */
+  /* Wherever the other groups crowd the names, in every tier, the quiet states give up their spare room first: the
+     project's name is worth more than a reserve for words that are not showing. They still share one narrower slot
+     (100px: "Checking ›", the widest of the recurring states, measured at 98), which each fits by its shorter words
+     where it has them ("Unsaved", "Working ›", the Sparkles saying whose work; the full words stay its name and its
+     tooltip's), so typing, saving and the AI starting and finishing never move the switcher here either. Only a
+     longer state that passes (Undoing AI changes…) may take more while it shows. */
   @container chrome-start (max-width: 510px) {
-    .toolbar[data-tier='full'] .save-slot:has(.save-state:is(.saved, .pending)) {
-      width: 60px;
-      flex-shrink: 1000;
+    .save-slot:has(.save-state:is(.saved, .pending, .ai)) {
+      flex: none;
+      width: auto;
+      min-width: calc-size(min-content, max(size, 100px));
     }
-    .toolbar[data-tier='full'] .save-state:is(.saved, .pending) {
+    .save-state:is(.saved, .pending) {
       padding-inline: 0;
+    }
+    .save-state.ai {
+      padding-inline: 4px;
+    }
+    .save-state:has(.save-short) .save-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .save-slot .save-state .save-short {
+      display: inline;
     }
   }
   /* A state that needs the author is wider than the reserve: the slot takes its width. */
@@ -180,7 +210,7 @@
     width: auto;
   }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs {
-    min-width: calc(150px + var(--page-glyph, 0px));
+    min-width: calc-size(max-content, min(size, calc(150px + var(--page-glyph, 0px))));
   }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project .site {
     min-width: 40px;
@@ -207,7 +237,7 @@
       text-overflow: ellipsis;
     }
     .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs {
-      min-width: calc(76px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(76px + var(--page-glyph, 0px))));
     }
     .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-crumbs > :is(.toolbar-project, .sep) {
       display: none;
@@ -220,7 +250,7 @@
     .toolbar-group .toolbar-crumbs,
     .toolbar-group .toolbar-crumbs:has(.brand),
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(76px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(76px + var(--page-glyph, 0px))));
     }
     .toolbar-crumbs > :is(.toolbar-project, .sep) {
       display: none;
@@ -235,14 +265,17 @@
     .toolbar-group .toolbar-crumbs,
     .toolbar-group .toolbar-crumbs:has(.brand),
     .toolbar-group .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(60px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
+      min-width: calc-size(max-content, min(size, calc(60px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)))));
     }
     /* Naming the group outranks the page's own floor further down, so the page and chevron fit the crumbs' floor. */
     .toolbar-group .toolbar-page .page {
-      min-width: calc(32px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)));
+      min-width: calc-size(max-content, min(size, calc(32px + clamp(0px, 100cqw - 94px, var(--page-glyph, 0px)))));
     }
-    .save-state:is(.saved, .pending) .save-text {
+    .save-state:is(.saved, .pending) :is(.save-text, .save-short) {
       display: none;
+    }
+    .save-slot:has(.save-state:is(.saved, .pending, .ai)) {
+      min-width: min-content;
     }
   }
   .toolbar .segmented button {
@@ -323,8 +356,10 @@
     gap: 6px;
     min-width: 0;
   }
+  /* Laid out from its start: the group is its content's width rounded up (above), and the fraction left over goes after
+     Publish, where it is never seen, so History and the divider before Share sit on whole pixels. */
   .toolbar-end {
-    justify-content: flex-end;
+    justify-content: flex-start;
   }
   /* 6px between neighbouring controls: a 2px focus ring drawn 2px out still clears the next control's edge. */
   .toolbar-group {
@@ -403,6 +438,11 @@
   .toolbar-center .toolbar-divider {
     margin-inline-end: 6px;
   }
+  /* After the column grid's chevron, whose ink has 2px of air inside its button and whose target reaches 8px past it
+     (ColumnGridPopover.css), the rule moves 4px off it: clear of that target, and still at the midpoint by ink. */
+  .toolbar-center:has(.column-grid-split) .toolbar-divider {
+    margin-inline-start: 4px;
+  }
   /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
      their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),
      the separator's 10, and the Page menu (padding 10, the page's 48, a 4px gap and its 14px chevron), so a short page
@@ -418,7 +458,7 @@
     display: flex;
     align-items: center;
     flex: 0 1000 auto;
-    min-width: calc(158px + var(--page-glyph, 0px));
+    min-width: calc-size(max-content, min(size, calc(158px + var(--page-glyph, 0px))));
     max-width: 380px;
     height: 28px;
     font-size: 13px;
@@ -441,7 +481,7 @@
   }
   .toolbar-project {
     position: relative;
-    padding-inline-end: 2px;
+    padding-inline-end: 3px;
   }
   /* Work no saved version holds (#4621): a quiet dot in the corner of the menu that saves one, the Project menu (or the
      App mark while the Project menu is not drawn), over its edge so it takes no room. Muted once work is made; larger
@@ -465,12 +505,18 @@
     background: var(--accent);
     box-shadow: 0 0 0 1.5px var(--bar-bg);
   }
-  /* The Project menu's 12px chevron starts 8px down its 28px rail, so the dot and its ring end above it (#5223). */
+  /* On the Project menu it sits high on its chevron's shoulder, clear of the chevron's whole box (#5223), and a
+     pixel or two in from the menu's end, off the slash after it. It needs no halo there: nothing is under it to part
+     it from, and a halo would cut into the ring an open menu draws. */
   .toolbar-project .version-reminder {
     top: 1px;
+    inset-inline-end: 2px;
+    box-shadow: none;
   }
   .toolbar-project .version-reminder.due {
     top: -1px;
+    inset-inline-end: 1px;
+    box-shadow: none;
   }
   /* The mark's face is pale in both appearances: the pending dot takes its ink there. */
   .toolbar-mark .version-reminder {
@@ -534,32 +580,34 @@
      floor, and only then shortens itself rather than push its chevron out of its button. Whole numbers: a lone item
      with a shrink factor under 1 takes only that fraction of the overflow. */
   /* Its floor is its parts' (padding 8, the name's 48, a 4px gap and the 12px chevron), and with a working copy's site
-     name beside it, that name's 40 and its gap too, until the narrow column lets it go. */
+     name beside it, that name's 40 and its gap too, until the narrow column lets it go. Every identity floor (here and
+     on the crumbs) is capped at what the names need, so a short name ("Acme") keeps its chevron, the version dot and
+     the slash beside it instead of a stretch of empty button. */
   .toolbar-project {
     flex: 0 100000 auto;
-    min-width: 72px;
+    min-width: calc-size(max-content, min(size, 72px));
   }
   .toolbar-project:has(.brand) {
-    min-width: 124px;
+    min-width: calc-size(max-content, min(size, 124px));
   }
   .toolbar-project:has(.split):has(.brand) {
-    min-width: 172px;
+    min-width: calc-size(max-content, min(size, 172px));
   }
   @container chrome-start (max-width: 328px) or ((max-width: 345px) and style(--page-glyph: 17px)) {
     .toolbar-project:has(.brand) {
-      min-width: 72px;
+      min-width: calc-size(max-content, min(size, 72px));
     }
     /* The site's name is out here, so a split name needs only its own floor. */
     .toolbar-project:has(.split):has(.brand) {
-      min-width: 104px;
+      min-width: calc-size(max-content, min(size, 104px));
     }
   }
   .toolbar-group:has(.save-state:is(.ask, .wait, .error)) .toolbar-project {
-    min-width: 64px;
+    min-width: calc-size(max-content, min(size, 64px));
   }
   .toolbar-project .site {
     flex: 0 100000 auto;
-    min-width: 48px;
+    min-width: calc-size(max-content, min(size, 48px));
     font-weight: 500;
     color: var(--text-2);
   }
@@ -592,17 +640,17 @@
   /* A working copy's Project menu carries the site's name too, and the crumbs' floor makes room for it (and its gap)
      until the narrow column lets it go. */
   .toolbar-crumbs:has(.brand) {
-    min-width: calc(210px + var(--page-glyph, 0px));
+    min-width: calc-size(max-content, min(size, calc(210px + var(--page-glyph, 0px))));
   }
   .toolbar-crumbs:has(.split):has(.brand) {
-    min-width: calc(258px + var(--page-glyph, 0px));
+    min-width: calc-size(max-content, min(size, calc(258px + var(--page-glyph, 0px))));
   }
   @container chrome-start (max-width: 328px) or ((max-width: 345px) and style(--page-glyph: 17px)) {
     .toolbar-crumbs:has(.brand) {
-      min-width: calc(158px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(158px + var(--page-glyph, 0px))));
     }
     .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(190px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(190px + var(--page-glyph, 0px))));
     }
   }
   /* A split name is the widest Project menu: beside Saved its floors need a little more column than the steps above
@@ -613,16 +661,16 @@
       display: none;
     }
     .toolbar-project:has(.split):has(.brand) {
-      min-width: 104px;
+      min-width: calc-size(max-content, min(size, 104px));
     }
     .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(190px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(190px + var(--page-glyph, 0px))));
     }
   }
   @container chrome-start (max-width: 272px) or ((max-width: 289px) and style(--page-glyph: 17px)) {
     /* Without the group's name, so the tightest column's floor still outranks it. */
     .toolbar-crumbs:has(.split):has(.brand) {
-      min-width: calc(76px + var(--page-glyph, 0px));
+      min-width: calc-size(max-content, min(size, calc(76px + var(--page-glyph, 0px))));
     }
     .toolbar-crumbs:has(.split):has(.brand) > :is(.toolbar-project, .sep) {
       display: none;
@@ -637,11 +685,13 @@
   .toolbar-page {
     flex: 0 1 auto;
   }
+  /* The floor never exceeds the name itself: a short name ("Home") keeps its chevron 4px off, as the project's does,
+     rather than leave the floor's spare room between them, which made the chevron read as a control of its own. */
   .toolbar-page .page {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-width: calc(48px + var(--page-glyph, 0px));
+    min-width: calc-size(max-content, min(size, calc(48px + var(--page-glyph, 0px))));
     max-width: 200px;
     flex: 0 1 auto;
     color: var(--text);
@@ -695,6 +745,10 @@
   }
   .save-state .spin {
     animation: spin 1s linear infinite;
+  }
+  /* A quiet AI state's shorter words show only where the names are crowded (below). */
+  .save-state .save-short {
+    display: none;
   }
   button.save-state {
     transition:
@@ -766,7 +820,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: calc(6ch + 19px);
+    /* Rounded up to a whole pixel, so the field's right edge and the trays after it draw crisp at 1x. */
+    min-width: round(up, calc(6ch + 19px), 1px);
     height: 28px;
     padding: 0 7px;
     /* All of it is the field (a label round the input): the I-beam over its padding and unit too. */
@@ -818,6 +873,10 @@
   }
   .width-field .unit {
     color: var(--text-3);
+  }
+  /* On the narrowed field's tint in dark, --text-3 falls under 4.5:1: the unit takes the next step up. */
+  :where(:root[data-appearance='dark']) .width-field.narrowed .unit {
+    color: var(--text-2);
   }
   /* At a width no preset names, while one size alone is styled (#4139): the field takes the narrowed accent the chosen
      preset would, the Inspector's for one size. */
@@ -1026,6 +1085,10 @@
     background: var(--hover);
     color: var(--text);
   }
+  /* Frameless, it answers the pointer in light with the 10% ink every other frameless control in the bar takes. */
+  :where(:root:not([data-appearance='dark'])) .toolbar .publish-state:not([data-menu]):hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
   .toolbar .publish-state[data-menu]:hover {
     background: color-mix(in srgb, var(--text) 5%, var(--raised));
   }
@@ -1110,6 +1173,21 @@
   /* High Contrast: the chosen preset in the system's selected colours (primitives.css), and the one styled alone a
      ring of its ink inside the face, as the Inspector's; its pencil's halo the face's colour; the narrowed width field
      a Highlight edge. After the rules they replace, and as specific as the definition-mode ones. */
+  /* In light the frameless controls take the bar's 10% under the pointer, over the shared 8% press (primitives.css), so a
+     press steps darker again, to 14%: a click is seen. Pressed toggles and open triggers keep their own face. */
+  :where(:root:not([data-appearance='dark']))
+    .toolbar
+    :is(
+      .icon-btn,
+      .zoom-btn,
+      .scheme-btn,
+      .share-btn.idle,
+      button.toolbar-project,
+      button.toolbar-page,
+      .publish-state:not([data-menu])
+    ):active:not(:disabled, [aria-disabled='true'], [aria-pressed='true'], [aria-expanded='true']) {
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+  }
   @media (forced-colors: active) {
     .toolbar .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
       box-shadow: none;
