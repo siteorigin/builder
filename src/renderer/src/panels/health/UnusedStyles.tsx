@@ -10,6 +10,7 @@ import { Palette } from 'lucide-react';
 import type { TokenDef } from '@shared/types';
 import { api, commitOps, getState, setState, trackHistory, useStore } from '../../store';
 import { openChangeView } from '../../lib/open-destination';
+import { styleName } from '../../lib/edit-label';
 import { canSetHealthRules } from './HealthRules';
 import { STYLE_NOUNS } from '../CustomTokens';
 import { HealthGroup, HealthRow } from './parts';
@@ -23,7 +24,7 @@ export type StyleReceipt = (text: string, undo?: () => void) => void;
  * it, the style back or why it couldn't be.
  */
 async function removeStyle(t: TokenDef, said: StyleReceipt) {
-  const r = await commitOps([{ type: 'token.remove', tokenId: t.id }], `Remove ${t.label}`);
+  const r = await commitOps([{ type: 'token.remove', tokenId: t.id }], `Remove ${styleName(t.label, t.group)}`);
   if (!r?.ok) return;
   const { entryId, workspaceKey } = r;
   if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return;
