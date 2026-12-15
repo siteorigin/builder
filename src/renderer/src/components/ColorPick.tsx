@@ -156,7 +156,6 @@ export function ColorPick({
   paint,
   onLive,
   onLiveText,
-  onType,
   row,
   alert,
   extras,
@@ -207,11 +206,6 @@ export function ColorPick({
   onLive?: (css: string | null) => void;
   /** Each value typed in the picker's field that could be saved, as it is typed, and null when it is put back. */
   onLiveText?: (css: string | null) => void;
-  /**
-   * A value typed in the picker's field, saved as typing is everywhere else (its own undo step, never merged with the
-   * picks around it, and never replaced by one still waiting), rather than as a pick. Without it, typing is a pick.
-   */
-  onType?: (css: string) => unknown;
   /**
    * The trigger as a whole row (a list of colours): the swatch, then this (a name, the value), one button that opens the
    * picker. `className` is then the row's.
@@ -416,7 +410,6 @@ export function ColorPick({
           extras={extras}
           compactPresets={!!compactPresets}
           onLiveText={onLiveText}
-          onType={onType}
           asked={asked}
           ask={ask}
           onClose={(refocus) => {
@@ -457,7 +450,6 @@ function ColorPopover({
   extras,
   compactPresets,
   onLiveText,
-  onType,
   asked,
   ask,
   onClose
@@ -485,7 +477,6 @@ function ColorPopover({
   extras?: PickExtras;
   compactPresets: boolean;
   onLiveText?: (css: string | null) => void;
-  onType?: (css: string) => unknown;
   /** Where OPEN_PICK_EVENT asked focus to go, taken once it is there. */
   asked: { current: string | null };
   /** Which request that was: a new one while open moves focus again. */
@@ -686,8 +677,8 @@ function ColorPopover({
     if (!frame.current) frame.current = requestAnimationFrame(flush);
   };
   /** Take a colour given as CSS (a site colour, a sample), opacity included. */
-  /** Put a typed colour in the controls, so the next drag or step starts from it. */
-  const place = (text: string) => {
+  const take = (text: string) => {
+    flush();
     // What the picker cannot place (currentcolor, a gradient) is still saved: it only leaves the controls where they are.
     const c = isTransparent(text) ? null : resolveCssColor(text);
     if (c) {
@@ -700,17 +691,7 @@ function ColorPopover({
       setHsv(now.current);
     }
     setPlaced(!!c);
-  };
-  const take = (text: string) => {
-    flush();
-    place(text);
     pick(text);
-  };
-  /** A typed colour saved through `onType`, after any pick still waiting, and placed in the controls as a pick is. */
-  const typeIn = (text: string, save: (css: string) => unknown) => {
-    flush();
-    place(text);
-    return save(text);
   };
 
   const hueCss = toHex6(hsvToRgb({ h: hsv.h, s: 1, v: 1, a: 1 }));
@@ -945,7 +926,7 @@ function ColorPopover({
             errorClassName="color-pop-error"
             value={text ?? shown}
             ariaLabel={`${label} value`}
-            onSave={(v) => (onType ? typeIn(v, onType) : take(v))}
+            onSave={(v) => take(v)}
             onLive={onLiveText}
           />
           {extras?.fix}

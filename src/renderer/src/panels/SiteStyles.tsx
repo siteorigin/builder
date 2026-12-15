@@ -3184,7 +3184,6 @@ function ThemedSiteStyles() {
           onPick={(next) => setShown(t.id, next, 'picker')}
           onPreview={(next) => previewPick(t.id, next)}
           onLiveText={(v) => liveShown(t.id, v)}
-          onType={(v) => setShown(t.id, v)}
           presets={colorPresets(t.id)}
           compactPresets
           label={label}

@@ -362,6 +362,25 @@ describe('a colour’s picker in Colors (#6742)', () => {
     expect(contrastOwners(buildContrastModel([...foundation.tokens, stroke, ground], [pair])).size).toBe(0);
   });
 
+  it('ties text to the smaller colour of its background when the main one is the text’s own', () => {
+    // A ground of 51% Ink and 49% Tint, with Tint following Ink: only Tint's own colour parts them.
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const ink = { ...base, id: 'color.ink', label: 'Ink', value: '#000000' } as TokenDef;
+    const tint = { ...base, id: 'color.tint', label: 'Tint', value: { token: 'color.ink' } } as unknown as TokenDef;
+    const pair: ContrastPair = {
+      id: 'ink-tint',
+      use: 'Ink on tint',
+      fg: 'color.ink',
+      bg: { mix: ['color.ink', 51, 'color.tint'] },
+      state: 'rest',
+      group: 'ink'
+    };
+    const m = buildContrastModel([...foundation.tokens, ink, tint], [pair]);
+    expect([...contrastOwners(m).keys()]).toEqual(['color.tint']);
+    expect(fix(m, 'color.tint')).toMatch(/It and Ink come to the same color through a link/);
+  });
+
   it('still says what to do about a pair a text offer leaves failing', () => {
     const foundation = getTheme('foundation');
     const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
