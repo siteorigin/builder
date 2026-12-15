@@ -162,6 +162,10 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
     const r = run(empty);
     expect(await r.done).toEqual({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
     expect(r.last()).toContain('No test files found, exiting with code 1');
+    const colored = project('node check.mjs', {
+      'check.mjs': "console.error('\\x1b[31mNo test files found, exiting with code 1\\x1b[0m');\nprocess.exitCode = 1;\n"
+    });
+    expect(await run(colored).done).toEqual({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
     const failing = project('node check.mjs', {
       'check.mjs': "console.log('No test files found, exiting with code 1');\nprocess.exitCode = 2;\n"
     });

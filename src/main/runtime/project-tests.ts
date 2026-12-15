@@ -192,7 +192,8 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
   const what = script === undefined ? 'tests' : 'script';
   const notStarted = `Stopped before the ${what} started.`;
   if (opts.signal.aborted) return { status: 'cancelled', exitCode: null, summary: notStarted };
-  const tail = new LineTail(400, 2000, important, 30, 10);
+  // Some test runners print terminal colors even with FORCE_COLOR=0. Checks shows plain text.
+  const tail = new LineTail(400, 2000, important, 30, 10, 'strip');
   // Two streams share one view: a line one of them left unfinished is ended before the other's text follows it.
   let open: 'out' | 'err' | null = null;
   // Everything it wrote, counted against maxOutputBytes.
