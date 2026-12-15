@@ -1,4 +1,4 @@
-// The editor in the real (hidden) window at its supported minimum, 1100×700: the toolbar fits without
+// The editor in the real (hidden) window at its supported minimum, 1100×700 when the display allows: the toolbar fits without
 // clipping its primary actions, the canvas keeps a usable width however the splitters are moved, and a
 // larger window, or the project opened again, gives the panels back the widths they were given.
 import assert from 'node:assert/strict';
@@ -150,19 +150,29 @@ const press = async (splitter, key, times = 1) => {
 const LEFT = win.getByRole('separator', { name: 'Resize sidebar' });
 const RIGHT = win.getByRole('separator', { name: 'Resize right panel' });
 
-step('the native window stops at its declared 1100×700 minimum, and the toolbar fits there');
+step('the native window stops at its minimum, which fits the work area, and the toolbar fits there');
+const workArea = await app.evaluate(
+  ({ screen }, bounds) => screen.getDisplayMatching(bounds).workAreaSize,
+  await nativeWindow.evaluate((b) => b.getBounds())
+);
 const smallest = await nativeWindow.evaluate((b) => {
-  b.setSize(900, 600);
+  b.setSize(400, 300);
   const c = b.getContentBounds();
   return { minimum: b.getMinimumSize(), size: b.getSize(), content: { width: c.width, height: c.height } };
 });
-assert.deepEqual(smallest.minimum, [1100, 700]);
+const room = [workArea.width, workArea.height];
+const normal = [1100, 700];
+assert.deepEqual(
+  smallest.minimum,
+  normal.map((n, i) => Math.min(n, room[i] - (windows ? 3 : 0)))
+);
+smallest.size.forEach((n, i) => assert.ok(n <= room[i], `the window fits the display even with the native frame (${n} in ${room[i]})`));
 if (windows) {
-  // Windows counts its invisible resize borders in the window's size, rounded at fractional display scaling (125%
-  // gives 1102): never smaller than the minimum, and no more than that rounding above it.
+  // Windows counts its invisible resize borders in the window's size. 125% gives 1102. At 225% the frame
+  // uses all three pixels reserved above the reduced minimum, and still has to fit the work area.
   smallest.size.forEach((v, i) =>
     assert.ok(
-      v >= smallest.minimum[i] && v - smallest.minimum[i] <= 2,
+      v >= smallest.minimum[i] && v - smallest.minimum[i] <= (smallest.minimum[i] < normal[i] ? 3 : 2),
       `the window will not go smaller than its minimum (${smallest.size})`
     )
   );

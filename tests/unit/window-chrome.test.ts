@@ -10,6 +10,7 @@ import {
   MENU_BUTTON_ROOM,
   TOP_BAR_HEIGHT,
   TRAFFIC_LIGHTS,
+  minimumWindowSize,
   opensMenuKey,
   popupPoint,
   titleBarOverlay,
@@ -32,6 +33,23 @@ const token = (name: string, scheme: 'light' | 'dark') => {
   const part = scheme === 'light' ? tokens.slice(0, dark) : tokens.slice(dark);
   return part.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
 };
+
+describe("the editor's minimum window size", () => {
+  it('keeps the normal minimum when the work area can hold it', () => {
+    for (const platform of ['win32', 'darwin', 'linux'])
+      expect(minimumWindowSize(platform, { width: 1536, height: 816 })).toEqual({ minWidth: 1100, minHeight: 700 });
+  });
+
+  it('leaves room for Windows frame rounding on a scaled display, on just the axes that need it', () => {
+    expect(minimumWindowSize('win32', { width: 1280, height: 680 })).toEqual({ minWidth: 1100, minHeight: 677 });
+    expect(minimumWindowSize('win32', { width: 960, height: 510 })).toEqual({ minWidth: 957, minHeight: 507 });
+    expect(minimumWindowSize('win32', { width: 854, height: 1240 })).toEqual({ minWidth: 851, minHeight: 700 });
+  });
+
+  it('can fit a small Mac screen without taking off a Windows frame', () => {
+    expect(minimumWindowSize('darwin', { width: 1024, height: 638 })).toEqual({ minWidth: 1024, minHeight: 638 });
+  });
+});
 
 describe('the window chrome by platform', () => {
   it('keeps macOS as it is: the traffic lights over the top bar and no menu button', () => {

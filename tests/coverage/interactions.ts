@@ -7712,7 +7712,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/layout.mjs',
         kind: 'e2e',
-        step: 'the native window stops at its declared 1100×700 minimum, and the toolbar fits there'
+        step: 'the native window stops at its minimum, which fits the work area, and the toolbar fits there'
       },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the full toolbar comes back in a wider window' },
       { test: 'tests/e2e/pages-header.mjs', kind: 'e2e', step: 'the header fits at the default width and down to the minimum' }
