@@ -594,7 +594,7 @@ describe('what ships', () => {
     expect(PAIRS.map((p) => p.id).sort()).toEqual([...OTHER_PAIRS, ...ERROR_PAIRS].sort());
   });
 
-  it('gives every new project both error colours, which Site styles lists under Form errors (#1310)', () => {
+  it('gives every new project both error colours, which Site styles lists under Buttons, forms and focus (#1310)', () => {
     for (const starter of startersFor()) {
       const colors = effectiveTokens(createStarterState(starter.id, 'Harbour', false)).filter((t) => t.group === 'color');
       expect(
