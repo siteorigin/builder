@@ -25,6 +25,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
 import { BRIEF_FILE } from '../../src/shared/brief';
+import { TASKS_FILE } from '../../src/shared/tasks';
 import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
 import { HISTORY_BEHIND, HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
 import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
@@ -640,34 +641,66 @@ describe('opening while History can’t be read', () => {
 
   it.each([
     ['later than its own', 1],
+    ['later than its own, state.json back before it', 1, true],
     ['at the revision of its own', 5]
-  ])('holds a document the list tells of, where the list came after the session without it closed, %s', async (_how, saves) => {
+  ])(
+    'holds a document the list tells of, where the list came after the session without it closed, %s',
+    async (_how, saves, stateFirst = false) => {
+      const { dir, list } = await project();
+      const first = await open(dir);
+      expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      expect((await edit(first, 'en_new2', 'Newer')).ok).toBe(true);
+      await close(first);
+      const local = join(dir, '.siteorigin');
+      const kept = join(dir, '..', 'kept');
+      renameSync(local, kept);
+      const path = entryDocPath('posts', 'en_new1');
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+      expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+      for (let i = 1; i < saves; i++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
+      if (stateFirst) {
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: state.revision + 10 }));
+      }
+      await close(s);
+      if (saves === 5)
+        expect(JSON.parse(readFileSync(list, 'utf8')).revision).toBe(
+          JSON.parse(readFileSync(join(kept, 'history', 'history.json'), 'utf8')).revision
+        );
+      cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+      cpSync(join(kept, 'history', 'history.json'), list);
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+    }
+  );
+
+  it('holds a note the list tells of that only an AI request put back had written since', async () => {
     const { dir, list } = await project();
+    const task = (title: string) => ({ type: 'task.add', taskId: 'task_photos01', title }) as const;
     const first = await open(dir);
-    expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
-    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
-    expect((await edit(first, 'en_new2', 'Newer')).ok).toBe(true);
+    expect((await first.apply({ operations: [task('Add photos')] }, { label: 'To-do' })).ok).toBe(true);
     await close(first);
     const local = join(dir, '.siteorigin');
     const kept = join(dir, '..', 'kept');
     renameSync(local, kept);
-    const path = entryDocPath('posts', 'en_new1');
-    rmSync(join(dir, path));
+    rmSync(join(dir, TASKS_FILE));
     const s = await open(dir);
-    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
-    expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
-    for (let i = 1; i < saves; i++)
-      expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
-    await close(s);
-    if (saves === 5)
-      expect(JSON.parse(readFileSync(list, 'utf8')).revision).toBe(
-        JSON.parse(readFileSync(join(kept, 'history', 'history.json'), 'utf8')).revision
-      );
+    expect(await s.beginRun('run_undo1')).toBeNull();
+    const ops = [task('By the AI')];
+    const opts = { label: 'AI', source: 'ai', runId: 'run_undo1', history: false, taskWrite: { ops } } as const;
+    expect((await s.apply({ operations: ops }, opts)).ok).toBe(true);
+    await s.abortRun('run_undo1');
     cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
     cpSync(join(kept, 'history', 'history.json'), list);
+    await close(s);
     const again = await open(dir);
-    expect(again.missingHeld()).toEqual([path]);
-    expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([TASKS_FILE]);
+    expect(JSON.stringify(again.state.tasks)).toContain('Add photos');
   });
 
   it('brings back no note written again and cleared after an opening without local state', async () => {

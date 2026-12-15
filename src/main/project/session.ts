@@ -1572,13 +1572,16 @@ export class ProjectSession extends EventEmitter {
     const lost = [...this.lostDocs].filter(([path]) => !existsSync(join(this.dir, path)) && !hashes.has(path));
     this.lostDocs = new Map(lost);
     const cli = (await readCliJournal(this.dir).catch(() => null))?.lastTransactionId ?? null;
+    // What a step left removed, though made in this session: one undone, or an AI request put back, took nothing away.
+    for (const e of this.history.entries.slice(0, this.history.cursor))
+      this.noteFound(Object.keys(e.docs).filter((path) => e.docs[path].after === null));
     // While the session is the one that opened without a list, the list that may come back (#6424) is the one recorded:
     // recorded as behind this session's own, it would open read-only once back.
     const record = savedDocumentsOf(
       new Map([...hashes, ...lost]),
       this.history,
-      // state.json may have come back with the list: its later revision is no save made since this record.
-      back ? Math.max(this.revision, await this.recordedRevision()) : this.revision,
+      // state.json may have come back, with the list or before it: its later revision is no save made since this record.
+      this.ownList ? Math.max(this.revision, await this.recordedRevision()) : this.revision,
       this.listedRevision ?? this.ownList?.known ?? null,
       this.ownList?.awaits(this.listedRevision) ?? null,
       this.unlistedDocs && [...this.unlistedDocs].filter((path) => !docs.has(path)).sort(),
