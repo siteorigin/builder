@@ -2,6 +2,7 @@ import './SourceModal.css';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -307,8 +308,6 @@ export function useFocusKeeper(
   fallback: () => void
 ) {
   const last = useRef<HTMLElement | null>(null);
-  const restore = useRef(fallback);
-  restore.current = fallback;
   useEffect(() => {
     const dialog = inside.current?.closest('.modal');
     if (!dialog) return;
@@ -316,17 +315,15 @@ export function useFocusKeeper(
     dialog.addEventListener('focusin', onIn);
     return () => dialog.removeEventListener('focusin', onIn);
   }, [inside]);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      // A control that disables itself can stay the active element, so disabled counts as gone too.
-      const usable = (el: Element | null) => !!el && el !== document.body && el.isConnected && !(el as HTMLButtonElement).disabled;
-      const was = last.current;
-      if (!alive() || !was || usable(document.activeElement) || usable(was)) return;
-      const problem = list.current?.querySelector<HTMLElement>('button.code-problem');
-      if (problem) problem.focus();
-      else restore.current();
-    });
-    return () => clearTimeout(t);
+  useLayoutEffect(() => {
+    // Restore focus in the same commit. Even a zero-delay timer can leave a quick Ctrl+S after taking a fix
+    // on the document body, outside both the code editor and the dialog's shortcut handler.
+    const usable = (el: Element | null) => !!el && el !== document.body && el.isConnected && !(el as HTMLButtonElement).disabled;
+    const was = last.current;
+    if (!alive() || !was || usable(document.activeElement) || usable(was)) return;
+    const problem = list.current?.querySelector<HTMLElement>('button.code-problem');
+    if (problem) problem.focus();
+    else fallback();
   });
 }
 

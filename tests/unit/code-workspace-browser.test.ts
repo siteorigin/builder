@@ -1371,8 +1371,21 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.locator('.cm-content').textContent()).toBe(`${source}${OPEN_IF}`.replace(/\n/g, ''));
     // Taking the fix puts it in the editor, still unsaved: only the author's own save writes it.
     await fix.click();
-    await offer.getByRole('button', { name: 'Use the AI’s fix' }).click();
+    const useFix = offer.getByRole('button', { name: 'Use the AI’s fix' });
+    await useFix.waitFor();
+    // A save pressed as the fix disappears must reach the code editor, even before another timer has run.
+    await page.evaluate(`(() => {
+      const el = document.querySelector('.code-ai-fix');
+      const observer = new MutationObserver(() => {
+        if (el.isConnected) return;
+        observer.disconnect();
+        window.__focusedAfterFix = document.activeElement?.matches('.cm-content');
+      });
+      observer.observe(el.parentElement, { childList: true });
+    })()`);
+    await useFix.click();
     await offer.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__focusedAfterFix')).toBe(true);
     expect(await page.locator('.cm-content').textContent()).toContain(`${OPEN_IF}{/if}`);
     expect(await sent('apply')).toEqual([]);
     await expect.poll(() => saveButton.textContent()).toBe('Save');
