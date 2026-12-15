@@ -31,6 +31,7 @@ const viewMenu = (await load('../../src/renderer/src/lib/view-menu')) as {
   cancelPendingAiFocus: () => void;
   editorViewMenuSnapshot: (s: Record<string, any>) => EditorViewMenuSnapshot | null;
   runViewMenuAction: (action: ViewMenuAction, target: string) => boolean;
+  openAiPanel: (from: 'menu' | 'rail', byKey?: boolean) => void;
 };
 const { openMenus } = (await load('../../src/renderer/src/components/ui')) as { openMenus: { count: number } };
 const { inlineEdit } = (await load('../../src/renderer/src/panels/canvas/inline-edit-state')) as { inlineEdit: { active: boolean } };
@@ -321,6 +322,25 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     viewMenu.cancelPendingAiFocus();
     vi.advanceTimersByTime(50);
     expect(cancelledComposer!.focus).not.toHaveBeenCalled();
+  });
+
+  // The rail moves focus in a microtask, before a space in the author's first words can press its button again.
+  it.each([false, true])(
+    'focuses the AI heading from the rail with focusVisible %s, the ring only for a key press (#6141)',
+    async (byKey) => {
+      const { chatTab } = stubDocument({ hasComposer: false });
+      viewMenu.openAiPanel('rail', byKey);
+      await Promise.resolve();
+      expect(chatTab.focus.mock.calls).toEqual([[{ focusVisible: byKey }]]);
+    }
+  );
+
+  it.each([false, true])('puts the caret in the message box from the rail whatever pressed the button (byKey %s, #6141)', async (byKey) => {
+    const { composer, chatTab } = stubDocument({ hasComposer: true });
+    viewMenu.openAiPanel('rail', byKey);
+    await Promise.resolve();
+    expect(composer!.focus.mock.calls).toEqual([[]]);
+    expect(chatTab.focus).not.toHaveBeenCalled();
   });
 
   it('hides the AI column when AI Assistant is chosen while it shows, bringing nothing back in its place (#2895, #3008)', () => {

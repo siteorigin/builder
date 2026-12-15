@@ -135,7 +135,7 @@ export function cancelPendingAiFocus() {
   }
 }
 
-function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Element | null, allowRailFocus: boolean) {
+function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Element | null, allowRailFocus: boolean, byKey: boolean) {
   if (seq !== aiFocusSeq || typeof document === 'undefined') return;
   const now = getState();
   if (now.leaving || now.screen !== 'editor' || now.snapshot?.workspaceKey !== opening || !now.aiOpen) return;
@@ -154,7 +154,9 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
     return;
   const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
   if (composer) composer.focus();
-  else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true });
+  // The heading shows the focus ring only when a key opened the column (#6141): after a click it takes focus without one, as
+  // the Inspector's heading does. Pass the choice both ways, so the browser never guesses for a focus made in a microtask or timer.
+  else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: byKey });
 }
 
 /**
@@ -162,7 +164,7 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
  * chat does), jumps to the active question thread when a local edit run is waiting on an answer, and guards guests
  * without an AI view.
  */
-export function openAiPanel(from: 'menu' | 'rail') {
+export function openAiPanel(from: 'menu' | 'rail', byKey = true) {
   const s = getState();
   // AI features off (#3385): View has no AI Assistant, and nothing opens the column.
   if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
@@ -182,17 +184,17 @@ export function openAiPanel(from: 'menu' | 'rail') {
     void openRunThread().then((shown) => {
       if (!shown || seq !== aiFocusSeq) return;
       if (typeof requestAnimationFrame === 'function')
-        requestAnimationFrame(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
-      else focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
+        requestAnimationFrame(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus, byKey));
+      else focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus, byKey);
     });
     return;
   }
   // The rail is already in the editor. Transfer focus as soon as its click has rendered the column, before
   // a space in the author's first words can press the toolbar button a second time.
-  if (from === 'rail') return queueMicrotask(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
+  if (from === 'rail') return queueMicrotask(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus, byKey));
   aiFocusTimer = setTimeout(() => {
     aiFocusTimer = null;
-    focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
+    focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus, byKey);
   }, 50);
 }
 

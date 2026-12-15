@@ -15,11 +15,26 @@ const BUTTONS: Record<RightRailId, { label: string; icon: ReactNode; panel: stri
   styles: { label: 'Site styles', icon: <Palette />, panel: 'editor-dock' }
 };
 
-/** Press a rail button: its panel shown or hidden, Site styles by name so its own rules apply (lib/right-rail). */
-export function pressRightRail(id: RightRailId) {
+/**
+ * Whether a key or an assistive technology pressed a button rather than a pointer, so the focus it moves shows the ring
+ * (#6141). Enter and Space click with no click count (detail 0). Chromium's accessibility default action (VoiceOver, Voice
+ * Control, UI Automation's Invoke) clicks with a count of 1 but no input device behind it, where a mouse, pen or touch
+ * click always has one.
+ */
+export function pressedByKey(e: { detail: number; isTrusted: boolean; nativeEvent: Event }) {
+  if (e.detail === 0) return true;
+  const native = e.nativeEvent as Event & { sourceCapabilities?: unknown };
+  return e.isTrusted && 'sourceCapabilities' in native && native.sourceCapabilities === null;
+}
+
+/**
+ * Press a rail button: its panel shown or hidden, Site styles by name so its own rules apply (lib/right-rail). `byKey` says
+ * a key or an assistive technology pressed it (pressedByKey), so the AI heading shows the focus ring when it takes focus, and a mouse click leaves it off (#6141).
+ */
+export function pressRightRail(id: RightRailId, byKey = false) {
   const r = rightRailPress(getState(), id);
   if (r === 'styles') openSiteStyles();
-  else if (r?.aiOpen) openAiPanel('rail');
+  else if (r?.aiOpen) openAiPanel('rail', byKey);
   else if (r) {
     if (id === 'ai') cancelPendingAiFocus();
     setState(r);
@@ -80,7 +95,7 @@ export function RightRail() {
           aria-description={live ? live.label : undefined}
           data-run={live?.phase}
           onFocus={() => setStop(id)}
-          onClick={() => pressRightRail(id)}
+          onClick={(e) => pressRightRail(id, pressedByKey(e))}
         >
           {b.icon}
           {/* The sparkle stays (it says which view this is); its corner says the run: an arc turning while it works, a

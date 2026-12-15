@@ -35,6 +35,7 @@ let setState: (patch: Patch) => void;
 let oneRightPanel: (before: Patch, p: Patch) => Patch;
 let rail: { rightRailIds: (s: unknown) => string[]; rightRailPressed: (s: unknown, id: string) => boolean };
 let pressRightRail: (id: 'ai' | 'inspect' | 'styles') => void;
+let pressedByKey: (e: { detail: number; isTrusted: boolean; nativeEvent: Event }) => boolean;
 let attachToChat: (opening: string, assetId: string) => void;
 let restoreLayout: (saved: Patch) => Patch & { aiOpen: boolean; rightWidth: number };
 let aiOpenAsked: () => boolean;
@@ -88,7 +89,7 @@ beforeAll(async () => {
   actions = await import(/* @vite-ignore */ ACTIONS);
   rail = await import(/* @vite-ignore */ RAIL);
   ({ canvasPickPanel, doubleClickPanel } = await import(/* @vite-ignore */ RAIL));
-  ({ pressRightRail } = await import(/* @vite-ignore */ RIGHT_RAIL));
+  ({ pressRightRail, pressedByKey } = await import(/* @vite-ignore */ RIGHT_RAIL));
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
   vi.stubGlobal('document', {
@@ -187,6 +188,21 @@ describe('one panel on the right (#3008)', () => {
     expect(panels()).toEqual({ left: 'pages', dock: false, ai: true, tab: 'styles' });
     setState({ aiOpen: false });
     expect(panels()).toEqual({ left: 'pages', dock: false, ai: false, tab: 'styles' });
+  });
+
+  it('tells a key or an assistive technology pressing a rail button from a pointer, for the focus ring (#6141)', () => {
+    const device = { sourceCapabilities: { firesTouchEvents: false } } as unknown as Event;
+    const noDevice = { sourceCapabilities: null } as unknown as Event;
+    // Enter or Space: no click count.
+    expect(pressedByKey({ detail: 0, isTrusted: true, nativeEvent: device })).toBe(true);
+    // A mouse, pen or touch click: a count and an input device.
+    expect(pressedByKey({ detail: 1, isTrusted: true, nativeEvent: device })).toBe(false);
+    expect(pressedByKey({ detail: 2, isTrusted: true, nativeEvent: device })).toBe(false);
+    // Chromium's accessibility default action: a count of 1 with no input device behind it.
+    expect(pressedByKey({ detail: 1, isTrusted: true, nativeEvent: noDevice })).toBe(true);
+    // A page's own click with a count is no assistive technology, nor is a browser without the property.
+    expect(pressedByKey({ detail: 1, isTrusted: false, nativeEvent: noDevice })).toBe(false);
+    expect(pressedByKey({ detail: 1, isTrusted: true, nativeEvent: {} as Event })).toBe(false);
   });
 
   it('follows the same rule as a pure step', () => {
