@@ -186,6 +186,9 @@ try {
   };
 
   step('made the author’s own from its preview in Components');
+  // Inserting returns to the page and selects the placement. The project snapshot can arrive before that
+  // switch, when picking the card again would just close its preview.
+  await page().getByRole('button', { name: 'More actions for Split hero' }).waitFor();
   await openSection('Split hero');
   const offer = preview().locator('[data-preview-rebuild]');
   assert.equal(await offer.getAttribute('aria-disabled'), null);
