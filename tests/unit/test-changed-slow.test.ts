@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 
-it('lists both imported and file-reading tests from a checkout with spaces and a literal percent', () => {
+it('lists and runs imported and file-reading tests from a checkout with spaces and a literal percent', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'Studio 50% café '));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
   const write = (file: string, text: string) => {
@@ -34,6 +34,22 @@ it('lists both imported and file-reading tests from a checkout with spaces and a
       windowsHide: true
     });
     expect(list.trim().split(/\r?\n/)).toEqual(['tests/unit/imported.test.ts', 'tests/unit/reader.test.ts']);
+
+    // Long lists of real-looking paths can exceed the Windows command line before the test runner starts.
+    // Echo the arguments from a stand-in, so this checks every path exactly once without running any tests.
+    const paths = Array.from({ length: 900 }, (_, i) => `tests/unit/project-content-update-${i}.test.ts`);
+    write(
+      'node_modules/vitest/vitest.mjs',
+      `for (const path of ${JSON.stringify(paths)}) console.log('[unit] ' + path);
+       if (!process.argv.includes('--changed')) console.log('[unit] tests/unit/reader.test.ts\\n[unit] tests/unit/other.test.ts');`
+    );
+    write('scripts/test-unit.mjs', "console.log(process.argv.slice(4).join('\\n'));");
+    const tested = execFileSync(process.execPath, ['scripts/test-changed.mjs', '--base', base], {
+      cwd,
+      encoding: 'utf8',
+      windowsHide: true
+    });
+    expect(tested.trim().split(/\r?\n/)).toEqual([...paths, 'tests/unit/reader.test.ts'].sort());
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
