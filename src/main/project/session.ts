@@ -1563,20 +1563,22 @@ export class ProjectSession extends EventEmitter {
     if (this.readOnly || !record) return null;
     const journal = await readCliJournal(this.dir).catch(() => null);
     const came = cameBack(record.came, this.history, journal);
-    const copied: Array<{ path: string; text: string }> = [];
-    for (const path of await absentFiles(this.dir, [...came.keys()])) {
+    for (const path of this.docs.keys()) came.delete(path);
+    // In a folder that can't be listed just now, nothing tells which are missing: all stay recorded.
+    const missing = await absentFiles(this.dir, [...came.keys()]).catch(() => null);
+    if (!missing) for (const [path, hash] of came) this.cameDocs.set(path, hash);
+    let copied: Array<{ path: string; text: string }> = [];
+    for (const path of missing ?? []) {
       const hash = came.get(path)!;
-      if (this.docs.has(path)) continue;
       const text = await this.getBlob(hash).catch(() => null);
-      if (text !== null && (await this.copiedAlready(path, hash))) continue;
-      const kept =
-        text !== null &&
-        (await this.saveCopy(path, 'canonical', 'builder', text).then(
-          () => true,
-          () => false
-        ));
-      if (kept) copied.push({ path, text });
-      else this.cameDocs.set(path, hash);
+      if (text === null) this.cameDocs.set(path, hash);
+      else if (!(await this.copiedAlready(path, hash))) copied.push({ path, text });
+    }
+    try {
+      await this.saveCopies(copied);
+    } catch {
+      for (const { path } of copied) this.cameDocs.set(path, came.get(path)!);
+      copied = [];
     }
     return copiedNote(copied, [...this.cameDocs.keys()].filter((path) => !this.lostDocs.has(path)).length);
   }
@@ -2091,6 +2093,9 @@ export class ProjectSession extends EventEmitter {
   }
   private saveCopy(path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null): Promise<void> {
     return canonicalConflicts.saveCopy(this.host, path, kind, side, bytes);
+  }
+  private saveCopies(docs: ReadonlyArray<{ path: string; text: string }>): Promise<void> {
+    return canonicalConflicts.saveCopies(this.host, docs);
   }
   private loadSavedCopies(opts: { forWrite?: boolean } = {}): Promise<SavedCopy[]> {
     return canonicalConflicts.loadSavedCopies(this.host, opts);
@@ -4967,6 +4972,7 @@ type SessionSees = {
   saveAttempt: ProjectSession['saveAttempt'];
   saveConflicts: ProjectSession['saveConflicts'];
   saveCopy: ProjectSession['saveCopy'];
+  saveCopies: ProjectSession['saveCopies'];
   savedCopies: ProjectSession['savedCopies'];
   saveLocalState: ProjectSession['saveLocalState'];
   savingProblems: ProjectSession['savingProblems'];

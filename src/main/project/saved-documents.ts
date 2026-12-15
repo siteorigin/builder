@@ -365,7 +365,7 @@ export function missingNote(held: ReadonlyArray<{ path: string; text: string }>,
 
 /**
  * What opening says of the documents only a record that came back names (SavedDocuments.came): those it kept a saved copy
- * of, and how many whose text is not there yet. Null for none.
+ * of, and how many it could not yet (the text is not there, or can't be copied just now). Null for none.
  */
 export function copiedNote(copied: ReadonlyArray<{ path: string; text: string }>, waiting: number): string | null {
   const notes: string[] = [];
@@ -380,7 +380,7 @@ export function copiedNote(copied: ReadonlyArray<{ path: string; text: string }>
     const one = waiting === 1;
     const which = copied.length ? (one ? 'Another document' : `${waiting} other documents`) : one ? 'A document' : `${waiting} documents`;
     notes.push(
-      `${which} SiteOrigin Studio had saved ${one ? 'is' : 'are'} not in the project folder, and ${one ? 'its text is' : 'their text is'} not in History yet. If a sync is still running, ${one ? 'it' : 'they'} may still arrive.`
+      `${which} SiteOrigin Studio had saved ${one ? 'is' : 'are'} not in the project folder, and no copy of ${one ? 'its' : 'their'} text could be kept yet. SiteOrigin Studio tries again each time the project opens.`
     );
   }
   return notes.join(' ') || null;

@@ -260,7 +260,7 @@ describe('what the project last saved', () => {
     expect(copiedNote([{ path: POST, text }], 0)).toContain('Its text is kept under Saved copies in Project health.');
     expect(copiedNote([{ path: POST, text }], 1)).toContain('Another document SiteOrigin Studio had saved is not in the project folder');
     expect(copiedNote([], 2)).toContain(
-      '2 documents SiteOrigin Studio had saved are not in the project folder, and their text is not in History yet.'
+      '2 documents SiteOrigin Studio had saved are not in the project folder, and no copy of their text could be kept yet.'
     );
   });
 

@@ -945,6 +945,55 @@ describe('opening while History can’t be read', () => {
     expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
   });
 
+  it('opens a project with a post that came back in a folder that can’t be listed', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const { came } = JSON.parse(readFileSync(record, 'utf8'));
+    expect(Object.keys(came)).toEqual([path]);
+    // Only the look for what is missing fails: the project itself reads well.
+    const readdir = fsp.readdir.bind(fsp) as (...args: unknown[]) => Promise<never>;
+    let refused = 0;
+    const listing = vi.spyOn(fsp, 'readdir').mockImplementation((...args: unknown[]) => {
+      if (!new Error().stack!.includes('copyCameBack')) return readdir(...args);
+      refused++;
+      return Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    });
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(refused).toBeGreaterThan(1);
+    listing.mockRestore();
+    await close(again);
+    expect(copiesOf(await open(dir), dir, path)).toEqual(['New']);
+  });
+
+  it('keeps copies of many posts with the list of copies written once', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const ids = Array.from({ length: 12 }, (_, i) => `en_many${i}`);
+    const first = await open(dir);
+    for (const id of ids) expect((await edit(first, id, id)).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, ...ids.map((id) => join(dir, entryDocPath('posts', id)))]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const read = vi.spyOn(fsp, 'readFile');
+    const again = await open(dir);
+    expect(ids.flatMap((id) => copiesOf(again, dir, entryDocPath('posts', id)))).toEqual(ids);
+    // As the project opens, and before they are added.
+    expect(read.mock.calls.filter(([file]) => String(file).endsWith('copies.json'))).toHaveLength(2);
+  });
+
   it('keeps counting a post whose text is yet to come, or can’t be copied, until a copy is kept', async () => {
     const { dir, list } = await project();
     const local = join(dir, '.siteorigin');
@@ -962,7 +1011,7 @@ describe('opening while History can’t be read', () => {
     await close(s);
     const waiting = await open(dir);
     expect(waiting.missingHeld()).toEqual([path]);
-    expect(waiting.recoveryNotes.join(' ')).toContain('its text is not in History yet');
+    expect(waiting.recoveryNotes.join(' ')).toContain('no copy of its text could be kept yet');
     await close(waiting);
     writeFileSync(copy, text);
     // The list of copies can't be read, so none is added to it.
@@ -970,6 +1019,8 @@ describe('opening while History can’t be read', () => {
     mkdirSync(copies, { recursive: true });
     const blocked = await open(dir);
     expect(blocked.missingHeld()).toEqual([path]);
+    // Nor is one left beside it, opening after opening.
+    expect(readdirSync(join(local, 'recovery')).filter((n) => n.endsWith('.builder'))).toEqual([]);
     await close(blocked);
     rmSync(copies, { recursive: true });
     const again = await open(dir);
