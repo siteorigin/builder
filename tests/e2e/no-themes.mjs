@@ -560,11 +560,16 @@ await win.evaluate(
     }),
   projectServer.baseURL
 );
+await win.reload();
+await win.waitForSelector('.editor');
 if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
   await win.locator('.rail-right [data-rail="ai"]').click();
 const chatLog = win.locator('.chat-log');
 const composer = win.getByRole('textbox', { name: 'Message' });
-await composer.waitFor();
+await composer.waitFor().catch(async (e) => {
+  await win.screenshot({ path: join(SHOTS, 'no-themes-project-chat-missing.png') });
+  throw e;
+});
 await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
 await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
 const revisionBefore = (await win.evaluate(() => window.builder.project.snapshot())).state.revision;
