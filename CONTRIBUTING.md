@@ -2,6 +2,18 @@
 
 Thanks for helping. This guide covers setting up the app, the checks every change needs, and the few rules that keep projects safe and portable. The [README](README.md) describes what ships and has an architecture overview. To write or change Studio Help articles, see [documentation/AUTHORING.md](documentation/AUTHORING.md).
 
+## Proposing a new integration
+
+Before writing code for a new built-in service, please [search the issues](https://github.com/siteorigin/studio/issues) and join an existing discussion or [open an issue](https://github.com/siteorigin/studio/issues/new). Give the maintainers a chance to discuss whether the service belongs in Studio before you invest time in a pull request.
+
+Tell us who would use it and what they want to do. Share any requests from site owners or explain what the service makes possible that existing options don't cover. Link to the service's setup and privacy documentation, and mention any connection you have to the provider. We welcome proposals from providers themselves.
+
+Adding a service to Studio means taking responsibility for the integration as the service changes. We weigh demand and the value of built-in support against the work of testing and maintaining it. We also look at who runs the service, what data it collects and how visitors can control that collection.
+
+If we agree on built-in support, link the issue in your pull request. Keep exports portable. Sites that leave the service off should include no code for it and make no requests to it. For analytics, use the [analytics test harness](#checks) to verify the service's own script on a generated site. Check that it counts visits correctly across page changes, respects consent and stops collecting when a visitor withdraws consent. Keep editor visits out of the reports.
+
+For services that only need a script tag, a setup guide on the provider's site may be enough. With Developer mode on, authors can paste a snippet into **Site settings → Custom code → Head code**. When the consent banner is enabled, Studio holds those scripts until visitors accept analytics. The guide should cover any extra steps the service needs when a visitor withdraws consent.
+
 ## Setup
 
 You need Node and npm: Node 24.15 or newer in the 24 line is recommended, and the pinned tooling also supports 22.22.2+ and 26+. The websites the app creates need nothing more: it bundles its own runtime for them.
