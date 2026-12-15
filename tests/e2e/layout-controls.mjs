@@ -63,8 +63,11 @@ try {
       .evaluate((el) => Math.round(el.getBoundingClientRect().width));
   await intro(second).waitFor({ timeout: 60000 });
   const select = async (id) => {
-    await intro(id).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    await intro(id).click({ position: { x: 6, y: 6 } });
+    // The preview may still be reloading with the components just placed.
+    await eventually(async () => {
+      await intro(id).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await intro(id).click({ position: { x: 6, y: 6 }, timeout: 5000 });
+    }, 30000);
   };
   const modal = win.locator('.modal').filter({ has: win.locator('.code-dialog') });
   const openLayout = async () => {
