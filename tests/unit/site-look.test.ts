@@ -50,6 +50,11 @@ describe('New Project style look', () => {
     expect(
       variationHeadingStack([...tokens, { id: 'font.body', value: 'sans-serif' }], { tokens: { 'font.display': { token: 'font.body' } } })
     ).toBe('sans-serif');
+    expect(
+      variationHeadingStack([...tokens, { id: 'font.body', value: 'sans-serif' }, { id: 'font.alt', value: { token: 'font.body' } }], {
+        tokens: { 'font.display': { token: 'font.alt' } }
+      })
+    ).toBe('sans-serif');
     // A variation that sets colors alone keeps the theme's heading font; a stack is given trimmed.
     expect(variationHeadingStack(tokens, night)).toBe('serif');
     expect(variationHeadingStack(tokens, { tokens: { 'font.display': '  serif  ' } })).toBe('serif');

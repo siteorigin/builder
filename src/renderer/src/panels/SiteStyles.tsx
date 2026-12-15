@@ -1314,23 +1314,27 @@ function StyleVariations({
   );
 }
 
+/** White, which a site's page shows through a translucent background. */
+const PAGE_WHITE = { r: 255, g: 255, b: 255, a: 1 };
+
 /**
- * A look's own background and text color, as the CSS variables its row is painted with. A background the editor can't
- * read on its own (a `var()` of the site's, a `color-mix()`, a translucent one) can neither be painted here nor judged,
- * so the row keeps the editor's face. A scheme of the author's own may pair a text color with a background it can't be
- * read on, or give one the editor can't read: its row's name and menu then take the first plain ink that reads there,
- * while its swatches still show the colors it has.
+ * A look's own background and text color, as the CSS variables its row is painted with. A translucent background is
+ * painted as a site's page shows it, over white. One the editor can't resolve (a `var()` of the site's own) can't be
+ * painted here, so the row keeps the editor's face. A scheme of the author's own may pair a text color with a
+ * background it can't be read on, or give one the editor can't resolve: its row's name and menu then take the first
+ * plain ink that reads there, while its swatches still show the colors it has.
  */
 function lookPaint(paint: StyleColors): React.CSSProperties {
-  const bg = paint.background ? parseColor(paint.background) : null;
-  if (!bg || bg.a < 1) return {};
-  const ink = paint.text ? parseColor(paint.text) : null;
+  const given = paint.background ? resolveCssColor(paint.background) : null;
+  if (!given) return {};
+  const bg = given.a < 1 ? compositeOver(given, PAGE_WHITE) : given;
+  const ink = paint.text ? resolveCssColor(paint.text) : null;
   // Text is read as it is drawn: a translucent ink over the row's background.
   const readable = !!ink && contrastBetween(compositeOver(ink, bg), bg) >= TEXT_CONTRAST;
   const text = readable
     ? paint.text
     : (READABLE_TEXT_COLORS.find((c) => contrastBetween(parseColor(c)!, bg) >= TEXT_CONTRAST) ?? '#000000');
-  return { '--look-bg': paint.background, '--look-ink': text } as React.CSSProperties;
+  return { '--look-bg': given.a < 1 ? toHex6(bg) : paint.background, '--look-ink': text } as React.CSSProperties;
 }
 
 function VariationTile({

@@ -365,7 +365,8 @@
   }
   /* Focused by the keys, the menu takes the editor's own face inside its ring, so the ring shows on a row of any color,
      the focus color's included. */
-  .ss-own-menu:focus-visible {
+  .ss-own-menu:focus-visible,
+  .ss-own-menu:focus-visible:hover:not(:disabled) {
     background: var(--raised);
     color: var(--text);
   }

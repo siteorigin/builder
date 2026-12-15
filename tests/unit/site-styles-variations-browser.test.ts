@@ -233,7 +233,12 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     const value = (tokens: Record<string, unknown>, id: string) =>
       (tokens[id] ?? foundation.tokens.find((t) => t.id === id)!.value) as string;
     // Each heading font draws in the face the editor loaded for it, under its private name.
-    await expect.poll(async () => (await rowOf(/^Harbour/)).font).toMatch(themeAlias);
+    await expect
+      .poll(async () => {
+        for (const look of looks) if (!themeAlias.test((await rowOf(new RegExp(`^${look.name}`))).font)) return false;
+        return true;
+      })
+      .toBe(true);
     const rows = new Map<string, Row>();
     for (const look of looks) rows.set(look.name, await rowOf(new RegExp(`^${look.name}`)));
     const aliasOf = (name: string) => rows.get(name)!.font.match(themeAlias)?.[0];
@@ -324,6 +329,13 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     await expect.poll(() => changed.locator('.ss-variation-badge-act').isVisible()).toBe(true);
     expect(await changed.locator('.ss-variation-badge-said').isVisible()).toBe(false);
     await page.mouse.move(390, 890);
+    await expect.poll(() => changed.locator('.ss-variation-badge-said').isVisible()).toBe(true);
+    // And once the keys move to it.
+    await tile('Night').focus();
+    await page.keyboard.press('Tab');
+    await expect.poll(() => changed.locator('.ss-variation-badge-act').isVisible()).toBe(true);
+    expect(await changed.locator('.ss-variation-badge-said').isVisible()).toBe(false);
+    await page.keyboard.press('Escape');
     const lines = await group()
       .locator('.ss-variation-name')
       .evaluateAll((names) =>
@@ -517,11 +529,19 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       const dusk = scheme('Dusk', '#0a7a8f', 'ss_eeeeeeeeeeeeeeee');
       (dusk.colors as Record<string, unknown>)['color.background'] = '#101418';
       (dusk.colors as Record<string, unknown>)['color.text'] = '#202428';
+      // And colors the editor must resolve for itself: a mix it can paint, and a site's variable it can't read.
+      const mixed = scheme('Mixed', '#0a7a8f', 'ss_ffffffffffffffff');
+      (mixed.colors as Record<string, unknown>)['color.background'] = 'color-mix(in srgb, black 90%, #111614)';
+      (mixed.colors as Record<string, unknown>)['color.text'] = '#ffffff';
+      const unread = scheme('Unread', '#0a7a8f', 'ss_1111111111111111');
+      (unread.colors as Record<string, unknown>)['color.text'] = 'var(--site-ink)';
       await withLibrary([
         scheme('Coast', '#0a7a8f'),
         faint,
         ghost,
         dusk,
+        mixed,
+        unread,
         { ...scheme('Elsewhere', '#000000', 'ss_aaaaaaaaaaaaaaaa'), theme: { id: 'other', name: 'Other' } },
         {
           id: 'ss_bbbbbbbbbbbbbbbb',
@@ -534,7 +554,16 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await call('mount', created('harbour'));
       await expect
         .poll(() => group().locator('.ss-variation-name').allTextContents())
-        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Faint', 'Ghost', 'Dusk']);
+        .toEqual([
+          'Foundation default',
+          ...theme.styleVariations!.map((v) => v.name),
+          'Coast',
+          'Faint',
+          'Ghost',
+          'Dusk',
+          'Mixed',
+          'Unread'
+        ]);
       // Its samples are its colors, as a variation's are; it keeps the tiles' one height.
       const dots = await tile('Coast')
         .locator('.ss-variation-dots > span')
@@ -553,6 +582,12 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       expect((await rowOf(/^Faint/)).ink).toBe('rgb(20, 24, 26)');
       expect((await rowOf(/^Ghost/)).ink).toBe('rgb(20, 24, 26)');
       expect((await rowOf(/^Dusk/)).ink).toBe('rgb(255, 255, 255)');
+      expect((await rowOf(/^Unread/)).ink).toBe('rgb(20, 24, 26)');
+      // The mix is painted, nearly black, and its white text kept.
+      const mixedRow = await rowOf(/^Mixed/);
+      expect(mixedRow.ink).toBe('rgb(255, 255, 255)');
+      expect(mixedRow.background).not.toBe('rgb(255, 255, 255)');
+      expect(mixedRow.background).not.toBe(rgb(theme.tokens.find((t) => t.id === 'color.background')!.value as string));
       const faintDots = await tile('Faint')
         .locator('.ss-variation-dots > span')
         .evaluateAll((spans) => spans.map((d) => (d as unknown as { style: { background: string } }).style.background));
@@ -599,7 +634,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await tile(long).focus();
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.locator('[data-radix-popper-content-wrapper]').textContent()).toContain(long);
+      await page.locator('[data-radix-popper-content-wrapper]').filter({ hasText: long }).waitFor();
       const heights = await group()
         .locator('.ss-variation')
         .evaluateAll((tiles) =>
@@ -708,7 +743,10 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       // Unavailable is drawn as the neutral disabled face, not the look's own (the tooltip keeps it focusable with
       // aria-disabled).
       expect(await tile('Night').getAttribute('aria-disabled')).toBe('true');
-      expect((await rowOf(/^Night/)).background).not.toBe('rgb(17, 22, 20)');
+      const disabledFill = await page.evaluate<string>(
+        `(() => { const d = document.createElement('div'); d.style.background = 'var(--disabled-fill)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })()`
+      );
+      expect((await rowOf(/^Night/)).background).toBe(disabledFill);
       expect(await group().locator('.ss-variation-held').textContent()).toBe('This project is open in another window.');
     });
 
