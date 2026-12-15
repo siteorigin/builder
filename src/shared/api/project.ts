@@ -31,7 +31,8 @@ export type RuntimeState =
 
 /**
  * A copy of one version of a file in conflict, saved when the author chose the other version in Project health, so
- * the version that was not used can still be found, read and taken back.
+ * the version that was not used can still be found, read and taken back. Or of a document missing from the folder that
+ * only a record a sync brought back names (SavedDocuments.came).
  */
 export interface SavedCopy {
   id: string;

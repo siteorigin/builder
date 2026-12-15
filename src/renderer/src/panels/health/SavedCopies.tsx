@@ -46,7 +46,7 @@ export function SavedCopies({
       count={copies.length}
       tone="quiet"
       anchor="saved"
-      note={`The versions not used when a file was changed in two places. Saved files stay in this project’s recovery folder${readOnly ? '.' : ', even after you take them off this list.'}`}
+      note={`The versions not used when a file was changed in two places, and documents found missing from the project folder. Saved files stay in this project’s recovery folder${readOnly ? '.' : ', even after you take them off this list.'}`}
       // Outside the list: what Remove and Undo did is said, not listed.
       after={
         <span className="sr-only" role="status">

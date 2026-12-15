@@ -126,6 +126,9 @@ import {
   absentFiles,
   expectedDocuments,
   isRecordedNote,
+  cameBack,
+  clearedBy,
+  copiedNote,
   expectedBeside,
   historyBehind,
   laterAwaited,
@@ -1338,6 +1341,7 @@ export class ProjectSession extends EventEmitter {
     // The documents as last saved. A record there but unreadable just now (#6469) is left as it is for the next opening.
     const saved = await readPresent(s.local(SAVED_DOCUMENTS_FILE)).catch(() => false as const);
     s.recordUnread = saved === false;
+    s.recordText = saved || null;
     const record = saved === false ? null : readSavedDocuments(saved);
     // A History there but unreadable just now is never taken for none (#6424), nor one still damaged that could not be set
     // aside, nor one that is an earlier list than the documents were last recorded after (#6532), read before a sync
@@ -1427,6 +1431,8 @@ export class ProjectSession extends EventEmitter {
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
     await s.recoverRestore();
+    const cameNote = await s.copyCameBack(record);
+    if (cameNote) s.recoveryNotes.push(cameNote);
     const manifestAt = Date.now();
     const manifest = await readTextAt(join(dir, 'siteorigin', 'generated-manifest.json'));
     if (manifest) perf.count('files.read');
@@ -1547,8 +1553,46 @@ export class ProjectSession extends EventEmitter {
     const note = held.length || this.lostDocs.size ? missingNote(held, this.lostDocs.size) : null;
     return { held: held.map((h) => h.path), note };
   }
+  /**
+   * Keep a saved copy of each document that only a record which came back names (SavedDocuments.came) and the project has
+   * not, and say so. Never a conflict: what else a sync has yet to bring (History, a later record, the file itself) may
+   * still tell of the document, and an offer made before it would stand in its way. One whose text is not there yet, or
+   * can't be copied just now, stays recorded for a later opening.
+   */
+  private async copyCameBack(record: SavedDocuments | null): Promise<string | null> {
+    if (this.readOnly || !record) return null;
+    const journal = await readCliJournal(this.dir).catch(() => null);
+    const came = cameBack(record.came, this.history, journal);
+    const copied: Array<{ path: string; text: string }> = [];
+    for (const path of await absentFiles(this.dir, [...came.keys()])) {
+      const hash = came.get(path)!;
+      if (this.docs.has(path)) continue;
+      const text = await this.getBlob(hash).catch(() => null);
+      if (text !== null && (await this.copiedAlready(path, hash))) continue;
+      const kept =
+        text !== null &&
+        (await this.saveCopy(path, 'canonical', 'builder', text).then(
+          () => true,
+          () => false
+        ));
+      if (kept) copied.push({ path, text });
+      else this.cameDocs.set(path, hash);
+    }
+    return copiedNote(copied, [...this.cameDocs.keys()].filter((path) => !this.lostDocs.has(path)).length);
+  }
+  /** Whether a saved copy of `path` listed holds the very text of `hash`: one kept before the record said so. */
+  private async copiedAlready(path: string, hash: string): Promise<boolean> {
+    for (const c of this.savedCopies)
+      if (c.path === path && !c.removed && sha((await readIfExists(safeJoin(this.dir, c.file)).catch(() => null)) ?? '') === hash)
+        return true;
+    return false;
+  }
   /** Documents missing as the project opened whose version saved is gone from History's store, by path, with its hash. */
   private lostDocs = new Map<string, string>();
+  /** Those only a record that came back names, with no copy kept yet (SavedDocuments.came), by path, with their text's hash. */
+  private cameDocs = new Map<string, string>();
+  /** The record of saved documents as this session read or last wrote it: any other there came back. */
+  private recordText: string | null = null;
   /** The record could not be read as the project opened: it is not written over while this session lasts. */
   private recordUnread = false;
 
@@ -1580,6 +1624,15 @@ export class ProjectSession extends EventEmitter {
     const lost = [...this.lostDocs].filter(([path]) => !existsSync(join(this.dir, path)) && !hashes.has(path));
     this.lostDocs = new Map(lost);
     const cli = (await readCliJournal(this.dir).catch(() => null))?.lastTransactionId ?? null;
+    // A record that came back, as the list may, is written over: what it names is kept in this one.
+    if (this.ownList) {
+      const there = await readPresent(this.local(SAVED_DOCUMENTS_FILE)).catch(() => null);
+      const came = there === this.recordText ? null : readSavedDocuments(there);
+      for (const [path, hash] of Object.entries({ ...came?.came, ...came?.docs })) this.cameDocs.set(path, hash);
+    }
+    const removedHere = clearedBy(this.history);
+    for (const path of this.cameDocs.keys())
+      if (hashes.has(path) || removedHere.has(path) || existsSync(join(this.dir, path))) this.cameDocs.delete(path);
     // What it removed: of those it found, and of any a step made and another cleared (one undone takes nothing away).
     const applied = this.unlistedDocs ? this.history.entries.slice(0, this.history.cursor) : [];
     const cleared = applied.flatMap((e) => Object.entries(e?.docs ?? {}).flatMap(([path, d]) => (d?.after === null ? [path] : [])));
@@ -1595,9 +1648,12 @@ export class ProjectSession extends EventEmitter {
       this.listedRevision ?? this.ownList?.known ?? null,
       awaited,
       this.unlistedDocs && [...gone].sort(),
+      Object.fromEntries(this.cameDocs),
       cli
     );
-    await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
+    const text = JSON.stringify(record);
+    await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), text);
+    this.recordText = text;
   }
 
   /**
@@ -1607,7 +1663,8 @@ export class ProjectSession extends EventEmitter {
   missingHeld(): string[] {
     const paths: string[] = [];
     for (const [path, builder] of this.pending) if (builder !== null && !existsSync(join(this.dir, path))) paths.push(path);
-    for (const path of this.lostDocs.keys()) if (!this.pending.has(path) && !existsSync(join(this.dir, path))) paths.push(path);
+    for (const path of new Set([...this.lostDocs.keys(), ...this.cameDocs.keys()]))
+      if (!this.pending.has(path) && !existsSync(join(this.dir, path))) paths.push(path);
     return paths.sort();
   }
 
