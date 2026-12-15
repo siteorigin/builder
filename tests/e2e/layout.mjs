@@ -315,6 +315,26 @@ await win.evaluate(() => {
   document.body.append(field);
   field.focus();
 });
+if (process.platform === 'win32') {
+  // AltGr can produce the panel keys while typing. Check the event after it has reached the editor.
+  const field = win.locator('#typing-4198');
+  await field.evaluate((el) => {
+    el.presses = [];
+    el.addEventListener('keydown', (e) => {
+      if (e.code === 'Backslash') el.presses.push(e);
+    });
+  });
+  await win.keyboard.press('Control+Alt+Backslash');
+  await win.keyboard.press('Control+Alt+Shift+Backslash');
+  assert.deepEqual(
+    await field.evaluate((el) => el.presses.map((e) => [e.key, e.defaultPrevented])),
+    [
+      ['\\', false],
+      ['|', false]
+    ],
+    'Ctrl+Alt leaves the backslash and pipe to the field'
+  );
+}
 for (const key of ['Digit0', 'Digit9', 'KeyP']) await win.keyboard.press(`${MOD}+Shift+${key}`);
 await win.waitForTimeout(300);
 await fitted();
