@@ -282,6 +282,26 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     expect(gaps.belowDivider).toBeCloseTo(20, 0);
   });
 
+  it('keeps Foundation default readable beside Changed and Restore at the default dock width', async () => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    // The real dock has a divider and one scrollbar, on the pane. Don't reserve a second one on the test wrapper.
+    await page.addStyleTag({ content: '#root > .panel-body { scrollbar-gutter: auto; border-inline-start: 1px solid transparent; }' });
+    await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
+    const row = tile('Restore Foundation default');
+    const name = row.locator('.ss-variation-name');
+    const fits = () =>
+      name.evaluate((el) => {
+        const n = el as unknown as { scrollWidth: number; clientWidth: number };
+        return n.scrollWidth <= n.clientWidth;
+      });
+    await row.locator('.ss-variation-badge-said').waitFor();
+    expect(await name.textContent()).toBe('Foundation default');
+    expect(await fits()).toBe(true);
+    await row.hover();
+    await row.locator('.ss-variation-badge-act').waitFor();
+    expect(await fits()).toBe(true);
+  });
+
   it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
     const state = edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
     // The tiles' height before the change, which the change keeps.

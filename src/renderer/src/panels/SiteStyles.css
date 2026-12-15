@@ -201,6 +201,7 @@
   .ss-variation-list {
     display: grid;
     gap: 8px;
+    container-type: inline-size;
   }
   /* A look's row: "Aa" in its heading font (or its picture), its name, its state, and its colors at a fixed width, on
      the look's own background in its own text color. Even padding all round, and every part a fixed height inside it,
@@ -285,6 +286,19 @@
     background: var(--raised);
     color: var(--text-2);
     box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  /* The default dock leaves 280px for these rows beside its scrollbar. Keep the theme's name readable
+     beside Changed or Restore, with the same height and swatches as in the wider dock. */
+  @container (max-width: 320px) {
+    .ss-variation {
+      --ss-sample: 26px;
+      column-gap: 5px;
+      padding-inline: 10px;
+      font-size: 12px;
+    }
+    .ss-variation-badge {
+      padding-inline: 4px;
+    }
   }
   .ss-variation-badge > span {
     grid-area: 1 / 1;
