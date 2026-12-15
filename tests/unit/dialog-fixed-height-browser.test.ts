@@ -41,11 +41,11 @@ const DIALOGS = {
  * Publish's top edge is: where its tallest sits centred, whatever it holds and whatever notice shows.
  */
 const WINDOWS = [
-  // App settings is as tall as the window allows up to 800px (#5911), and below 760px tall it keeps 24px each side.
+  // App settings is as tall as the window allows up to 800px (#5911), with tighter margins on short screens.
   { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 800, Publish: 836 }, top: 32 },
   { name: 'a short window', width: 1000, height: 600, band: 0, heights: { 'App settings': 552, Publish: 536 }, top: 32 },
   {
-    name: 'a window at the editor’s least height',
+    name: 'a window at the editor’s usual minimum height',
     width: 1000,
     height: 700,
     band: 0,
@@ -99,6 +99,22 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
   ] as const)('%s keeps room for its scrollbar', async (name, scroller) => {
     await page.setContent(`<!doctype html><style>${css}</style><body>${DIALOGS[name]}</body>`);
     expect(await page.evaluate(`getComputedStyle(document.querySelector('${scroller}')).scrollbarGutter`)).toBe('stable');
+  });
+
+  it.each([
+    { width: 959, height: 510, band: 0 },
+    { width: 854, height: 454, band: 88 },
+    { width: 550, height: 350, band: 72 }
+  ])('keeps App settings and Close inside a scaled $width by $height window with a $band pixel notice', async (size) => {
+    await page.setViewportSize(size);
+    await page.setContent(
+      `<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS['App settings']}</body></html>`
+    );
+    const short = await edges(1);
+    expect(await edges(60)).toEqual(short);
+    expect(short.top).toBe(8);
+    expect(short.bottom).toBe(size.height - Math.max(8, size.band));
+    expect(short.foot).toBeLessThanOrEqual(short.bottom);
   });
 
   for (const size of WINDOWS) {

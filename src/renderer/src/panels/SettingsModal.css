@@ -863,14 +863,18 @@
     font-size: 12px;
     color: var(--text-3);
   }
-  /* A short window (the 1100×700 minimum among them) keeps more of the open section in view. */
+  /* In a short window, size the dialog and the backdrop from the same margins. The title stays below
+     the native window buttons and Close stays above the notices, even at high display scaling. */
   @media (max-height: 760px) {
     .overlay-backdrop:has(> .modal .settings-body) {
-      padding-block: 24px;
-      --backdrop-clear: max(0px, calc(var(--toast-band, 0px) - 24px));
+      --settings-margin: 24px;
+      --settings-headroom: max(var(--settings-margin), env(titlebar-area-height, 0px));
+      --settings-room: calc(100vh - var(--settings-headroom) - var(--settings-margin));
+      --backdrop-clear: max(0px, calc(var(--toast-band, 0px) - var(--settings-margin)));
+      padding-block: var(--settings-headroom) var(--settings-margin);
     }
     .modal:has(.settings-body) {
-      height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px))));
+      height: min(var(--settings-room), max(240px, calc(var(--settings-room) - var(--backdrop-clear))));
       max-height: none;
     }
     .modal:has(.settings-body) .modal-head {
@@ -900,8 +904,8 @@
   /* A short view (a zoomed window) keeps room to read: the section's name and search stay, the line under the name goes,
      and the dialog's own head and foot tighten. */
   @media (max-height: 520px) {
-    .modal:has(.settings-body) {
-      height: calc(100vh - 16px);
+    .overlay-backdrop:has(> .modal .settings-body) {
+      --settings-margin: 8px;
     }
     .modal:has(.settings-body) .modal-head {
       padding-block: 8px 6px;
