@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showStylesSection } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('saved-styles');
 const { app, win, errors } = await launch(WORK);
@@ -25,10 +25,7 @@ const apply = (operations, label) =>
 const applied = async () => (await snapshot()).history.entries.filter((e) => e.applied).length;
 const dialog = win.locator('[data-testid="saved-styles"]');
 const openLibrary = async () => {
-  await showRightPanel(win, 'styles');
-  const tab = win.locator('#site-styles-tab-tok-basics');
-  await tab.click();
-  await eventually(async () => assert.equal(await tab.getAttribute('aria-selected'), 'true'));
+  await showStylesSection(win, 'tok-basics');
   const variations = win.getByRole('group', { name: 'Style variations' });
   await variations.waitFor();
   assert.deepEqual(
@@ -177,8 +174,7 @@ const harbourDir = (await snapshot()).dir;
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 await win.evaluate((dir) => window.builder.projects.open(dir), harbourDir);
-await showRightPanel(win, 'styles');
-await win.locator('#site-styles-tab-tok-basics').click();
+await showStylesSection(win, 'tok-basics');
 await ownCard.waitFor();
 await ownCard.getByRole('button', { name: 'Manage Harbour blue' }).click();
 await win.getByRole('menuitem', { name: /^Remove/ }).click();

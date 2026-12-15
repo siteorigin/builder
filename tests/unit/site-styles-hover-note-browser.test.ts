@@ -31,7 +31,8 @@ const ENTRY = [
   'let revision = 0;',
   'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
-  "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
+  // Site styles open at Basics, the section these tests are about, as the panel remembers it (#6719).
+  "window.mount = (state) => { localStorage.setItem('site-styles:section', 'tok-basics'); window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */

@@ -14,7 +14,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MOD, eventually, openAppSettings } from '../harness.mjs';
+import { MOD, eventually, openAppSettings, showStylesSection } from '../harness.mjs';
 import { buildSite, SITE_NAME } from './readme-site.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
@@ -417,9 +417,8 @@ await dockTab('Site styles');
 await win.locator('.dock').waitFor();
 const dockWidth = (await win.locator('.dock').boundingBox()).width;
 await setDockWidth(460);
+await showStylesSection(win, 'tok-color');
 await win.locator('#dock-panel-styles .ss-color').first().waitFor();
-const jump = win.locator('#dock-panel-styles [role="tab"]', { hasText: 'Colors' });
-if (await jump.isVisible().catch(() => false)) await jump.click();
 await pause(600);
 // Down to the palette's contrast verdict, so the dock is the subject and the canvas the proof.
 const verdict = await win.evaluate(() => {

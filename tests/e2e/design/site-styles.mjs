@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showRightPanel, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('site styles capture: set DESIGN_CAPTURE=1 to run');
@@ -24,10 +24,19 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-styles-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-// The scroller shown: each of Site styles' tabs scrolls on its own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+// The scroller shown: the list of kinds of style, or the one section open, each scrolling on its own (#6719).
+const SCROLLER = `${PANEL} :is(.ss-sections:not([hidden]), .ss-section:not([hidden]) > .panel-body)`;
 const TABS = ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours'];
-const tabOf = (name) => win.locator(`${PANEL} :is(.insp-jump button, [role="tab"])`, { hasText: new RegExp(`^${name}$`) });
+const IDS = {
+  Basics: 'tok-basics',
+  Colors: 'tok-color',
+  Text: 'tok-text',
+  Buttons: 'tok-buttons',
+  Layout: 'tok-layout',
+  Motion: 'tok-motion',
+  Yours: 'tok-custom'
+};
+const tabOf = (name) => win.locator(`${PANEL} #site-styles-row-${IDS[name]}`);
 
 const app = await electron.launch({
   args: ['.'],
@@ -83,19 +92,16 @@ async function shot(state, check, { themes = THEMES, whole = false, before } = {
 }
 
 const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
-/** Choose a section from the strip under the column's head. */
+/** Open a section from the list under the column's head. */
 const showTab = async (name) => {
-  await tabOf(name).click();
+  await showStylesSection(win, IDS[name]);
   await pause(450);
 };
-/** Show the tab whose panel holds `sel`, when the sections are tabs. */
+/** Open the section that holds `sel`. */
 const reveal = async (sel) => {
-  const tab = await win.evaluate(
-    (s) => document.querySelector(s)?.closest('[role="tabpanel"]')?.getAttribute('aria-labelledby') ?? null,
-    sel
-  );
-  if (tab && (await win.locator(`#${tab}`).getAttribute('aria-selected')) !== 'true') {
-    await win.locator(`#${tab}`).click();
+  const id = await win.evaluate((s) => document.querySelector(s)?.closest('.ss-section')?.dataset.section ?? null, sel);
+  if (id) {
+    await showStylesSection(win, id);
     await pause(400);
   }
 };
@@ -144,7 +150,7 @@ await pause(600);
 await shot('context', PANEL, { whole: true });
 await shot('rest', PANEL, { before: () => scrollTo(0) });
 
-// ---- Each section as its link or tab in the strip shows it ----
+// ---- Each section as its row in the list opens it ----
 for (const name of TABS) {
   if (!(await tabOf(name).count())) continue;
   await showTab(name);
@@ -153,9 +159,9 @@ for (const name of TABS) {
 await showTab('Basics');
 await scrollTo(0);
 
-// ---- Every section open, the whole panel screen by screen (tab by tab, when the sections are tabs) ----
+// ---- Every section open, the whole panel screen by screen (section by section) ----
 await expandAll();
-if (await win.locator(`${PANEL} [role="tabpanel"]`).count()) {
+if (await win.locator(`${PANEL} .ss-section`).count()) {
   for (const name of TABS) {
     if (!(await tabOf(name).count())) continue;
     await showTab(name);

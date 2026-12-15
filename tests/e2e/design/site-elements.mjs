@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('site elements capture: set DESIGN_CAPTURE=1 to run');
@@ -126,11 +126,7 @@ await win.evaluate(
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
-await showRightPanel(win, 'styles');
-await pause(600);
-const tab = win.locator(`${PANEL} [role="tab"]`, { hasText: /^Elements$/ });
-if (!(await tab.count())) throw new Error('Site styles has no Elements tab');
-await tab.first().click();
+await showStylesSection(win, 'tok-elements');
 await win.locator(ROOT).waitFor();
 await pause(500);
 

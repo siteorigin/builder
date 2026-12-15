@@ -10,7 +10,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showRightPanel, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('your styles capture: set DESIGN_CAPTURE=1 to run');
@@ -101,7 +101,7 @@ const mustApply = async (operations, label) => {
   await pause(900);
 };
 const openYours = async () => {
-  await win.locator(`${PANEL} :is(.insp-jump button, [role="tab"])`, { hasText: /^Yours$/ }).click();
+  await showStylesSection(win, 'tok-custom');
   await pause(500);
 };
 const form = win.locator(`${SECTION} .ss-new-style`);

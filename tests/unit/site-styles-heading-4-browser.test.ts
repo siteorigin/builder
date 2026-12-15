@@ -114,10 +114,17 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
     expect(errors).toEqual([]);
   });
 
-  /** The panel on its Text tab, for a site. */
+  /** Site styles shows one section at a time, chosen from its list (#6719): back to the list first when another is open. */
+  const showSection = async (id: string) => {
+    if (await page.locator(`#site-styles-section-${id}`).isVisible()) return;
+    const back = page.locator('.ss-section:not([hidden]) .ss-back');
+    if (await back.count()) await back.click();
+    await page.locator(`#site-styles-row-${id}`).click();
+  };
+  /** The panel on its Text section, for a site. */
   const openText = async (state: ProjectState) => {
     await page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right})`);
-    await page.locator('.ss-head [role="tab"]', { hasText: /^Text$/ }).click();
+    await showSection('tok-text');
   };
   const row = () => page.locator('#site-styles-panel-tok-text .ss-text[data-token-id="text.h4"]');
 

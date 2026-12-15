@@ -293,6 +293,20 @@ export async function showRightPanel(win, view) {
   await win.locator(`#dock-panel-${view}`).waitFor();
 }
 
+/**
+ * Shows one section of Site styles (`tok-basics`, `tok-color`, …), as a person would (#6719): the panel itself first,
+ * then, unless that section already shows, back to the list of kinds of style and its row there.
+ */
+export async function showStylesSection(win, id) {
+  await showRightPanel(win, 'styles');
+  const section = win.locator(`#dock-panel-styles #site-styles-section-${id}`);
+  if (await section.isVisible()) return;
+  const back = win.locator('#dock-panel-styles .ss-section:not([hidden]) .ss-back');
+  if (await back.count()) await back.click();
+  await win.locator(`#dock-panel-styles #site-styles-row-${id}`).click();
+  await section.waitFor();
+}
+
 /** A script that works in the Inspector shows it first, as a person would. */
 export async function openInspector(win) {
   await showRightPanel(win, 'inspect');

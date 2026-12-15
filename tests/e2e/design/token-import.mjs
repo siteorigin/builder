@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { answerChoosers, showRightPanel } from '../harness.mjs';
+import { answerChoosers, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('token import capture: set DESIGN_CAPTURE=1 to run');
@@ -178,8 +178,7 @@ await win.evaluate(
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
-await showRightPanel(win, 'styles');
-await win.locator('#site-styles-tab-tok-basics').click();
+await showStylesSection(win, 'tok-basics');
 await win.locator('[data-token-import-open]').waitFor();
 await pause(400);
 

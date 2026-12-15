@@ -8,7 +8,7 @@
 // DESIGN_CAPTURE_THEMES=all captures every state in both themes, including the ones that are light only by
 // default (menus, the toast, History), for reviewing the app's colours.
 import { _electron as electron } from 'playwright';
-import { MOD, openInspector, openAppSettings, showRightPanel } from './harness.mjs';
+import { MOD, openInspector, openAppSettings, showRightPanel, showStylesSection } from './harness.mjs';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -249,7 +249,8 @@ await win.keyboard.press('Escape');
 // Site styles.
 await showRightPanel(win, 'styles');
 await pause(500);
-await shot('site-styles', '#dock-panel-styles .insp-head');
+await shot('site-styles', '#dock-panel-styles .ss-sections');
+await showStylesSection(win, 'tok-basics');
 // A site colour changed from the theme.
 {
   const hex = win.locator('#dock-panel-styles input.ss-hex').first();
