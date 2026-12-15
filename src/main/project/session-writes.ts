@@ -316,6 +316,7 @@ export interface WritesHost {
   listedRevision: number | null;
   readonly docsAtReturn: ReadonlyMap<string, string> | null;
   keepAtReturn: () => void;
+  noteFound: (paths: Iterable<string>) => void;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -725,6 +726,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         session.carryChecks(session.state, next, Object.keys(changed));
         session.state = next;
         session.docs = nextDocs;
+        session.noteFound(Object.keys(changed));
         // A switch's documents are another conversation's design (#5406): any snapshot from here on names whose they
         // are, not only once the site is handed over (its caller does that as this save returns).
         if (opts.holder && (opts.holder !== session.branchOwner || session.ownerUnknown)) session.arrivingOwner = opts.holder;

@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
+import { BRIEF_FILE } from '../../src/shared/brief';
 import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
 import { HISTORY_BEHIND, HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
 import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
@@ -628,7 +629,10 @@ describe('opening while History can’t be read', () => {
     expect(again.historyInfo().undoLabel).toBe('New New');
   });
 
-  it('holds a document the list tells of, where the list came only after the session without it closed', async () => {
+  it.each([
+    ['later than its own', 1],
+    ['at the revision of its own', 5]
+  ])('holds a document the list tells of, where the list came after the session without it closed, %s', async (_how, saves) => {
     const { dir, list } = await project();
     const first = await open(dir);
     expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
@@ -643,12 +647,36 @@ describe('opening while History can’t be read', () => {
     const s = await open(dir);
     const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
     expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+    for (let i = 1; i < saves; i++)
+      expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
     await close(s);
+    if (saves === 5)
+      expect(JSON.parse(readFileSync(list, 'utf8')).revision).toBe(
+        JSON.parse(readFileSync(join(kept, 'history', 'history.json'), 'utf8')).revision
+      );
     cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
     cpSync(join(kept, 'history', 'history.json'), list);
     const again = await open(dir);
     expect(again.missingHeld()).toEqual([path]);
     expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+  });
+
+  it('brings back no note written again and cleared after an opening without local state', async () => {
+    const { dir, list } = await project();
+    const brief = (description: string) => ({ type: 'brief.update', description, notes: '' }) as const;
+    const first = await open(dir);
+    expect((await first.apply({ operations: [brief('A bistro')] }, { label: 'Brief' })).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    rmSync(join(dir, BRIEF_FILE));
+    const s = await open(dir);
+    for (const text of ['A cafe', '']) expect((await s.apply({ operations: [brief(text)] }, { label: 'Brief' })).ok).toBe(true);
+    writeFileSync(list, original);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.state.brief).toBeUndefined();
   });
 
   it('brings back nothing removed of what a sync brought after an opening without local state', async () => {

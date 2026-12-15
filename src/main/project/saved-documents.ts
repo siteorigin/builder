@@ -159,6 +159,12 @@ export function laterAwaited(record: SavedDocuments | null, listed: number): boo
   return listed < latestListed(record) && !historyBehind(record, listed);
 }
 
+/** Whether `history`, at `revision`, is the very list the record was written beside: the same steps applied in it too. */
+export function listedBeside(record: SavedDocuments, history: HistoryFile, revision: number | null): boolean {
+  const applied = history.entries.slice(0, history.cursor).map((e) => e?.id);
+  return revision === record.listed && applied.length === record.applied.length && applied.every((id, i) => id === record.applied[i]);
+}
+
 /**
  * As expectedDocuments, for a list that knows nothing of the steps the record was written after (lost, and back since, or
  * null for none there): those the record names, and where no list was known of before (`removed`), any other this one has.

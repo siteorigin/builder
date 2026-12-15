@@ -129,6 +129,7 @@ import {
   expectedBeside,
   historyBehind,
   laterAwaited,
+  listedBeside,
   latestListed,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -1361,10 +1362,10 @@ export class ProjectSession extends EventEmitter {
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
     // The one awaited knows nothing of what was saved without it, nor does one that came where none was known of: no list
-    // recorded, or another revision than the session's own, with nothing saved since the record (as state.json tells).
+    // recorded, or another than the session's own, with nothing saved since the record (as state.json tells).
     const at = historyFile && historyRevision(historyFile);
-    const came =
-      !!record && (record.listed === null || (!!record.removed && at !== record.listed)) && (await s.recordedRevision()) <= record.revision;
+    const other = !!record && (record.listed === null || (!!record.removed && !listedBeside(record, usableHistory(historyFile), at)));
+    const came = other && (await s.recordedRevision()) <= record.revision;
     const unknowing = at === null || early || came || at === record?.awaited;
     const missing = await s.holdMissingDocuments(historyFile, record, unknowing);
     const reading = perf.span('session.open.read');
