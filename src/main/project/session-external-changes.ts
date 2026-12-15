@@ -63,7 +63,9 @@ export interface ExternalChangesHost {
   diskContent: (path: string) => Promise<string | null>;
   diskPresent: (path: string) => Promise<string | null>;
   docs: Map<string, string>;
+  readonly docsAtReturn: ReadonlyMap<string, string> | null;
   editedSources: (next: ProjectState) => Promise<EditedSource[]>;
+  keepAtReturn: () => void;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   holdConflict: (
     path: string,
@@ -501,6 +503,8 @@ export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok
     return { ok: true };
   }
   const changedDocs = [...new Set([...nextDocs.keys(), ...session.docs.keys()])].filter((p) => nextDocs.get(p) !== session.docs.get(p));
+  // What this session saved is recorded as it closes where a list came back (#6424), never what is read after.
+  if (!session.docsAtReturn) session.keepAtReturn();
   session.state = shareUnchanged(session.state, session.docs, next, nextDocs);
   session.docs = nextDocs;
   session.revision++;

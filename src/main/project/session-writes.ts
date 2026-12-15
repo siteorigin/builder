@@ -745,7 +745,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
         if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun)
           session.activeRun = { ...session.runCheckpoint(opts.checkpointRun, session.activeRun.conversationId), stepped: true };
-        // A list found back meanwhile (by the preview, say) kept the documents from before these.
+        // A list found back meanwhile (by the preview, say) kept the run's checkpoint from before these.
         if (session.docsAtReturn) session.keepAtReturn();
         return session.publishGenerated(false, generated);
       });

@@ -16,7 +16,7 @@ import { makeLocalFolder } from '../runtime/cloud-files';
 import { projectDisplayName } from '@shared/project-name';
 import type { ProjectState } from '@shared/types';
 import { otherProjectIn, replacedInfo } from './replaced-project';
-import type { ReadOnlyInfo } from './session-types';
+import type { ActiveRunInfo, ReadOnlyInfo } from './session-types';
 import { HISTORY_RETURNED, LIST_UNREAD, LOCAL_DIR } from './session-shared';
 import type { OwnList } from './own-list';
 import {
@@ -80,6 +80,7 @@ export async function noteReplaced(session: LockHost, other: string, claimed = !
  * over (session.ts checks that it has each of these).
  */
 export interface LockHost {
+  readonly activeRun: ActiveRunInfo | null;
   checkFolder: () => Promise<boolean>;
   checkLock: (claimed?: boolean, beat?: boolean) => Promise<'mine' | 'lost' | 'unknown'>;
   claimMutex: Promise<void>;
@@ -288,7 +289,8 @@ export async function listStillOwn(session: LockHost): Promise<boolean> {
   if (session.ownList && session.readOnly) return false;
   if (look === 'unknown') throw new Error(LIST_UNREAD);
   if (look === 'back') {
-    session.keepAtReturn();
+    // An AI request at work ends without its checkpoint (abortRun), which its rollback puts back at the next opening.
+    if (session.activeRun) session.keepAtReturn();
     session.readOnly = { reason: HISTORY_RETURNED, preview: HISTORY_RETURNED, canUnlock: false };
     session.emit('lock-lost');
     session.emit('history');

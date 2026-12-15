@@ -31,15 +31,18 @@ export class OwnList {
     private readonly awaited: number | null
   ) {}
 
+  /** Whether a list was found back: the session is read-only from then on. */
+  returned = false;
   private returnedAt: number | null = null;
 
   /**
    * The revision to record as awaited by a session whose own list was last written at `listed`: that of the list found
    * back, where it is one the project had (the last recorded, or any where none was), for the next opening to take up.
+   * With none written, that list is the latest known as it is, and tells of documents this session never had.
    */
   awaits(listed: number | null): number | null {
     const back = this.returnedAt;
-    return back !== null && (this.awaited === null || (listed !== null && back === this.known)) ? back : this.awaited;
+    return back !== null && listed !== null && (this.awaited === null || back === this.known) ? back : this.awaited;
   }
 
   /** The hashes of this session's lists that may be in place, for a save's journal (Journal.ownLists). */
@@ -70,6 +73,7 @@ export class OwnList {
     if (!read.bytes.toString('utf8').trim()) return 'unknown';
     const hash = sha(read.bytes);
     if (!this.written.has(hash)) {
+      this.returned = true;
       this.returnedAt = revisionOf(read.bytes);
       return 'back';
     }

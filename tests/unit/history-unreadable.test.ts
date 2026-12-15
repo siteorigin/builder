@@ -590,6 +590,28 @@ describe('opening while History can’t be read', () => {
     expect(again.conflicts).toEqual([]);
   });
 
+  it('holds a document the list tells of, where both came after a project opened without its local state', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    // Its versions come before the list itself: a sweep leaves them.
+    await s.collectGarbage();
+    cpSync(join(kept, 'history', 'history.json'), list);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(again.historyInfo().undoLabel).toBe('New New');
+  });
+
   it('records what a save removed though the list was found back while it was at work', async () => {
     const { dir, list } = await project();
     const restore = lose(list, 'removed');

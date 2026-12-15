@@ -690,7 +690,8 @@ export async function collectGarbageNow(session: HistoryHost) {
   try {
     for (const b of sizes.keys())
       // Nor one found with no list naming it as the project opened (#6424): a step's of one moved away just then, maybe.
-      if (!keep.has(b) && !keptUnlisted(session.unlisted, 'blobs', b)) {
+      // Nor any while that list may still come, its versions perhaps before it: the next opening collects what is left.
+      if (!session.ownList && !keep.has(b) && !keptUnlisted(session.unlisted, 'blobs', b)) {
         // Forgotten first: a design state made later stores again what was taken here, even if a later removal fails.
         session.designCache.forget([b]);
         removed.push(b);

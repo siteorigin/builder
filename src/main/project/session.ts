@@ -1543,8 +1543,9 @@ export class ProjectSession extends EventEmitter {
     if (this.recordUnread || this.unsettled) return;
     // Asked first: it may find the list back only now.
     const mine = await this.stillOwner();
-    const docs = this.docsAtReturn ?? this.docs;
-    if (this.docsAtReturn ? !(await this.lockStillMine()) : !mine || this.activeRun) return;
+    const back = !!this.ownList?.returned;
+    if (back ? !(await this.lockStillMine()) : !mine || this.activeRun) return;
+    const docs = (back && (this.docsAtReturn ?? this.activeRun?.before)) || this.docs;
     if (await this.checkFolder()) return;
     const hashes = this.designCache.leaves(docs);
     const stored = this.designCache.stored;
@@ -1672,8 +1673,8 @@ export class ProjectSession extends EventEmitter {
     return projectLocking.listStillOwn(this.host);
   }
   /**
-   * The documents as they were saved when a list came back (#6424), or null: what an AI request at work had changed is put
-   * back by the next opening, and one gone from the folder since is missing.
+   * The documents as this session last saved them, kept once it is read-only and they are no longer `docs` (#6424), or
+   * null: what an AI request at work had changed is put back by the next opening, and one gone from the folder is missing.
    */
   private docsAtReturn: ReadonlyMap<string, string> | null = null;
   private keepAtReturn(): void {
