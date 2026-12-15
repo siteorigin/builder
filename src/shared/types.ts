@@ -1579,7 +1579,15 @@ export interface OutlineRepeat extends OutlineNodeBase {
   list: string;
   children: OutlineNode[];
 }
-export type OutlineNode = OutlineElement | OutlineText | OutlineRich | OutlineLink | OutlineRepeat;
+/**
+ * Where the markup shows what a placement puts in one of the component's declared slots (`{@render slot_x?.()}`): the
+ * slot's own content, read in place, and nothing while it has none.
+ */
+export interface OutlineSlot extends OutlineNodeBase {
+  kind: 'slot';
+  slot: string;
+}
+export type OutlineNode = OutlineElement | OutlineText | OutlineRich | OutlineLink | OutlineRepeat | OutlineSlot;
 /**
  * A code section's outline (ComponentDefinition.outline). With `buttonsOnly`, it stands for the section's buttons
  * alone, for a section the Markdown copies write another way (a comparison table): only the check for buttons with
