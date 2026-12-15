@@ -170,7 +170,6 @@ describe('opening while History can’t be read', () => {
     // History begun again where there was none, written, then the list put back over it.
     if (wrote) expect((await edit(s, 'en_before1', 'Before')).ok).toBe(true);
     if (swept) await s.collectGarbage();
-    const record = readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8');
     restore();
     const kept = readFileSync(list, 'utf8');
     const lost: string[] = [];
@@ -187,7 +186,10 @@ describe('opening while History can’t be read', () => {
     await close(s);
     expect(readFileSync(list, 'utf8')).toBe(kept);
     expect(blobs()).toEqual(expect.arrayContaining(stored));
-    expect(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).toBe(record);
+    // The record is of the documents as they were left, and names the list as the one to take up.
+    const record = JSON.parse(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'));
+    expect(record.awaited).toBe(JSON.parse(kept).revision);
+    expect(Object.hasOwn(record.docs, entryDocPath('posts', 'en_before1'))).toBe(wrote);
     // Opened again it is edited as before, with every step of the list, and the work saved meanwhile still in the site.
     const again = await open(dir);
     if (wrote) expect(again.state.collections.posts?.entries.en_before1?.title).toBe('Before');
@@ -609,7 +611,28 @@ describe('opening while History can’t be read', () => {
     expect(again.state.site.name).toBe('Cafe');
   });
 
-  it('never brings back a document deleted before the awaited list came back, though the record still names it', async () => {
+  it('never brings back a document deleted before a list nothing had recorded arrived', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    // A sync brought the documents first: none of the project's local state is here yet.
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.readOnly).toBeNull();
+    expect(again.historyInfo().undoLabel).toBe('New New');
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('never brings back a document deleted before the awaited list came back, as the session closes or after a crash', async () => {
     const { dir, list } = await project();
     const restore = lose(list, 'removed');
     const s = await open(dir);
@@ -619,12 +642,19 @@ describe('opening while History can’t be read', () => {
     expect((await s.apply({ operations: [remove] }, { label: 'Delete Gone' })).ok).toBe(true);
     restore();
     expect((await s.undo()).ok).toBe(false);
+    // Stopped before it closes, the record still names the document.
+    const crashed = join(dir, '..', 'crashed');
+    cpSync(dir, crashed, { recursive: true });
+    rmSync(join(crashed, '.siteorigin', 'lock.json'), { force: true });
+    expect(readFileSync(join(crashed, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).toContain('en_gone1');
     await close(s);
-    expect(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).toContain('en_gone1');
-    const again = await open(dir);
-    expect(again.state.collections.posts?.entries.en_gone1).toBeUndefined();
-    expect(again.missingHeld()).toEqual([]);
-    await undoesTheDelete(again);
+    expect(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).not.toContain('en_gone1');
+    for (const at of [crashed, dir]) {
+      const again = await open(at);
+      expect(again.state.collections.posts?.entries.en_gone1).toBeUndefined();
+      expect(again.missingHeld()).toEqual([]);
+      await undoesTheDelete(again);
+    }
   });
 
   it('takes a list emptied as its own is written for one it can’t read, never for one that came back', async () => {

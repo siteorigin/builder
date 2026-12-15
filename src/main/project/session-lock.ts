@@ -90,6 +90,7 @@ export interface LockHost {
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
   listStillOwn: () => Promise<boolean>;
+  lockStillMine(): Promise<boolean>;
   local: (...parts: string[]) => string;
   noteReplaced: (other: string, claimed?: boolean) => Promise<void>;
   lockOwner: string | null;
@@ -261,12 +262,17 @@ export async function acquireLock(
 export async function stillOwner(session: LockHost): Promise<boolean> {
   if (session.readOnly) return false;
   if (session.lockState === 'none') return true;
+  return (await session.lockStillMine()) && (await session.listStillOwn().catch(() => false));
+}
+
+/** Whether the lock, taken as the project opened, is still this session's: alone, whatever else made it read-only. */
+export async function lockStillMine(session: LockHost): Promise<boolean> {
   if (session.lockState !== 'held') return false;
   // Only the command itself, or the heartbeat, moves the lock's time.
   const lock = session.fence
     ? await session.checkLock(session.fence.claimed, false)
     : await session.withOwnClaim((claimed) => session.checkLock(claimed, false));
-  return lock === 'mine' && (await session.listStillOwn().catch(() => false));
+  return lock === 'mine';
 }
 
 /**

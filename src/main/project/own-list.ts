@@ -5,6 +5,8 @@
  */
 import { promises as fs } from 'node:fs';
 import { sha } from './fsutil';
+import { historyRevision } from './session-shared';
+import type { HistoryFile } from './session-types';
 import { SETTLE_MS } from './settled-scan';
 import { lookAt, readFileAt, stampOf, statTrusted } from './stable-read';
 
@@ -25,8 +27,21 @@ export class OwnList {
   constructor(
     private readonly path: string,
     readonly known: number | null,
-    readonly awaited: number | null
+    private readonly awaited: number | null
   ) {}
+
+  /** Whether a list was found back: the session is read-only from then on, and its record is still written as it closes. */
+  returned = false;
+  private returnedAt: number | null = null;
+
+  /**
+   * The revision to record as awaited by a session whose own list was last written at `listed`: that of the list found
+   * back, where it is one the project had (the last recorded, or any where none was), for the next opening to take up.
+   */
+  awaits(listed: number | null): number | null {
+    const back = this.returnedAt;
+    return back !== null && (this.awaited === null || (listed !== null && back === this.known)) ? back : this.awaited;
+  }
 
   /** The hashes of the lists that are this session's. */
   get hashes(): readonly string[] {
@@ -51,10 +66,23 @@ export class OwnList {
     // Emptied, it is no list, as opening reads it (readHistoryFile).
     if (!read.bytes.toString('utf8').trim()) return 'unknown';
     const hash = sha(read.bytes);
-    if (!this.hashes.includes(hash)) return 'back';
+    if (!this.hashes.includes(hash)) {
+      this.returned = true;
+      this.returnedAt = revisionOf(read.bytes);
+      return 'back';
+    }
     this.there = hash;
     this.seen = read.stamp === stampOf(st) && statTrusted(st, now, SETTLE_MS) ? read.stamp : null;
     return 'own';
+  }
+}
+
+/** The revision the list in `bytes` was written at, or null when it can't be read as one. */
+function revisionOf(bytes: Buffer): number | null {
+  try {
+    return historyRevision(JSON.parse(bytes.toString('utf8')) as HistoryFile);
+  } catch {
+    return null;
   }
 }
 

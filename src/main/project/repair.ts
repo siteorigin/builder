@@ -18,6 +18,7 @@ import { validateState } from '@pipeline/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
 import { atomicWrite, ensureDir, ensureParents, refusalOf, safeJoin, sha, syncDir, toJson } from './fsutil';
+import { SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { BACKUP_OWED, FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import { isMissing } from './stable-read';
@@ -31,11 +32,19 @@ export const REPAIR_DIR = `${LOCAL_DIR}/recovery`;
 
 /**
  * The project's records that a writable open replays over its documents, or that would undo back to the damaged ones,
- * by path in .siteorigin: an interrupted save and assistant run, held conflicts, History, and a restore stopped part
- * way. A version being recorded (versions/recording.json) stays: it only lists a version, and what it names is kept.
+ * by path in .siteorigin: an interrupted save and assistant run, held conflicts, History and the record of the
+ * documents saved with it (which names what the version put back never had), and a restore stopped part way. A version being recorded (versions/recording.json) stays: it only lists a version, and what it names is kept.
  * The backup a finished save owed (BACKUP_OWED, #6494) goes too: its save is set aside, so the version put back owes none.
  */
-const REPLAYED = ['journal.json', 'sessions/active-run.json', 'conflicts.json', 'history', 'versions/restoring.json', BACKUP_OWED];
+const REPLAYED = [
+  'journal.json',
+  'sessions/active-run.json',
+  'conflicts.json',
+  'history',
+  SAVED_DOCUMENTS_FILE,
+  'versions/restoring.json',
+  BACKUP_OWED
+];
 
 /** The site document: the one a restore of a project with no damaged file puts back second to last. */
 const SITE_DOC = `${DOC_DIR}/site.json`;

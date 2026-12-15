@@ -1536,10 +1536,12 @@ export class ProjectSession extends EventEmitter {
   /**
    * Record the site's documents as saved (saved-documents.ts), each one's text stored first, as History's are. Not while
    * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
+   * Once a list came back (#6424) it still is, as the session closes: the next opening reads that list, which knows
+   * nothing of what this session saved or removed.
    */
   private async keepSavedDocuments(): Promise<void> {
-    if (this.readOnly || this.recordUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
-      return;
+    if ((this.readOnly && !this.ownList?.returned) || this.recordUnread || this.unsettled || this.activeRun) return;
+    if (!(this.readOnly ? await this.lockStillMine() : await this.stillOwner()) || (await this.checkFolder())) return;
     const hashes = this.designCache.leaves(this.docs);
     const stored = this.designCache.stored;
     const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
@@ -1561,7 +1563,7 @@ export class ProjectSession extends EventEmitter {
       this.history,
       this.revision,
       this.listedRevision ?? this.ownList?.known ?? null,
-      this.ownList?.awaited ?? null,
+      this.ownList?.awaits(this.listedRevision) ?? null,
       cli
     );
     await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
@@ -1664,6 +1666,9 @@ export class ProjectSession extends EventEmitter {
   }
   private listStillOwn(): Promise<boolean> {
     return projectLocking.listStillOwn(this.host);
+  }
+  private lockStillMine(): Promise<boolean> {
+    return projectLocking.lockStillMine(this.host);
   }
   private noteReplaced(other: string, claimed?: boolean): Promise<void> {
     return projectLocking.noteReplaced(this.host, other, claimed);
@@ -4755,6 +4760,7 @@ type SessionSees = {
   historyByteLimit: ProjectSession['historyByteLimit'];
   listedRevision: ProjectSession['listedRevision'];
   listStillOwn: ProjectSession['listStillOwn'];
+  lockStillMine: ProjectSession['lockStillMine'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
