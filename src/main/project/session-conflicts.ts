@@ -66,7 +66,7 @@ import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
 import type { OwnList } from './own-list';
 import { HistoryUnavailableError } from './project-lock';
 import { parseRecord } from './damaged-records';
-import { historyBehind, readSavedDocuments, SAVED_DOCUMENTS_FILE } from './saved-documents';
+import { copyId, historyBehind, readSavedDocuments, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import type {
   ActiveRunInfo,
   Attempt,
@@ -1098,17 +1098,13 @@ export async function saveAttempt(session: ConflictsHost, path: string) {
     throw new Error(`The version the AI request tried to save for ${path} could not be read, so nothing was changed. Try again.`);
 }
 
-/** The list's entry for a new saved copy of `path`, its file yet to be written. */
-function newCopy(path: string, kind: Conflict['kind'], side: SavedCopy['side']): SavedCopy {
-  const id = randomBytes(8).toString('hex');
-  const savedAt = Date.now();
-  // Named for its file, side and time, and made unique by its ID, so it never replaces an earlier copy. The file's
-  // own name is cut short: the list says where it came from in full, and a deep route must not make a name too
-  // long to save.
-  const name = `${savedAt}-${id}-${path.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80)}.${side}`;
-  // Only ever inside this project: a recovery folder that is a link elsewhere is not written through.
-  return { id, path, kind, side, savedAt, file: `${LOCAL_DIR}/recovery/${name}` };
-}
+/**
+ * Where the saved copy named `name` of `path` goes: the file's own name is cut short, as the list says where it came from
+ * in full, and a deep route must not make a name too long to save. Only ever inside this project: a recovery folder that
+ * is a link elsewhere is not written through.
+ */
+const copyFile = (name: string, path: string, side: SavedCopy['side']) =>
+  `${LOCAL_DIR}/recovery/${name}-${path.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80)}.${side}`;
 
 /**
  * Keep one version of a file in conflict before the other replaces it, and list it under Saved copies so it can be
@@ -1122,27 +1118,38 @@ export async function saveCopy(
   side: SavedCopy['side'],
   bytes: string | Buffer | null
 ) {
-  const copy: SavedCopy = { ...newCopy(path, kind, side), ...(bytes === null ? { removed: true } : {}) };
+  const id = randomBytes(8).toString('hex');
+  const savedAt = Date.now();
+  // Named for its time too, and made unique by its ID, so it never replaces an earlier copy.
+  const file = copyFile(`${savedAt}-${id}`, path, side);
   const list = safeJoin(session.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`);
   // A version that has no file (an AI request that removed it) is listed with nothing written.
-  if (bytes !== null) await atomicWrite(safeJoin(session.dir, copy.file), bytes);
+  if (bytes !== null) await atomicWrite(safeJoin(session.dir, file), bytes);
   // Read again first: the list on disk is the one to add to, entries whose copy is away for now included.
   const listed = await session.loadSavedCopies({ forWrite: true });
+  const copy: SavedCopy = { id, path, kind, side, savedAt, file, ...(bytes === null ? { removed: true } : {}) };
   await atomicWrite(list, toJson({ copies: [copy, ...listed] }));
   session.savedCopies = [copy, ...session.savedCopies];
 }
 
 /**
  * Save a copy of SiteOrigin Studio's version of each of `docs`, the list read and written once for them all: many may be
- * kept at one opening. With the list unreadable nothing is written.
+ * kept at one opening. With the list unreadable nothing is written. Each is named for its path and text, so one made
+ * again after a write that failed takes the place of what that left.
  */
 export async function saveCopies(session: ConflictsHost, docs: ReadonlyArray<{ path: string; text: string }>) {
   if (!docs.length) return;
   const listed = await session.loadSavedCopies({ forWrite: true });
-  const copies = docs.map((d) => newCopy(d.path, 'canonical', 'builder'));
+  const savedAt = Date.now();
+  const copies = docs.map(({ path, text }): SavedCopy => {
+    const id = copyId(path, sha(text));
+    return { id, path, kind: 'canonical', side: 'builder', savedAt, file: copyFile(id, path, 'builder') };
+  });
   await inBatches([...copies.entries()], ([i, c]) => atomicWrite(safeJoin(session.dir, c.file), docs[i].text));
-  await atomicWrite(safeJoin(session.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: [...copies, ...listed] }));
-  session.savedCopies = [...copies, ...session.savedCopies];
+  const made = new Set(copies.map((c) => c.id));
+  const list = [...copies, ...listed.filter((c) => !made.has(c.id))];
+  await atomicWrite(safeJoin(session.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: list }));
+  session.savedCopies = [...copies, ...session.savedCopies.filter((c) => !made.has(c.id))];
 }
 
 /**

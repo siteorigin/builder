@@ -27,6 +27,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { collectionPathOf } from './documents';
 import type { HistoryFile } from './session-types';
+import { sha } from './fsutil';
 
 /** The record's file in the project's local folder. */
 export const SAVED_DOCUMENTS_FILE = 'saved-documents.json';
@@ -362,6 +363,9 @@ export function missingNote(held: ReadonlyArray<{ path: string; text: string }>,
   }
   return notes.join(' ');
 }
+
+/** The ID of the saved copy made of the text hashed `hash` of `path` (session-conflicts.ts saveCopies): the same each time. */
+export const copyId = (path: string, hash: string): string => sha(`${path}\n${hash}`).slice(0, 16);
 
 /**
  * What opening says of the documents only a record that came back names (SavedDocuments.came): those it kept a saved copy

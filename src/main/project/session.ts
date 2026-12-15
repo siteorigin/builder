@@ -129,6 +129,7 @@ import {
   cameBack,
   clearedBy,
   copiedNote,
+  copyId,
   expectedBeside,
   historyBehind,
   laterAwaited,
@@ -1560,7 +1561,7 @@ export class ProjectSession extends EventEmitter {
    * can't be copied just now, stays recorded for a later opening.
    */
   private async copyCameBack(record: SavedDocuments | null): Promise<string | null> {
-    if (this.readOnly || !record) return null;
+    if (this.readOnly || !record || !Object.keys(record.came).length) return null;
     const journal = await readCliJournal(this.dir).catch(() => null);
     const came = cameBack(record.came, this.history, journal);
     for (const path of this.docs.keys()) came.delete(path);
@@ -1570,9 +1571,11 @@ export class ProjectSession extends EventEmitter {
     let copied: Array<{ path: string; text: string }> = [];
     for (const path of missing ?? []) {
       const hash = came.get(path)!;
+      // Kept before the record said so.
+      if (this.savedCopies.some((c) => c.id === copyId(path, hash))) continue;
       const text = await this.getBlob(hash).catch(() => null);
       if (text === null) this.cameDocs.set(path, hash);
-      else if (!(await this.copiedAlready(path, hash))) copied.push({ path, text });
+      else copied.push({ path, text });
     }
     try {
       await this.saveCopies(copied);
@@ -1581,13 +1584,6 @@ export class ProjectSession extends EventEmitter {
       copied = [];
     }
     return copiedNote(copied, [...this.cameDocs.keys()].filter((path) => !this.lostDocs.has(path)).length);
-  }
-  /** Whether a saved copy of `path` listed holds the very text of `hash`: one kept before the record said so. */
-  private async copiedAlready(path: string, hash: string): Promise<boolean> {
-    for (const c of this.savedCopies)
-      if (c.path === path && !c.removed && sha((await readIfExists(safeJoin(this.dir, c.file)).catch(() => null)) ?? '') === hash)
-        return true;
-    return false;
   }
   /** Documents missing as the project opened whose version saved is gone from History's store, by path, with its hash. */
   private lostDocs = new Map<string, string>();

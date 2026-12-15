@@ -975,6 +975,45 @@ describe('opening while History can’t be read', () => {
     expect(copiesOf(await open(dir), dir, path)).toEqual(['New']);
   });
 
+  it('leaves one file for a copy however often adding it to the list fails, and lists it once', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const came = readFileSync(record);
+    const left = () => readdirSync(join(local, 'recovery')).filter((n) => n.endsWith('.builder'));
+    const rename = fsp.rename.bind(fsp);
+    const locked = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('copies.json')) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      return rename(from, to);
+    });
+    for (let i = 0; i < 3; i++) {
+      const blocked = await open(dir);
+      expect(blocked.missingHeld()).toEqual([path]);
+      await close(blocked);
+      expect(left()).toHaveLength(1);
+    }
+    locked.mockRestore();
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+    await close(again);
+    // A crash before the record said so, its text gone from History since.
+    writeFileSync(record, came);
+    rmSync(join(local, 'history', 'blobs', `${JSON.parse(String(came)).came[path]}.json`), { force: true });
+    const last = await open(dir);
+    expect(copiesOf(last, dir, path)).toEqual(['New']);
+    expect(last.missingHeld()).toEqual([]);
+    expect(left()).toHaveLength(1);
+  });
+
   it('keeps copies of many posts with the list of copies written once', async () => {
     const { dir, list } = await project();
     const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
