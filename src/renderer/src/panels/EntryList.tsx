@@ -322,6 +322,10 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     tabled
       ? (tableApi.current?.cell(entryId) ?? null)
       : (rowsApi.current?.reveal(entryId) ?? listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(entryId)}"]`) ?? null);
+  /** `rowAt` as the list is drawn now, for a change that finishes after it switched between List and Table. */
+  const rowAtNow = useRef(rowAt);
+  rowAtNow.current = rowAt;
+  const revealNow = (entryId: string) => rowAtNow.current(entryId);
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
   const focusedRef = useRef(focused);
@@ -964,7 +968,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         onContextMenu={(e) => {
           if (!sidebarActs || !contentBulk.current) return;
           e.preventDefault();
-          contentBulk.current.rowMenu(r.id, { x: e.clientX, y: e.clientY, row: e.currentTarget }, open, rowAt);
+          contentBulk.current.rowMenu(r.id, { x: e.clientX, y: e.clientY, row: e.currentTarget }, open, revealNow);
         }}
         aria-keyshortcuts={sidebarActs ? 'Shift+F10' : undefined}
         onClick={(e) => {
@@ -985,7 +989,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           } else if (sidebarActs && ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) {
             e.preventDefault();
             const b = e.currentTarget.getBoundingClientRect();
-            contentBulk.current?.rowMenu(r.id, { x: b.left + 48, y: b.bottom, row: e.currentTarget }, open, rowAt);
+            contentBulk.current?.rowMenu(r.id, { x: b.left + 48, y: b.bottom, row: e.currentTarget }, open, revealNow);
           } else if (canPick && e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
             e.preventDefault();
             pickAll();

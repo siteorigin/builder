@@ -1601,7 +1601,8 @@ export function PostsPanel() {
   };
   /** Run a change to the picked posts, one at a time. */
   const bulk = async (work: () => Promise<unknown>) => {
-    if (bulkBusy.current) return;
+    // One change to the entries at a time: said, so one chosen meanwhile is never dropped unseen.
+    if (bulkBusy.current) return void toast('Another change to these entries is still saving. Try again in a moment.', 'info');
     bulkBusy.current = true;
     try {
       await work();
@@ -1745,22 +1746,23 @@ export function PostsPanel() {
     move: EntryMove,
     reveal: (entryId: string) => HTMLElement | null
   ) => {
-    // One change to the entries at a time: said, so a move chosen meanwhile is never dropped unseen.
-    if (bulkBusy.current) return void toast('Another change to these entries is still saving. Try again in a moment.', 'info');
+    // The order this move was asked of, before anything is saved: one changed meanwhile (reset, or moved elsewhere)
+    // is not planned over.
+    const orderOf = () => {
+      const c = getState().snapshot?.state.collections?.[target.collectionId];
+      return JSON.stringify(c?.settings.entryOrder ?? null);
+    };
+    const from = orderOf();
     return bulk(async () => {
       const workspaceKey = getState().snapshot?.workspaceKey;
       if (getState().post?.collectionId === target.collectionId && !(await openSaved())) return;
-      // The order this move was asked of: one changed meanwhile elsewhere (reset, or moved) is not planned over again.
-      let from: string | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
         const s = getState().snapshot;
         if (!s || s.workspaceKey !== workspaceKey) return;
         if (s.readOnly || guestNow()) return void toast('The project is read-only here, so the order was not changed.', 'error');
         const c = Object.hasOwn(s.state.collections ?? {}, target.collectionId) ? s.state.collections[target.collectionId] : undefined;
         if (!c || isReadOnlyCollection(c) || !Object.hasOwn(c.entries, target.entryId)) return;
-        const order = JSON.stringify(c.settings.entryOrder ?? null);
-        if (from !== undefined && order !== from) break;
-        from = order;
+        if (JSON.stringify(c.settings.entryOrder ?? null) !== from) break;
         const entryIds = movedEntryOrder(c, target.entryId, move);
         if (!entryIds) return;
         const ops: EditOperation[] = [{ type: 'entry.reorder', collectionId: target.collectionId, entryIds }];
