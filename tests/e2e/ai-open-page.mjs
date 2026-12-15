@@ -99,9 +99,17 @@ try {
   await eventually(async () => assert.match((await pageRow('Sofia Rossi').getAttribute('class')) ?? '', /\bselected\b/));
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'true');
   assert.equal(await fold('Staff').getAttribute('aria-expanded'), 'true');
-  const after = await snapshot();
+  // A reply keeps the design the author can fork from (#5168). This is separate from editing the project.
+  const { turnStates: beforeDesigns, ...beforeEdits } = before.history;
+  assert.equal(beforeDesigns, undefined);
+  const after = await eventually(async () => {
+    const s = await snapshot();
+    assert.match(s.history.turnStates ?? '', /^1:([^:]+):\1$/, 'History remembers this one reply’s design');
+    return s;
+  });
   assert.equal(after.revision, before.revision, 'opening a page changes nothing in the site');
-  assert.deepEqual(after.history, before.history, 'and adds no History step');
+  const { turnStates: _reply, ...edits } = after.history;
+  assert.deepEqual(edits, beforeEdits, 'and adds no History step');
   assert.deepEqual(after.state, before.state);
   await win.screenshot({ path: join(SHOTS, 'ai-open-page.png') });
 
@@ -141,7 +149,6 @@ try {
   assert.ok(canvasAt('/team/staff/sofia/'));
   const last = await snapshot();
   assert.equal(last.revision, before.revision, 'no request changed the site');
-  const { turnStates: _beforeDesigns, ...beforeEdits } = before.history;
   const { turnStates: _afterDesigns, ...afterEdits } = last.history;
   assert.deepEqual(afterEdits, beforeEdits, 'the requests leave the project’s edit history unchanged');
 
