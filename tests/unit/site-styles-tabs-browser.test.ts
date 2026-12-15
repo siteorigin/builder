@@ -326,7 +326,7 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
     await page.locator('#site-styles-row-tok-basics').click();
     await page.locator('#site-styles-panel-tok-basics .ss-changes-toggle').click();
-    await page.locator('#site-styles-panel-tok-basics .ss-review-name', { hasText: /^Brand$/ }).click();
+    await page.locator('#site-styles-panel-tok-basics .ss-review-name', { hasText: /^Brand, go to it$/ }).click();
     await expect.poll(shownSections).toEqual(['Colors']);
     await expect.poll(() => focused('[data-token-id="color.brand"] input.ss-hex')).toBe(true);
     expect(await page.evaluate<boolean>("!!document.activeElement?.closest('#site-styles-panel-tok-color')")).toBe(true);
