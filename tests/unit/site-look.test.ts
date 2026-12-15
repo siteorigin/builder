@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { siteLookVars, variationColors, variationFonts, variationSwatches } from '@catalogue/site-look';
+import { siteLookVars, variationColors, variationFonts, variationHeadingStack, variationSwatches } from '@catalogue/site-look';
 
 const tokens = [
   { id: 'color.background', value: '#ffffff' },
@@ -44,6 +44,23 @@ describe('New Project style look', () => {
     expect(variationSwatches([], { tokens: { 'color.brand': '#8c3b4a' } })).toEqual(['#8c3b4a']);
   });
 
+  it('gives the stack a style sets headings in, through references, and nothing for none (#6723)', () => {
+    expect(variationHeadingStack(tokens)).toBe('serif');
+    expect(variationHeadingStack(tokens, { tokens: { 'font.display': "'Lora', serif" } })).toBe("'Lora', serif");
+    expect(
+      variationHeadingStack([...tokens, { id: 'font.body', value: 'sans-serif' }], { tokens: { 'font.display': { token: 'font.body' } } })
+    ).toBe('sans-serif');
+    expect(
+      variationHeadingStack([...tokens, { id: 'font.body', value: 'sans-serif' }, { id: 'font.alt', value: { token: 'font.body' } }], {
+        tokens: { 'font.display': { token: 'font.alt' } }
+      })
+    ).toBe('sans-serif');
+    // A variation that sets colors alone keeps the theme's heading font; a stack is given trimmed.
+    expect(variationHeadingStack(tokens, night)).toBe('serif');
+    expect(variationHeadingStack(tokens, { tokens: { 'font.display': '  serif  ' } })).toBe('serif');
+    expect(variationHeadingStack(tokens.filter((t) => t.id !== 'font.display'))).toBeUndefined();
+    expect(variationHeadingStack(tokens, { tokens: { 'font.display': '  ' } })).toBeUndefined();
+  });
   it('names the fonts a style sets headings and text in (#5150)', () => {
     const fonts = [
       { family: 'Inter Variable', name: 'Inter', stack: "'Inter Variable', 'Inter', sans-serif" },

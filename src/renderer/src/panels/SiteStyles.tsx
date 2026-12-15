@@ -21,7 +21,7 @@ import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { strongShade, huesDiffer } from '@shared/palette';
-import { toHex6 } from '@shared/color';
+import { parseColor, toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
@@ -29,7 +29,7 @@ import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack, 
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { catalogueVariation, defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
-import { variationSwatches } from '@catalogue/site-look';
+import { variationColors, variationHeadingStack, variationSwatches, type StyleColors } from '@catalogue/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import type { SavedColorScheme, SchemeColors } from '@shared/style-preset';
 import { applyColorScheme, colorSchemeMatches, type ColorSchemeLook } from '@engine/own-color-scheme';
@@ -106,7 +106,15 @@ import { siteMotion } from '@shared/motion';
 import { themeMotion } from '@catalogue/motion';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
-import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
+import {
+  compositeOver,
+  contrastBetween,
+  evaluatePairs,
+  READABLE_TEXT_COLORS,
+  TEXT_CONTRAST,
+  type ContrastPair,
+  type ForegroundSuggestion
+} from '@shared/contrast';
 import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
 import { SiteElementsControls, type ElementLook, type ElementSampleKit } from './SiteElements';
 import './SiteStyles.css';
@@ -1032,7 +1040,8 @@ function StyleVariations({
   inUse,
   startsFrom,
   say,
-  disabled
+  disabled,
+  fontStack
 }: {
   theme: ThemePack;
   state: ProjectState;
@@ -1042,6 +1051,8 @@ function StyleVariations({
   startsFrom: string;
   say: (text: string) => void;
   disabled: boolean;
+  /** A CSS font stack as the editor can draw it (usePreviewStack): the theme's fonts under their private names. */
+  fontStack: (stack: string) => string;
 }) {
   const variations = theme.styleVariations ?? [];
   // The author's own color schemes (#5601) are kept in the personal library on this computer: a live session's guest
@@ -1106,8 +1117,12 @@ function StyleVariations({
     setDialog(null);
     closeMenu();
   }, [barred, closeMenu]);
-  // The site's colors now, as a card shows a look's: what Add scheme keeps.
-  const nowColors = useMemo(() => variationSwatches(effectiveTokens(state)), [state]);
+  // The site's colors now, as a card shows a look's: what Add scheme keeps. And its heading font now, which a scheme of
+  // the author's own keeps, since it sets colors alone.
+  const [nowColors, siteHeading] = useMemo(() => {
+    const now = effectiveTokens(state);
+    return [variationSwatches(now), variationHeadingStack(now)] as const;
+  }, [state]);
   // The scheme the site starts from, chosen again, would record the colors its library entry has now: until it has
   // them (it was updated since, here or in another project), choosing it again is a change, not nothing.
   const recordedScheme = schemes.get(startsFrom);
@@ -1161,6 +1176,8 @@ function StyleVariations({
       toast(done, 'info', undoAction(r));
     }
   };
+  // Each look is sampled as it would paint the site: its heading font, on its own background in its own text color,
+  // beside its colors.
   const looks = [
     {
       id: '',
@@ -1168,6 +1185,8 @@ function StyleVariations({
       description: `${theme.name}'s own colors, fonts and spacing.`,
       preview: undefined as string | undefined,
       colors: variationSwatches(theme.tokens),
+      paint: variationColors(theme.tokens),
+      heading: variationHeadingStack(theme.tokens),
       scheme: undefined as SavedColorScheme | undefined
     },
     ...variations.map((v) => ({
@@ -1176,6 +1195,8 @@ function StyleVariations({
       description: v.description,
       preview: v.preview,
       colors: variationSwatches(theme.tokens, { tokens: v.tokens }),
+      paint: variationColors(theme.tokens, { tokens: v.tokens }),
+      heading: variationHeadingStack(theme.tokens, { tokens: v.tokens }),
       scheme: undefined
     })),
     ...(own ?? []).map((s) => ({
@@ -1184,6 +1205,8 @@ function StyleVariations({
       description: `Your own color scheme${s.from ? `, saved from ${s.from}` : ''}. Choosing it sets ${theme.name}'s colors and keeps your fonts and spacing.`,
       preview: undefined,
       colors: variationSwatches(theme.tokens, { tokens: s.colors }),
+      paint: variationColors(theme.tokens, { tokens: s.colors }),
+      heading: siteHeading,
       scheme: s
     }))
   ];
@@ -1207,7 +1230,23 @@ function StyleVariations({
     : readOnly;
   return (
     <div ref={group} className="ss-variations" role="group" aria-label="Style variations">
-      <div className="ss-eyebrow">Style variations</div>
+      {/* Adding a scheme of one's own is a + by the heading, not a row among the looks it would join. */}
+      <div className="ss-variations-head">
+        <div className="ss-eyebrow">Style variations</div>
+        {showOwn && !held && own && (
+          <Tooltip label="Add scheme" state="Keep the site’s colors now as a scheme of your own, beside the theme’s variations.">
+            <button
+              type="button"
+              className="icon-btn sm ss-variation-add"
+              aria-label="Add scheme"
+              onClick={() => setDialog({ kind: 'add' })}
+              data-variation-add
+            >
+              <Plus aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+      </div>
       <div className="ss-variation-list">
         {looks.map((v) => {
           const selected = lookInUse === v.id;
@@ -1220,6 +1259,8 @@ function StyleVariations({
               description={v.description}
               preview={v.preview}
               colors={v.colors}
+              paint={v.paint}
+              heading={v.heading ? fontStack(v.heading) : undefined}
               selected={selected}
               modified={modified}
               current={selected && startsFrom === v.id && (!v.scheme || startCurrent)}
@@ -1230,8 +1271,15 @@ function StyleVariations({
           );
           if (!v.scheme) return tile;
           const s = v.scheme;
+          // The menu sits at the end of the scheme's row, drawn in the row's own text color.
           return (
-            <div key={v.id} className="ss-own-variation" data-own-scheme={s.name}>
+            <div
+              key={v.id}
+              className="ss-own-variation"
+              data-own-scheme={s.name}
+              data-managed={held ? undefined : ''}
+              style={lookPaint(v.paint)}
+            >
               {tile}
               {!held && (
                 <button
@@ -1247,21 +1295,6 @@ function StyleVariations({
             </div>
           );
         })}
-        {showOwn && !held && own && (
-          <Tooltip state="Keep the site’s colors now as a scheme of your own, beside the theme’s variations.">
-            <button type="button" className="ss-variation ss-variation-add" onClick={() => setDialog({ kind: 'add' })} data-variation-add>
-              <span className="ss-variation-art">
-                <span className="ss-variation-plus" aria-hidden="true">
-                  <Plus />
-                </span>
-              </span>
-              <span className="ss-variation-foot">
-                <span className="ss-variation-name">Add scheme</span>
-                <span className="ss-variation-status" />
-              </span>
-            </button>
-          </Tooltip>
-        )}
       </div>
       {held && <p className="ss-hint ss-variation-held">{held}</p>}
       {menu.node}
@@ -1281,12 +1314,37 @@ function StyleVariations({
   );
 }
 
+/** White, which a site's page shows through a translucent background. */
+const PAGE_WHITE = { r: 255, g: 255, b: 255, a: 1 };
+
+/**
+ * A look's own background and text color, as the CSS variables its row is painted with. A translucent background is
+ * painted as a site's page shows it, over white. One the editor can't resolve (a `var()` of the site's own) can't be
+ * painted here, so the row keeps the editor's face. A scheme of the author's own may pair a text color with a
+ * background it can't be read on, or give one the editor can't resolve: its row's name and menu then take the first
+ * plain ink that reads there, while its swatches still show the colors it has.
+ */
+function lookPaint(paint: StyleColors): React.CSSProperties {
+  const given = paint.background ? resolveCssColor(paint.background) : null;
+  if (!given) return {};
+  const bg = given.a < 1 ? compositeOver(given, PAGE_WHITE) : given;
+  const ink = paint.text ? resolveCssColor(paint.text) : null;
+  // Text is read as it is drawn: a translucent ink over the row's background.
+  const readable = !!ink && contrastBetween(compositeOver(ink, bg), bg) >= TEXT_CONTRAST;
+  const text = readable
+    ? paint.text
+    : (READABLE_TEXT_COLORS.find((c) => contrastBetween(parseColor(c)!, bg) >= TEXT_CONTRAST) ?? '#000000');
+  return { '--look-bg': given.a < 1 ? toHex6(bg) : paint.background, '--look-ink': text } as React.CSSProperties;
+}
+
 function VariationTile({
   theme,
   name,
   description,
   preview,
   colors,
+  paint,
+  heading,
   selected,
   modified,
   current,
@@ -1299,6 +1357,10 @@ function VariationTile({
   description: string;
   preview?: string;
   colors: string[];
+  /** The look's colors by role: its row is painted in its background and text. */
+  paint: StyleColors;
+  /** The stack its "Aa" is drawn in: the look's heading font, as the editor can draw it. */
+  heading?: string;
   selected: boolean;
   modified: boolean;
   /** In use and the one the site starts from: choosing it again would change nothing. */
@@ -1314,13 +1376,14 @@ function VariationTile({
     ? `Restore ${name}. Your site started from it, and some of its styles have changed since; choosing it puts them back and keeps your other changes.`
     : description;
   return (
-    // A name too long for its tile ends in an ellipsis on its one line, and the tooltip says it whole.
+    // A name too long for its row ends in an ellipsis on its one line, and the tooltip says it whole.
     <Tooltip state={state} clipped=".ss-variation-name">
       {/* Choosing the look the site is on again changes nothing, so it does nothing; a changed one is put back as it was,
         and one the site's values only happen to match becomes the one it starts from. */}
       <button
         type="button"
         className="ss-variation"
+        style={lookPaint(paint)}
         data-current={current ? '' : undefined}
         // A changed look is named by what choosing it does, and described by why; its badge says the same to the eye.
         aria-label={modified ? `Restore ${name}` : undefined}
@@ -1336,39 +1399,38 @@ function VariationTile({
         onFocus={(e) => !disabled && e.currentTarget.matches(':focus-visible') && onPoint(true, 'keys')}
         onBlur={() => onPoint(false, 'keys')}
       >
-        {/* The samples' line holds the colours (or the picture) and the check alone, so a changed look's samples keep the
-            shape an unchanged one's have, side by side in the same row of tiles. */}
-        <span className="ss-variation-art" data-shot={shot ? '' : undefined}>
+        {/* One line, on the look's own background: "Aa" in its heading font (or its picture, the same size), its name,
+            its state, then its colors at a fixed width. The check and the badge never show together and share one
+            place, so a change of state never changes the row's height or the swatches' width. */}
+        <span className="ss-variation-sample" aria-hidden="true">
           {shot ? (
             <img src={shot} alt="" draggable={false} />
           ) : (
-            <span className="ss-variation-dots" aria-hidden="true">
-              {colors.map((c, i) => (
-                <span key={i} style={{ background: c }} />
-              ))}
+            <span className="ss-variation-aa" style={heading ? { fontFamily: heading } : undefined}>
+              Aa
             </span>
           )}
+        </span>
+        <span className="ss-variation-name">{name}</span>
+        {/* Changed at rest, Restore once pointed at or focused: what a press will do, said before it is pressed. Both words
+            hold the badge's place, so the swap never moves anything. */}
+        <span className="ss-variation-status">
           {selected && (
             <span className="ss-variation-mark" aria-hidden="true">
               <Check />
             </span>
           )}
+          {modified && (
+            <span className="badge ss-variation-badge" aria-hidden="true">
+              <span className="ss-variation-badge-said">Changed</span>
+              <span className="ss-variation-badge-act">Restore</span>
+            </span>
+          )}
         </span>
-        {/* The name keeps a whole line of its own, never broken inside a word, and the status has the other line, which
-            every tile keeps a badge tall, changed or not, so a change of state never changes a tile's height or moves
-            the controls below. A changed look's status comes first, above its name, which may be cut short. Changed at
-            rest, Restore once pointed at or focused: what a press will do, said before it is pressed. Both words hold
-            the badge's place, so the swap never moves anything. */}
-        <span className={`ss-variation-foot${modified ? ' is-changed' : ''}`}>
-          <span className="ss-variation-name">{name}</span>
-          <span className="ss-variation-status">
-            {modified && (
-              <span className="badge ss-variation-badge" aria-hidden="true">
-                <span className="ss-variation-badge-said">Changed</span>
-                <span className="ss-variation-badge-act">Restore</span>
-              </span>
-            )}
-          </span>
+        <span className="ss-variation-dots" aria-hidden="true">
+          {colors.map((c, i) => (
+            <span key={i} style={{ background: c }} />
+          ))}
         </span>
       </button>
     </Tooltip>
@@ -4447,7 +4509,15 @@ function ThemedSiteStyles() {
               )
             }
           />
-          <StyleVariations theme={theme} state={st} inUse={lookInUse} startsFrom={start?.id ?? ''} say={say} disabled={!!snap.readOnly} />
+          <StyleVariations
+            theme={theme}
+            state={st}
+            inUse={lookInUse}
+            startsFrom={start?.id ?? ''}
+            say={say}
+            disabled={!!snap.readOnly}
+            fontStack={shownStack}
+          />
         </div>
         <div className="ss-pane-body">
           <div className="ss-group">
