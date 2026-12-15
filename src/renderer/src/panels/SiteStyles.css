@@ -223,8 +223,11 @@
     font-size: 13px;
     text-align: start;
   }
+  /* Hover lifts the row and keeps its 3:1 edge, so a row on the panel's own color never fades into it. */
   .ss-variation:hover:not(:disabled, [aria-disabled='true']) {
-    box-shadow: var(--card-ring-hover);
+    box-shadow:
+      0 0 0 1px var(--border-control),
+      0 6px 16px -10px rgb(0 0 0 / 0.35);
   }
   .ss-variation:focus-visible {
     outline: 2px solid var(--focus);
@@ -359,6 +362,12 @@
   .ss-own-menu[aria-expanded='true'] {
     background: color-mix(in srgb, var(--look-ink, var(--text)) 12%, transparent);
     color: var(--look-ink, var(--text));
+  }
+  /* Focused by the keys, the menu takes the editor's own face inside its ring, so the ring shows on a row of any color,
+     the focus color's included. */
+  .ss-own-menu:focus-visible {
+    background: var(--raised);
+    color: var(--text);
   }
   .ss-variation-held {
     margin: 0;

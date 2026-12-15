@@ -4,13 +4,14 @@
  * the author's changes. Each look is a row that samples it (#6723): "Aa" in its heading font, on its own background,
  * beside its colors, one height whatever its state.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { themeFontSampleFace } from '@catalogue/fonts';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -28,9 +29,12 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SiteStyles } from ${src('renderer/src/panels/SiteStyles')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  // The theme's fonts load in the editor as the app loads them, so a look's "Aa" draws in its own heading font (#6723).
+  `import { startEditorFonts } from ${src('renderer/src/lib/editor-fonts')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   `import { setTokenPreviewSink } from ${src('renderer/src/lib/token-preview')};`,
   'registerPacks(window.__packs);',
+  'startEditorFonts();',
   // What the canvas is told of the looks pointed at and chosen (#4594): each message, with the brand colour it shows.
   'window.told = [];',
   "const brand = (rules) => rules.flatMap((r) => r.decls).find(([n]) => n === '--so-color-brand')?.[1] ?? null;",
@@ -57,6 +61,11 @@ const BRIDGE = `
       if (path === 'project.apply') return (window.applied.push(args[0]), Promise.resolve(window.answer));
       // The personal style library (#5601): what window.library holds.
       if (path === 'project.savedStyles') return Promise.resolve(window.library);
+      // A theme font's face, as main reads it from the pack: the ones window.__faces holds.
+      if (path === 'project.themeFontFace') {
+        const face = window.__faces[String(args[0]).toLowerCase()];
+        return Promise.resolve(face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null);
+      }
       return Promise.resolve(undefined);
     }
   });
@@ -108,6 +117,22 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
   let page: Page;
   let errors: string[];
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  // Foundation's heading fonts, from the pack's own files: Fraunces (its own, Night's and Terracotta's), Inter
+  // (Monochrome's) and Lora (Harbour's).
+  const foundation = listThemes().find((t) => t.id === 'foundation')!;
+  const faces = JSON.stringify(
+    Object.fromEntries(
+      foundation.fonts
+        .filter((f) => /^(Fraunces|Inter|Lora) Variable$/.test(f.family))
+        .map((font) => {
+          const face = themeFontSampleFace(font)!;
+          return [
+            font.family.toLowerCase(),
+            { bytes: readFileSync(resolve('resources/packs/foundation', face.file)).toString('base64'), weight: face.weight }
+          ];
+        })
+    )
+  );
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -128,7 +153,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${faces};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -161,72 +186,81 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     expect(await pressed()).toEqual(['Foundation default']);
   });
 
-  /** A row's box, its sample's, and the computed paint and font of its parts. */
-  const rowOf = (name: string | RegExp) =>
+  type Box = { top: number; bottom: number; left: number; right: number; height: number; width: number };
+  type Row = { row: Box; sample: Box; name: Box; status: Box; dots: Box; background: string; ink: string; font: string; nameFont: string };
+  /** A row's boxes, and the computed paint and fonts of its parts, read in the page. */
+  const rowOf = (name: string | RegExp): Promise<Row> =>
     group()
       .getByRole('button', { name })
-      .evaluate((row) => {
-        type Box = { top: number; bottom: number; height: number; width: number };
-        type El = { getBoundingClientRect(): Box; querySelector(s: string): El | null };
-        const view = (row as unknown as { ownerDocument: { defaultView: { getComputedStyle(e: unknown): Record<string, string> } } })
-          .ownerDocument.defaultView;
-        const el = row as unknown as El;
-        const box = (e: El | null) => {
-          const r = e!.getBoundingClientRect();
-          return { top: r.top, bottom: r.bottom, height: r.height, width: r.width };
-        };
-        return {
-          row: box(el),
-          sample: box(el.querySelector('.ss-variation-sample')),
-          dots: box(el.querySelector('.ss-variation-dots')),
-          background: view.getComputedStyle(el).backgroundColor,
-          ink: view.getComputedStyle(el.querySelector('.ss-variation-name')).color,
-          font: view.getComputedStyle(el.querySelector('.ss-variation-aa')).fontFamily
-        };
-      });
+      .evaluate(
+        new Function(
+          'row',
+          `const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width }; };
+           const css = (e) => getComputedStyle(e);
+           const part = (s) => row.querySelector(s);
+           return { row: box(row), sample: box(part('.ss-variation-sample')), name: box(part('.ss-variation-name')),
+             status: box(part('.ss-variation-status')), dots: box(part('.ss-variation-dots')), background: css(row).backgroundColor,
+             ink: css(part('.ss-variation-name')).color, font: css(part('.ss-variation-aa')).fontFamily,
+             nameFont: css(part('.ss-variation-name')).fontFamily };`
+        ) as (row: unknown) => Row
+      );
+  /** The CSS of a colour as the page computes it ("#111614" as "rgb(17, 22, 20)"). */
+  const rgb = (hex: string) => {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+  };
+  /** The private name a theme font draws under in the editor, once its face has loaded. */
+  const themeAlias = /^__so-theme-\d+/;
 
   it('shows each look as a row on its own background, with "Aa" in its heading font beside its colors', async () => {
     await call('mount', created());
     await expect.poll(pressed).toEqual(['Foundation default']);
-    const theme = listThemes().find((t) => t.id === 'foundation')!;
-    const night = await rowOf(/^Night/);
-    // Night reads as dark: its own background, in its own text color.
-    expect(night.background).toBe('rgb(17, 22, 20)');
-    expect(night.ink).toBe('rgb(236, 235, 229)');
-    expect(night.font).toMatch(/^"?Fraunces Variable/);
-    // Monochrome's "Aa" is sans-serif, Harbour's in Lora.
-    expect((await rowOf(/^Monochrome/)).font).toMatch(/^"?Inter Variable.*sans-serif$/);
-    expect((await rowOf(/^Harbour/)).font).toMatch(/^"?Lora Variable/);
-    // Every row is one height, with its content centred: as much room above it as below.
-    const rows = await Promise.all(
-      ['Foundation default', ...theme.styleVariations!.map((v) => v.name)].map((n) => rowOf(new RegExp(`^${n}`)))
-    );
-    expect(new Set(rows.map((r) => Math.round(r.row.height)))).toEqual(new Set([48]));
-    for (const r of rows) {
-      expect(r.sample.top - r.row.top).toBeCloseTo(r.row.bottom - r.sample.bottom, 0);
-      expect(Math.round(r.dots.width)).toBe(52);
+    const looks = [{ id: '', name: 'Foundation default', tokens: {} as Record<string, unknown> }, ...foundation.styleVariations!];
+    const value = (tokens: Record<string, unknown>, id: string) =>
+      (tokens[id] ?? foundation.tokens.find((t) => t.id === id)!.value) as string;
+    // Each heading font draws in the face the editor loaded for it, under its private name.
+    await expect.poll(async () => (await rowOf(/^Harbour/)).font).toMatch(themeAlias);
+    const rows = new Map<string, Row>();
+    for (const look of looks) rows.set(look.name, await rowOf(new RegExp(`^${look.name}`)));
+    const aliasOf = (name: string) => rows.get(name)!.font.match(themeAlias)?.[0];
+    // Every row is painted in its look's own background and text color; Night reads as dark.
+    for (const look of looks) {
+      expect(rows.get(look.name)!.background, look.name).toBe(rgb(value(look.tokens, 'color.background')));
+      expect(rows.get(look.name)!.ink, look.name).toBe(rgb(value(look.tokens, 'color.text')));
     }
-    // The space between rows is narrower than the gap above Brand color, and the heading sits nearer its rows than the
-    // theme card above it.
-    const gaps = await page.evaluate(() => {
-      const top = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-      const rows = [...document.querySelectorAll('.ss-variation')].map((r) => r.getBoundingClientRect());
-      const head = top('.ss-variations-head');
-      const card = top('.ss-intro > :first-child');
-      const intro = top('.ss-intro');
-      const body = top('.ss-intro + .ss-pane-body > :first-child');
-      return {
-        between: rows[1].top - rows[0].bottom,
-        aboveHead: head.top - card.bottom,
-        belowHead: rows[0].top - head.bottom,
-        aboveDivider: intro.bottom - rows.at(-1)!.bottom,
-        belowDivider: body.top - intro.bottom
-      };
-    });
+    expect(rows.get('Night')!.background).toBe('rgb(17, 22, 20)');
+    // "Aa" is in the look's heading font: Fraunces for the default, Night and Terracotta, Inter for Monochrome and Lora
+    // for Harbour; the name stays in the editor's own font.
+    for (const look of looks) expect(aliasOf(look.name), look.name).toBeDefined();
+    expect(new Set(['Foundation default', 'Night', 'Terracotta'].map(aliasOf)).size).toBe(1);
+    expect(new Set([aliasOf('Night'), aliasOf('Monochrome'), aliasOf('Harbour')]).size).toBe(3);
+    expect(rows.get('Monochrome')!.font).toMatch(/sans-serif$/);
+    for (const row of rows.values()) expect(row.nameFont).not.toMatch(themeAlias);
+    // Every row is one height, its parts centred in it with as much room above as below, and its colors one width.
+    for (const [name, r] of rows) {
+      expect(Math.round(r.row.height), name).toBe(48);
+      for (const part of [r.sample, r.name, r.dots])
+        expect((part.top + part.bottom) / 2, name).toBeCloseTo((r.row.top + r.row.bottom) / 2, 0);
+      expect(r.sample.top - r.row.top, name).toBeCloseTo(r.row.bottom - r.sample.bottom, 0);
+      expect(Math.round(r.dots.width), name).toBe(52);
+    }
+    // 24px above the heading and 8px under it, 8px between rows, and 20px on each side of the divider above Brand
+    // color (the divider being the intro's 1px border).
+    const gaps = await page.evaluate<Record<string, number>>(`(() => {
+      const box = (e) => e.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('.ss-variation')].map(box);
+      const head = box(document.querySelector('.ss-variations-head'));
+      const card = box(document.querySelector('.ss-intro > :first-child'));
+      const intro = box(document.querySelector('.ss-intro'));
+      const body = box(document.querySelector('.ss-intro + .ss-pane-body > :first-child'));
+      return { between: rows[1].top - rows[0].bottom, aboveHead: head.top - card.bottom, belowHead: rows[0].top - head.bottom,
+        aboveDivider: intro.bottom - 1 - rows.at(-1).bottom, belowDivider: body.top - intro.bottom };
+    })()`);
     expect(gaps.between).toBeCloseTo(8, 0);
-    expect(gaps.aboveHead).toBeGreaterThan(gaps.belowHead);
-    expect(gaps.aboveDivider).toBeGreaterThan(gaps.between);
-    expect(gaps.belowDivider).toBeGreaterThan(gaps.between);
+    expect(gaps.aboveHead).toBeCloseTo(24, 0);
+    expect(gaps.belowHead).toBeCloseTo(8, 0);
+    expect(gaps.aboveDivider).toBeCloseTo(20, 0);
+    expect(gaps.belowDivider).toBeCloseTo(20, 0);
   });
 
   it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
@@ -241,25 +275,41 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
           tiles.map((t) => Math.round((t as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
         );
     const before = await tileHeights();
+    const dotsWidth = async (name: string | RegExp) =>
+      (await group().getByRole('button', { name }).locator('.ss-variation-dots').boundingBox())!.width;
+    const terracottaDots = await dotsWidth(/^Terracotta/);
+    // In use, its check sits between its name and its colors.
+    const inUse = await rowOf(/^Terracotta/);
+    expect(inUse.status.left).toBeGreaterThanOrEqual(inUse.name.right);
+    expect(inUse.status.right).toBeLessThanOrEqual(inUse.dots.left);
     await call('show', state);
     await expect.poll(pressed).toEqual([]);
     // It is named by what choosing it does, and described as changed since; its badge says Changed at rest.
     const changed = group().getByRole('button', { name: 'Restore Terracotta', description: /^Changed since your site started from it\./ });
     expect(await changed.locator('.ss-variation-badge-said').textContent()).toBe('Changed');
     expect(await changed.locator('.ss-variation-badge-act').textContent()).toBe('Restore');
-    // The badge is under the name, not on the samples' line, so a changed look's colours keep the shape an unchanged one's have.
+    // A changed look's colours keep the shape an unchanged one's have.
     const sample = async (name: string | RegExp) =>
       (await group().getByRole('button', { name }).locator('.ss-variation-dots > span').first().boundingBox())!.width;
     expect(await sample('Restore Terracotta')).toBeCloseTo(await sample(/^Night/), 0);
-    // The badge has a line of its own under the name, which every tile keeps: the tiles stay one height, changed or
-    // not, and each name keeps its one line, never broken inside a word.
+    // The rows stay one height, changed or not, and each name keeps its one line, never broken inside a word.
     const heights = await tileHeights();
     expect(new Set(heights).size).toBe(1);
     expect(heights).toEqual(before);
-    // The badge takes the check's place between the name and the colors: the colors keep their width.
-    const dotsWidth = async (name: string | RegExp) =>
-      (await group().getByRole('button', { name }).locator('.ss-variation-dots').boundingBox())!.width;
+    // The badge takes the check's place between the name and the colors, and the colors keep their width: the same
+    // as before the change, and as an unchanged look's.
+    expect(await dotsWidth('Restore Terracotta')).toBeCloseTo(terracottaDots, 0);
     expect(await dotsWidth('Restore Terracotta')).toBeCloseTo(await dotsWidth(/^Night/), 0);
+    const restoring = await rowOf('Restore Terracotta');
+    expect(restoring.status.left).toBeGreaterThanOrEqual(restoring.name.right);
+    expect(restoring.status.right).toBeLessThanOrEqual(restoring.dots.left);
+    // Changed at rest, Restore once pointed at.
+    expect(await changed.locator('.ss-variation-badge-said').isVisible()).toBe(true);
+    expect(await changed.locator('.ss-variation-badge-act').isVisible()).toBe(false);
+    await changed.hover();
+    await expect.poll(() => changed.locator('.ss-variation-badge-act').isVisible()).toBe(true);
+    expect(await changed.locator('.ss-variation-badge-said').isVisible()).toBe(false);
+    await page.mouse.move(390, 890);
     const lines = await group()
       .locator('.ss-variation-name')
       .evaluateAll((names) =>
@@ -445,11 +495,19 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     const ops = () => page.evaluate<{ operations: EditOperation[] }[]>('window.applied');
 
     it('lists the theme’s schemes after its variations, with Add scheme by the heading, and leaves out saved styles and other themes’', async () => {
+      // Schemes whose text can't be read on their background: a pale ink, a nearly clear one, and a dark one on dark.
       const faint = scheme('Faint', '#0a7a8f', 'ss_cccccccccccccccc');
-      faint.colors['color.text'] = '#f4f4f0';
+      (faint.colors as Record<string, unknown>)['color.text'] = '#f4f4f0';
+      const ghost = scheme('Ghost', '#0a7a8f', 'ss_dddddddddddddddd');
+      (ghost.colors as Record<string, unknown>)['color.text'] = 'rgb(0 0 0 / 8%)';
+      const dusk = scheme('Dusk', '#0a7a8f', 'ss_eeeeeeeeeeeeeeee');
+      (dusk.colors as Record<string, unknown>)['color.background'] = '#101418';
+      (dusk.colors as Record<string, unknown>)['color.text'] = '#202428';
       await withLibrary([
         scheme('Coast', '#0a7a8f'),
         faint,
+        ghost,
+        dusk,
         { ...scheme('Elsewhere', '#000000', 'ss_aaaaaaaaaaaaaaaa'), theme: { id: 'other', name: 'Other' } },
         {
           id: 'ss_bbbbbbbbbbbbbbbb',
@@ -459,10 +517,10 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
           styles: { overrides: {}, themeTokens: {}, custom: [] }
         }
       ]);
-      await call('mount', created());
+      await call('mount', created('harbour'));
       await expect
         .poll(() => group().locator('.ss-variation-name').allTextContents())
-        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Faint']);
+        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Faint', 'Ghost', 'Dusk']);
       // Its samples are its colors, as a variation's are; it keeps the tiles' one height.
       const dots = await tile('Coast')
         .locator('.ss-variation-dots > span')
@@ -475,15 +533,31 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
         );
       expect(new Set(heights).size).toBe(1);
       expect(await group().getByRole('button', { name: 'Manage Coast' }).getAttribute('aria-haspopup')).toBe('menu');
-      // A scheme whose text can't be read on its background names itself in a plain ink that can, keeping its colors.
+      // A scheme whose text can't be read on its background names itself in the first plain ink that can, its swatches
+      // keeping the colors it has.
+      expect((await rowOf(/^Coast/)).ink).toBe(rgb(theme.tokens.find((t) => t.id === 'color.text')!.value as string));
       expect((await rowOf(/^Faint/)).ink).toBe('rgb(20, 24, 26)');
-      // A scheme sets colors alone, so its "Aa" is the site's heading font now.
-      expect((await rowOf(/^Coast/)).font).toMatch(/^"?Fraunces Variable/);
+      expect((await rowOf(/^Ghost/)).ink).toBe('rgb(20, 24, 26)');
+      expect((await rowOf(/^Dusk/)).ink).toBe('rgb(255, 255, 255)');
+      const faintDots = await tile('Faint')
+        .locator('.ss-variation-dots > span')
+        .evaluateAll((spans) => spans.map((d) => (d as unknown as { style: { background: string } }).style.background));
+      expect(faintDots).toContain('rgb(244, 244, 240)');
+      // A scheme sets colors alone, so its "Aa" is the site's heading font now: Harbour's Lora, then Monochrome's Inter.
+      await expect.poll(async () => (await rowOf(/^Coast/)).font).toMatch(themeAlias);
+      expect((await rowOf(/^Coast/)).font).toBe((await rowOf(/^Harbour/)).font);
+      await call('show', created('mono'));
+      await expect.poll(pressed).toEqual(['Monochrome']);
+      await expect.poll(async () => (await rowOf(/^Coast/)).font).toBe((await rowOf(/^Monochrome/)).font);
+      expect((await rowOf(/^Coast/)).font).not.toBe((await rowOf(/^Harbour/)).font);
       // Add scheme is a + on the heading's line, outside the list of looks, reached and pressed by the keys.
       const add = group().getByRole('button', { name: 'Add scheme', exact: true });
-      expect(await add.evaluate((b) => !!b.closest('.ss-variations-head'))).toBe(true);
+      expect(await group().locator('.ss-variations-head [data-variation-add]').count()).toBe(1);
       expect(await group().locator('.ss-variation-list [data-variation-add]').count()).toBe(0);
-      await add.focus();
+      expect(await add.locator('svg').count()).toBe(1);
+      await tile('Foundation default').focus();
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(() => page.evaluate<boolean>("document.activeElement?.hasAttribute('data-variation-add') ?? false")).toBe(true);
       await page.keyboard.press('Enter');
       await page.locator('[data-testid="color-scheme-dialog"] [data-scheme-name]').waitFor();
       await page.keyboard.press('Escape');
@@ -501,8 +575,17 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await call('mount', edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
       await expect.poll(() => group().locator('[data-own-scheme]').count()).toBe(1);
       const name = group().locator('[data-own-scheme] .ss-variation-name');
-      expect(await name.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
       expect(await name.textContent()).toBe(long);
+      expect(
+        await page.evaluate<[boolean, string]>(
+          `(() => { const n = document.querySelector('[data-own-scheme] .ss-variation-name'); return [n.scrollWidth > n.clientWidth, getComputedStyle(n).textOverflow]; })()`
+        )
+      ).toEqual([true, 'ellipsis']);
+      // Its tooltip, opened from the keys, says the name whole.
+      await tile(long).focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect.poll(() => page.locator('[data-radix-popper-content-wrapper]').textContent()).toContain(long);
       const heights = await group()
         .locator('.ss-variation')
         .evaluateAll((tiles) =>
@@ -510,24 +593,24 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
         );
       expect(new Set(heights)).toEqual(new Set([48]));
       // The changed look's badge and the menu at the end of the scheme's row fit inside their rows.
-      const fits = await page.evaluate(() =>
-        ['.ss-variation-badge', '.ss-own-menu'].map((s) => {
-          const el = document.querySelector(s)!;
-          const row = (el.closest('.ss-own-variation') ?? el.closest('.ss-variation'))!.getBoundingClientRect();
-          const r = el.getBoundingClientRect();
-          return r.left >= row.left && r.right <= row.right && r.top >= row.top && r.bottom <= row.bottom;
-        })
-      );
-      expect(fits).toEqual([true, true]);
+      // The menu clear of the swatches, at the end of the scheme's row.
+      const fits = await page.evaluate<boolean[]>(`(() => {
+        const box = (e) => e.getBoundingClientRect();
+        const inside = (r, row) => r.left >= row.left && r.right <= row.right && r.top >= row.top && r.bottom <= row.bottom;
+        const badge = document.querySelector('.ss-variation-badge');
+        const menu = document.querySelector('.ss-own-menu');
+        const own = menu.closest('.ss-own-variation');
+        return [inside(box(badge), box(badge.closest('.ss-variation'))), inside(box(menu), box(own)),
+          box(menu).left >= box(own.querySelector('.ss-variation-dots')).right];
+      })()`);
+      expect(fits).toEqual([true, true, true]);
       // The menu is drawn in the row's own text color.
-      const menuInk = await group()
-        .getByRole('button', { name: `Manage ${long}` })
-        .evaluate(
-          (b) =>
-            (b as unknown as { ownerDocument: { defaultView: Window } }).ownerDocument.defaultView.getComputedStyle(b as unknown as Element)
-              .color
-        );
+      const menuInk = await page.evaluate<string>("getComputedStyle(document.querySelector('.ss-own-menu')).color");
       expect(menuInk).toBe((await rowOf(new RegExp(`^${long}`))).ink);
+      // And in use, the narrowest row keeps its height.
+      await call('show', created('terracotta'));
+      await expect.poll(pressed).toEqual(['Terracotta']);
+      expect(Math.round((await rowOf(/^Terracotta/)).row.height)).toBe(48);
     });
 
     it('marks a scheme in use over the theme’s own look when they differ only in a color no variation sets', async () => {
@@ -608,6 +691,10 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await expect.poll(() => group().locator('[data-variation-add]').count()).toBe(0);
       expect(await group().getByRole('button', { name: 'Manage Coast' }).count()).toBe(0);
       expect(await tile('Coast').isDisabled()).toBe(true);
+      // Unavailable is drawn as the neutral disabled face, not the look's own (the tooltip keeps it focusable with
+      // aria-disabled).
+      expect(await tile('Night').getAttribute('aria-disabled')).toBe('true');
+      expect((await rowOf(/^Night/)).background).not.toBe('rgb(17, 22, 20)');
       expect(await group().locator('.ss-variation-held').textContent()).toBe('This project is open in another window.');
     });
 

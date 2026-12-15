@@ -107,6 +107,7 @@ import { themeMotion } from '@catalogue/motion';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import {
+  compositeOver,
   contrastBetween,
   evaluatePairs,
   READABLE_TEXT_COLORS,
@@ -1314,18 +1315,21 @@ function StyleVariations({
 }
 
 /**
- * A look's own background and text color, as the CSS variables its row is painted with; the editor's where it sets
- * none. A scheme of the author's own may pair a text color with a background it can't be read on: its row's name and
- * menu then take the first plain ink that reads there, while its swatches still show the colors it has.
+ * A look's own background and text color, as the CSS variables its row is painted with. A background the editor can't
+ * read on its own (a `var()` of the site's, a `color-mix()`, a translucent one) can neither be painted here nor judged,
+ * so the row keeps the editor's face. A scheme of the author's own may pair a text color with a background it can't be
+ * read on, or give one the editor can't read: its row's name and menu then take the first plain ink that reads there,
+ * while its swatches still show the colors it has.
  */
 function lookPaint(paint: StyleColors): React.CSSProperties {
-  const bg = paint.background && parseColor(paint.background);
-  const ink = paint.text && parseColor(paint.text);
-  let text = paint.text;
-  if (bg && ink && contrastBetween(ink, bg) < TEXT_CONTRAST) {
-    // In the order the palette prefers them (white, the site's ink, black), as a brand's text color is chosen.
-    text = READABLE_TEXT_COLORS.find((c) => contrastBetween(parseColor(c)!, bg) >= TEXT_CONTRAST) ?? '#000000';
-  }
+  const bg = paint.background ? parseColor(paint.background) : null;
+  if (!bg || bg.a < 1) return {};
+  const ink = paint.text ? parseColor(paint.text) : null;
+  // Text is read as it is drawn: a translucent ink over the row's background.
+  const readable = !!ink && contrastBetween(compositeOver(ink, bg), bg) >= TEXT_CONTRAST;
+  const text = readable
+    ? paint.text
+    : (READABLE_TEXT_COLORS.find((c) => contrastBetween(parseColor(c)!, bg) >= TEXT_CONTRAST) ?? '#000000');
   return { '--look-bg': paint.background, '--look-ink': text } as React.CSSProperties;
 }
 
