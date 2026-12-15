@@ -160,7 +160,7 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       const slot = n.slot;
       if (list)
         return void out.push(
-          `outline: ${at} places the slot “${short(String(slot))}” inside a repeat; a slot is placed outside every repeat, where it shows once.`
+          `outline: ${at} places ${typeof slot === 'string' ? `the slot “${short(slot)}”` : 'a slot'} inside a repeat; a slot is placed outside every repeat, where it shows once.`
         );
       if (typeof slot !== 'string' || !own(declared, slot))
         return void out.push(

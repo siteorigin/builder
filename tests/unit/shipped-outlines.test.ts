@@ -603,7 +603,8 @@ describe('a section whose outline places its slot (#6714)', () => {
     expect(audit(hero)).toEqual([]);
     expect(unrenderedSlots(hero)).toEqual([]);
     // Rendered unguarded, optionally, as well; and before the buttons, where its outline places it there too.
-    expect(audit({ ...hero, source: hero.source!.replace(OUTLET, '{@render slot_supplement?.()}') })).toEqual([]);
+    const optional = { ...hero, source: hero.source!.replace(OUTLET, '{@render slot_supplement?.()}') };
+    expect([...audit(optional), ...unrenderedSlots(optional)]).toEqual([]);
     expect(audit(slotted(foundationHero(), true))).toEqual([]);
     // A slot whose name is no identifier, rendered by the snippet the generator names for it.
     const dashed = structuredClone(hero);

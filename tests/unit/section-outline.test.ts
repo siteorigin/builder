@@ -55,6 +55,12 @@ describe('the outline a code section declares', () => {
       withSlots
     ],
     ['a slot node naming none', root([{ kind: 'slot', id: 's' } as never]), /places no slot/, withSlots],
+    [
+      'a slot naming no text inside a repeat',
+      root([slot('aside'), slot('extra'), repeat([{ kind: 'slot', id: 's', slot: { toString: null } } as never])]),
+      /places a slot inside a repeat/,
+      withSlots
+    ],
     ['a slot node with children', root([{ ...slot('aside'), children: [] } as never, slot('extra')]), /unknown key “children”/, withSlots],
     [
       'a slot shown on a property the component has not',
