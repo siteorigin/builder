@@ -190,8 +190,12 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
   const refuseBrand = async () => {
     await route('openSiteStyles()');
     await poll(dockShows).toBe('Site styles');
-    const tab = page!.locator('#dock-panel-styles #site-styles-tab-tok-basics');
-    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+    // Basics, chosen from the list of kinds of style (#6719), back to the list first if another is open.
+    if (!(await page!.locator('#dock-panel-styles #site-styles-section-tok-basics').isVisible())) {
+      const back = page!.locator('#dock-panel-styles .ss-section:not([hidden]) .ss-back');
+      if (await back.count()) await back.click();
+      await page!.locator('#dock-panel-styles #site-styles-row-tok-basics').click();
+    }
     const saved = await brandSaved();
     await brand().fill(TYPED);
     await brand().press('Tab');
@@ -232,6 +236,22 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await question().getByRole('button', { name: 'Keep editing' }).click();
     await poll(() => page!.evaluate('window.__left')).toBe(false);
     await expectBackOnBrand(saved);
+  });
+
+  it('opens Basics again for Keep editing when Site styles shows another of its sections (#6719)', async () => {
+    await open();
+    const saved = await refuseBrand();
+    // Back to the list, then Colors: Basics, with Brand's text in it, is out of sight inside the panel.
+    await page!.locator('#dock-panel-styles #site-styles-back-tok-basics').click();
+    await page!.locator('#dock-panel-styles #site-styles-row-tok-color').click();
+    await poll(() => page!.locator('#dock-panel-styles #site-styles-section-tok-color').isVisible()).toBe(true);
+    expect(await brand().isVisible()).toBe(false);
+    expect(await brand().inputValue()).toBe(TYPED);
+    await page!.evaluate('window.__leave()');
+    await question().getByRole('button', { name: 'Keep editing' }).click();
+    await poll(() => page!.evaluate('window.__left')).toBe(false);
+    await expectBackOnBrand(saved);
+    expect(await page!.locator('#dock-panel-styles #site-styles-section-tok-color').isVisible()).toBe(false);
   });
 
   it('reaches Brand when the right panel was hidden altogether', async () => {

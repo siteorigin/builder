@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('theme switch capture: set DESIGN_CAPTURE=1 to run');
@@ -24,7 +24,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-theme-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const written = [];
 
 // ---- Installed packs: Atelier (a real third theme) and one that cannot be read ----
@@ -128,7 +128,7 @@ const openStyles = async (preview = true) => {
   if (preview) await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 120000 });
   else await win.locator('.editor').getByText('Preview unavailable').first().waitFor({ timeout: 60000 });
   await pause(1500);
-  await showRightPanel(win, 'styles');
+  await showStylesSection(win, 'tok-basics');
   await pause(800);
   await scrollTo(0);
 };

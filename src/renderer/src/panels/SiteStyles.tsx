@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Check, CircleAlert, Ellipsis, Eye, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Eye, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, GraphNode, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS, type ElementDefaultTag } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
@@ -85,26 +85,14 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
-import {
-  Disclosure,
-  DisclosureMark,
-  DraftInput,
-  Facts,
-  Field,
-  InfoTip,
-  Segmented,
-  Spinner,
-  Tabs,
-  openSection,
-  useMenu
-} from '../components/ui';
+import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, openSection, useMenu } from '../components/ui';
 import { onEditorEscape, Tooltip } from '../components/Tooltip';
 import { isRemoteShell } from '../lib/remote-session';
 import { projectDisplayName } from '@shared/project-name';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
-import { usePanelHidden, useShownValue } from '../lib/hideable';
+import { RevealPanel, usePanelHidden, useShownValue } from '../lib/hideable';
 import { OwnStyleList } from './OwnStyleList';
 import { CustomTokens } from './CustomTokens';
 import { PersonalStyles } from './PersonalStyles';
@@ -216,10 +204,10 @@ const COLOR_GROUPS: Array<{ label: string; ids: string[] }> = [
 ];
 
 /**
- * The tabs under the panel's header, one for each kind of style, each showing its own panel. Their ids are what the
- * rest of the editor opens them by (`openSection('tok-color', …)`).
+ * The kinds of style, in the order the panel lists them, each opening a section of its own. Their ids are what the rest
+ * of the editor opens them by (`openSection('tok-color', …)`).
  */
-const TABS = [
+const SECTIONS = [
   { id: 'tok-basics', label: 'Basics' },
   { id: 'tok-color', label: 'Colors' },
   { id: 'tok-text', label: 'Text' },
@@ -229,96 +217,32 @@ const TABS = [
   { id: 'tok-motion', label: 'Motion' },
   { id: 'tok-custom', label: 'Yours' }
 ];
-/** The tabs for a theme: Buttons only when it declares a button style. */
-const tabsFor = (buttons: boolean) => (buttons ? TABS : TABS.filter((t) => t.id !== 'tok-buttons'));
-/** The ids the tabs and their panels are named from (`site-styles-tab-tok-color`, `site-styles-panel-tok-color`). */
-const TAB_ID = 'site-styles';
-/** The tab last shown, so the panel opens where the owner left it. */
-const TAB_KEY = 'site-styles:tab';
-const readTab = (): string => {
-  try {
-    return localStorage.getItem(TAB_KEY) ?? TABS[0].id;
-  } catch {
-    return TABS[0].id;
-  }
-};
-const keepTab = (id: string) => {
-  try {
-    localStorage.setItem(TAB_KEY, id);
-  } catch {
-    // Not kept: the panel opens on Basics next time.
-  }
-};
-/** The tab shown in the panel `el` is in: where focus goes when the control it was on has gone. */
-const shownTabOf = (el: Element | null) =>
-  el?.closest('.ss-frame')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
-
-/** The least space each side of a tab's word on one row (11px between words), and the most (16px). */
-const TAB_PAD_MIN = 5.5;
-const TAB_PAD = 8;
+/** The sections for a theme: Buttons only when it declares a button style. */
+const sectionsFor = (buttons: boolean) => (buttons ? SECTIONS : SECTIONS.filter((t) => t.id !== 'tok-buttons'));
 /**
- * How the tabs lay out in their band, worked out from the labels as drawn (their font, its size, any spacing a reader
- * sets), so a wider system font or larger text never squeezes them: one row while every word keeps at least 11px from
- * the next, else two rows in columns (four over four, or four over three without Buttons), even where the widest word
- * allows and fitted to the words where it doesn't, else rows of whole tabs.
- * The tablist gets `data-fit` and the widths its rules lay the row and the columns out by (SiteStyles.css). It is
- * measured again when the panel's width changes or a word's does (a font or spacing change), never on the band's own
- * height, which the layout it sets decides.
+ * The ids each section's parts are named from: its row in the list (`site-styles-row-tok-color`), the section
+ * (`site-styles-section-tok-color`), its back button, its heading and its scrolling pane (`site-styles-panel-tok-color`).
  */
-function useTabFit(frame: React.RefObject<HTMLDivElement | null>, count: number) {
-  useLayoutEffect(() => {
-    const view = frame.current;
-    const list = view?.querySelector<HTMLElement>('.ss-tabs');
-    const band = list?.parentElement;
-    if (!view || !list || !band) return;
-    // Each label's width (its bold width reserved), measured; its word alone, watched, since only the word keeps its
-    // size whatever the layout makes of the label's height.
-    const labels = [...list.querySelectorAll<HTMLElement>('.ss-tab-label')];
-    const fit = () => {
-      if (!band.clientWidth) return;
-      const widths = labels.map((l) => l.getBoundingClientRect().width);
-      const css = getComputedStyle(band);
-      const room = band.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-      const n = widths.length;
-      const sum = widths.reduce((a, b) => a + b, 0);
-      list.style.setProperty('--ss-labels', `${sum}px`);
-      list.style.setProperty('--ss-gaps', String(2 * n - 1));
-      // One row: the first word on the 14px inset (the band's 6px, then 8px), with 2px to spare for rounding.
-      if (TAB_PAD - TAB_PAD_MIN + sum + 2 * n * TAB_PAD_MIN + 2 <= room) {
-        list.dataset.fit = 'row';
-        return;
-      }
-      // Two rows in even columns, the band's width shared out, where the widest word fits a column with its padding:
-      // both rows then step across at one pitch, with no wide gap after one word and the room left at the end of a row.
-      const cols = Math.ceil(n / 2);
-      if ((Math.max(...widths) + 2 * TAB_PAD) * cols <= room) {
-        list.dataset.fit = 'columns';
-        list.dataset.cols = String(cols);
-        list.style.setProperty('--ss-tracks', `repeat(${cols}, minmax(0, 1fr))`);
-        return;
-      }
-      // Else columns sized by the top row's words, 16px apart. A longer word below runs on past its column only where
-      // nothing follows it on its row; otherwise its column is widened to keep it 10px from the next.
-      const tracks = widths
-        .slice(0, cols)
-        .map((w, i) => (cols + i + 1 < n ? Math.max(w + 2 * TAB_PAD, widths[cols + i] + TAB_PAD + 2) : w + 2 * TAB_PAD));
-      const starts = tracks.map((_, i) => tracks.slice(0, i).reduce((a, b) => a + b, 0));
-      const ends = widths.map((w, i) => starts[i % cols] + w + 2 * TAB_PAD);
-      if (Math.max(...ends) <= room) {
-        list.dataset.fit = 'columns';
-        list.dataset.cols = String(cols);
-        list.style.setProperty('--ss-tracks', tracks.map((t) => `${t}px`).join(' '));
-        return;
-      }
-      list.dataset.fit = 'wrap';
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(view);
-    for (const word of list.querySelectorAll('.ss-tab-word')) watch.observe(word);
-    return () => watch.disconnect();
-  }, [frame, count]);
-}
+const SECTION_ID = 'site-styles';
+/** The section last open, none while the list shows, so the panel opens where the owner left it. */
+const SECTION_KEY = 'site-styles:section';
+const readSection = (): string | null => {
+  try {
+    return localStorage.getItem(SECTION_KEY) || null;
+  } catch {
+    return null;
+  }
+};
+const keepSection = (id: string | null) => {
+  try {
+    if (id) localStorage.setItem(SECTION_KEY, id);
+    else localStorage.removeItem(SECTION_KEY);
+  } catch {
+    // Not kept: the panel opens on the list next time.
+  }
+};
+/** The back button of the section `el` is in: where focus goes when the control it was on has gone. */
+const backOf = (el: Element | null) => el?.closest('.ss-section')?.querySelector<HTMLElement>('.ss-back') ?? null;
 
 /**
  * Says a change out loud in the panel's status region (WCAG 2.2 SC 4.1.3): a reset happens away from where focus
@@ -950,7 +874,7 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
             item?.nextElementSibling?.querySelector<HTMLElement>('.reset-dot') ??
             item?.previousElementSibling?.querySelector<HTMLElement>('.reset-dot') ??
             null;
-          const panel = e.currentTarget.closest('[role="tabpanel"]');
+          const panel = e.currentTarget.closest('.ss-pane');
           const trigger = e.currentTarget;
           // Said once the change has saved, never before: a refused reset says nothing.
           void Promise.resolve(onReset()).then((ok) => ok !== null && ok !== false && say(`${label} is back to ${whose} ${theme}.`));
@@ -958,8 +882,7 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
             trigger,
             row,
             next,
-            () =>
-              panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? shownTabOf(panel)
+            () => panel?.querySelector<HTMLElement>('.ss-changes button, .ss-theme-change, .ss-color.compact input.ss-hex') ?? backOf(panel)
           );
         }}
       >
@@ -2532,32 +2455,53 @@ function ThemedSiteStyles() {
     [snap?.state.site.themeId, snap?.state.themeLock.theme, packs] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const hasButtons = hasButtonStyles(themeButtons);
-  const tabs = useMemo(() => tabsFor(hasButtons), [hasButtons]);
+  const tabs = useMemo(() => sectionsFor(hasButtons), [hasButtons]);
   const frameRef = useRef<HTMLDivElement>(null);
-  useTabFit(frameRef, tabs.length);
-  // A tab that goes while it has focus (Buttons, when an undo or a change of theme takes the button styles away): focus
-  // moves to the tab shown in its place, so the keyboard keeps its place in the strip. Focus anywhere else stays put.
-  const focusedTab = useRef<HTMLElement | null>(null);
+  /** The section's own element, found in this panel: `part` is row, section, back, heading or panel. */
+  const partOf = (part: string, id: string) =>
+    frameRef.current?.querySelector<HTMLElement>(`#${CSS.escape(`${SECTION_ID}-${part}-${id}`)}`) ?? null;
+  // One kind of style at a time, or none while the list shows. A section the theme no longer has (Buttons) shows the list.
+  const [chosenTab, setChosenTab] = useState<string | null>(readSection);
+  const shownTab = chosenTab && tabs.some((t) => t.id === chosenTab) ? chosenTab : null;
+  // Where focus goes once the next render is drawn: the back button of a section just opened from its row, or the row of
+  // one just left.
+  const focusNext = useRef<{ part: 'row' | 'back'; id: string } | null>(null);
+  // A section that goes while focus is in it or on its row (Buttons, when an undo or a change of theme takes the button styles away):
+  // the list shows in its place, with focus on its first row, so the keyboard keeps its place in the panel. Focus
+  // anywhere else stays put.
+  const focusedIn = useRef<{ el: HTMLElement; id: string } | null>(null);
   const onFrameFocus = useCallback((e: React.FocusEvent) => {
-    focusedTab.current = (e.target as HTMLElement).getAttribute('role') === 'tab' ? (e.target as HTMLElement) : null;
+    const el = e.target as HTMLElement;
+    // A control in a section, or the section's own row in the list (Buttons' row goes with it).
+    const id = el.closest<HTMLElement>('.ss-section, .ss-section-row[data-section]')?.dataset.section;
+    focusedIn.current = id ? { el, id } : null;
   }, []);
-  // Focus that leaves a tab while it is still in the panel (for another control, or for nowhere, as a click on the canvas
-  // takes it) forgets it, so a later change of theme never pulls focus back into the strip.
+  // Focus that leaves a control while it is still in the panel (for another control, or for nowhere, as a click on the
+  // canvas takes it) forgets it, so a later change of theme never pulls focus back into the list.
   const onFrameBlur = useCallback((e: React.FocusEvent) => {
-    const tab = e.target as HTMLElement;
+    const el = e.target as HTMLElement;
     setTimeout(() => {
-      if (focusedTab.current === tab && tab.isConnected && document.activeElement !== tab) focusedTab.current = null;
+      if (focusedIn.current?.el === el && el.isConnected && document.activeElement !== el) focusedIn.current = null;
     });
   }, []);
   useLayoutEffect(() => {
-    const gone = focusedTab.current;
-    if (!gone || gone.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
-    focusedTab.current = null;
-    shownTabOf(frameRef.current?.querySelector('[role="tablist"]') ?? null)?.focus();
-  }, [tabs]);
-  // One kind of style at a time. A tab the theme no longer has (Buttons) shows Basics in its place.
-  const [chosenTab, setChosenTab] = useState(readTab);
-  const shownTab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0].id;
+    if (chosenTab && !shownTab) {
+      // Forgotten, so a later change of theme never opens it again by itself.
+      setChosenTab(null);
+      keepSection(null);
+    }
+    const gone = focusedIn.current;
+    if (!gone || tabs.some((t) => t.id === gone.id) || gone.el.isConnected) return;
+    focusedIn.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    frameRef.current?.querySelector<HTMLElement>('.ss-section-row')?.focus();
+  }, [tabs]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    partOf(next.part, next.id)?.focus();
+  });
   // Another kind of style shown takes the scale pointed at off the canvas: its choices are out of view.
   useEffect(() => {
     if (shownTab === 'tok-text' || !pointed.current.now) return;
@@ -2571,28 +2515,43 @@ function ThemedSiteStyles() {
     if (!openText) return;
     const frame = requestAnimationFrame(() =>
       frameRef.current
-        ?.querySelector(`#${CSS.escape(`${TAB_ID}-panel-tok-text`)} [data-token-id="${CSS.escape(openText)}"]`)
+        ?.querySelector(`#${CSS.escape(`${SECTION_ID}-panel-tok-text`)} [data-token-id="${CSS.escape(openText)}"]`)
         ?.scrollIntoView({ block: 'nearest' })
     );
     return () => cancelAnimationFrame(frame);
   }, [openText]);
   const chooseTab = useCallback((id: string) => {
     setChosenTab(id);
-    keepTab(id);
+    keepSection(id);
   }, []);
-  // Opened from elsewhere (a change in Review, Project health, Get started, a result in chat): its tab is shown, then the
-  // control asked for is brought into view in its panel and focused, or the tab itself when none was named.
+  // Opened from elsewhere (a change in Review, Project health, Get started, a result in chat): its section is shown, then
+  // the control asked for is brought into view in its pane and focused, or the section's back button when none was named.
   const [landing, setLanding] = useState<{ id: string; focus?: string } | null>(null);
+  /** A section chosen from its row in the list: shown, with focus on its back button. */
+  const openFromList = (id: string) => {
+    setLanding(null);
+    chooseTab(id);
+    focusNext.current = { part: 'back', id };
+  };
+  /** Back to the list, with focus on the row of the section left. */
+  const backToList = (id: string) => {
+    setLanding(null);
+    setChosenTab(null);
+    keepSection(null);
+    focusNext.current = { part: 'row', id };
+  };
   const tabsNow = useRef(tabs);
   tabsNow.current = tabs;
-  useEffect(() => {
+  // Listening from the render that draws the panel, so a request sent as it first shows is heard.
+  useLayoutEffect(() => {
     const onOpen = (e: Event) => {
       const detail = (e as CustomEvent<string | { id: string; scroll?: boolean; focus?: string }>).detail;
       const { id, scroll = true, focus } = typeof detail === 'string' ? { id: detail } : (detail ?? { id: '' });
-      // Only a tab this theme has (Buttons only when it declares a button style).
+      // Only a section this theme has (Buttons only when it declares a button style).
       if (!tabsNow.current.some((t) => t.id === id)) return;
       chooseTab(id);
-      if (scroll) setLanding({ id, focus });
+      // A later request, or leaving for the list, takes the place of one still on its way.
+      setLanding(scroll ? { id, focus } : null);
     };
     window.addEventListener(OPEN_SECTION_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_SECTION_EVENT, onOpen);
@@ -2603,31 +2562,33 @@ function ThemedSiteStyles() {
     let frame = 0;
     let tries = 0;
     const land = () => {
-      const pane = document.getElementById(`${TAB_ID}-panel-${landing.id}`);
-      if (!pane || pane.hidden) return;
+      const pane = partOf('panel', landing.id);
+      // The section left meanwhile (back to the list, or gone with the theme's button styles): nothing to land on.
+      if (!pane || pane.closest<HTMLElement>('.ss-section')?.hidden !== false) return;
       if (!pane.getClientRects().length) return void (tries++ < 20 && (frame = requestAnimationFrame(land)));
       const control = (landing.focus && pane.querySelector<HTMLElement>(landing.focus)) || null;
       // A row with nothing of its own to focus (a shadow, while its group is not edited as CSS) is still brought into
-      // view, with focus on the tab.
+      // view, with focus on the section's back button.
       const row = control ? null : /^\[data-token-id="[^"]*"\]/.exec(landing.focus ?? '')?.[0];
       const target = control ?? (row ? pane.querySelector<HTMLElement>(row) : null);
       const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
       const box = pane.getBoundingClientRect();
       // A target whose row is already wholly in view stays where it is, so nothing above it (the theme card at the top
-      // of Basics) is scrolled under the strip (#5217). A row taller than the pane needs only the target itself in view.
+      // of Basics) is scrolled under the section's head (#5217). A row taller than the pane needs only the target in view.
       const rowOf = target?.closest<HTMLElement>('[data-ss-row], [data-token-id]');
       const rowBox = (rowOf && pane.contains(rowOf) ? rowOf : target)?.getBoundingClientRect();
       const shown = rowBox && (rowBox.height > box.height ? target!.getBoundingClientRect() : rowBox);
       const inView = !!shown && shown.top >= box.top && shown.bottom <= box.bottom;
-      // A little below the strip, so the row's name above its control is in view too.
+      // A little below the section's head, so the row's name above its control is in view too.
       const top = target ? target.getBoundingClientRect().top - box.top + pane.scrollTop - 40 : 0;
       // In view, an earlier jump's smooth scroll still under way is stopped where it is, or it would carry this one off.
       pane.scrollTo(inView ? { top: pane.scrollTop, behavior: 'instant' } : { top: Math.max(0, top), behavior });
-      (control ?? document.getElementById(`${TAB_ID}-tab-${landing.id}`))?.focus({ preventScroll: true });
+      if (control) control.focus({ preventScroll: true });
+      if (!control || document.activeElement !== control) partOf('back', landing.id)?.focus({ preventScroll: true });
     };
     frame = requestAnimationFrame(land);
     return () => cancelAnimationFrame(frame);
-  }, [landing]);
+  }, [landing]); // eslint-disable-line react-hooks/exhaustive-deps
   // Layout groups whose sizes are shown as CSS, switched from the group's heading.
   const [cssGroups, setCssGroups] = useState<Set<string>>(() => new Set());
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
@@ -2725,7 +2686,7 @@ function ThemedSiteStyles() {
     const label = byId(s.token)?.label ?? s.token;
     // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics.
     const row = trigger.closest('[data-ss-row]');
-    const panel = trigger.closest('[role="tabpanel"]');
+    const panel = trigger.closest('.ss-pane');
     const op: Op<'token.set'> = {
       type: 'token.set',
       tokenId: s.token,
@@ -2793,7 +2754,7 @@ function ThemedSiteStyles() {
   // only brought by imported components, for a palette never turned on, are not one.
   const remakesDark = !!st.tokens.darkOverrides && !st.tokens.darkPending;
   const resetAll = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const panel = e.currentTarget.closest('[role="tabpanel"]');
+    const panel = e.currentTarget.closest('.ss-pane');
     const trigger = e.currentTarget;
     // The site's own motion style goes back to the theme's too (token.resetAll).
     const n = changesCount;
@@ -2810,7 +2771,7 @@ function ThemedSiteStyles() {
       trigger,
       null,
       null,
-      () => panel?.querySelector<HTMLElement>('.ss-theme-change, .ss-color.compact input.ss-hex') ?? shownTabOf(panel)
+      () => panel?.querySelector<HTMLElement>('.ss-theme-change, .ss-color.compact input.ss-hex') ?? backOf(panel)
     );
   };
   const hex = (id: string) => resolveColor(tokens, byId(id)?.value);
@@ -3881,7 +3842,7 @@ function ThemedSiteStyles() {
     },
     ink: shownHex,
     button: (() => {
-      // Its label at the specimen's scale too, from its size on the page rather than the Buttons tab's clamped drawing,
+      // Its label at the specimen's scale too, from its size on the page rather than the Buttons section's clamped drawing,
       // so a bigger or smaller button label shows beside the text around it.
       const look = buttonLook();
       const label = themeButtons.text ? byId(themeButtons.text) : undefined;
@@ -4335,7 +4296,7 @@ function ThemedSiteStyles() {
 
   const reviewId = `${uid}-review`;
 
-  // One panel per tab, each scrolling on its own; Basics opens with the theme card, the first thing an owner looks for.
+  // One pane per section, each scrolling on its own; Basics opens with the theme card, the first thing an owner looks for.
   const panes: Record<string, ReactNode> = {
     'tok-basics': (
       <>
@@ -4884,6 +4845,51 @@ function ThemedSiteStyles() {
     )
   };
 
+  // What each kind of style holds now, beside its name in the list: the theme, the palette shown, the headings' font and
+  // a button as the theme draws it. The rest are named alone. Samples are for the eye; Basics' theme is said too.
+  const swatches = [...COLOR_GROUPS.flatMap((g) => g.ids), ...colorIds]
+    .filter((id, i, all) => all.indexOf(id) === i && colorIds.includes(id))
+    .map(shownHex)
+    .filter(Boolean)
+    .slice(0, 4);
+  const sampleButton = buttonLook();
+  const previews: Record<string, ReactNode> = {
+    'tok-basics': (
+      <span className="ss-section-theme" id={`${SECTION_ID}-value-tok-basics`}>
+        {theme.id !== st.site.themeId ? st.site.themeId : theme.name}
+      </span>
+    ),
+    'tok-color': swatches.length ? (
+      <span className="ss-section-swatches" aria-hidden="true">
+        {swatches.map((c, i) => (
+          <i key={i} style={{ background: c }} />
+        ))}
+      </span>
+    ) : null,
+    'tok-text': (
+      <span className="ss-section-type" style={{ fontFamily: shownStack(displayStack) }} aria-hidden="true">
+        Aa
+      </span>
+    ),
+    'tok-buttons': (
+      <span
+        className="ss-section-button"
+        style={{
+          borderRadius: sampleButton.borderRadius,
+          fontFamily: sampleButton.fontFamily,
+          fontWeight: sampleButton.fontWeight,
+          letterSpacing: sampleButton.letterSpacing,
+          textTransform: sampleButton.textTransform,
+          background: shownHex('color.brand') || undefined,
+          color: shownHex('color.on-brand') || undefined
+        }}
+        aria-hidden="true"
+      >
+        Button
+      </span>
+    )
+  };
+
   return (
     <SayContext.Provider value={say}>
       <div ref={frameRef} className="side-panel-view ss-frame" onFocus={onFrameFocus} onBlur={onFrameBlur}>
@@ -4894,38 +4900,77 @@ function ThemedSiteStyles() {
         <div className="sr-only" aria-live="polite" aria-atomic="true">
           {said}
         </div>
-        {/* Who every tab's changes reach, under the column's head and above the tabs, so it stays in view whichever tab
-            shows and however far it scrolls. Site-wide is this panel's ordinary scope, so it is a quiet line with the site
+        {/* Who every section's changes reach, under the column's head and above the list and each section, so it stays in
+            view whichever shows and however far it scrolls. Site-wide is this panel's ordinary scope, so it is a quiet line with the site
             scope's hue on its icon only (as the Inspector's ordinary scope is), not a tinted box. It names the screen sizes
             too, since the preview beside it may show only one (#5909). */}
         <p className="ss-scope">
           <Globe aria-hidden="true" />
           <span>Site-wide, at every screen size: pages use these unless they set their own</span>
         </p>
-        {/* Under the column's head, which names the panel (Editor.tsx): the tabs, in a strip above the panels, so they stay
-            in view, their divider spans the column and each panel's scrollbar starts below them. Each label carries its
-            bold width (data-label), so the selected mark moving never shifts the others. Every panel stays mounted, so a
-            tab keeps its scroll, its open rows and any text being typed while another is shown. */}
-        <Tabs
-          value={shownTab}
-          onChange={chooseTab}
-          label="Kinds of style"
-          idBase={TAB_ID}
-          bar="insp-head ss-head"
-          className="ss-tabs"
-          panelClassName="panel-body ss ss-pane"
-          focusablePanels
-          keepMounted
-          options={tabs.map((t) => ({
-            value: t.id,
-            label: (
-              <span className="ss-tab-label" data-label={t.label}>
-                <span className="ss-tab-word">{t.label}</span>
-              </span>
-            ),
-            panel: () => panes[t.id]
-          }))}
-        />
+        {/* Under the column's head, which names the panel (Editor.tsx): the kinds of style, a row each, every row a way into
+            its section with a small sample of what it holds now where one helps. */}
+        <nav className="panel-body ss ss-sections" aria-label="Site styles sections" hidden={!!shownTab}>
+          <ul>
+            {tabs.map((t) => {
+              const preview = previews[t.id];
+              return (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    id={`${SECTION_ID}-row-${t.id}`}
+                    className="ss-section-row"
+                    data-section={t.id}
+                    aria-labelledby={`${SECTION_ID}-name-${t.id}`}
+                    aria-describedby={t.id === 'tok-basics' ? `${SECTION_ID}-value-${t.id}` : undefined}
+                    onClick={() => openFromList(t.id)}
+                  >
+                    <span className="ss-section-name" id={`${SECTION_ID}-name-${t.id}`}>
+                      {t.label}
+                    </span>
+                    {preview && <span className="ss-section-value">{preview}</span>}
+                    <ChevronRight className="ss-section-chev" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        {/* Each section alone, under a head that leads back to the list and names it, so the head stays in view and the
+            pane's scrollbar starts below it. Every section stays mounted, so it keeps its scroll, its open rows and any
+            text being typed while the list or another section shows; a field asked for while its section is away (Keep
+            editing, Not saved) shows the section first. */}
+        {tabs.map((t) => {
+          const away = shownTab !== t.id;
+          return (
+            <div key={t.id} className="ss-section" id={`${SECTION_ID}-section-${t.id}`} data-section={t.id} hidden={away}>
+              <div className="ss-section-head">
+                <button
+                  type="button"
+                  id={`${SECTION_ID}-back-${t.id}`}
+                  className="btn btn-sm btn-ghost ss-back"
+                  onClick={() => backToList(t.id)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  Site styles
+                </button>
+                <h3 className="ss-section-title" id={`${SECTION_ID}-heading-${t.id}`}>
+                  {t.label}
+                </h3>
+              </div>
+              <section
+                id={`${SECTION_ID}-panel-${t.id}`}
+                className="panel-body ss ss-pane"
+                aria-labelledby={`${SECTION_ID}-heading-${t.id}`}
+                tabIndex={0}
+              >
+                <RevealPanel hidden={away} show={() => chooseTab(t.id)}>
+                  {panes[t.id]}
+                </RevealPanel>
+              </section>
+            </div>
+          );
+        })}
       </div>
     </SayContext.Provider>
   );

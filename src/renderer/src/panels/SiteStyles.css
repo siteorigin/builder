@@ -6,191 +6,147 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The column's head names the panel, so this band carries only the tabs (SiteStyles.tsx, the shared Tabs with a bar),
-     above the panels, its divider across the whole column like the head's. Each tab shows its kind of style alone, as
-     every tab strip in the app does (dialogs, the dock, Assets). The labels are 12px at every width, each tab a target
-     as tall as its row. The selected tab is marked by one thing: its label in --text at 600 over a 2px accent bar, the
-     bar as wide as the word (the dock tab's own underline is not drawn). A pointer or keyboard face (a quiet fill, or
-     the focus ring drawn inside it) is a --r-sm tile inside the target, 24px tall (a line and 4px for larger text), so
-     the mark and the face never stack. Each label reserves its bold width (as .segmented's do), so the mark moving
-     shifts nothing. The first word sits on the panel's 14px inset in every layout.
-     The layout is chosen from the labels as drawn (useTabFit, data-fit): one row, packed left, while the words keep at
-     least 11px between them (16px once there is room). Otherwise (the 320px default dock and the 300px least) they take
-     two rows in even columns, four over four or four over three, rather than shrinking the type or the gaps; columns
-     fitted to the words only when the widest word outgrows an even one. Rows of whole tabs only when even the columns
-     don't fit (much larger text). */
-  .insp-head.ss-head {
-    position: relative;
-    flex: none;
-    padding: 0 6px;
-    gap: 0;
-    font-size: 12px;
-    container-type: inline-size;
+  /* Under the column's head, which names the panel, the kinds of style as a list (SiteStyles.tsx): a row each, its name,
+     a small sample of what it holds now where one helps (the theme, the palette shown, the headings' font, a button), and
+     a chevron into its section. Rows are 44px targets on the panel's 14px inset, divided by hairlines, as a settings
+     list is; the samples and the chevron sit at the row's end, the chevron pointing the way the editor reads. */
+  .ss-sections[hidden] {
+    display: none;
   }
-  /* One row: the room the labels leave (--ss-labels, measured) shared between the gaps, 5.5px to 8px each side of a
-     word, less the start padding that keeps the first word on the 14px inset. --ss-face is the face's height, which
-     each layout's rows are built around. */
-  .ss-head .ss-tabs {
-    --ss-face: max(24px, 1lh + 4px);
-    --ss-tab-pad: clamp(5.5px, (100cqi - 10px - var(--ss-labels, 21.8em)) / var(--ss-gaps, 13), 8px);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0;
+  .ss-sections > ul {
+    list-style: none;
     margin: 0;
-    padding: 0;
-    padding-inline-start: calc(8px - var(--ss-tab-pad));
+    padding: 2px 0 12px;
   }
-  .ss-head .ss-tabs .dock-tab {
-    position: relative;
-    flex: none;
-    display: inline-flex;
-    /* The label spans the row's height, so its bar rests on the row's foot (the dock tab centres its contents). */
-    align-items: stretch;
-    justify-content: center;
-    height: calc(var(--ss-face) + 12px);
-    padding: 0 var(--ss-tab-pad);
+  .ss-sections li + li {
+    border-top: 1px solid var(--border);
+  }
+  .ss-section-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding-block: 8px;
+    padding-inline: 14px 10px;
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--text-2);
-    font-size: 1em;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  .ss-head .ss-tabs .dock-tab::after {
-    content: none;
-  }
-  /* The face: drawn inside the target, under the label, for the pointer and the keyboard, 6px clear of the word each
-     side where the padding allows. */
-  .ss-head .ss-tabs .dock-tab::before {
-    content: '';
-    position: absolute;
-    inset: 6px max(0px, calc(var(--ss-tab-pad) - 6px));
-    border-radius: var(--r-sm);
-  }
-  .ss-head .ss-tabs .dock-tab:hover {
-    background: transparent;
     color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: start;
   }
-  .ss-head .ss-tabs .dock-tab:hover::before {
+  .ss-section-row:hover {
     background: var(--hover);
   }
-  .ss-head .ss-tabs .dock-tab:focus-visible {
-    outline: none;
-  }
-  /* The ring inside the face, so it never reaches toward a neighbour or down onto the bar. */
-  .ss-head .ss-tabs .dock-tab:focus-visible::before {
+  .ss-section-row:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  .ss-tab-label {
-    position: relative;
-    display: inline-flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
+  .ss-section-name {
+    flex: 1 0 auto;
   }
-  .ss-tab-label::after {
-    content: attr(data-label);
-    height: 0;
+  /* The sample shrinks before the name does: a long theme name wraps under itself, at the row's end. */
+  .ss-section-value {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
-    visibility: hidden;
-    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 400;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
-  .ss-head .ss-tabs .dock-tab[aria-selected='true'] {
+  .ss-section-swatches {
+    display: flex;
+    gap: 3px;
+  }
+  .ss-section-swatches > i {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .ss-section-type {
     color: var(--text);
-    font-weight: 600;
+    font-size: 16px;
+    line-height: 1;
   }
-  /* The bar: straight, under the word; on the divider in one row. */
-  .ss-head .ss-tabs .dock-tab[aria-selected='true'] .ss-tab-label::before {
-    content: '';
-    position: absolute;
-    left: -2px;
-    right: -2px;
-    bottom: -1px;
-    height: 2px;
-    background: var(--accent);
-  }
-  /* Two rows in columns from the 14px inset (--ss-tracks: even, or measured from the top row's words). Each bar sits
-     much nearer its own word than the row below: the top row's face rides high and its bar rests on the row's foot,
-     the lower row's face sits low, 12px under that bar, and its bar is on the divider. The rows keep their order
-     whichever tab is chosen, and the arrow keys run along them in reading order. */
-  .ss-head .ss-tabs[data-fit='columns'] {
-    display: grid;
-    grid-template-columns: var(--ss-tracks);
-    /* Each tab at its own width from its column's start, so the words line up and the face fits the word. */
-    justify-items: start;
-    padding-inline-start: 0;
-  }
-  .ss-head .ss-tabs[data-fit='columns'] .dock-tab {
-    --ss-tab-pad: 8px;
-    justify-content: flex-start;
-    height: calc(var(--ss-face) + 16px);
-    padding-top: 8px;
-  }
-  /* A longer word in the lower row runs into the next column's padding (useTabFit keeps it 10px from the next word), but
-     its target stops at its own column, so no two targets overlap. */
-  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:not(:last-child) {
+  /* A button as the theme draws it, at a size the row has room for, cut short rather than over the name (a wide letter
+     spacing); its own ring keeps it whole on a pale brand. */
+  .ss-section-button {
+    min-width: 0;
     max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px 8px;
+    font-size: 11px;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--border);
   }
-  .ss-head .ss-tabs[data-fit='columns'] .dock-tab::before {
-    inset-block: 12px 4px;
+  .ss-section-chev {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
   }
-  /* The top row. */
-  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3)) {
-    height: calc(var(--ss-face) + 8px);
-    padding-top: 0;
+  /* A section alone, under a head that leads back to the list and names it: the head stays put, its divider across the
+     column, and the pane scrolls on its own below it. */
+  .ss-section {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
   }
-  .ss-head
-    .ss-tabs[data-fit='columns']
-    .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))
-    .ss-tab-label {
-    padding-bottom: 2px;
+  .ss-section[hidden] {
+    display: none;
   }
-  .ss-head .ss-tabs[data-fit='columns'] .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))::before {
-    inset-block: 3px 5px;
+  .ss-section-head {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 2px 14px 10px;
+    border-bottom: 1px solid var(--border);
   }
-  .ss-head
-    .ss-tabs[data-fit='columns']
-    .dock-tab:is([data-cols='4'] > :nth-child(-n + 4), [data-cols='3'] > :nth-child(-n + 3))[aria-selected='true']
-    .ss-tab-label::before {
-    bottom: 0;
+  .ss-back {
+    margin-inline-start: -8px;
+    gap: 2px;
+    padding-inline: 4px 8px;
+    color: var(--text-2);
   }
-  /* Not even columns fit (much larger text): whole tabs wrap into rows packed left from the 14px inset, each face high
-     in its row and its bar just under it, clear of the row below. */
-  .ss-head .ss-tabs[data-fit='wrap'] {
-    --ss-tab-pad: 6px;
-    padding-inline-start: 2px;
+  .ss-back svg {
+    width: 14px;
+    height: 14px;
   }
-  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab {
-    height: calc(var(--ss-face) + 16px);
+  .ss-back svg:dir(rtl),
+  .ss-section-chev:dir(rtl) {
+    transform: scaleX(-1);
   }
-  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab::before {
-    inset-block: 3px 13px;
+  .ss-section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
   }
-  .ss-head .ss-tabs[data-fit='wrap'] .ss-tab-label {
-    padding-bottom: 10px;
-  }
-  .ss-head .ss-tabs[data-fit='wrap'] .dock-tab[aria-selected='true'] .ss-tab-label::before {
-    bottom: 8px;
-  }
-  /* Forced colours: the bar in the panel's own text colour, the pair that holds against Canvas, lifted a pixel clear of
-     the divider so it never merges into it. */
-  @media (forced-colors: active) {
-    .ss-head .ss-tabs .dock-tab[aria-selected='true'] .ss-tab-label::before {
-      bottom: 1px;
-      background: CanvasText;
-    }
-  }
-  /* Each tab's panel scrolls on its own under the strip. Its content sits on the dock's 14px inset; Basics opens with the
-     theme card above it. */
+  /* Each section's pane scrolls on its own under its head. Its content sits on the dock's 14px inset; Basics opens with
+     the theme card above it. */
   .ss-pane-body {
     display: flex;
     flex-direction: column;
     gap: 12px;
     padding: 12px 14px 16px;
   }
-  /* A panel takes focus between the tabs and its first control: its ring is drawn inside it, clear of the strip. */
+  /* A pane takes focus between its section's head and its first control: its ring is drawn inside it, clear of the head. */
   .ss-pane:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
@@ -203,7 +159,7 @@
     border-bottom: 1px solid var(--border);
   }
   /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. It sits
-     under the column's head, above the tabs, on the dock's 14px inset. */
+     under the column's head, above the list and each section, on the dock's 14px inset. */
   .ss-scope {
     flex: none;
     display: flex;
@@ -3018,7 +2974,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Your styles, the Yours tab: how many there are and Add style on one line, then a card of summary rows, as Text styles
+  /* Your styles, the Yours section: how many there are and Add style on one line, then a card of summary rows, as Text styles
      is. Each row is its sample, name, kind and value, then whether it is used and its remove; it opens to edit, its
      fields on --panel-2 below. With none yet, a sentence on what they are for stands over Add style. Add style opens the
      new-style form in its place, above the list. */

@@ -132,10 +132,17 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
     expect(errors).toEqual([]);
   });
 
-  /** Site styles at its Elements tab. */
+  /** Site styles shows one section at a time, chosen from its list (#6719): back to the list first when another is open. */
+  const showSection = async (id: string) => {
+    if (await page.locator(`#site-styles-section-${id}`).isVisible()) return;
+    const back = page.locator('.ss-section:not([hidden]) .ss-back');
+    if (await back.count()) await back.click();
+    await page.locator(`#site-styles-row-${id}`).click();
+  };
+  /** Site styles at its Elements section. */
   const show = async (state: ProjectState, revision = 0) => {
     await page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
-    await page.locator('#site-styles-tab-tok-elements').click();
+    await showSection('tok-elements');
   };
   /** Answer the oldest unanswered edit, and show the project as it left it. */
   const answer = async (state: ProjectState, revision: number) => {
@@ -299,7 +306,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
     await expect.poll(() => warning.count()).toBe(0);
     expect(await field('Paragraphs', 'Color').getAttribute('aria-describedby')).toBeNull();
     // Review, in Basics, lists them beside the other changes.
-    await page.locator('#site-styles-tab-tok-basics').click();
+    await showSection('tok-basics');
     const review = page.locator('#site-styles-panel-tok-basics');
     await review
       .getByRole('button', { name: /^Review/ })
@@ -310,10 +317,10 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
 
   it('opens at the element a Project health contrast finding is about, in Elements, not Colors', async () => {
     await show(createStarterState('business', 'Test Studio', false));
-    await page.locator('#site-styles-tab-tok-basics').click();
+    await showSection('tok-basics');
     // The destination a paragraph colour's contrast finding gives (lib/destinations.ts), opened as its button opens it.
     await page.evaluate("window.openDestination({ kind: 'colors', scheme: 'light', element: 'p' })");
-    await expect.poll(() => page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent()).toBe('Elements');
+    await expect.poll(() => page.locator('.ss-section:not([hidden]) .ss-section-title').textContent()).toBe('Elements');
     // The row it is about opens to show it.
     await expect.poll(() => row('Paragraphs').locator('.ss-el-toggle').getAttribute('aria-expanded')).toBe('true');
     await expect

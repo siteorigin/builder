@@ -1,12 +1,12 @@
 /**
- * Design captures of Site styles' tabs (Basics, Colors, Text, Buttons, Layout, Motion, Yours): the strip under the right
- * column's head, in the panel as the dock holds it. Opt-in: it runs only with DESIGN_CAPTURE_DIR set,
+ * Design captures of Site styles' sections (#6719): the list of kinds of style under the right column's head, and a
+ * section opened from it, in the panel as the dock holds it. Opt-in: it runs only with DESIGN_CAPTURE_DIR set,
  * and writes one PNG per state, width and appearance there (`<state>--<width>--<appearance>.png`). It never runs in CI.
  *
  *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/site-styles-tabs-capture-browser.test.ts
  *   DESIGN_CAPTURE_ONLY=rest,hover narrows it to some states.
  *
- * Each capture is the top of the dock: the column's head, the strip, and the start of the theme card below it.
+ * Each capture is the top of the dock: the column's head, the scope note, and the list or the open section.
  */
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -36,7 +36,7 @@ const APPEARANCES = ['light', 'dark'] as const;
 
 const ENTRY = [
   `import ${src('renderer/src/styles/index.css')};`,
-  // The inspector's sheet, which the app loads with the Inspector: the strip's sticky head and base link rules are there.
+  // The inspector's sheet, which the app loads with the Inspector: base link rules are there.
   `import ${src('renderer/src/panels/Inspector.css')};`,
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -94,85 +94,65 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-const LINKS = '.ss-head [role="tab"]';
+const ROWS = '.ss-sections .ss-section-row';
 
 interface Scene {
   name: string;
-  /** Drawn under a theme that declares no button style, so the strip has six tabs (no Buttons). */
+  /** Drawn under a theme that declares no button style, so the list has seven rows (no Buttons). */
   noButtons?: boolean;
-  /** Puts the strip in the scene's state once the panel is mounted. */
+  /** Puts the panel in the scene's state once it is mounted. */
   set: (page: Page) => Promise<void>;
 }
 
+/** A section opened from its row, the pointer then moved off the panel. */
+const openRow = (id: string) => async (page: Page) => {
+  await page.locator(`#site-styles-row-${id}`).click();
+  await page.mouse.move(2, 740);
+  await page.locator(`#site-styles-section-${id}`).waitFor();
+};
+
 const SCENES: Scene[] = [
   { name: 'rest', set: async () => {} },
-  { name: 'hover', set: async (page) => void (await page.locator(LINKS, { hasText: 'Colors' }).hover()) },
+  { name: 'hover', set: async (page) => void (await page.locator(ROWS, { hasText: 'Colors' }).hover()) },
   {
     name: 'focus',
     set: async (page) => {
-      // Keyboard focus, so :focus-visible draws: the selected tab takes it from the column's head, and the arrow moves it.
+      // Keyboard focus, so :focus-visible draws: from the column's head, Tab reaches the first row, and the next.
       await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
-      await page.keyboard.press('ArrowRight');
-      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Colors');
-    }
-  },
-  {
-    name: 'focus-current',
-    set: async (page) => {
-      // The one Tab stop is the selected tab: the focus ring and the selected bar together.
-      await page.locator('.col-title').focus();
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Basics');
-    }
-  },
-  {
-    name: 'hover-lower',
-    set: async (page) => void (await page.locator(LINKS, { hasText: 'Motion' }).hover())
-  },
-  {
-    name: 'focus-lower',
-    set: async (page) => {
-      // Keyboard focus on the last tab (Left wraps from the first), so a tab in the lower of two rows shows its ring and bar.
-      await page.locator('.col-title').focus();
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('ArrowLeft');
-      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent')).toBe('Yours');
+      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-styles-row-tok-color');
     }
   },
   {
     name: 'large-text',
     set: async (page) => {
-      // Text at 200% (24px in the band, WCAG 1.4.4): the layout is measured again from the labels as drawn. Text is current.
-      await page.evaluate("void (document.querySelector('.ss-head').style.fontSize = '24px')");
-      await page.locator(LINKS, { hasText: /^Text$/ }).click();
-      await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Text');
+      // Text at 200% (WCAG 1.4.4), as a reader's zoom draws it.
+      await page.evaluate("void (document.querySelector('.ss-frame').style.zoom = '2')");
     }
   },
+  { name: 'open-colors', set: openRow('tok-color') },
   {
-    name: 'current-yours',
+    name: 'open-focus',
     set: async (page) => {
-      await page.locator(LINKS, { hasText: 'Yours' }).click();
-      await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Yours');
+      // Opened from the keys: focus on the way back, the section's first stop.
+      await page.locator('#site-styles-row-tok-text').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-styles-back-tok-text');
     }
   },
+  { name: 'open-yours', set: openRow('tok-custom') },
   { name: 'no-buttons', noButtons: true, set: async () => {} },
   {
-    name: 'current-text',
-    set: async (page) => {
-      await page.locator(LINKS, { hasText: /^Text$/ }).click();
-      await page.mouse.move(2, 740);
-      await expect.poll(() => page.locator(`${LINKS}[aria-selected="true"]`).textContent()).toBe('Text');
-    }
+    name: 'rtl',
+    set: async (page) => void (await page.evaluate("void (document.documentElement.dir = 'rtl')"))
   }
 ];
 
-describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ tabs', { timeout: 600_000 }, () => {
+describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ sections', { timeout: 600_000 }, () => {
   let browser: Browser;
   let built: { script: string; styles: string };
-  // A copy of the starter's theme with its button styles taken out, for the strip without Buttons.
+  // A copy of the starter's theme with its button styles taken out, for the list without Buttons.
   const starterTheme = getTheme(createStarterState('business', 'Test Studio', false).site.themeId);
   const buttonIds = new Set(Object.values(buttonStyleIds(starterTheme.tokens)).filter(Boolean));
   const plainTheme = {
@@ -219,23 +199,16 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ ta
           });
           await page.goto(`${SITE}/`);
           await page.evaluate(`window.mount(${scene.noButtons ? plainState : state}, ${width})`);
-          await expect.poll(() => page.locator(LINKS).count()).toBe(scene.noButtons ? 6 : 7);
+          await expect.poll(() => page.locator(ROWS).count()).toBe(scene.noButtons ? 7 : 8);
+          await page.locator('.ss-sections').waitFor();
           await page.evaluate('document.fonts.ready.then(() => true)');
           await scene.set(page);
           await page.waitForTimeout(150);
           const dock = await page.locator('.dock').boundingBox();
-          const head = await page.locator('.ss-head').boundingBox();
-          if (!dock || !head) throw new Error('the dock did not draw');
-          if (process.env.DESIGN_CAPTURE_DEBUG)
-            console.log(
-              scene.name,
-              label,
-              await page.evaluate<string>(
-                "[...document.querySelectorAll('.ss-tab-label')].map((e) => { const r = e.getBoundingClientRect(); return e.textContent + ':' + r.left.toFixed(1) + '-' + r.right.toFixed(1) + ' ' + getComputedStyle(e).fontSize; }).join(' ')"
-              )
-            );
+          if (!dock) throw new Error('the dock did not draw');
           const file = resolve(OUT, `${scene.name}--${label}-${width}--${appearance}.png`);
-          await page.screenshot({ path: file, clip: { x: 0, y: 0, width: dock.width, height: head.y + head.height + 56 } });
+          // From the dock's own corner: right to left puts it at the window's other side.
+          await page.screenshot({ path: file, clip: { x: dock.x, y: dock.y, width: dock.width, height: Math.min(dock.height, 560) } });
           expect(errors, `${scene.name} ${label} ${appearance}`).toEqual([]);
           await context.close();
           written++;

@@ -106,14 +106,22 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
           })
     );
     await page.goto(`${SITE}/`);
-    // The palettes are edited on the Colors tab.
+    // The palettes are edited in Colors.
     await showTab(page, 'tok-color');
     // A site with one palette has no palette to choose.
     await (project.tokens.colorSchemeMode ? editing(page) : page.getByRole('radiogroup', { name: 'Visitors see' })).waitFor();
     return page;
   }
-  /** Site styles shows one tab at a time: Colors for the palettes, Basics for Review. */
-  const showTab = (p: Page, id: string) => p.locator(`#site-styles-tab-${id}`).click();
+  /**
+   * Site styles shows one section at a time, chosen from its list (#6719): Colors for the palettes, Basics for Review.
+   * Another section open goes back to the list first.
+   */
+  const showTab = async (p: Page, id: string) => {
+    if (await p.locator(`#site-styles-section-${id}`).isVisible()) return;
+    const back = p.locator('.ss-section:not([hidden]) .ss-back');
+    if (await back.count()) await back.click();
+    await p.locator(`#site-styles-row-${id}`).click();
+  };
   const editing = (p: Page) => p.getByRole('radiogroup', { name: 'Showing and editing' });
   /** What the panel says it shows, which palette its color rows edit, and what the canvas previews. */
   const shown = async (p: Page) => ({

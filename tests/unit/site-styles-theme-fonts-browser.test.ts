@@ -153,7 +153,13 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
 
   const show = (state: ProjectState, workspaceKey: string) =>
     page.evaluate(`window.open_(${JSON.stringify(state)}, ${JSON.stringify(workspaceKey)})`);
-  const tab = (name: RegExp) => page.locator('.ss-head [role="tab"]', { hasText: name }).click();
+  /** Site styles shows one section at a time, chosen from its list (#6719): back to the list first when another is open. */
+  const showSection = async (id: string) => {
+    if (await page.locator(`#site-styles-section-${id}`).isVisible()) return;
+    const back = page.locator('.ss-section:not([hidden]) .ss-back');
+    if (await back.count()) await back.click();
+    await page.locator(`#site-styles-row-${id}`).click();
+  };
 
   /** Which fonts Chromium painted each match with: the family's name where it is a loaded file, `system` where not. */
   const painted = async (selector: string): Promise<string[]> => {
@@ -180,6 +186,7 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
 
   const basics = async (i: number) => {
     const { displayStack, bodyStack } = pairings[i];
+    await showSection('tok-basics');
     await expectPainted('.ss-font-sample', [displayStack, bodyStack]);
     await expectPainted(
       '.ss-pairing-fonts > span:not(.faint)',
@@ -187,10 +194,10 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     );
   };
   const text = async (i: number) => {
-    await tab(/^Text$/);
+    await showSection('tok-text');
     await expectPainted('.ss-text[data-token-id="text.h1"] .ss-specimen', [pairings[i].displayStack]);
     await expectPainted('.ss-text[data-token-id="text.body"] .ss-specimen', [pairings[i].bodyStack]);
-    await tab(/^Basics$/);
+    await showSection('tok-basics');
   };
 
   it('paints the tiles, the pairing names and the text scale in them, after a new pair and in the next project', async () => {
@@ -204,12 +211,12 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await basics(1);
     await text(1);
 
-    await page.getByRole('tab', { name: /^Text$/ }).click();
+    await showSection('tok-text');
     await page.getByTestId('ss-scale-fold').click();
     const samples = await painted('.ss-scale-sample');
     expect(samples.length).toBeGreaterThan(0);
     expect(samples.filter((f) => f === 'system')).toEqual([]);
-    await tab(/^Basics$/);
+    await showSection('tok-basics');
 
     // Another project drops the first one's faces and loads its own.
     await expect.poll(themeFaceCount).toBe(theme.fonts.length);

@@ -18,7 +18,7 @@ import { createServer } from 'node:http';
 import { isAbsolute, join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
-import { MOD, answerChoosers, createProject, launch, scratch, showRightPanel } from '../harness.mjs';
+import { MOD, answerChoosers, createProject, launch, scratch, showRightPanel, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('disclosures capture: set DESIGN_CAPTURE=1 to run');
@@ -597,7 +597,7 @@ await attempt('import-disclosure', async () => {
 
 // ---- 14. Site styles: the refused theme pack, with why it couldn't be loaded under a fold ----
 await attempt('ss-packs-refused', async () => {
-  await showRightPanel(win, 'styles');
+  await showStylesSection(win, 'tok-basics');
   const note = win.locator('#dock-panel-styles .ss-packs-refused').first();
   await note.waitFor({ timeout: 20000 });
   const whyFold = note.locator('details').first();

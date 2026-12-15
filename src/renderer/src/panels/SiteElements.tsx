@@ -77,7 +77,7 @@ export interface ElementSampleKit {
   identity: (tokenId: string) => string;
   /** A colour of the palette shown, as CSS, or '' when the site has none. */
   ink: (tokenId: string) => string;
-  /** The site's button as the Buttons tab draws it (corners, label text, fill and label colour). */
+  /** The site's button as the Buttons section draws it (corners, label text, fill and label colour). */
   button: CSSProperties;
   /** The Site styles reset for a changed value: `label` is what it resets, `what` what it goes back to the theme's. */
   reset: (label: string, what: string, onReset: () => Promise<unknown>) => ReactNode;

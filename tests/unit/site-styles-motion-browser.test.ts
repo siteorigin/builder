@@ -139,10 +139,17 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
-  /** Site styles at its Motion tab (chosen once, and kept as the project changes). */
+  /** Site styles shows one section at a time, chosen from its list (#6719): back to the list first when another is open. */
+  const showSection = async (id: string) => {
+    if (await page.locator(`#site-styles-section-${id}`).isVisible()) return;
+    const back = page.locator('.ss-section:not([hidden]) .ss-back');
+    if (await back.count()) await back.click();
+    await page.locator(`#site-styles-row-${id}`).click();
+  };
+  /** Site styles at its Motion section (chosen once, and kept as the project changes). */
   const show = async (state: ProjectState, revision = 0) => {
     await page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
-    await page.locator('#site-styles-tab-tok-motion').click();
+    await showSection('tok-motion');
   };
   /** Answer the oldest unanswered edit, and show the project as it left it. */
   const answer = async (state: ProjectState, revision: number) => {
@@ -334,7 +341,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
   it('lists the site’s own motion in Review, beside the styles Reset all puts back (#3510)', async () => {
     await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
     // Review is on Basics, with the theme.
-    await page.locator('#site-styles-tab-tok-basics').click();
+    await showSection('tok-basics');
     const changes = page.locator('.ss-changes-toggle');
     await expect.poll(() => changes.textContent()).toMatch(/^Review 1 change from /);
     await changes.click();

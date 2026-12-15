@@ -36,7 +36,8 @@ const ENTRY = [
   "window.show = (state, extra) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], ...extra } }));",
   // A guest in someone else's live session, as the main process says.
   "window.joinAsGuest = () => flushSync(() => useStore.setState({ remote: { phase: 'admitted', guestId: 'g1', role: 'collaborator' } }));",
-  "window.mount = (state, extra) => { window.show(state, extra); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '1400px', overflow: 'auto' } }, h(SiteStyles)))); };"
+  // Site styles open at Basics, the section these tests are about, as the panel remembers it (#6719).
+  "window.mount = (state, extra) => { localStorage.setItem('site-styles:section', 'tok-basics'); window.show(state, extra); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '1400px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
 
 /**

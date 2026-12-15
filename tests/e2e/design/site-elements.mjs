@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('site elements capture: set DESIGN_CAPTURE=1 to run');
@@ -25,8 +25,8 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-elements-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-// Each of Site styles' tabs scrolls on its own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+// Each of Site styles' sections scrolls on its own, and only the open one is drawn.
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const ROOT = `${PANEL} [data-testid="site-elements"]`;
 const el = (tag) => `${ROOT} [data-element="${tag}"]`;
 
@@ -126,11 +126,7 @@ await win.evaluate(
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
-await showRightPanel(win, 'styles');
-await pause(600);
-const tab = win.locator(`${PANEL} [role="tab"]`, { hasText: /^Elements$/ });
-if (!(await tab.count())) throw new Error('Site styles has no Elements tab');
-await tab.first().click();
+await showStylesSection(win, 'tok-elements');
 await win.locator(ROOT).waitFor();
 await pause(500);
 
