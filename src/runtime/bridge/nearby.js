@@ -19,11 +19,11 @@ const read = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
 let readers = null;
 
 /**
- * The lines of text a selected box's margin handles keep off (#6725): around `el` (the selected element), measured on
- * `box` (the box the handles are drawn on: a code placement's root, which its wrapper may be larger than), on each side
- * as far out as its margin handle there reaches: at least HANDLE_REACH, and otherwise past its margin's outer edge
- * (`margin`, in page pixels, as the spacing report measured it). Nearest lines first, so a long paragraph never fills the
- * budget with its far ones. The outline and the grip read selNearby, measured as before, not these.
+ * The lines of text a selected box's margin handles keep off (#6725): around `el`, the element the handles are drawn
+ * on (a code placement's root, which its wrapper may be larger than, and beside its other roots), whose box is `box`,
+ * on each side as far out as its margin handle there reaches: at least HANDLE_REACH, and otherwise past its margin's
+ * outer edge (`margin`, in page pixels, as the spacing report measured it). Nearest lines first, so a long paragraph
+ * never fills the budget with its far ones. The outline and the grip read selNearby, measured as before, not these.
  */
 export function marginNearby(el, box, margin) {
   const reach = (px) => Math.max(REACH, HANDLE_REACH, Math.max(0, px) * bridge.chromeScale + 12 + 2);
