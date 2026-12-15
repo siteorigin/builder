@@ -19,6 +19,8 @@ import { entryDocPath } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
+  cameBack,
+  copiedNote,
   expectedDocuments,
   laterAwaited,
   historyBehind,
@@ -59,6 +61,7 @@ const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
   listed: 10,
   awaited: null,
   removed: null,
+  came: {},
   applied: [],
   cli: null,
   docs: { [PAGE]: h('a'), [POST]: h('b') },
@@ -219,6 +222,8 @@ describe('what the project last saved', () => {
       JSON.stringify({ ...record(), listed: 1.5 }),
       JSON.stringify({ ...record(), awaited: undefined }),
       JSON.stringify({ ...record(), removed: [1] }),
+      JSON.stringify({ ...record(), came: undefined }),
+      JSON.stringify({ ...record(), came: { [PAGE]: 'short' } }),
       JSON.stringify({ ...record(), applied: [1] }),
       JSON.stringify({ ...record(), cli: 3 }),
       JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),
@@ -247,6 +252,36 @@ describe('what the project last saved', () => {
       )
     ).toEqual(new Set([DRAFT]));
     expect(removedWithCli(null, 't1')).toEqual(new Set());
+  });
+
+  it('says what it kept a copy of, and what is yet to come', () => {
+    expect(copiedNote([], 0)).toBeNull();
+    const text = JSON.stringify({ title: 'Hello' });
+    expect(copiedNote([{ path: POST, text }], 0)).toContain('Its text is kept under Saved copies in Project health.');
+    expect(copiedNote([{ path: POST, text }], 1)).toContain('Another document SiteOrigin Studio had saved is not in the project folder');
+    expect(copiedNote([], 2)).toContain(
+      '2 documents SiteOrigin Studio had saved are not in the project folder, and no copy of their text could be kept yet.'
+    );
+  });
+
+  it('keeps a copy of what a record that came back names, but for what a step or the command-line tool removed', () => {
+    const came = { [PAGE]: h('a'), [POST]: h('b'), [DRAFT]: h('c') };
+    const gone = entry('h1', 4, { [PAGE]: { before: h('a'), after: null } });
+    const again = entry('h2', 5, { [PAGE]: { before: null, after: h('a') } });
+    expect(cameBack(came, history([]), null)).toEqual(new Map(Object.entries(came)));
+    expect([...cameBack(came, history([gone]), null).keys()]).toEqual([POST, DRAFT]);
+    // One whose creation is undone is left to Redo.
+    const made = entry('h3', 6, { [PAGE]: { before: null, after: h('a') } });
+    expect(cameBack(came, history([made, entry('h4', 7, { [PAGE]: { before: h('a'), after: h('e') } })], 0), null).has(PAGE)).toBe(false);
+    // Undone, or made again since, it is not removed.
+    for (const steps of [history([gone], 0), history([gone, again])]) expect(cameBack(came, steps, null).has(PAGE)).toBe(true);
+    const removal = (hash: string) => ({
+      lastTransactionId: 't1',
+      entries: [{ id: 't1', files: [{ path: POST, beforeSha256: hash, afterSha256: null }] }]
+    });
+    expect(cameBack(came, history([]), removal(h('b'))).has(POST)).toBe(false);
+    // Another text of it than the tool removed is another account's.
+    expect(cameBack(came, history([]), removal(h('e'))).has(POST)).toBe(true);
   });
 
   it('finds the files missing by listing each folder once', async () => {

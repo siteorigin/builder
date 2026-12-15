@@ -3,6 +3,7 @@
  * moment. One there but unreadable stops the opening (the app opens it read-only instead), one moved away keeps every
  * step it may name for the session and is never written over once it is back, so every step undoes again.
  */
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -90,6 +91,10 @@ async function undoesTheDelete(s: ProjectSession) {
   expect(undone).toMatchObject({ ok: true });
   expect(s.state.collections.posts?.entries[DRAFT]?.excerpt).toBe(TEXT);
 }
+
+/** The title of `path` in each of its saved copies (Project health), latest first. */
+const copiesOf = (s: ProjectSession, dir: string, path: string): string[] =>
+  s.savedCopies.filter((c) => c.path === path).map((c) => JSON.parse(readFileSync(join(dir, c.file), 'utf8')).title);
 
 type Outage = 'denied' | 'failing' | 'emptied' | 'removed';
 /** Makes History's file unusable the given way, and returns what puts it back as it was. */
@@ -694,6 +699,967 @@ describe('opening while History can’t be read', () => {
       expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
     }
   );
+
+  it.each([
+    ['with the list', true, false],
+    ['without the list', false, false],
+    ['with the list, the post there for a while and removed', true, true]
+  ])('keeps what a record of saved documents that came back tells of, %s', async (_how, listToo, arrives) => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const path = entryDocPath('posts', 'en_new1');
+    const post = readFileSync(join(dir, path));
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    const remove = (entryId: string) => ({ type: 'entry.remove', collectionId: 'posts', entryId }) as const;
+    expect((await s.apply({ operations: [remove('en_kept1')] }, { label: 'Delete Kept' })).ok).toBe(true);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, SAVED_DOCUMENTS_FILE), join(local, SAVED_DOCUMENTS_FILE));
+    if (arrives) {
+      // Told of by a record written while it was missing, then brought and deleted before the next.
+      await s.collectGarbage();
+      expect(s.missingHeld()).toEqual([path]);
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), post);
+      expect(await s.reloadChanged([path])).toEqual({ ok: true });
+      expect((await s.apply({ operations: [remove('en_new1')] }, { label: 'Delete New' })).ok).toBe(true);
+    }
+    if (listToo) {
+      // The step that made the post is no longer in Undo.
+      const h = JSON.parse(readFileSync(join(kept, 'history', 'history.json'), 'utf8'));
+      writeFileSync(list, JSON.stringify({ ...h, entries: [], cursor: 0 }));
+    }
+    await close(s);
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(arrives ? [] : ['New']);
+    // Never a conflict, which would stand in the way of what has yet to come.
+    expect(again.conflicts).toEqual([]);
+    expect(again.recoveryNotes.join(' ')).toContain(arrives ? '' : 'kept under Saved copies in Project health');
+    expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+  });
+
+  it('holds what was missing still, where a page only a record that came back names has no place in the project', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const was = JSON.parse(readFileSync(record, 'utf8'));
+    rmSync(list);
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    expect(s.missingHeld()).toEqual([path]);
+    const home = Object.keys(was.docs).find((p) => p.startsWith('siteorigin/pages/'))!;
+    const page = readFileSync(join(dir, home), 'utf8').replaceAll(home.split('/').pop()!.replace('.json', ''), 'pg_orphan1');
+    const hash = createHash('sha256').update(page).digest('hex');
+    writeFileSync(join(local, 'history', 'blobs', `${hash}.json`), page);
+    const orphan = 'siteorigin/pages/pg_orphan1.json';
+    writeFileSync(record, JSON.stringify({ ...was, docs: { ...was.docs, [orphan]: hash } }));
+    await close(s);
+    expect(JSON.parse(readFileSync(record, 'utf8')).came).toEqual({ [orphan]: hash });
+    for (let i = 0; i < 2; i++) {
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+      // Kept once, however often the project opens.
+      expect(again.savedCopies.map((c) => c.path)).toEqual([orphan]);
+      await close(again);
+    }
+  });
+
+  it('leaves a post whose creation is undone to Redo, though a record that came back names it', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    const second = await open(dir);
+    expect(await second.undo()).toMatchObject({ ok: true });
+    await close(second);
+    const steps = readFileSync(list);
+    rmSync(list);
+    rmSync(record);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    writeFileSync(list, steps);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([]);
+    expect(await again.redo()).toMatchObject({ ok: true });
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+  });
+
+  it.each(['later version', 'removal', 'later version, its copy only after'])(
+    'takes a post from the list once it is back, though an earlier record came back before it: its %s',
+    async (what) => {
+      const { dir, list } = await project();
+      const local = join(dir, '.siteorigin');
+      const record = join(local, SAVED_DOCUMENTS_FILE);
+      const path = entryDocPath('posts', 'en_new1');
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const named = readFileSync(record);
+      const second = await open(dir);
+      const op =
+        what === 'removal'
+          ? ({ type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const)
+          : ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_new1', title: 'Newer' } as const);
+      expect((await second.apply({ operations: [op] }, { label: 'Later' })).ok).toBe(true);
+      await close(second);
+      const steps = readFileSync(list);
+      const later =
+        what === 'removal'
+          ? null
+          : createHash('sha256')
+              .update(readFileSync(join(dir, path)))
+              .digest('hex');
+      rmSync(list);
+      rmSync(record);
+      rmSync(join(local, 'state.json'));
+      rmSync(join(dir, path), { force: true });
+      const copy = later && join(local, 'history', 'blobs', `${later}.json`);
+      const text = copy && readFileSync(copy);
+      if (copy) rmSync(copy);
+      const s = await open(dir);
+      writeFileSync(record, named);
+      await close(s);
+      // Opened before the list is back: the version the record names is all there is.
+      const between = await open(dir);
+      expect(copiesOf(between, dir, path)).toEqual(['New']);
+      expect(between.conflicts).toEqual([]);
+      await close(between);
+      writeFileSync(list, steps);
+      if (what.endsWith('after')) {
+        const without = await open(dir);
+        expect(without.missingHeld()).toEqual([path]);
+        expect(without.conflicts).toEqual([]);
+        await close(without);
+      }
+      if (copy) writeFileSync(copy, text!);
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual(what === 'removal' ? [] : [path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe(what === 'removal' ? undefined : 'Newer');
+    }
+  );
+
+  it('holds the latest text, its record back after an earlier one', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    // Changed outside the app, so no step names the text.
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('"New"', '"Newer"'));
+    await close(await open(dir));
+    const later = readFileSync(record);
+    const steps = readFileSync(list);
+    const copy = join(local, 'history', 'blobs', `${JSON.parse(String(later)).docs[path]}.json`);
+    const text = readFileSync(copy);
+    for (const file of [list, record, copy, join(local, 'state.json'), join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, earlier);
+    await close(s);
+    const between = await open(dir);
+    expect(copiesOf(between, dir, path)).toEqual(['New']);
+    await close(between);
+    writeFileSync(record, later);
+    writeFileSync(copy, text);
+    writeFileSync(list, steps);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+    await close(again);
+    expect(existsSync(copy)).toBe(true);
+  });
+
+  it('opens a post whose file came back with the list as it is, its Redo kept, after a copy of an earlier version', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const rename = (title: string) => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_new1', title }) as const;
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    const second = await open(dir);
+    for (const title of ['Newer', 'Newest']) expect((await second.apply({ operations: [rename(title)] }, { label: title })).ok).toBe(true);
+    expect(await second.undo()).toMatchObject({ ok: true });
+    await close(second);
+    const steps = readFileSync(list);
+    const post = readFileSync(join(dir, path));
+    for (const file of [list, record, join(local, 'state.json'), join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, earlier);
+    await close(s);
+    await close(await open(dir));
+    writeFileSync(list, steps);
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), post);
+    const again = await open(dir);
+    expect(again.conflicts).toEqual([]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+    expect(await again.redo()).toMatchObject({ ok: true });
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newest');
+  });
+
+  it('keeps a later version with no copy counted as missing, beside a copy of the earlier one a record brought back', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('"New"', '"Newer"'));
+    await close(await open(dir));
+    const copy = join(local, 'history', 'blobs', `${JSON.parse(readFileSync(record, 'utf8')).docs[path]}.json`);
+    const text = readFileSync(copy);
+    for (const file of [list, copy, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    expect(s.missingHeld()).toEqual([path]);
+    writeFileSync(record, earlier);
+    await close(s);
+    const between = await open(dir);
+    expect(between.missingHeld()).toEqual([path]);
+    expect(between.conflicts).toEqual([]);
+    expect(copiesOf(between, dir, path)).toEqual(['New']);
+    await close(between);
+    writeFileSync(copy, text);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+  });
+
+  it('opens a project with a post that came back in a folder that can’t be listed', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const { came } = JSON.parse(readFileSync(record, 'utf8'));
+    expect(Object.keys(came)).toEqual([path]);
+    // Only the look for what is missing fails: the project itself reads well.
+    const readdir = fsp.readdir.bind(fsp) as (...args: unknown[]) => Promise<never>;
+    let refused = 0;
+    const listing = vi.spyOn(fsp, 'readdir').mockImplementation((...args: unknown[]) => {
+      if (!new Error().stack!.includes('copyCameBack')) return readdir(...args);
+      refused++;
+      return Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    });
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(refused).toBeGreaterThan(1);
+    listing.mockRestore();
+    await close(again);
+    expect(copiesOf(await open(dir), dir, path)).toEqual(['New']);
+  });
+
+  it('leaves one file for a copy however often adding it to the list fails, and lists it once', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const came = readFileSync(record);
+    const left = () => readdirSync(join(local, 'recovery')).filter((n) => n.endsWith('.builder'));
+    const rename = fsp.rename.bind(fsp);
+    const locked = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('copies.json')) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      return rename(from, to);
+    });
+    for (let i = 0; i < 3; i++) {
+      const blocked = await open(dir);
+      expect(blocked.missingHeld()).toEqual([path]);
+      await close(blocked);
+      expect(left()).toHaveLength(1);
+    }
+    locked.mockRestore();
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+    await close(again);
+    // A crash before the record said so, its text gone from History since.
+    writeFileSync(record, came);
+    rmSync(join(local, 'history', 'blobs', `${JSON.parse(String(came)).came[path]}.json`), { force: true });
+    const last = await open(dir);
+    expect(copiesOf(last, dir, path)).toEqual(['New']);
+    expect(last.missingHeld()).toEqual([]);
+    expect(left()).toHaveLength(1);
+  });
+
+  it('keeps copies of many posts with the list of copies written once', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const ids = Array.from({ length: 12 }, (_, i) => `en_many${i}`);
+    const first = await open(dir);
+    for (const id of ids) expect((await edit(first, id, id)).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    for (const file of [list, record, ...ids.map((id) => join(dir, entryDocPath('posts', id)))]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const read = vi.spyOn(fsp, 'readFile');
+    const again = await open(dir);
+    expect(ids.flatMap((id) => copiesOf(again, dir, entryDocPath('posts', id)))).toEqual(ids);
+    // As the project opens, and before they are added.
+    expect(read.mock.calls.filter(([file]) => String(file).endsWith('copies.json'))).toHaveLength(2);
+  });
+
+  it('keeps counting a post whose text is yet to come, or can’t be copied, until a copy is kept', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const path = entryDocPath('posts', 'en_new1');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const named = readFileSync(record);
+    const copy = join(local, 'history', 'blobs', `${JSON.parse(String(named)).docs[path]}.json`);
+    const text = readFileSync(copy);
+    for (const file of [list, record, copy, join(dir, path)]) rmSync(file);
+    const s = await open(dir);
+    writeFileSync(record, named);
+    await close(s);
+    const waiting = await open(dir);
+    expect(waiting.missingHeld()).toEqual([path]);
+    expect(waiting.recoveryNotes.join(' ')).toContain('no copy of its text could be kept yet');
+    await close(waiting);
+    writeFileSync(copy, text);
+    // The list of copies can't be read, so none is added to it.
+    const copies = join(local, 'recovery', 'copies.json');
+    mkdirSync(copies, { recursive: true });
+    const blocked = await open(dir);
+    expect(blocked.missingHeld()).toEqual([path]);
+    // Nor is one left beside it, opening after opening.
+    expect(readdirSync(join(local, 'recovery')).filter((n) => n.endsWith('.builder'))).toEqual([]);
+    await close(blocked);
+    rmSync(copies, { recursive: true });
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('keeps what a later record that came back tells of, where an earlier one was there at opening', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    const second = await open(dir);
+    expect((await edit(second, 'en_new1', 'New')).ok).toBe(true);
+    await close(second);
+    const later = readFileSync(record);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    const h = JSON.parse(readFileSync(list, 'utf8'));
+    rmSync(list);
+    writeFileSync(record, earlier);
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+    writeFileSync(record, later);
+    // The step that made the post is no longer in Undo.
+    writeFileSync(list, JSON.stringify({ ...h, entries: [], cursor: 0 }));
+    await close(s);
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+    expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+  });
+
+  it('brings back nothing a later list removed, though a record from before it came back first', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    const second = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await second.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    await close(second);
+    const later = readFileSync(list);
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const s = await open(dir);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    writeFileSync(record, earlier);
+    await s.collectGarbage();
+    writeFileSync(list, later);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.historyInfo().undoLabel).toBe('Delete New');
+  });
+
+  it('takes the later text of a missing post whose earlier one was recorded, with neither to be found at opening', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    const second = await open(dir);
+    const change = { type: 'entry.update', collectionId: 'posts', entryId: 'en_new1', title: 'Newer' } as const;
+    expect((await second.apply({ operations: [change] }, { label: 'Edit New' })).ok).toBe(true);
+    await close(second);
+    const kept = join(dir, '..', 'kept');
+    cpSync(local, kept, { recursive: true });
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    rmSync(join(local, 'history'), { recursive: true });
+    writeFileSync(record, earlier);
+    const s = await open(dir);
+    expect(s.missingHeld()).toEqual([path]);
+    cpSync(join(kept, 'history'), join(local, 'history'), { recursive: true });
+    cpSync(join(kept, SAVED_DOCUMENTS_FILE), record);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+    expect(readFileSync(list, 'utf8')).toBe(readFileSync(join(kept, 'history', 'history.json'), 'utf8'));
+  });
+
+  it('takes up a later record of the same list, which names a post no step made', async () => {
+    const { dir, list } = await project();
+    const record = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const later = JSON.parse(readFileSync(record, 'utf8'));
+    const { [path]: hash, ...docs } = later.docs;
+    expect(hash).toBeDefined();
+    const { revision, schemaVersion } = JSON.parse(readFileSync(list, 'utf8'));
+    rmSync(join(dir, path));
+    rmSync(list);
+    writeFileSync(record, JSON.stringify({ ...later, applied: [], docs }));
+    const s = await open(dir);
+    writeFileSync(record, JSON.stringify({ ...later, applied: [], revision: later.revision + 1 }));
+    writeFileSync(list, JSON.stringify({ schemaVersion, revision, entries: [], cursor: 0 }));
+    await close(s);
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+  });
+
+  it('never trusts a record something was saved after, at the opening after next either', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    // Deleted since, with nothing recorded but the revision.
+    const { revision } = JSON.parse(readFileSync(join(local, SAVED_DOCUMENTS_FILE), 'utf8'));
+    const state = JSON.parse(readFileSync(join(local, 'state.json'), 'utf8'));
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: revision + 5 }));
+    rmSync(join(dir, entryDocPath('posts', 'en_new1')));
+    rmSync(list);
+    for (let i = 0; i < 3; i++) {
+      const s = await open(dir);
+      expect(s.conflicts).toEqual([]);
+      expect(s.state.collections.posts?.entries.en_new1).toBeUndefined();
+      await close(s);
+    }
+  });
+
+  it.each(['at opening', 'only since'])(
+    'keeps a copy of a post a record that came back names, though state.json told of a later save, %s',
+    async (when) => {
+      const { dir, list } = await project();
+      const local = join(dir, '.siteorigin');
+      const record = join(local, SAVED_DOCUMENTS_FILE);
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const earlier = readFileSync(record);
+      // Deleted since with no step, as a source's sync does: the same files as where it went missing and something else was saved.
+      const state = JSON.parse(readFileSync(join(local, 'state.json'), 'utf8'));
+      const later = JSON.stringify({ ...state, revision: JSON.parse(String(earlier)).revision + 2 });
+      if (when === 'at opening') writeFileSync(join(local, 'state.json'), later);
+      else rmSync(join(local, 'state.json'));
+      rmSync(join(dir, entryDocPath('posts', 'en_new1')));
+      rmSync(list);
+      rmSync(record);
+      const s = await open(dir);
+      writeFileSync(join(local, 'state.json'), later);
+      writeFileSync(record, earlier);
+      await close(s);
+      const again = await open(dir);
+      expect(copiesOf(again, dir, entryDocPath('posts', 'en_new1'))).toEqual(['New']);
+      expect(again.conflicts).toEqual([]);
+    }
+  );
+
+  it('keeps what a record that came back tells of, where its state.json came only after the session closed', async () => {
+    const { dir } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    // Written later than its list, after a change that made no step.
+    const came = JSON.parse(readFileSync(join(kept, SAVED_DOCUMENTS_FILE), 'utf8'));
+    const revision = came.revision + 2;
+    const s = await open(dir);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    writeFileSync(join(local, SAVED_DOCUMENTS_FILE), JSON.stringify({ ...came, revision }));
+    await close(s);
+    const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+    const again = await open(dir);
+    expect(copiesOf(again, dir, path)).toEqual(['New']);
+  });
+
+  it('keeps what a record that came back tells of, where a later list came with a state.json of its own', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const record = readFileSync(join(local, SAVED_DOCUMENTS_FILE));
+    // An unrelated step since, saved with nothing recorded.
+    const second = await open(dir);
+    expect((await second.apply({ operations: [{ type: 'site.update', name: 'Bistro' }] }, { label: 'Rename' })).ok).toBe(true);
+    const revision = second.revision;
+    await close(second);
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    cpSync(join(kept, 'history'), join(local, 'history'), { recursive: true });
+    expect(existsSync(list)).toBe(true);
+    writeFileSync(join(local, SAVED_DOCUMENTS_FILE), record);
+    const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+  });
+
+  describe('whatever order the other’s files come back in', () => {
+    const WHEN = ['before', 'during', 'after'] as const;
+    const orders = [0, 4].flatMap((edits) =>
+      WHEN.flatMap((record) => WHEN.flatMap((list) => WHEN.map((state) => ({ edits, record, list, state }))))
+    );
+
+    /** A project whose local files are kept aside, its post gone from the folder, and one opening of it as they come back. */
+    async function comeBack(order: (typeof orders)[number], kind: 'kept' | 'removed', dirs: { dir: string; list: string }) {
+      const { dir } = dirs;
+      const local = join(dir, '.siteorigin');
+      const path = entryDocPath('posts', 'en_new1');
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      let record = readFileSync(join(local, SAVED_DOCUMENTS_FILE), 'utf8');
+      let list = readFileSync(join(local, 'history', 'history.json'), 'utf8');
+      let state = readFileSync(join(local, 'state.json'), 'utf8');
+      if (kind === 'kept') {
+        // A step since, its record not come yet.
+        const second = await open(dir);
+        expect((await second.apply({ operations: [{ type: 'site.update', name: 'Bistro' }] }, { label: 'Rename' })).ok).toBe(true);
+        const { revision } = second;
+        await close(second);
+        list = readFileSync(join(local, 'history', 'history.json'), 'utf8');
+        state = JSON.stringify({ ...JSON.parse(state), revision });
+      } else {
+        // Made and then removed by a source's sync, with no step: the record is from between the two.
+        const was = JSON.parse(record);
+        record = JSON.stringify({ ...was, applied: [], revision: was.revision + 1 });
+        list = JSON.stringify({ ...JSON.parse(list), entries: [], cursor: 0 });
+        state = JSON.stringify({ ...JSON.parse(state), revision: was.revision + 2 });
+      }
+      const blobs = join(dir, '..', 'blobs');
+      cpSync(join(local, 'history', 'blobs'), blobs, { recursive: true });
+      rmSync(local, { recursive: true });
+      rmSync(join(dir, path));
+      const come = (when: (typeof WHEN)[number]) => {
+        mkdirSync(join(local, 'history', 'blobs'), { recursive: true });
+        if (when === 'during') cpSync(blobs, join(local, 'history', 'blobs'), { recursive: true });
+        if (order.record === when) writeFileSync(join(local, SAVED_DOCUMENTS_FILE), record);
+        if (order.list === when) writeFileSync(join(local, 'history', 'history.json'), list);
+        if (order.state === when) writeFileSync(join(local, 'state.json'), state);
+      };
+      come('before');
+      const s = await open(dir);
+      for (let n = 0; n < order.edits; n++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Name ${n}` }] }, { label: 'Rename' })).ok).toBe(true);
+      come('during');
+      await close(s);
+      come('after');
+      const again = await open(dir);
+      return { missing: again.missingHeld(), path };
+    }
+
+    it.each(orders)('holds a missing post: record $record, list $list, state $state, $edits edits', async (order) => {
+      const opening = comeBack(order, 'kept', await project());
+      // The list took the place of one the session wrote at a later revision, and no record names the revision it has: it
+      // can't be told from an earlier copy, so the project opens read-only and everything is left as it is.
+      const later =
+        order.record === 'before'
+          ? order.list !== 'before'
+          : order.record === 'during' && order.state === 'before' && order.list === 'after';
+      const unknown = order.edits > 0 && later;
+      if (unknown) return expect(opening).rejects.toThrow(HISTORY_BEHIND);
+      const { missing, path } = await opening;
+      expect(missing).toEqual([path]);
+    });
+
+    // The same files as where a missing post's project had an unrelated save since, so it is asked about: as it is where
+    // all of them are there at opening, with nothing lost.
+    it.each(orders.filter((o) => o.record !== 'after' && o.list === 'before'))(
+      'asks about a post removed with no step: record $record, list $list, state $state, $edits edits',
+      async (order) => {
+        const { missing, path } = await comeBack(order, 'removed', await project());
+        expect(missing).toEqual(order.record === 'before' ? [path] : []);
+      }
+    );
+  });
+
+  it.each(['an unrelated save', 'an unrelated step undone for another'])(
+    'keeps a post no step names, its record there at opening and its list come back after %s',
+    async (since) => {
+      const { dir, list } = await project();
+      const local = join(dir, '.siteorigin');
+      const record = join(local, SAVED_DOCUMENTS_FILE);
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const path = entryDocPath('posts', 'en_new1');
+      const was = JSON.parse(readFileSync(record, 'utf8'));
+      const steps = JSON.parse(readFileSync(list, 'utf8'));
+      // The step that made it aged out of Undo.
+      const entries = steps.entries.filter((e: { docs: object }) => !Object.hasOwn(e.docs, path));
+      const undone = since.includes('undone');
+      const applied = entries.map((e: { id: string }) => e.id);
+      writeFileSync(record, JSON.stringify({ ...was, applied: undone ? [...applied, 'h_gone1'] : applied }));
+      const revision = was.revision + 1;
+      const listed = JSON.stringify({ ...steps, entries, cursor: entries.length, revision: undone ? revision : steps.revision });
+      const kept = join(dir, '..', 'kept');
+      renameSync(join(local, 'history'), kept);
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      cpSync(kept, join(local, 'history'), { recursive: true });
+      writeFileSync(list, listed);
+      writeFileSync(join(local, 'state.json'), JSON.stringify({ revision }));
+      await close(s);
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+      expect(readFileSync(list, 'utf8')).toBe(listed);
+    }
+  );
+
+  it.each(['back', 'there at opening'])(
+    'keeps a post added outside the app that one of two records of the same revision names, the one %s',
+    async (named) => {
+      const { dir } = await project();
+      const local = join(dir, '.siteorigin');
+      const record = join(local, SAVED_DOCUMENTS_FILE);
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const path = entryDocPath('posts', 'en_new1');
+      const later = JSON.parse(readFileSync(record, 'utf8'));
+      const { [path]: hash, ...docs } = later.docs;
+      expect(hash).toBeDefined();
+      const steps = JSON.parse(readFileSync(join(local, 'history', 'history.json'), 'utf8'));
+      const entries = steps.entries.filter((e: { docs: object }) => !Object.hasOwn(e.docs, path));
+      const applied = entries.map((e: { id: string }) => e.id);
+      const listed = JSON.stringify({ ...steps, entries, cursor: entries.length });
+      const kept = join(dir, '..', 'kept');
+      renameSync(join(local, 'history'), kept);
+      rmSync(join(dir, path));
+      const without = JSON.stringify({ ...later, applied, docs });
+      const withIt = JSON.stringify({ ...later, applied });
+      writeFileSync(record, named === 'back' ? without : withIt);
+      const s = await open(dir);
+      cpSync(kept, join(local, 'history'), { recursive: true });
+      writeFileSync(join(local, 'history', 'history.json'), listed);
+      writeFileSync(record, named === 'back' ? withIt : without);
+      await close(s);
+      const again = await open(dir);
+      expect(named === 'back' ? copiesOf(again, dir, path) : again.missingHeld()).toEqual(named === 'back' ? ['New'] : [path]);
+    }
+  );
+
+  it('keeps a post made again after the command-line tool removed it, as a later record that came back names it', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const was = JSON.parse(readFileSync(record, 'utf8'));
+    const steps = JSON.parse(readFileSync(list, 'utf8'));
+    const bytes = readFileSync(join(dir, path));
+    const files = [
+      { path, before: bytes.toString('base64'), beforeSha256: createHash('sha256').update(bytes).digest('hex'), afterSha256: null }
+    ];
+    const entry = { id: 'tx1', command: 'entry remove', operations: [], at: new Date().toISOString(), files };
+    mkdirSync(join(local, 'cli-journal'), { recursive: true });
+    writeFileSync(
+      join(local, 'cli-journal', 'history.json'),
+      JSON.stringify({ schemaVersion: 1, lastTransactionId: 'tx1', entries: [entry] })
+    );
+    rmSync(list);
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    // Removed on purpose, as the record there tells with the tool's journal.
+    expect(s.missingHeld()).toEqual([]);
+    const revision = was.revision + 1;
+    writeFileSync(record, JSON.stringify({ ...was, revision, listed: revision, cli: 'tx1' }));
+    writeFileSync(list, JSON.stringify({ ...steps, revision }));
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+  });
+
+  it('keeps the text of a missing post known at opening, where a record of the same revision came back with another', async () => {
+    const { dir } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const earlier = readFileSync(record);
+    const path = entryDocPath('posts', 'en_new1');
+    // Changed outside the app, which History tells nothing of.
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('"New"', '"Newer"'));
+    await close(await open(dir));
+    const later = readFileSync(record);
+    const revisions = [earlier, later].map((r) => JSON.parse(String(r)).revision);
+    if (revisions[0] !== revisions[1]) writeFileSync(record, JSON.stringify({ ...JSON.parse(String(later)), revision: revisions[0] }));
+    const kept = join(dir, '..', 'kept');
+    renameSync(join(local, 'history'), kept);
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    cpSync(kept, join(local, 'history'), { recursive: true });
+    writeFileSync(record, earlier);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+  });
+
+  it('counts a post known missing for backups though a later state.json came before its list', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    const { revision } = first;
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    rmSync(list);
+    rmSync(join(local, 'history', 'blobs'), { recursive: true });
+    rmSync(join(dir, path));
+    for (let i = 0; i < 2; i++) {
+      const s = await open(dir);
+      expect(s.missingHeld()).toEqual([path]);
+      writeFileSync(join(local, 'state.json'), JSON.stringify({ revision: revision + 1 }));
+      await s.collectGarbage();
+      expect(s.missingHeld()).toEqual([path]);
+      await close(s);
+    }
+  });
+
+  it('counts a post known missing for backups at the opening after, with the session’s own list there', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const was = JSON.parse(readFileSync(record, 'utf8'));
+    rmSync(list);
+    rmSync(join(local, 'history', 'blobs'), { recursive: true });
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Bistro' }] }, { label: 'Rename' })).ok).toBe(true);
+    // A later record and a later state.json still come, their list not yet.
+    const revision = s.revision + 5;
+    writeFileSync(record, JSON.stringify({ ...was, revision, listed: revision }));
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ revision: revision + 1 }));
+    await close(s);
+    for (let i = 0; i < 2; i++) {
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      await close(again);
+    }
+  });
+
+  it.each(['a later record that never had it', 'a later state.json, its list not yet'])(
+    'offers a post known missing at opening once its text came back, with %s',
+    async (came) => {
+      const { dir, list } = await project();
+      const local = join(dir, '.siteorigin');
+      const record = join(local, SAVED_DOCUMENTS_FILE);
+      const first = await open(dir);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const path = entryDocPath('posts', 'en_new1');
+      const was = JSON.parse(readFileSync(record, 'utf8'));
+      const steps = JSON.parse(readFileSync(list, 'utf8'));
+      // Added outside the app, so no step names it.
+      const entries = steps.entries.filter((e: { docs: object }) => !Object.hasOwn(e.docs, path));
+      const applied = entries.map((e: { id: string }) => e.id);
+      writeFileSync(record, JSON.stringify({ ...was, applied }));
+      const kept = join(dir, '..', 'kept');
+      renameSync(join(local, 'history'), kept);
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      expect(s.missingHeld()).toEqual([path]);
+      cpSync(join(kept, 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+      if (came.includes('record')) {
+        const { [path]: _, ...docs } = was.docs;
+        writeFileSync(record, JSON.stringify({ ...was, applied, docs, revision: was.revision + 1 }));
+        writeFileSync(list, JSON.stringify({ ...steps, entries, cursor: entries.length }));
+      } else writeFileSync(join(local, 'state.json'), JSON.stringify({ revision: was.revision + 1 }));
+      await close(s);
+      const again = await open(dir);
+      expect(again.conflicts.map((c) => c.path)).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    }
+  );
+
+  it('counts a post for backups that a record names which came back after a later state.json', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const record = join(local, SAVED_DOCUMENTS_FILE);
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    const { revision } = first;
+    await close(first);
+    const came = readFileSync(record);
+    const path = entryDocPath('posts', 'en_new1');
+    for (const gone of [record, list, join(dir, path)]) rmSync(gone);
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ revision: revision + 1 }));
+    const s = await open(dir);
+    writeFileSync(record, came);
+    await s.collectGarbage();
+    expect(s.missingHeld()).toEqual([path]);
+  });
+
+  it('keeps a missing post where the command-line tool removed another text of it than the one recorded', async () => {
+    const { dir } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const older = readFileSync(join(dir, path), 'utf8').replace('"New"', '"Old"');
+    const kept = join(dir, '..', 'kept');
+    renameSync(join(local, 'history'), kept);
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    expect(s.missingHeld()).toEqual([path]);
+    cpSync(kept, join(local, 'history'), { recursive: true });
+    const beforeSha256 = createHash('sha256').update(older).digest('hex');
+    const files = [{ path, before: Buffer.from(older).toString('base64'), beforeSha256, afterSha256: null }];
+    const entry = { id: 'tx1', command: 'entry remove', operations: [], at: new Date().toISOString(), files };
+    mkdirSync(join(local, 'cli-journal'), { recursive: true });
+    writeFileSync(
+      join(local, 'cli-journal', 'history.json'),
+      JSON.stringify({ schemaVersion: 1, lastTransactionId: 'tx1', entries: [entry] })
+    );
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+  });
+
+  it('keeps the later text of a missing post a session without a list recorded, beside the earlier one', async () => {
+    const { dir, list } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const kept = join(dir, '..', 'kept');
+    renameSync(join(local, 'history'), kept);
+    // Changed outside the app, then opened and closed with no list there.
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('"New"', '"Newer"'));
+    await close(await open(dir));
+    const later = join(dir, '..', 'later');
+    renameSync(join(local, 'history'), later);
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    expect(s.missingHeld()).toEqual([path]);
+    for (const from of [later, kept]) cpSync(join(from, 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, 'history.json'), list);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Newer');
+  });
+
+  it('keeps the session’s own edit where another’s list, record and, after it closed, later state.json came', async () => {
+    const { dir } = await project();
+    const local = join(dir, '.siteorigin');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const path = entryDocPath('posts', 'en_new1');
+    const text = readFileSync(join(dir, path));
+    const second = await open(dir);
+    expect(
+      (await second.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' }] }, { label: 'Delete' })).ok
+    ).toBe(true);
+    await close(second);
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+    const s = await open(dir);
+    const change = { type: 'entry.update', collectionId: 'posts', entryId: 'en_new1', title: 'Mine' } as const;
+    expect((await s.apply({ operations: [change] }, { label: 'Edit' })).ok).toBe(true);
+    cpSync(join(kept, 'history'), join(local, 'history'), { recursive: true });
+    cpSync(join(kept, SAVED_DOCUMENTS_FILE), join(local, SAVED_DOCUMENTS_FILE));
+    rmSync(join(dir, path));
+    await close(s);
+    const { revision } = JSON.parse(readFileSync(join(local, SAVED_DOCUMENTS_FILE), 'utf8'));
+    writeFileSync(join(local, 'state.json'), JSON.stringify({ revision: revision + 1 }));
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([path]);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('Mine');
+  });
 
   it('holds a note the list tells of that only an AI request put back had written since', async () => {
     const { dir, list } = await project();
