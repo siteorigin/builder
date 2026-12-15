@@ -288,6 +288,16 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     const { s } = onHome(blog(), { leaveOut: link('en_kiln') });
     const held = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', draft: true } as EditOperation);
     expect(validateState(held).filter((d) => d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    // A link of the same feed that it does show still does, even one named like a query setting.
+    const shownLink = structuredClone(held);
+    const home = shownLink.pages[shownLink.site.homePageId];
+    const placed = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && shownLink.components[n.definitionId]?.componentId === 'blog.posts'
+    ) as InstanceNode;
+    const def = shownLink.components[placed.definitionId];
+    def.properties.entry = { type: 'link', label: 'More', default: NONE } as PropSchema;
+    placed.props.entry = link('en_kiln');
+    expect(validateState(shownLink).filter((d) => d.code === 'LINK_TO_DRAFT')).toHaveLength(1);
   });
 
   it('keeps an entry left out on every page out of a layout’s rows when another choice is read from each entry', () => {

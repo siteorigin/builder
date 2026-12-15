@@ -29,6 +29,7 @@ import { collectionDesignOffered, openPost } from '../../lib/actions';
 import { openEditorDestination } from '../../lib/open-destination';
 import { contentMode } from '../../lib/content-mode';
 import { resolveRef, placedFeedRows, sampleQuery, sampleTree, treeFor } from '@shared/model';
+import { propRuleState } from '@shared/prop-rules';
 
 /** Open the Content panel, where a blog or other collection is started. */
 function openContentPanel() {
@@ -343,7 +344,10 @@ export function ComputedList({
       !!collection &&
       listedEntries(state, { ...query, leaveOut: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
     // One it must leave out (a required link) can only be changed to another, never cleared.
-    const leaveOutRequired = Object.hasOwn(properties, LEAVE_OUT_PROP) && properties[LEAVE_OUT_PROP]?.required === true;
+    const placedDef = instance ? state.components[instance.definitionId] : undefined;
+    const leaveOutRequired =
+      (Object.hasOwn(properties, LEAVE_OUT_PROP) && properties[LEAVE_OUT_PROP]?.required === true) ||
+      (!!placedDef && propRuleState(placedDef, { props, variants: instance?.variants }).requiredByRule(LEAVE_OUT_PROP) === true);
     const leftOutEmpty: ComputedEmpty = {
       text: `The only entry it could show${leaveOutTitle ? `, “${leaveOutTitle}”,` : ''} is the one it leaves out.`,
       ...(setProps && !locked && !bound(LEAVE_OUT_PROP) && !leaveOutRequired

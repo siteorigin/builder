@@ -4,7 +4,7 @@
 import { workingClickAction } from '@shared/button-actions';
 import { withEnclosingParts } from '@shared/code-part-nesting';
 import { responsiveScopesAt } from '@shared/responsive-scopes';
-import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
+import { hasConditionalDefaults, placementDefault, propRuleState, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
@@ -1948,7 +1948,10 @@ function listFix(
       const title = findEntry(state, placed.leaveOut)?.entry.title;
       const named = typeof title === 'string' && title.trim() ? `, “${title.trim()}”,` : '';
       // One it must leave out (a required link) can only be changed to another.
-      const change = def.properties[LEAVE_OUT_PROP]?.required ? 'choose another entry for' : 'clear';
+      const required =
+        def.properties[LEAVE_OUT_PROP]?.required === true ||
+        propRuleState(def, { props: n.props, variants: n.variants }).requiredByRule(LEAVE_OUT_PROP) === true;
+      const change = required ? 'choose another entry for' : 'clear';
       return {
         what,
         fix: `The only entry it could show${named} is the one it leaves out: ${change} ${leaveOutLabel(def)}, or publish another entry`
@@ -5145,8 +5148,8 @@ function codeLinks(
   };
   for (const [key, schema] of Object.entries(def.properties)) {
     if (which === 'shell.header' && key === 'noticeLink' && !headerNoticeLinkNamed(props)) continue;
-    // A setting that chooses a feed's entries (the one it leaves out by its link, #6717) is read, never shown.
-    if (choosesEntries(def.properties, key)) continue;
+    // The entry a feed leaves out by its link (#6717) is a setting it is read for, never a link it shows.
+    if (key === LEAVE_OUT_PROP && choosesEntries(def.properties, key)) continue;
     take(def.properties, props, key, { text: schema.label, shown: false }, `${placement}:${key}`);
     // An object's fields, each named by the label field beside it, else by the object's name. The comparison's third
     // and fourth plans show nothing without a name.
