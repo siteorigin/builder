@@ -42,6 +42,7 @@ class FakeWorker extends EventEmitter {
     // The preview holds a save's hot updates when asked (runtime/manager.ts hold), as the real one does, so no save waits
     // out HOLD_ACK_MS.
     if (m.type === 'hold') queueMicrotask(() => this.emit('message', { type: 'held', id: (m as { id?: string }).id }));
+    if (m.type === 'revision') queueMicrotask(() => this.emit('message', { ...m, type: 'published' }));
     if (m.type === 'stop') this.kill();
   }
   kill() {
@@ -62,6 +63,7 @@ vi.mock('electron', () => ({
     getAppPath: () => process.cwd()
   },
   BrowserWindow: class {},
+  nativeTheme: { shouldUseDarkColors: false },
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
@@ -223,6 +225,64 @@ const inside = (dir: string, p: string) => {
 };
 const stagingRoot = () => join(env.userData, 'preview-staging');
 const stages = () => (existsSync(stagingRoot()) ? readdirSync(stagingRoot()) : []);
+
+it.each([
+  { styles: 'current', expected: 1 },
+  { styles: 'out of date', expected: 2 }
+])(
+  'only reuses a component picture from a writable preview copy with matching styles ($styles)',
+  async ({ styles, expected }) => {
+    const dir = await makeProject();
+    const { c } = controller();
+    const location = await import('../../src/main/project-location');
+    const deep = vi.spyOn(location, 'previewPathTooLong').mockImplementation((path) => path === dir);
+    try {
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      const stage = workers.at(-1)!.cwd;
+      expect(inside(stagingRoot(), stage)).toBe(true);
+      const session = c.session!;
+      const made = await session.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'Plain card',
+              properties: {},
+              nodes: [
+                { kind: 'element', tag: 'article', id: 'root', children: ['label'] },
+                { kind: 'text', tag: 'h3', id: 'label', text: 'Hello' }
+              ]
+            }
+          ]
+        },
+        { label: 'Make card' }
+      );
+      expect(made.ok).toBe(true);
+      const id = made.results![0].definitionId;
+      const capture = vi.fn(async () => {
+        // A picture of a card that uses no brand colours. Only the copy the preview serves can be behind.
+        if (styles === 'out of date') writeFileSync(join(stage, 'src/lib/siteorigin/styles/tokens.css'), '/* old */');
+        return { ok: true as const, png: Buffer.from('picture'), reads: [] };
+      });
+      c.thumbCapture = capture;
+      const first = await c.componentThumb(id, c.openingKey);
+      expect(first.state).toBe('ready');
+      const changed = await session.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#1f7a5c' }] },
+        { label: 'Green' }
+      );
+      expect(changed.ok).toBe(true);
+      const second = await c.componentThumb(id, c.openingKey);
+      expect(second.state).toBe('ready');
+      expect(capture).toHaveBeenCalledTimes(expected);
+      if (styles === 'current') expect(second).toEqual(first);
+    } finally {
+      deep.mockRestore();
+    }
+  },
+  60_000
+);
 
 it.runIf(process.platform === 'win32')(
   'previews a deeply nested Windows site from a short copy and saves edits in place',
