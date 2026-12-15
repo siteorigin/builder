@@ -3,7 +3,7 @@
  * The Inspector's Style section lists the presets the selected element links, weakest first, to move, unlink or edit,
  * with a list to link another and New preset, which moves the element's own resting styles a preset can hold into a new
  * preset linked to it, so it looks the same and the look can be shared. A preset is edited with the same style controls
- * as an element, for all sizes at rest only. Site styles' Yours tab lists every preset with where it is used. Removing
+ * as an element, for all sizes at rest only. Site styles' Yours section lists every preset with where it is used. Removing
  * one still linked asks first, saying how many elements it is linked to; they keep their own styles and other presets.
  *
  * Each change is planned on the project as this window has it when the author acts, and sent with that revision: a

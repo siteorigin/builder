@@ -2,7 +2,7 @@
 // editor's picker on itself (never on black), keeps its opacity through an adjustment, and undoes cleanly.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, showRightPanel, showStylesSection } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('colors');
 const { app, win, errors } = await launch(WORK);
@@ -13,18 +13,15 @@ await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 
 // Brand is the first row of Basics, and shows again under Colors; every check here reads the Basics one.
-// Site styles shows one tab at a time: a check reads its own tab's rows, and shows that tab before acting on them.
+// Site styles shows one section at a time (#6719): a check reads its own section's rows, and opens that section from
+// the list before acting on them.
 const PANES = { Basics: 'tok-basics', Colors: 'tok-color', Text: 'tok-text', Yours: 'tok-custom' };
 const section = (name) => win.locator(`#site-styles-panel-${PANES[name]}`);
-const showTab = async (name) => {
-  const tab = win.locator(`#site-styles-tab-${PANES[name]}`);
-  await tab.click();
-  await eventually(async () => assert.equal(await tab.getAttribute('aria-selected'), 'true', `${name} is the tab shown`));
-};
-/** Show the tab that holds a control, as a person does before using it. */
+const showTab = (name) => showStylesSection(win, PANES[name]);
+/** Open the section that holds a control, as a person does before using it. */
 const reveal = async (control) => {
-  const pane = await control.first().evaluate((el) => el.closest('[role="tabpanel"]')?.id ?? null);
-  if (pane) await win.locator(`#dock-panel-styles [role="tab"][aria-controls="${pane}"]`).click();
+  const id = await control.first().evaluate((el) => el.closest('.ss-section')?.dataset.section ?? null);
+  if (id) await showStylesSection(win, id);
 };
 const row = () => section('Basics').locator('[data-ss-row]').first();
 const text = () => row().locator('input.ss-hex');
@@ -447,9 +444,7 @@ await yours
   .getByRole('button', { name: /Edit text style/ })
   .click();
 const callout = section('Text').locator('[data-token-id="text.custom-callout"] .ss-text-toggle');
-await eventually(async () =>
-  assert.equal(await win.locator('#site-styles-tab-tok-text').getAttribute('aria-selected'), 'true', 'the jump shows the Text tab')
-);
+await eventually(async () => assert.equal(await win.locator('#site-styles-section-tok-text').isVisible(), true, 'the jump opens Text'));
 await eventually(async () => assert.equal(await callout.getAttribute('aria-expanded'), 'true', 'opened at that style'));
 await eventually(async () => assert.equal(await callout.evaluate((el) => el === document.activeElement), true, 'and lands on it'));
 await eventually(async () => {

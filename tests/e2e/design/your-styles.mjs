@@ -10,7 +10,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showRightPanel, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('your styles capture: set DESIGN_CAPTURE=1 to run');
@@ -22,8 +22,8 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-yours-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-// The scroller shown: Site styles' tabs each scroll on their own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+// The scroller shown: each of Site styles' sections scrolls on its own, and only the open one is drawn.
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const SECTION = `${PANEL} .ss-custom`;
 // Where Your styles starts: its tab's top.
 const TOP = `${PANEL} :is(.section:has(.ss-custom), .ss-custom)`;
@@ -101,7 +101,7 @@ const mustApply = async (operations, label) => {
   await pause(900);
 };
 const openYours = async () => {
-  await win.locator(`${PANEL} :is(.insp-jump button, [role="tab"])`, { hasText: /^Yours$/ }).click();
+  await showStylesSection(win, 'tok-custom');
   await pause(500);
 };
 const form = win.locator(`${SECTION} .ss-new-style`);

@@ -46,7 +46,7 @@ const setTheme = async (theme) => {
 };
 
 /** The visible panel's scroller in the dock. */
-const SCROLLER = '.dock [role="tabpanel"]:not([hidden]) .panel-body, .dock .panel-body:not([hidden])';
+const SCROLLER = '.dock .ss-section:not([hidden]) > .panel-body, .dock .panel-body:not([hidden]):not(.ss-pane)';
 
 /**
  * Capture the dock with its panel unrolled: the window grows until the panel's whole content shows, so one image

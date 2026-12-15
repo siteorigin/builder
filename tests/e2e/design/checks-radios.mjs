@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('checks and radios capture harness: set DESIGN_CAPTURE=1 to run');
@@ -293,7 +293,7 @@ if (await del.isVisible().catch(() => false)) {
 }
 
 // Site styles' theme list: one radio per theme, the picked one in its raised row.
-await showRightPanel(win, 'styles');
+await showStylesSection(win, 'tok-basics');
 await pause(600);
 const change = win.locator('.ss-theme-change').first();
 await change.scrollIntoViewIfNeeded();

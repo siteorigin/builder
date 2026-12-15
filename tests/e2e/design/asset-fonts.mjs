@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createProject, launch, scratch, showRightPanel } from '../harness.mjs';
+import { createProject, launch, scratch, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('asset fonts capture: set DESIGN_CAPTURE=1 to run');
@@ -190,7 +190,7 @@ await win.evaluate(() => window.builder.project.undo());
 await row(sansItalic).waitFor();
 
 // ---- The font select in Site styles ----
-await showRightPanel(win, 'styles');
+await showStylesSection(win, 'tok-basics');
 await win.locator('#dock-panel-styles [data-token-id="font.display"]').waitFor();
 await win.locator('#dock-panel-styles [data-token-id="font.display"]').scrollIntoViewIfNeeded();
 await pause(500);

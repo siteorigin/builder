@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('type scale capture: set DESIGN_CAPTURE=1 to run');
@@ -168,10 +168,7 @@ await pause(1500);
   for (const text of paras) await apply([{ type: 'node.insert', owner, parentId, primitive: 'paragraph', text, index: i++ }], 'Paragraph');
 }
 
-await showRightPanel(win, 'styles');
-await pause(600);
-const jump = win.locator(`${PANEL} [role="tab"]`, { hasText: /^Text$/ });
-if (await jump.count()) await jump.first().click();
+await showStylesSection(win, 'tok-text');
 await pause(500);
 await openFold();
 

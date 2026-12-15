@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('palette schemes capture: set DESIGN_CAPTURE=1 to run');
@@ -23,7 +23,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-palettes-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const SCHEMES = `${PANEL} .ss-schemes`;
 const HARMONY = `${PANEL} .ss-harmony`;
 
@@ -127,10 +127,7 @@ await win.evaluate(
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
-await showRightPanel(win, 'styles');
-await pause(600);
-const colors = win.locator(`${PANEL} [role="tab"]`, { hasText: 'Colors' });
-if (await colors.count()) await colors.first().click();
+await showStylesSection(win, 'tok-color');
 await pause(500);
 
 // ---- One palette, as most sites start: the palette from brand previewing its first mood ----
@@ -172,7 +169,7 @@ await shot('toggle-on', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 
 await choosePalette('Dark');
 await shot('toggle-dark', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 });
 // The colour rows below, which belong to the palette shown.
-await shot('dark-rows', `${PANEL} .ss-color`, { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
+await shot('dark-rows', '#site-styles-panel-tok-color .ss-color', { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
 
 // ---- Light and dark from the visitor's device, the light palette shown with the palette from brand ----
 await choosePalette('Light');

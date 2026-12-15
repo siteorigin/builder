@@ -4,7 +4,7 @@
  * main list's while the Table view has put the sidebar away (#6273).
  */
 import { useRef, useState } from 'react';
-import { Eye, FileDown, FileUp, LayoutTemplate, Link2, Plug, Settings2, Tags } from 'lucide-react';
+import { CalendarArrowDown, Eye, FileDown, FileUp, LayoutTemplate, Link2, Plug, Settings2, Tags } from 'lucide-react';
 import { commitOps, confirmRemembering, getState, setState, toast, undoAction, useStore } from '../store';
 import { viewRole } from '../lib/remote-session';
 import { dialogOpener, type MenuItem } from '../components/ui';
@@ -37,6 +37,8 @@ export interface CollectionCommands {
   terms: MenuItem[];
   /** Its external source, for one that has or had one; an unconnected one's Connect is with what comes in. */
   source: MenuItem[];
+  /** Its own order: back to date order, for one whose entries were put in an order of their own (#6718). */
+  order: MenuItem[];
 }
 
 /**
@@ -153,6 +155,24 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       );
   };
 
+  /**
+   * Put a collection's entries back in date order, newest first (#6718): the order chosen for them goes, whatever it
+   * listed, as one change to undo.
+   */
+  const resetOrder = async (collectionId: string) => {
+    const s = getState().snapshot;
+    if (!s || s.readOnly || viewRole(getState()) !== null) return;
+    const c = Object.hasOwn(s.state.collections ?? {}, collectionId) ? s.state.collections[collectionId] : undefined;
+    if (!c || isReadOnlyCollection(c) || c.settings.entryOrder === undefined) return;
+    const r = await commitOps([{ type: 'entry.reorder', collectionId, entryIds: null }], `Reset ${c.settings.name} to date order`);
+    if (r?.ok)
+      toast(
+        `${c.settings.name} is in date order again, newest first.`,
+        'success',
+        r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
+      );
+  };
+
   /** What can be done with a collection's external source, as items of its options menu. */
   const sourceItems = (collectionId: string): MenuItem[] => {
     const c = state!.collections[collectionId];
@@ -235,7 +255,7 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
   const manageTerms = () => setManaging(true);
 
   const commands = (): CollectionCommands => {
-    if (!collection || !state || !snap) return { main: [], terms: [], source: [] };
+    if (!collection || !state || !snap) return { main: [], terms: [], source: [], order: [] };
     const id = collection.settings.id;
     const noun = entryNounLower(collection);
     const dated = collectionKind(collection.settings) === 'editorial';
@@ -344,7 +364,19 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
             }
           ]
         : [];
-    return { main, terms, source: !guest && linked ? sourceItems(id) : [] };
+    // Not a synced collection's, which its source orders (#2245); a hand-edited order, however damaged, goes too.
+    const order: MenuItem[] =
+      readOnly || collection.settings.entryOrder === undefined
+        ? []
+        : [
+            {
+              label: 'Reset to date order',
+              icon: <CalendarArrowDown />,
+              description: `Forget the order chosen for its entries: newest first again, wherever a list follows the collection’s order.`,
+              onSelect: () => void resetOrder(id)
+            }
+          ];
+    return { main, terms, source: !guest && linked ? sourceItems(id) : [], order };
   };
 
   const dialogs = (

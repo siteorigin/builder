@@ -23,7 +23,7 @@ import { tokenUsage, type TokenUsage } from '../lib/project-worker/queries/token
 import { isGroupValue } from '@shared/site-grid';
 
 /**
- * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
+ * The project's own site styles, Site styles' Yours section: create, rename, change and remove them, with how many places use
  * each. The list comes first: each style is a summary row (its sample, name, kind, value and whether it is used) that
  * opens to edit, as the Text styles list does. A new style is added from Add style, which opens a short form above the
  * list; once added, the form closes and the new style's row is brought into view and focused. Removing a used style
@@ -877,7 +877,7 @@ export function CustomTokens({
   const { counts, props: propUses, written, darkBlocked } = known ?? NONE;
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
-  // The new-style form, opened from Add style; closed, the list is all the tab shows.
+  // The new-style form, opened from Add style; closed, the list is all the section shows.
   const [adding, setAdding] = useState(false);
   // A style just added: brought into view, focused and marked for a moment, since it lands among its kind.
   const [fresh, setFresh] = useState<string | null>(null);
@@ -930,7 +930,7 @@ export function CustomTokens({
   );
   return (
     <div className="ss-custom" ref={root}>
-      {/* The tab names the list, so it carries no heading of its own: how many there are and Add style, or with none yet,
+      {/* The section's heading names the list, so it carries no heading of its own: how many there are and Add style, or with none yet,
           what they are for and Add style. The form opens in Add style's place. */}
       {custom.length ? (
         // The form opens in the count's place, right above the list.

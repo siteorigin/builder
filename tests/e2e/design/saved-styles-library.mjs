@@ -13,7 +13,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('saved styles library capture: set DESIGN_CAPTURE=1 to run');
@@ -102,9 +102,7 @@ const look = async (variation, sets, name) => {
 };
 
 const open = async () => {
-  await showRightPanel(win, 'styles');
-  const tab = win.locator('#site-styles-tab-tok-basics');
-  await tab.click();
+  await showStylesSection(win, 'tok-basics');
   await win.locator('[data-saved-styles-open]').click();
   await win.locator(DIALOG).waitFor();
   await pause(500);
