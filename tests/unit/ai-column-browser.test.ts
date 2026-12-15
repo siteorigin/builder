@@ -585,6 +585,36 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await focused()).toBe('Chat guide');
   });
 
+  it('moves focus to the AI heading from the rail with the focus ring only for a key press (#6141)', async () => {
+    await open(1440);
+    // With no provider connected the column has no message box, so its heading takes focus.
+    const heading = () =>
+      page!.evaluate<{ focused: boolean; outline: string }>(`(() => {
+        const h = document.querySelector('#editor-ai .ai-column-title');
+        const cs = getComputedStyle(h);
+        return { focused: document.activeElement === h, outline: cs.outlineStyle === 'none' ? 'none' : cs.outlineWidth + ' ' + cs.outlineStyle };
+      })()`);
+    // A mouse click: focus moves, with no ring.
+    await toggle().click();
+    await expect.poll(() => heading()).toEqual({ focused: true, outline: 'none' });
+    // A space typed next doesn't press the rail button again.
+    await page!.keyboard.press('Space');
+    expect(await state('s.aiOpen')).toBe(true);
+    // Hidden, then opened with Enter on the focused rail button: the ring shows.
+    await toggle().click();
+    expect(await state('s.aiOpen')).toBe(false);
+    await toggle().focus();
+    await page!.keyboard.press('Enter');
+    await expect.poll(() => heading()).toEqual({ focused: true, outline: '2px solid' });
+    // And with Space, which presses the button as the key comes up.
+    await toggle().click();
+    expect(await state('s.aiOpen')).toBe(false);
+    await toggle().focus();
+    await page!.keyboard.press('Space');
+    await expect.poll(() => heading()).toEqual({ focused: true, outline: '2px solid' });
+    expect(errors).toEqual([]);
+  });
+
   it('keeps the conversation’s draft and a waiting question through hiding and showing the column', async () => {
     await open(1440, { aiOpen: true });
     await page!.evaluate(`window.__store.setState({ chatDrafts: { c_1: 'Make the hero warmer' } })`);
