@@ -1577,7 +1577,8 @@ export class ProjectSession extends EventEmitter {
     const record = savedDocumentsOf(
       new Map([...hashes, ...lost]),
       this.history,
-      this.revision,
+      // state.json may have come back with the list: its later revision is no save made since this record.
+      back ? Math.max(this.revision, await this.recordedRevision()) : this.revision,
       this.listedRevision ?? this.ownList?.known ?? null,
       this.ownList?.awaits(this.listedRevision) ?? null,
       this.unlistedDocs && [...this.unlistedDocs].filter((path) => !docs.has(path)).sort(),

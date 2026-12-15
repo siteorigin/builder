@@ -593,41 +593,50 @@ describe('opening while History can’t be read', () => {
 
   it.each([
     ['that saved nothing', 0, false],
+    ['that saved nothing, state.json back too', 0, false, true],
+    ['that renamed the site, state.json back too', 1, false, true],
     ['that took back all it did', 1, true],
     // Its own list is then at the very revision of the one that comes.
     ['that took back as much as the other saved', 2, true],
     ['that renamed the site', 1, false]
-  ])('holds a document the list tells of, where both came after an opening without local state %s', async (_how, renames, undone) => {
-    const { dir, list } = await project();
-    const first = await open(dir);
-    expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
-    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
-    await close(first);
-    const local = join(dir, '.siteorigin');
-    const kept = join(dir, '..', 'kept');
-    renameSync(local, kept);
-    const path = entryDocPath('posts', 'en_new1');
-    rmSync(join(dir, path));
-    const s = await open(dir);
-    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
-    expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
-    for (let i = 0; i < renames; i++)
-      expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
-    // What was let go of its Undo steps says nothing of what it removed.
-    const inner = s as unknown as { history: { entries: object[] }; installHistory(h: object): Promise<void> };
-    if (undone) await inner.installHistory({ ...inner.history, entries: [], cursor: 0 });
-    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
-    // Its versions come before the list itself: a sweep leaves them.
-    await s.collectGarbage();
-    cpSync(join(kept, 'history', 'history.json'), list);
-    await close(s);
-    const again = await open(dir);
-    expect(again.missingHeld()).toEqual([path]);
-    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
-    // Nor is what that session did remove brought back.
-    expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
-    expect(again.historyInfo().undoLabel).toBe('New New');
-  });
+  ])(
+    'holds a document the list tells of, where both came after an opening without local state %s',
+    async (_how, renames, undone, stateToo = false) => {
+      const { dir, list } = await project();
+      const first = await open(dir);
+      expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const local = join(dir, '.siteorigin');
+      const kept = join(dir, '..', 'kept');
+      renameSync(local, kept);
+      const path = entryDocPath('posts', 'en_new1');
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+      expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+      for (let i = 0; i < renames; i++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
+      // What was let go of its Undo steps says nothing of what it removed.
+      const inner = s as unknown as { history: { entries: object[] }; installHistory(h: object): Promise<void> };
+      if (undone) await inner.installHistory({ ...inner.history, entries: [], cursor: 0 });
+      cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+      // Its versions come before the list itself: a sweep leaves them.
+      await s.collectGarbage();
+      if (stateToo) {
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: state.revision + 10 }));
+      }
+      cpSync(join(kept, 'history', 'history.json'), list);
+      await close(s);
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+      // Nor is what that session did remove brought back.
+      expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+      expect(again.historyInfo().undoLabel).toBe('New New');
+    }
+  );
 
   it.each([
     ['later than its own', 1],

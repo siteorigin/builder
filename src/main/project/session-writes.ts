@@ -726,7 +726,8 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         session.carryChecks(session.state, next, Object.keys(changed));
         session.state = next;
         session.docs = nextDocs;
-        session.noteFound(Object.keys(changed));
+        // An AI request's own changes may yet be put back: only the author's count, as made or removed.
+        if (!session.activeRun || run) session.noteFound(Object.keys(changed));
         // A switch's documents are another conversation's design (#5406): any snapshot from here on names whose they
         // are, not only once the site is handed over (its caller does that as this save returns).
         if (opts.holder && (opts.holder !== session.branchOwner || session.ownerUnknown)) session.arrivingOwner = opts.holder;
