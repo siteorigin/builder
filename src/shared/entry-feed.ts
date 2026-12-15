@@ -48,6 +48,16 @@ export const SKIP_SHOWN_PROP = 'skipShown';
 /** The property a placement of an entry feed names one entry with, by a link to it, that it leaves out (#6717). */
 export const LEAVE_OUT_PROP = 'leaveOut';
 
+/**
+ * Whether `prop` is one a placement of an entry feed chooses its entries with (ENTRY_QUERY_PROPS), on a definition that
+ * lists entries: a setting Studio reads by its name, never content to edit. `leaveOut` is one only where it is declared
+ * as a link, as entryQuery reads it (#6717).
+ */
+export function choosesEntries(properties: Record<string, PropSchema> | undefined, prop: string): boolean {
+  if (!(ENTRY_QUERY_PROPS as readonly string[]).includes(prop) || !listsEntries({ properties: properties ?? {} })) return false;
+  return prop !== LEAVE_OUT_PROP || own(properties, prop)?.type === 'link';
+}
+
 /** What an entry feed shows: one collection's entries, optionally of one category and one tag, and at most `count`. */
 export interface EntryQuery {
   /** A collection's ID, or empty for the one whose entry's page the list is on (else the blog, else the first by ID). */

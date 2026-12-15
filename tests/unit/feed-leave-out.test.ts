@@ -14,7 +14,7 @@ import { contentModeChecker } from '@pipeline/content-mode';
 import { generateProject, pageFile } from '@generator/index';
 import { pageMarkdown } from '@generator/markdown';
 import { publishedState } from '@engine/published-state';
-import { codeEntryQueries, entryQuery, entryQueryKey, listedEntries } from '@shared/entry-feed';
+import { choosesEntries, codeEntryQueries, entryQuery, entryQueryKey, listedEntries } from '@shared/entry-feed';
 import { placedFeedRows } from '@shared/model';
 import { propsJsonSchema } from '@agent/propschema';
 import { projectDesign } from './fixtures/packs';
@@ -147,6 +147,10 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     // A feed that declares it as anything else, or not at all, ignores a stray value.
     const asText = { ...posts.properties, leaveOut: { type: 'string', label: 'Leave out', default: '' } } as Record<string, PropSchema>;
     expect(entryQuery(asText, { leaveOut: 'en_kiln' }).leaveOut).toBeUndefined();
+    // Only the link is a setting that chooses entries; text of that name is the design's own.
+    expect(choosesEntries(posts.properties, 'leaveOut')).toBe(true);
+    expect(choosesEntries(asText, 'leaveOut')).toBe(false);
+    expect(choosesEntries(asText, 'category')).toBe(true);
     const { leaveOut: _, ...without } = posts.properties;
     expect(entryQuery(without, { leaveOut: link('en_kiln') }).leaveOut).toBeUndefined();
     const q = { collection: 'posts', category: '', tag: '' };

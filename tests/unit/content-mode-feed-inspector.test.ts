@@ -240,3 +240,38 @@ describe('a post feed in Content mode', () => {
     expect(picker('entry', { entry: 'en_plans' }, 'full')).not.toMatch(/<select[^>]* disabled=""/);
   });
 });
+
+describe('a post feed that leaves out one entry by its link (#6717)', () => {
+  /** The Featured post, declaring the choice as Octavo's Posts does, set to leave out the one published post. */
+  const leaving = (mode: 'content' | 'full') => {
+    const { s: placedState, home, nodeId, def, name, schema } = placed({}, mode);
+    const s = structuredClone(placedState);
+    s.components[def.id] = {
+      ...def,
+      properties: { ...def.properties, leaveOut: { type: 'link', label: 'Leave out this entry', default: { type: 'none', target: '' } } }
+    };
+    (s.pages[home].nodes[nodeId] as InstanceNode).props.leaveOut = { type: 'entry', target: 'en_kiln' };
+    return render(
+      createElement(lists.ComputedList as never, {
+        name,
+        schema,
+        state: s,
+        place: { ref: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } },
+        setProps: () => undefined
+      }),
+      s
+    );
+  };
+
+  it('says the one entry it could show is the one it leaves out, and offers to show it', () => {
+    const html = leaving('full');
+    expect(html).toContain('The only entry it could show, “New kiln”, is the one it leaves out.');
+    expect(buttons(html)).toEqual(['Show it here too']);
+  });
+
+  it('only says what would show it in Content mode', () => {
+    const html = leaving('content');
+    expect(html).toContain('Unlock design editing to show it here too.');
+    expect(buttons(html)).toEqual([]);
+  });
+});
