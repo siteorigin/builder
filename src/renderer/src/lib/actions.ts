@@ -29,6 +29,7 @@ import {
   openThread,
   openConversationAfterEdits,
   EditsNotSaved,
+  shownAt,
   shownRun,
   SAID_ELSEWHERE,
   setEditorOpener,
@@ -1145,6 +1146,16 @@ export function insertPlan(
 }
 
 /**
+ * On Windows the save can answer before project:changed arrives. Keep the insert pending until the editor has
+ * its revision, so the panel can find the new element and offer Undo when it hears the result.
+ */
+async function commitInsertion(ops: EditOperation[], label: string, expectedRevision?: number) {
+  const result = await commitOps(ops, label, undefined, expectedRevision);
+  if (result?.ok && !(await shownAt(result.revision, result.workspaceKey))) return null;
+  return result;
+}
+
+/**
  * Insert `spec` where its tile says (see insertPlan), as one change, and select it. Resolves to the history entry the
  * change made, for an Undo beside it, once it has landed. `tile`: the Insert tile it was added from, which then takes
  * Delete and Copy for it (see claimForInsert). `checked`: the place was said beside the button (the Components tab's
@@ -1190,7 +1201,7 @@ export async function insert(
   const done = await saveWithStandIns(
     st,
     ops,
-    () => commitOps(ops, `Insert ${label} ${placeWords(st, at.owner)}`, undefined, checked ? planned?.revision : undefined),
+    () => commitInsertion(ops, `Insert ${label} ${placeWords(st, at.owner)}`, checked ? planned?.revision : undefined),
     (shown) => {
       const d = shownDesc(shown, ref.nodeId);
       const s = getState();
@@ -1249,7 +1260,7 @@ export async function insertPattern(packId: string, patternId: string, label: st
     patternId,
     ...(packId === snap.state.site.themeId ? {} : { packId })
   };
-  const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`).finally(watch.stop);
+  const done = await commitInsertion([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`).finally(watch.stop);
   if (done?.samplePicturesProblem) toast(`The pattern’s sample pictures couldn’t be added: ${done.samplePicturesProblem}`, 'info');
   const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
   if (!first || !watch.still() || getState().snapshot?.workspaceKey !== done?.workspaceKey) return done?.entryId;
