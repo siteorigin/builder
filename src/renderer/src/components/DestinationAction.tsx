@@ -33,21 +33,32 @@ const SAID = {
   dialog: 'blocked.dialog'
 } as const satisfies Record<Exclude<DestinationBlock, 'gone'>, string>;
 
+/** Under an answer (#5815) there is no Help to close first: the notes that say to say only what to do. */
+const SAID_UNDER_ANSWER = {
+  ...SAID,
+  busy: 'answer.blocked.busy',
+  unsaved: 'answer.blocked.unsaved'
+} as const satisfies Record<Exclude<DestinationBlock, 'gone'>, string>;
+
 export function DestinationAction({
   destination,
   surface,
   context,
+  from = 'help',
   ...words
 }: {
   destination: HelpDestination;
   surface: DestinationSurface;
   /** What it is followed from, as it is pressed. */
   context: () => DestinationContext;
+  /** Where it is offered: in a Help section (the default), or under an answer that cites one (#5815). */
+  from?: 'help' | 'answer';
   /** The editor's language, under words that aren't in it (an article still in English). */
   lang?: string;
   dir?: string;
 }) {
   const { t } = useI18n('help');
+  const notes = from === 'answer' ? SAID_UNDER_ANSWER : SAID;
   const id = useId();
   const lasting = useStore((s) => destinationBlocked(destination, surface, s));
   const [said, setSaid] = useState<Exclude<DestinationBlock, 'gone'> | null>(null);
@@ -75,7 +86,7 @@ export function DestinationAction({
   if (lasting) {
     return (
       <p {...words} ref={note} className="help-action-note" data-help-action={destination} tabIndex={-1} role="status">
-        {t(SAID[lasting])}
+        {t(notes[lasting])}
       </p>
     );
   }
@@ -97,7 +108,7 @@ export function DestinationAction({
         <ArrowRight className="help-action-arrow" aria-hidden="true" />
       </button>
       <p className="help-action-note" id={id} role="status">
-        {said ? t(SAID[said]) : null}
+        {said ? t(notes[said]) : null}
       </p>
     </div>
   );

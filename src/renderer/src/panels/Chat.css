@@ -1366,6 +1366,28 @@
     height: 14px;
     color: var(--text-3);
   }
+  /* The Studio Help an answer was given from (#5815): each section is a row like a located place's, that opens Help at
+     its heading, and the place it can take the person (its button, from Help's own) under the first row that names it. */
+  .help-sources {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .help-sources > li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .help-sources .help-action-note {
+    margin: 0;
+    font-size: 12px;
+  }
+  .help-source-go:dir(rtl) {
+    transform: scaleX(-1);
+  }
   .location-link:hover .change-go {
     color: var(--text);
   }
