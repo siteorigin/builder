@@ -215,7 +215,9 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
 
   it('reaches every row with Tab and opens one with Enter or Space (#6719)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${PANEL_DEFAULTS.right})`);
-    await page.locator('#site-styles-row-tok-basics').focus();
+    // From the page's start: the rows are the panel's first stops, Basics first.
+    await expect.poll(() => nav().isVisible()).toBe(true);
+    await page.keyboard.press('Tab');
     const reached = [await activeId()];
     for (let i = 1; i < NAMES.length; i++) {
       await page.keyboard.press('Tab');
@@ -264,6 +266,13 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await page.evaluate(`window.update(${JSON.stringify(starter)})`);
     await expect.poll(async () => (await listRows()).length).toBe(8);
     expect(await shownSections()).toEqual([]);
+    // Focus on Buttons' own row in the list when it goes: the first row takes it.
+    await page.locator('#site-styles-row-tok-buttons').focus();
+    await page.evaluate(`window.update(${JSON.stringify(plainState)})`);
+    await expect.poll(async () => (await listRows()).length).toBe(7);
+    expect(await activeId()).toBe('site-styles-row-tok-basics');
+    await page.evaluate(`window.update(${JSON.stringify(starter)})`);
+    await expect.poll(async () => (await listRows()).length).toBe(8);
     // Focus elsewhere stays there when Buttons goes.
     await page.locator('#site-styles-row-tok-buttons').click();
     await page.evaluate('document.activeElement.blur()');
@@ -272,9 +281,58 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await expect.poll(async () => (await listRows()).length).toBe(7);
     expect(await nav().isVisible()).toBe(true);
     expect(await page.evaluate<string>('document.activeElement?.tagName')).toBe('BODY');
+    // Forgotten as well as hidden: the panel won't open on Buttons next time.
+    expect(await page.evaluate<string | null>("localStorage.getItem('site-styles:section')")).toBeNull();
     await page.evaluate("window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'tok-buttons', scroll: true } }))");
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     expect(await shownSections()).toEqual([]);
+    // The request was let go, not kept for when Buttons comes back.
+    await page.evaluate(`window.update(${JSON.stringify(starter)})`);
+    await expect.poll(async () => (await listRows()).length).toBe(8);
+    expect(await shownSections()).toEqual([]);
+    expect(await page.evaluate<string | null>("localStorage.getItem('site-styles:section')")).toBeNull();
+  });
+
+  it('samples each kind of style as the site has it now, beside its name (#6719)', async () => {
+    const own = (brand: string) => {
+      const s = createStarterState('business', 'Test Studio', false);
+      s.tokens.overrides = { ...s.tokens.overrides, 'color.brand': brand, 'color.on-brand': '#fefefe' };
+      return JSON.stringify(s);
+    };
+    const look = () =>
+      page.evaluate<{ swatch: string; button: string; label: string; type: string; display: string }>(`(() => {
+        const css = (sel) => getComputedStyle(document.querySelector(sel));
+        return {
+          swatch: css('#site-styles-row-tok-color .ss-section-swatches > i').backgroundColor,
+          button: css('#site-styles-row-tok-buttons .ss-section-button').backgroundColor,
+          label: css('#site-styles-row-tok-buttons .ss-section-button').color,
+          type: css('#site-styles-row-tok-text .ss-section-type').fontFamily,
+          display: css('#site-styles-panel-tok-basics [data-token-id="font.display"] .ss-font-sample').fontFamily
+        };
+      })()`);
+    await page.evaluate(`window.mount(${own('#123456')}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(look).toMatchObject({ swatch: 'rgb(18, 52, 86)', button: 'rgb(18, 52, 86)', label: 'rgb(254, 254, 254)' });
+    // The headings' "Aa" in the font Basics shows for headings.
+    const { type, display } = await look();
+    expect(type).toBe(display);
+    // A change to the site's brand shows in the list straight away.
+    await page.evaluate(`window.update(${own('#654321')})`);
+    await expect.poll(look).toMatchObject({ swatch: 'rgb(101, 67, 33)', button: 'rgb(101, 67, 33)' });
+  });
+
+  it('opens Colors at a colour from its line in Review, in place of Basics (#6719)', async () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.overrides = { ...s.tokens.overrides, 'color.brand': '#123456' };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('#site-styles-row-tok-basics').click();
+    await page.locator('#site-styles-panel-tok-basics .ss-changes-toggle').click();
+    await page.locator('#site-styles-panel-tok-basics .ss-review-name', { hasText: /^Brand$/ }).click();
+    await expect.poll(shownSections).toEqual(['Colors']);
+    await expect.poll(() => focused('[data-token-id="color.brand"] input.ss-hex')).toBe(true);
+    expect(await page.evaluate<boolean>("!!document.activeElement?.closest('#site-styles-panel-tok-color')")).toBe(true);
+    // Back from it leads to Colors' row.
+    await page.locator('#site-styles-back-tok-color').click();
+    expect(await activeId()).toBe('site-styles-row-tok-color');
   });
 
   it('keeps every row whole in the narrowest panel at 200% text, its chevron pointing the way the editor reads (#6719)', async () => {
@@ -290,9 +348,10 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
       expect(r.chevEnd, r.name).toBeLessThanOrEqual(r.right);
     }
     await page.evaluate("void (document.querySelector('.ss-frame').style.zoom = '')");
+    const flipped = (sel: string) => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).transform`);
+    expect(await flipped('#site-styles-row-tok-color .ss-section-chev')).toBe('none');
     // Right to left: the rows' chevrons and the way back point the other way, the chevron at the row's left end.
     await page.evaluate("void (document.documentElement.dir = 'rtl')");
-    const flipped = (sel: string) => page.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).transform`);
     expect(await flipped('#site-styles-row-tok-color .ss-section-chev')).toBe('matrix(-1, 0, 0, 1, 0, 0)');
     const rtl = (await listRows())[1];
     expect(rtl.chevEnd).toBeLessThan((rtl.left + rtl.right) / 2);
@@ -402,7 +461,11 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await pane.locator('.ss-btn-note .ss-jump', { hasText: /^Brand$/ }).click();
     await expect.poll(shownSections).toEqual(['Colors']);
     await expect
-      .poll(() => page.evaluate<boolean>(`!!document.activeElement?.closest('#site-styles-panel-tok-color [data-token-id="color.brand"]')`))
+      .poll(() =>
+        page.evaluate<boolean>(
+          `!!document.activeElement?.matches('#site-styles-panel-tok-color [data-token-id="color.brand"] :is(input.ss-hex, .ss-detail select)')`
+        )
+      )
       .toBe(true);
     await page.locator('#site-styles-back-tok-color').click();
     await page.locator('#site-styles-row-tok-buttons').click();

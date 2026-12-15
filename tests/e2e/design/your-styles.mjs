@@ -23,7 +23,7 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-yours-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 // The scroller shown: Site styles' tabs each scroll on their own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const SECTION = `${PANEL} .ss-custom`;
 // Where Your styles starts: its tab's top.
 const TOP = `${PANEL} :is(.section:has(.ss-custom), .ss-custom)`;

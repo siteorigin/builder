@@ -715,7 +715,7 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
                   {scheme && (
                     <p className="ps-note" role="status" data-saved-scheme-note>
                       {scheme.theme.id === theme.id
-                        ? `${scheme.name} is a color scheme of your own. Choose it from Style variations, above Saved styles on the Basics tab.`
+                        ? `${scheme.name} is a color scheme of your own. Choose it from Style variations, above Saved styles in Basics.`
                         : `${scheme.name} is a color scheme of your own for sites on ${scheme.theme.name}, chosen from their Style variations.`}
                     </p>
                   )}

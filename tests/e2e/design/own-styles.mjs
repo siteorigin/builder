@@ -25,7 +25,7 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-own-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 // The scroller shown: Site styles' tabs each scroll on their own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const LIST = `${PANEL} .ss-own`;
 
 const app = await electron.launch({

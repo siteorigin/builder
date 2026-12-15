@@ -24,7 +24,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-theme-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const written = [];
 
 // ---- Installed packs: Atelier (a real third theme) and one that cannot be read ----

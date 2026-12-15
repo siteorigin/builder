@@ -26,7 +26,7 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-elements-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 // Each of Site styles' tabs scrolls on its own, and only the chosen one is drawn.
-const SCROLLER = `${PANEL} .panel-body:not([hidden])`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const ROOT = `${PANEL} [data-testid="site-elements"]`;
 const el = (tag) => `${ROOT} [data-element="${tag}"]`;
 

@@ -23,7 +23,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-palettes-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
-const SCROLLER = `${PANEL} .panel-body`;
+const SCROLLER = `${PANEL} .ss-section:not([hidden]) > .panel-body`;
 const SCHEMES = `${PANEL} .ss-schemes`;
 const HARMONY = `${PANEL} .ss-harmony`;
 

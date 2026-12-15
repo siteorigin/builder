@@ -23,7 +23,7 @@ import { tokenUsage, type TokenUsage } from '../lib/project-worker/queries/token
 import { isGroupValue } from '@shared/site-grid';
 
 /**
- * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
+ * The project's own site styles, Site styles' Yours section: create, rename, change and remove them, with how many places use
  * each. The list comes first: each style is a summary row (its sample, name, kind, value and whether it is used) that
  * opens to edit, as the Text styles list does. A new style is added from Add style, which opens a short form above the
  * list; once added, the form closes and the new style's row is brought into view and focused. Removing a used style

@@ -200,13 +200,15 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of Site styles’ se
           await page.goto(`${SITE}/`);
           await page.evaluate(`window.mount(${scene.noButtons ? plainState : state}, ${width})`);
           await expect.poll(() => page.locator(ROWS).count()).toBe(scene.noButtons ? 7 : 8);
+          await page.locator('.ss-sections').waitFor();
           await page.evaluate('document.fonts.ready.then(() => true)');
           await scene.set(page);
           await page.waitForTimeout(150);
           const dock = await page.locator('.dock').boundingBox();
           if (!dock) throw new Error('the dock did not draw');
           const file = resolve(OUT, `${scene.name}--${label}-${width}--${appearance}.png`);
-          await page.screenshot({ path: file, clip: { x: 0, y: 0, width: dock.width, height: Math.min(dock.height, 560) } });
+          // From the dock's own corner: right to left puts it at the window's other side.
+          await page.screenshot({ path: file, clip: { x: dock.x, y: dock.y, width: dock.width, height: Math.min(dock.height, 560) } });
           expect(errors, `${scene.name} ${label} ${appearance}`).toEqual([]);
           await context.close();
           written++;

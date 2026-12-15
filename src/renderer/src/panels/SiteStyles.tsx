@@ -2466,13 +2466,14 @@ function ThemedSiteStyles() {
   // Where focus goes once the next render is drawn: the back button of a section just opened from its row, or the row of
   // one just left.
   const focusNext = useRef<{ part: 'row' | 'back'; id: string } | null>(null);
-  // A section that goes while focus is in it (Buttons, when an undo or a change of theme takes the button styles away):
+  // A section that goes while focus is in it or on its row (Buttons, when an undo or a change of theme takes the button styles away):
   // the list shows in its place, with focus on its first row, so the keyboard keeps its place in the panel. Focus
   // anywhere else stays put.
   const focusedIn = useRef<{ el: HTMLElement; id: string } | null>(null);
   const onFrameFocus = useCallback((e: React.FocusEvent) => {
     const el = e.target as HTMLElement;
-    const id = el.closest<HTMLElement>('.ss-section')?.dataset.section;
+    // A control in a section, or the section's own row in the list (Buttons' row goes with it).
+    const id = el.closest<HTMLElement>('.ss-section, .ss-section-row[data-section]')?.dataset.section;
     focusedIn.current = id ? { el, id } : null;
   }, []);
   // Focus that leaves a control while it is still in the panel (for another control, or for nowhere, as a click on the
@@ -4919,6 +4920,7 @@ function ThemedSiteStyles() {
                     type="button"
                     id={`${SECTION_ID}-row-${t.id}`}
                     className="ss-section-row"
+                    data-section={t.id}
                     aria-labelledby={`${SECTION_ID}-name-${t.id}`}
                     aria-describedby={t.id === 'tok-basics' ? `${SECTION_ID}-value-${t.id}` : undefined}
                     onClick={() => openFromList(t.id)}

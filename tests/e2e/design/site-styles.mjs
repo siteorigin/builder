@@ -26,9 +26,10 @@ const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 // The scroller shown: the list of kinds of style, or the one section open, each scrolling on its own (#6719).
 const SCROLLER = `${PANEL} :is(.ss-sections:not([hidden]), .ss-section:not([hidden]) > .panel-body)`;
-const TABS = ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours'];
+const TABS = ['Basics', 'Colors', 'Text', 'Elements', 'Buttons', 'Layout', 'Motion', 'Yours'];
 const IDS = {
   Basics: 'tok-basics',
+  Elements: 'tok-elements',
   Colors: 'tok-color',
   Text: 'tok-text',
   Buttons: 'tok-buttons',
