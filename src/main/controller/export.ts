@@ -310,7 +310,7 @@ import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
 import { holdCodeMarkers } from '../project/held-code-markers';
 import { holdSampleReviews } from '../project/held-sample-reviews';
-import { readIfExists, sha, toJson } from '../project/fsutil';
+import { readIfExists, safeJoin, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
 import { atScheduleMoment, generationDay, scheduleNow } from '@shared/generation-day';
@@ -319,7 +319,7 @@ import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
 import { linkTools } from '../runtime/tools-view';
 import { canonicalDir } from '../../runtime/policy';
-import { unservableLocation } from '../project-location';
+import { temporaryProjectRoot, unservableFolder, unservableLocation, unservableProject } from '../project-location';
 import { isTrusted, keyValues, loadSettings } from '../settings';
 import { exportBaseName } from '@shared/project-name';
 import { formDestinationProblems } from '@engine/collection-sources';
@@ -1653,7 +1653,7 @@ export class ExportCoordinator {
         const base = built.basePath ?? '';
         let served: ServedBuild;
         try {
-          served = await this.serveBuild(site, base, built.nodeServer === true, job.signal);
+          served = await this.serveBuild(staging, site, base, built.nodeServer === true, job.signal);
         } catch {
           return gone() ? closed() : { ok: false, message: 'The review build could not be served to be captured.' };
         }
@@ -2107,7 +2107,21 @@ export class ExportCoordinator {
         .filter((name) => name.startsWith('export-') && !this.stagingInUse.has(join(stagingRoot, name)))
         .map((name) => removeStaging(join(stagingRoot, name)))
     );
-    const staging = mkdtempSync(join(stagingRoot, 'export-'));
+    // Test the actual working folder, including mkdtemp's six characters and the project subfolder.
+    // A long Windows profile can leave enough space for the staging folder but not for the build.
+    const usable = (prefix: string) => !unservableProject(join(prefix + 'XXXXXX', 'project'));
+    let prefix = join(stagingRoot, 'export-');
+    if (!usable(prefix)) {
+      const temp = temporaryProjectRoot((dir) => usable(join(dir, 'siteorigin-export-')));
+      const session = this.context.session;
+      if (temp) prefix = join(temp, 'siteorigin-export-');
+      else if (session && (await session.stillOwner())) {
+        const cache = safeJoin(session.dir, '.siteorigin/cache');
+        await fs.mkdir(cache, { recursive: true });
+        prefix = join(cache, 'export-');
+      }
+    }
+    const staging = mkdtempSync(prefix);
     sweeping();
     this.stagingInUse.add(staging);
     try {
@@ -2545,13 +2559,19 @@ export class ExportCoordinator {
     let tools: BuildTools;
     const placement = toolsLocation(s.dir);
     try {
-      // Tools kept outside the project are never copied: the staged copy links to the same install (tools-view.ts), so
-      // what the build writes lands in the copy all the same, and is served by it until the staging folder goes.
+      // A staged copy normally links to the same install (tools-view.ts). When Vite cannot use its
+      // path, verify the lock just as usual, then build with a private copy of those tools instead.
       if (placement.placement === 'external') {
         this.stagingTools.set(staging, placeTools(project, placement.root));
         // Those of the lock the copy holds: a project moved onto another install since it was copied (its lock edited
         // outside the app) is not built with tools that are not the copy's.
         if (!(await copyServed(project))) throw new Error(EXTERNAL_TOOLS_UNSET);
+        if (unservableFolder(placement.root)) {
+          this.stagingTools.get(staging)?.();
+          this.stagingTools.delete(staging);
+        }
+      }
+      if (this.stagingTools.has(staging)) {
         await timed('export.linkTools', () => linkTools(toolsLocation(project)))();
         tools = { keep: async () => undefined };
       } else
@@ -3099,7 +3119,7 @@ export class ExportCoordinator {
     let browserCheck: ExportBrowserCheck | undefined;
     const openPages = async () => {
       const opened = await timed('export.verify.browser', () =>
-        this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey, pagesGuarded)
+        this.openBuiltPages(s, staging, out, live, node, job, unavailable, sessionKey, pagesGuarded)
       )();
       const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length
         ? {
@@ -3485,6 +3505,7 @@ export class ExportCoordinator {
    */
   private async openBuiltPages(
     s: ProjectSession,
+    staging: string,
     out: string,
     live: ProjectState,
     node = false,
@@ -3515,7 +3536,7 @@ export class ExportCoordinator {
     let served: ServedBuild | undefined;
     try {
       try {
-        served = await this.serveBuild(out, basePath(live), node, job.signal);
+        served = await this.serveBuild(staging, out, basePath(live), node, job.signal);
       } catch (e) {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
@@ -3829,14 +3850,16 @@ export class ExportCoordinator {
    * folder (StaticPreviews), a Node.js server by starting it (serveBuiltServer), so its API endpoints answer as they
    * will where it is published.
    */
-  private async serveBuild(out: string, base: string, node: boolean, signal?: AbortSignal): Promise<ServedBuild> {
+  private async serveBuild(staging: string, out: string, base: string, node: boolean, signal?: AbortSignal): Promise<ServedBuild> {
     if (!node) {
       const url = await this.previews.serve(out, base);
       return { url, stop: async () => this.previews.stop(url) };
     }
     // The server runs in a folder of its own: whatever its endpoints write where they run (a visit counter's database,
     // say) lands there, never in the build that is delivered. Removed once the server has gone.
-    const cwd = await fs.mkdtemp(join(tmpdir(), 'siteorigin-check-'));
+    // The system temporary folder can be too long for Windows to start the worker in. With mkdtemp's six
+    // extra characters this path is as short as the staging folder's "project" subfolder, where the build ran.
+    const cwd = await fs.mkdtemp(join(staging, 's'));
     const drop = () => fs.rm(cwd, { recursive: true, force: true }).catch(() => undefined);
     let server: Awaited<ReturnType<typeof serveBuiltServer>>;
     try {

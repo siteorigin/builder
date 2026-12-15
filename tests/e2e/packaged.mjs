@@ -86,6 +86,19 @@ await assertHardened(executablePath);
 await startShipped(executablePath, { args, env: { ...env, SITEORIGIN_USER_DATA: join(WORK, 'u-shipped') } });
 const app = await electron.launch({ executablePath: await inspectableCopy(executablePath, join(WORK, 'app')), args, env });
 let win;
+// On Windows Playwright can wait forever for another frame from a hidden, idle packaged window. Capture the
+// frame Electron has already painted, keeping the window hidden just as the editor's own screenshots do.
+async function captureWindow(path, timeout = 30000) {
+  if (process.platform !== 'win32') return win.screenshot({ path, timeout });
+  const window = await app.browserWindow(win);
+  const png = await withTimeout(
+    window.evaluate(async (w) => (await w.webContents.capturePage(undefined, { stayHidden: true })).toPNG().toString('base64')),
+    timeout,
+    'capturing the packaged window'
+  );
+  assert.ok(png, 'the packaged window has painted a frame');
+  writeFileSync(path, Buffer.from(png, 'base64'));
+}
 try {
   win = await app.firstWindow();
   await win.waitForSelector('.welcome', { timeout: 60000 });
@@ -802,12 +815,12 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
       formats.includes('jpg') && formats.includes('webp'),
       `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`
     );
-    await win.screenshot({ path: join(WORK, `packaged-${process.platform}.png`) });
+    await captureWindow(join(WORK, `packaged-${process.platform}.png`));
     console.log('packaged checks passed');
   }
 } catch (e) {
   // What the window showed when it failed, for the release workflow to keep beside the app's log.
-  await win?.screenshot({ path: join(WORK, `packaged-${process.platform}-failure.png`), timeout: 10000 }).catch(() => undefined);
+  if (win) await captureWindow(join(WORK, `packaged-${process.platform}-failure.png`), 10000).catch(() => undefined);
   throw e;
 } finally {
   // A quit that hangs must not hold the run (or a release job) until its timeout, nor hide the failure above, and it

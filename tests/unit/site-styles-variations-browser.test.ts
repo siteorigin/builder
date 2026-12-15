@@ -282,6 +282,26 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     expect(gaps.belowDivider).toBeCloseTo(20, 0);
   });
 
+  it('keeps Foundation default readable beside Changed and Restore at the default dock width', async () => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    // The real dock has a divider and one scrollbar, on the pane. Don't reserve a second one on the test wrapper.
+    await page.addStyleTag({ content: '#root > .panel-body { scrollbar-gutter: auto; border-inline-start: 1px solid transparent; }' });
+    await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
+    const row = tile('Restore Foundation default');
+    const name = row.locator('.ss-variation-name');
+    const fits = () =>
+      name.evaluate((el) => {
+        const n = el as unknown as { scrollWidth: number; clientWidth: number };
+        return n.scrollWidth <= n.clientWidth;
+      });
+    await row.locator('.ss-variation-badge-said').waitFor();
+    expect(await name.textContent()).toBe('Foundation default');
+    expect(await fits()).toBe(true);
+    await row.hover();
+    await row.locator('.ss-variation-badge-act').waitFor();
+    expect(await fits()).toBe(true);
+  });
+
   it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
     const state = edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
     // The tiles' height before the change, which the change keeps.
@@ -518,6 +538,12 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       }
     });
     const withLibrary = (list: unknown[]) => page.evaluate(`window.library = ${JSON.stringify(list)}`);
+    // The previous library stays on screen during the read. Wait for the replacement by name before checking its ring.
+    const replaceScheme = async (own: ReturnType<typeof scheme>) => {
+      await page.evaluate(`window.libraryChanged(${JSON.stringify([own])})`);
+      await tile(own.name).waitFor();
+      expect(await group().locator('[data-own-scheme]').count()).toBe(1);
+    };
     const ops = () => page.evaluate<{ operations: EditOperation[] }[]>('window.applied');
 
     it('lists the theme’s schemes after its variations, with Add scheme by the heading, and leaves out saved styles and other themes’', async () => {
@@ -669,18 +695,16 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.button-secondary', value: '#123456' }]));
       await expect.poll(pressed).toEqual(['Outline']);
       // A scheme with every color of the theme's own look leaves the ring on the theme's card.
-      await withLibrary([scheme('Same', theme.tokens.find((t) => t.id === 'color.brand')!.value as string)]);
-      await call('mount', created());
-      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      await call('show', created());
+      await replaceScheme(scheme('Same', theme.tokens.find((t) => t.id === 'color.brand')!.value as string));
       expect(await pressed()).toEqual(['Foundation default']);
       // And on a variation's: a scheme with all of Night's colors leaves the ring on Night.
       const night = theme.styleVariations!.find((v) => v.id === 'night')!;
       const nightly = scheme('Nightly', night.tokens['color.brand'] as string);
       for (const [id, value] of Object.entries(night.tokens))
         if (id.startsWith('color.')) (nightly.colors as Record<string, unknown>)[id] = value;
-      await withLibrary([nightly]);
-      await call('mount', created('night'));
-      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      await call('show', created('night'));
+      await replaceScheme(nightly);
       expect(await pressed()).toEqual(['Night']);
     });
 
@@ -713,7 +737,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await tile('Coast').click();
       await page.waitForTimeout(100);
       expect(await ops()).toHaveLength(2);
-      await page.evaluate(`window.libraryChanged(${JSON.stringify([{ ...coast, name: 'Coastline' }])})`);
+      await replaceScheme({ ...coast, name: 'Coastline' });
       await expect.poll(pressed).toEqual(['Coastline']);
       await tile('Coastline').click();
       await expect.poll(async () => (await ops()).length).toBe(3);

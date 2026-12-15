@@ -27,6 +27,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { InsertPanel } from ${renderer('panels/InsertPanel')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { setStandInSink, standInReport } from ${renderer('lib/stand-ins')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
   `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -34,6 +35,10 @@ const ENTRY = [
   "const root = createRoot(document.getElementById('root'));",
   'window.view = () => useStore.getState().snapshot.state;',
   'window.store = useStore;',
+  'window.showEarly = () => setStandInSink({',
+  '  show(id, entries) { queueMicrotask(() => standInReport(id, entries.map((_, i) => i))); return true; },',
+  '  clear() {}, handoff() {}',
+  '});',
   'window.sent = [];',
   'window.engineApply = async ({ operations }) => {',
   '  window.sent.push(...operations);',
@@ -133,6 +138,53 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
   const picker = () => panel().getByRole('combobox', { name: 'Sections from' });
   const heads = () => panel().locator('.insert-head').allTextContents();
   const state = () => page.evaluate(() => (globalThis as unknown as { view: () => ProjectState }).view());
+
+  const tile = (name: string) =>
+    panel()
+      .locator('.insert-tile.basic')
+      .filter({ has: page.locator('strong', { hasText: name }) });
+  /** A click on a Stack and one on a Button before the new Stack, shown selected on the page, has finished saving. */
+  const buttonInNewStack = async () => {
+    await show();
+    await page.evaluate(`(() => {
+      window.showEarly();
+      const apply = window.engineApply;
+      window.engineApply = async (batch) => {
+        window.engineApply = apply;
+        await new Promise(resolve => window.finishStack = resolve);
+        return apply(batch);
+      };
+    })()`);
+    await tile('Stack').click();
+    await page.waitForFunction('!!window.finishStack && !!window.store.getState().selection');
+    const stack = await page.evaluate<string>('window.store.getState().selection.nodeId');
+    expect((await state()).pages[s.site.homePageId].nodes[stack]).toBeUndefined();
+    await tile('Button').click();
+    return stack;
+  };
+
+  it('adds a Button inside the Stack selected on the page while its save was on the way', async () => {
+    const stack = await buttonInNewStack();
+    // A repeated press while both are still on the way must not add a second button.
+    await tile('Button').click();
+    await page.evaluate('window.finishStack()');
+    // Wait in the page. Repeatedly serializing the whole project while both saves render can take longer
+    // than the two inserts together on Windows.
+    await page.waitForFunction(`Object.values(window.view().pages[window.view().site.homePageId].nodes).some(n => n.kind === 'link')`);
+    const pageState = (await state()).pages[s.site.homePageId];
+    const inner = pageState.nodes[stack];
+    expect(inner.kind).toBe('element');
+    expect(inner.kind === 'element' && inner.children.map((id) => pageState.nodes[id].kind)).toEqual(['link']);
+    expect(inner.kind === 'element' && inner.children[0]).toBe(await page.evaluate('window.store.getState().selection.nodeId'));
+  });
+
+  it('drops the waiting Button when the author moves on before the Stack is saved', async () => {
+    const stack = await buttonInNewStack();
+    await page.evaluate('window.store.setState({ selection: null }); window.finishStack()');
+    await page.waitForFunction('(id) => !!window.view().pages[window.view().site.homePageId].nodes[id]', stack);
+    await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))');
+    expect(Object.values((await state()).pages[s.site.homePageId].nodes).filter((n) => n.kind === 'link')).toEqual([]);
+  });
 
   it('offers no theme choice while the site’s is the only theme, and leaves development fixtures out', async () => {
     await show(false);

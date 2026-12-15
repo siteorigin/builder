@@ -9,7 +9,7 @@ import { shownPath } from './navigation.js';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 /** Whether a key press holds this computer's command modifier: Command on a Mac, whose Control keys edit text. */
-export const commandHeld = (e) => hasCommandModifier({ meta: e.metaKey, ctrl: e.ctrlKey }, MAC);
+export const commandHeld = (e) => hasCommandModifier({ meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey }, MAC);
 
 /** Tells the editor `type`, handing it `transfer` (a port) with it. */
 export function send(type, payload = {}, transfer = []) {

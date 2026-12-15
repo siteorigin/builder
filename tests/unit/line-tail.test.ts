@@ -3,6 +3,15 @@ import { statesFailure } from '../../src/runtime/build-diagnostics';
 import { LineTail } from '../../src/main/runtime/line-tail';
 
 describe('LineTail', () => {
+  it('shows plain text for terminal colors split across chunks, including the last unfinished line', () => {
+    const t = new LineTail(1, 20, (line) => line.startsWith('FAIL'), 1, 0, 'strip');
+    t.write('\x1b[1m\x1b[3');
+    t.write('1mFAIL\x1b[39m file.ts\x1b[22m\r\nnext\r\n\x1b[32m1 passed\x1b[39m');
+    expect(t.read()).toEqual(['FAIL file.ts', '… 1 line omitted', '1 passed']);
+    t.write('\r\n');
+    expect(t.read()).toEqual(['FAIL file.ts', '… 1 line omitted', '1 passed']);
+  });
+
   it('joins a line that arrives in pieces, and keeps the one that has not ended', () => {
     const t = new LineTail();
     t.write('Error: no element ');

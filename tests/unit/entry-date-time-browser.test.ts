@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import { build, type Rolldown } from 'vite';
+import { build, normalizePath, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -17,7 +17,7 @@ import { run } from './fixtures/seo-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://entry-date-time.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const STORE = resolve('src', 'renderer/src/store/drafts.ts');
+const STORE = normalizePath(resolve('src', 'renderer/src/store/drafts.ts'));
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -128,7 +128,7 @@ describe.skipIf(!browserInstalled)('a date field with a time in an entry’s fie
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
             // The app's bridge, as far as the panel reads it as it loads (the keyboard's platform).
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.builder = { platform: 'darwin' };</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.builder = { platform: ${JSON.stringify(process.platform)} };</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);

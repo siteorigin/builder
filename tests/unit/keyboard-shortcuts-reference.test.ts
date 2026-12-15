@@ -6,6 +6,7 @@
  */
 import { forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
 import { forwardsKey } from '../../src/main/history-keys';
+import type { ShortcutChord } from '@shared/shortcuts';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The renderer's modules sit outside the node tsconfig's file list, so they are loaded by a path built at run time.
@@ -18,7 +19,7 @@ let shortcutReference: (platform: string, askAi: string, ai?: boolean) => Group[
 let searchShortcuts: (groups: Group[], search: string) => Group[];
 let matchesSearch: (entry: { action: string; group: string; keys: string[]; also?: string }, search: string) => boolean;
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
-let editorWideKey: (k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }, mac: boolean) => boolean;
+let editorWideKey: (k: ShortcutChord, mac: boolean) => boolean;
 let getState: () => { modal: unknown };
 let setState: (patch: Record<string, unknown>) => void;
 let stepPercent: (text: string, shown: number, delta: number) => number;
@@ -79,7 +80,15 @@ describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference, in its own section 
   });
 });
 
-describe('a Mac’s Control keys are its text fields’ own (#6524)', () => {
+describe('platform text entry and command modifiers', () => {
+  it.each(['\\', '|', 'k', 's', 'e'])('leaves Ctrl+Alt+%s to AltGr in the editor and the page', (key) => {
+    const chord = press({ key, ctrl: true, alt: true });
+    expect(editorWideKey(chord, false)).toBe(false);
+    expect(forwardsKey(chord, 'Mod+J', false)).toBe(false);
+    expect(editorWideKey({ ...chord, alt: false }, false)).toBe(true);
+    expect(forwardsKey({ ...chord, alt: false }, 'Mod+J', false)).toBe(true);
+  });
+
   it.each([
     ['Control on a Mac', true, false, true, false],
     ['Command on a Mac', true, true, false, true],
@@ -103,6 +112,7 @@ describe('Shift+Cmd/Ctrl+T, Add a project task, from anywhere in the editor (#41
     meta: false,
     ctrl: false,
     shift: true,
+    alt: false,
     ...over
   });
 

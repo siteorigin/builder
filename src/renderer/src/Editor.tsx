@@ -227,7 +227,7 @@ import { watchWindowDrops } from './lib/window-drop';
 import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
-import { canvasCommandKey, hasCommandModifier } from '@shared/shortcuts';
+import { canvasCommandKey, hasCommandModifier, type ShortcutChord } from '@shared/shortcuts';
 import { commandHeld } from './panels/canvas/shortcut-text';
 import { canvasKeyFree, runCanvasCommand } from './lib/canvas-commands';
 import { openCursorChat } from './lib/live-cursor';
@@ -304,7 +304,7 @@ const showSeoView = () => void openSeoView();
  * from a field and from Component Studio's board too. Edit with AI is matched on its own binding, and F6 by its own
  * listener; Settings' Cmd/Ctrl+, is the menu's accelerator there.
  */
-export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }, mac: boolean): boolean {
+export function editorWideKey(k: ShortcutChord, mac: boolean): boolean {
   const key = k.key.toLowerCase();
   return (
     hasCommandModifier(k, mac) &&
@@ -1323,10 +1323,8 @@ export function Editor() {
       if (mod && e.altKey && e.key.toLowerCase() === 'g') return;
       // Back and Forward through the visitor's journey in Preview, as a browser's keys do, outside text fields and
       // never for a key a control already used (a panel divider takes Alt+Left and Alt+Right to resize).
-      const dir = visitorStepKey(
-        { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey },
-        api.platform === 'darwin'
-      );
+      const chord = { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
+      const dir = visitorStepKey(chord, api.platform === 'darwin');
       if (dir && getState().mode === 'preview' && !canvasCovered(activeWorkspace(getState())) && !isTyping(e) && !e.defaultPrevented) {
         e.preventDefault();
         if (!getState().leaving) stepVisitor(dir);
@@ -1335,10 +1333,7 @@ export function Editor() {
       // The canvas's zoom and the switch between Edit and Preview (#4198), from anywhere in the editor but text being
       // typed (a field, the code editor) and a key a control already used. Covered by another workspace, the canvas
       // takes none of them, and the key goes on.
-      const canvasCommand = canvasCommandKey(
-        { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
-        api.platform === 'darwin'
-      );
+      const canvasCommand = canvasCommandKey(chord, api.platform === 'darwin');
       if (canvasCommand) {
         if (canvasKeyFree(e) && runCanvasCommand(canvasCommand, e.repeat)) e.preventDefault();
         return;
@@ -1346,13 +1341,7 @@ export function Editor() {
       // Cursor chat (#4646): `/` with the pointer on the page opens a remark beside it, in a live session the others are
       // shown it in. Never from text being typed, a menu or a dialog of the editor's (nor over one), nor held down; when
       // nothing opens, the key goes on.
-      if (
-        isCursorChatKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey }) &&
-        !e.repeat &&
-        cursorChatKeyFree(e) &&
-        !getState().modal &&
-        openCursorChat()
-      ) {
+      if (isCursorChatKey(chord) && !e.repeat && cursorChatKeyFree(e) && !getState().modal && openCursorChat()) {
         e.preventDefault();
         return;
       }
@@ -1368,8 +1357,8 @@ export function Editor() {
         !e.isComposing &&
         e.keyCode !== 229 &&
         focusedSurface(e.target as HTMLElement) !== 'text';
-      const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
-      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }, api.platform === 'darwin');
+      const askAi = isAskAiKey(chord);
+      const editorWide = editorWideKey(chord, api.platform === 'darwin');
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input (or a closed select of the SEO view or Site settings, whose open
       // list keeps the key) is no typing: it leaves the SEO view or Site settings all the same. Held down, it acts once,

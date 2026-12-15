@@ -182,6 +182,16 @@ describe('words shown for one entry, double-clicked on the canvas', () => {
 });
 
 describe('where Back goes', () => {
+  it('uses the newest saved revision of this opening even when a prior save answers last', async () => {
+    const { latestOwnRevision, recordOwnRevision } = await load('../../src/renderer/src/store/sending');
+    recordOwnRevision('w1', 6);
+    recordOwnRevision('w1', 5);
+    recordOwnRevision('w2', 8);
+    expect(latestOwnRevision('w1')).toBe(6);
+    expect(latestOwnRevision('w2')).toBe(8);
+    expect(latestOwnRevision('w3')).toBe(0);
+  });
+
   it('records no way back for a jump asked from a page no longer shown', () => {
     const section = { owner, instancePath: [], nodeId: box };
     store.setState({ ...(shown(null) as object), pageId: owner.id, templateMode: null, definitionMode: null, workspace: null });

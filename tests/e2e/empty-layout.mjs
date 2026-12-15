@@ -23,6 +23,8 @@ const home = () =>
 /** The chip on the canvas names what is selected ("Grid actions"); none shows with nothing selected. */
 const chip = () => win.locator('.ov-chip:not(.editing)');
 const selected = async () => ((await chip().count()) ? await chip().first().getAttribute('aria-label') : null);
+// Rest the pointer in the canvas gutter, beyond the sidebar's resize handle.
+const leavePage = () => win.locator('.canvas').hover({ position: { x: 16, y: 72 } });
 const panel = win.locator('.side-panel-view:not([hidden])');
 const insertBasic = async (label) => {
   if ((await panel.locator('.insert-tile.basic').count()) === 0) await win.locator('.rail [aria-label="Insert"]').click();
@@ -77,10 +79,7 @@ try {
   await win.screenshot({ path: join(OUT, 'empty-grid.png') });
 
   step('let go, then one plain click in its middle column selects the Grid, not the Section around it');
-  await win
-    .locator('.canvas')
-    .hover({ position: { x: 4, y: 4 } })
-    .catch(() => undefined);
+  await leavePage();
   await win.keyboard.press('Escape');
   await eventually(async () => assert.equal(await selected(), null, 'nothing is selected'));
   await clickMiddle(gridId);
@@ -200,10 +199,7 @@ try {
   }, 30000);
 
   step('undone, the Grid is empty and framed again');
-  await win
-    .locator('.canvas')
-    .hover({ position: { x: 4, y: 4 } })
-    .catch(() => undefined);
+  await leavePage();
   await win.keyboard.press(`${MOD}+z`);
   await eventually(async () => assert.equal((await home()).page.nodes[gridId].children.length, 0, 'the Paragraph is gone'), 15000);
   await eventually(async () => {

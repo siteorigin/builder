@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, zoomForHandles } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('split-handles');
 
@@ -126,6 +126,7 @@ const zoom = async () => {
 
 try {
   step('select the hero: a divider between its copy and picture, at the copy’s default five columns of twelve');
+  await zoomForHandles(win, zoom);
   await section.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   // In the section's own padding, above its copy: the placement itself.
   await section.click({ position: { x: 8, y: 8 } });

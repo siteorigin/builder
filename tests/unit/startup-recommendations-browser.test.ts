@@ -370,12 +370,23 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
    * and its frame's height against a 16:10 one of its width, each from the last answer's card for `design`.
    */
   const sheet = (design: string) =>
-    page.evaluate<{ top: number; bottom: number; start: number; end: number; height: number; ratio: number; lines: number; rows: number }>(
+    page.evaluate<{
+      top: number;
+      bottom: number;
+      start: number;
+      end: number;
+      height: number;
+      ratio: number;
+      lines: number;
+      rows: number;
+      overflow: number;
+    }>(
       `(() => {
         const recs = document.querySelectorAll('.finder-recs');
         const last = recs[recs.length - 1];
         const r = (e) => e.getBoundingClientRect();
-        const sheet = r(last.querySelector('[data-design=${JSON.stringify(design)}] .starter-art.style-preview'));
+        const frame = last.querySelector('[data-design=${JSON.stringify(design)}] .starter-art.style-preview');
+        const sheet = r(frame);
         const part = (c) => r(last.querySelector('[data-design=${JSON.stringify(design)}] .style-preview-' + c));
         const [label, heading, text, swatches] = ['label', 'heading', 'text', 'swatches'].map(part);
         return {
@@ -384,6 +395,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
           start: label.left - sheet.left,
           end: sheet.right - Math.max(label.right, heading.right, text.right, swatches.right),
           height: sheet.height,
+          overflow: frame.scrollHeight - frame.clientHeight,
           ratio: (sheet.width * 10) / 16,
           lines: heading.height / parseFloat(getComputedStyle(last.querySelector('[data-design=${JSON.stringify(design)}] .style-preview-heading')).lineHeight),
           rows: new Set([...last.querySelectorAll('[data-design=${JSON.stringify(design)}] .style-preview-swatches > i')].map((i) => Math.round(i.getBoundingClientRect().top))).size
@@ -417,6 +429,8 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     // Inset alike on every side in the frame a cover has (#6522), the frame's spare height between its words and its
     // colours rather than above and below them, here at the narrowest a carousel's card is.
     const night = await sheet('foundation/studio');
+    // The scrollbar gutter takes a slightly different width on each OS. Even a pixel of overflow eats into the inset.
+    expect(night.overflow).toBe(0);
     expect(night.start).toBeCloseTo(20, 0);
     expect(Math.abs(night.top - night.start)).toBeLessThanOrEqual(2);
     expect(Math.abs(night.bottom - night.start)).toBeLessThanOrEqual(2);
@@ -460,6 +474,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     const long = await sheet('foundation/studio');
     expect(long.lines).toBeCloseTo(1, 1);
     expect(long.rows).toBe(1);
+    expect(long.overflow).toBe(0);
     expect(Math.abs(long.bottom - long.start)).toBeLessThanOrEqual(2);
     expect(long.end).toBeGreaterThanOrEqual(long.start - 2);
   });

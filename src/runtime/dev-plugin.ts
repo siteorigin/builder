@@ -41,6 +41,7 @@ import {
 import bridgeSource from './bridge.client.js?bundle';
 import { RAW_TYPES, realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
+import { PREVIEW_CLIENT_DIRECTORY } from './preview-ready';
 import { SHOP_CONNECTION_PATH, type ShopView } from '@shared/shop-view';
 import { keepPageThroughAppTemplate, type TemplateServer } from './app-template';
 
@@ -692,10 +693,15 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks, s
     },
     async resolveId(this: unknown, id: string, importer?: string, options?: object) {
       // Give a missing module its file id too. Otherwise Vite can cache the unresolved URL and
-      // miss later file changes when the page goes back to plain HTML.
-      if (id.startsWith('/src/routes/') && wholeModuleId(id)) {
-        const file = viteId(names.at(-1)!) + id;
-        const rel = projectSrcPath(names, file);
+      // miss later file changes when the page goes back to plain HTML. SvelteKit's generated client nodes
+      // import the same options by a relative path until their own files are rewritten.
+      if (id.includes('/+page.js') && wholeModuleId(id)) {
+        const file = id.startsWith('/src/routes/')
+          ? viteId(names.at(-1)!) + id
+          : id.startsWith('../') && importer?.includes(PREVIEW_CLIENT_DIRECTORY + 'nodes/')
+            ? posix.join(posix.dirname(importer), id)
+            : null;
+        const rel = file && projectSrcPath(names, file);
         if (rel && retiredOptions(rel)) return file;
       }
       if (id === VIRTUAL) return '\0' + VIRTUAL + '.js';

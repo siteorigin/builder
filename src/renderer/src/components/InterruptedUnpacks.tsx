@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import type { InterruptedUnpack } from '@shared/api';
+import { trashName } from '@shared/chrome-platform';
 import { api, errorText, toast } from '../store';
 import { savedAt } from '../lib/versions';
 import { PathReadout } from './ProjectDialogs';
 import { Facts, Modal, Spinner } from './ui';
 
-const trashName = () => (api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /**
@@ -174,9 +174,9 @@ export function InterruptedUnpacksModal({
               {(u.files || u.empty) && (
                 <p className="unpack-left-help">
                   {u.files && u.empty
-                    ? `Clear moves the unfinished files to the ${trashName()} and removes the empty folder.`
+                    ? `Clear moves the unfinished files to the ${trashName(api.platform)} and removes the empty folder.`
                     : u.files
-                      ? `Clear moves the unfinished files to the ${trashName()}.`
+                      ? `Clear moves the unfinished files to the ${trashName(api.platform)}.`
                       : 'Clear removes the empty folder.'}
                 </p>
               )}

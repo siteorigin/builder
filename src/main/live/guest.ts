@@ -154,7 +154,7 @@ export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
 export interface LiveGuestOptions {
   createSocket?: LiveSocketFactory;
   timings?: Partial<LiveGuestTimings>;
-  createPreview?: () => PreviewServer;
+  createPreview?: (refreshing: () => Promise<void> | null) => PreviewServer;
   redeem?: (previewOrigin: string, ticket: string, signal: AbortSignal) => Promise<RedeemResult>;
 }
 
@@ -328,7 +328,7 @@ interface Join {
     problem: string | null;
     lastTicket: string | null;
     queued: string | null;
-    redeeming: boolean;
+    redeeming: Promise<void> | null;
     abort: AbortController | null;
     /** One automatic retry, by taking the place back for a fresh ticket, per ticket that failed. */
     retried: boolean;
@@ -454,7 +454,7 @@ export class LiveGuestManager {
     options: LiveGuestOptions = {}
   ) {
     this.createSocket = options.createSocket ?? ((url) => new WebSocket(url));
-    this.createPreview = options.createPreview ?? (() => new GuestPreviewServer());
+    this.createPreview = options.createPreview ?? ((refreshing) => new GuestPreviewServer(refreshing));
     this.redeem = options.redeem ?? ((origin, ticket, signal) => redeemPreviewTicket(origin, ticket, { signal }));
     this.timings = { ...LIVE_GUEST_TIMINGS, ...options.timings };
   }
@@ -581,7 +581,7 @@ export class LiveGuestManager {
       tooLarge: false,
       hostRuntime: null,
       previewRevision: null,
-      preview: { server: null, url: null, problem: null, lastTicket: null, queued: null, redeeming: false, abort: null, retried: false },
+      preview: { server: null, url: null, problem: null, lastTicket: null, queued: null, redeeming: null, abort: null, retried: false },
       endingAs: null,
       endingTimer: null,
       joined: null,
@@ -1776,14 +1776,14 @@ export class LiveGuestManager {
     if (ticket === join.preview.lastTicket) return;
     join.preview.lastTicket = ticket;
     join.preview.queued = ticket;
-    if (!join.preview.redeeming) void this.drainTickets(join);
+    join.preview.redeeming ??= Promise.resolve().then(() => this.drainTickets(join));
   }
 
   private async drainTickets(join: Join): Promise<void> {
     const preview = join.preview;
-    preview.redeeming = true;
     try {
-      if (!preview.server) preview.server = this.createPreview();
+      if (join.ended) return;
+      if (!preview.server) preview.server = this.createPreview(() => preview.redeeming);
       const url = await preview.server.start();
       while (preview.queued && !join.ended) {
         const ticket = preview.queued;
@@ -1822,7 +1822,7 @@ export class LiveGuestManager {
         this.publish();
       }
     } finally {
-      preview.redeeming = false;
+      preview.redeeming = null;
     }
   }
 

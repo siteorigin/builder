@@ -31,6 +31,10 @@ beforeAll(async () => {
       });
       return;
     }
+    if (req.url === '/denied' || (req.url === '/entry.js' && req.headers.cookie !== 'so_preview=second')) {
+      res.writeHead(403);
+      return res.end('Refused');
+    }
     if (req.url === '/slow') {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.write('first');
@@ -94,8 +98,8 @@ function ask(
   });
 }
 
-async function served(target = true) {
-  const server = new GuestPreviewServer();
+async function served(target = true, refreshing?: () => Promise<void> | null) {
+  const server = new GuestPreviewServer(refreshing);
   servers.push(server);
   const url = await server.start();
   if (target) server.setTarget({ origin: `http://p-room.relay.localhost:${port}`, cookie: 'so_preview=v1.payload.mac' });
@@ -172,6 +176,46 @@ describe('the loopback preview', () => {
     const { url, secret } = await served();
     expect((await ask(url, { path: '/moved', headers: secret })).headers.location).toBe('/elsewhere/');
     expect((await ask(url, { path: '/away', headers: secret })).headers.location).toBeUndefined();
+  });
+
+  it('finishes a module load across a role change, once the new preview is ready', async () => {
+    const { server, url, secret } = await served(true, async () => {
+      await Promise.resolve();
+      server.setTarget({ origin: `http://p-room.relay.localhost:${port}`, cookie: 'so_preview=second' });
+    });
+    const loaded = await ask(url, { path: '/entry.js', headers: secret });
+    expect(loaded.status).toBe(200);
+    expect(seen.map((r) => [r.url, r.headers.cookie])).toEqual([
+      ['/entry.js', 'so_preview=v1.payload.mac'],
+      ['/entry.js', 'so_preview=second']
+    ]);
+  });
+
+  it('passes through a refusal unchanged when there is no replacement preview, and never retries twice', async () => {
+    const replacements: string[] = [];
+    const { server, url, secret } = await served(true, () => {
+      const cookie = replacements.shift();
+      if (!cookie) return null;
+      server.setTarget({ origin: `http://p-room.relay.localhost:${port}`, cookie });
+      return Promise.resolve();
+    });
+    const denied = () => ask(url, { path: '/denied', headers: secret });
+    expect(await denied()).toMatchObject({ status: 403, body: 'Refused' });
+    expect(seen).toHaveLength(1);
+    replacements.push('so_preview=second', 'so_preview=third');
+    expect(await denied()).toMatchObject({ status: 403, body: 'Refused' });
+    expect(seen).toHaveLength(3);
+    expect(replacements).toEqual(['so_preview=third']);
+  });
+
+  it('stops a pending module load when the preview closes, even if another preview follows', async () => {
+    const { server, url, secret } = await served(true, async () => {
+      server.setTarget(null);
+      await Promise.resolve();
+      server.setTarget({ origin: `http://p-room.relay.localhost:${port}`, cookie: 'so_preview=second' });
+    });
+    expect((await ask(url, { path: '/entry.js', headers: secret })).status).toBe(503);
+    expect(seen).toHaveLength(1);
   });
 
   it('answers 503 until the cookie is in place, and once access has ended, stops what is on its way', async () => {

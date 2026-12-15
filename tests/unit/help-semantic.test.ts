@@ -408,14 +408,14 @@ describe('inputs that do not belong together', () => {
     const { semantic } = a.manifest;
     const files = { ...semantic.files, postings: { ...semantic.files.postings, sha256: sha256Hex(postings), bytes: postings.byteLength } };
     expect(refusal({ ...a.manifest, semantic: { ...semantic, files } }, { ...assetsOf(a), postings })).toBe(
-      `the semantic data's section ${Math.min(i, j) + 1} is media.pictures#crop, but the catalogue has importing.wordpress#new-project`
+      `the semantic data's section ${Math.min(i, j) + 1} is media.pictures#crop, but the catalog has importing.wordpress#new-project`
     );
     const last = sections[sections.length - 1].ref;
     expect(refusal(a.manifest, assetsOf(a), { sections: sections.slice(0, -1) })).toBe(
-      `the semantic data's section ${sections.length} is ${last}, but the catalogue has nothing`
+      `the semantic data's section ${sections.length} is ${last}, but the catalog has nothing`
     );
     expect(refusal(a.manifest, assetsOf(a), { sections: [...sections, { ...sections[0], ref: 'new.article' }] })).toBe(
-      `the semantic data's section ${sections.length + 1} is nothing, but the catalogue has new.article`
+      `the semantic data's section ${sections.length + 1} is nothing, but the catalog has new.article`
     );
   });
 

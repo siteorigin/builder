@@ -7,12 +7,11 @@
 // Import can't read is named in the dialog. The static website has the imported blog, its redirects and its sitemap. A ZIP
 // file of the export with its uploads, imported into a second project, brings its pictures from inside it (#4283).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { answerChoosers, createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
+import { answerChoosers, createProject, eventually, launch, scratch, step, withTimeout, zipFixture } from './harness.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'unit', 'fixtures', 'posts-import');
 const { WORK, cleanup } = scratch('posts-import');
@@ -116,6 +115,7 @@ for (const fact of [
   /Posts\s+2 published and 1 draft/,
   /Pictures\s+3 found, 1 missing/,
   /Into\s+Posts, a new collection at \/blog\//,
+  // The export gives no archive links. The three category and tag redirects below are kept but unverified.
   /Old addresses\s+3 keep working, 1 opens the starter’s page, 3 unverified/,
   /To check\s+1 page choice, and 3 posts, listed below/,
   /Pages\s+1 published/,
@@ -158,7 +158,7 @@ assert.equal(await modal.getByRole('button', { name: 'Open About us', exact: tru
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
 assert.match(
   await modal.getByTestId('post-import-addresses-done').innerText(),
-  /Added 7 redirects for those that moved and those unverified\./
+  /^3 keep working, 1 opens the starter’s page, 3 unverified, .*Added 7 redirects for those that moved and those unverified\.$/
 );
 assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
 // The conversations left on the old site, each with where it is there, in Copy list too (#6284).
@@ -368,10 +368,8 @@ assert.ok(
 assert.ok(!sitemap.includes('summer-plans'), 'and never a draft');
 
 step('a ZIP file of the export and its uploads brings its pictures, read from inside it by the import reader (#4283)');
-// Made with the system's zip, which a computer without one (Windows) skips.
-if (spawnSync('zip', ['-v'], { encoding: 'utf8' }).status === 0) {
-  const zipped = join(WORK, 'riverside-export.zip');
-  assert.equal(spawnSync('zip', ['-rq', zipped, '.'], { cwd: wp }).status, 0, 'the ZIP file is made');
+const zipped = join(WORK, 'riverside-export.zip');
+if (zipFixture(wp, zipped)) {
   await createProject(win, { name: 'Archive Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
   await win.locator('.rail [aria-label="Content"]').click();
   await chooseImport({ dialog: 'open', selection: 'file', paths: [zipped] });

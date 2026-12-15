@@ -257,9 +257,9 @@ await pickFolder(dirB);
 await menu('Open Project…');
 await eventually(async () => assert.equal(await openDir(), realpathSync(dirB), 'the repaired project opens'));
 await win.waitForSelector('.editor');
-// Confirm the repaired project's preview finished opening before closing it in the next scenario.
+// This can be the first preview to finish setting up the website tools. Give it the same time as createProject.
 const repairedPreview = win.frameLocator('.frame-box iframe');
-await repairedPreview.getByRole('heading', { name: savedHeading(dirB), exact: true, level: 1 }).waitFor();
+await repairedPreview.getByRole('heading', { name: savedHeading(dirB), exact: true, level: 1 }).waitFor({ timeout: 90000 });
 await repairedPreview.locator('html[data-so-editing]').waitFor({ state: 'attached' });
 
 step('from Welcome too: a damaged project names its file, and opens once repaired');

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
+import { Tooltip } from '../components/Tooltip';
 import { gridHintHandlers } from '../lib/grid-hint';
 import { readTrackList, trackShares } from '@shared/grid-tracks';
 import { MAX_AREA_TRACKS, gridAreaRects, type GridAreaRect } from '@shared/grid-areas';
@@ -140,51 +141,58 @@ export function GridDiagram({
         ))}
       </div>
       <div className="grid-diagram-grid" style={{ gridTemplateColumns: template, gridTemplateRows: rowTemplate }}>
-        {empty.map(([r, c]) =>
-          onCell && r <= MAX_AREA_TRACKS && c <= MAX_AREA_TRACKS ? (
-            // In the tab order on a small map; on a dense one Add area is the keyboard's way in, so the cells add no
-            // run of tab stops.
-            <button
-              key={`${r}:${c}`}
-              type="button"
-              tabIndex={empty.length <= 8 ? 0 : -1}
-              className="grid-diagram-cell is-open"
-              style={{ gridColumn: c, gridRow: r }}
-              aria-label={`Add an area at column ${c}, row ${r}`}
-              title={`Add an area at column ${c}, row ${r}`}
-              onClick={() => onCell(r, c)}
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          ) : (
-            <span key={`${r}:${c}`} className="grid-diagram-cell" style={{ gridColumn: c, gridRow: r }} aria-hidden="true" />
-          )
-        )}
+        {empty.map(([r, c]) => {
+          const key = `${r}:${c}`;
+          const style = { gridColumn: c, gridRow: r };
+          if (!onCell || r > MAX_AREA_TRACKS || c > MAX_AREA_TRACKS)
+            return <span key={key} className="grid-diagram-cell" style={style} aria-hidden="true" />;
+          const add = `Add an area at column ${c}, row ${r}`;
+          // On a dense map Add area is the keyboard's way in, so the cells add no run of tab stops.
+          return (
+            <Tooltip key={key} label={add}>
+              <button
+                type="button"
+                tabIndex={empty.length <= 8 ? 0 : -1}
+                className="grid-diagram-cell is-open"
+                style={style}
+                aria-label={add}
+                onClick={() => onCell(r, c)}
+              >
+                <Plus aria-hidden="true" />
+              </button>
+            </Tooltip>
+          );
+        })}
         {areas.map((a) => {
           const on = a.name === active;
           const place = areaPlace(a);
           const style = { gridColumn: `${a.columnStart} / ${a.columnEnd + 1}`, gridRow: `${a.rowStart} / ${a.rowEnd + 1}` };
           const body = <span className="grid-diagram-name">{a.name}</span>;
-          return onArea ? (
-            <button
-              key={a.name}
-              type="button"
-              className={`grid-diagram-area${on ? ' is-active' : ''}`}
-              style={style}
-              title={`${a.name}: ${place}`}
-              aria-label={`${areaAction === 'assign' ? 'Place in' : 'Edit area'} ${a.name}, ${place.charAt(0).toLowerCase()}${place.slice(1)}`}
-              aria-pressed={areaAction === 'assign' ? on : undefined}
-              aria-expanded={areaAction === 'open' ? on : undefined}
-              data-diagram-area={a.name}
-              {...aimed(a)}
-              onClick={() => onArea(a.name)}
-            >
-              {body}
-            </button>
-          ) : (
-            <span key={a.name} className={`grid-diagram-area${on ? ' is-active' : ''}`} style={style} title={`${a.name}: ${place}`}>
-              {body}
-            </span>
+          const className = `grid-diagram-area${on ? ' is-active' : ''}`;
+          const where = `${a.name}, ${place.charAt(0).toLowerCase()}${place.slice(1)}`;
+          const action = onArea ? `${areaAction === 'assign' ? 'Place in' : 'Edit area'} ${where}` : where;
+          return (
+            <Tooltip key={a.name} label={action}>
+              {onArea ? (
+                <button
+                  type="button"
+                  className={className}
+                  style={style}
+                  aria-label={action}
+                  aria-pressed={areaAction === 'assign' ? on : undefined}
+                  aria-expanded={areaAction === 'open' ? on : undefined}
+                  data-diagram-area={a.name}
+                  {...aimed(a)}
+                  onClick={() => onArea(a.name)}
+                >
+                  {body}
+                </button>
+              ) : (
+                <span className={className} style={style}>
+                  {body}
+                </span>
+              )}
+            </Tooltip>
           );
         })}
         {cover && !coverMatches && (

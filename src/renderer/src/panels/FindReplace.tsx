@@ -44,7 +44,6 @@ import {
   type ContentField,
   type ContentMatch
 } from '@shared/find-content';
-import type { SampleContactKind } from '@shared/sample-contact';
 import { pageShowing, pagesShowing, shellCollections, shellReachWords } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';

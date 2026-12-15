@@ -8,7 +8,7 @@
  */
 import type { ElementRef, ProjectState } from '@shared/types';
 import { hasArchivePages } from '@shared/collections';
-import { getState, setState, toast, type State } from '../store';
+import { getState, latestOwnRevision, setState, shownAt, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 import { returnTarget, sectionOf, shownEntryAt, type ContentRequest, type ContentReturn, type EntryAt } from './entry-source';
@@ -160,6 +160,10 @@ export async function backFromContent(): Promise<boolean> {
     toast(OPEN_ENTRY_NOT_SAVED, 'error');
     return false;
   }
+  // The save can answer before project:changed removes a card from a filtered list. Look for it in
+  // the saved list. If the update never arrives, only the section is safe to select.
+  const origin = back.item && !(await shownAt(latestOwnRevision(back.opening), back.opening)) ? { ...back, item: undefined } : back;
+  if (!still()) return false;
   const state = getState().snapshot?.state;
   if (!state) return false;
   const v = back.view;
@@ -176,7 +180,7 @@ export async function backFromContent(): Promise<boolean> {
     return false;
   }
   if (v.kind === 'page') {
-    const target = returnTarget(state, back);
+    const target = returnTarget(state, origin);
     // Opening the page puts the writer away (selectPage); the target is scrolled to even when it is selected already.
     if (target) revealSection(v.pageId, target);
     else selectPage(v.pageId, null);
@@ -194,7 +198,7 @@ export async function backFromContent(): Promise<boolean> {
       : v.entryId && samples.some((e) => e.id === v.entryId)
         ? v.entryId
         : (samples[0]?.id ?? null);
-  const target = returnTarget(state, back, v.archive ? null : entryId);
+  const target = returnTarget(state, origin, v.archive ? null : entryId);
   setState({ leftTab: 'layers' });
   if (!kept)
     setState({

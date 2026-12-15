@@ -262,6 +262,8 @@ if (parentWin === window && previewAtStart) {
 }
 
 if (!reloadMissingPage()) {
+  // After a full reload, the old document's revision acknowledgement cannot speak for the new one.
+  if (editorFrame && !measuring && import.meta.hot) import.meta.hot.send('siteorigin:loaded', sessionId);
   // With the port the editor asks on whether the page is still there (bridge/liveness).
   const liveness = livenessPort();
   const buildError = overlayAtReady();

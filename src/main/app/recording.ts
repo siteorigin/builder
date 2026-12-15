@@ -62,7 +62,7 @@ learning = openLearning({
   defaultDir: join(app.getPath('userData'), 'learning'),
   // The person's own profile's folder too, wherever a test or a Chromium switch put this launch's profile: Electron's
   // default, read without asking for userData, which would make the folder (#4919).
-  ordinary: [join(app.getPath('appData'), app.name, 'learning')],
+  ordinary: () => [join(app.getPath('appData'), app.name, 'learning')],
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
   log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m))),
   refused: (why) => {

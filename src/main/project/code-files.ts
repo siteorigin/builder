@@ -9,6 +9,7 @@
  */
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
+import { trashName } from '@shared/chrome-platform';
 import {
   MAX_CODE_FILE_BYTES,
   MAX_CODE_FILES,
@@ -804,7 +805,10 @@ export async function deleteCodeFile(
       try {
         await trash(read.abs);
       } catch (e) {
-        return void (outcome = refuse('refused', `${rel} could not be moved to the Trash, so it was kept: ${(e as Error).message}`));
+        return void (outcome = refuse(
+          'refused',
+          `${rel} could not be moved to the ${trashName(process.platform)}, so it was kept: ${(e as Error).message}`
+        ));
       }
       outcome = { ok: true };
       opts.landed?.();

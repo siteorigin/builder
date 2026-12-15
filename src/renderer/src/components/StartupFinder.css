@@ -315,6 +315,13 @@
     justify-content: flex-start;
     padding: 20px;
   }
+  /* With a scrollbar gutter the carousel's cover can be just 214px wide. Its 16:10 frame then has less than
+     the 136px the words, colours and insets need with the gallery's usual gaps. */
+  @container (max-width: 218px) {
+    .finder-rec > .finder-rec-cover > .starter-art.style-preview {
+      gap: 4px;
+    }
+  }
   .finder-rec > .finder-rec-cover > .starter-art.style-preview > :is(.style-preview-heading, .style-preview-text) {
     flex: none;
     max-inline-size: 100%;

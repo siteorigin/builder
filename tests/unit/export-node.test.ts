@@ -20,6 +20,7 @@ import type { EditOperation } from '@shared/ops';
 const env = vi.hoisted(() => ({
   userData: '',
   served: [] as string[],
+  serverWork: [] as Array<{ cwd: string; dir: string }>,
   unstartable: false,
   handoff: false as boolean | 'bypass',
   oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page',
@@ -169,7 +170,8 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     }
     return { ok: true, logs: [] };
   },
-  serveBuiltServer: async (dir: string) => {
+  serveBuiltServer: async (dir: string, { cwd }: { cwd: string }) => {
+    env.serverWork.push({ cwd, dir });
     if (env.unstartable) throw new Error('The website’s Node.js server could not start: Error: missing module');
     const { serveBuilt } = await import('../../src/runtime/serve-built');
     const { url, server } = await serveBuilt(dir);
@@ -213,6 +215,7 @@ const origin = process.env.ORIGIN;
 beforeEach(() => {
   env.userData = temp('userdata');
   env.served = [];
+  env.serverWork = [];
   env.unstartable = false;
   env.handoff = false;
   env.oldAddress = 'redirected';
@@ -352,6 +355,29 @@ describe('a website built as a Node.js server', () => {
     expect(r.previewUrl).toBeUndefined();
     expect(c.snapshot()!.recentExports[0]).toMatchObject({ kind: 'site', path: dest });
     expect(c.snapshot()!.recentExports[0].previewUrl).toBeUndefined();
+  });
+
+  it('can check the built server when the system temporary folder is too long for a Windows worker', async () => {
+    const { c, answers } = await site('node', { endpoint: true });
+    const dest = join(temp('out'), 'server');
+    const deep = join(temp('temp'), 'Client projects/'.repeat(20), 'Scratch');
+    mkdirSync(deep, { recursive: true });
+    try {
+      for (const name of ['TEMP', 'TMP', 'TMPDIR']) vi.stubEnv(name, deep);
+      expect(tmpdir().length).toBeGreaterThan(259);
+      const result = await c.buildStaticTo(dest);
+      expect(result.ok, result.message).toBe(true);
+      expect(answers[0]).toMatchObject({ hello: 'check' });
+      expect(env.serverWork).toHaveLength(1);
+      const [{ cwd, dir }] = env.serverWork;
+      expect(cwd.length).toBeLessThan(259);
+      // A sibling of the staged project, never the build that the author receives.
+      expect(dirname(cwd)).toBe(dirname(dirname(dir)));
+      expect(cwd).not.toBe(dirname(dir));
+      expect(existsSync(cwd)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('stops, delivering nothing, when its server cannot be started to check its pages', async () => {

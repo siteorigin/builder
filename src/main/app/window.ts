@@ -1,7 +1,7 @@
 /**
  * The editor window: made, guarded, brought back after a crash, and cleared up after when it closes.
  */
-import { BrowserWindow, app, shell, dialog, webFrameMain, Menu } from 'electron';
+import { BrowserWindow, app, shell, dialog, webFrameMain, Menu, screen as displays } from 'electron';
 import type { WebContents } from 'electron';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +10,7 @@ import { PERF_ARG } from '@shared/perf';
 import { APP_NAME } from '@shared/app-name';
 import { externalLink } from '@shared/links';
 import { isCommandMenuKey, canvasKeyRoute, forwardsCursorChatKey, forwardsKey } from '../history-keys';
-import { DEFAULT_WINDOW, windowChromeOptions, opensMenuKey } from '@shared/window-chrome';
+import { DEFAULT_WINDOW, minimumWindowSize, windowChromeOptions, opensMenuKey } from '@shared/window-chrome';
 import { trace, traced } from '../trace';
 import { writingMenuTemplate } from '../writing-menu';
 import { loadSettings, currentShortcuts } from '../settings';
@@ -267,12 +267,12 @@ export async function createWindow() {
   if (installingUpdate) return;
   setAppearance(settings.appearance);
   perf.mark('launch.windowCreating');
+  let minimum = minimumWindowSize(process.platform, displays.getPrimaryDisplay().workAreaSize);
   const self = new BrowserWindow({
     // The editor opens both side panels at this width and wider (#3765, lib/layout dockWaitsAtOpening).
     width: DEFAULT_WINDOW.width,
     height: DEFAULT_WINDOW.height,
-    minWidth: 1100,
-    minHeight: 700,
+    ...minimum,
     show: false,
     title: APP_NAME,
     icon: windowIcon({ platform: process.platform, packaged: app.isPackaged, here, resourcesPath: process.resourcesPath }),
@@ -298,6 +298,18 @@ export async function createWindow() {
     }
   });
   setWin(self);
+  // Recheck on the window's own display, when it moves between displays and when the scale changes.
+  const fitMinimum = () => {
+    if (self.isDestroyed()) return;
+    const next = minimumWindowSize(process.platform, displays.getDisplayMatching(self.getBounds()).workAreaSize);
+    if (next.minWidth === minimum.minWidth && next.minHeight === minimum.minHeight) return;
+    minimum = next;
+    self.setMinimumSize(next.minWidth, next.minHeight);
+  };
+  fitMinimum();
+  self.on('move', fitMinimum);
+  displays.on('display-metrics-changed', fitMinimum);
+  self.once('closed', () => displays.off('display-metrics-changed', fitMinimum));
   perf.mark('launch.windowCreated', { window: self.id });
   hideMenuBar();
   // A preview stopped while no window was open starts again now, while the editor loads (#1036).

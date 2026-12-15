@@ -112,9 +112,10 @@ describe('a dictation in the main process', () => {
     const changes: DictationModelChange[] = [];
     const revealed: string[] = [];
     let mic = microphone;
+    const fetch = vi.fn(async () => new Response(null, { status: 503 }));
     const d = createDictation({
       root,
-      fetch: async () => new Response(null, { status: 503 }),
+      fetch,
       spawn: () => {
         const w = new FakeWorker();
         workers.push(w);
@@ -143,7 +144,7 @@ describe('a dictation in the main process', () => {
         truncateSync(path, f.bytes);
       }
     };
-    return { d, root, workers, asked, changes, revealed, install };
+    return { d, root, workers, asked, changes, revealed, install, fetch };
   }
 
   it('says the model is missing before it asks about the microphone', async () => {
@@ -199,12 +200,18 @@ describe('a dictation in the main process', () => {
     // Asked again while it runs: the same download, and still one failure said.
     t.d.download('fast');
     await vi.waitFor(() => expect(t.changes.some((c) => c.failed)).toBe(true));
-    await new Promise((r) => setTimeout(r, 20));
+    expect(t.fetch).toHaveBeenCalledTimes(1);
     expect(t.changes.filter((c) => c.failed)).toEqual([{ tier: 'fast', status: { state: 'none' }, failed: expect.stringMatching(/503/) }]);
     expect((await t.d.status()).failed).toEqual({ fast: expect.stringMatching(/503/) });
+    // Keep the retry in flight while status reads the model files. An immediate response can beat that read.
+    let finish!: (response: Response) => void;
+    t.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)));
     t.d.download('fast');
+    await vi.waitFor(() => expect(t.fetch).toHaveBeenCalledTimes(2));
     expect((await t.d.status()).failed).toEqual({});
+    finish(new Response(null, { status: 502 }));
     await vi.waitFor(() => expect(t.changes.filter((c) => c.failed)).toHaveLength(2));
+    expect((await t.d.status()).failed).toEqual({ fast: expect.stringMatching(/502/) });
     await t.d.remove('fast');
     expect((await t.d.status()).failed).toEqual({});
     expect(() => t.d.download('huge')).toThrow(/not a dictation model/);

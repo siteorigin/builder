@@ -886,6 +886,7 @@ for (const long of [
   const seoTitle = long.slice(0, 120).trim();
   await apply([{ type: 'page.update', pageId: about.id, seoTitle, description: long.slice(0, 300).trim() }], 'Long text');
   await surface('Link preview').click();
+  await choosePlatform('Facebook');
   await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), seoTitle));
   for (const [platform, titleLines, descLines] of [
     ['Facebook', 2, 1],
@@ -894,6 +895,7 @@ for (const long of [
     ['WhatsApp', 2, 2],
     ['Slack', 2, 3]
   ]) {
+    await choosePlatform(platform);
     const v = await cardDrawn(platform);
     const lines = (t) => Math.round(t.height / t.line);
     assert.equal(lines(v.title), titleLines, `${platform}: the title keeps ${titleLines} (${JSON.stringify(v.title)})`);
@@ -908,7 +910,16 @@ for (const long of [
 }
 await win.screenshot({ path: join(SHOTS, 'seo-view-cards-long.png') });
 // The cards are samples of other apps: the editor's appearance doesn't colour them.
-const grounds = () => Promise.all(['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack'].map(async (p) => (await cardDrawn(p)).colours));
+const grounds = async () => {
+  // The stage only mounts the selected platform. Visit each tab in turn, just as for the card sizes.
+  const colours = [];
+  for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
+    await choosePlatform(platform);
+    colours.push((await cardDrawn(platform)).colours);
+  }
+  await choosePlatform('Facebook');
+  return colours;
+};
 const editorGround = () => win.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const editorBefore = await editorGround();
 const groundsBefore = await grounds();
@@ -1405,7 +1416,7 @@ assert.equal(await rail('pages').getAttribute('aria-pressed'), 'true', 'with the
 
 step('Preview in site chosen in the writer, then the SEO view opened before it saves: the preview never begins');
 await rail('posts').click();
-await win.locator('.post-row', { hasText: 'Spring open studio' }).click({ position: { x: 48, y: 12 } });
+await win.locator('.entry-list .entry-list-title', { hasText: 'Spring open studio' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows the post'));
 assert.equal(await modeGroup.count(), 0, 'no Mode switch over the writer');
 await win.keyboard.press(`${MOD}+K`);

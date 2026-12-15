@@ -797,7 +797,13 @@ describe('teacher mode at launch (#4919)', () => {
   const on = { SITEORIGIN_LEARNING: '1', FIREWORKS_API_KEY: 'fw-test-key' };
   const SWITCH = '--learning-teacher=siteorigin';
 
-  function launch(env: Record<string, string>, argv: string[], automated: boolean, defaultDir = '/data/learning', ordinary?: string[]) {
+  function launch(
+    env: Record<string, string>,
+    argv: string[],
+    automated: boolean,
+    defaultDir = '/data/learning',
+    ordinary?: () => string[]
+  ) {
     const said: Array<[string, string]> = [];
     const recorder = openLearning({
       env,
@@ -810,6 +816,25 @@ describe('teacher mode at launch (#4919)', () => {
     });
     return { recorder, said };
   }
+
+  it('needs the ordinary profile only for teacher recordings, even if Windows cannot locate AppData', () => {
+    const dir = join(scratch('so-teacher-appdata'), 'records');
+    const env = { ...on, SITEORIGIN_LEARNING_DIR: dir };
+    let reads = 0;
+    const missing = () => {
+      reads++;
+      throw new Error("Failed to get 'appData' path");
+    };
+    expect(launch({}, [], false, undefined, missing)).toEqual({ recorder: null, said: [] });
+    expect(launch(env, [], true, undefined, missing)).toEqual({ recorder: null, said: [] });
+    expect(launch(env, [], false, undefined, missing).recorder).toMatchObject({ dir, teacher: null });
+    expect(reads).toBe(0);
+    const { recorder, said } = launch(env, [SWITCH], true, undefined, missing);
+    expect(recorder).toBeNull();
+    expect(said).toEqual([['warn', expect.stringContaining('ordinary recordings')]]);
+    expect(reads).toBe(1);
+    expect(existsSync(dir)).toBe(false);
+  });
 
   it('never records an automated launch that does not ask for teacher mode on its command line, whatever it inherits', async () => {
     const root = scratch('so-teacher-inherited');
@@ -919,12 +944,13 @@ describe('teacher mode at launch (#4919)', () => {
     const test = join(scratch('so-teacher-test-profile'), 'learning');
     for (const dir of [own, join(own, 'teacher')])
       for (const automated of [true, false]) {
-        const { recorder, said } = launch({ ...on, SITEORIGIN_LEARNING_DIR: dir }, [SWITCH], automated, test, [own]);
+        const { recorder, said } = launch({ ...on, SITEORIGIN_LEARNING_DIR: dir }, [SWITCH], automated, test, () => [own]);
         expect(recorder).toBeNull();
         expect(said).toEqual([['warn', expect.stringContaining(`ordinary recordings go to, ${own}`)]]);
       }
     expect(
-      launch({ ...on, SITEORIGIN_LEARNING_DIR: join(scratch('so-teacher-elsewhere'), 'records') }, [SWITCH], true, test, [own]).recorder
+      launch({ ...on, SITEORIGIN_LEARNING_DIR: join(scratch('so-teacher-elsewhere'), 'records') }, [SWITCH], true, test, () => [own])
+        .recorder
     ).toMatchObject({
       teacher: 'siteorigin'
     });

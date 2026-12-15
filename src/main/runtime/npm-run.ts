@@ -8,9 +8,11 @@
  * `graceMs`, and stops waiting for it `graceMs` after that, so a cancel always settles.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
+import { win32 } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { workingDirectoryTooLong } from '../project-location';
 import { LineTail } from './line-tail';
-import { endTree, type SpawnFn } from './process-tree';
+import { endTree, recordPipeErrors, type SpawnFn } from './process-tree';
 import { npmErrorCode } from './availability';
 
 /** A failed npm run, with the code npm printed for it (`ENOTCACHED`, `ENOTFOUND`, …), or NPM_STALLED. */
@@ -108,8 +110,13 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     };
     const out = lines(take(false));
     const err = lines(take(true));
-    const child = spawn(opts.execPath, [...NPM_NODE_ARGS, ...opts.args], {
-      cwd: opts.cwd,
+    // A Windows tools folder can be writable but too long to start npm in. Start on the same drive and
+    // give npm its actual install folder before the command (and any user-supplied package arguments).
+    const deep = workingDirectoryTooLong(opts.cwd, platform);
+    const [script, ...args] = opts.args;
+    if (deep) args.unshift(`--prefix=${opts.cwd}`);
+    const child = spawn(opts.execPath, [...NPM_NODE_ARGS, script, ...args], {
+      cwd: deep ? win32.parse(opts.cwd).root : opts.cwd,
       env: opts.env,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: platform !== 'win32',
@@ -192,6 +199,7 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     }
     const onAbort = () => stop('cancel');
     signal?.addEventListener('abort', onAbort);
+    recordPipeErrors(child, tail);
     child.stdout?.on('data', (d: string | Buffer) => out.write(d));
     child.stderr?.on('data', (d: string | Buffer) => err.write(d));
     // One that never started fails; a stopping one that cannot be signalled is still given up on by the limits above.

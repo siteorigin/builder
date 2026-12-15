@@ -6,7 +6,8 @@
  *
  *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/reviewed-theme.ts <folder>
  *
- * Everything but `resources/packs-dev` and package.json is a link to this checkout, so the app run is the one built here.
+ * Link the folders except `resources/packs-dev` to this checkout, so the app run is the one built here.
+ * Copy individual files so Windows needs no symbolic link privilege.
  */
 import { copyFileSync, cpSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -18,7 +19,7 @@ if (!out) throw new Error('Name the folder to make the app root in.');
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const root = resolve(out);
 
-const link = (from: string, to: string) => symlinkSync(from, to, lstatSync(from).isDirectory() ? 'junction' : 'file');
+const link = (from: string, to: string) => (lstatSync(from).isDirectory() ? symlinkSync(from, to, 'junction') : copyFileSync(from, to));
 mkdirSync(join(root, 'resources'), { recursive: true });
 for (const name of ['out', 'node_modules', 'templates', 'tests', 'build', 'docs', 'documentation'])
   link(join(ROOT, name), join(root, name));

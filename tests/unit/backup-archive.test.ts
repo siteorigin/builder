@@ -1585,6 +1585,16 @@ describe('the records of every project’s backups', () => {
 });
 
 describe('a copy the project changed during', () => {
+  // A disk's timestamps can trail Date.now() by more than a millisecond. Put each copy boundary
+  // between writes, and prove the previous write alone cannot make the next assertion pass.
+  const beginCopy = async (source: string, copy: string) => {
+    await new Promise((r) => setTimeout(r, 20));
+    const began = Date.now();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await changedDuringCopy(source, copy, began)).toBe(false);
+    return began;
+  };
+
   it('is told by any file or folder of the copy written, removed or added to since it began', async () => {
     const source = temp('source');
     mkdirSync(join(source, 'siteorigin', 'pages'), { recursive: true });
@@ -1598,20 +1608,18 @@ describe('a copy the project changed during', () => {
     // Written since.
     expect(await changedDuringCopy(source, copy, Date.now() - 60_000)).toBe(true);
     // A file added to a folder of it since (the folder's time moves; the copy has no such file to look at).
-    const soon = Date.now() - 1;
+    const soon = await beginCopy(source, copy);
     writeFileSync(join(source, 'siteorigin', 'pages', 'about.json'), '{}');
     const touched = await changedDuringCopy(source, copy, soon);
     expect(touched).toBe(true);
-    // A file added since: inside a folder, that folder's time moves; at the top, the project folder's does.
-    await new Promise((r) => setTimeout(r, 20));
-    const began = Date.now();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(await changedDuringCopy(source, copy, began)).toBe(false);
     // Only its status changed (a mode, a rename back): its change time moves, not its write time.
+    const beforeMode = await beginCopy(source, copy);
     chmodSync(join(source, 'siteorigin', 'site.json'), 0o600);
-    expect(await changedDuringCopy(source, copy, began)).toBe(process.platform !== 'win32');
+    expect(await changedDuringCopy(source, copy, beforeMode)).toBe(process.platform !== 'win32');
+    // A file added at the top changes the project folder's time.
+    const beforeReadme = await beginCopy(source, copy);
     writeFileSync(join(source, 'README.md'), 'new');
-    expect(await changedDuringCopy(source, copy, began)).toBe(true);
+    expect(await changedDuringCopy(source, copy, beforeReadme)).toBe(true);
     // Removed since.
     rmSync(join(source, 'siteorigin', 'pages', 'home.json'));
     expect(await changedDuringCopy(source, copy, later)).toBe(true);
@@ -1623,10 +1631,7 @@ describe('a copy the project changed during', () => {
     writeFileSync(join(source, 'site.json'), '{}');
     const copy = temp('copy');
     copyTree(source, copy);
-    await new Promise((r) => setTimeout(r, 20));
-    const began = Date.now();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(await changedDuringCopy(source, copy, began)).toBe(false);
+    const began = await beginCopy(source, copy);
     renameSync(source, `${source}-away`);
     renameSync(`${source}-away`, source);
     expect(await changedDuringCopy(source, copy, began)).toBe(true);

@@ -18,6 +18,8 @@ const calls: Promise<unknown>[] = [];
 const track = <T>(p: Promise<T>) => (calls.push(p), p);
 /** Saves wait for this while it is set. */
 let gate: Promise<void> | null = null;
+/** A save can answer before the renderer hears project:changed. The test delivers the update itself. */
+let holdUpdate = false;
 /** A save refused rather than made, while set. */
 let refuse = false;
 const bridge = {
@@ -28,7 +30,7 @@ const bridge = {
           if (gate) await gate;
           if (refuse) return { ok: false, revision: session.revision, error: { code: 'INVALID_OPERATION', message: 'No.' } };
           const r = await session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' });
-          refresh();
+          if (!holdUpdate) refresh();
           return r;
         })()
       ),
@@ -132,6 +134,7 @@ beforeEach(async () => {
   session = await ProjectSession.create(dir, state);
   opening = `opening#${++openings}`;
   gate = null;
+  holdUpdate = false;
   refuse = false;
   shownIds = [];
   said = [];
@@ -176,6 +179,31 @@ async function duplicateShown() {
 }
 
 describe('a new element selected as the canvas shows it', () => {
+  it('gives Insert the history entry only once its new element is there to confirm and undo', async () => {
+    setState({ selection: ref(a) });
+    holdUpdate = true;
+    const inserting = actions.insert({ primitive: 'heading' }, 'Heading').then((entryId) => ({ entryId, ...getState() }));
+    await settle();
+    expect(getState().snapshot!.revision).toBeLessThan(session.revision);
+    refresh();
+    const { entryId, snapshot, selection } = await inserting;
+    expect(entryId).toBeTruthy();
+    expect(snapshot!.history.entries.some((e) => e.id === entryId && e.applied)).toBe(true);
+    expect(selection!.nodeId).not.toBe(a);
+    expect(snapshot!.state.pages[owner.id].nodes[selection!.nodeId]).toMatchObject({ kind: 'text', tag: 'h2' });
+  });
+
+  it('leaves a different element picked between an Insert reply and its update selected', async () => {
+    setState({ selection: ref(a) });
+    holdUpdate = true;
+    const inserting = actions.insert({ primitive: 'heading' }, 'Heading');
+    await settle();
+    setState({ selection: ref(b) });
+    refresh();
+    await inserting;
+    expect(getState().selection).toEqual(ref(b));
+  });
+
   it('is selected as soon as the page shows it, and kept through an update that does not have it yet', async () => {
     const { done, open, early } = await duplicateShown();
     expect(early?.nodeId).not.toBe(a);

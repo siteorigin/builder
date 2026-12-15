@@ -172,6 +172,8 @@ export class GuestPreviewServer {
   /** The secret the editor's requests carry in REMOTE_PREVIEW_HEADER. */
   readonly secret = randomBytes(24).toString('base64url');
 
+  constructor(private readonly refreshing?: () => Promise<void> | null) {}
+
   /** The server's address once it is listening: `http://127.0.0.1:<port>`. */
   get url(): string | null {
     return this.server && this.port ? `http://127.0.0.1:${this.port}` : null;
@@ -239,7 +241,7 @@ export class GuestPreviewServer {
     res.end(text);
   }
 
-  private serve(req: IncomingMessage, res: ServerResponse): void {
+  private serve(req: IncomingMessage, res: ServerResponse, retried = false): void {
     const method = req.method ?? 'GET';
     if (!(PREVIEW_METHODS as readonly string[]).includes(method)) {
       res.setHeader('allow', PREVIEW_METHODS.join(', '));
@@ -265,10 +267,11 @@ export class GuestPreviewServer {
     const call: { req: ClientRequest | null; res: ServerResponse } = { req: null, res };
     this.inflight.add(call);
     const finish = () => this.inflight.delete(call);
-    res.on('close', () => {
+    const cancel = () => {
       finish();
       call.req?.destroy();
-    });
+    };
+    res.once('close', cancel);
     let upstream: ClientRequest;
     try {
       upstream = send(upstreamOf(target.origin), { method, path, headers });
@@ -278,12 +281,35 @@ export class GuestPreviewServer {
     }
     call.req = upstream;
     upstream.setTimeout(UPSTREAM_IDLE_MS, () => upstream.destroy(new Error('timed out')));
-    upstream.on('error', () => {
-      finish();
+    const failed = () => {
+      if (!finish()) return;
       if (!res.headersSent) this.answer(res, 502, 'The live session’s preview could not be reached.');
       else res.destroy();
+    };
+    upstream.on('error', failed);
+    upstream.on('response', (up) => {
+      if (retried || up.statusCode !== 403) return this.relay(up, res, method, finish);
+      // A role change replaces the preview while Chromium may still be importing the first page's modules.
+      // Wait only for an ongoing change. Retry a refused read once, only against the replacement for this room.
+      const answer = () => {
+        up.off('error', failed);
+        if (!this.inflight.has(call) || res.destroyed) {
+          up.destroy();
+          return;
+        }
+        if (this.target?.origin === target.origin && this.target.cookie !== target.cookie) {
+          up.resume();
+          finish();
+          res.off('close', cancel);
+          return this.serve(req, res, true);
+        }
+        this.relay(up, res, method, finish);
+      };
+      const pending = this.target === target ? this.refreshing?.() : null;
+      if (!pending) return answer();
+      up.on('error', failed);
+      void pending.then(answer, failed);
     });
-    upstream.on('response', (up) => this.relay(up, res, method, finish));
     upstream.end();
   }
 

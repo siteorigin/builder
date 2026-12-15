@@ -7,7 +7,7 @@
  * can replace even a raw CSS import with an empty string.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import postcss, { type Declaration } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
@@ -85,7 +85,7 @@ describe('the editor’s stylesheets', () => {
     const files = Object.keys(sheets).map((f) => f.replace('../../', ''));
     expect(files.sort()).toEqual(
       onDisk('src/renderer')
-        .map((f) => relative('.', f))
+        .map((f) => relative('.', f).split(sep).join('/'))
         .sort()
     );
     expect(files.length).toBeGreaterThan(50);

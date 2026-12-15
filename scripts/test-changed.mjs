@@ -43,6 +43,9 @@ const baseAt = args.indexOf('--base');
 if (baseAt >= 0 && !args[baseAt + 1]) usage();
 
 const run = (cmd, cmdArgs) => execFileSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+// On Windows npx is a command script. Run the local Vitest entry point directly, as test-unit.mjs does.
+const listUnit = (...args) =>
+  run(process.execPath, ['node_modules/vitest/vitest.mjs', 'list', '--filesOnly', '--project', 'unit', ...args]);
 const lines = (text) =>
   text
     .split('\n')
@@ -72,12 +75,12 @@ let selected;
 let separate;
 let total;
 try {
-  const changed = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--changed', base, '--project', 'unit']));
-  const renderer = testFiles(run('node', ['scripts/renderer-tests.mjs', base]));
+  const changed = testFiles(listUnit('--changed', base));
+  const renderer = testFiles(run(process.execPath, ['scripts/renderer-tests.mjs', base]));
   const reached = [...new Set([...changed, ...renderer])].sort();
   selected = reached.filter((t) => !SEPARATE.test(t));
   separate = reached.filter((t) => SEPARATE.test(t));
-  total = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--project', 'unit'])).length;
+  total = testFiles(listUnit()).length;
 } catch (error) {
   console.error(`test-changed: the selection failed: ${error.message}`);
   process.exit(2);
@@ -106,8 +109,22 @@ if (selected.length >= total && !flag('--all')) {
 // RSS ceiling (#4569); `sx test` runs it there too. A shared spotexec slot has a quarter of a VM's CPUs (vitest.config.ts
 // sizes the workers to it), where a large selection ran past its timeout: past EXCLUSIVE_FROM files it takes a whole VM.
 const EXCLUSIVE_FROM = 150;
-const [cmd, cmdArgs] = flag('--sx')
-  ? ['sx', [...(selected.length >= EXCLUSIVE_FROM ? ['--exclusive'] : []), 'test', ...selected]]
-  : [process.execPath, ['scripts/test-unit.mjs', 'run', '--passWithNoTests', ...selected]];
-const result = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' });
-process.exit(result.status ?? 1);
+const [cmd, argsBeforeFiles] = flag('--sx')
+  ? ['sx', [...(selected.length >= EXCLUSIVE_FROM ? ['--exclusive'] : []), 'test']]
+  : [process.execPath, ['scripts/test-unit.mjs', 'run', '--passWithNoTests']];
+
+// Windows limits the whole command line to 32,767 UTF-16 units. Leave space for Node, the checkout
+// and Vitest's absolute path on the second launch. Each file may also need two quotes and a space.
+const budget = process.platform === 'win32' ? 30_000 : Infinity;
+let from = 0;
+while (from < selected.length) {
+  let to = from;
+  let room = budget;
+  while (to < selected.length && (to === from || room >= selected[to].length + 3)) {
+    room -= selected[to++].length + 3;
+  }
+  const result = spawnSync(cmd, [...argsBeforeFiles, ...selected.slice(from, to)], { cwd: root, stdio: 'inherit' });
+  if (result.error) console.error(`test-changed: could not start ${cmd}: ${result.error.message}`);
+  if (result.status !== 0) process.exit(result.status ?? 1);
+  from = to;
+}

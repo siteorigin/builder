@@ -124,6 +124,11 @@ export function recordOwnRevision(opening: string, revision: number): void {
   ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
 }
 
+/** Saves can answer out of order, and before the window receives the project they saved. */
+export function latestOwnRevision(opening: string): number {
+  return Math.max(0, ...(ownRevisions.get(opening) ?? []));
+}
+
 /** Whether every revision after `from`, up to and including `to`, is one of this window's own saves. */
 export function ownSince(opening: string, from: number, to: number): boolean {
   const seen = ownRevisions.get(opening);
