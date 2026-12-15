@@ -7,6 +7,7 @@ import {
   clearStartupEnded,
   EMPTY_STARTUP_CHAT,
   refuseStartupMessage,
+  snapshotOpen,
   startupSteps,
   takeStartupSnapshot,
   type StartupChatView
@@ -228,5 +229,32 @@ describe('startup chat view (#5339)', () => {
     const again = takeStartupSnapshot(EMPTY_STARTUP_CHAT, state(2, { messages: answered.messages }));
     expect(again.messages[1]).toEqual(message);
     expect(run(again, [{ type: 'state', state: state(3) }]).messages).toEqual([]);
+  });
+});
+
+describe('a project an answer was asked to open, read back from a snapshot (#6720)', () => {
+  const project = { dir: '/Users/a/Sites/test-site', name: 'Test site' };
+  const message = { role: 'assistant' as const, runId: 'r1', text: 'Opening Test site.', model: MODEL, recommendations: [] };
+  const answer: StartupChatEvent = { type: 'answer', sequence: 10, runId: 'r1', message, open: project };
+  const view = takeStartupSnapshot(EMPTY_STARTUP_CHAT, state(8));
+
+  it('is still opened when the answer waited on an event the snapshot now covers', () => {
+    expect(snapshotOpen(view, state(10, { messages: [user('r1', 'Open it'), message] }), [answer])).toEqual(project);
+  });
+
+  it('is never opened by a snapshot alone, an answer the view already has, or one a reset has since cleared', () => {
+    const kept = state(10, { messages: [user('r1', 'Open it'), message] });
+    expect(snapshotOpen(view, kept, [])).toBeNull();
+    expect(snapshotOpen(takeStartupSnapshot(view, kept), { ...kept, sequence: 11 }, [answer])).toBeNull();
+    // An answer the snapshot covers among others before it: still the one opened.
+    expect(snapshotOpen(view, { ...kept, sequence: 14 }, [answer])).toEqual(project);
+    expect(snapshotOpen(view, state(1000), [answer])).toBeNull();
+    // A snapshot from before the answer leaves it to be applied as the live event it is.
+    expect(snapshotOpen(view, state(9), [answer])).toBeNull();
+    // An answer that opens nothing, after one that did, opens nothing.
+    const later: StartupChatEvent = { ...answer, sequence: 12, runId: 'r2', message: { ...message, runId: 'r2' }, open: undefined };
+    expect(
+      snapshotOpen(view, state(12, { messages: [user('r1', 'Open it'), message, user('r2', 'And?'), later.message] }), [answer, later])
+    ).toBeNull();
   });
 });

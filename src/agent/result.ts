@@ -7,7 +7,7 @@ import type { DesignDirection, EditorOpening, FieldLocation } from '@shared/api'
 import type { HelpSource } from '@shared/help-docs/ref';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { StartupBrief } from '@shared/startup-brief';
-import type { RecommendedDesign } from '@shared/startup-chat';
+import type { RecommendedDesign, StartupChatProject } from '@shared/startup-chat';
 import type { ToolImage } from './types';
 
 export type { ToolError, ToolErrorCode };
@@ -40,6 +40,11 @@ interface Landed {
   recommendations?: RecommendedDesign[];
   /** The brief recommend_designs was given beside them (#5341), as it may be kept. */
   startupBrief?: StartupBrief;
+  /**
+   * The projects find_projects found on Welcome's recent list (#6720), for the startup chat's answer to offer, and the
+   * one it is to open when the author asked for it and exactly one was found, its folder there.
+   */
+  foundProjects?: { found: StartupChatProject[]; open?: StartupChatProject };
   /** The page open_page resolved, for the editor to show (#1357). Nothing in the site changes. */
   openPage?: string;
   /** The entry, section or editor view open_in_editor resolved, for the editor to show (#1406). Nothing in the site changes. */

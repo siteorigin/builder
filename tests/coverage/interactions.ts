@@ -6584,8 +6584,8 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Describe the site I want before there is a project, and have AI suggest designs to start from',
     start: 'Welcome, no project open, AI features on',
     routes: [
-      'welcome:Find a theme with AI',
-      'welcome:Find a theme with AI › Hide the AI panel',
+      'welcome:Ask AI',
+      'welcome:Ask AI › Hide the AI panel',
       'welcome:Or describe your site, and AI suggests a design to start from',
       'item:StartupFinder:<data>',
       'item:StartupFinder:Default model and providers…'

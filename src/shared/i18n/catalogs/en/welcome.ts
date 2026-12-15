@@ -2,8 +2,9 @@ import type { SiteType } from '@catalogue/content';
 import type { Catalog } from '../../types';
 
 /**
- * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), what its assistant does
- * in Studio Help (`finder.help.*`, startup-chat-view.ts), and the label of each kind of site a site kit is for
+ * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), its AI panel's words
+ * (`finder.*`, StartupFinder.tsx) with what its assistant does in Studio Help and among the recent projects
+ * (`finder.help.*`, `finder.projects.*`, startup-chat-view.ts), and the label of each kind of site a site kit is for
  * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts), with the words a search finds a kind by
  * beyond its label (`siteTypeSearch.<id>`), where its label sums them up.
  */
@@ -18,7 +19,7 @@ export default {
   'groups.import': 'Import',
   'actions.themesNew': 'New',
   'actions.themesNewHint': 'New theme designs since you last looked',
-  'actions.findDesign': 'Find a theme with AI',
+  'actions.askAi': 'Ask AI',
   'actions.wordpress': 'Start from a WordPress site…',
   'actions.wordpressHint': 'Bring its posts and pages into a new project',
   'actions.open': 'Open project…',
@@ -107,6 +108,19 @@ export default {
   'finder.help.searched': 'Searched Help',
   'finder.help.reading': 'Reading Help',
   'finder.help.read': 'Read Help',
+  'finder.title': 'Ask AI',
+  'finder.emptyHeading': 'What would you like to do?',
+  'finder.emptyDetail': 'Find a theme for a new site, get help with Studio, or open one of your recent projects.',
+  'finder.setupTitle': 'Get help from AI',
+  'finder.setupDetail': 'Find a theme, get help with Studio, or open a recent project, once an AI model is connected.',
+  'finder.connectDetail': 'Connect an AI model, then ask it to find a theme, explain something in Studio, or open a recent project.',
+  'finder.composer': 'Message the AI',
+  'finder.placeholder': 'Ask for a theme, help, or a project to open',
+  'finder.projects.searching': 'Looking through your projects',
+  'finder.projects.searched': 'Looked through your projects',
+  'finder.projects.label': 'Projects found',
+  'finder.projects.open': 'Open {name}',
+  'finder.projects.unavailable': 'That project isn’t on your recent projects now, or its folder is missing.',
   'siteType.business': 'Business and services',
   'siteType.portfolio': 'Portfolio and creative work',
   'siteType.publication': 'Blog and publication',

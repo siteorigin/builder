@@ -16,7 +16,8 @@ import {
   localEndpoint,
   localCheckRecorder,
   getKey,
-  savedAutoAlt
+  savedAutoAlt,
+  recentsToFind
 } from '../settings';
 import { SiteOriginAdapter } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -32,6 +33,7 @@ import { createAutoAlt } from '../auto-alt';
 import { createBundledModel } from '../bundled-model';
 import { createPersonalizer } from '../personalize';
 import { createStartupChat } from '../startup-chat';
+import { startupProjectTool } from '../startup-project-tool';
 import { startupHelpTools } from '../startup-help-tools';
 import { MOVED as STARTUP_MODEL_MOVED } from '../startup-chat-model';
 import { designCoverTool } from '../startup-cover-tool';
@@ -337,7 +339,7 @@ export const startupDesigns = async () => ({ view: await themeCatalogueService()
  * The startup chat (#5337): Welcome's assistant for choosing a design to start a new site from, with no project open.
  * The bundled model while it is ready, else the model Settings give the assistant, or the one chosen for it alone. A
  * model that can see pictures may also look at a design's cover (#5338), as the gallery shows it. Every model can look
- * in Studio Help (#5814).
+ * in Studio Help (#5814), and through the recent projects Welcome lists, to open one (#6720).
  */
 export const startupChat = createStartupChat({
   bundled: bundledModel,
@@ -364,7 +366,9 @@ export const startupChat = createStartupChat({
       cataloguePreviews: (sha256) => catalogueImagesService().previews(sha256),
       coverCopy: coverCopyInWorker
     }),
-    ...startupHelpTools({ help, locale: editorLocale })
+    ...startupHelpTools({ help, locale: editorLocale }),
+    // Welcome's recent projects, to find one by name and open it (#6720).
+    startupProjectTool({ projects: recentsToFind })
   ]
 });
 
