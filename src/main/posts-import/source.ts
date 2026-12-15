@@ -301,6 +301,8 @@ export interface SourcePage {
   key: string;
   /** Its ID on the WordPress site, which a later import of that site knows it by. */
   postId?: string;
+  /** Its builder's layout left out what it hides on every screen size (#6166). */
+  layoutHides?: true;
   /** Its text could not be read, so it arrives as a draft with none. */
   unread?: boolean;
   /** How many comments readers could see under it on the old site (SourcePost.comments). */

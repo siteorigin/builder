@@ -13,7 +13,13 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
-import { elementorDevices, elementorParts, elementorSettingsKept, elementorWidget } from '../../src/main/posts-import/elementor';
+import {
+  elementorDevices,
+  elementorParts,
+  elementorSettingsKept,
+  elementorWidget,
+  GLOBAL_CLASSES_NOTE
+} from '../../src/main/posts-import/elementor';
 import { keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { SoWidget } from '../../src/main/posts-import/siteorigin';
@@ -1067,7 +1073,7 @@ describe('a heading above a section of its own in an Elementor container (#3654)
 describe('Elementor content hidden on every device (#6166)', () => {
   const LEFT_OUT = 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.';
   const GUESSED =
-    'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t include the site’s Elementor kit, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.';
+    'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which Elementor kit the site uses, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.';
   const SOME_SIZES =
     'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.';
   const HIDDEN = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
@@ -1169,6 +1175,104 @@ describe('Elementor content hidden on every device (#6166)', () => {
     expect(elementorParts('builder', JSON.stringify([container(HIDDEN, widget('heading', { title: 'Gone' }))]), 0b111)).toEqual([
       { widgets: [], hidden: true }
     ]);
+  });
+
+  it('says content a layout hides on a size beyond the three is brought for every size, when the sizes are guessed', () => {
+    const laptop = [container({ hide_laptop: 'hidden-laptop' }, widget('heading', { title: 'Not on laptops' }))];
+    expect(flags(layout(...laptop))).toEqual({ hidden: false, someDevices: true });
+    expect(flags(elementorParts('builder', JSON.stringify(laptop), 0b111))).toEqual({ hidden: false, someDevices: false });
+    expect(flags(elementorParts('builder', JSON.stringify(laptop), 0b10111))).toEqual({ hidden: false, someDevices: true });
+  });
+
+  it('leaves out what an Elementor 4 element’s own styles hide on every size, as smaller sizes take it from larger', () => {
+    const display = (...at: Array<[string, string]>) => ({
+      id: id(),
+      elType: 'e-flexbox',
+      settings: { classes: { $$type: 'classes', value: ['e-1-local'] } },
+      styles: {
+        'e-1-local': {
+          id: 'e-1-local',
+          label: 'local',
+          type: 'class',
+          variants: at.map(([breakpoint, value]) => ({
+            meta: { breakpoint, state: null },
+            props: { display: { $$type: 'string', value } }
+          }))
+        }
+      }
+    });
+    const holding = (el: object, title: string) => ({ ...el, elements: [widget('heading', { title })] });
+    const parts = layout(
+      holding(display(['desktop', 'none']), 'Gone everywhere'),
+      holding(display(['desktop', 'none'], ['mobile', 'flex']), 'On phones'),
+      holding(display(['tablet', 'none']), 'Big screens only')
+    );
+    expect(texts(parts)).toEqual(['<h2>On phones</h2>', '<h2>Big screens only</h2>']);
+    expect(flags(parts)).toMatchObject({ hidden: true, someDevices: true });
+    // Alone, it leaves a layout that shows nothing, never one that can't be read.
+    expect(layout(holding(display(['desktop', 'none']), 'Gone'))).toEqual([{ widgets: [], hidden: true, sizesGuessed: true }]);
+    // A size the site doesn't show sets nothing the others take; one it shows does.
+    const laptop = JSON.stringify([holding(display(['desktop', 'none'], ['laptop', 'flex']), 'Laptops down')]);
+    expect(elementorParts('builder', laptop, 0b111)).toEqual([{ widgets: [], hidden: true }]);
+    expect(texts(elementorParts('builder', laptop, 0b10111))).toEqual(['<h2>Laptops down</h2>']);
+    // A display switched off sets nothing.
+    const off = display(['desktop', 'none'], ['mobile', 'flex']);
+    (off.styles['e-1-local'].variants[1].props.display as Record<string, unknown>).disabled = true;
+    expect(texts(layout(holding(off, 'Gone')))).toEqual([]);
+    // Its own styles win over a global class beside them wherever they set a display, as Elementor writes them after it.
+    const withGlobal = (...at: Array<[string, string]>) => {
+      const el = display(...at);
+      el.settings.classes.value.push('g-123');
+      return el;
+    };
+    expect(texts(layout(holding(withGlobal(['desktop', 'none']), 'Gone')))).toEqual([]);
+    // Where they leave the display unset, the global class may hide it: brought, and the item says so once.
+    const kept = layout(holding(withGlobal(['tablet', 'none']), 'Maybe'));
+    expect(texts(kept)).toEqual(['<h2>Maybe</h2>']);
+    expect(flags(kept)).toEqual({ hidden: false, someDevices: true });
+    expect(kept).toMatchObject([{ notes: [GLOBAL_CLASSES_NOTE] }]);
+    // A global class alone, which the import can't read, may hide it: brought, and said once for the item.
+    const classed = { id: id(), elType: 'e-div-block', settings: { classes: { $$type: 'classes', value: ['g-123'] } }, styles: {} };
+    const named = layout(holding(classed, 'Classed'), holding({ ...classed, id: id() }, 'Classed too'));
+    expect(texts(named)).toEqual(['<h2>Classed</h2>', '<h2>Classed too</h2>']);
+    expect(named).toMatchObject([{ notes: [expect.stringMatching(/global classes, which the import doesn’t read/)] }]);
+    // Its own classes are read, and say nothing of the kind.
+    expect(layout(holding(display(['tablet', 'flex']), 'Local'))).not.toMatchObject([{ notes: expect.anything() }]);
+    // A style its classes don't name isn't one it has.
+    const unnamed = display(['desktop', 'flex']);
+    (unnamed.styles as Record<string, unknown>)['e-2-local'] = {
+      id: 'e-2-local',
+      type: 'class',
+      variants: [{ meta: { breakpoint: 'desktop', state: null }, props: { display: { $$type: 'string', value: 'none' } } }]
+    };
+    expect(texts(layout(holding(unnamed, 'Shown')))).toEqual(['<h2>Shown</h2>']);
+    // Every variant is read, however many: the last to set a size's display sets it.
+    const flexes = Array.from({ length: 60 }, (): [string, string] => ['desktop', 'flex']);
+    expect(texts(layout(holding(display(['desktop', 'none'], ...flexes), 'Shown again')))).toEqual(['<h2>Shown again</h2>']);
+    expect(texts(layout(holding(display(...flexes, ['desktop', 'none']), 'Hidden last')))).toEqual([]);
+    // A class named over and over is read once.
+    const repeated = display(...Array.from({ length: 5000 }, (): [string, string] => ['desktop', 'flex']));
+    repeated.settings.classes.value = Array.from({ length: 100_000 }, () => 'e-1-local');
+    expect(texts(layout(holding(repeated, 'Named often')))).toEqual(['<h2>Named often</h2>']);
+    // A variant naming no size, or an empty one, is desktop's.
+    for (const breakpoint of [undefined, '']) {
+      const bare = display(['desktop', 'none']);
+      (bare.styles['e-1-local'].variants[0].meta as { breakpoint?: string }).breakpoint = breakpoint;
+      expect(texts(layout(holding(bare, 'Gone')))).toEqual([]);
+    }
+    // With the sizes guessed, one hidden on a laptop alone is said to be for some sizes.
+    expect(flags(layout(holding(display(['laptop', 'none']), 'Not on laptops')))).toEqual({ hidden: false, someDevices: true });
+    // An element with no type that hides everything it holds leaves a layout that shows nothing.
+    const untyped = { ...holding(display(['desktop', 'none']), 'Gone'), elType: undefined };
+    expect(layout(untyped)).toMatchObject([{ widgets: [], hidden: true }]);
+    // A layout that can't be read with a display none in it is never brought from its copy.
+    expect(elementorParts('builder', `${JSON.stringify([holding(display(['desktop', 'none']), 'Gone')]).slice(0, -2)}`)).toBe('hiding');
+    // A display set for a hover hides nothing.
+    const hover = {
+      ...display(['desktop', 'none']),
+      styles: { a: { variants: [{ meta: { breakpoint: 'desktop', state: 'hover' }, props: { display: { value: 'none' } } }] } }
+    };
+    expect(texts(layout(holding(hover, 'Kept')))).toEqual(['<h2>Kept</h2>']);
   });
 
   it('reads the sizes a site shows from its Elementor kit, as Elementor finds them', () => {
@@ -1327,6 +1431,142 @@ describe('Elementor content hidden on every device (#6166)', () => {
     );
     expect(source.posts[0].excerpt).toBeUndefined();
     expect(source.posts[0].notes.filter((n) => n === GUESSED || n === LEFT_OUT)).toEqual([]);
+  });
+
+  it('never brings the plain copy in place of a layout it can’t read that hides something', async () => {
+    const hiding = `[{"elType":"container","settings":${JSON.stringify(HIDDEN)},"elements":[`;
+    expect(elementorParts('builder', hiding)).toBe('hiding');
+    expect(elementorParts('builder', `[${'{"elType":"container","settings":{"hide_mobile":"hidden-mobile"}},'.repeat(160_000)}{}]`)).toBe(
+      'hiding'
+    );
+    expect(elementorParts('builder', '[{"elType":"container","settings":{"hide_mobile":""},"elements":[')).toBe('damaged');
+    // Read whole, but with nothing in it known, it is one that can't be read.
+    expect(elementorParts('builder', '[{"settings":{"hide_mobile":"hidden-mobile"},"elements":[]}]')).toBe('hiding');
+    // Encoded twice, its quotes escaped, it is read the same way; a switch naming another size than its own hides nothing.
+    expect(elementorParts('builder', JSON.stringify(hiding))).toBe('hiding');
+    expect(elementorParts('builder', '[{"elType":"container","settings":{"hide_tablet":"hidden-mobile"},"elements":[')).toBe('damaged');
+    const spaced = `{"$$type":"string",${' '.repeat(300)}"value":"none"}`;
+    expect(
+      elementorParts('builder', `[{"elType":"e-div-block","styles":{"a":{"variants":[{"props":{"display":${spaced}}}]}},"elements":[`)
+    ).toBe('hiding');
+    // A run of backslashes is read in no more time than its length takes.
+    expect(elementorParts('builder', `[${'\\'.repeat(2_000_000)}`)).toBe('damaged');
+    // Something of no known type shown beside a hidden one: never a layout that shows nothing.
+    const stray = `[{"settings":${JSON.stringify(HIDDEN)}},{"widgetType":"heading","settings":{"title":"Current"}}]`;
+    expect(elementorParts('builder', stray)).toBe('hiding');
+    const s = site();
+    const source = await read(
+      wxr([
+        entry('page', 20, 'Offers', 'offers', '<p>Retired offer SUNNY21.</p>', elementor(hiding)),
+        entry('post', 1, 'Old deal', 'old-deal', '<p>Retired offer SUNNY21.</p>', elementor(hiding))
+      ]),
+      s
+    );
+    expect(source.pages![0]).toMatchObject({ unread: true, draft: true, body: [] });
+    expect(source.posts[0]).toMatchObject({ draft: true });
+    expect(JSON.stringify(source)).not.toContain('SUNNY21');
+  });
+
+  it('says on an update that the sections an earlier import made stay, when the layout now hides something', async () => {
+    const cards = (hide: Record<string, string>) =>
+      elementor([
+        section(
+          hide,
+          column(widget('icon-box', { title_text: 'Winter deal', description_text: 'Half off.' })),
+          column(widget('icon-box', { title_text: 'Free nights', description_text: 'Two of them.' }))
+        ),
+        container({}, widget('text-editor', { editor: '<p>Welcome.</p>' }))
+      ]);
+    const NOTE =
+      'Updating changes only its text: the other sections an earlier import made of it stay. Check none of them shows what its layout now hides.';
+    const s = site();
+    const { after } = commit(s, await read(wxr([entry('page', 20, 'Offers', 'offers', COPY, cards({}))]), s));
+    const plan = async (hide: Record<string, string>) =>
+      selectPlan(
+        planPostImport(after, await read(wxr([entry('page', 20, 'Offers', 'offers', COPY, cards(hide))]), after), '2026-11-30'),
+        'update'
+      ).pages.find((p) => p.title === 'Offers')!;
+    expect((await plan(HIDDEN)).notes).toContain(NOTE);
+    // Its layout now unreadable, and hiding something: the page stays as it is, and the review still says so.
+    const unreadable = await read(
+      wxr([
+        entry('page', 20, 'Offers', 'offers', COPY, elementor(`[{"elType":"container","settings":${JSON.stringify(HIDDEN)},"elements":[`))
+      ]),
+      after
+    );
+    // The review lists it from the whole plan: updating leaves out a page it couldn't read.
+    const kept = planPostImport(after, unreadable, '2026-11-30').pages.find((p) => p.title === 'Offers')!;
+    expect(kept.existing).toMatchObject({ unread: true });
+    expect(kept.notes).toContain(NOTE);
+    expect((await plan({})).notes).not.toContain(NOTE);
+    // As the Home page, which an update held back as a draft leaves as it is, it still says so.
+    const offers = (await plan({})).pageId!;
+    const asHome = { ...after, site: { ...after.site, homePageId: offers } };
+    const guessed = `<!-- wp:paragraph --><p>Welcome.</p><!-- /wp:paragraph -->`;
+    const home = planPostImport(
+      asHome,
+      await read(wxr([entry('page', 20, 'Offers', 'offers', guessed, cards(HIDDEN))]), asHome),
+      '2026-11-30'
+    );
+    const homePage = home.pages.find((p) => p.pageId === offers)!;
+    expect(homePage.existing).toMatchObject({ kept: true });
+    expect(homePage.notes).toContain(NOTE);
+    // A page an earlier import made of text alone has no other section to keep.
+    const plain = site();
+    const { after: textOnly } = commit(plain, await read(wxr([entry('page', 20, 'Offers', 'offers', COPY)]), plain));
+    const hidingNow = elementor(`[{"elType":"container","settings":${JSON.stringify(HIDDEN)},"elements":[`);
+    const unreadText = planPostImport(
+      textOnly,
+      await read(wxr([entry('page', 20, 'Offers', 'offers', COPY, hidingNow)]), textOnly),
+      '2026-11-30'
+    );
+    expect(unreadText.pages.find((p) => p.title === 'Offers')!.notes).not.toContain(NOTE);
+  });
+
+  it('holds back as a draft an item read from its text on a guess, when its Elementor layout hides something', async () => {
+    // An HTML widget kept block-editor markup in the copy, so the text reads as the block editor's.
+    const offer = '<!-- wp:paragraph --><p>Retired offer SUNNY21.</p><!-- /wp:paragraph -->';
+    const hiding = elementor([container(HIDDEN, widget('html', { html: offer })), container({}, widget('heading', { title: 'Now' }))]);
+    const shown = elementor([container({}, widget('heading', { title: 'Now' }))]);
+    const s = site();
+    const source = await read(
+      wxr([entry('page', 20, 'Offers', 'offers', offer, hiding), entry('page', 21, 'Menu', 'menu', offer, shown)]),
+      s
+    );
+    expect(source.pages![0]).toMatchObject({
+      draft: true,
+      draftReason: expect.stringContaining('hides some of its content'),
+      layoutHides: true
+    });
+    expect(source.pages![0].notes).toContainEqual(expect.stringMatching(/doesn’t say whether the site still runs Elementor/));
+    expect(source.pages![1]).toMatchObject({ draft: false });
+    expect(source.pages![1].layoutHides).toBeUndefined();
+    // A layout styled by global classes says so, as one it brings does.
+    const classed = elementor([
+      {
+        id: 'g1',
+        elType: 'e-div-block',
+        settings: { classes: { $$type: 'classes', value: ['g-1'] } },
+        styles: {},
+        elements: [widget('heading', { title: 'Now' })]
+      }
+    ]);
+    const global = await read(wxr([entry('page', 24, 'Classed', 'classed', offer, classed)]), s);
+    expect(global.pages![0]).toMatchObject({ draft: false, notes: expect.arrayContaining([GLOBAL_CLASSES_NOTE]) });
+    // One cut at the most a layout brings may hide something past it, or a layout that can't be read may.
+    const past = elementor([
+      container({}, ...Array.from({ length: 1700 }, () => widget('divider'))),
+      container(HIDDEN, widget('html', { html: offer }))
+    ]);
+    const unreadable = elementor(`[{"elType":"container","settings":${JSON.stringify(HIDDEN)},"elements":[`);
+    const more = await read(
+      wxr([entry('page', 22, 'Long', 'long', offer, past), entry('page', 23, 'Broken', 'broken', offer, unreadable)]),
+      s
+    );
+    expect(more.pages!.map((p) => [p.title, p.draft, p.layoutHides])).toEqual([
+      ['Long', true, true],
+      ['Broken', true, true]
+    ]);
   });
 
   it('brings a button shown on phones and one shown on bigger screens both, and says so once', async () => {

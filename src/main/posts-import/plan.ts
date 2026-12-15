@@ -294,6 +294,10 @@ const PAGE_INTRO_SECTION = 'intro.page';
 const IMPORTED_NODE = /^n_wp(text|gallery|so|gb)\d+$/;
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
 const PAGE_GALLERY_SECTION = 'media.gallery';
+/** What a review says of a page whose layout now hides content, when updating keeps what an earlier import made (#6166). */
+const RETAINED_SECTIONS =
+  'Updating changes only its text: the other sections an earlier import made of it stay. Check none of them shows what its layout now hides.';
+
 /** The most galleries an imported page's pictures fill, beside its text sections. */
 const MAX_PAGE_GALLERIES = 8;
 /** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
@@ -5012,6 +5016,9 @@ function plannedPageHere(
     ...(p.comments ? { comments: p.comments } : {}),
     ...(p.oldPath ? { oldPath: p.oldPath } : {})
   };
+  // Updating changes a page's text alone (#6166): the sections an earlier import made of its layout stay as they are,
+  // and its layout hides something now, which they may show.
+  const retained = p.layoutHides && here.rootIds.some((id) => !textNodes.includes(id) && id !== intro) ? [RETAINED_SECTIONS] : [];
   if (p.unread)
     return {
       ...base,
@@ -5019,9 +5026,9 @@ function plannedPageHere(
       draft: !!here.draft,
       sections: [],
       existing,
-      notes: ['Its text could not be read this time, so updating leaves the page already here as it is.']
+      notes: ['Its text could not be read this time, so updating leaves the page already here as it is.', ...retained]
     };
-  const notes = [...p.notes];
+  const notes = [...p.notes, ...retained];
   const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
   let given = withBrowserTitle(p, title, state.site.name, pageId === state.site.homePageId);
@@ -5043,7 +5050,8 @@ function plannedPageHere(
       sections: [],
       existing: { ...existing, kept: true },
       notes: [
-        `It is the website’s Home page, which can’t be a draft, and ${draftReason ?? (kind === 'web-page' ? WEB_PAGE_DRAFT : 'the old site has it as one')}: updating leaves it as it is.`
+        `It is the website’s Home page, which can’t be a draft, and ${draftReason ?? (kind === 'web-page' ? WEB_PAGE_DRAFT : 'the old site has it as one')}: updating leaves it as it is.`,
+        ...retained
       ]
     };
   if (!draft) notes.push(...draftPageNotes(text.linked));

@@ -47,8 +47,58 @@ export const ELEMENTOR = 'Elementor';
 const DEVICES = ['desktop', 'tablet', 'mobile', 'widescreen', 'laptop', 'tablet_extra', 'mobile_extra'] as const;
 const DEFAULT_DEVICES = 0b111;
 
-/** The screen sizes an element's own settings hide it on. */
-const hiddenOn = (s: Obj) => DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
+/** The size each screen size takes an Elementor 4 style from when it sets none of its own: desktop first, down. */
+const CASCADE: Record<(typeof DEVICES)[number], (typeof DEVICES)[number] | null> = {
+  desktop: null,
+  widescreen: 'desktop',
+  laptop: 'desktop',
+  tablet_extra: 'laptop',
+  tablet: 'tablet_extra',
+  mobile_extra: 'tablet',
+  mobile: 'mobile_extra'
+};
+
+/** What an item's notes say when its layout takes global classes, which the import doesn't read (#6166). */
+export const GLOBAL_CLASSES_NOTE =
+  'Some of its Elementor layout is styled by the site’s global classes, which the import doesn’t read: if one of them hides content on some screen size, check that content before publishing.';
+
+/** Whether an Elementor 4 element takes a global class: one the site's kit defines, which the import doesn't read. */
+const globalClass = (el: Obj) => {
+  const styles = obj(el.styles);
+  return list(obj(obj(el.settings).classes).value).some((c) => typeof c === 'string' && !Object.hasOwn(styles, c));
+};
+
+/**
+ * The screen sizes an element hides on (#6166): a classic element's Responsive switches, and an Elementor 4 element's
+ * own styles that set its display to none at a size. Of the `devices` a site shows, each takes the display of the
+ * largest one before it that sets one, as Elementor writes them (a variant naming no size is desktop's); a size it
+ * doesn't show is hidden on when it sets none itself. Every style and variant is read: the layout's own size bounds
+ * them. Elementor writes an element's own styles after its global classes, so they win at every size they set a display
+ * for; what a global class sets where they set none goes unread, and the item's notes say so (GLOBAL_CLASSES_NOTE).
+ */
+function hiddenOn(el: Obj, devices: number): number {
+  const s = obj(el.settings);
+  let mask = DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
+  const styles = obj(el.styles);
+  // A style applies only as one of the element's classes, when it lists them, each read once however often it is named.
+  const classes = obj(s.classes).value;
+  const own = Array.isArray(classes)
+    ? [...new Set(classes)].filter((c): c is string => typeof c === 'string' && Object.hasOwn(styles, c)).map((c) => styles[c])
+    : Object.values(styles);
+  const display = new Map<(typeof DEVICES)[number], unknown>();
+  for (const style of own)
+    for (const v of list(obj(style).variants)) {
+      const meta = obj(obj(v).meta);
+      const shown = obj(obj(obj(v).props).display);
+      const at = meta.breakpoint == null || meta.breakpoint === '' ? 0 : DEVICES.indexOf(meta.breakpoint as (typeof DEVICES)[number]);
+      if (meta.state != null || at < 0 || !('value' in shown) || shown.disabled === true) continue;
+      if (devices & (1 << at)) display.set(DEVICES[at], shown.value);
+      else if (shown.value === 'none') mask |= 1 << at;
+    }
+  if (!display.size) return mask;
+  const at = (d: (typeof DEVICES)[number]): unknown => (display.has(d) ? display.get(d) : CASCADE[d] ? at(CASCADE[d]) : undefined);
+  return DEVICES.reduce((m, d, i) => (devices & (1 << i) && at(d) === 'none' ? m | (1 << i) : m), mask);
+}
 
 /** The extra screen sizes a kit's settings list as active (`viewport_<size>`), in PHP's serialized form; null for none. */
 function kitSizes(settings: string): string[] | null {
@@ -538,9 +588,17 @@ function merged(widgets: PanelWidget[]): PanelWidget[] {
 }
 
 /**
+ * Whether an Elementor layout's raw data holds a Responsive switch or a display set to none (#6166), read as text, so
+ * one that can't be read, or isn't read whole, is never taken as hiding nothing. Its quotes escaped too, as a layout
+ * encoded twice has them; each match starts at a quote, so a run of backslashes can't make it backtrack.
+ */
+export const elementorMayHide = (raw: string) =>
+  /"hide_([a-z_]{1,20})\\*"\s*:\s*\\*"hidden-\1\\*"|"display\\*"\s*:\s*\{[^{}]{0,2000}?\\*"none\\*"/.test(raw);
+
+/**
  * The layout an item's Elementor metas hold, as the parts of its text (all of it widgets): null when it is not built with
  * Elementor, `'empty'` when its layout holds no elements, and `'damaged'` when it says it is built with Elementor but
- * its layout can't be read.
+ * its layout can't be read (`'hiding'` when that layout hides something on some screen size).
  *
  * An element hidden on every screen size the site shows, itself or by an element it is in, is left out with all it holds
  * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
@@ -555,17 +613,20 @@ export function elementorParts(
   data: string | undefined,
   siteDevices?: number,
   asPage = true
-): SoPart[] | 'damaged' | 'empty' | null {
+): SoPart[] | 'damaged' | 'hiding' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
   const raw = data?.trim() ?? '';
-  if (!raw || raw.length > MAX_DATA_CHARS) return 'damaged';
+  // One that can't be read but hides something on some screen size (#6166): its content's plain copy shows that too,
+  // so it is never brought in its place.
+  const unread = () => (elementorMayHide(raw) ? 'hiding' : 'damaged');
+  if (!raw || raw.length > MAX_DATA_CHARS) return unread();
   let tree: unknown;
   try {
     tree = JSON.parse(raw) as unknown;
   } catch {
-    return 'damaged';
+    return unread();
   }
-  if (!Array.isArray(tree)) return 'damaged';
+  if (!Array.isArray(tree)) return unread();
   // Built with Elementor and nothing in it: its content is read, never a layout another builder left behind.
   if (!tree.length) return 'empty';
   let elements = 0;
@@ -575,6 +636,8 @@ export function elementorParts(
   // With no kit to go by, the three every site has: the import's notes say they were guessed.
   const devices = siteDevices ?? DEFAULT_DEVICES;
   let hidden = false;
+  // Elements of no known type it shows, which a layout with nothing known in it is unread for.
+  let strays = 0;
   let someDevices = false;
   const unkeptLinks: string[] = [];
   /** What a linked container inside another holds, which keeps its own destination and never takes the outer one. */
@@ -598,12 +661,20 @@ export function elementorParts(
         return;
       }
       const el = obj(item);
-      if (typeof el.elType === 'string' && ['section', 'column', 'container', 'widget'].includes(el.elType)) known++;
-      const mask = (masked | hiddenOn(obj(el.settings))) & devices;
+      // Elementor 4's own elements (`e-flexbox`, `e-div-block`) are known too.
+      const isKnown =
+        typeof el.elType === 'string' &&
+        (['section', 'column', 'container', 'widget'].includes(el.elType) || /^e-[a-z-]{1,40}$/.test(el.elType));
+      if (isKnown) known++;
+      const all = masked | hiddenOn(el, devices);
+      const mask = all & devices;
       if (mask === devices) {
         hidden = true;
         continue;
       }
+      if (!isKnown) strays++;
+      // What a global class hides goes unseen: said once for the item, never brought without a word (#6166).
+      if (globalClass(el)) notes.add(GLOBAL_CLASSES_NOTE);
       if (el.elType === 'widget') {
         const type = plain(el.widgetType, 100);
         const nested = NESTED.get(type);
@@ -615,7 +686,7 @@ export function elementorParts(
           const bare: string[] = [];
           for (const [i, child] of panels.entries()) {
             const panel: Read[] = [];
-            walk([child], depth + 1, panel, el, mask);
+            walk([child], depth + 1, panel, el, all);
             // A label over nothing would head whatever comes after it, so it is named instead.
             if (panel.some((r) => r.widgets.some(shows))) {
               if (++produced > MAX_READ_WIDGETS) {
@@ -645,7 +716,9 @@ export function elementorParts(
         }
         if (type) {
           const widgets = elementorWidget(type, obj(el.settings));
-          if (mask && widgets.some((w) => w.kind !== 'unsupported')) someDevices = true;
+          // With the sizes guessed, a switch for another size (a laptop's) is one the site may show too.
+          const other = siteDevices === undefined ? all & ~devices : 0;
+          if ((mask || other) && widgets.some((w) => w.kind !== 'unsupported')) someDevices = true;
           produced += widgets.length;
           if (produced > MAX_READ_WIDGETS) {
             cut = true;
@@ -658,10 +731,10 @@ export function elementorParts(
           into.push({ type, widgets, parent, at, ...(ownLink ? { ownLink: true as const } : {}) });
         }
         // Any other widget holding elements of its own brings what they hold.
-        if (list(el.elements).length) walk(el.elements, depth + 1, into, el, mask);
+        if (list(el.elements).length) walk(el.elements, depth + 1, into, el, all);
       } else {
         const start = into.length;
-        walk(el.elements, depth + 1, into, el, mask);
+        walk(el.elements, depth + 1, into, el, all);
         // A top-level card waits until it is known whether it is a hero.
         const card = depth ? cardLink(el) : null;
         if (card) keep(card, into.slice(start));
@@ -676,7 +749,7 @@ export function elementorParts(
     walk([top], 0, read);
     const hero = heroOf(obj(top), read);
     const card = cardLink(obj(top));
-    if (card && obj(top).elType !== 'widget' && (hiddenOn(obj(obj(top).settings)) & devices) !== devices) keep(card, read, hero);
+    if (card && obj(top).elType !== 'widget' && (hiddenOn(obj(top), devices) & devices) !== devices) keep(card, read, hero);
     const own = hero ? [hero] : merged(headed(read).flatMap((r) => r.widgets));
     // A gallery counts as its heading and pictures, as they were read; one that doesn't fit is them again, as far as fits.
     for (const x of own) {
@@ -695,7 +768,8 @@ export function elementorParts(
     }
   }
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
-  if (!known) return 'damaged';
+  // One whose every element is unknown is too, unless all it has is hidden: never one with something unknown shown.
+  if (!known && (!hidden || strays)) return unread();
   // Nothing shown on any screen size is a layout that shows nothing, never its content's copy of what it hides.
   if (!produced && !cut && !hidden && !unkeptLinks.length) return 'empty';
   // Said in the import's notes, never left out without a word.

@@ -32,7 +32,15 @@ import {
   type SoPart,
   type SoPicture
 } from './siteorigin';
-import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName, leftOutShortcode } from './elementor';
+import {
+  ELEMENTOR,
+  elementorDevices,
+  elementorMayHide,
+  GLOBAL_CLASSES_NOTE,
+  elementorParts,
+  elementorWidgetName,
+  leftOutShortcode
+} from './elementor';
 import { layoutCopyDiffers } from './layout-copy';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections, postListCount, withoutListMessages } from './gutenberg';
 import { MediaTable } from './media';
@@ -1325,8 +1333,10 @@ export async function wordpressSource(
         hides?: true;
         /** Why it is held back as a draft: its text and its layout differ, and the source can't say which shows (#6319). */
         draftReason?: string;
+        /** Its layout left out what it hides on every screen size (#6166). */
+        hidden?: true;
       }
-    | { failed: string } => {
+    | { failed: string; hides?: true } => {
     const report = emptyReport();
     const footnotes = footnotesOf(itemMeta);
     // A relative address is read from the item's own address, as a browser on the old site read it.
@@ -1401,12 +1411,34 @@ export async function wordpressSource(
     const ownLayout = /<!--\s*wp:fl-builder\/layout(?=[\s/]|-->)/i.test(content);
     const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>) =>
       !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks);
+    let hidden = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
     const elementor = shown('elementor')
       ? elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage)
       : null;
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
+    // Its text is read in place of an Elementor layout only on a guess, the source not saying what the site runs: when
+    // that layout hides something, the text may show it (#6166), so it is held back as a draft.
+    const passed =
+      elementor === null && !ownLayout && !site.pageBuilders
+        ? elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage)
+        : null;
+    // A layout cut at the most it reads may hide something further on.
+    const passedHides =
+      passed === 'hiding' ||
+      (Array.isArray(passed) &&
+        passed.some(
+          (p) =>
+            'widgets' in p && (!!p.hidden || (p.widgets.some((w) => w.kind === 'more') && elementorMayHide(meta('_elementor_data') ?? '')))
+        ));
+    // What it can't tell of that layout is said as for one it brings.
+    if (Array.isArray(passed) && passed.some((p) => 'widgets' in p && p.notes?.includes(GLOBAL_CLASSES_NOTE)))
+      layoutNotes.push(GLOBAL_CLASSES_NOTE);
+    if (passedHides)
+      layoutNotes.push(
+        'Its text was brought, as its block-editor markup says the site shows it, but it also has an Elementor layout that hides some of its content, and the export doesn’t say whether the site still runs Elementor. Check none of what that layout hides shows in its text before publishing.'
+      );
     /** Where its layout says what its text doesn't, when the source can't say which of them WordPress shows. */
     let differs: ReturnType<typeof layoutCopyDiffers> = null;
     try {
@@ -1424,6 +1456,13 @@ export async function wordpressSource(
             : gutenbergParts(content)
           : null;
       if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
+      // Its plain copy shows what a layout that can't be read hides (#6166): the item is never brought from it.
+      if (elementor === 'hiding')
+        return {
+          failed:
+            'its Elementor layout can’t be read, and it hides some of its content on some screen sizes, which the plain copy WordPress kept of it shows.',
+          hides: true
+        };
       let parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
       for (const href of (parts ?? []).flatMap((p) => ('widgets' in p ? (p.unkeptLinks ?? []) : [])))
         links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
@@ -1579,11 +1618,11 @@ export async function wordpressSource(
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
         // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
-        const hidden = parts.some((p) => 'widgets' in p && p.hidden);
+        hidden = parts.some((p) => 'widgets' in p && !!p.hidden);
         if (hidden)
           layoutNotes.push(
             parts.some((p) => 'widgets' in p && p.sizesGuessed)
-              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t include the site’s Elementor kit, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.'
+              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which Elementor kit the site uses, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.'
               : 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.'
           );
         // Its copy's teaser may hold what it hides, or, past the most it reads, what it hides further on.
@@ -1638,12 +1677,17 @@ export async function wordpressSource(
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     return {
       body,
-      ...(differs ? { draftReason: `its text and its ${builder} layout differ` } : {}),
+      ...(differs
+        ? { draftReason: `its text and its ${builder} layout differ` }
+        : passedHides
+          ? { draftReason: 'its Elementor layout hides some of its content, which its text, read in its place, may show' }
+          : {}),
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...new Set([...report.shortcodes, ...widgetShortcodes])],
       notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes],
-      ...(hides ? { hides: true as const } : {})
+      ...(hides ? { hides: true as const } : {}),
+      ...(hidden || passedHides ? { hidden: true as const } : {})
     };
   };
 
@@ -1890,6 +1934,7 @@ export async function wordpressSource(
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
       ...(!failed && read.galleryHeadings ? { galleryHeadings: read.galleryHeadings } : {}),
+      ...(('failed' in read ? read.hides : read.hidden) ? { layoutHides: true as const } : {}),
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
