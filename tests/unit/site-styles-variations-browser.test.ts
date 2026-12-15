@@ -192,18 +192,32 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
   const rowOf = (name: string | RegExp): Promise<Row> =>
     group()
       .getByRole('button', { name })
-      .evaluate(
-        new Function(
-          'row',
-          `const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width }; };
-           const css = (e) => getComputedStyle(e);
-           const part = (s) => row.querySelector(s);
-           return { row: box(row), sample: box(part('.ss-variation-sample')), name: box(part('.ss-variation-name')),
-             status: box(part('.ss-variation-status')), dots: box(part('.ss-variation-dots')), background: css(row).backgroundColor,
-             ink: css(part('.ss-variation-name')).color, font: css(part('.ss-variation-aa')).fontFamily,
-             nameFont: css(part('.ss-variation-name')).fontFamily };`
-        ) as (row: unknown) => Row
-      );
+      .evaluate((node) => {
+        type Styles = { backgroundColor: string; color: string; fontFamily: string };
+        type El = {
+          getBoundingClientRect(): Box;
+          querySelector(selector: string): El;
+          ownerDocument: { defaultView: { getComputedStyle(e: El): Styles } };
+        };
+        const row = node as unknown as El;
+        const css = (e: El) => row.ownerDocument.defaultView.getComputedStyle(e);
+        const box = (e: El): Box => {
+          const r = e.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width };
+        };
+        const part = (selector: string) => row.querySelector(selector);
+        return {
+          row: box(row),
+          sample: box(part('.ss-variation-sample')),
+          name: box(part('.ss-variation-name')),
+          status: box(part('.ss-variation-status')),
+          dots: box(part('.ss-variation-dots')),
+          background: css(row).backgroundColor,
+          ink: css(part('.ss-variation-name')).color,
+          font: css(part('.ss-variation-aa')).fontFamily,
+          nameFont: css(part('.ss-variation-name')).fontFamily
+        };
+      });
   /** The CSS of a colour as the page computes it ("#111614" as "rgb(17, 22, 20)"). */
   const rgb = (hex: string) => {
     const n = parseInt(hex.slice(1), 16);
