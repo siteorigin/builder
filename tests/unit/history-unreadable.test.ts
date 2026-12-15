@@ -593,16 +593,17 @@ describe('opening while History can’t be read', () => {
   });
 
   it.each([
-    ['that saved nothing', 0, false],
-    ['that saved nothing, state.json back too', 0, false, true],
+    ['that only removed a post', 0, false],
+    ['that only removed a post, state.json back too', 0, false, true],
     ['that renamed the site, state.json back too', 1, false, true],
+    ['that only removed a post, state.json back after', 0, false, false, true],
     ['that took back all it did', 1, true],
     // Its own list is then at the very revision of the one that comes.
     ['that took back as much as the other saved', 2, true],
     ['that renamed the site', 1, false]
   ])(
     'holds a document the list tells of, where both came after an opening without local state %s',
-    async (_how, renames, undone, stateToo = false) => {
+    async (_how, renames, undone, stateToo = false, stateAfter = false) => {
       const { dir, list } = await project();
       const first = await open(dir);
       expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
@@ -629,7 +630,15 @@ describe('opening while History can’t be read', () => {
         writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: state.revision + 10 }));
       }
       cpSync(join(kept, 'history', 'history.json'), list);
+      const own = s.revision;
       await close(s);
+      if (stateAfter) {
+        // At the project's revision, as the list is.
+        const { revision } = JSON.parse(readFileSync(list, 'utf8'));
+        expect(revision).toBeGreaterThan(own);
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+      }
       const again = await open(dir);
       expect(again.missingHeld()).toEqual([path]);
       expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
@@ -701,6 +710,28 @@ describe('opening while History can’t be read', () => {
     const again = await open(dir);
     expect(again.missingHeld()).toEqual([TASKS_FILE]);
     expect(JSON.stringify(again.state.tasks)).toContain('Add photos');
+  });
+
+  it('holds a note the list tells of that was written and cleared since, where both were undone', async () => {
+    const { dir, list } = await project();
+    const brief = (description: string) => ({ type: 'brief.update', description, notes: '' }) as const;
+    const first = await open(dir);
+    expect((await first.apply({ operations: [brief('A bistro')] }, { label: 'Brief' })).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    rmSync(join(dir, BRIEF_FILE));
+    const s = await open(dir);
+    for (const text of ['A cafe', '']) expect((await s.apply({ operations: [brief(text)] }, { label: 'Brief' })).ok).toBe(true);
+    // Recorded part way, as a sweep does.
+    await s.collectGarbage();
+    for (let i = 0; i < 2; i++) expect((await s.undo()).ok).toBe(true);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, 'history', 'history.json'), list);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([BRIEF_FILE]);
   });
 
   it('brings back no note written again and cleared after an opening without local state', async () => {
