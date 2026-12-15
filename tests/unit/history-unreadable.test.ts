@@ -651,10 +651,11 @@ describe('opening while History can’t be read', () => {
   it.each([
     ['later than its own', 1],
     ['later than its own, state.json back before it', 1, true],
+    ['later than its own, state.json with it', 1, false, true],
     ['at the revision of its own', 5]
   ])(
     'holds a document the list tells of, where the list came after the session without it closed, %s',
-    async (_how, saves, stateFirst = false) => {
+    async (_how, saves, stateFirst = false, stateWith = false) => {
       const { dir, list } = await project();
       const first = await open(dir);
       expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
@@ -682,6 +683,12 @@ describe('opening while History can’t be read', () => {
         );
       cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
       cpSync(join(kept, 'history', 'history.json'), list);
+      if (stateWith) {
+        const { revision } = JSON.parse(readFileSync(list, 'utf8'));
+        expect(revision).toBeGreaterThan(s.revision);
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+      }
       const again = await open(dir);
       expect(again.missingHeld()).toEqual([path]);
       expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();

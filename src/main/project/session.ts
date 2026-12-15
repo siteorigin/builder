@@ -130,6 +130,7 @@ import {
   historyBehind,
   laterAwaited,
   listedBeside,
+  strangerTo,
   latestListed,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -1364,11 +1365,13 @@ export class ProjectSession extends EventEmitter {
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
-    // The one awaited knows nothing of what was saved without it, nor does one that came where none was known of: no list
-    // recorded, or another than the session's own, with nothing saved since the record (as state.json tells).
+    // The one awaited knows nothing of what was saved without it, nor does one that came where none was known of: one with
+    // none of the session's steps, or (with nothing saved since the record, as state.json tells) no list recorded, or
+    // another than the session's own.
     const at = historyFile && historyRevision(historyFile);
-    const other = !!record && (record.listed === null || (!!record.removed && !listedBeside(record, usableHistory(historyFile), at)));
-    const came = other && (await s.recordedRevision()) <= record.revision;
+    const list = usableHistory(historyFile);
+    const other = !!record && (record.listed === null || (!!record.removed && !listedBeside(record, list, at)));
+    const came = other && (strangerTo(record, list) || (await s.recordedRevision()) <= record.revision);
     const unknowing = at === null || early || came || at === record?.awaited;
     const missing = await s.holdMissingDocuments(historyFile, record, unknowing);
     const reading = perf.span('session.open.read');
@@ -1522,7 +1525,9 @@ export class ProjectSession extends EventEmitter {
     // With a record there but unreadable just now (#6469), what History has is held, as with no record.
     const history = historyFile && usableHistory(historyFile);
     const beside = async (r: SavedDocuments) =>
-      (await this.recordedRevision()) <= r.revision ? expectedBeside(r, history) : new Map<string, string>();
+      (history && strangerTo(r, history)) || (await this.recordedRevision()) <= r.revision
+        ? expectedBeside(r, history)
+        : new Map<string, string>();
     const expected = record && unknowing ? await beside(record) : expectedDocuments(record, usableHistory(historyFile));
     for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
     // Held already (conflicts.json): what Project health shows of it stands.

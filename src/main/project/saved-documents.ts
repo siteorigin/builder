@@ -166,6 +166,15 @@ export function listedBeside(record: SavedDocuments, history: HistoryFile, revis
 }
 
 /**
+ * Whether `history` has none of the steps the record was written after, in a record of a session no list was known of:
+ * it is another's then, whatever else came with it. One with a later save of the project's own has them, or most.
+ */
+export function strangerTo(record: SavedDocuments, history: HistoryFile): boolean {
+  const steps = new Set(history.entries.map((e) => e?.id));
+  return !!record.removed && steps.size > 0 && record.applied.length > 0 && !record.applied.some((id) => steps.has(id));
+}
+
+/**
  * As expectedDocuments, for a list that knows nothing of the steps the record was written after (lost, and back since, or
  * null for none there): those the record names, and where no list was known of before (`removed`), any other this one has.
  */
