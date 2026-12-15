@@ -480,6 +480,36 @@ describe('opening while History can’t be read', () => {
     expect(again.missingHeld()).toEqual([entryDocPath('posts', 'en_new1')]);
   });
 
+  it('holds a document gone from the folder together with History’s file', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    lose(list, 'removed');
+    rmSync(join(dir, entryDocPath('posts', 'en_new1')));
+    const s = await open(dir);
+    expect(s.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(s.missingHeld()).toEqual([entryDocPath('posts', 'en_new1')]);
+  });
+
+  it('never brings back a document deleted before the awaited list came back, though the record still names it', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_gone1', 'Gone')).ok).toBe(true);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_gone1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete Gone' })).ok).toBe(true);
+    restore();
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    expect(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).toContain('en_gone1');
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_gone1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+    await undoesTheDelete(again);
+  });
+
   it('takes a list emptied as its own is written for one it can’t read, never for one that came back', async () => {
     const { dir, list } = await project();
     lose(list, 'removed');
