@@ -116,6 +116,29 @@ export function paddingGripAt(
   if (side === 'left') return { x: inside(box.left + depth, box.left, frame?.width), y: midY };
   return { x: inside(right - depth, right, frame?.width), y: midY };
 }
+/** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
+export const MARGIN_STACK = 26;
+
+/**
+ * Where the margin handle on the top or bottom of `box` sits, on screen: on the margin's outer edge (`margin` page pixels
+ * out, at zoom `z`), in line with the padding handle on that side (`pad`, where one is drawn), and always MARGIN_STACK
+ * outside it: margin is drawn outside padding, as the box model has it, however thin either is. Kept inside the page
+ * (`frameH` tall) only where the box's own edge is on it, as padding handles are (see paddingGripAt).
+ */
+export function marginGripAt(
+  box: { left: number; top: number; width: number; height: number },
+  margin: number,
+  side: 'top' | 'bottom',
+  z: number,
+  pad?: { x: number; y: number },
+  frameH?: number
+): { x: number; y: number } {
+  const edge = side === 'top' ? box.top : box.top + box.height;
+  const outer = side === 'top' ? box.top - margin * z : edge + margin * z;
+  const y = pad ? (side === 'top' ? Math.min(outer, pad.y - MARGIN_STACK) : Math.max(outer, pad.y + MARGIN_STACK)) : outer;
+  const kept = frameH === undefined || edge < 0 || edge > frameH ? y : Math.max(GRIP_HALF, Math.min(y, frameH - GRIP_HALF));
+  return { x: box.left + box.width / 2, y: kept };
+}
 const INLINE_FLIP: Record<string, string> = { paddingInlineStart: 'paddingInlineEnd', paddingInlineEnd: 'paddingInlineStart' };
 
 /** The style a handle's own side writes: on a right-to-left page the left side is where a line ends. */

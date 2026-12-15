@@ -49,7 +49,7 @@ export function SpacingMarks(canvas: {
   const { gridSettings } = canvas.grid;
   const { toBox, z, spaceDesc, gridLayout, frameW } = canvas.basis;
   const { selBoxes, spaceFor } = canvas.outlines;
-  const { spaceRect, hintClip, spaceShown, placedAdds, componentOnly, splitParts, splitRows, selHeaders } = canvas.controls;
+  const { spaceRect, hintClip, spaceShown, placedAdds, componentOnly, splitParts, splitRows, selHeaders, marginText } = canvas.controls;
 
   return (
     <>
@@ -116,6 +116,8 @@ export function SpacingMarks(canvas: {
             bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z),
             covers: selHeaders
           }}
+          // The words above and below the selection, which a margin handle keeps off (#6725).
+          nearbyText={marginText}
           // What the canvas shows across, pasteboard included, short of the panels' seams: where a readout too
           // wide for a narrow page is read beside it.
           pasteboard={
