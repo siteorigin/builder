@@ -1128,7 +1128,7 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
       const m = side === 'top' ? spacing.margin.top * z : spacing.margin.bottom * z;
       const band = { left: box.left, width: box.width, top: side === 'top' ? box.top - m : box.top + box.height, height: m };
       const grip = { id: `spacing-margin-${side}`, kind: 'margin' as const, axis: 'y' as const, at, bands: [band] };
-      const placed = marginsOffWords([grip], (report.selNearby ?? []).map(toBox), view, [], box)[0]?.at ?? null;
+      const placed = marginsOffWords([grip], (report.marginNearby ?? []).map(toBox), view, [], box)[0]?.at ?? null;
       return { at, placed, box };
     };
     const scrollTo = (id: string) => inFrame(`doc.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'center' });`);
@@ -1159,6 +1159,12 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
 
     it('keeps off words further below than the outline looks, as far as the handle reaches', async () => {
       await scrollTo('readmore');
+      // The outline and the grip on it still read only the words within its own reach.
+      await send('chromeScale', { scale: 1 });
+      await send('track', { selected: sel('readmore'), hovered: null });
+      const outlineWords: Array<{ y: number }> = (await lastReply('rects')).selNearby ?? [];
+      const sel0 = (await lastReply('rects')).selected[0];
+      expect(outlineWords.every((b) => b.y < sel0.y + sel0.height + 30)).toBe(true);
       const further = await lines('further', 1);
       const { at, placed } = await marginHandle('readmore', 'bottom', 1);
       expect(further.some((l) => overlap(target(at), l))).toBe(true);

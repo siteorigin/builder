@@ -70,7 +70,7 @@ export function overlayControls(canvas: {
   const { styleStepShown } = canvas.updates;
   const { resizing } = canvas.resize;
   const { spaceDesc, toBox, z, selPad, measuredFor, addReady, addOwner, frameW, canMoveSelection } = canvas.basis;
-  const { firstSel, spaceFor, selNear, selBoxes, selRtl, hovering, selShown, selHair, selWords } = canvas.outlines;
+  const { firstSel, spaceFor, selNear, marginNear, selBoxes, selRtl, hovering, selShown, selHair, selWords } = canvas.outlines;
 
   // The selection's chip is parked in the strip above the page (see chipLeft). A collection layout's band is a row of
   // its own above that strip, so the chip always has the strip's whole width.
@@ -108,7 +108,7 @@ export function overlayControls(canvas: {
   // would end the change unsaved.
   const handleHeld = dragging || !!document.activeElement?.closest('.ov-space-group');
   const handlesCrowd = !handleHeld && (boxSmall || (z < HANDLE_ZOOM && selBoxes.length > 0 && tightNeighbours));
-  const marginText = marginWords(z, selNear);
+  const marginText = marginWords(z, marginNear);
   const spaceShown =
     selBoxes.length > 0 &&
     !handlesCrowd &&

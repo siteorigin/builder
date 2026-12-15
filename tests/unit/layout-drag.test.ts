@@ -1891,6 +1891,9 @@ describe('marginsOffWords: margin handles keep off the words, the rest stay wher
     expect(marginsOffWords([margin], words, view, [], box, { pointer: margin.id })).toEqual([margin]);
     const focusAt = { id: margin.id, at: 120 };
     expect(marginsOffWords([margin], words, view, [], box, { focused: margin.id, focusAt })[0].at).toEqual({ x: 120, y: 182 });
+    // Panned so that place is out of sight: it goes where it can be seen, clear of the words.
+    const panned = { ...view, left: 180 };
+    expect(marginsOffWords([margin], words, panned, [], box, { focused: margin.id, focusAt })[0].at).toEqual({ x: 266, y: 182 });
     // Where focus came to it before it was drawn anywhere else: still drawn, where it would be without the words.
     const across = [{ left: 50, top: 184, width: 400, height: 18 }];
     expect(marginsOffWords([margin], across, view, [], box, { focused: margin.id })).toEqual([margin]);

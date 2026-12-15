@@ -1061,6 +1061,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             within: kept ? was.within : sameRects(rectList(p.within), was.within ?? NO_NEARBY),
             selNearby: sameRects(rectList(p.selNearby), was.selNearby ?? NO_NEARBY),
             selWithin: sameRects(rectList(p.selWithin), was.selWithin ?? NO_NEARBY),
+            marginNearby: sameRects(rectList(p.marginNearby), was.marginNearby ?? NO_NEARBY),
             front: p.front === true
           };
           const remeasured =
@@ -1079,6 +1080,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             (next.within ?? NO_NEARBY) !== (was.within ?? NO_NEARBY) ||
             next.selNearby !== (was.selNearby ?? NO_NEARBY) ||
             next.selWithin !== (was.selWithin ?? NO_NEARBY) ||
+            next.marginNearby !== (was.marginNearby ?? NO_NEARBY) ||
             next.front !== !!was.front
           )
             measured.rects = next;

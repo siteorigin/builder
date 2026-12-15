@@ -1396,8 +1396,8 @@ export function handleSlide(
  * its edge (clearOfText) to the nearest place clear of them and of every other handle, which stay where they are, and
  * clear of the Add buttons (`adds`) where there is room; with nowhere clear of the words, left out. The one the pointer
  * holds (`pointer`) stays where it is. The one with keyboard focus (`focused`) keeps the place along its edge it had
- * when focus came to it (`focusAt`), so it never moves off under a step; with nowhere clear, it is drawn where it would
- * be without the words, so a change is never cut short.
+ * when focus came to it (`focusAt`) while that place is in sight, so it never moves off under a step; with nowhere
+ * clear, it is drawn where it would be without the words, so a change is never cut short.
  */
 export function marginsOffWords<G extends PlacedHandle>(
   grips: G[],
@@ -1411,8 +1411,11 @@ export function marginsOffWords<G extends PlacedHandle>(
   return grips.flatMap((g) => {
     if (g.kind !== 'margin' || g.id === held.pointer) return [g];
     const pin = held.focusAt;
-    if (pin && pin.id === g.id && g.id === held.focused)
-      return [{ ...g, at: g.axis === 'y' ? { ...g.at, x: pin.at } : { ...g.at, y: pin.at } }];
+    if (pin && pin.id === g.id && g.id === held.focused) {
+      const at = g.axis === 'y' ? { ...g.at, x: pin.at } : { ...g.at, y: pin.at };
+      // Only while that place is still in sight: scrolled out of it, it goes where it can be seen, as the rest do.
+      if (reachableAt(at, hitHalves(g), view, null)) return [{ ...g, at }];
+    }
     const others = grips.filter((o) => o.id !== g.id).map(handleTarget);
     const at = clearOfText(g.at, hitHalves(g), { ...view, covers: [...view.covers, ...others] }, handleSlide(g, box), adds, words);
     if (at) return [at === g.at ? g : { ...g, at }];

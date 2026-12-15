@@ -77,6 +77,8 @@ export function overlayOutlines(canvas: {
   // root keeps its ring inside, as a placement does.
   const selWords = (rects.selWithin ?? []).map(toBox);
   const selNear = (rects.selNearby ?? []).map(toBox);
+  // The text the selection's margin handles keep off (#6725), measured further out.
+  const marginNear = (rects.marginNearby ?? []).map(toBox);
   const thinSel = (b: AddBox, i: number) => thinOutline(b, i ? [] : selWords, i ? [] : selNear, frameW, snap);
   const selBoxes =
     mode === 'edit' && !stylesOpen && !staleFrame
@@ -188,6 +190,7 @@ export function overlayOutlines(canvas: {
     emptyFits,
     selWords,
     selNear,
+    marginNear,
     selBoxes,
     selHair,
     hovTag,
