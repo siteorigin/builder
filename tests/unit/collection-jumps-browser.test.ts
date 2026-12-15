@@ -30,13 +30,16 @@ const ENTRY = [
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
   `import { PostWriter } from ${renderer('panels/PostWriter')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { applyOps, useStore } from ${renderer('store')};`,
   `import { backFromContent, backLabel } from ${renderer('lib/collection-jumps')};`,
   `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'registerPacks(window.__packs);',
   "const root = createRoot(document.getElementById('root'));",
   'window.store = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, post: s.post, contentCollection: s.contentCollection, contentReturn: s.contentReturn, contentRequest: s.contentRequest, newEntry: s.newEntry, selection: s.selection, pageId: s.pageId, back: backLabel(s) }; };',
   'window.back = () => backFromContent();',
+  'window.save = (op) => applyOps([op], "Save team member");',
+  'window.publish = (state) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: 2 } }));',
+  "window.pick = (selection) => useStore.setState({ leftTab: 'layers', selection });",
   'window.show = (state, owner, gridId, loopId, selection, role, templateMode, readOnly) => {',
   "  const remote = role ? { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role } : { ...useStore.getState().remote, phase: 'idle' };",
   "  flushSync(() => useStore.setState({ remote, snapshot: { workspaceKey: role ? remoteOpening('j1') : 'w', state, revision: 1, readOnly: readOnly ?? null }, pageId: state.site.homePageId, templateMode: templateMode ?? null, selection: null, mode: 'edit', leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null, newEntry: null }));",
@@ -496,6 +499,37 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
       null,
       p.owner.id
     ]);
+  });
+
+  it('chooses the section when a save removes the card and the updated list arrives after Back', async () => {
+    const p = project();
+    await show({ ...p, selection: hannahCard(p.owner, p.grid) });
+    await area('Card').getByRole('button', { name: 'Edit Hannah Wells' }).click();
+    await expect.poll(() => store().then((x) => x.post)).toEqual({ collectionId: 'team', entryId: 'en_hannah' });
+    const op = { type: 'entry.update', collectionId: 'team', entryId: 'en_hannah', draft: true } as EditOperation;
+    const edited = applyOperations(p.s, [op]).state;
+    // The apply reply arrived. The renderer has not received project:changed for it yet.
+    await page.evaluate(`window.save(${JSON.stringify(op)})`);
+    await page.evaluate('window.returning = window.back(); void 0');
+    await page.evaluate(`window.publish(${JSON.stringify(edited)})`);
+    await expect(page.evaluate('window.returning')).resolves.toBe(true);
+    expect((await store()).selection).toEqual({ owner: p.owner, instancePath: [], nodeId: p.grid });
+  });
+
+  it('leaves the new selection alone if the author moved on before the saved list appeared', async () => {
+    const p = project();
+    await show({ ...p, selection: hannahCard(p.owner, p.grid) });
+    await area('Card').getByRole('button', { name: 'Edit Hannah Wells' }).click();
+    await expect.poll(() => store().then((x) => x.post)).toEqual({ collectionId: 'team', entryId: 'en_hannah' });
+    const op = { type: 'entry.update', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Price' } as EditOperation;
+    await page.evaluate(`window.save(${JSON.stringify(op)})`);
+    await page.evaluate('window.returning = window.back(); void 0');
+    const other = { owner: p.owner, instancePath: [], nodeId: p.loop };
+    await page.evaluate(`window.pick(${JSON.stringify(other)})`);
+    expect((await store()).selection).toEqual(other);
+    await page.evaluate(`window.publish(${JSON.stringify(applyOperations(p.s, [op]).state)})`);
+    await expect(page.evaluate('window.returning')).resolves.toBe(false);
+    expect((await store()).selection).toEqual(other);
   });
 
   it('opens a layout’s own collection for “this collection”, and goes back to the layout', async () => {
