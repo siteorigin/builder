@@ -534,6 +534,32 @@ describe('opening while History can’t be read', () => {
     expect((await open(dir)).historyInfo().undoLabel).toBe('New Two');
   });
 
+  it('brings back nothing deleted while a list lost twice was gone, with a later one known', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    rmSync(list);
+    const other = await open(dir);
+    expect((await edit(other, 'en_one1', 'One')).ok).toBe(true);
+    await close(other);
+    writeFileSync(list, original);
+    await close(await open(dir));
+    rmSync(list);
+    const s = await open(dir);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.state.collections.posts?.entries.en_one1?.title).toBe('One');
+    expect(again.missingHeld()).toEqual([]);
+  });
+
   it('waits for the list lost last when a second one is lost, and brings back nothing deleted meanwhile', async () => {
     const { dir, list } = await project();
     lose(list, 'removed');
