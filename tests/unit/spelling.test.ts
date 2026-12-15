@@ -45,6 +45,8 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
     why: 'the catalogue’s name in the tool, channel and module contracts'
   },
   { file: 'src/agent/', text: /^catalogue$/, why: 'a section name the assistant’s tools take' },
+  { file: 'src/main/help/semantic.ts', text: /^catalogue$/, why: 'a part name in the Help manifest' },
+  { file: 'src/shared/help-docs/package.ts', text: /^catalogue(?:\.json)?$/, why: 'the same Help part and its filename' },
   {
     file: 'src/renderer/src/lib/theme-release-notice.ts',
     text: /^catalogue$/,
@@ -97,7 +99,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   },
   {
     file: 'src/shared/visitor-text-translations.ts',
-    text: /\butiliser\b|\b[Aa]nalyse-/,
+    text: /\butiliser\b|l’utilisation du site\b|\b[Aa]nalyse-|^Analyse$/,
     why: 'French, German and Dutch words in the consent banner’s translations'
   },
   {
@@ -203,6 +205,9 @@ describe('American spelling', () => {
       'centrepiece'
     ]);
     expect(britishWords('src/panels/a.tsx', 'catalogue')).toEqual(['catalogue']);
+    expect(britishWords('src/shared/help-docs/package.ts', 'catalogue.json')).toEqual([]);
+    expect(britishWords('src/shared/help-docs/package.ts', 'The catalogue is missing.')).toEqual(['catalogue']);
+    expect(britishWords('src/shared/visitor-text-translations.ts', 'Analyse site utilisation')).toEqual(['Analyse', 'utilisation']);
     const notice = 'The Foundation theme is licensed under GPL-3.0-or-later. Icons come from Lucide (ISC licence). Choose your favourite.';
     expect(britishWords('src/main/export.ts', notice)).toEqual(['licence', 'favourite']);
     expect(britishWords('a.ts', 'cancelled')).toEqual([]);
