@@ -20,6 +20,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
   expectedDocuments,
+  laterAwaited,
   historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -56,6 +57,8 @@ const history = (entries: HistoryEntry[], cursor = entries.length): HistoryFile 
 const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
   revision: 10,
   listed: 10,
+  awaited: null,
+  removed: null,
   applied: [],
   cli: null,
   docs: { [PAGE]: h('a'), [POST]: h('b') },
@@ -179,8 +182,29 @@ describe('what the project last saved', () => {
     // The list the record was written after, or one written since (a crash before the record caught up).
     expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
     expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
-    // With no record, nothing tells.
+    expect(historyBehind(record({ listed: 12, awaited: 5 }), 4)).toBe(true);
+    // With an earlier one back in the place of the later one, which is awaited in turn: either of them, and none between.
+    for (const [at, behind] of [
+      [2, false],
+      [4, true],
+      [5, false],
+      [6, false],
+      [1, true]
+    ] as const)
+      expect(historyBehind(record({ listed: 2, awaited: 5 }), at)).toBe(behind);
+    expect([2, 4, 5, 6].map((at) => laterAwaited(record({ listed: 2, awaited: 5 }), at))).toEqual([true, false, false, false]);
+    // Written last itself, it is no list come back in another's place.
+    expect(laterAwaited(record({ listed: 12, awaited: 12 }), 12)).toBe(false);
+    // With no record, or one written with no list there, nothing tells.
     expect(historyBehind(null, 0)).toBe(false);
+    expect(historyBehind(record({ listed: null }), 0)).toBe(false);
+    // The one a session without a list was waiting for (#6424), though it wrote later ones: no other earlier one.
+    for (const awaited of [0, 5]) {
+      expect(historyBehind(record({ listed: 12, awaited }), awaited)).toBe(false);
+      expect(historyBehind(record({ listed: 12, awaited }), awaited + 1)).toBe(true);
+      expect(laterAwaited(record({ listed: 12, awaited }), awaited)).toBe(true);
+      expect(laterAwaited(record({ listed: 12, awaited }), awaited + 1)).toBe(false);
+    }
   });
 
   it('reads only a record this app wrote', () => {
@@ -193,6 +217,8 @@ describe('what the project last saved', () => {
       JSON.stringify({ ...record(), revision: -1 }),
       JSON.stringify({ ...record(), listed: undefined }),
       JSON.stringify({ ...record(), listed: 1.5 }),
+      JSON.stringify({ ...record(), awaited: undefined }),
+      JSON.stringify({ ...record(), removed: [1] }),
       JSON.stringify({ ...record(), applied: [1] }),
       JSON.stringify({ ...record(), cli: 3 }),
       JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),

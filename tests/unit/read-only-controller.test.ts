@@ -87,6 +87,7 @@ const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
 const { listThemes, registerPacks } = await import('@catalogue/index');
 const { installMissingTheme, missingThemeOffer } = await import('../../src/main/packs/missing-theme');
+const { HISTORY_BEHIND, HISTORY_UNREADABLE } = await import('../../src/main/project/session-shared');
 
 /** A theme catalogue that offers exactly the release a pin names. */
 const exactCatalogue = {
@@ -1073,5 +1074,50 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
     await new Promise((r) => setTimeout(r, 300));
     await c.close();
     expect(snapshotTree(dir)).toEqual(before);
+  }, 60_000);
+});
+
+describe('a project whose History can’t be gone on from just now (#6424, #6532)', () => {
+  /** A project whose History's file holds `text`, and whose documents were last recorded after a list at revision 40. */
+  async function withList(text: string) {
+    const dir = await makeProject();
+    const local = join(dir, '.siteorigin');
+    mkdirSync(join(local, 'history'), { recursive: true });
+    const record = { revision: 40, listed: 40, awaited: null, removed: null, applied: [], cli: null, docs: {} };
+    writeFileSync(join(local, 'saved-documents.json'), JSON.stringify(record));
+    writeFileSync(join(local, 'history', 'history.json'), text);
+    return { dir, list: join(local, 'history', 'history.json') };
+  }
+  const listAt = (revision: number) => JSON.stringify({ schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0, revision });
+
+  it.each([
+    ['emptied', '', HISTORY_UNREADABLE],
+    ['an earlier list', listAt(12), HISTORY_BEHIND]
+  ])(
+    'opens read-only (%s), leaves its files as they were, and opens for editing once the list is back',
+    async (_how, text, reason) => {
+      const { dir, list } = await withList(text);
+      const before = snapshotTree(dir);
+      const { c } = controller();
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      expect(c.session?.readOnly).toEqual({ reason, preview: reason, canUnlock: false, lockToken: undefined });
+      expect(c.snapshot()?.runtime).toMatchObject({ state: 'unavailable', message: reason });
+      // Learnt only under the lock, so the project's own folder is written to and its lock let go again.
+      expect(snapshotTree(dir)).toEqual({ ...before, '.siteorigin': expect.objectContaining({ kind: 'dir' }) });
+      writeFileSync(list, listAt(40));
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      expect(c.session?.readOnly).toBeNull();
+    },
+    60_000
+  );
+
+  it('never says the project is open when a damaged document stops it opening at all', async () => {
+    const { dir } = await withList('');
+    writeFileSync(join(dir, 'siteorigin', 'site.json'), '{');
+    const { c } = controller();
+    const opened = await c.trustAndOpen(dir);
+    expect(opened).toMatchObject({ ok: false, damaged: { dir } });
+    expect((opened as { message: string }).message).not.toContain('read-only');
+    expect(c.session).toBeNull();
   }, 60_000);
 });

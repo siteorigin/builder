@@ -650,7 +650,7 @@ describe('a project whose manifest is missing (#6370)', () => {
 
 describe('a project whose documents are inconsistent (#6377)', () => {
   /** A closed project with version "One" saved, edited since, and then its only page's file gone from the folder. */
-  async function missingPage() {
+  async function missingPage(extra = false) {
     const dir = join(tmp('so-repair-'), 'cafe');
     mkdirSync(dir);
     const s = await ProjectSession.create(dir, createStarterState('blank', 'Cafe', false));
@@ -659,6 +659,7 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     await edit('First');
     const one = await s.saveVersion('One');
     await edit('Live');
+    if (extra) expect((await s.apply({ operations: [{ type: 'page.create', title: 'Later' }] }, { label: 'Later' })).ok).toBe(true);
     const page = `siteorigin/pages/${s.state.site.homePageId}.json`;
     await s.close();
     expect(one.ok).toBe(true);
@@ -666,6 +667,28 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     rmSync(join(dir, page));
     return { dir, one: one.id!, page, text };
   }
+
+  it('offers them as well while its History can’t be read (#6424), never opening it read-only', async () => {
+    const { dir, one } = await missingPage();
+    writeFileSync(join(dir, '.siteorigin', 'history', 'history.json'), '');
+    const c = new Controller(() => null);
+    const r = await c.trustAndOpen(dir);
+    expect(r).toMatchObject({ ok: false, damaged: { reason: expect.stringMatching(/documents are inconsistent/) } });
+    expect(r.damaged?.versions.map((v) => v.id)).toEqual([one]);
+    expect(c.session).toBeNull();
+  });
+
+  it('never takes a page made since the version restored for one missing from the folder', async () => {
+    const { dir, one } = await missingPage(true);
+    const c = new Controller(() => null);
+    expect((await c.trustAndOpen(dir)).damaged?.versions.map((v) => v.id)).toEqual([one]);
+    expect(await c.repairDamaged(dir, one)).toMatchObject({ ok: true, name: 'One' });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(Object.values(c.session!.state.pages).map((p) => p.title)).not.toContain('Later');
+    expect(c.session!.missingHeld()).toEqual([]);
+    expect(c.session!.conflicts).toEqual([]);
+    await c.close();
+  });
 
   it('offers its saved versions, and restoring one brings the missing page back and opens it', async () => {
     const { dir, one, page, text } = await missingPage();

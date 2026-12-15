@@ -259,10 +259,13 @@ export interface Journal {
   history?: HistoryFile;
   /** The project revision after this change. */
   revision?: number;
+  /**
+   * In a session that opened without History's file (#6424), the hashes of the lists it wrote: recovery puts `history` in
+   * place only over one of them, or where there is none, never over a list that came back meanwhile.
+   */
+  ownLists?: readonly string[];
   /** The AI run this change completes: its marker goes once the change is done. */
   finishRun?: string;
-  /** Written while History's file could not be read (#6424): `history` is read, never installed over that file. */
-  historyHeld?: true;
   /**
    * Project files besides documents (#1974, run-files.ts) an Undo or Redo of AI steps moves with them, each from the
    * version it holds (`from`) to another (`to`), by blob hash, null for none: put in place after the documents, and by a

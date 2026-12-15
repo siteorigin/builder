@@ -51,8 +51,6 @@ export interface AiTurnCommitted {
  * it has each of these).
  */
 export interface AiRunsHost {
-  /** History's file was read as an earlier list than the one last saved (#6532). */
-  readonly historyBehind: boolean;
   activeRun: ActiveRunInfo | null;
   /** The conversation whose branch the site's design is (session-branches.ts, #5168). */
   readonly branchOwner: string | null;
@@ -247,9 +245,9 @@ export function emitNotes(session: AiRunsHost, pending: PendingNotes[]): void {
   if (pending.length) session.emit('notes', pending);
 }
 
-/** The note moves History lists, none from an earlier list (#6532): each may since have been made, or the notes changed. */
+/** The note moves History lists. */
 function listedNotes(session: AiRunsHost): NonNullable<AiRunsHost['history']['notesPending']> {
-  return !session.historyBehind && Array.isArray(session.history.notesPending) ? session.history.notesPending : [];
+  return Array.isArray(session.history.notesPending) ? session.history.notesPending : [];
 }
 
 /**

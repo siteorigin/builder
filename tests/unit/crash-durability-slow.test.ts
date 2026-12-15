@@ -1188,7 +1188,7 @@ describe('the revision (#3841)', () => {
     expect(persisted(dir)).toEqual({ state: s.revision - 1, history: s.revision });
   });
 
-  it('is not recorded early by History kept for a change from outside the app, when a crash stops its revision', async () => {
+  it('is the one History recorded for a change from outside the app, when a crash stops its own record', async () => {
     const { dir, s } = await make();
     // A change that records its revision with History first, so the one on disk is History's own.
     expect(
@@ -1203,13 +1203,13 @@ describe('the revision (#3841)', () => {
     await s.reloadFromDisk().catch(() => undefined);
     expect(c.crashed()).toBe(true);
     disarm?.();
-    // The change's History step reached the disk; the revision it is part of did not.
+    // The change's History step reached the disk, and its revision with it (#6532); state.json did not.
     expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'history', 'history.json'), 'utf8')).entries.at(-1)?.label).toBe(
       'External change'
     );
     const again = await reopen(dir);
     expect(again.state.site.name).toBe('From outside');
-    expect(again.revision).toBe(revision);
+    expect(again.revision).toBe(revision + 1);
   });
 
   it('reopens at the revision the last save left, whichever file recorded it', async () => {

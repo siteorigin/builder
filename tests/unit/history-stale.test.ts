@@ -1,9 +1,10 @@
 /**
  * Opening a project while History's file reads as an earlier, valid list (#6532): a sync that has not caught up yet, or
  * one read of the file that returns its older bytes. What the current list's steps need is never collected while the
- * earlier one is shown, so every step undoes again once the current list is back.
+ * earlier one is there: the project opens read-only (HistoryUnavailableError), so no change is made that the current
+ * list doesn't know of, and every step undoes again once it is back.
  */
-import { promises as fsp, readdirSync, readFileSync, realpathSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { promises as fsp, mkdirSync, readdirSync, readFileSync, realpathSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
 import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
-import { ProjectSession } from '../../src/main/project/session';
+import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
 import { HISTORY_BEHIND } from '../../src/main/project/session-shared';
 
 const dirs: string[] = [];
@@ -89,14 +90,11 @@ async function undoesTheDelete(s: ProjectSession) {
   expect(s.state.collections.posts?.entries[DRAFT]?.excerpt).toBe(TEXT);
 }
 
-/** An opening that shows the earlier list and says so, swept and closed with no edit made. */
+/** An opening that finds the earlier list is refused, saying so: the app opens the project read-only instead. */
 async function openEarlier(dir: string) {
-  const s = await open(dir);
-  expect(s.historyInfo().undoLabel).toBe('New post');
-  expect(s.openNotes).toEqual([HISTORY_BEHIND]);
-  expect(await s.reclaimStorage('any')).toEqual({ ok: false, message: HISTORY_BEHIND });
-  await s.collectGarbage();
-  await close(s);
+  const opening = ProjectSession.open(dir, 'this-window');
+  await expect(opening).rejects.toBeInstanceOf(HistoryUnavailableError);
+  await expect(opening).rejects.toThrow(HISTORY_BEHIND);
 }
 
 const recordOf = (dir: string) => readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8');
@@ -139,41 +137,15 @@ describe('opening while History reads as an earlier list', () => {
     await undoesTheDelete(s);
   });
 
-  it('never writes the earlier list over the current one, and keeps what changed meanwhile', async () => {
-    const { dir, list, earlier, current, blobs } = await project();
-    const stored = blobs();
+  it('tells an earlier list though a damaged one is kept aside', async () => {
+    const { dir, list, earlier, current } = await project();
+    const recovery = join(dir, '.siteorigin', 'recovery');
+    mkdirSync(recovery, { recursive: true });
+    writeFileSync(join(recovery, 'history-damaged-1-abcdef.json'), '{');
     writeFileSync(list, earlier);
-    let s = await open(dir);
-    const made = await s.apply(
-      {
-        operations: [
-          {
-            type: 'entry.create',
-            collectionId: 'posts',
-            entryId: 'en_meanwhile1',
-            title: 'Meanwhile',
-            publishedAt: '2026-06-02',
-            draft: true
-          }
-        ]
-      },
-      { label: 'New post' }
-    );
-    expect(made.ok).toBe(true);
-    // Undone and redone while open, from History held in memory.
-    expect(s.historyInfo().undoLabel).toBe('New post');
-    expect((await s.undo()).ok).toBe(true);
-    expect(s.state.collections.posts?.entries.en_meanwhile1).toBeUndefined();
-    expect((await s.redo()).ok).toBe(true);
-    expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
-    await s.collectGarbage();
-    await close(s);
-    expect(readFileSync(list).equals(earlier)).toBe(true);
-    expect(blobs()).toEqual(expect.arrayContaining(stored));
+    await openEarlier(dir);
     writeFileSync(list, current);
-    s = await open(dir);
-    expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
-    await undoesTheDelete(s);
+    await undoesTheDelete(await open(dir));
   });
 
   it('tells an earlier list from one that recorded a change made outside the app since', async () => {
@@ -207,10 +179,7 @@ describe('opening while History reads as an earlier list', () => {
     await close(s);
     const current = readFileSync(list);
     writeFileSync(list, earlier);
-    s = await open(dir);
-    expect(s.openNotes).toEqual([HISTORY_BEHIND]);
-    await s.collectGarbage();
-    await close(s);
+    await openEarlier(dir);
     writeFileSync(list, current);
     s = await open(dir);
     expect(s.historyInfo().undoLabel).toBe('External change');

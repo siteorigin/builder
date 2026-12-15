@@ -63,6 +63,10 @@ import {
   stateToDocs
 } from './documents';
 import { absent, handleStamp, isMissing, readFileAt } from './stable-read';
+import type { OwnList } from './own-list';
+import { HistoryUnavailableError } from './project-lock';
+import { parseRecord } from './damaged-records';
+import { historyBehind, readSavedDocuments, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import type {
   ActiveRunInfo,
   Attempt,
@@ -83,11 +87,16 @@ import {
   DiskConflictError,
   EntryArrivedError,
   foreignJournal,
+  HISTORY_BEHIND,
+  HISTORY_RETURNED,
+  HISTORY_UNREADABLE,
   historyRevision,
   historyText,
+  LIST_UNREAD,
   LOCAL_DIR,
   LOCK_UNCHECKED,
   notesOf,
+  readHistoryFile,
   readPresent,
   runMarkerOf,
   sameContent,
@@ -108,6 +117,10 @@ const ENTRY_KEPT_PART_WAY =
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
+
+/** Said of a save finished after the list its session opened without had come back (#6424). */
+const RETURNED_PART_WAY =
+  'History’s file came back before an interrupted save was finished, so it was kept as it is. What that save changed is in your site, but can’t be undone.';
 
 /**
  * How a design's edited file is converted, or a merge (#4624) written: `expect` is the hash of the bytes on disk the
@@ -208,6 +221,9 @@ export interface ConflictsHost {
   readonly attempts: Map<string, Attempt>;
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   readonly branchOwner: string | null;
+  /** History's list, in a session that opened without one (#6424). */
+  readonly ownList: OwnList | null;
+  listedRevision: number | null;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
   readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
@@ -1770,8 +1786,12 @@ export async function recoverJournal(
     }
     return historyRevision(file) || undefined;
   };
-  if (usableJournalHistory(journal.history) && journal.historyHeld !== true)
-    await atomicWrite(session.local('history', 'history.json'), historyText(journal.history, revision ?? (await kept())));
+  const listed =
+    !usableJournalHistory(journal.history) ||
+    (await putHistory(session, journal.history, journal.ownLists, historyText(journal.history, revision ?? (await kept()))));
+  if (!listed) session.recoveryNotes.push(RETURNED_PART_WAY);
+  // Known at once, so a Retry that fails further on never takes an earlier list, or none, for this one.
+  else if (usableJournalHistory(journal.history)) session.listedRevision = revision ?? (await kept()) ?? null;
   if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';
   if (finished) await removeDurable(marker);
@@ -1786,10 +1806,64 @@ export async function recoverJournal(
     conflicts
       ? `Finished an interrupted save. ${conflicts} file(s) had been changed outside the app and were kept as they are; choose which version to keep in Project health.`
       : finished && !journal.writes.length && !journal.deletes.length
-        ? 'Finished saving an AI change that was interrupted. It can be undone in one step.'
+        ? `Finished saving an AI change that was interrupted.${listed ? ' It can be undone in one step.' : ''}`
         : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
   );
   return 'finished';
+}
+
+/**
+ * Put a finished save's History (`text`) in place, unless the session that made the save had opened without a list (`own`,
+ * Journal.ownLists) and one came back since (#6424), which stays: false then. The note changes the save left to make
+ * (#2000) are in no other file, so they are added to the list that stays before the journal goes.
+ */
+async function putHistory(session: ConflictsHost, history: HistoryFile, own: unknown, text: string): Promise<boolean> {
+  const path = session.local('history', 'history.json');
+  session.ownList?.writing(text);
+  if (!Array.isArray(own)) return atomicWrite(path, text);
+  const ours = [...own, ...(session.ownList?.hashes ?? []), sha(text)];
+  const replaces = async () => (await listBack(session, ours)) === null;
+  if (await atomicWrite(path, text, { beforeReplace: replaces, retryCheck: replaces })) return true;
+  const back = await listBack(session, ours);
+  // Gone again since: the journal stays for the next opening.
+  if (!back) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  const notes = (f: HistoryFile) => (Array.isArray(f.notesPending) ? f.notesPending : []);
+  const waiting = notes(history).filter((p) => !notes(back.file).some((q) => q?.id === p?.id));
+  if (!waiting.length) return false;
+  // Of another format, it would be opened as no History, and the note changes lost with it.
+  if (!usableJournalHistory(back.file)) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  // The file itself, read last: nothing else is waited on between it and the rename.
+  const same = async () => {
+    const there = await readHistoryFile(path);
+    return typeof there === 'string' && sha(there) === back.hash;
+  };
+  const added = historyText({ ...back.file, notesPending: [...notes(back.file), ...waiting] }, historyRevision(back.file));
+  if (!(await atomicWrite(path, added, { beforeReplace: same, retryCheck: same }))) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  return false;
+}
+
+/**
+ * The list there now when it is none of `ours` (hashes), or null when it is or there is none. One the opening would not go
+ * on from (unreadable, damaged, earlier than the one last recorded) stops recovery with its journal kept, so nothing only
+ * the journal holds is let go for it; so does any in a Retry, whose session can't take it up.
+ */
+async function listBack(session: ConflictsHost, ours: readonly unknown[]): Promise<{ file: HistoryFile; hash: string } | null> {
+  const there = await readHistoryFile(session.local('history', 'history.json'));
+  if (there === null) return null;
+  const refuse = (inRetry: string, opening: string) => (session.ownList ? new Error(inRetry) : new HistoryUnavailableError(opening));
+  if (there === false) throw refuse(LIST_UNREAD, HISTORY_UNREADABLE);
+  const hash = sha(there);
+  if (ours.includes(hash)) return null;
+  const file = parseRecord('history', session.dir, there);
+  if (session.ownList || !file || file === 'damaged') throw refuse(HISTORY_RETURNED, HISTORY_UNREADABLE);
+  const list = file as unknown as HistoryFile;
+  // A record that can't be read just now can't tell whether the list is an earlier one: the journal waits for it.
+  const text = await readPresent(session.local(SAVED_DOCUMENTS_FILE)).catch(() => {
+    throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  });
+  const record = readSavedDocuments(text);
+  if (historyBehind(record, historyRevision(list))) throw new HistoryUnavailableError(HISTORY_BEHIND);
+  return { file: list, hash };
 }
 
 /**

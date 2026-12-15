@@ -1,10 +1,11 @@
 /**
  * Opening a project while History's file can't be read just then (#6424): denied, failing, emptied or moved away for a
- * moment. Nothing History's steps need is collected, opening says History could not be read, and a list that is only
- * unreadable is never written over, so every step undoes again once the list is back.
+ * moment. One there but unreadable stops the opening (the app opens it read-only instead), one moved away keeps every
+ * step it may name for the session and is never written over once it is back, so every step undoes again.
  */
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,22 +14,27 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { SCHEMA_VERSION } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
-import { ProjectSession } from '../../src/main/project/session';
-import { HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
+import { BRIEF_FILE } from '../../src/shared/brief';
+import { TASKS_FILE } from '../../src/shared/tasks';
+import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
+import { HISTORY_BEHIND, HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
+import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 const restores: Array<() => void> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const restore of restores.splice(0)) restore();
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -117,20 +123,30 @@ function lose(list: string, how: Outage): () => void {
 const rootUser = process.getuid?.() === 0 || process.platform === 'win32';
 
 describe('opening while History can’t be read', () => {
-  it.each<Outage>(['denied', 'failing', 'emptied', 'removed'])('keeps every step for when the list is back (%s)', async (how) => {
+  it.each<Outage>(['denied', 'failing', 'emptied'])('refuses to open a project whose list is there but unreadable (%s)', async (how) => {
     if (how === 'denied' && rootUser) return;
     const { dir, list, blobs } = await project();
     const stored = blobs();
     const restore = lose(list, how);
+    const opening = ProjectSession.open(dir, 'this-window');
+    await expect(opening).rejects.toBeInstanceOf(HistoryUnavailableError);
+    await expect(opening).rejects.toThrow(HISTORY_UNREADABLE);
+    // Nothing was collected or written over, and its lock was let go: it opens once the list is back.
+    expect(blobs()).toEqual(stored);
+    restore();
+    await undoesTheDelete(await open(dir));
+  });
+
+  it('keeps every step a list moved away may name until it is back', async () => {
+    const { dir, list, blobs } = await project();
+    const stored = blobs();
+    const restore = lose(list, 'removed');
     let s = await open(dir);
-    // Shown as an empty History, and said, unless nothing tells a list moved away from one never written.
+    // Nothing tells a list moved away from one that was never written.
     expect(s.historyInfo().entries).toEqual([]);
-    const notes = [...s.recoveryNotes, ...s.openNotes];
-    if (how === 'removed') expect(notes).toEqual([]);
-    else expect(notes).toEqual([HISTORY_UNREADABLE]);
+    expect([...s.recoveryNotes, ...s.openNotes]).toEqual([]);
     await s.collectGarbage();
     await close(s);
-    // Nothing the steps name was collected, and the list is as it was.
     expect(blobs()).toEqual(expect.arrayContaining(stored));
     restore();
     s = await open(dir);
@@ -138,68 +154,889 @@ describe('opening while History can’t be read', () => {
     await undoesTheDelete(s);
   });
 
-  it.each<Outage>(['denied', 'failing'])(
-    'never writes over a list it could not read, and keeps what changed meanwhile undoable while open (%s)',
-    async (how) => {
-      if (how === 'denied' && rootUser) return;
-      const { dir, list, blobs } = await project();
-      const stored = blobs();
-      const restore = lose(list, how);
-      let s = await open(dir);
-      const made = await s.apply(
-        {
-          operations: [
-            {
-              type: 'entry.create',
-              collectionId: 'posts',
-              entryId: 'en_meanwhile1',
-              title: 'Meanwhile',
-              publishedAt: '2026-06-02',
-              draft: true
-            }
-          ]
-        },
-        { label: 'New post' }
-      );
-      expect(made.ok).toBe(true);
-      expect(s.historyInfo().undoLabel).toBe('New post');
-      expect((await s.undo()).ok).toBe(true);
-      expect(s.state.collections.posts?.entries.en_meanwhile1).toBeUndefined();
-      expect((await s.redo()).ok).toBe(true);
-      expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
-      // Its revision is recorded on its own.
-      expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'state.json'), 'utf8')).revision).toBe(s.revision);
-      // Nor is space freed from it.
-      expect((await s.storageInfo()).blocked).toBe(HISTORY_UNREADABLE);
-      expect(await s.reclaimStorage('any')).toEqual({ ok: false, message: HISTORY_UNREADABLE });
+  const edit = (s: ProjectSession, entryId: string, title: string) =>
+    s.apply(
+      { operations: [{ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt: '2026-06-02', draft: true }] },
+      { label: `New ${title}` }
+    );
+
+  it.each([
+    ['before anything is written', false, false],
+    ['after a list of its own is written', true, false],
+    ['after its own list was recorded by a sweep', true, true]
+  ])('never saves over a list put back while the project is open (%s)', async (_when, wrote, swept) => {
+    const { dir, list, blobs } = await project();
+    const stored = blobs();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    // History begun again where there was none, written, then the list put back over it.
+    if (wrote) expect((await edit(s, 'en_before1', 'Before')).ok).toBe(true);
+    if (swept) await s.collectGarbage();
+    restore();
+    const kept = readFileSync(list, 'utf8');
+    const lost: string[] = [];
+    s.on('lock-lost', () => lost.push('lock-lost'));
+    expect(await edit(s, 'en_after1', 'After')).toMatchObject({ ok: false, error: { message: HISTORY_RETURNED } });
+    expect(s.state.collections.posts?.entries.en_after1).toBeUndefined();
+    expect(existsSync(join(dir, entryDocPath('posts', 'en_after1')))).toBe(false);
+    // Read-only from then on, and whatever was running in the project told once.
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED, canUnlock: false });
+    expect((await s.undo()).ok).toBe(false);
+    expect(lost).toEqual(['lock-lost']);
+    // Nor does anything else that writes History, collects what it names or records the documents beside it.
+    await s.collectGarbage();
+    await close(s);
+    expect(readFileSync(list, 'utf8')).toBe(kept);
+    expect(blobs()).toEqual(expect.arrayContaining(stored));
+    // The record is of the documents as they were left, and names the list as the one to take up.
+    const record = JSON.parse(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'));
+    expect(record.awaited).toBe(JSON.parse(kept).revision);
+    expect(Object.hasOwn(record.docs, entryDocPath('posts', 'en_before1'))).toBe(wrote);
+    // Opened again it is edited as before, with every step of the list, and the work saved meanwhile still in the site.
+    const again = await open(dir);
+    if (wrote) expect(again.state.collections.posts?.entries.en_before1?.title).toBe('Before');
+    await undoesTheDelete(again);
+  });
+
+  it('refuses an AI request, and leaves one at work to be rolled back, once a list is back', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    let s = await open(dir);
+    expect(await s.beginRun('run_back1')).toBeNull();
+    const made = await s.apply(
+      { operations: [{ type: 'site.update', name: 'By the AI' }] },
+      { label: 'AI', source: 'ai', runId: 'run_back1', history: false }
+    );
+    expect(made.ok).toBe(true);
+    restore();
+    const kept = readFileSync(list, 'utf8');
+    await expect(s.completeRun('AI: rename')).rejects.toThrow(HISTORY_RETURNED);
+    expect(await s.beginRun('run_back2')).toBe(HISTORY_RETURNED);
+    await close(s);
+    expect(readFileSync(list, 'utf8')).toBe(kept);
+    s = await open(dir);
+    expect(s.state.site.name).toBe('Cafe');
+    await undoesTheDelete(s);
+  });
+
+  it('keeps a list put back part way through a save, and the change that save made', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    // Announced once its documents are in place, before its History is.
+    s.once('changed', restore);
+    expect((await edit(s, 'en_during1', 'During')).ok).toBe(true);
+    const kept = readFileSync(list, 'utf8');
+    const revision = s.revision;
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    expect(await edit(s, 'en_after1', 'After')).toMatchObject({ ok: false, error: { message: HISTORY_RETURNED } });
+    await close(s);
+    expect(readFileSync(list, 'utf8')).toBe(kept);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_during1?.title).toBe('During');
+    expect(again.revision).toBeGreaterThanOrEqual(revision);
+    await undoesTheDelete(again);
+  });
+
+  /** A copy of the project stopped (as a crash would) as its next save had its journal and documents on disk alone. */
+  async function cutShort(dir: string, s: ProjectSession): Promise<{ copy: string; list: string }> {
+    const copy = join(dir, '..', 'copy');
+    s.once('changed', () => cpSync(dir, copy, { recursive: true }));
+    expect((await edit(s, 'en_during1', 'During')).ok).toBe(true);
+    rmSync(join(copy, '.siteorigin', 'lock.json'), { force: true });
+    expect(existsSync(join(copy, '.siteorigin', 'journal.json'))).toBe(true);
+    return { copy, list: join(copy, '.siteorigin', 'history', 'history.json') };
+  }
+
+  it.each([false, true])('finishes a save cut short without writing over a list put back since (written before: %s)', async (wrote) => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    if (wrote) expect((await edit(s, 'en_before1', 'Before')).ok).toBe(true);
+    const cut = await cutShort(dir, s);
+    writeFileSync(cut.list, original);
+    const again = await open(cut.copy);
+    expect(readFileSync(cut.list).equals(original)).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/History’s file came back before an interrupted save was finished/);
+    expect(again.state.collections.posts?.entries.en_during1?.title).toBe('During');
+    await undoesTheDelete(again);
+  });
+
+  it.each([false, true])('finishes a save cut short with its History where no list came back (written before: %s)', async (wrote) => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    if (wrote) expect((await edit(s, 'en_before1', 'Before')).ok).toBe(true);
+    const cut = await cutShort(dir, s);
+    expect(existsSync(cut.list)).toBe(wrote);
+    const again = await open(cut.copy);
+    expect(again.historyInfo().entries.map((e) => e.label)).toEqual([...(wrote ? ['New Before'] : []), 'New During']);
+    expect((await again.undo()).ok).toBe(true);
+    expect(again.state.collections.posts?.entries.en_during1).toBeUndefined();
+  });
+
+  it('leaves a save cut short to the next opening while the list there can’t be read', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const cut = await cutShort(dir, await open(dir));
+    writeFileSync(cut.list, '');
+    await expect(ProjectSession.open(cut.copy, 'this-window')).rejects.toBeInstanceOf(HistoryUnavailableError);
+    expect(existsSync(join(cut.copy, '.siteorigin', 'journal.json'))).toBe(true);
+    expect(readFileSync(cut.list, 'utf8')).toBe('');
+    writeFileSync(cut.list, original);
+    const again = await open(cut.copy);
+    expect(again.state.collections.posts?.entries.en_during1?.title).toBe('During');
+    await undoesTheDelete(again);
+  });
+
+  it('takes its own list for its own however its file was touched, and any other for one that came back', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    // A sync puts the same bytes back as a new file, at another time.
+    const own = readFileSync(list);
+    rmSync(list);
+    writeFileSync(list, own);
+    utimesSync(list, new Date(0), new Date(0));
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    // Another list as long, at the very time of the one it replaced.
+    const at = new Date(Date.now() - 60_000);
+    utimesSync(list, at, at);
+    expect((await edit(s, 'en_three1', 'Three')).ok).toBe(true);
+    utimesSync(list, at, at);
+    expect(await s.beginRun('run_look1')).toBeNull();
+    await s.abortRun();
+    const other = readFileSync(list, 'utf8').replace('New Three', 'New Seven');
+    writeFileSync(list, other);
+    utimesSync(list, at, at);
+    expect(await edit(s, 'en_four1', 'Four')).toMatchObject({ ok: false, error: { message: HISTORY_RETURNED } });
+    expect(readFileSync(list, 'utf8')).toBe(other);
+  });
+
+  it('never uses a revision again in a project opened without its list', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_zero1', 'Zero')).ok).toBe(true);
+    await close(first);
+    const before = JSON.parse(readFileSync(list, 'utf8')).revision as number;
+    // A save that records History leaves state.json behind it.
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'state.json'), 'utf8')).revision).toBeLessThan(before);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect(s.revision).toBeGreaterThanOrEqual(before);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    expect(JSON.parse(readFileSync(list, 'utf8')).revision).toBeGreaterThan(before);
+    await close(s);
+    // Its own list is read as the latest, and the project stays open for editing.
+    const again = await open(dir);
+    expect(again.historyInfo().undoLabel).toBe('New One');
+  });
+
+  /** Runs `then` once, as the next write of the list at `list` has its temporary file made but not yet in place. */
+  function asListIsStaged(list: string, then: () => void): () => boolean {
+    const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+    let ran = false;
+    vi.spyOn(fsp, 'open').mockImplementation((async (path: unknown, ...rest: unknown[]) => {
+      const opened = await real(path, ...rest);
+      if (!ran && dirname(String(path)) === dirname(list) && String(path).endsWith('.tmp')) {
+        ran = true;
+        then();
+      }
+      return opened;
+    }) as unknown as typeof fsp.open);
+    return () => ran;
+  }
+
+  it('keeps a list put back as recovery is about to write the History of a save cut short', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const cut = await cutShort(dir, await open(dir));
+    const journal = JSON.parse(readFileSync(join(cut.copy, '.siteorigin', 'journal.json'), 'utf8'));
+    const ran = asListIsStaged(cut.list, () => writeFileSync(cut.list, original));
+    const again = await open(cut.copy);
+    expect(ran()).toBe(true);
+    expect(readFileSync(cut.list).equals(original)).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/History’s file came back before an interrupted save was finished/);
+    expect(again.state.collections.posts?.entries.en_during1?.title).toBe('During');
+    expect(again.revision).toBeGreaterThanOrEqual(journal.revision);
+    await undoesTheDelete(again);
+  });
+
+  it('leaves a save unfinished, its step in its journal, when the list can’t be read as its own is written', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const aside = `${list}.own`;
+    s.once('changed', () => {
+      renameSync(list, aside);
+      mkdirSync(list);
+    });
+    await expect(edit(s, 'en_two1', 'Two')).rejects.toThrow(/could not be read/);
+    expect(s.saveUnfinished).toBe(true);
+    expect(s.readOnly).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
+    rmSync(list, { recursive: true });
+    renameSync(aside, list);
+    expect(await s.retrySave()).toMatchObject({ ok: true });
+    await close(s);
+    expect((await open(dir)).historyInfo().entries.map((e) => e.label)).toEqual(['New One', 'New Two']);
+  });
+
+  it('never goes on in a Retry from its own list gone, or an earlier one of its own', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const first = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    const second = readFileSync(list);
+    // A save whose journal holds no History, stopped once it was in place.
+    (s as unknown as { unsettled: boolean }).unsettled = true;
+    rmSync(list);
+    expect(await s.retrySave()).toMatchObject({ ok: false, message: expect.stringMatching(/could not be read/) });
+    writeFileSync(list, first);
+    expect(await s.retrySave()).toMatchObject({ ok: false, message: expect.stringMatching(/earlier copy/) });
+    expect(s.historyInfo().undoLabel).toBe('New Two');
+    writeFileSync(list, second);
+    expect(await s.retrySave()).toMatchObject({ ok: true });
+    expect(s.historyInfo().undoLabel).toBe('New Two');
+  });
+
+  it('tells an earlier list of its own from the one that was moved away', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const first = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    await close(s);
+    writeFileSync(list, first);
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, original);
+    await undoesTheDelete(await open(dir));
+  });
+
+  it('keeps the note changes of an AI turn cut short, in the list that came back', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect(await s.beginRun('run_note1')).toBeNull();
+    const copy = join(dir, '..', 'copy');
+    // Stopped with the turn's completion in place, before its History is.
+    const ran = asListIsStaged(list, () => cpSync(dir, copy, { recursive: true }));
+    const changes = [{ kind: 'resolve' as const, id: 'n-back0001', resolved: true }];
+    expect(await s.completeRun('AI: resolve a note', undefined, undefined, changes)).toBe(true);
+    expect(ran()).toBe(true);
+    vi.restoreAllMocks();
+    rmSync(join(copy, '.siteorigin', 'lock.json'), { force: true });
+    expect(existsSync(join(copy, '.siteorigin', 'journal.json'))).toBe(true);
+    const copied = join(copy, '.siteorigin', 'history', 'history.json');
+    writeFileSync(copied, original);
+    const again = await open(copy);
+    expect(again.notesPending()).toEqual([expect.objectContaining({ direction: 'forward', changes })]);
+    expect(again.recoveryNotes.join(' ')).not.toMatch(/can be undone in one step/);
+    await undoesTheDelete(again);
+  });
+
+  it('keeps what a later list names, and watches for it, when an opening reads the awaited one in its place', async () => {
+    const { dir, list, blobs } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    let s = await open(dir);
+    expect((await edit(s, 'en_gone1', 'Gone')).ok).toBe(true);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_gone1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete Gone' })).ok).toBe(true);
+    await close(s);
+    const later = readFileSync(list);
+    const stored = blobs();
+    writeFileSync(list, original);
+    s = await open(dir);
+    await s.collectGarbage();
+    expect(blobs()).toEqual(expect.arrayContaining(stored));
+    writeFileSync(list, later);
+    expect(await edit(s, 'en_after1', 'After')).toMatchObject({ ok: false, error: { message: HISTORY_RETURNED } });
+    await close(s);
+    expect(readFileSync(list).equals(later)).toBe(true);
+    s = await open(dir);
+    expect(s.historyInfo().undoLabel).toBe('Delete Gone');
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.collections.posts?.entries.en_gone1?.title).toBe('Gone');
+  });
+
+  it('still holds a document gone from the folder when the awaited list comes back without its step', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_new1', 'New')).ok).toBe(true);
+    await close(s);
+    writeFileSync(list, original);
+    rmSync(join(dir, entryDocPath('posts', 'en_new1')));
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(again.missingHeld()).toEqual([entryDocPath('posts', 'en_new1')]);
+  });
+
+  it('holds a document gone from the folder together with History’s file', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    lose(list, 'removed');
+    rmSync(join(dir, entryDocPath('posts', 'en_new1')));
+    const s = await open(dir);
+    expect(s.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(s.missingHeld()).toEqual([entryDocPath('posts', 'en_new1')]);
+  });
+
+  it('never brings back a document deleted before a sweep recorded anything, once the list is back', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    // Recorded with the post still there and no step of its own.
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    restore();
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('still tells a list between the two once the first is back and opened, over openings that change nothing', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const between = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    await close(s);
+    const later = readFileSync(list);
+    writeFileSync(list, original);
+    // Over an opening with neither there too.
+    for (const there of [true, true, false, true]) {
+      if (there) writeFileSync(list, original);
+      else rmSync(list);
+      await close(await open(dir));
+    }
+    writeFileSync(list, between);
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, later);
+    expect((await open(dir)).historyInfo().undoLabel).toBe('New Two');
+  });
+
+  it('brings back nothing deleted while a list lost twice was gone, with a later one known', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    rmSync(list);
+    const other = await open(dir);
+    expect((await edit(other, 'en_one1', 'One')).ok).toBe(true);
+    await close(other);
+    writeFileSync(list, original);
+    await close(await open(dir));
+    rmSync(list);
+    const s = await open(dir);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.state.collections.posts?.entries.en_one1?.title).toBe('One');
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it.each([
+    ['found back only as the session closes', false],
+    ['found back by an AI request that had added a page', true]
+  ])('records the documents as they were saved when a list came back (%s)', async (_when, run) => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    if (run) {
+      expect(await s.beginRun('run_page1')).toBeNull();
+      const opts = { label: 'AI', source: 'ai', runId: 'run_page1', history: false } as const;
+      expect((await s.apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, opts)).ok).toBe(true);
+    }
+    restore();
+    if (run) await s.abortRun().catch(() => undefined);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(Object.values(again.state.pages).map((p) => p.title)).not.toContain('AI page');
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.conflicts).toEqual([]);
+  });
+
+  it.each([
+    ['that only removed a post', 0, false],
+    ['that only removed a post, state.json back too', 0, false, true],
+    ['that renamed the site, state.json back too', 1, false, true],
+    ['that only removed a post, state.json back after', 0, false, false, true],
+    ['that took back all it did', 1, true],
+    // Its own list is then at the very revision of the one that comes.
+    ['that took back as much as the other saved', 2, true],
+    ['that renamed the site', 1, false]
+  ])(
+    'holds a document the list tells of, where both came after an opening without local state %s',
+    async (_how, renames, undone, stateToo = false, stateAfter = false) => {
+      const { dir, list } = await project();
+      const first = await open(dir);
+      expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      await close(first);
+      const local = join(dir, '.siteorigin');
+      const kept = join(dir, '..', 'kept');
+      renameSync(local, kept);
+      const path = entryDocPath('posts', 'en_new1');
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+      expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+      for (let i = 0; i < renames; i++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
+      // What was let go of its Undo steps says nothing of what it removed.
+      const inner = s as unknown as { history: { entries: object[] }; installHistory(h: object): Promise<void> };
+      if (undone) await inner.installHistory({ ...inner.history, entries: [], cursor: 0 });
+      cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+      // Its versions come before the list itself: a sweep leaves them.
       await s.collectGarbage();
+      if (stateToo) {
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: state.revision + 10 }));
+      }
+      cpSync(join(kept, 'history', 'history.json'), list);
+      const own = s.revision;
       await close(s);
-      expect(blobs()).toEqual(expect.arrayContaining(stored));
-      restore();
-      s = await open(dir);
-      // The post made meanwhile is the site's; the list's own steps are back.
-      expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
-      await undoesTheDelete(s);
+      if (stateAfter) {
+        // At the project's revision, as the list is.
+        const { revision } = JSON.parse(readFileSync(list, 'utf8'));
+        expect(revision).toBeGreaterThan(own);
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+      }
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+      // Nor is what that session did remove brought back.
+      expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+      expect(again.historyInfo().undoLabel).toBe('New New');
     }
   );
 
-  it('never installs History from a save journaled while it could not be read', async () => {
+  it.each([
+    ['later than its own', 1],
+    ['later than its own, state.json back before it', 1, true],
+    ['later than its own, state.json with it', 1, false, true],
+    ['at the revision of its own', 5]
+  ])(
+    'holds a document the list tells of, where the list came after the session without it closed, %s',
+    async (_how, saves, stateFirst = false, stateWith = false) => {
+      const { dir, list } = await project();
+      const first = await open(dir);
+      expect((await edit(first, 'en_kept1', 'Kept')).ok).toBe(true);
+      expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+      expect((await edit(first, 'en_new2', 'Newer')).ok).toBe(true);
+      await close(first);
+      const local = join(dir, '.siteorigin');
+      const kept = join(dir, '..', 'kept');
+      renameSync(local, kept);
+      const path = entryDocPath('posts', 'en_new1');
+      rmSync(join(dir, path));
+      const s = await open(dir);
+      const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kept1' } as const;
+      expect((await s.apply({ operations: [remove] }, { label: 'Delete Kept' })).ok).toBe(true);
+      for (let i = 1; i < saves; i++)
+        expect((await s.apply({ operations: [{ type: 'site.update', name: `Bistro ${i}` }] }, { label: 'Rename' })).ok).toBe(true);
+      if (stateFirst) {
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision: state.revision + 10 }));
+      }
+      await close(s);
+      if (saves === 5)
+        expect(JSON.parse(readFileSync(list, 'utf8')).revision).toBe(
+          JSON.parse(readFileSync(join(kept, 'history', 'history.json'), 'utf8')).revision
+        );
+      cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+      cpSync(join(kept, 'history', 'history.json'), list);
+      if (stateWith) {
+        const { revision } = JSON.parse(readFileSync(list, 'utf8'));
+        expect(revision).toBeGreaterThan(s.revision);
+        const state = JSON.parse(readFileSync(join(kept, 'state.json'), 'utf8'));
+        writeFileSync(join(local, 'state.json'), JSON.stringify({ ...state, revision }));
+      }
+      const again = await open(dir);
+      expect(again.missingHeld()).toEqual([path]);
+      expect(again.state.collections.posts?.entries.en_kept1).toBeUndefined();
+    }
+  );
+
+  it('holds a note the list tells of that only an AI request put back had written since', async () => {
     const { dir, list } = await project();
-    const kept = readFileSync(list, 'utf8');
-    // A save cut short in a session that could not read History, which is readable again by the reopening that finishes it.
-    const history = { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
-    const journal = { schemaVersion: SCHEMA_VERSION, writes: [], deletes: [], history, revision: 40, historyHeld: true };
-    writeFileSync(join(dir, '.siteorigin', 'journal.json'), JSON.stringify(journal));
+    const task = (title: string) => ({ type: 'task.add', taskId: 'task_photos01', title }) as const;
+    const first = await open(dir);
+    expect((await first.apply({ operations: [task('Add photos')] }, { label: 'To-do' })).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    rmSync(join(dir, TASKS_FILE));
     const s = await open(dir);
-    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
-    expect(readFileSync(list, 'utf8')).toBe(kept);
-    expect(s.revision).toBeGreaterThanOrEqual(40);
-    await undoesTheDelete(s);
+    expect(await s.beginRun('run_undo1')).toBeNull();
+    const ops = [task('By the AI')];
+    const opts = { label: 'AI', source: 'ai', runId: 'run_undo1', history: false, taskWrite: { ops } } as const;
+    expect((await s.apply({ operations: ops }, opts)).ok).toBe(true);
+    await s.abortRun('run_undo1');
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, 'history', 'history.json'), list);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([TASKS_FILE]);
+    expect(JSON.stringify(again.state.tasks)).toContain('Add photos');
+  });
+
+  it('holds a note the list tells of that was written and cleared since, where both were undone', async () => {
+    const { dir, list } = await project();
+    const brief = (description: string) => ({ type: 'brief.update', description, notes: '' }) as const;
+    const first = await open(dir);
+    expect((await first.apply({ operations: [brief('A bistro')] }, { label: 'Brief' })).ok).toBe(true);
+    await close(first);
+    const local = join(dir, '.siteorigin');
+    const kept = join(dir, '..', 'kept');
+    renameSync(local, kept);
+    rmSync(join(dir, BRIEF_FILE));
+    const s = await open(dir);
+    for (const text of ['A cafe', '']) expect((await s.apply({ operations: [brief(text)] }, { label: 'Brief' })).ok).toBe(true);
+    // Recorded part way, as a sweep does.
+    await s.collectGarbage();
+    for (let i = 0; i < 2; i++) expect((await s.undo()).ok).toBe(true);
+    cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
+    cpSync(join(kept, 'history', 'history.json'), list);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([BRIEF_FILE]);
+  });
+
+  it('brings back no note written again and cleared after an opening without local state', async () => {
+    const { dir, list } = await project();
+    const brief = (description: string) => ({ type: 'brief.update', description, notes: '' }) as const;
+    const first = await open(dir);
+    expect((await first.apply({ operations: [brief('A bistro')] }, { label: 'Brief' })).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    rmSync(join(dir, BRIEF_FILE));
+    const s = await open(dir);
+    for (const text of ['A cafe', '']) expect((await s.apply({ operations: [brief(text)] }, { label: 'Brief' })).ok).toBe(true);
+    writeFileSync(list, original);
+    await close(s);
+    const again = await open(dir);
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.state.brief).toBeUndefined();
+  });
+
+  it('brings back nothing removed of what a sync brought after an opening without local state', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    const path = entryDocPath('posts', 'en_new1');
+    const post = readFileSync(join(dir, path));
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    rmSync(join(dir, path));
+    const s = await open(dir);
+    writeFileSync(join(dir, path), post);
+    expect(await s.reloadChanged([path])).toEqual({ ok: true });
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    await close(s);
+    // However the list is ordered against the session's own, the post stays removed.
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('records what a save removed though the list was found back while it was at work', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_new1', 'New')).ok).toBe(true);
+    const inner = s as unknown as { removeCanonical(path: string): Promise<void>; listStillOwn(): Promise<boolean> };
+    const real = inner.removeCanonical.bind(s);
+    let found: boolean | null = null;
+    inner.removeCanonical = async (path) => {
+      restore();
+      // As the preview asks, outside the command at work.
+      found = await inner.listStillOwn();
+      return real(path);
+    };
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    expect(found).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('never takes an earlier list of its own for one that came back, however many it wrote since', async () => {
+    const { dir, list } = await project();
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    const s = await open(dir);
+    expect((await edit(s, 'en_many0', 'N0')).ok).toBe(true);
+    const first = readFileSync(list);
+    for (let i = 1; i <= 10; i++) expect((await edit(s, `en_many${i}`, `N${i}`)).ok).toBe(true);
+    const last = readFileSync(list);
+    writeFileSync(list, first);
+    await close(s);
+    expect(s.readOnly).toBeNull();
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, last);
+    expect((await open(dir)).historyInfo().undoLabel).toBe('New N10');
+  }, 30_000);
+
+  it('still tells a document a sync removed as it put the list back, though it was read again meanwhile', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_new1', 'New')).ok).toBe(true);
+    const path = entryDocPath('posts', 'en_new1');
+    restore();
+    rmSync(join(dir, path));
+    await s.reloadChanged([path]);
+    await s.reloadChanged([path]);
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED });
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(again.missingHeld()).toEqual([path]);
+  });
+
+  it('waits for the list lost last when a second one is lost, and brings back nothing deleted meanwhile', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const second = readFileSync(list);
+    rmSync(list);
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, second);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.readOnly).toBeNull();
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.historyInfo().undoLabel).toBe('New New');
+  });
+
+  it('keeps the step of a change made outside the app when its list could not be written, for the next save', async () => {
+    const { dir } = await project();
+    const s = await open(dir);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"Cafe"', '"Bistro"'));
+    const real = fsp.rename.bind(fsp);
+    let failed = 0;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json') && ++failed) throw Object.assign(new Error('no'), { code: 'EIO' });
+      return real(from, to);
+    });
+    await s.reloadChanged(['siteorigin/site.json']).catch(() => undefined);
+    expect(failed).toBeGreaterThan(0);
+    vi.restoreAllMocks();
+    expect((await edit(s, 'en_next1', 'Next')).ok).toBe(true);
+    await close(s);
+    const again = await open(dir);
+    expect(
+      again
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(-2)
+    ).toEqual(['External change', 'New Next']);
+    expect((await again.undo()).ok).toBe(true);
+    expect((await again.undo()).ok).toBe(true);
+    expect(again.state.site.name).toBe('Cafe');
+  });
+
+  it('never brings back a document deleted before a list nothing had recorded arrived', async () => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const original = readFileSync(list);
+    // A sync brought the documents first: none of the project's local state is here yet.
+    rmSync(join(dir, '.siteorigin'), { recursive: true });
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, original);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.readOnly).toBeNull();
+    expect(again.historyInfo().undoLabel).toBe('New New');
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+  });
+
+  it('never brings back a document deleted before the awaited list came back, as the session closes or after a crash', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_gone1', 'Gone')).ok).toBe(true);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_gone1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete Gone' })).ok).toBe(true);
+    restore();
+    expect((await s.undo()).ok).toBe(false);
+    // Stopped before it closes, the record still names the document.
+    const crashed = join(dir, '..', 'crashed');
+    cpSync(dir, crashed, { recursive: true });
+    rmSync(join(crashed, '.siteorigin', 'lock.json'), { force: true });
+    expect(readFileSync(join(crashed, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).toContain('en_gone1');
+    await close(s);
+    expect(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8')).not.toContain('en_gone1');
+    for (const at of [crashed, dir]) {
+      const again = await open(at);
+      expect(again.state.collections.posts?.entries.en_gone1).toBeUndefined();
+      expect(again.missingHeld()).toEqual([]);
+      await undoesTheDelete(again);
+    }
+  });
+
+  it('takes a list emptied as its own is written for one it can’t read, never for one that came back', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    s.once('changed', () => writeFileSync(list, '\n'));
+    await expect(edit(s, 'en_two1', 'Two')).rejects.toThrow(/could not be read/);
+    expect(s.saveUnfinished).toBe(true);
+    expect(s.readOnly).toBeNull();
+  });
+
+  it('keeps a step whose list is in place though its folder could not be flushed', async () => {
+    const { dir } = await project();
+    const s = await open(dir);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"Cafe"', '"Bistro"'));
+    const inner = s as unknown as { installHistory(h: object): Promise<void>; history: { entries: object[] } };
+    const real = fsp.rename.bind(fsp);
+    let landed = false;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      await real(from, to);
+      if (String(to).endsWith('history.json')) landed = true;
+    });
+    const openReal = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'open').mockImplementation((async (path: unknown, ...rest: unknown[]) => {
+      if (landed && String(path) === join(dir, '.siteorigin', 'history')) throw Object.assign(new Error('flush'), { code: 'EIO' });
+      return openReal(path, ...rest);
+    }) as unknown as typeof fsp.open);
+    await s.reloadChanged(['siteorigin/site.json']).catch(() => undefined);
+    expect(landed).toBe(true);
+    vi.restoreAllMocks();
+    expect(inner.history.entries.at(-1)).toMatchObject({ label: 'External change' });
+  });
+
+  it('keeps the note changes of an Undo in its journal when a list comes back as its own is written', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect(await s.beginRun('run_note2')).toBeNull();
+    const renamed = await s.apply(
+      { operations: [{ type: 'site.update', name: 'By the AI' }] },
+      { label: 'AI', source: 'ai', runId: 'run_note2', history: false }
+    );
+    expect(renamed.ok).toBe(true);
+    const changes = [{ kind: 'resolve' as const, id: 'n-back0002', resolved: true }];
+    expect(await s.completeRun('AI: rename', undefined, undefined, changes)).toBe(true);
+    await s.notesApplied(s.notesPending().map((p) => p.id));
+    expect(s.notesPending()).toEqual([]);
+    s.once('changed', restore);
+    await s.undo().catch(() => undefined);
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED });
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.site.name).toBe('Cafe');
+    expect(again.notesPending()).toEqual([expect.objectContaining({ direction: 'back', changes })]);
+    await undoesTheDelete(again);
+  });
+
+  it('never shows History a change to it that was refused', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const before = s.historyInfo();
+    const shown: unknown[] = [];
+    s.on('history', () => shown.push(s.historyInfo().entries));
+    restore();
+    const inner = s as unknown as { history: object; installHistory(h: object): Promise<void> };
+    await expect(inner.installHistory({ ...inner.history, entries: [], cursor: 0 })).rejects.toThrow(HISTORY_RETURNED);
+    expect(shown).toEqual([before.entries]);
+    expect(s.historyInfo().entries).toEqual(before.entries);
+  });
+
+  it('announces a change made outside the app though a list came back as its step was kept', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"Cafe"', '"Bistro"'));
+    const told: number[] = [];
+    s.on('changed', (ev: { revision: number }) => told.push(ev.revision));
+    const ran = asListIsStaged(list, restore);
+    expect(await s.reloadChanged(['siteorigin/site.json'])).toEqual({ ok: true });
+    expect(ran()).toBe(true);
+    expect(s.state.site.name).toBe('Bistro');
+    expect(told).toEqual([s.revision]);
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED });
+  });
+
+  it('opens for editing once a list that can’t be put right is moved out of the project', async () => {
+    const { dir, list } = await project();
+    writeFileSync(list, '');
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(/move it out of the project folder/);
+    renameSync(list, join(dir, '..', 'history.json'));
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    await close(s);
+    expect((await (await open(dir)).undo()).ok).toBe(true);
   });
 
   it('collects as before once History is read again', async () => {
     const { dir, list, blobs } = await project();
-    const restore = lose(list, 'failing');
+    const restore = lose(list, 'removed');
     await close(await open(dir));
     restore();
     const s = await open(dir);
