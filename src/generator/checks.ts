@@ -2201,9 +2201,9 @@ export function layoutPinProblems(state: ProjectState, tree: NodeTree, entry?: {
   };
   for (const n of Object.values(tree.nodes)) {
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+    if (n.kind !== 'instance' || !def || !listsEntries(def) || hidden(n.id)) continue;
     // An entry left out by a link read from each entry changes nothing about a pin, which shows whatever it says (#6717).
-    const reads = ENTRY_QUERY_PROPS.some((k) => k !== LEAVE_OUT_PROP && isBinding(n.props[k]));
-    if (n.kind !== 'instance' || !def || !listsEntries(def) || reads || hidden(n.id)) continue;
+    if (ENTRY_QUERY_PROPS.some((k) => k !== LEAVE_OUT_PROP && isBinding(n.props[k]))) continue;
     const fix = pinFix(state, def, n.props, entry);
     const list = Object.values(def.properties).find((p) => p.type === 'list' && p.feed);
     if (fix)

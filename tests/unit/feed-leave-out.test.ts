@@ -123,8 +123,8 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
 
   it('leaves out nothing for a link to no entry, or to a page, and a pinned entry still shows', () => {
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: NONE })))).toEqual(['New kiln', 'Glaze night']);
-    const home = blog().site.homePageId;
-    expect(shown(...at(onHome(blog(), { count: 2, leaveOut: { type: 'page', target: home } })))).toEqual(['New kiln', 'Glaze night']);
+    const elsewhere = { type: 'url', target: 'https://example.com/' };
+    expect(shown(...at(onHome(blog(), { count: 2, leaveOut: elsewhere })))).toEqual(['New kiln', 'Glaze night']);
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: link('en_missing') })))).toEqual(['New kiln', 'Glaze night']);
     const pinned = onHome(blog(), { entry: 'en_kiln', leaveOut: link('en_kiln') });
     const def = Object.values(pinned.s.components).find((d) => d.componentId === 'blog.posts')!;
@@ -132,7 +132,7 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
   });
 
   it('reads the choice only from a feed that declares it as a link, and keys its rows by it', () => {
-    const s = withLeaveOut(blog());
+    const { s } = onHome(blog(), {});
     const posts = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     expect(entryQuery(posts.properties, { leaveOut: link('en_kiln') }).leaveOut).toBe('en_kiln');
     expect(entryQuery(posts.properties, { leaveOut: link(' en_kiln ') }).leaveOut).toBe('en_kiln');
@@ -179,8 +179,13 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
   });
 
   it('leaves out the next entry an entry’s page links to, through the layout’s binding', () => {
-    let s = withLeaveOut(blog());
-    s = run(s, { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts', props: { count: 2 } } as EditOperation);
+    let s = run(blog(), {
+      type: 'node.insert',
+      owner: POSTS,
+      parentId: null,
+      componentId: 'blog.posts',
+      props: { count: 2 }
+    } as EditOperation);
     const n = Object.values(s.collections.posts.settings.template.nodes).find(
       (x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.posts'
     ) as InstanceNode;
