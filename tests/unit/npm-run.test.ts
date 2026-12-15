@@ -86,6 +86,26 @@ describe('an npm run (#3835)', () => {
     expect(spawned[1].args).toEqual(['--use-system-ca', 'npm-cli.js', 'ci']);
   });
 
+  it.each([258, 259, 330])('installs into a %i-character Windows folder even when it cannot be the working directory', async (length) => {
+    const cwd = ('D:\\Client work\\' + 'Téa 50%\\'.repeat(14)).padEnd(length, 's');
+    expect(cwd.length).toBe(length);
+    const args = ['ci', '--ignore-scripts', '--offline'];
+    const p = runNpmProcess({
+      execPath: 'C:\\Studio.exe',
+      args: ['npm-cli.js', ...args],
+      cwd,
+      env: {},
+      platform: 'win32',
+      onLine: () => undefined,
+      spawn: spawn as unknown as SpawnFn
+    });
+    child.emit('close', 0);
+    await p;
+    const prefix = length >= 259 ? [`--prefix=${cwd}`] : [];
+    expect(spawned[0].args).toEqual(['--use-system-ca', 'npm-cli.js', ...prefix, ...args]);
+    expect(spawned[0].options.cwd).toBe(length >= 259 ? 'D:\\' : cwd);
+  });
+
   it('stops a run that reports no progress for the limit, its whole group, and reports its last lines', async () => {
     const killGroup = vi.spyOn(process, 'kill').mockImplementation(() => true);
     const p = run();

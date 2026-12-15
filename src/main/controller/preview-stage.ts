@@ -4,9 +4,8 @@
  */
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { unservableProject } from '../project-location';
+import { join } from 'node:path';
+import { temporaryProjectRoot, unservableProject } from '../project-location';
 import { LOCAL_DIR, type ProjectSession } from '../project/session';
 import type { FolderWatch } from '../folder-watch';
 import { createPreviewStage, previewStagePrefix, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
@@ -74,15 +73,10 @@ export class PreviewStage {
       return null;
     };
     const own = join(app.getPath('userData'), 'preview-staging');
-    // A # in the Windows profile can affect both AppData and TEMP. TMP can still point elsewhere.
-    // Only use configured temporary folders, never put a copy beside a read-only project.
+    // Never put a copy beside a read-only project.
     // Include the six characters mkdtemp appends when checking the working directory's length.
     const usable = (dir: string) => !unservableProject(previewStagePrefix(dir) + 'XXXXXX');
-    const root = usable(own)
-      ? own
-      : [tmpdir(), process.env.TMP, process.env.TEMP, process.env.TMPDIR].find(
-          (dir) => dir && isAbsolute(dir) && existsSync(dir) && usable(dir)
-        );
+    const root = usable(own) ? own : temporaryProjectRoot(usable);
     if (!root) {
       if (this.context.session === session)
         this.peers.runtime.status({

@@ -319,7 +319,7 @@ import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
 import { linkTools } from '../runtime/tools-view';
 import { canonicalDir } from '../../runtime/policy';
-import { unservableFolder, unservableLocation } from '../project-location';
+import { temporaryProjectRoot, unservableFolder, unservableLocation, unservableProject } from '../project-location';
 import { isTrusted, keyValues, loadSettings } from '../settings';
 import { exportBaseName } from '@shared/project-name';
 import { formDestinationProblems } from '@engine/collection-sources';
@@ -2107,13 +2107,15 @@ export class ExportCoordinator {
         .filter((name) => name.startsWith('export-') && !this.stagingInUse.has(join(stagingRoot, name)))
         .map((name) => removeStaging(join(stagingRoot, name)))
     );
-    // Vite treats # and ? in a source path as URL punctuation. On Windows both AppData and TEMP
-    // can be under the same profile. In that case use the open project's private cache while we own it.
+    // Test the actual working folder, including mkdtemp's six characters and the project subfolder.
+    // A long Windows profile can leave enough space for the staging folder but not for the build.
+    const usable = (prefix: string) => !unservableProject(join(prefix + 'XXXXXX', 'project'));
     let prefix = join(stagingRoot, 'export-');
-    if (unservableFolder(stagingRoot)) {
-      prefix = join(tmpdir(), 'siteorigin-export-');
+    if (!usable(prefix)) {
+      const temp = temporaryProjectRoot((dir) => usable(join(dir, 'siteorigin-export-')));
       const session = this.context.session;
-      if (unservableFolder(prefix) && session && (await session.stillOwner())) {
+      if (temp) prefix = join(temp, 'siteorigin-export-');
+      else if (session && (await session.stillOwner())) {
         const cache = safeJoin(session.dir, '.siteorigin/cache');
         await fs.mkdir(cache, { recursive: true });
         prefix = join(cache, 'export-');

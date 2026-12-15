@@ -230,7 +230,7 @@ it('copies a saved page and its editor variant together before the next write ca
   const dir = await makeProject();
   const { c } = controller();
   const location = await import('../../src/main/project-location');
-  const deep = vi.spyOn(location, 'previewPathTooLong').mockImplementation((path) => path === dir);
+  const deep = vi.spyOn(location, 'workingDirectoryTooLong').mockImplementation((path) => path === dir);
   const stage = await import('../../src/main/runtime/stage');
   const sync = stage.syncPreviewStage;
   const mirror = vi.spyOn(stage, 'syncPreviewStage');
@@ -267,7 +267,7 @@ it.each([
     const dir = await makeProject();
     const { c } = controller();
     const location = await import('../../src/main/project-location');
-    const deep = vi.spyOn(location, 'previewPathTooLong').mockImplementation((path) => path === dir);
+    const deep = vi.spyOn(location, 'workingDirectoryTooLong').mockImplementation((path) => path === dir);
     try {
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');

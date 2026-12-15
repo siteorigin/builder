@@ -8,7 +8,7 @@ import type { ProjectSession } from '../project/session';
 import { DevServer, dependenciesReady, previewOutputReady, type RuntimeStatus } from '../runtime/manager';
 import { removePreviewStage } from '../runtime/stage';
 import { clearComponentPreviews } from '../runtime/component-preview';
-import { previewPathTooLong, unservableProject } from '../project-location';
+import { workingDirectoryTooLong, unservableProject } from '../project-location';
 import { isTrusted } from '../settings';
 import { timed } from '../perf';
 import { trace } from '../trace';
@@ -207,7 +207,7 @@ export class PreviewRuntime {
     trace('preview', ready ? 'website tools are set up' : 'website tools need setting up');
     // A project in a folder the preview cannot run from (#1366) still gets its tools (an export copies them), but a
     // setup that fails there says what would stop the preview anyway, not that the tools need reinstalling.
-    const longPath = previewPathTooLong(session.dir);
+    const longPath = workingDirectoryTooLong(session.dir);
     const unservableHere = session.readOnly || longPath ? null : unservableProject(session.dir);
     // Closed or taken over meanwhile: never start an install into a folder that may be someone else's.
     if (this.context.session !== session) return;

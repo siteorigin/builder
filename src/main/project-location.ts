@@ -4,8 +4,9 @@
  * opened ZIP files and copies are not made there, and a project found there has its preview called unavailable, with
  * the folder to rename or move it out of, instead of a startup failure that suggests reinstalling the website tools.
  */
-import { existsSync } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { canonicalDir } from '../runtime/policy';
 
 /** The characters Vite's development server cannot serve a project under. */
@@ -55,17 +56,29 @@ export function unservableLocation(parent: string): string | null {
 }
 
 /**
- * Windows needs room for both a trailing separator and a terminator in the preview process's working directory.
- * Even when every file opens, a 259-character folder fails both at launch and with process.chdir. The project
- * stays where it is: only the preview runs from a shorter copy.
+ * Windows needs room for both a trailing separator and a terminator in a process's working directory.
+ * Even when every file opens, a 259-character folder fails both at launch and with process.chdir.
  */
-export function previewPathTooLong(dir: string): boolean {
-  return process.platform === 'win32' && dir.length >= 259;
+export function workingDirectoryTooLong(dir: string, platform = process.platform): boolean {
+  return platform === 'win32' && dir.length >= 259;
+}
+
+/** A # in a Windows profile can affect both AppData and TEMP. TMP can still point elsewhere.
+ * Only use configured temporary folders, allowing for the full path the worker will start in. */
+export function temporaryProjectRoot(usable: (dir: string) => boolean): string | undefined {
+  for (const dir of new Set([tmpdir(), process.env.TMP, process.env.TEMP, process.env.TMPDIR])) {
+    if (!dir || !isAbsolute(dir)) continue;
+    try {
+      if (statSync(dir).isDirectory() && usable(dir)) return dir;
+    } catch {
+      // Another temporary folder may be accessible.
+    }
+  }
 }
 
 /** Why the preview cannot run directly in `dir`, or null when it can. */
 export function unservableProject(dir: string): string | null {
-  if (previewPathTooLong(dir)) return 'Windows needs a shorter folder path to start the preview.';
+  if (workingDirectoryTooLong(dir)) return 'Windows needs a shorter folder path to start the preview.';
   const bad = unservableFolder(dir);
   if (!bad) return null;
   return `The preview can’t run from this project’s location, because the folder “${bad.folder}” has ${quoted(bad.chars)} in its name. Close the project, rename that folder or move the project to a folder with no ${ALL} in its path, then open it again.`;

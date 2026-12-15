@@ -264,6 +264,38 @@ describe('an export’s staging folder', () => {
     }
   });
 
+  it('uses a second temporary folder for the build when the profile and default temporary folder contain #', async () => {
+    const c = await openProject();
+    const out = temp('out');
+    env.pick = async () => out;
+    env.userData = temp('profile #2');
+    const spare = temp('temporary');
+    try {
+      vi.stubEnv('TMPDIR', env.userData);
+      vi.stubEnv('TEMP', env.userData);
+      vi.stubEnv('TMP', spare);
+      expect((await c.exportStatic('folder')).ok).toBe(true);
+      expect(dirname(dirname(env.ranOn[0].dir))).toBe(spare);
+      expect(readdirSync(spare)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('allows for the project subfolder when choosing a short Windows build path', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    const root = temp('profile');
+    env.userData = join(root, 'x'.repeat(224 - root.length));
+    // The build folder fits by itself, but Windows cannot start a worker in its project subfolder.
+    const prefix = join(env.userData, 'build-staging', 'export-XXXXXX');
+    expect(prefix.length).toBeLessThan(259);
+    expect(join(prefix, 'project').length).toBeGreaterThanOrEqual(259);
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect(env.ranOn[0].dir.length).toBeLessThan(259);
+    expect(existsSync(dirname(env.ranOn[0].dir))).toBe(false);
+  });
+
   it('builds nothing on tools kept outside the project that are not those of the lock its staged copy holds (#3826)', async () => {
     const c = await openProject();
     const dir = (c as unknown as { session: { dir: string } }).session.dir;
