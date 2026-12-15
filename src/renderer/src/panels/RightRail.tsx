@@ -15,11 +15,14 @@ const BUTTONS: Record<RightRailId, { label: string; icon: ReactNode; panel: stri
   styles: { label: 'Site styles', icon: <Palette />, panel: 'editor-dock' }
 };
 
-/** Press a rail button: its panel shown or hidden, Site styles by name so its own rules apply (lib/right-rail). */
-export function pressRightRail(id: RightRailId) {
+/**
+ * Press a rail button: its panel shown or hidden, Site styles by name so its own rules apply (lib/right-rail). `byKey` says
+ * Enter or Space pressed it, so the AI heading shows the focus ring when it takes focus, and a mouse click leaves it off (#6141).
+ */
+export function pressRightRail(id: RightRailId, byKey = false) {
   const r = rightRailPress(getState(), id);
   if (r === 'styles') openSiteStyles();
-  else if (r?.aiOpen) openAiPanel('rail');
+  else if (r?.aiOpen) openAiPanel('rail', byKey);
   else if (r) {
     if (id === 'ai') cancelPendingAiFocus();
     setState(r);
@@ -80,7 +83,8 @@ export function RightRail() {
           aria-description={live ? live.label : undefined}
           data-run={live?.phase}
           onFocus={() => setStop(id)}
-          onClick={() => pressRightRail(id)}
+          // A click made by Enter or Space has no click count (detail 0).
+          onClick={(e) => pressRightRail(id, e.detail === 0)}
         >
           {b.icon}
           {/* The sparkle stays (it says which view this is); its corner says the run: an arc turning while it works, a

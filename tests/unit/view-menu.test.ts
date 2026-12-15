@@ -31,6 +31,7 @@ const viewMenu = (await load('../../src/renderer/src/lib/view-menu')) as {
   cancelPendingAiFocus: () => void;
   editorViewMenuSnapshot: (s: Record<string, any>) => EditorViewMenuSnapshot | null;
   runViewMenuAction: (action: ViewMenuAction, target: string) => boolean;
+  openAiPanel: (from: 'menu' | 'rail', byKey?: boolean) => void;
 };
 const { openMenus } = (await load('../../src/renderer/src/components/ui')) as { openMenus: { count: number } };
 const { inlineEdit } = (await load('../../src/renderer/src/panels/canvas/inline-edit-state')) as { inlineEdit: { active: boolean } };
@@ -321,6 +322,30 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     viewMenu.cancelPendingAiFocus();
     vi.advanceTimersByTime(50);
     expect(cancelledComposer!.focus).not.toHaveBeenCalled();
+  });
+
+  it('shows the focus ring on the AI heading only when a key pressed the rail button (#6141)', async () => {
+    // A mouse click: the heading still takes focus, with no ring.
+    const { chatTab: clicked } = stubDocument({ hasComposer: false });
+    viewMenu.openAiPanel('rail', false);
+    await vi.runAllTimersAsync();
+    expect(clicked.focus).toHaveBeenCalledTimes(1);
+    expect(clicked.focus).toHaveBeenCalledWith({ focusVisible: false });
+
+    // Enter or Space: the ring shows.
+    store.setState({ aiOpen: false });
+    const { chatTab: pressed } = stubDocument({ hasComposer: false });
+    viewMenu.openAiPanel('rail', true);
+    await vi.runAllTimersAsync();
+    expect(pressed.focus).toHaveBeenCalledWith({ focusVisible: true });
+
+    // With a message box, the caret goes there whatever pressed the button.
+    store.setState({ aiOpen: false });
+    const { composer, chatTab: unused } = stubDocument({ hasComposer: true });
+    viewMenu.openAiPanel('rail', false);
+    await vi.runAllTimersAsync();
+    expect(composer!.focus).toHaveBeenCalledTimes(1);
+    expect(unused.focus).not.toHaveBeenCalled();
   });
 
   it('hides the AI column when AI Assistant is chosen while it shows, bringing nothing back in its place (#2895, #3008)', () => {
