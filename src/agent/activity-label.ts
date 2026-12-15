@@ -211,6 +211,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const name = typeof a.definitionId === 'string' ? componentName(state, a.definitionId) : text(a.name, 60);
     return name ? `Having a frontier model write the ${name} code` : 'Having a frontier model write component code';
   },
+  // A question a hosted run asks a frontier model (frontier-consult.ts).
+  consult_frontier: () => 'Asking a frontier model for advice',
   import_remote_image: (a) => {
     // Its site alone: an address can be long, and can hold more than its name.
     const host = typeof a.url === 'string' && URL.canParse(a.url) ? text(new URL(a.url).hostname, 60) : '';

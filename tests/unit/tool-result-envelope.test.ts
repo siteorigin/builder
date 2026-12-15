@@ -495,6 +495,13 @@ const CASES = {
     }),
     code: 'STALE_REVISION'
   },
+  // A question to the frontier model, with the files it names (frontier-consult.ts); one the project lacks sends nothing.
+  consult_frontier: {
+    where: 'site',
+    ok: () => ({ question: 'Which layout suits three services?', files: ['siteorigin/site.json'] }),
+    fail: () => ({ question: 'Which layout suits three services?', files: ['siteorigin/pages/nope.json'] }),
+    code: 'INVALID_ARGUMENT'
+  },
   write_component_code: {
     where: 'site',
     groups: ['component_source'],
@@ -1597,6 +1604,12 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
       Object.hasOwn(session.state.assets.assets, a.assetId)
         ? { ok: true, description: { kind: 'alt', text: 'A kiln glowing orange' }, by: { provider: 'openai', model: 'gpt-6-luna' } }
         : { ok: false, reason: 'image', message: 'That image is no longer in the library.' },
+    // As a teacher run with frontier access asks the model standing in for it (frontier-consult.ts).
+    consultFiles: (paths) => {
+      const missing = paths.filter((p) => p !== 'siteorigin/site.json');
+      return missing.length ? { missing } : { files: paths.map((path) => ({ path, text: JSON.stringify(session.state.site) })) };
+    },
+    consultFrontier: async () => ({ ok: true, answer: 'Three cards in a row, stacked on phones.' }),
     // As a hosted run beside a frontier model writes code with it (#4923).
     writeComponentCode: async () => ({ ok: true, source: '<p class="note">x</p>\n', note: '', by: 'GPT-6.2 Sol (OpenAI)' }),
     diagnostics: () => session.diagnostics(),

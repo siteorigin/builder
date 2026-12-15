@@ -92,6 +92,22 @@ export const siteOriginOptions = (signal?: AbortSignal) => {
   return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
 };
 
+/**
+ * Teacher mode with frontier access (@agent/frontier-consult): the open model standing in for the frontier model,
+ * opened for one consult_frontier question from the launch's own settings (never Settings), only while AI is on.
+ */
+export async function teacherConsultant(signal?: AbortSignal) {
+  const endpoint = learning?.teacher ? learning.teacherConsultant : null;
+  if (!endpoint) return { error: 'This launch records no runs with frontier access.' };
+  const s = (await loadSettings()).settings.ai;
+  if (!aiFeaturesOn || !s.enabled || signal?.aborted) return { error: AI_OFF };
+  const adapter = new LocalAdapter(
+    { baseURL: endpoint.baseURL, model: endpoint.model, apiKey: endpoint.key, allowRemote: true, toolMode: 'native' },
+    deadlineFetch ? { fetch: deadlineFetch } : {}
+  );
+  return { adapter, provider: 'local' as const, model: endpoint.model, standIn: { host: endpoint.host, model: endpoint.model } };
+}
+
 export async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }

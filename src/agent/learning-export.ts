@@ -12,6 +12,7 @@
  * Nothing here reads or writes a file: the caller hands in each file's text (scripts/learning/export.ts), so the
  * recordings are never touched and the same files can be exported again as prompts or formats change.
  */
+import { FRONTIER_LEVELS, frontierLevelOf, type FrontierLevel } from './frontier-consult';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import { canonicalJson } from '@catalogue/starter-mark';
 import { recordedEditorContext } from './editor-message';
@@ -42,7 +43,7 @@ import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 4;
+export const LEARNING_EXPORT_VERSION = 6;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -179,6 +180,10 @@ export interface StudentExampleMeta {
   target: TeacherTarget;
   toolMode: string;
   focused: boolean;
+  /** The student had consult_frontier, a frontier model to ask (@agent/frontier-consult): training conditions on it. */
+  frontierAccess: boolean;
+  /** How much it was told it may ask, or null without access. */
+  frontierLevel: FrontierLevel | null;
   groups: string[];
   /** toolsDigest of the student's tools, which the example offers. */
   toolsDigest: string;
@@ -235,6 +240,9 @@ export interface RouterExample {
     conversationId: string;
     runId: string;
     studentModel: string;
+    /** The run had a frontier model to ask (@agent/frontier-consult), and how much it was told it may. */
+    frontierAccess: boolean;
+    frontierLevel: FrontierLevel | null;
     /** toolsDigest of the first request's student tools. */
     toolsDigest: string;
     outcome: string;
@@ -292,6 +300,13 @@ export interface TrajectoryExample {
     studentModel: string;
     toolMode: string;
     focused: boolean;
+    /**
+     * The run had a frontier model to ask (@agent/frontier-consult), and the open model that stood in for it when it
+     * asked: training conditions on frontierAccess, and most runs have none.
+     */
+    frontierAccess: boolean;
+    frontierLevel: FrontierLevel | null;
+    frontierStandIn: TeacherEndpointId | null;
     /** The open model that taught the run, and the mode that model is listed for on its host (null for one listed for none). */
     teacher: TeacherEndpointId | null;
     teacherMode: TeacherMode | null;
@@ -665,6 +680,27 @@ interface Turn {
   example: StudentExample | null;
 }
 
+/** The frontier level a teacher block names, or null. */
+const levelOf = (teacher: Record<string, unknown>): FrontierLevel | null =>
+  FRONTIER_LEVELS.includes(teacher.frontierLevel as FrontierLevel) ? (teacher.frontierLevel as FrontierLevel) : null;
+
+/** Whether a consult_frontier result is an answer: the consultant was asked, and replied. */
+function consultAnswered(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as { ok?: unknown };
+    return parsed.ok === true;
+  } catch {
+    // A result too long to send whole is cut and no longer parses: only an answer is that long.
+    return !/^\s*\{\s*"ok"\s*:\s*false/.test(content);
+  }
+}
+
+/** The open model that answered a run's consultations in the frontier model's place, or null when it asked none. */
+function standInOf(consults: Line[]): TeacherEndpointId | null {
+  const standIn = consults.map((l) => l.record.standIn).find((e) => isApprovedEndpoint(e));
+  return standIn ? { host: standIn.host, model: standIn.model } : null;
+}
+
 function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck, target: TeacherTarget): RunExport {
   const first = lines[0].record;
   const conversationId = first.conversationId;
@@ -672,7 +708,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const findings: ExportFinding[] = [];
   const at = (line: number) => ({ file, line, conversationId, runId });
 
-  const requests = lines.filter((l) => l.record.type === 'request');
+  // A question the run asked the frontier model, or the open model standing in for it (@agent/frontier-consult), is no
+  // turn of the run's: its answer is the tool result the next turn reads. It is checked on its own (below).
+  const consults = lines.filter((l) => l.record.type === 'request' && l.record.call === 'frontier_consult');
+  const requests = lines.filter((l) => l.record.type === 'request' && l.record.call !== 'frontier_consult');
   const taught = (l: Line) => l.record.call !== 'fixer' && (isObj(l.record.teacher) || isObj(l.record.student));
   // A run with no teacher request (recorded without teacher mode, or a code fix's) is no training data: only counted.
   if (!requests.some(taught))
@@ -724,6 +763,88 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       'unapproved_teacher',
       untaught.no,
       'Every request of the run must go to one open model that teaches (an OpenAI or Anthropic answer never trains a student).'
+    );
+  // A question goes only to the open model standing in for the frontier model, named on its record, asked by a call
+  // of a request that offered consult_frontier, with no tools: a frontier model's answer never trains a student.
+  const byIndex = new Map(requests.filter(taught).map((l) => [num(l.record.requestIndex), l]));
+  const strayConsult = consults.find((l) => {
+    const standIn = l.record.standIn;
+    const parent = byIndex.get(num(l.record.parentRequestIndex));
+    const request = isObj(l.record.request) ? l.record.request : {};
+    return (
+      !isApprovedEndpoint(standIn) ||
+      l.record.provider !== 'local' ||
+      l.record.model !== standIn.model ||
+      request.model !== standIn.model ||
+      (Array.isArray(request.tools) && request.tools.length > 0) ||
+      !str(l.record.toolCallId) ||
+      !parent ||
+      !isObj(parent.record.teacher) ||
+      parent.record.teacher.frontierAccess !== true
+    );
+  });
+  if (strayConsult)
+    runFinding(
+      'unapproved_teacher',
+      strayConsult.no,
+      'A consultation must go to an open model standing in for the frontier model, from a request that offered consult_frontier (a frontier model’s answer never trains a student).'
+    );
+  // Each consultation answers a consult_frontier call of the turn it names, and each answer a run read was recorded
+  // as a consultation: an answer with no record of where it came from (a record lost, or a recording edited) is no
+  // training data.
+  const askedBy = new Map<string, number>();
+  for (const l of lines)
+    if (l.record.type === 'response' && l.record.call === 'turn' && isObj(l.record.reply) && Array.isArray(l.record.reply.toolCalls))
+      for (const c of l.record.reply.toolCalls)
+        if (isCall(c) && c.name === 'consult_frontier') {
+          const index = num(l.record.requestIndex);
+          if (index !== undefined) askedBy.set(c.id, index);
+        }
+  const answered = new Map<string, string>();
+  for (const l of requests) {
+    const items = isObj(l.record.request) ? readItems(l.record.request.items) : null;
+    for (const it of items ?? [])
+      if (it.kind === 'tool_result' && askedBy.has(it.callId) && consultAnswered(it.content)) answered.set(it.callId, it.content);
+  }
+  const consultIds = new Set(consults.map((l) => str(l.record.toolCallId)));
+  // A consultation is answered only by a finished reply from an approved open model: its words, by request index.
+  const replies = new Map<number | undefined, string>();
+  for (const l of lines)
+    if (
+      l.record.type === 'response' &&
+      l.record.call === 'frontier_consult' &&
+      isApprovedEndpoint(l.record.standIn) &&
+      isObj(l.record.reply) &&
+      l.record.reply.type === 'done' &&
+      typeof l.record.reply.text === 'string'
+    )
+      replies.set(num(l.record.requestIndex), l.record.reply.text.trim());
+  const consultResponded = new Set(replies.keys());
+  // The answer the run was given is the reply recorded: its opening words, as the result serializes them (a result too
+  // long to send whole is cut, so only the start is compared).
+  const misquoted = consults.find((l) => {
+    const content = answered.get(str(l.record.toolCallId) ?? '');
+    const reply = replies.get(num(l.record.requestIndex));
+    return content !== undefined && reply !== undefined && !content.includes(JSON.stringify(reply.slice(0, 120)).slice(1, -1));
+  });
+  const unmatched = consults.find((l) => {
+    const id = str(l.record.toolCallId);
+    return !id || askedBy.get(id) !== num(l.record.parentRequestIndex);
+  });
+  const unrecorded = [...answered.keys()].find((id) => !consultIds.has(id));
+  const unanswered = consults.find(
+    (l) => answered.has(str(l.record.toolCallId) ?? '') && !consultResponded.has(num(l.record.requestIndex))
+  );
+  // One budget a run: the launch names it, so two in one recording is no run the app made.
+  const budgets = new Set(
+    requests.filter((l) => taught(l) && isObj(l.record.teacher)).map((l) => levelOf(l.record.teacher as Record<string, unknown>))
+  );
+  if (budgets.size > 1) runFinding('unapproved_teacher', lines[0].no, 'Every request of a run must have the same frontier budget.');
+  if (unmatched || unrecorded || unanswered || misquoted)
+    runFinding(
+      'unapproved_teacher',
+      (unmatched ?? unanswered ?? misquoted)?.no ?? lines[0].no,
+      'Every answer to consult_frontier must be recorded as a consultation of the call that asked it, and every consultation must answer such a call.'
     );
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
   const resultOf = (l: Line) => (isObj(l.record.message) && isObj(l.record.message.result) ? l.record.message.result : {});
@@ -1052,6 +1173,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         conversationId,
         runId,
         studentModel: str(first.teacher.studentModel) ?? studentModel(target),
+        frontierAccess: first.teacher.frontierAccess === true,
+        frontierLevel: levelOf(first.teacher),
         toolsDigest: first.toolsDigest,
         outcome,
         steps: kept.length,
@@ -1144,6 +1267,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
+        // Whether any step had a frontier model to ask, and the open model that answered in its place when one did.
+        frontierAccess: kept.some((t) => t.teacher.frontierAccess === true),
+        frontierLevel: kept.map((t) => levelOf(t.teacher)).find((l) => l !== null) ?? null,
+        frontierStandIn: standInOf(consults),
         // The open model that taught, and the mode its model is listed for: a strong model's runs and a fast one's apart.
         teacher: isApprovedEndpoint(kept[0].teacher.endpoint)
           ? { host: kept[0].teacher.endpoint.host, model: kept[0].teacher.endpoint.model }
@@ -1193,6 +1320,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       !items ||
       !sent ||
       !tools ||
+      typeof teacher.frontierAccess !== 'boolean' ||
+      // The flag says what the request offered: consult_frontier, to both models, and only to the hosted student.
+      teacher.frontierAccess !== tools.some((t) => t.name === 'consult_frontier') ||
+      teacher.frontierAccess !== sent.some((t) => t.name === 'consult_frontier') ||
+      (teacher.frontierAccess && target !== 'siteorigin') ||
+      // The level is the one the student's own system message told it, and only with access.
+      (teacher.frontierAccess ? !FRONTIER_LEVELS.includes(teacher.frontierLevel as FrontierLevel) : teacher.frontierLevel !== null) ||
+      teacher.frontierLevel !== frontierLevelOf(studentSystem ?? '') ||
       !validGroupTools(teacher) ||
       !PROVENANCE.every((k) => Array.isArray(teacher[k]) && teacher[k].every((g) => typeof g === 'string'))
     )
@@ -1363,6 +1498,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         target,
         toolMode: str(teacher.toolMode) ?? '',
         focused: teacher.focused === true,
+        frontierAccess: teacher.frontierAccess === true,
+        frontierLevel: levelOf(teacher),
         groups: strings(teacher.groups),
         toolsDigest: str(student.toolsDigest) ?? '',
         teacherToolsDigest: str(teacher.toolsDigest) ?? '',

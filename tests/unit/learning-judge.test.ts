@@ -7,6 +7,7 @@ import {
   codedChecks,
   combineVerdict,
   judgeDigest,
+  JUDGE_RUBRIC,
   JUDGE_RUBRIC_VERSION,
   parseVerdict,
   suppliedText,
@@ -20,7 +21,17 @@ import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryE
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
 import { localKeyProblem } from '@shared/local';
-import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, readTeacherEndpoint, teacherModeOf } from '@shared/teacher-endpoints';
+import {
+  DEEPSEEK_FLASH,
+  DEEPSEEK_FLASH_1017_FIREWORKS,
+  DEEPSEEK_FLASH_FIREWORKS,
+  isApprovedEndpoint,
+  KIMI_FIREWORKS,
+  KIMI_TOGETHER,
+  MODE_TEACHERS,
+  readTeacherEndpoint,
+  teacherModeOf
+} from '@shared/teacher-endpoints';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -85,13 +96,16 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
     toolSets: [[]],
     turns,
     meta: {
-      v: 4,
+      v: 6,
       source: { file: 'f.jsonl', firstLine: 1, lastLine: 9 },
       conversationId: 'c_one',
       runId,
       studentModel: 'siteorigin-qwen4-35b-a3b',
       toolMode: 'page',
       focused: false,
+      frontierAccess: false,
+      frontierLevel: null,
+      frontierStandIn: null,
       teacher: { host: 'fireworks', model: KIMI_FIREWORKS },
       teacherMode: 'strong',
       outcome: 'completed',
@@ -104,6 +118,32 @@ const ok = { ok: true, revision: 2 };
 const keep: ModelVerdict = { verdict: 'keep', issues: [], wastedSteps: [], hint: '' };
 
 describe('the judge’s view of a run', () => {
+  it('shows the judge facts at the end of a page the teacher read, even beside a clipped catalogue', () => {
+    const about = { ...ok, route: '/about/', intro: 'x'.repeat(3200), fee: '$350', reply: 'two working days' };
+    const t = trajectory('Add a pricing page.', [
+      {
+        calls: [
+          { name: 'read_page', args: { pageId: 'about' }, result: about },
+          { name: 'read_project', args: { sections: ['catalogue'] }, result: { ...ok, catalogue: 'y'.repeat(5000) } }
+        ]
+      }
+    ]);
+    const digest = judgeDigest(t);
+    expect(digest).toContain(`result of read_page: ${JSON.stringify(about)}`);
+    expect(digest).toMatch(/result of read_project: .*more characters\)/);
+  });
+
+  it('says whether the run had a frontier model to ask, and judges its consultations as part of the run', () => {
+    const t = trajectory('Plan a services section.', [
+      { calls: [{ name: 'consult_frontier', args: { question: 'Which layout?' }, result: { ...ok, answer: 'Three cards.' } }] }
+    ]);
+    expect(judgeDigest(t)).toContain('NO FRONTIER ACCESS');
+    const access = judgeDigest({ ...t, meta: { ...t.meta, frontierAccess: true, frontierLevel: 'low' } });
+    expect(access).toContain('FRONTIER ACCESS (low budget): this run could ask a stronger model');
+    expect(access).toContain('call consult_frontier {"question":"Which layout?"}');
+    expect(JUDGE_RUBRIC).toContain("Judge consult_frontier against the run's frontier budget");
+  });
+
   it('shows the request, each numbered step with its calls and results, and the final reply, with no schemas', () => {
     const t = trajectory('Change the heading to Fresh bread daily.', [
       { calls: [{ name: 'read_page', args: { pageId: 'p_home' }, result: ok }] },
@@ -319,6 +359,113 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
     ]);
     expect(vetoes(marked)).toEqual([]);
+    // A heading the author quotes to have it replaced is already in the site, as the run read it: it isn't copy to write.
+    const replace = trajectory(
+      'Replace the hero heading “Calm, considered spaces for everyday life” with “Thoughtful interiors, designed around the way you live”.',
+      [
+        {
+          calls: [
+            { name: 'read_page', args: { pageId: 'pg_home' }, result: { ok: true, heading: 'Calm, considered spaces for everyday life' } }
+          ]
+        },
+        {
+          calls: [
+            {
+              name: 'apply_operations',
+              args: { operations: [{ value: 'Thoughtful interiors, designed around the way you live' }] },
+              result: ok
+            }
+          ]
+        }
+      ]
+    );
+    expect(vetoes(replace)).toEqual([]);
+    expect(codedChecks(replace)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
+    // A consultant repeating the author's words is no read of the site: unwritten, they are still vetoed.
+    const echoed = trajectory('Make the hero heading “Thoughtful interiors, designed around the way you live”.', [
+      {
+        calls: [
+          {
+            name: 'consult_frontier',
+            args: { question: 'Which heading?' },
+            result: { ok: true, answer: 'Use “Thoughtful interiors, designed around the way you live”.' }
+          }
+        ]
+      },
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Interiors around you' }] }, result: ok }] }
+    ]);
+    expect(vetoes(echoed)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // The new heading is still held to its words.
+    const replacedBadly = trajectory(
+      'Replace the hero heading “Calm, considered spaces for everyday life” with “Thoughtful interiors, designed around the way you live”.',
+      [
+        {
+          calls: [
+            { name: 'read_page', args: { pageId: 'pg_home' }, result: { ok: true, heading: 'Calm, considered spaces for everyday life' } }
+          ]
+        },
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Thoughtful interiors for you' }] }, result: ok }] }
+      ]
+    );
+    expect(vetoes(replacedBadly)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // A page written whole, refused for one section and finished by a repair that sends only that section: written.
+    const failedOnce = { ok: false, error: { code: 'VALIDATION_FAILED', message: 'sections[1].props.icon is not an icon.' } };
+    const repairedPage = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: {
+              slug: 'services',
+              sections: [{ props: { heading: 'Everything your project needs, in one place' } }, { props: { icon: 'home' } }]
+            },
+            result: failedOnce
+          }
+        ]
+      },
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { slug: 'services', repair: true, sections: [{ index: 1, props: { icon: 'house' } }] },
+            result: ok
+          }
+        ]
+      }
+    ]);
+    expect(vetoes(repairedPage)).toEqual([]);
+    // A repair of another page finishes nothing of this one.
+    const otherPage = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { slug: 'services', sections: [{ props: { heading: 'Everything your project needs, in one place' } }] },
+            result: failedOnce
+          }
+        ]
+      },
+      {
+        calls: [
+          { name: 'upsert_page_with_sections', args: { slug: 'about', repair: true, sections: [{ index: 0, props: {} }] }, result: ok }
+        ]
+      }
+    ]);
+    expect(vetoes(otherPage)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // Without the repair, the refused write made nothing.
+    const abandoned = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { sections: [{ props: { heading: 'Everything your project needs, in one place' } }] },
+            result: failedOnce
+          }
+        ]
+      },
+      { calls: [{ name: 'upsert_page_with_sections', args: { sections: [{ props: { heading: 'Our services' } }] }, result: ok }] }
+    ]);
+    expect(vetoes(abandoned)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
     // A page named "As written" asks for nothing word for word.
     const named = trajectory('Shorten the intro on the "As written" page: "We bake every loaf by hand before dawn."', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
@@ -734,36 +881,82 @@ describe('judging an export', () => {
     expect(summary).toMatchObject({ judged: 0, pending: 2 });
   });
 
-  it('teaches with the strong model or the fast one, as the launch chooses, and judges with the strong one', () => {
-    const key = { FIREWORKS_API_KEY: 'fw_test_value' };
-    expect(readTeacherEndpoint(key, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
+  it('teaches with the strong model or the fast one, each on its own host, and judges with the strong one', () => {
+    const key = { FIREWORKS_API_KEY: 'fw_test_value', DEEPSEEK_API_KEY: 'ds_test_value' };
+    // Kimi K3.1 Pro on Fireworks is the strong teacher, and the default; DeepSeek V4.1 Flash 1214 on Fireworks the fast.
+    expect(readTeacherEndpoint(key, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
+      model: KIMI_FIREWORKS,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
+      key: 'fw_test_value'
+    });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' }, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
       model: KIMI_FIREWORKS
     });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
+      model: DEEPSEEK_FLASH_FIREWORKS,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
+      key: 'fw_test_value'
+    });
+    expect(MODE_TEACHERS).toEqual({
+      strong: { host: 'fireworks', model: KIMI_FIREWORKS },
+      fast: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS }
+    });
+    // Each mode needs its host's key.
+    expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks' });
+    expect(
+      readTeacherEndpoint({ DEEPSEEK_API_KEY: 'ds_test_value', SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)
+    ).toHaveProperty('refused', expect.stringContaining('no key for Fireworks'));
+    expect(teacherModeOf({ host: 'together', model: KIMI_TOGETHER })).toBe('strong');
+    expect(teacherModeOf({ host: 'deepseek', model: DEEPSEEK_FLASH })).toBe('fast');
+    // Together serves Kimi alone.
+    expect(isApprovedEndpoint({ host: 'together', model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' })).toBe(false);
+    // A named host teaches with its own model for the mode: Fireworks' fast teacher is DeepSeek V4.1 Flash 1214, and the
+    // 1017 release it replaced still teaches and judges when named.
+    const fireworks = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.fireworks.ai/inference/v1', FIREWORKS_API_KEY: 'fw_test_value' };
+    expect(readTeacherEndpoint(fireworks, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
+    expect(readTeacherEndpoint({ ...fireworks, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
       model: DEEPSEEK_FLASH_FIREWORKS
     });
+    expect(DEEPSEEK_FLASH_FIREWORKS).toBe('accounts/fireworks/models/deepseek-v4p1-flash-1214');
     expect(teacherModeOf({ host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS })).toBe('fast');
-    expect(teacherModeOf({ host: 'fireworks', model: KIMI_FIREWORKS })).toBe('strong');
+    for (const role of ['teacher', 'judge'] as const)
+      expect(isApprovedEndpoint({ host: 'fireworks', model: DEEPSEEK_FLASH_1017_FIREWORKS }, role), role).toBe(true);
     // A model named outright wins over the mode; a mode the host has no model for, or no mode at all, is refused.
     expect(
-      readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS }, 'teacher', localKeyProblem)
-    ).toMatchObject({
-      model: KIMI_FIREWORKS
-    });
+      readTeacherEndpoint(
+        { ...fireworks, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS },
+        'teacher',
+        localKeyProblem
+      )
+    ).toMatchObject({ model: KIMI_FIREWORKS });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'quick' }, 'teacher', localKeyProblem)).toHaveProperty('refused');
     const deepseek = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1', DEEPSEEK_API_KEY: 'ds_test_value' };
-    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
-      model: 'deepseek-flash'
-    });
     expect(readTeacherEndpoint(deepseek, 'teacher', localKeyProblem)).toHaveProperty(
       'refused',
       expect.stringContaining('no strong teacher')
     );
     // The judge is the strong model whatever mode the launch teaches in.
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'judge', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
       model: KIMI_FIREWORKS
     });
+  });
+
+  it('sends a role’s own key only to the host it names, never to the host a mode picks', () => {
+    // A key set for DeepSeek, with a launch whose mode picks Fireworks: Fireworks' own key goes, never the other.
+    const env = { SITEORIGIN_TEACHER_API_KEY: 'ds-own', FIREWORKS_API_KEY: 'fw_test_value', SITEORIGIN_TEACHER_MODE: 'fast' };
+    expect(readTeacherEndpoint(env, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', key: 'fw_test_value' });
+    expect(readTeacherEndpoint({ ...env, FIREWORKS_API_KEY: '' }, 'teacher', localKeyProblem)).toHaveProperty(
+      'refused',
+      expect.stringContaining('no key for Fireworks')
+    );
+    // Named with its host, it is that host's key.
+    expect(
+      readTeacherEndpoint({ ...env, SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1' }, 'teacher', localKeyProblem)
+    ).toMatchObject({ host: 'deepseek', key: 'ds-own' });
   });
 
   it('imports nothing, so the test driver and teacher scripts load it under plain Node', () => {
@@ -774,7 +967,11 @@ describe('judging an export', () => {
 
   it('never sends an OpenAI or Anthropic key to an open model’s host', () => {
     const pasted = `sk-proj-${'x'.repeat(40)}`;
-    const r = readTeacherEndpoint({ SITEORIGIN_JUDGE_API_KEY: pasted }, 'judge', localKeyProblem);
+    const r = readTeacherEndpoint(
+      { SITEORIGIN_JUDGE_BASE_URL: 'https://api.fireworks.ai/inference/v1', SITEORIGIN_JUDGE_API_KEY: pasted },
+      'judge',
+      localKeyProblem
+    );
     expect(r).toHaveProperty('refused', expect.stringContaining('OpenAI or Anthropic'));
     expect(JSON.stringify(r)).not.toContain(pasted);
     expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'judge', localKeyProblem)).toMatchObject({ host: 'fireworks' });

@@ -23,6 +23,9 @@
  * fine-tuned for SiteOrigin Studio) and --context-window the window it plans against. A server on another machine (such as
  * the free hosted fine-tuned tier) is never queried for its models:
  *   npm run eval:agent -- --live --provider local --base-url http://host:8080/v1 --model id --allow-remote --yes
+ * A hosted open model (an OpenAI-compatible host that needs a key) names the variable that holds the key:
+ *   npm run eval:agent -- --live --provider local --base-url https://api.deepseek.com/v1 --model deepseek-flash \
+ *     --allow-remote --api-key-env DEEPSEEK_API_KEY --input-price 0.3 --output-price 1.2 --yes
  *
  * Comparing tiers (#3867): every run also writes a summary (pass rate, invalid ops, scope violations, latency) beside
  * its report, as `<report>.summary.json` or at --summary, tagged with its tier (local, hosted, frontier or scripted,
@@ -126,6 +129,7 @@ async function main(): Promise<number> {
       'base-url': { type: 'string' },
       'tool-mode': { type: 'string' },
       'allow-remote': { type: 'boolean' },
+      'api-key-env': { type: 'string' },
       prompt: { type: 'string' },
       'context-window': { type: 'string' },
       tier: { type: 'string' },
@@ -188,8 +192,17 @@ async function main(): Promise<number> {
   let remote = false;
   if (values.live && !deviceLoader) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
-    if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined))
-      throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
+    if (
+      values.provider !== 'local' &&
+      (values['tool-mode'] !== undefined ||
+        values['allow-remote'] ||
+        values['base-url'] !== undefined ||
+        values['api-key-env'] !== undefined)
+    )
+      throw new Error('--base-url, --tool-mode, --allow-remote and --api-key-env apply only to --provider local.');
+    const keyEnv = values['api-key-env'];
+    const apiKey = keyEnv === undefined ? undefined : process.env[keyEnv]?.trim();
+    if (keyEnv !== undefined && !apiKey) throw new Error(`--api-key-env names ${keyEnv}, which is not set.`);
     const local =
       values.provider === 'local'
         ? await resolveLocalRun({
@@ -197,6 +210,7 @@ async function main(): Promise<number> {
             model: values.model,
             toolMode: values['tool-mode'],
             allowRemote: values['allow-remote'],
+            apiKey,
             prompt: values.prompt,
             contextWindow: values['context-window']
           })

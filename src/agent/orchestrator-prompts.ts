@@ -38,6 +38,7 @@ import { WEBSITE_GUIDANCE } from './website-tools';
 import { hasBrief, withBrief } from './brief';
 import { hasOpenTasks, withTasks } from './task-tools';
 import { PROVIDER_LABELS } from '@shared/turn-model';
+import { CONSULT_GUIDANCE } from './frontier-consult';
 import { checkLocalBaseURL } from '@shared/local';
 import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguages } from '@shared/shell-languages';
@@ -1178,7 +1179,8 @@ function minimalSplit(
       ? [offeredGroups(run.tools.find((t) => t.name === 'request_tools')).includes('page_options') ? PAGE_OPTIONS_HINT : SAMPLE_PRICES]
       : []),
     ...(!ask && describerOf(run) ? [describeShort(describerOf(run)!).trim()] : []),
-    ...(!ask && codeWriterOf(run) ? [codeWriterGuidance(codeWriterOf(run)!, run)] : [])
+    ...(!ask && codeWriterOf(run) ? [codeWriterGuidance(codeWriterOf(run)!, run)] : []),
+    ...(!ask && offered('consult_frontier') ? [CONSULT_GUIDANCE[run.consult ?? 'low']] : [])
   ];
   const stable = `You are SiteOrigin Studio's assistant. <editor_context> shows what is open and selected, the project, and allowedScope, what this request may change.\n${lines.map((l) => `- ${l}`).join('\n')}`;
   const content =
@@ -1279,6 +1281,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean, 
         ? describeShort(describerOf(run)!)
         : '') +
     (run.mode !== 'ask' && codeWriterOf(run) ? `\n\n${codeWriterGuidance(codeWriterOf(run)!, run)}` : '') +
+    (run.mode !== 'ask' && offered('consult_frontier') ? `\n\n${CONSULT_GUIDANCE[run.consult ?? 'low']}` : '') +
     (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') +
     (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') +
     (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') +

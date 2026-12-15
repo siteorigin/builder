@@ -36,20 +36,23 @@ will receive. Pick a target for each recording run. All three use the same edit 
 
 Only open models teach. OpenAI's and Anthropic's terms forbid using their output, or their selection, filtering or
 scoring of data, to train a model like the students, so a frontier model never writes, judges or filters training data.
-The teacher runs on a host that serves the open weights through an OpenAI-compatible API:
+The teacher runs on a host that serves the open weights through an OpenAI-compatible API. Each mode has a host of its
+own, so a launch needs that host's key:
 
-| Host                | `SITEORIGIN_TEACHER_BASE_URL`           | Key                 | Teachers                                                                                                  |
-| ------------------- | --------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
-| Fireworks (default) | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3p1-pro` (default), `accounts/fireworks/models/deepseek-v4p1-flash-1017` |
-| Together            | `https://api.together.xyz/v1`           | `TOGETHER_API_KEY`  | `moonshotai/Kimi-K3.1-Pro`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`                                        |
-| DeepSeek            | `https://api.deepseek.com/v1`           | `DEEPSEEK_API_KEY`  | `deepseek-flash`                                                                                          |
+| Mode               | Teacher                    | Host and key                   | For                                                                                  |
+| ------------------ | -------------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `strong` (default) | Kimi K3.1 Pro              | Fireworks, `FIREWORKS_API_KEY` | Complex tasks: several pages, layout and design work, anything that takes judgment   |
+| `fast`             | DeepSeek V4.1 Flash (1214) | Fireworks, `FIREWORKS_API_KEY` | Simpler tasks: a text change, a setting, a single section, at a fraction of the cost |
 
-A launch teaches in one of two modes, `SITEORIGIN_TEACHER_MODE`:
+A launch picks its mode with `SITEORIGIN_TEACHER_MODE`. DeepSeek halves its prices off-peak (outside 01:00 to 04:00 and
+06:00 to 10:00 UTC on weekdays), so large fast runs belong there. `SITEORIGIN_TEACHER_BASE_URL` names another listed
+host instead, which then teaches with its own model for the mode:
 
-| Mode               | Teacher             | For                                                                                  |
-| ------------------ | ------------------- | ------------------------------------------------------------------------------------ |
-| `strong` (default) | Kimi K3.1 Pro       | Complex tasks: several pages, layout and design work, anything that takes judgment   |
-| `fast`             | DeepSeek V4.1 Flash | Simpler tasks: a text change, a setting, a single section, at a fraction of the cost |
+| Host      | `SITEORIGIN_TEACHER_BASE_URL`           | Key                 | Teachers                                                                                                                  |
+| --------- | --------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Together  | `https://api.together.xyz/v1`           | `TOGETHER_API_KEY`  | `moonshotai/Kimi-K3.1-Pro` (strong)                                                                                       |
+| DeepSeek  | `https://api.deepseek.com/v1`           | `DEEPSEEK_API_KEY`  | `deepseek-flash` (fast; whichever Flash release DeepSeek serves, 1214 since 2026-12-14)                                   |
+| Fireworks | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k3p1-pro` (strong), `accounts/fireworks/models/deepseek-v4p1-flash-1214` (fast), `…-1017` |
 
 Either way the judge filters what it recorded afterwards (below), and each exported trajectory names its `teacher` and
 `teacherMode`. A script that drives the app picks the mode task by task (`teacher.mode` on a driver session).
@@ -96,6 +99,41 @@ profile it was given (`SITEORIGIN_USER_DATA`). The switch is read as the app sta
 the app running with that profile: a second copy hands its window over to the one already open, whose learning mode
 stays as it started.
 
+### Frontier access
+
+The hosted model will sometimes have a stronger frontier model to ask, and usually not: SiteOrigin's AI backend will
+answer the call for an author with AI credits, and most free authors have none. A student must work well both ways, so
+recordings for the `siteorigin` target are made both ways, mostly without it.
+
+`SITEORIGIN_TEACHER_FRONTIER=low` or `=high` records a launch with frontier access at that budget, as an author's AI
+credits will set it. Each Edit run is offered `consult_frontier`, and its system message says its budget and when to
+ask (`CONSULT_GUIDANCE` in `src/agent/frontier-consult.ts`):
+
+| Budget | When the run asks                                                                                                                                                                                                        | Questions a request |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------: |
+| `low`  | Before designing a new code component, composing or redesigning a whole page of several sections, or a site-wide restyle, when the author leaves the design to it.                                                       |                   1 |
+| `high` | Those, and a section redesign left open, a complex reusable component, linked pages or a collection and its layouts, a measured layout problem that survives a fix, or a code problem that survives two different fixes. |                   3 |
+
+At either budget it never asks about a simple edit, a design already specified, facts only the author has, or how to
+use a tool. A question is one self-contained `question` and the project `files` the answer depends on, by project path
+(`siteorigin/pages/<pageId>.json` and the like; a code component's `.svelte` source in Developer mode alone, and only
+the run's own post when it is limited to one); the answer is advice in words, which changes nothing. Without the
+variable, the tool and its guidance are not sent at all. Only the `siteorigin` target has it: a launch that asks for it
+with a local target, or names another value, is refused.
+
+No frontier model answers in a recording: OpenAI's and Anthropic's terms forbid training a competing model on their
+output, and the answer becomes part of the run the student is trained on. Kimi K3.1 Pro on Fireworks stands in for the
+frontier model whatever model teaches the launch, so the launch needs `FIREWORKS_API_KEY` as well as its teacher's key.
+The student learns when a question is worth asking at its budget, what to send with it, and to act on the answer. The
+header says `frontierAccess` and `frontierLevel` and names the model that stood in (`frontierStandIn`); each teacher
+request's `teacher.frontierAccess` says whether it offered the tool and `teacher.frontierLevel` which budget its
+student's system message named; and each question is recorded as a request of its own (`call: "frontier_consult"`,
+with `standIn`, `parentRequestIndex` and `toolCallId`), the question and files as its one user message. The export
+keeps it out of the trained turns, refuses a run whose answers came from anywhere but a listed open model or have no
+record of the call they answer, refuses a flag or budget other than what the request offered, and gives every example,
+router example and trajectory `frontierAccess` and `frontierLevel` to condition training on. The judge reviews each
+run's consultations against its budget.
+
 ### Through the test driver
 
 A script that drives the app with the test driver (`tests/driver/session.ts`) asks for teacher mode in the session's
@@ -104,11 +142,12 @@ options, `new Session({ teacher: { dir, target: 'local-2b', labels } })`: the se
 `fixture`, `provider` and, when one is named, `model`, beside the caller's own labels. `dir` must be absolute, and outside
 the session's run folder and artifacts, which closing the session removes; closing quits the app, which writes its last
 records before it exits. No request to the driver (and so no MCP client) can ask for it, and a session without it is
-never recorded, whatever learning variables the driver's own environment sets.
+never recorded, whatever learning variables the driver's own environment sets. `teacher.frontier: 'low'` or `'high'` records the session with frontier access at that budget (above), for the `siteorigin` target alone; the driver's
+own environment never turns it on.
 
 `npm run test:teacher-smoke` (`scripts/teacher-smoke.mjs`, after `npm run build`) runs one short teacher chat that way
 and checks the file it leaves: its `header`, the run's `request` lines with their `student` and `teacher` blocks, and
-the run's `outcome` last. It uses the teacher (`SITEORIGIN_DRIVER_LIVE=1` and `FIREWORKS_API_KEY`, or another host's variables from the table
+the run's `outcome` last. It uses the teacher (`SITEORIGIN_DRIVER_LIVE=1` and `FIREWORKS_API_KEY`, with `--mode fast` for the fast teacher, or another host's variables from the tables
 above), which costs money; `--scripted` runs it free with no key, and checks that the launch then sends nothing and
 records no request. A driver session passes the teacher's variables and key to its app only with
 `SITEORIGIN_DRIVER_LIVE=1` and `teacher` set, and treats the key as a secret it keeps out of every reply. A session's
@@ -134,6 +173,44 @@ system message and schemas alongside the actual request. A provider's shorter re
 `SITEORIGIN_TEACHER_NOTE` gives the teacher a note at launch, added to its system message and never to the student's,
 so it is never in the training data: the hint the judge gives when it sends a run back to be tried again (below). The
 note goes with every chat of the launch, so give each rerun a launch (or driver session) of its own.
+
+### Recording a batch
+
+`npm run learning:batch` records goals in teacher mode, each in its own driver session, and takes them through export
+and judging. It takes a task file (a JSON array) or one goal on the command line (`--id`, `--text`, `--mode`, and
+optionally `--frontier`, `--situation`, `--ask`, `--answer`). Each task gives an `id`, the author's `text`, the `mode`
+that picks its teacher (`fast` or `strong`), and optionally `target`, `frontier` (`low` or `high`), `situation`, `ask`
+(Ask mode), `answers` (what the author says, in order, to each question the run asks: an answer that matches one of the
+question's choices clicks it) and `fixture` (`business-v1`). Without `--live` it prints which open model teaches each
+task, the judge and the frontier stand-in, and sends nothing; with `--live`, after `npm run build`, with
+`SITEORIGIN_DRIVER_LIVE=1` and each host's key, it runs the tasks one at a time, exports the recordings, has the judge
+review every run not judged yet, and exports again with the verdicts.
+
+The runs go in a collection, `.tmp/teacher-runs/<time>-<name>-<random>/`, marked by its `collection.json` (its
+target) and worked on by one command at a time (`collection.lock`). `--append <collection>` adds to one made before, as
+another attempt at a goal it holds (another teacher, another budget, or the judge's hint from its `retry-tasks.json`,
+the only notes it accepts; at most three attempts a goal, not counting the machinery's failures) or as new goals.
+`--from <file> --task <id>` runs a request `learning:tasks` wrote, by reference, so its words are never retyped.
+`--append <collection> --finalize` runs nothing: it judges what is left and makes the exports again, after a stopped
+command or a host that failed. Each attempt prints a `RESULT` line: its outcome, the run's reply and changes, its
+questions, how often it consulted the frontier model, the project as it left it (`project.summary`, saved in
+`projects/`: no screenshots are taken while a key is loaded), whether the export could use it, whether it was kept,
+and the verdict as the export applied it, with the judge's hint. The collection holds `tasks.json`, `runs.json` (every
+attempt, written before each starts), `recordings/`, `projects/`, `candidates/` and `judged/` (made again from all the
+recordings each time, and swapped in only once whole), `verdicts.jsonl`, `retry-tasks.json` and `summary.json`. A
+shell's `SITEORIGIN_TEACHER_MODE`, `SITEORIGIN_TEACHER_BASE_URL` or `SITEORIGIN_TEACHER_MODEL` is refused or ignored,
+since each task names its own mode.
+
+### Writing the requests
+
+A task's request and answers become the author's turns a student is trained on, so an open model writes them, never
+OpenAI's or Anthropic's. `npm run learning:tasks -- --situations <name,…> --count <n> --live` has Kimi K3.1 Pro on
+Fireworks write `n` requests for each situation in `scripts/learning/situations.ts` (a page designed, a section
+redesigned, a reusable component, a simple edit and so on), grounded in what the fixture holds, into a task file in
+`.tmp/teacher-tasks/`: each with its situation's teacher mode and no frontier access, for the operator to allocate.
+The operator's procedure, for an AI model driving all of this, is the `teacher-data` skill
+(`.agents/skills/teacher-data/`): it chooses goals, teachers and budgets and tries again when a goal fails, and never
+writes request text or decides which runs are kept.
 
 ## What a file holds
 
@@ -170,13 +247,15 @@ have been sent instead, made from the same project state, tools, scope and brief
 | `student.stableSystem`      | How many of its characters, from the start, stay the same while the run works (as `request.stableSystem` says of the teacher's).                                                                                                                                                                                                            |
 | `student.tools`             | The chosen student's tools for the request: the same tools as `request.tools`, in the same order and with the same short descriptions, except that their parameters carry no descriptions (the teacher's do), and its `request_tools`, in a shorter description, names the groups it offers without saying what they are for.               |
 | `student.toolsDigest`       | The digest of `student.tools`, made as `teacher.toolsDigest` is.                                                                                                                                                                                                                                                                            |
-| `teacher.v`                 | The version of this block, `4`: raised whenever its fields, or what they mean, change.                                                                                                                                                                                                                                                      |
+| `teacher.v`                 | The version of this block, `6`: raised whenever its fields, or what they mean, change.                                                                                                                                                                                                                                                      |
 | `teacher.endpoint`          | The open model that taught: `host` (`fireworks`, `together` or `deepseek`) and `model`. Never its key. The header's `teacherEndpoint` names it too.                                                                                                                                                                                         |
 | `teacher.noted`             | `true` when the teacher was given a note (`SITEORIGIN_TEACHER_NOTE`).                                                                                                                                                                                                                                                                       |
 | `teacher.target`            | The target name from the table above.                                                                                                                                                                                                                                                                                                       |
 | `teacher.studentModel`      | The corresponding student ID.                                                                                                                                                                                                                                                                                                               |
 | `teacher.toolMode`          | The run's tool mode: `page`, `site`, `selection`, `ask`, `layout`, `entry`, `source`, `definition` or `general`.                                                                                                                                                                                                                            |
 | `teacher.focused`           | Whether only the small tool set was offered.                                                                                                                                                                                                                                                                                                |
+| `teacher.frontierAccess`    | Whether the request offered `consult_frontier` (Frontier access, above).                                                                                                                                                                                                                                                                    |
+| `teacher.frontierLevel`     | The budget its student's system message named, `low` or `high`, or null without access.                                                                                                                                                                                                                                                     |
 | `teacher.groups`            | The tool groups open for the request, sorted, whatever opened them.                                                                                                                                                                                                                                                                         |
 | `teacher.operationGroups`   | When operations are grouped, the group that opens each optional operation type in this scope. This is recording metadata. The model sees only the schemas it can use.                                                                                                                                                                       |
 | `teacher.wordsOpenedGroups` | Of those, the ones the request's words opened, sorted: none in teacher mode.                                                                                                                                                                                                                                                                |

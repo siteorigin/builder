@@ -498,12 +498,14 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 4,
+        v: 6,
         target: 'siteorigin',
         endpoint: TEACHER_ID,
         studentModel: 'siteorigin-qwen4-35b-a3b',
         toolMode: 'site',
         focused: false,
+        frontierAccess: false,
+        frontierLevel: null,
         groups: i === 0 ? [] : ['collection_schema'],
         operationGroups: expect.objectContaining({ 'node.setStyle': 'advanced_styles', 'node.rename': 'structure' }),
         toolsDigest: toolsDigest(t.tools),
@@ -838,7 +840,7 @@ describe('teacher mode at launch (#4919)', () => {
         labels: { run: '1' },
         problems: [],
         teacher: 'siteorigin',
-        endpoint: { ...TEACHER_ID, baseURL: 'https://api.fireworks.ai/inference/v1', key: 'fw-test-key' }
+        endpoint: { host: 'fireworks', model: KIMI_FIREWORKS, baseURL: 'https://api.fireworks.ai/inference/v1', key: 'fw-test-key' }
       } satisfies LearningConfig);
       const { recorder, said } = launch(env, [SWITCH], automated);
       expect(recorder).toMatchObject({ dir: resolve(dir), teacher: 'siteorigin' });
@@ -851,7 +853,12 @@ describe('teacher mode at launch (#4919)', () => {
       learning: recorder
     });
     const records = lines(dir);
-    expect(records[0]).toMatchObject({ type: 'header', teacher: 'siteorigin', teacherEndpoint: TEACHER_ID, labels: { run: '1' } });
+    expect(records[0]).toMatchObject({
+      type: 'header',
+      teacher: 'siteorigin',
+      teacherEndpoint: { host: 'fireworks', model: KIMI_FIREWORKS },
+      labels: { run: '1' }
+    });
     expect(records.find((r) => r.type === 'request')).toMatchObject({ teacher: { target: 'siteorigin', endpoint: TEACHER_ID } });
     expect(records.find((r) => r.type === 'user')?.message?.text).toBe('Say hello to [REDACTED]');
     // The key is the main process's alone: it is in no record.

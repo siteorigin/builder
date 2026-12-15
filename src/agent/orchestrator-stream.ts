@@ -101,10 +101,11 @@ export async function streamStep(
         failed = { type: 'error', code: 'network', message: OFFLINE_RUN };
         break;
       }
+      attempt.turnRequest = ++attempt.requests;
       const learnCall: CallContext = {
         call: 'turn',
         provider: ad.provider,
-        requestIndex: ++attempt.requests,
+        requestIndex: attempt.turnRequest,
         step: attempt.turns,
         attempt: tries
       };

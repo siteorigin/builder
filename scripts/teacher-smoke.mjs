@@ -8,12 +8,13 @@
 // for the conversation, outside the project, whose `header` names the teacher target and the session, whose `request`
 // lines are the run's, and whose last line is the run's `outcome`, with the status the chat showed.
 //
-// Only an open model teaches (@shared/teacher-endpoints): Kimi K3.1 Pro on Fireworks unless SITEORIGIN_TEACHER_BASE_URL
+// Only an open model teaches (@shared/teacher-endpoints): Kimi K3.1 Pro on Fireworks (strong) or DeepSeek V4.1 Flash 1214 on Fireworks (fast) unless SITEORIGIN_TEACHER_BASE_URL
 // and SITEORIGIN_TEACHER_MODEL name another that is listed. Its request must carry the student's system message and the
 // `teacher` block naming it. That needs a real provider, which costs money, so this is never part of `npm test` or
 // `npm run test:e2e`: run it on purpose, after `npm run build`, with the key and the driver's live opt-in:
 //
 //   SITEORIGIN_DRIVER_LIVE=1 FIREWORKS_API_KEY=… npm run test:teacher-smoke
+//   SITEORIGIN_DRIVER_LIVE=1 DEEPSEEK_API_KEY=… npm run test:teacher-smoke -- --mode fast
 //   npm run test:teacher-smoke -- --scripted     # free: a teacher launch given no key (no live opt-in) must send
 //                                                # nothing and record no request, rather than ask another model
 //
@@ -206,7 +207,9 @@ for (const r of requests) {
   assert.equal(r.model, TEACHER.model);
   assert.ok(typeof r.student?.system === 'string' && r.student.system.trim(), "the request carries the student's system message");
   assert.ok(typeof r.request?.system === 'string' && r.request.system !== r.student.system, 'the teacher was sent its own');
-  assert.equal(r.teacher?.v, 4);
+  assert.equal(r.teacher?.v, 6);
+  assert.equal(r.teacher?.frontierAccess, false, 'a launch without frontier access offers no consult_frontier');
+  assert.equal(r.teacher?.frontierLevel, null);
   assert.deepEqual(r.teacher?.endpoint, { host: TEACHER.host, model: TEACHER.model });
   assert.equal(r.teacher?.target, opts.target);
   assert.equal(r.teacher?.studentModel, studentModel(opts.target));

@@ -66,6 +66,7 @@ import { INSPECT_WEBSITE_ARGS } from './website-tools';
 import { DESCRIBE_IMAGE_ARGS } from './describe-tool';
 import { INSPECT_VARIATION_ARGS } from './variation-tool';
 import { WRITE_COMPONENT_CODE_ARGS } from './code-writer';
+import { CONSULT_FRONTIER_ARGS } from './frontier-consult';
 import { UPDATE_THEME_COMPONENT_ARGS, UPDATE_THEME_RELEASE_ARGS } from './theme-update';
 
 const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() });
@@ -560,6 +561,7 @@ export const TOOL_ARGS = {
   describe_image: DESCRIBE_IMAGE_ARGS,
   inspect_variation: INSPECT_VARIATION_ARGS,
   write_component_code: WRITE_COMPONENT_CODE_ARGS,
+  consult_frontier: CONSULT_FRONTIER_ARGS,
   create_download: z.object({
     filename: z.string().min(1).max(200).describe('The name to offer it under, without a folder: its extension comes from format.'),
     format: z.enum(DOWNLOAD_FORMATS).describe('md (Markdown), csv, json or txt (plain text).'),

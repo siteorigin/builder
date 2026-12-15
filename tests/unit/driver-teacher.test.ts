@@ -131,6 +131,22 @@ describe("a teacher session's open model (#4919)", () => {
     expect(parseTeacher({ ...teacher, note: 'x'.repeat(2000) }).note).toHaveLength(2000);
   });
 
+  it('records the hosted model with frontier access only when the session asks, never from the shell', () => {
+    const on = sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, frontier: 'high' }), base: ambient });
+    expect(on.env.SITEORIGIN_TEACHER_FRONTIER).toBe('high');
+    expect(
+      sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, frontier: 'low' }), base: ambient }).env.SITEORIGIN_TEACHER_FRONTIER
+    ).toBe('low');
+    // A shell that exports it passes nothing on: the session's own option alone asks for it.
+    const shell = { ...ambient, SITEORIGIN_DRIVER_LIVE: '1', SITEORIGIN_TEACHER_FRONTIER: 'high' };
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher }), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
+    // Only the hosted model has it.
+    for (const target of ['local-2b', 'local-0.8b'] as const)
+      expect(() => parseTeacher({ ...teacher, target, frontier: 'low' }), target).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(() => parseTeacher({ ...teacher, frontier: true as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+  });
+
   it('teaches in the mode the session chooses, and in no mode it does not know', () => {
     expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'fast' }), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBe(
       'fast'

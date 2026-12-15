@@ -69,6 +69,16 @@ describe('resolveLocalRun', () => {
     });
     expect(calls).toBe(0);
   });
+
+  it('sends a key only to a server on another machine, over HTTPS', async () => {
+    await expect(resolveLocalRun({ baseURL: server.baseURL, model: 'm', apiKey: 'host-key' })).rejects.toThrow(/another machine/);
+    await expect(
+      resolveLocalRun({ baseURL: 'http://models.invalid/v1', model: 'm', allowRemote: true, apiKey: 'host-key' })
+    ).rejects.toThrow(/only over HTTPS/);
+    const run = await resolveLocalRun({ baseURL: 'https://models.invalid/v1', model: 'm', allowRemote: true, apiKey: 'host-key' });
+    expect(run.remote).toBe(true);
+    expect(server.requests).toHaveLength(0);
+  });
 });
 
 describe('the benchmark uses the capability profile', () => {
@@ -181,6 +191,32 @@ describe('eval:agent --device-loader', () => {
     expect(readFileSync(log, 'utf8')).toBe('load dispose');
     expect(server.requests).toEqual([]);
   }, 60000);
+});
+
+describe('eval:agent --api-key-env', () => {
+  const remote = ['--live', '--provider', 'local', '--base-url', 'https://models.invalid/v1', '--model', 'm', '--allow-remote'];
+
+  it('refuses a variable that is not set, and names it', async () => {
+    const r = await cli([...remote, '--api-key-env', 'SO_EVAL_TEST_KEY'], { ...NO_KEYS, SO_EVAL_TEST_KEY: '' });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/SO_EVAL_TEST_KEY, which is not set/);
+  });
+
+  it('takes the key from the variable and still sends nothing without --yes', async () => {
+    const r = await cli([...remote, '--cases', 'copy-edit-hero-heading', '--api-key-env', 'SO_EVAL_TEST_KEY'], {
+      ...NO_KEYS,
+      SO_EVAL_TEST_KEY: 'host-key-value'
+    });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/Nothing was sent/);
+    expect(`${r.stdout}${r.stderr}`).not.toContain('host-key-value');
+  });
+
+  it('applies only to --provider local', async () => {
+    const r = await cli(['--live', '--provider', 'openai', '--model', 'gpt-6.2-sol', '--api-key-env', 'SO_EVAL_TEST_KEY'], NO_KEYS);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/apply only to --provider local/);
+  });
 });
 
 describe('eval:agent --provider local', () => {

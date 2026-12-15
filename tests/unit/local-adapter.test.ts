@@ -2589,6 +2589,7 @@ describe('hosted open models (teacher.ts)', () => {
   it('profiles hosted DeepSeek, Kimi and GLM by the names their hosts give them', () => {
     for (const id of [
       DEEPSEEK,
+      'accounts/fireworks/models/deepseek-v4p1-flash-1214',
       'deepseek-flash',
       'deepseek-ai/DeepSeek-V4.1-Flash-1017',
       'accounts/fireworks/models/kimi-k3p1-pro',

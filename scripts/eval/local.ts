@@ -18,6 +18,8 @@ export interface LocalRunFlags {
   model?: string;
   toolMode?: string;
   allowRemote?: boolean;
+  /** A key for a hosted server (an open model's host, such as DeepSeek or Fireworks), sent as a bearer token. */
+  apiKey?: string;
   /**
    * The system message the model is sent, over its profile's: `minimal` runs a model fine-tuned for SiteOrigin Studio (#3862)
    * lean, such as the hosted fine-tuned tier, whose name no profile knows.
@@ -56,7 +58,17 @@ export async function resolveLocalRun(
     if (!found.models.length) throw new Error('The local server has no models loaded.');
     model = found.models[0];
   }
-  const endpoint = { baseURL: url.url, model, allowRemote, toolMode, ...(contextWindow ? { contextWindow } : {}) };
+  if (flags.apiKey !== undefined && !url.remote) throw new Error('A key is sent only to a server on another machine (--allow-remote).');
+  if (flags.apiKey !== undefined && !url.url.startsWith('https://'))
+    throw new Error('A key is sent only over HTTPS: give the server an https:// address.');
+  const endpoint = {
+    baseURL: url.url,
+    model,
+    allowRemote,
+    toolMode,
+    ...(contextWindow ? { contextWindow } : {}),
+    ...(flags.apiKey ? { apiKey: flags.apiKey } : {})
+  };
   const profile = flags.prompt ? { ...localModelProfile(model), prompt: flags.prompt as PromptProfile } : undefined;
   return {
     model,

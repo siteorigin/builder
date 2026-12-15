@@ -93,6 +93,7 @@ import { type MAP_WEBSITE_ARGS, runMapWebsite } from './site-map-tool';
 import { type REPLACE_TEXT_ARGS, runReplaceText, runSearchContent, type SEARCH_CONTENT_ARGS } from './content-tools';
 import { runInspectWebsite } from './website-tools';
 import { type DESCRIBE_IMAGE_ARGS, runDescribeImage } from './describe-tool';
+import { type ConsultFrontierArgs, runConsultFrontier } from './frontier-consult';
 import { runInspectVariation, type InspectVariationArgs } from './variation-tool';
 import { runWriteComponentCode, type WriteComponentCodeArgs } from './code-writer';
 import {
@@ -275,6 +276,9 @@ async function runTool(
       return runWriteComponentCode(args as WriteComponentCodeArgs, host, callId, (tool, landed) =>
         runTool(tool, JSON.stringify(landed), host, callId, revision)
       );
+    // A question to a frontier model, or the open model standing in for one in a teacher run: advice, never an edit.
+    case 'consult_frontier':
+      return runConsultFrontier(args as ConsultFrontierArgs, host, callId);
     case 'propose_design_directions':
       return proposeDesignDirections(args as z.infer<(typeof TOOL_ARGS)['propose_design_directions']>, host);
     case 'create_download':

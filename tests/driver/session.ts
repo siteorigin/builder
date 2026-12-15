@@ -218,10 +218,17 @@ export interface TeacherCapture {
    */
   note?: string;
   /**
-   * How it teaches (@shared/teacher-endpoints TeacherMode): `strong` (Kimi K3.1 Pro, the default) for a complex task,
-   * `fast` (DeepSeek V4.1 Flash) for a simple one. The script that drives the session chooses, task by task.
+   * How it teaches (@shared/teacher-endpoints TeacherMode): `strong` (Kimi K3.1 Pro on Together, the default) for a
+   * complex task, `fast` (DeepSeek V4.1 Flash on DeepSeek's own API) for a simple one. The script that drives the session chooses, task by task.
    */
   mode?: TeacherMode;
+  /**
+   * Record the hosted model with frontier access at this budget (@agent/frontier-consult): consult_frontier is offered,
+   * answered by Kimi K3.1 Pro on Fireworks standing in for the frontier model (FIREWORKS_API_KEY), and the run is told to
+   * ask only for a few kinds of work (`low`) or for more (`high`). Only for the `siteorigin` target; most recordings go
+   * without it, so the student learns to work alone. Never one the driver's shell exports.
+   */
+  frontier?: 'low' | 'high';
 }
 
 /**
@@ -274,12 +281,17 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
   const note = teacher.note?.trim();
   if (teacher.mode !== undefined && !TEACHER_MODES.includes(teacher.mode))
     throw new DriverError('BAD_REQUEST', `Choose teacher.mode from ${TEACHER_MODES.join(', ')}.`);
+  if (teacher.frontier !== undefined && teacher.frontier !== 'low' && teacher.frontier !== 'high')
+    throw new DriverError('BAD_REQUEST', 'teacher.frontier is the frontier budget: low or high.');
+  if (teacher.frontier && (teacher.target ?? TEACHER_TARGET) !== 'siteorigin')
+    throw new DriverError('BAD_REQUEST', 'Only the hosted model (teacher.target "siteorigin") is recorded with frontier access.');
   return {
     dir: resolved,
     labels,
     ...(teacher.target ? { target: teacher.target } : {}),
     ...(note ? { note } : {}),
-    ...(teacher.mode ? { mode: teacher.mode } : {})
+    ...(teacher.mode ? { mode: teacher.mode } : {}),
+    ...(teacher.frontier ? { frontier: teacher.frontier } : {})
   };
 }
 
@@ -372,6 +384,8 @@ export function sessionLaunch(
   if (teacher.note) env.SITEORIGIN_TEACHER_NOTE = teacher.note;
   // The session's own mode wins over the driver's; with neither, the app's default (strong).
   if (teacher.mode) env.SITEORIGIN_TEACHER_MODE = teacher.mode;
+  // Frontier access is the session's alone, set only by its own options (TEACHER_ENV_PASSED never carries it).
+  if (teacher.frontier) env.SITEORIGIN_TEACHER_FRONTIER = teacher.frontier;
   Object.assign(env, {
     SITEORIGIN_LEARNING: '1',
     SITEORIGIN_LEARNING_DIR: teacher.dir,

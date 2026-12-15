@@ -123,6 +123,8 @@ class Run {
               studentModel: SITEORIGIN_AI_MODEL.id,
               toolMode: 'site',
               focused: true,
+              frontierAccess: false,
+              frontierLevel: null,
               groups: opts.groups ?? [],
               toolsDigest: toolsDigest(sent),
               wordsOpenedGroups: [],
@@ -438,6 +440,14 @@ describe('hosted teacher export (#4922)', () => {
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
     // Nor one of the second, whose student tools kept their parameters' descriptions (#5499).
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 2 } }))).toEqual(['unsupported_teacher_record']);
+    // Nor one of the fourth, which never said whether the run could consult a frontier model.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 4, frontierAccess: undefined } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierAccess: 'no' } }))).toEqual(['unsupported_teacher_record']);
+    // A level its system message doesn't carry, and a run of two budgets.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierLevel: 'high' } }))).toEqual([
+      'unapproved_teacher',
+      'unsupported_teacher_record'
+    ]);
     for (const k of ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups'])
       expect(
         changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),

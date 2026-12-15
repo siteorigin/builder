@@ -131,6 +131,8 @@ export const DESCRIBE_TOOLS: ToolName[] = ['describe_image'];
 export const VARIATION_TOOLS: ToolName[] = ['inspect_variation'];
 /** A component's code written by the frontier model (#4923): offered by toolsForRun to a hosted run that may hand it on. */
 const CODE_WRITER_TOOLS: ToolName[] = ['write_component_code'];
+/** A question to a frontier model: offered by toolsForRun to a hosted run with frontier access (frontier-consult.ts). */
+export const CONSULT_TOOLS: ToolName[] = ['consult_frontier'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 export const TASK_TOOLS = new Set<ToolName>([
   'read_builder_help',
@@ -153,6 +155,7 @@ export const TASK_TOOLS = new Set<ToolName>([
   ...DESCRIBE_TOOLS,
   ...VARIATION_TOOLS,
   ...CODE_WRITER_TOOLS,
+  ...CONSULT_TOOLS,
   'locate_field',
   'open_page',
   'request_tools',

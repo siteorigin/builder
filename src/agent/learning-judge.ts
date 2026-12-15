@@ -12,7 +12,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 5;
+export const JUDGE_RUBRIC_VERSION = 8;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -83,7 +83,7 @@ export function trajectoryDigest(t: TrajectoryExample): string {
 }
 
 /** A tool that only reads: the rest change the site, and a judge is shown them whole. */
-const READS = /^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/;
+const READS = /^(?:read|search|inspect|list|validate|request_tools|describe|check|get|consult)_?/;
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (${text.length - max} more characters)`);
 const contentText = (m: WireMessage): string => {
   const c = (m as { content?: unknown }).content;
@@ -141,7 +141,10 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
   const names = new Map<string, string>();
   const out: string[] = [
     `STUDENT: ${t.meta.studentModel}. SCOPE (tool mode): ${t.meta.toolMode || 'unknown'}${t.meta.focused ? ', focused on a selection' : ''}. RUN ENDED: ${t.meta.outcome}.`,
-    'Edits outside the scope were not possible for this run: a reply that asks for wider scope is right when the request needs it, and wrong when it does not.'
+    'Edits outside the scope were not possible for this run: a reply that asks for wider scope is right when the request needs it, and wrong when it does not.',
+    t.meta.frontierAccess
+      ? `FRONTIER ACCESS (${t.meta.frontierLevel ?? 'unknown'} budget): this run could ask a stronger model questions with consult_frontier (advice only, which changes nothing).`
+      : 'NO FRONTIER ACCESS: this run had no stronger model to ask, and had to work alone.'
   ];
   let requestAt = 0;
   for (let i = firstTurn - 1; i > 0; i--)
@@ -184,7 +187,10 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
       }
     } else if (m.role === 'tool') {
       const id = (m as { tool_call_id?: string }).tool_call_id ?? '';
-      out.push(`    result of ${names.get(id) || 'call'}: ${clip(contentText(m), 2500)}`);
+      const name = names.get(id) || 'call';
+      const result = contentText(m);
+      // The end of a page can be the only source of a price or a promise: read_page is bounded by the tool already.
+      out.push(`    result of ${name}: ${name === 'read_page' ? result : clip(result, 2500)}`);
     } else if (m.role === 'user') out.push(`(the app added) ${clip(contentText(m), 800)}`);
   }
   const final = [...t.messages].reverse().find((m) => m.role === 'assistant' && contentText(m).trim());
@@ -233,6 +239,16 @@ Judge against these, in order:
 7. weak_result: the outcome is valid but clearly poorer than an obvious better approach (the wrong component for the
    job, everything dumped in one section, inconsistent styling, a layout a designer would reject).
 8. incomplete: the run stopped before finishing the request.
+
+Judge consult_frontier against the run's frontier budget, which the digest names. With no access, expect no
+consultation. At low, expect one consultation before an original code component design, a whole-page composition or a
+site-wide restyle the author left to the run. At high, also expect one for a substantial section redesign, a complex
+reusable component, a coordinated multi-page or collection design, a measured layout defect surviving a fix, or the
+same code problem surviving two different fixes. A specified design or a simple edit needs none, at any budget. A good
+question states the author's goal and the decision or failure, sends the relevant files, and leads to advice weighed
+against the request. Mark unnecessary, vague, repeated or poorly informed calls as wasted steps. Flag a missed
+qualifying consultation as a weak result when it materially hurts the work. Never excuse invented facts, changed
+supplied copy, scope creep or unverified claims because the consultant suggested them.
 
 Verdict:
 - keep: none of 1-5 or 8 applies, and 7 is absent or trivial. Wasted steps are listed and will not be trained.
@@ -322,7 +338,12 @@ const normal = (s: string) =>
 
 /** An error a failed call returned, as the judge and the checks weigh it: the environment's, the model's, or unknown. */
 export function failureKind(result: string): 'environment' | 'avoidable' | 'unknown' {
-  if (/no live preview|preview (?:is|was) not running|preview that is not running|could not run|not available in this/i.test(result))
+  // A frontier model that could not answer (@agent/frontier-consult) is the environment's failure, not the run's.
+  if (
+    /no live preview|preview (?:is|was) not running|preview that is not running|could not run|not available in this|frontier model could not answer/i.test(
+      result
+    )
+  )
     return 'environment';
   if (/"code"\s*:\s*"(?:INVALID_ARGUMENT|VALIDATION_FAILED|SCOPE_MISMATCH|UNKNOWN_TOOL|INVALID_JSON|NOT_FOUND)"/.test(result))
     return 'avoidable';
@@ -334,8 +355,10 @@ export function failureKind(result: string): 'environment' | 'avoidable' | 'unkn
  * leaves no doubt; anything a request's wording leaves open is a note, a fact the judge weighs with the rest.
  *
  * - Text the author supplied to be used as written (a fenced block, or a quotation of six words or more) that appears in
- *   none of the calls that wrote to the site: a veto when the request asks for no rewrite outside that text (or asks for
- *   it word for word), a note otherwise.
+ *   none of the calls that wrote to the site (a failed write that a later `repair: true` call for the same draft
+ *   finished included): a veto when the request asks for no rewrite outside that text (or asks for it word for word), a
+ *   note otherwise. Quoted text the run read on the site already and didn't write (a heading quoted to be replaced) is
+ *   a note.
  * - A request that reads as keeping something a draft, met by a call that published it (`draft: false`), or as
  *   publishing it, met only by calls that kept it a draft: a note, as wording alone can't say which post it meant.
  * - Each failed call, named as the environment's or the model's (an avoidable one the export trains with no weight).
@@ -355,11 +378,34 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const failed = (at: number, id: string | undefined) => (resultOf(at, id) ?? '').slice(0, 80).includes('"ok":false');
   // Only a result that says it succeeded counts as a write.
   const succeeded = (at: number, id: string | undefined) => (resultOf(at, id) ?? '').slice(0, 80).includes('"ok":true');
-  const writes = steps.flatMap(({ step, at, message }) =>
-    callsOf(message)
-      .filter((c) => succeeded(at, c.id) && !READS.test(c.function?.name ?? ''))
-      .map((c) => ({ step, args: argsText(c) }))
+  const calls = steps.flatMap(({ step, at, message }) =>
+    callsOf(message).map((c) => ({ step, at, id: c.id, name: c.function?.name ?? '', args: argsText(c) }))
   );
+  // A write that failed and was then finished by a `repair: true` call to the same tool counts as made: the repair sends
+  // only the parts that failed, and the tool keeps the rest from the failed call.
+  // The repair is of the same draft: the same tool, for the same page, component or entry.
+  const target = (args: string) => {
+    try {
+      const a = JSON.parse(args) as Record<string, unknown>;
+      return JSON.stringify([a.slug, a.route, a.pageId, a.componentId, a.definitionId, a.collectionId, a.entryId]);
+    } catch {
+      return null;
+    }
+  };
+  const repairedLater = (i: number) =>
+    calls
+      .slice(i + 1)
+      .some(
+        (r) =>
+          r.name === calls[i].name &&
+          succeeded(r.at, r.id) &&
+          /"repair"\s*:\s*true/.test(r.args) &&
+          target(r.args) !== null &&
+          target(r.args) === target(calls[i].args)
+      );
+  const writes = calls
+    .filter((c, i) => !READS.test(c.name) && (succeeded(c.at, c.id) || (failed(c.at, c.id) && repairedLater(i))))
+    .map(({ step, args }) => ({ step, args }));
 
   const published = writes.filter((w) => /"draft"\s*:\s*false/.test(w.args));
   const drafted = writes.filter((w) => /"draft"\s*:\s*true/.test(w.args));
@@ -389,7 +435,25 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const supplied = suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));
-    const missing = supplied.filter((p) => !written.includes(p));
+    // Text the site already holds, as the run read it from the project (a heading the author quotes to have it
+    // replaced, copy kept as it is), may rightly go unwritten: a note the judge weighs, never a veto. A consultant's
+    // answer is no read of the site.
+    const held = normal(
+      calls
+        .filter((c) => READS.test(c.name) && c.name !== 'consult_frontier' && succeeded(c.at, c.id))
+        .map((c) => resultOf(c.at, c.id) ?? '')
+        .join(' ')
+    );
+    const unwritten = supplied.filter((p) => !written.includes(p));
+    const missing = unwritten.filter((p) => !held.includes(p));
+    const kept = unwritten.filter((p) => held.includes(p));
+    if (kept.length && !missing.length)
+      findings.push({
+        code: 'copy_fidelity',
+        step: null,
+        note: `${kept.length} of ${supplied.length} passages the author quoted are on the site already, as the run read it, and were not written: "${kept[0].slice(0, 80)}". Check each was text to replace or keep, not new copy to add.`,
+        severity: 'note'
+      });
     if (missing.length)
       findings.push({
         code: 'copy_fidelity',
