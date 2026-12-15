@@ -334,7 +334,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     );
     await page.goto(`${SITE}/`);
     // A first run in a window wide enough for it: the finder is a column beside Home from the start, nothing to open.
-    await finder().getByRole('textbox', { name: 'Describe the site you want' }).waitFor();
+    await finder().getByRole('textbox', { name: 'Message the AI' }).waitFor();
     expect(await page.locator('.welcome-finder-show').count()).toBe(0);
   }
 
@@ -345,7 +345,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   };
   /** The author asks, and the answer comes with `recommendations`. */
   async function answer(text: string, recommendations: RecommendedDesign[], brief?: StartupBrief) {
-    const box = finder().getByRole('textbox', { name: 'Describe the site you want' });
+    const box = finder().getByRole('textbox', { name: 'Message the AI' });
     await box.fill('A site for my pottery studio');
     await box.press('Enter');
     await expect.poll(async () => (await calls('ai.startupChatSend')).length).toBe(sequence / 3 + 1);
@@ -793,7 +793,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await cafe.locator('[data-blocked]').waitFor();
     // Focus goes on from the card to the composer, then nowhere: the catalogue found again doesn't pull it back.
     await cafe.getByRole('button', { name: 'Preview' }).focus();
-    await finder().getByRole('textbox', { name: 'Describe the site you want' }).focus();
+    await finder().getByRole('textbox', { name: 'Message the AI' }).focus();
     await page.evaluate('document.activeElement.blur()');
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(view())})`);
     await expect.poll(() => cafe.locator('[data-blocked]').count()).toBe(0);

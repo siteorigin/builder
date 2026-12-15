@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { StartupChatError, StartupChatEvent, StartupChatModelChoice, StartupChatState } from '@shared/startup-chat';
+import type {
+  StartupChatError,
+  StartupChatEvent,
+  StartupChatModelChoice,
+  StartupChatProject,
+  StartupChatState
+} from '@shared/startup-chat';
 import { api, errorText } from '../store';
 import {
   applyStartupEvent,
   clearStartupEnded,
   EMPTY_STARTUP_CHAT,
   refuseStartupMessage,
+  snapshotOpen,
   takeStartupSnapshot,
   type StartupChatView
 } from './startup-chat-view';
@@ -65,8 +72,16 @@ export interface StartupChat {
  * The Welcome screen's startup chat (#5339), as main holds it (src/main/startup-chat.ts): followed from the snapshot
  * `startupChatState()` gives and the `ai:startupChat` events after it, for as long as Welcome is mounted. The two travel
  * apart, so events heard before the snapshot answers (or out of order) wait in sequence until they can be applied.
+ *
+ * `onOpen`: the project an answer was asked to open (#6720), called once as that answer's event is applied, and never
+ * for an answer read back from a snapshot (Welcome shown again), which carries no such request. `current` says, later,
+ * whether that answer's conversation is still the one shown: false once it is cleared, or the hook has gone.
  */
-export function useStartupChat(): StartupChat {
+export function useStartupChat(onOpen?: (project: StartupChatProject, current: () => boolean) => void): StartupChat {
+  const opener = useRef(onOpen);
+  opener.current = onOpen;
+  // A Start over on its way to main: an answer heard meanwhile is from the conversation it clears, and opens nothing.
+  const resetting = useRef(false);
   const [view, setView] = useState<StartupChatView>(EMPTY_STARTUP_CHAT);
   const current = useRef(view);
   const [sending, setSending] = useState(false);
@@ -99,6 +114,12 @@ export function useStartupChat(): StartupChat {
     // Reads refused in a row: retried a few times, later each time, while events wait on one.
     let refused = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    /** Open what a live answer was asked to, unless a Start over is on its way. */
+    const open = (project: StartupChatProject) => {
+      if (!live || !mounted.current || resetting.current) return;
+      const from = epoch.current;
+      opener.current?.(project, () => live && mounted.current && !resetting.current && epoch.current === from);
+    };
     const ask = () => {
       if (asking || !live) return;
       clearTimeout(retry);
@@ -118,13 +139,19 @@ export function useStartupChat(): StartupChat {
           }
         );
     };
-    /** Apply every waiting event that follows on from the view; the rest wait for the events before them. */
-    const drain = () => {
+    /**
+     * Apply every waiting event that follows on from the view; the rest wait for the events before them. Answers whether
+     * it is behind, and what the last answer it applied asked to open: undefined when it applied none, null when that
+     * answer (or a reset after it) opens nothing.
+     */
+    const drain = (): { behind: boolean; asked: StartupChatProject | null | undefined } => {
       // A reset replaces the conversation: what came before it no longer needs the events it waits for.
       const reset = waiting.findLastIndex((e) => e.type === 'state');
       if (reset > 0) waiting = waiting.slice(reset);
       let next = current.current;
       let behind = false;
+      // The project the last answer applied now was asked to open: an event already in the view opens nothing again.
+      let asked: StartupChatProject | null | undefined;
       const rest: StartupChatEvent[] = [];
       for (const e of waiting) {
         if (behind) {
@@ -135,20 +162,32 @@ export function useStartupChat(): StartupChat {
         if (r.behind) {
           behind = true;
           rest.push(e);
-        } else next = r.view;
+        } else {
+          if (r.view !== next && e.type === 'answer') asked = e.open ?? null;
+          // A reset after it took the conversation it was in.
+          else if (e.type === 'state' && r.view !== next) asked = null;
+          next = r.view;
+        }
       }
       waiting = rest;
       commit(next);
-      return behind;
+      return { behind, asked };
     };
     const take = (state: StartupChatState) => {
+      // A live answer that waited on an event before it, which this snapshot now covers: still opens what it was asked to.
+      // One decision for the two: an answer applied after the snapshot is newer, and opens what it asks or nothing.
+      const covered = snapshotOpen(current.current, state, waiting);
       commit(takeStartupSnapshot(current.current, state));
-      drain();
+      const { asked } = drain();
+      const project = asked === undefined ? covered : asked;
+      if (project) open(project);
     };
     const hear = (e: StartupChatEvent) => {
       waiting.push(e);
       waiting.sort((a, b) => order(a) - order(b));
-      return drain();
+      const { behind, asked } = drain();
+      if (asked) open(asked);
+      return behind;
     };
     resetTo.current = (state) => {
       if (live) hear({ type: 'state', state });
@@ -214,11 +253,14 @@ export function useStartupChat(): StartupChat {
     epoch.current++;
     sent.current.clear();
     setDraft('');
+    resetting.current = true;
     try {
       const state = readState(await api.ai.startupChatReset());
       if (state) resetTo.current(state);
     } catch {
       // Main's own `state` event, if it reset, says so; otherwise the conversation is as it was.
+    } finally {
+      resetting.current = false;
     }
   }, [setDraft]);
 

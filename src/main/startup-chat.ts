@@ -18,6 +18,7 @@ import {
   type StartupChatMessage,
   type StartupChatModel,
   type StartupChatModelChoice,
+  type StartupChatProject,
   type StartupChatSendResult,
   type StartupChatState,
   type StartupChatStopReason,
@@ -29,12 +30,14 @@ import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
+import { FIND_PROJECTS } from './startup-project-tool';
 
 /**
  * The startup chat (#5337): a conversation on the Welcome screen, with no project open, that helps an author choose a
  * design to start from (#5334). It is not the editor's chat: no Orchestrator, no project, nothing on disk. One run at a
  * time streams a model's answer, runs the startup design tools (#5335) and any tools registered for it, and ends with
- * the answer, the designs it recommends and the Studio Help sections it read (#5814), as `StartupChatEvent`s. The
+ * the answer, the designs it recommends, the Studio Help sections it read (#5814) and the recent projects it found
+ * (#6720), with the one the author asked to open, as `StartupChatEvent`s. The
  * answered exchanges stay in memory while the app runs, and each run sends the latest of them again.
  *
  * A run is admitted only while AI features are on, and ends at once, with no event after its end, when it is stopped,
@@ -42,7 +45,10 @@ import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model
  * model stops or is replaced.
  */
 
-/** A tool offered in the startup chat beside the startup design tools, such as one that looks at a kit's cover (#5338) or in Help (#5814). */
+/**
+ * A tool offered in the startup chat beside the startup design tools, such as one that looks at a kit's cover (#5338), in
+ * Help (#5814) or through Welcome's recent projects (#6720).
+ */
 export interface StartupChatTool {
   definition: ToolDefinition;
   /** Offered only to a model that can see pictures, which its result gives it as `image`. */
@@ -296,10 +302,13 @@ export function createStartupChat(deps: StartupChatDeps) {
     /** The Studio Help sections read in this run, and those read before the last words it said, which its answer cites. */
     let helpSources: HelpSource[] = [];
     let cited: HelpSource[] = [];
+    /** The projects the last lookup by name found (#6720), and the one the author asked to open, if any. */
+    let projects: { found: StartupChatProject[]; open?: StartupChatProject } | undefined;
     let calls = 0;
     /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
     let sent = 0;
-    const answer = () => {
+    /** `finished`: the model answered, rather than running out of steps or room with designs it had already recommended. */
+    const answer = (finished: boolean) => {
       const message: StartupChatAssistantMessage = {
         role: 'assistant',
         runId: run.id,
@@ -307,10 +316,12 @@ export function createStartupChat(deps: StartupChatDeps) {
         model,
         recommendations: structuredClone(recommendations),
         ...(recommendations.length && brief ? { brief: { ...brief } } : {}),
-        ...(cited.length ? { helpSources: structuredClone(cited) } : {})
+        ...(cited.length ? { helpSources: structuredClone(cited) } : {}),
+        ...(projects ? { projects: structuredClone(projects.found) } : {})
       };
       messages = [...messages, run.user, message];
-      end(run, { type: 'answer', message });
+      // Only an answer the model finished opens what it was asked to: one cut short may not have settled on it yet.
+      end(run, { type: 'answer', message, ...(finished && projects?.open ? { open: { ...projects.open } } : {}) });
     };
     /**
      * The pictures tools gave, fitted to `request`: each goes again with every request while the request fits its share
@@ -355,7 +366,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         stableSystem: STARTUP_SYSTEM_PROMPT.length
       };
       if (!fitStep(request, sent)) {
-        if (recommendations.length) return answer();
+        if (recommendations.length) return answer(false);
         return fail(run, {
           code: 'limit',
           message: 'This answer needs more room than the model has. Try a shorter request or a model with a larger context.'
@@ -412,7 +423,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         said.push(done.text.trim());
         cited = helpSources;
       }
-      if (!done.toolCalls.length) return answer();
+      if (!done.toolCalls.length) return answer(true);
       // A reply that names one call ID twice can't be answered (each result answers its call by ID), nor kept.
       if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
       if (step === MAX_MODEL_STEPS) break;
@@ -436,6 +447,10 @@ export function createStartupChat(deps: StartupChatDeps) {
           brief = outcome.startupBrief;
         }
         helpSources = citeHelp(helpSources, outcome);
+        if (outcome.ok && outcome.foundProjects) projects = outcome.foundProjects;
+        // Any later look through the projects, a list or one that failed, leaves nothing to open from an earlier one: the
+        // model may have gone on to doubt it.
+        else if (call.name === FIND_PROJECTS && projects?.open) projects = { found: projects.found };
         items.push({
           kind: 'tool_result',
           callId: call.id,
@@ -449,7 +464,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       }
     }
     // Out of steps: the designs already recommended are still the author's, with whatever the model said.
-    if (recommendations.length) return answer();
+    if (recommendations.length) return answer(false);
     fail(run, { code: 'limit', message: LIMIT });
   }
 

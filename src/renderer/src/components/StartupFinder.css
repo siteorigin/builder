@@ -465,6 +465,59 @@
     }
   }
   /* A run that ended without an answer: why, in the quiet line a stopped turn takes. */
+  /* The recent projects an answer found (#6720): one row each in a tray like the designs', its name over its folder in
+     the quiet ink, and its Open at the row's end, or the note that its folder is missing. */
+  .finder-projects {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 4px 0 0;
+    padding: 4px 12px;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--panel);
+  }
+  :where(:root[data-appearance='dark']) .finder-projects {
+    background: var(--panel-2);
+    border-color: var(--border-strong);
+  }
+  .finder-projects + .finder-turn-foot {
+    margin-top: 8px;
+  }
+  .finder-project {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding-block: 8px;
+  }
+  .finder-project + .finder-project {
+    border-top: 1px solid var(--border);
+  }
+  .finder-project-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .finder-project-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .finder-project-where,
+  .finder-project-missing {
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--text-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .finder-project-missing {
+    flex: none;
+  }
   .finder-ended {
     display: flex;
     flex-wrap: wrap;

@@ -5,7 +5,7 @@ import { SITEORIGIN_AI_DISCLOSURE } from '@shared/siteorigin-ai';
 import { isImeComposing } from '../../lib/ime';
 
 /**
- * Setting AI up before any provider is connected (#6137), one way for the editor's chat and Welcome's Find a theme with AI
+ * Setting AI up before any provider is connected (#6137), one way for the editor's chat and Welcome's Ask AI
  * column, so the two never drift apart. Two ways to start, then, for the free tier, a step that says what SiteOrigin
  * receives before it is turned on (#3865). Billing, examples and turning AI off live in App settings, not here.
  *

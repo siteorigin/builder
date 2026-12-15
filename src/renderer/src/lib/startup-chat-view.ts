@@ -5,6 +5,7 @@ import type {
   StartupChatEvent,
   StartupChatMessage,
   StartupChatModel,
+  StartupChatProject,
   StartupChatState,
   StartupChatStopReason,
   StartupChatToolStep,
@@ -55,6 +56,26 @@ export function takeStartupSnapshot(view: StartupChatView, state: StartupChatSta
   if (state.sequence <= view.sequence) return view;
   const ended = state.active ? null : view.ended;
   return { sequence: state.sequence, messages: state.messages, active: state.active, ended, steps: view.steps };
+}
+
+/**
+ * The project a live answer asked to open (#6720) that `state`, a snapshot newer than `view`, takes in: an answer event
+ * still `waiting` on an event before it, which the snapshot now covers so the event itself will be dropped. Only an
+ * answer the snapshot's conversation holds counts: one a reset has since cleared opens nothing. The latest wins.
+ */
+export function snapshotOpen(
+  view: StartupChatView,
+  state: StartupChatState,
+  waiting: readonly StartupChatEvent[]
+): StartupChatProject | null {
+  if (state.sequence <= view.sequence) return null;
+  let asked: StartupChatProject | null = null;
+  for (const e of waiting) {
+    if (e.type !== 'answer' || e.sequence <= view.sequence || e.sequence > state.sequence) continue;
+    const kept = state.messages.some((m) => m.role === 'assistant' && m.runId === e.runId);
+    asked = e.open && kept ? e.open : null;
+  }
+  return asked;
 }
 
 /**
@@ -137,8 +158,10 @@ export function refuseStartupMessage(view: StartupChatView, text: string, error:
 /** The ended run set aside: the author has moved on (sent again, or read it and closed it). */
 export const clearStartupEnded = (view: StartupChatView): StartupChatView => (view.ended ? { ...view, ended: null } : view);
 
-/** The editor's words for what the assistant does in Studio Help: `t` of useI18n('welcome'). */
-type WelcomeText = (key: `finder.help.${'searching' | 'searched' | 'reading' | 'read'}`) => string;
+/** The editor's words for what the assistant does in Studio Help and among the recent projects: `t` of useI18n('welcome'). */
+type WelcomeText = (
+  key: `finder.help.${'searching' | 'searched' | 'reading' | 'read'}` | `finder.projects.${'searching' | 'searched'}`
+) => string;
 
 /** What each startup tool does, as a step of the run says it: while it runs, and once it is done. */
 const TOOL_LABELS: Record<string, { running: string; done: string }> = {
@@ -152,6 +175,8 @@ function stepLabel(step: StartupChatToolStep, t: WelcomeText): string {
   // The Studio Help tools (#5814, src/agent/help-tools.ts).
   if (step.name === 'search_builder_help') return t(running ? 'finder.help.searching' : 'finder.help.searched');
   if (step.name === 'read_builder_help') return t(running ? 'finder.help.reading' : 'finder.help.read');
+  // Welcome's recent projects (#6720, main/startup-project-tool.ts).
+  if (step.name === 'find_projects') return t(running ? 'finder.projects.searching' : 'finder.projects.searched');
   const named = TOOL_LABELS[step.name] ?? { running: 'Using a tool', done: 'Used a tool' };
   return running ? named.running : named.done;
 }

@@ -50,6 +50,7 @@ const BRIDGE = `
   const reply = (path, args) => {
     switch (path) {
       case 'projects.recents': return window.__recents;
+      case 'projects.recentChoices': return window.__choicesHeld ? window.__choicesHeld.then(() => window.__recents) : window.__recents;
       case 'app.info': return { dev: false };
       case 'app.themeCatalogue':
       case 'app.checkThemeCatalogue': return never;
@@ -253,12 +254,12 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
   };
   const finder = (page: Page) => page.locator('.welcome-finder');
   /** The strip's button at the window's edge, which shows the finder when it is hidden or the window is narrow. */
-  const entry = (page: Page) => page.getByRole('button', { name: 'Find a theme with AI', exact: true });
+  const entry = (page: Page) => page.getByRole('button', { name: 'Ask AI', exact: true });
   const hide = (page: Page) => finder(page).getByRole('button', { name: 'Hide the AI panel', exact: true });
   /** Whether the focus is on the strip's button. */
   const onStrip = (page: Page) => page.evaluate(`document.activeElement?.classList.contains('welcome-finder-show') ?? false`);
   const remembered = (page: Page) => page.evaluate(`localStorage.getItem(${json(HIDDEN)})`);
-  const box = (page: Page) => finder(page).getByRole('textbox', { name: 'Describe the site you want' });
+  const box = (page: Page) => finder(page).getByRole('textbox', { name: 'Message the AI' });
   const focused = (page: Page) =>
     page.evaluate(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim()`);
 
@@ -284,7 +285,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       // Named for the on-device model the composer promises, so a model that stops meanwhile sends nothing elsewhere.
       await expect.poll(() => sent(page)).toEqual([{ text: 'A bakery with online orders', model: 'bundled' }]);
       await finder(page).waitFor();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       // The conversation goes on in the finder, shown as its column again (and remembered so): the hero's prompt and the
       // strip step aside meanwhile.
       expect(await hero.count()).toBe(0);
@@ -320,9 +321,9 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await finder(page).getByRole('button', { name: 'Clear conversation', exact: true }).click();
       await expect.poll(async () => (await calls(page, 'ai.startupChatReset')).length).toBe(1);
       await expect.poll(() => finder(page).locator('.msg-user').count()).toBe(0);
-      await expect.poll(() => finder(page).getByRole('heading', { name: 'Describe the site you want' }).count()).toBe(1);
+      await expect.poll(() => finder(page).getByRole('heading', { name: 'What would you like to do?' }).count()).toBe(1);
       expect(await box(page).inputValue()).toBe('');
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       // Hidden, the hero's prompt is back, with the focus, the strip with it, and the finder is remembered as hidden.
       expect(await hide(page).getAttribute('aria-expanded')).toBe('true');
       await hide(page).click();
@@ -347,7 +348,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       expect(await page.locator('.hero-finder').count()).toBe(0);
       await box(page).waitFor();
       expect(await entry(page).count()).toBe(0);
-      expect(await finder(page).getByRole('heading', { name: 'Find a theme with AI', exact: true }).count()).toBe(1);
+      expect(await finder(page).getByRole('heading', { name: 'Ask AI', exact: true }).count()).toBe(1);
       expect(await hide(page).getAttribute('aria-expanded')).toBe('true');
       // Hidden, it is a strip at the window's edge, which takes the focus and is remembered on this computer.
       await hide(page).click();
@@ -362,7 +363,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       // The strip shows it again, the box taking the focus, and that is remembered too.
       await entry(page).click();
       await finder(page).waitFor();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       expect(await entry(page).count()).toBe(0);
       expect(await remembered(page)).toBeNull();
       expect(await page.locator('.recent-card').count()).toBe(2);
@@ -448,7 +449,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await page.keyboard.press('Escape');
       await page.waitForTimeout(100);
       expect(await finder(page).count()).toBe(1);
-      expect(await focused(page)).toBe('Describe the site you want');
+      expect(await focused(page)).toBe('Message the AI');
       await hide(page).click();
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => onStrip(page)).toBe(true);
@@ -467,7 +468,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await entry(page).click();
       await finder(page).waitFor();
       await expect.poll(() => page.locator('.welcome-main').getAttribute('inert')).not.toBeNull();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       expect(await page.locator('.welcome-finder-strip').getAttribute('inert')).not.toBeNull();
       const [over, side] = await Promise.all([finder(page).boundingBox(), page.locator('.welcome-side').boundingBox()]);
       expect(over!.x).toBeGreaterThanOrEqual(side!.x + side!.width - 0.5);
@@ -478,7 +479,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       // Over the pane, Escape puts it away as it would a dialog, the focus back on the strip.
       await entry(page).click();
       await box(page).waitFor();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       await page.keyboard.press('Escape');
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => onStrip(page)).toBe(true);
@@ -488,7 +489,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await finder(page).waitFor();
       expect(await entry(page).count()).toBe(0);
       expect(await page.locator('.welcome-main').getAttribute('inert')).toBeNull();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       // Narrowed with the focus in the column, which goes with it: the focus goes to the strip that shows it again.
       await box(page).focus();
       await page.setViewportSize({ width: 900, height: 700 });
@@ -511,7 +512,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await page.setViewportSize({ width: 900, height: 700 });
       await entry(page).click();
       await box(page).waitFor();
-      await expect.poll(() => focused(page)).toBe('Describe the site you want');
+      await expect.poll(() => focused(page)).toBe('Message the AI');
       await page.setViewportSize({ width: 1280, height: 860 });
       await expect.poll(() => finder(page).count()).toBe(0);
       await expect.poll(() => onStrip(page)).toBe(true);
@@ -528,7 +529,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => focused(page)).toBe('Make your first website');
       expect(await page.locator('.hero-finder').count()).toBe(0);
       // The finder is beside the hero from the start, on the ways to set a model up, and leaves the focus where it was.
-      await finder(page).getByRole('heading', { name: 'Get help choosing a design' }).waitFor();
+      await finder(page).getByRole('heading', { name: 'Get help from AI' }).waitFor();
       expect(await entry(page).count()).toBe(0);
       expect(await box(page).count()).toBe(0);
       expect(await focused(page)).toBe('Make your first website');
@@ -537,10 +538,10 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await entry(page).waitFor();
       expect(await page.locator('.hero-finder').count()).toBe(0);
       await entry(page).click();
-      await finder(page).getByRole('heading', { name: 'Get help choosing a design' }).waitFor();
+      await finder(page).getByRole('heading', { name: 'Get help from AI' }).waitFor();
       await expect
         .poll(() => page.evaluate(`document.activeElement?.tagName + ' ' + document.activeElement?.textContent?.trim()`))
-        .toBe('H2 Find a theme with AI');
+        .toBe('H2 Ask AI');
       // Two ways to set one up, and nothing else (#6137).
       for (const name of ['Set up free SiteOrigin AI', 'Use your own key or local model'])
         expect(await finder(page).getByRole('button', { name, exact: true }).count(), name).toBe(1);
@@ -786,6 +787,190 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await box(page).press('Enter');
       await page.waitForTimeout(100);
       expect(await sent(page)).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('opens the project an answer was asked to open once, as its card does, and offers the matches of an unclear name (#6720)', async () => {
+    sequence = 0;
+    const { page, errors, close } = await open({ recents: [project(1), project(2)], providers: OPENAI, bundled: READY });
+    try {
+      const opened = async () => (await calls(page, 'projects.open')).map((c) => c.args[0]);
+      const ask = async (runId: string, text: string) => {
+        await box(page).fill(text);
+        await box(page).press('Enter');
+        await expect.poll(async () => (await sent(page)).length).toBe(Number(runId.slice(4)));
+        await emit(page, { type: 'started', runId, user: { role: 'user', runId, text } }, { type: 'model', runId, model: BUNDLED });
+      };
+      // An unclear name: both matches offered, each with its own Open, and nothing opened until one is chosen.
+      await ask('run-1', 'Open my site');
+      const matches = [
+        { dir: project(1).dir, name: 'Site 1' },
+        { dir: project(2).dir, name: 'Site 2' }
+      ];
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-1',
+        message: { role: 'assistant', runId: 'run-1', text: 'Which one?', model: BUNDLED, recommendations: [], projects: matches }
+      });
+      const found = finder(page).getByRole('list', { name: 'Projects found' });
+      await found.waitFor();
+      expect(await found.getByRole('listitem').allInnerTexts()).toEqual([
+        expect.stringContaining('Site 1'),
+        expect.stringContaining('Site 2')
+      ]);
+      expect(await opened()).toEqual([]);
+      await found.getByRole('button', { name: 'Open Site 2', exact: true }).click();
+      await expect.poll(opened).toEqual([project(2).dir]);
+
+      // The author's own click goes first: an answer asking to open another, arriving while the click waits on main,
+      // gives way to it.
+      await page.evaluate('window.__choicesHeld = new Promise((r) => (window.__releaseChoices = r)); void 0');
+      await ask('run-2', 'Open site 1');
+      await found.getByRole('button', { name: 'Open Site 1', exact: true }).click();
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-2',
+        message: {
+          role: 'assistant',
+          runId: 'run-2',
+          text: 'Opening Site 2.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [matches[1]]
+        },
+        open: matches[1]
+      });
+      await page.evaluate('window.__choicesHeld = null; window.__releaseChoices()');
+      await expect.poll(opened).toEqual([project(2).dir, project(1).dir]);
+
+      // Asked to open one by name: opened as the answer arrives, once, and not again when the same event comes twice.
+      await ask('run-3', 'Open site 1');
+      const answer = {
+        type: 'answer' as const,
+        runId: 'run-3',
+        message: {
+          role: 'assistant' as const,
+          runId: 'run-3',
+          text: 'Opening Site 1.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [matches[0]]
+        },
+        open: matches[0]
+      };
+      await emit(page, answer);
+      await expect.poll(opened).toEqual([project(2).dir, project(1).dir, project(1).dir]);
+      await page.evaluate(`window.__emit('ai:startupChat', ${json({ ...answer, sequence })})`);
+      // A project whose folder has gone is said to be missing, with nothing to open it by.
+      await ask('run-4', 'Open the old one');
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-4',
+        message: {
+          role: 'assistant',
+          runId: 'run-4',
+          text: 'Its folder is missing.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [{ dir: '/Volumes/Old/site', name: 'Old site', missing: true }]
+        }
+      });
+      const gone = finder(page).getByRole('list', { name: 'Projects found' }).last();
+      await expect.poll(() => gone.innerText()).toContain('Folder not found');
+      expect(await gone.getByRole('button').count()).toBe(0);
+      // A project no longer on the list (removed while the answer was written) is said to be so, and never opened.
+      await ask('run-5', 'Open the removed one');
+      const removed = { dir: '/Users/test/Sites/removed', name: 'Removed' };
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-5',
+        message: { role: 'assistant', runId: 'run-5', text: 'Opening Removed.', model: BUNDLED, recommendations: [], projects: [removed] },
+        open: removed
+      });
+      const unavailable = () =>
+        page.evaluate<number>(
+          `window.__store.getState().toasts.filter((t) => t.kind === 'error' && t.text === 'That project isn’t on your recent projects now, or its folder is missing.').length`
+        );
+      await expect.poll(unavailable).toBe(1);
+      expect(await opened()).toEqual([project(2).dir, project(1).dir, project(1).dir]);
+      // Nor one the list holds whose folder has gone since the answer found it: the list is asked again, as it is now.
+      await page.evaluate(`window.__recents = window.__recents.map((r, i) => (i === 0 ? { ...r, missing: true } : r))`);
+      await page.evaluate('window.__store.setState({ toasts: [] })');
+      await ask('run-6', 'Open site 1 again');
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-6',
+        message: {
+          role: 'assistant',
+          runId: 'run-6',
+          text: 'Opening Site 1.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [matches[0]]
+        },
+        open: matches[0]
+      });
+      await expect.poll(unavailable).toBe(1);
+      expect(await opened()).toEqual([project(2).dir, project(1).dir, project(1).dir]);
+      // A click that came to nothing holds back no answer after it: the next one asked to open a project opens it.
+      await page.evaluate('window.__store.setState({ toasts: [] })');
+      await page.evaluate('window.__choicesHeld = new Promise((r) => (window.__releaseChoices = r)); void 0');
+      await finder(page)
+        .getByRole('list', { name: 'Projects found' })
+        .last()
+        .getByRole('button', { name: 'Open Site 1', exact: true })
+        .click();
+      await page.evaluate('window.__choicesHeld = null; window.__releaseChoices()');
+      await expect.poll(unavailable).toBe(1);
+      await ask('run-7', 'Open site 2');
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-7',
+        message: {
+          role: 'assistant',
+          runId: 'run-7',
+          text: 'Opening Site 2.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [matches[1]]
+        },
+        open: matches[1]
+      });
+      await expect.poll(opened).toEqual([project(2).dir, project(1).dir, project(1).dir, project(2).dir]);
+      // Nor does one whose check failed.
+      await page.evaluate('window.__store.setState({ toasts: [] })');
+      await page.evaluate('window.__choicesHeld = new Promise((_, no) => (window.__failChoices = no)); void 0');
+      await finder(page)
+        .getByRole('list', { name: 'Projects found' })
+        .last()
+        .getByRole('button', { name: 'Open Site 2', exact: true })
+        .click();
+      await page.evaluate(`const no = window.__failChoices; window.__choicesHeld = null; no(new Error('no answer'))`);
+      await expect
+        .poll(() =>
+          page.evaluate<boolean>(
+            `window.__store.getState().toasts.some((t) => t.kind === 'error' && t.text === 'Could not open the project: no answer')`
+          )
+        )
+        .toBe(true);
+      await ask('run-8', 'Open site 2 again');
+      await emit(page, {
+        type: 'answer',
+        runId: 'run-8',
+        message: {
+          role: 'assistant',
+          runId: 'run-8',
+          text: 'Opening Site 2.',
+          model: BUNDLED,
+          recommendations: [],
+          projects: [matches[1]]
+        },
+        open: matches[1]
+      });
+      await expect.poll(opened).toEqual([project(2).dir, project(1).dir, project(1).dir, project(2).dir, project(2).dir]);
       expect(errors).toEqual([]);
     } finally {
       await close();

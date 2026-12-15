@@ -24,6 +24,7 @@ import {
   type StartupChatAssistantMessage,
   type StartupChatMessage,
   type StartupChatModelChoice,
+  type StartupChatProject,
   type StartupChatStopReason,
   type StartupChatToolStep,
   type StartupChatUserMessage
@@ -54,6 +55,7 @@ import { Steps } from '../panels/chat/TurnParts';
 import { AiSetup } from '../panels/chat/AiSetup';
 import { sizeToFit } from '../panels/chat/layout';
 import type { ChosenDesign } from '../lib/design-gallery-state';
+import { whereLabels } from '../lib/recent-places';
 import { RecommendedDesigns } from './RecommendedDesigns';
 import { HelpSources } from './HelpSources';
 import type { HelpHere } from '../lib/help-destinations';
@@ -95,6 +97,8 @@ export interface StartupFinderProps {
   onStart(design: ChosenDesign): void;
   /** Where an answer's Help sources can take the person (#5815): Welcome's, with its import guide. */
   help: HelpHere;
+  /** Open a recent project an answer found (#6720), as its card on Welcome opens it. */
+  onOpenProject(dir: string): void;
 }
 
 /**
@@ -115,7 +119,8 @@ export function StartupFinder({
   over = false,
   opening,
   onStart,
-  help
+  help,
+  onOpenProject
 }: StartupFinderProps) {
   const { t } = useI18n('welcome');
   const settings = useStore((s) => s.settings);
@@ -388,8 +393,8 @@ export function StartupFinder({
         <AiSetup
           id={`${id}-setup`}
           // In the empty column it is the heading too; under a conversation, the buttons take the composer's place.
-          title={empty ? 'Get help choosing a design' : undefined}
-          detail={empty ? 'Describe your site and the AI suggests designs to start from.' : undefined}
+          title={empty ? t('finder.setupTitle') : undefined}
+          detail={empty ? t('finder.setupDetail') : undefined}
           freeTier={freeTier}
           primary={false}
           onUseFree={useFreeTier}
@@ -416,7 +421,7 @@ export function StartupFinder({
         <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
           <Sparkles aria-hidden="true" />
           {/* One line in the title band, cut short rather than wrapped where caption buttons or zoom narrow it. */}
-          <span className="finder-title-text">Find a theme with AI</span>
+          <span className="finder-title-text">{t('finder.title')}</span>
         </h2>
         {(view.messages.length > 0 || view.active || view.ended) && (
           <Tooltip label="Clear conversation" state="Starts again from an empty conversation">
@@ -442,7 +447,7 @@ export function StartupFinder({
         ref={log}
         className="chat-log finder-log"
         role="log"
-        aria-label="Conversation about designs for your site"
+        aria-label="Conversation with the AI"
         aria-busy={running || undefined}
         tabIndex={empty ? undefined : 0}
         onScroll={(e) => {
@@ -458,12 +463,8 @@ export function StartupFinder({
             {/* Setting up, the setup holds the heading, so its confirm step takes the heading's place. */}
             {!(setupNeeded && !another) && (
               <div className="chat-empty-head">
-                <h3>{setupNeeded ? 'Choose another model' : 'Describe the site you want'}</h3>
-                <p>
-                  {setupNeeded
-                    ? 'Connect an AI model, then describe the site you want and it suggests designs to start from.'
-                    : 'The AI looks through every theme’s designs and suggests a few that fit. You can preview each before starting a site.'}
-                </p>
+                <h3>{setupNeeded ? 'Choose another model' : t('finder.emptyHeading')}</h3>
+                <p>{setupNeeded ? t('finder.connectDetail') : t('finder.emptyDetail')}</p>
               </div>
             )}
             {/* Starters fill the box, as the editor chat's do; once something is written they step aside rather than replace it. */}
@@ -504,7 +505,14 @@ export function StartupFinder({
               {user.text}
             </div>
             {answer && (
-              <Answer m={answer} steps={view.steps[answer.runId] ?? []} covered={covered || !!opening} onStart={onStart} help={help} />
+              <Answer
+                m={answer}
+                steps={view.steps[answer.runId] ?? []}
+                covered={covered || !!opening}
+                onStart={onStart}
+                onOpenProject={onOpenProject}
+                help={help}
+              />
             )}
           </Fragment>
         ))}
@@ -627,8 +635,8 @@ export function StartupFinder({
               rows={1}
               value={draft}
               maxLength={STARTUP_CHAT_TEXT_MAX}
-              placeholder={view.messages.length ? 'Reply, or ask for something else' : 'What is the site for, and who is it for?'}
-              aria-label="Describe the site you want"
+              placeholder={view.messages.length ? 'Reply, or ask for something else' : t('finder.placeholder')}
+              aria-label={t('finder.composer')}
               disabled={covered}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -686,19 +694,24 @@ function repairProvider(ended: StartupChatEnded | null, target: ReturnType<typeo
   return target?.kind === 'model' ? target.provider : undefined;
 }
 
-/** An answer: its words, the designs it recommends, and under them the model that wrote it, with its steps folded. */
+/**
+ * An answer: its words, the designs it recommends or the recent projects it found, and under them the model that wrote
+ * it, with its steps folded.
+ */
 function Answer({
   m,
   steps,
   covered,
   onStart,
-  help
+  help,
+  onOpenProject
 }: {
   m: StartupChatAssistantMessage;
   steps: StartupChatToolStep[];
   covered: boolean;
   onStart(design: ChosenDesign): void;
   help: HelpHere;
+  onOpenProject(dir: string): void;
 }) {
   const { t } = useI18n('welcome');
   const [open, setOpen] = useState(false);
@@ -718,6 +731,7 @@ function Answer({
       {m.recommendations.length > 0 && (
         <RecommendedDesigns designs={m.recommendations} brief={m.brief} disabled={covered} onStart={onStart} />
       )}
+      {!!m.projects?.length && <FoundProjects projects={m.projects} disabled={covered} onOpen={onOpenProject} />}
       <div className="finder-turn-foot">
         <p className="turn-handled">
           <Cpu aria-hidden="true" />
@@ -732,6 +746,48 @@ function Answer({
       </div>
       {open && <Steps items={startupSteps(steps, t)} />}
     </div>
+  );
+}
+
+/**
+ * The recent projects an answer found (#6720), each with its folder and a way to open it as its card on Welcome does,
+ * or, its folder missing, that it is: Welcome's card finds it.
+ */
+function FoundProjects({
+  projects,
+  disabled,
+  onOpen
+}: {
+  projects: readonly StartupChatProject[];
+  disabled: boolean;
+  onOpen(dir: string): void;
+}) {
+  const { t } = useI18n('welcome');
+  const where = whereLabels(projects);
+  return (
+    <ul className="finder-projects" aria-label={t('finder.projects.label')}>
+      {projects.map((p) => (
+        <li key={p.dir} className="finder-project">
+          <span className="finder-project-text">
+            <span className="finder-project-name">{p.name}</span>
+            <span className="finder-project-where">{where.get(p.dir)}</span>
+          </span>
+          {p.missing ? (
+            <span className="finder-project-missing">{t('recents.folderNotFound')}</span>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label={t('finder.projects.open', { name: p.name })}
+              disabled={disabled}
+              onClick={() => onOpen(p.dir)}
+            >
+              {t('recents.open')}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

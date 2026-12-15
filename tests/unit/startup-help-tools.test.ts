@@ -459,10 +459,13 @@ describe('a run that ends while Help is being read', () => {
 
 describe('the instructions a question is answered by', () => {
   it('send it to the manual alone, and ask for no brief, search or recommendation', () => {
-    const [, how, design] = STARTUP_SYSTEM_PROMPT.split('\n');
+    const [, projects, how, design] = STARTUP_SYSTEM_PROMPT.split('\n');
     for (const name of [SEARCH_HELP, READ_HELP]) expect(how).toContain(name);
     expect(how).toMatch(/Unless they ask for a design too, stop there: ask nothing about the site, and search or recommend no designs/);
-    expect(how).toMatch(/never say you opened, imported or changed anything/);
+    expect(how).toMatch(/never say you imported or changed anything/);
+    // A project to get back to is found on Welcome's list, never looked for in Help (#6720).
+    expect(projects).toMatch(/^To open a project they already have/);
+    expect(projects).toMatch(/Never look in Help for this/);
     expect(how).toMatch(/new project, unless they ask about a project they already have/);
     expect(how).toMatch(/never make up steps/);
     expect(design).toMatch(/^To choose a design/);

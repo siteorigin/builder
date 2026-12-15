@@ -882,6 +882,44 @@ export async function recentChoices(): Promise<RecentChoice[]> {
   );
 }
 
+/**
+ * The recent projects as the startup chat looks through them (#6720): Welcome's list, newest first, with what a project
+ * is found by (its name, and its brief's description while its folder is there) and nothing a card draws. A folder on a
+ * share that has stopped answering counts as missing, as the menus count it, so one silent share never holds up an answer.
+ */
+export async function recentsToFind(): Promise<
+  { dir: string; name: string; openedAt: string; pinned?: boolean; missing?: boolean; description?: string; unread?: boolean }[]
+> {
+  const s = await loadSettings();
+  return Promise.all(
+    s.recents.map(async (r) => {
+      const missing = await recentUnavailable(r.dir);
+      // Its brief is waited for no longer than its folder was: a share that stops answering after it says it is there
+      // leaves the project found by its name alone.
+      const description = missing
+        ? ''
+        : await new Promise<string | null>((done) => {
+            const wait = setTimeout(() => done(null), RECENT_CHECK_MS);
+            wait.unref?.();
+            void briefDescription(r.dir).then((d) => {
+              clearTimeout(wait);
+              done(d);
+            });
+          });
+      return {
+        dir: r.dir,
+        name: r.name,
+        openedAt: r.openedAt,
+        ...(r.pinned === true ? { pinned: true } : {}),
+        ...(missing ? { missing: true } : {}),
+        ...(description ? { description } : {}),
+        // Not known: its brief didn't answer in time, so it may match words its name doesn't have.
+        ...(description === null ? { unread: true } : {})
+      };
+    })
+  );
+}
+
 export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();
   // Only a pin given as one counts: a hand-edited file can hold anything.
