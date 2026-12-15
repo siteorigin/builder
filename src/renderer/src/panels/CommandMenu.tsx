@@ -803,7 +803,16 @@ export function CommandMenu() {
         action: 'Choose a collection starter in Content',
         group: 'Project',
         icon: <Library />,
-        run: () => void toggleAddCollection('open')
+        run: () => {
+          // Returning the menu's focus to the writer mid-save looks like the author chose to keep writing.
+          // Let the chooser take it, or give it back if the entry couldn't be saved.
+          const entry = openedFrom.closest('.post-writer') && useStore.getState().post;
+          if (entry) claimDialogFocus();
+          void toggleAddCollection('open').then(() => {
+            if (entry && useStore.getState().post === entry && document.activeElement === document.body && openedFrom.isConnected)
+              openedFrom.focus();
+          });
+        }
       },
       // Every component of the project's own, placed or not, opens in Component Studio (issue #367): its own copy of the
       // header or footer too, and code only in Developer mode, as Insert lists it.

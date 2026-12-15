@@ -12,6 +12,7 @@ import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://command-menu-selection-focus.test';
@@ -54,8 +55,14 @@ const BRIDGE = `
     key === 'apply' ? async (batch) => {
       window.__applies.push(batch);
       await window.__gate;
+      // The save can answer before project:changed delivers the nodes. Until then the menu still owns the keys.
+      const { state, results } = await window.__insert(batch.operations);
+      const snapshot = { ...window.__store.getState().snapshot, state, revision: 2 };
+      const publish = () => window.__store.setState({ snapshot });
+      if (window.__delaySnapshot) window.__publish = publish;
+      else publish();
       // A live session's guest gets no history entry back.
-      return { ok: true, revision: 2, ...(window.__guest ? {} : { entryId: 'e' + window.__applies.length }), results: batch.operations.map((op) => (op.newNodeId ? { nodeId: op.newNodeId } : {})) };
+      return { ok: true, revision: 2, ...(window.__guest ? {} : { entryId: 'e' + window.__applies.length }), results };
     }
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -111,6 +118,7 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
   beforeEach(async () => {
     page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })).newPage();
     page.on('pageerror', (e) => errors.push(e.message));
+    await page.exposeFunction('__insert', (ops: Parameters<typeof applyOperations>[1]) => applyOperations(JSON.parse(project), ops));
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
@@ -186,7 +194,12 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     await page.keyboard.press('Enter');
     await frames();
     expect(await page.evaluate<number>('window.__applies.length')).toBe(1);
-    await page.evaluate('window.__release()');
+    await page.evaluate('window.__delaySnapshot = true; window.__release()');
+    await page.waitForFunction('!!window.__publish');
+    await frames();
+    expect(await modal()).toBe('cmdk');
+    expect(await focused()).toBe('search');
+    await page.evaluate('window.__publish()');
     await expect.poll(modal).toBeNull();
     // Selected: the Heading it made (on the page's top level it comes in a Section made for it).
     expect(
