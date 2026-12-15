@@ -132,7 +132,9 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
  * one a session that opened without a list was waiting for (`awaited`, #6424) is the project's whenever it comes back.
  */
 export function historyBehind(record: SavedDocuments | null, listed: number): boolean {
-  return earlier(record, listed) && listed !== record?.awaited;
+  // The later of the two it names, which the awaited one is while the list it took the place of is back instead.
+  const latest = Math.max(record?.listed ?? -1, record?.awaited ?? -1);
+  return listed < latest && listed !== record?.listed && listed !== record?.awaited;
 }
 
 /**
@@ -140,10 +142,8 @@ export function historyBehind(record: SavedDocuments | null, listed: number): bo
  * knows nothing of the steps the record was written after.
  */
 export function awaitedBack(record: SavedDocuments | null, listed: number): boolean {
-  return earlier(record, listed) && listed === record?.awaited;
+  return !!record && record.listed !== null && listed < record.listed && listed === record.awaited;
 }
-
-const earlier = (record: SavedDocuments | null, listed: number) => !!record && record.listed !== null && listed < record.listed;
 
 /**
  * The recorded documents the project has saved, each with the hash of its text as last saved: those `record` names,

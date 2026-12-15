@@ -511,6 +511,24 @@ describe('opening while History can’t be read', () => {
     expect(again.missingHeld()).toEqual([]);
   });
 
+  it('still tells a list between the two once the first is back and opened, over an opening that changed nothing', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const between = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    await close(s);
+    const later = readFileSync(list);
+    writeFileSync(list, original);
+    await close(await open(dir));
+    writeFileSync(list, between);
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, later);
+    expect((await open(dir)).historyInfo().undoLabel).toBe('New Two');
+  });
+
   it('waits for the list lost last when a second one is lost, and brings back nothing deleted meanwhile', async () => {
     const { dir, list } = await project();
     lose(list, 'removed');

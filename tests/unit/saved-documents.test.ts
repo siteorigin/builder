@@ -182,6 +182,15 @@ describe('what the project last saved', () => {
     expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
     expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
     expect(historyBehind(record({ listed: 12, awaited: 5 }), 4)).toBe(true);
+    // With an earlier one back in the place of the later one, which is awaited in turn: either of them, and none between.
+    for (const [at, behind] of [
+      [2, false],
+      [4, true],
+      [5, false],
+      [6, false],
+      [1, true]
+    ] as const)
+      expect(historyBehind(record({ listed: 2, awaited: 5 }), at)).toBe(behind);
     // Written last itself, it is no list come back in another's place.
     expect(awaitedBack(record({ listed: 12, awaited: 12 }), 12)).toBe(false);
     // With no record, or one written with no list there, nothing tells.
