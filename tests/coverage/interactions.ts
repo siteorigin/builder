@@ -2237,7 +2237,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/layers-slots.mjs',
         kind: 'e2e',
-        step: 'the slot rows are tree items the keys reach: Up/Down pick them, Left goes back to the Split'
+        step: 'Up and Down pick slot rows, Left collapses a filled slot and Left again goes back to the Split'
       },
       { test: 'tests/e2e/split-layout.mjs', kind: 'e2e', step: 'Layers lists Primary then Secondary, both empty' },
       {
