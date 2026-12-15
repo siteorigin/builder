@@ -289,6 +289,25 @@ describe('what a layout control is held to', () => {
     await s.close();
   });
 
+  it('holds a file edited outside the app to them too, and takes it once its CSS is back', async () => {
+    const { s, id } = await studio();
+    await ok(run(s, [declare(id)]));
+    const path = s.state.components[id].sourcePath!;
+    const file = join(s.dir, path);
+    const kept = readFileSync(file, 'utf8');
+    writeFileSync(file, kept.replaceAll('--copy-share', '--other-share'));
+    const refused = await s.reloadChanged([path]);
+    expect(refused.ok).toBe(false);
+    expect(s.refusedSources.get(id)?.message).toContain('--copy-share');
+    expect(s.state.components[id].source).toBe(kept);
+    const edited = kept.replace('gap: 24px', 'gap: 32px');
+    writeFileSync(file, edited);
+    expect((await s.reloadChanged([path])).ok).toBe(true);
+    expect(s.state.components[id].source).toBe(edited);
+    expect(s.state.components[id].parts.row.variables?.copyShare).toEqual(CONTROL.declaration);
+    await s.close();
+  });
+
   it('reads a part only the script takes the class of as shown', () => {
     const def = {
       kind: 'code',
