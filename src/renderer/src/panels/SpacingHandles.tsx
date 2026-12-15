@@ -52,6 +52,7 @@ import {
   hintNames,
   paddingFollow,
   paddingGripAt,
+  marginGripAt,
   planHandle,
   previewDecls,
   previewMedia,
@@ -143,8 +144,6 @@ const DRAG_START = 3;
 const altName = api.platform === 'darwin' ? 'Option' : 'Alt';
 /** The readout's inset from the page's edge. */
 const HUD_INSET = 4;
-/** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
-const STACK = 26;
 /** The readout's hint on the value's line: the gap and margin before its rule, and the rule and space after it. */
 const HINT_GAP = 6 + 2 + 9;
 const HINT_RULE = 9;
@@ -831,22 +830,15 @@ export function SpacingHandles({
     /** The largest a slider goes: the scale's largest stop, or the value now if that is larger. */
     const top = (px: number, scale: Scale) => Math.round(Math.max(px, ...(current(scale) ?? []).map((x) => x.px)));
     const { padding: pd, border: bd, margin: mg } = spacing;
-    const midX = box.left + box.width / 2;
     const dragged = drag.current?.grip;
     // Kept inside the page only where the box's own edge is on it, as padding handles are (see paddingGripAt).
     const inside = (v: number, edge: number, size: number | undefined) =>
       size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
     const padAt: Partial<Record<SpacingHandle['side'], { x: number; y: number }>> = {};
     const spaceAt = (h: SpacingHandle) => {
-      if (h.box === 'margin') {
-        // On the margin's outer edge, in line with the padding handle on that side, and always outside it: margin is
-        // drawn outside padding, as the box model has it, however thin either is.
-        const pad = padAt[h.side];
-        const edge = h.side === 'top' ? box.top : box.top + box.height;
-        const outer = h.side === 'top' ? box.top - mg.top * z : edge + mg.bottom * z;
-        const y = pad ? (h.side === 'top' ? Math.min(outer, pad.y - STACK) : Math.max(outer, pad.y + STACK)) : outer;
-        return { x: midX, y: inside(y, edge, frame?.height) };
-      }
+      // On the margin's outer edge, in line with the padding handle on that side, and always outside it.
+      if (h.box === 'margin')
+        return marginGripAt(box, h.side === 'top' ? mg.top : mg.bottom, h.side === 'top' ? 'top' : 'bottom', z, padAt[h.side], frame?.height);
       // The padding being dragged keeps its grip by its content's edge, as the pointer moves it, rather than in the
       // middle of the new band, which would leave the pointer behind.
       const at = paddingGripAt(

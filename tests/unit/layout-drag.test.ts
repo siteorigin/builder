@@ -11,6 +11,8 @@ import {
   groupSignature,
   groupTokens,
   handlesTarget,
+  marginGripAt,
+  MARGIN_STACK,
   spacingOp,
   spacingTarget,
   type SpaceStop,
@@ -41,6 +43,7 @@ import {
   planWidth,
   ratioDragValue,
   reachableClearOf,
+  clearOfText,
   ratioLabel,
   sameSplit,
   shownShares,
@@ -1796,6 +1799,49 @@ describe('reachableClearOf: a handle slid into sight keeps clear of the Add butt
 
   it('leaves a handle that shows clear where it is', () => {
     expect(reachableClearOf({ x: 1600, y: 80 }, half, view, edge, [add])).toEqual({ x: 1600, y: 80 });
+  });
+});
+
+describe('clearOfText: a margin handle keeps off the words beside the selection (#6725)', () => {
+  const view = { left: 0, right: 1000, top: 0, bottom: 800, covers: [] };
+  const half = hitHalves({ kind: 'margin', axis: 'y' });
+  // A 300px button whose bottom margin handle stands 26px below its padding handle, over the next button's label.
+  const box = { left: 100, top: 100, width: 300, height: 40 };
+  const edge = { along: 'x' as const, from: box.left, to: box.left + box.width };
+  const at = marginGripAt(box, 0, 'bottom', 1, { x: 250, y: 140 });
+  const label = { left: 200, top: 160, width: 100, height: 20 };
+  const touches = (p: { x: number; y: number }, r: typeof label) =>
+    r.left < p.x + half.hx && r.left + r.width > p.x - half.hx && r.top < p.y + half.hy && r.top + r.height > p.y - half.hy;
+
+  it('stands MARGIN_STACK outside the padding handle while the margin is thinner, on its outer edge once it is not', () => {
+    expect(at).toEqual({ x: 250, y: 140 + MARGIN_STACK });
+    expect(marginGripAt(box, 40, 'bottom', 1.5, { x: 250, y: 140 })).toEqual({ x: 250, y: 200 });
+    expect(marginGripAt(box, 0, 'top', 1, { x: 250, y: 100 })).toEqual({ x: 250, y: 100 - MARGIN_STACK });
+  });
+
+  it('slides along its edge to the nearest place clear of the words', () => {
+    expect(touches(at, label)).toBe(true);
+    const got = clearOfText(at, half, view, edge, [], [label]);
+    expect(got).toEqual({ x: label.left - half.hx, y: at.y });
+    expect(touches(got!, label)).toBe(false);
+  });
+
+  it('stays where it is when the words leave it clear', () => {
+    expect(clearOfText(at, half, view, edge, [], [{ ...label, top: at.y + half.hy + 2 }])).toBe(at);
+    expect(clearOfText(at, half, view, edge, [], [])).toBe(at);
+  });
+
+  it('is left out where the words cover its whole edge', () => {
+    expect(clearOfText(at, half, view, edge, [], [{ left: 50, top: 160, width: 400, height: 20 }])).toBeNull();
+  });
+
+  it('keeps off an Add button where there is room, and goes under one rather than over the words', () => {
+    const add = { left: label.left - 2 * half.hx - 20, top: at.y - 16, width: 32, height: 32 };
+    expect(clearOfText(at, half, view, edge, [add], [label])).toEqual({ x: label.left + label.width + half.hx, y: at.y });
+    // Words from the box's left to 360 leave room only past their end, where an Add button stands from 380.
+    const wide = { ...label, left: box.left, width: 260 };
+    const under = { left: 380, top: at.y - 16, width: 32, height: 32 };
+    expect(clearOfText(at, half, view, edge, [under], [wide])).toEqual({ x: 360 + half.hx, y: at.y });
   });
 });
 
