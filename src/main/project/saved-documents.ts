@@ -126,23 +126,29 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
 }
 
 /**
+ * The revision of the latest list the project is known to have had, or -1 for none: the awaited one is, while an earlier
+ * list it took the place of is back instead of it.
+ */
+export function latestListed(record: SavedDocuments | null): number {
+  return Math.max(record?.listed ?? -1, record?.awaited ?? -1);
+}
+
+/**
  * Whether History's file, read as written at revision `listed` (historyRevision), is an earlier list than the one the
  * record was written after (#6532): one a sync has not caught up with yet, say. Every write of History's file records
  * the project's revision as it stands, which never goes back, so only an earlier list was written at an earlier one. The
  * one a session that opened without a list was waiting for (`awaited`, #6424) is the project's whenever it comes back.
  */
 export function historyBehind(record: SavedDocuments | null, listed: number): boolean {
-  // The later of the two it names, which the awaited one is while the list it took the place of is back instead.
-  const latest = Math.max(record?.listed ?? -1, record?.awaited ?? -1);
-  return listed < latest && listed !== record?.listed && listed !== record?.awaited;
+  return listed < latestListed(record) && listed !== record?.listed && listed !== record?.awaited;
 }
 
 /**
- * Whether it is the one such a session was waiting for, back in place of the later list that session wrote: a list that
- * knows nothing of the steps the record was written after.
+ * Whether it is one the project goes on from all the same though a later one is known: that one may come back in turn,
+ * at this opening or any after it, until a list later still is written.
  */
-export function awaitedBack(record: SavedDocuments | null, listed: number): boolean {
-  return !!record && record.listed !== null && listed < record.listed && listed === record.awaited;
+export function laterAwaited(record: SavedDocuments | null, listed: number): boolean {
+  return listed < latestListed(record) && !historyBehind(record, listed);
 }
 
 /**

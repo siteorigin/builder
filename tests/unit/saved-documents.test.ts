@@ -20,7 +20,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
   expectedDocuments,
-  awaitedBack,
+  laterAwaited,
   historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
@@ -191,8 +191,9 @@ describe('what the project last saved', () => {
       [1, true]
     ] as const)
       expect(historyBehind(record({ listed: 2, awaited: 5 }), at)).toBe(behind);
+    expect([2, 4, 5, 6].map((at) => laterAwaited(record({ listed: 2, awaited: 5 }), at))).toEqual([true, false, false, false]);
     // Written last itself, it is no list come back in another's place.
-    expect(awaitedBack(record({ listed: 12, awaited: 12 }), 12)).toBe(false);
+    expect(laterAwaited(record({ listed: 12, awaited: 12 }), 12)).toBe(false);
     // With no record, or one written with no list there, nothing tells.
     expect(historyBehind(null, 0)).toBe(false);
     expect(historyBehind(record({ listed: null }), 0)).toBe(false);
@@ -200,8 +201,8 @@ describe('what the project last saved', () => {
     for (const awaited of [0, 5]) {
       expect(historyBehind(record({ listed: 12, awaited }), awaited)).toBe(false);
       expect(historyBehind(record({ listed: 12, awaited }), awaited + 1)).toBe(true);
-      expect(awaitedBack(record({ listed: 12, awaited }), awaited)).toBe(true);
-      expect(awaitedBack(record({ listed: 12, awaited }), awaited + 1)).toBe(false);
+      expect(laterAwaited(record({ listed: 12, awaited }), awaited)).toBe(true);
+      expect(laterAwaited(record({ listed: 12, awaited }), awaited + 1)).toBe(false);
     }
   });
 

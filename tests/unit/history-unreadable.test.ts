@@ -511,7 +511,7 @@ describe('opening while History can’t be read', () => {
     expect(again.missingHeld()).toEqual([]);
   });
 
-  it('still tells a list between the two once the first is back and opened, over an opening that changed nothing', async () => {
+  it('still tells a list between the two once the first is back and opened, over openings that change nothing', async () => {
     const { dir, list } = await project();
     const original = readFileSync(list);
     lose(list, 'removed');
@@ -522,7 +522,12 @@ describe('opening while History can’t be read', () => {
     await close(s);
     const later = readFileSync(list);
     writeFileSync(list, original);
-    await close(await open(dir));
+    // Over an opening with neither there too.
+    for (const there of [true, true, false, true]) {
+      if (there) writeFileSync(list, original);
+      else rmSync(list);
+      await close(await open(dir));
+    }
     writeFileSync(list, between);
     await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
     writeFileSync(list, later);

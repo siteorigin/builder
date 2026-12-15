@@ -126,8 +126,9 @@ import {
   absentFiles,
   expectedDocuments,
   isRecordedNote,
-  awaitedBack,
   historyBehind,
+  laterAwaited,
+  latestListed,
   isRecordedPath,
   MISSING_AT_OPEN,
   missingNote,
@@ -1343,14 +1344,15 @@ export class ProjectSession extends EventEmitter {
     if (historyFile && historyBehind(record, historyRevision(historyFile))) throw new HistoryUnavailableError(HISTORY_BEHIND);
     // The list an earlier session was waiting for, in place of the later one it wrote: that one may come back in turn (read
     // before a sync put it back, say), so it is watched for, and what it names kept, as with no list.
-    const back = !!historyFile && awaitedBack(record, historyRevision(historyFile));
-    if (back) {
-      s.ownList = new OwnList(s.local('history', 'history.json'), record!.listed, record!.listed);
+    if (historyFile && laterAwaited(record, historyRevision(historyFile))) {
+      const later = latestListed(record);
+      s.ownList = new OwnList(s.local('history', 'history.json'), later, later);
       s.ownList.writing(listed!);
     } else if (listed === null) {
-      // The one lost last is waited for: with a second lost since, the first is an earlier one like any other.
-      const lost = record?.listed ?? null;
-      s.ownList = new OwnList(s.local('history', 'history.json'), lost, lost ?? record?.awaited ?? null);
+      // The latest one known is waited for, which the record never forgets: with a second lost since, the first is an
+      // earlier one like any other.
+      const later = latestListed(record);
+      s.ownList = new OwnList(s.local('history', 'history.json'), record?.listed ?? null, later < 0 ? null : later);
     }
     if (s.ownList || (await historyKeptAside(dir)))
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
