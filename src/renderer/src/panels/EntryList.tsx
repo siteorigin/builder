@@ -801,6 +801,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const commands = collectionActions.commands();
   const optionsItems: MenuItem[] = [
     ...commands.main,
+    ...(commands.order.length ? [...commands.order, { separator: true } as MenuItem] : []),
     ...commands.terms,
     ...(commands.terms.length && commands.source.length ? [{ separator: true } as MenuItem] : []),
     ...commands.source

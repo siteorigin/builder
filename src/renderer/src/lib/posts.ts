@@ -52,6 +52,28 @@ export const POST_SORTS: Array<{ id: PostSort; label: string }> = [
   { id: 'order', label: 'Collection order' }
 ];
 
+/** Where Content moves an entry in its collection's own order (#6718): to the top, or one place up or down. */
+export type EntryMove = 'first' | 'up' | 'down';
+
+/**
+ * The collection's order with `entryId` moved by `move`, every entry once, for `entry.reorder`: planned over the whole
+ * collection in its own order (`orderedEntries`, which puts the entries a hand-edited order misses after it), never
+ * over the rows a find or filter shows. Undefined when the move changes nothing (the entry is already there), the
+ * collection has no such entry, or an entry is damaged, which no order can list.
+ */
+export function movedEntryOrder(collection: Collection, entryId: string, move: EntryMove): string[] | undefined {
+  const entries = collection.entries;
+  if (!Object.hasOwn(entries, entryId)) return undefined;
+  if (!Object.entries(entries).every(([id, e]) => !!e && typeof e === 'object' && e.id === id)) return undefined;
+  const ids = orderedEntries(collection).map((e) => e.id);
+  const from = ids.indexOf(entryId);
+  const to = move === 'first' ? 0 : move === 'up' ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= ids.length || to === from) return undefined;
+  ids.splice(from, 1);
+  ids.splice(to, 0, entryId);
+  return ids;
+}
+
 /**
  * Which posts the list shows by where the author has put them: ready for the website (out of drafts with no time
  * ahead), scheduled for a time still ahead (out of drafts, #5504), or drafts. The filter is editorial, so its word for

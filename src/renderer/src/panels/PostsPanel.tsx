@@ -2,7 +2,10 @@ import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  ArrowUpToLine,
   CalendarDays,
   Check,
   ChevronDown,
@@ -68,9 +71,11 @@ import {
   postRows,
   postSummarizer,
   listedCollection,
+  movedEntryOrder,
   deleteAsksWhere,
   deleteFingerprint,
   deleteHolds,
+  type EntryMove,
   type PostGrouping,
   type PostRef,
   type PostRow,
@@ -143,6 +148,7 @@ import {
 } from '../lib/actions';
 import { POSTS_COLLECTION_ID, collectionKind, isScheduledEntry, orderedEntries } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { perfMark, perfOn, perfWork } from '../lib/perf';
@@ -1728,6 +1734,56 @@ export function PostsPanel() {
   /** Whether a live session's shell is a guest now: the host's dates are not theirs to change. */
   const guestNow = () => viewRole(getState()) !== null;
 
+  /**
+   * Move one entry in its collection's own order (#6718), planned against the project as it is now over every entry,
+   * whatever the list shows. Moved to first from a date or title sort, the list turns to the collection's order, where
+   * the move shows. `fromSidebar`: the row to keep in view and focused is this list's own.
+   */
+  const moveEntry = (target: { collectionId: string; entryId: string }, move: EntryMove, fromSidebar: boolean) =>
+    bulk(async () => {
+      const workspaceKey = getState().snapshot?.workspaceKey;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const s = getState().snapshot;
+        if (!s || s.workspaceKey !== workspaceKey) return;
+        if (s.readOnly || guestNow()) return void toast('The project is read-only here, so the order was not changed.', 'error');
+        const c = Object.hasOwn(s.state.collections ?? {}, target.collectionId) ? s.state.collections[target.collectionId] : undefined;
+        if (!c || isReadOnlyCollection(c) || !Object.hasOwn(c.entries, target.entryId)) return;
+        const entryIds = movedEntryOrder(c, target.entryId, move);
+        if (!entryIds) return;
+        const ops: EditOperation[] = [{ type: 'entry.reorder', collectionId: target.collectionId, entryIds }];
+        const r = await commitOps(ops, `Reorder ${c.settings.name}`, undefined, s.revision, { replanStale: true });
+        if (!r) return;
+        if (!r.ok) {
+          // The renderer's copy of the project may trail the one that refused: planned again only once it has moved on.
+          for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++)
+            await new Promise((res) => setTimeout(res, 100));
+          continue;
+        }
+        const now = getState();
+        const live = now.snapshot?.workspaceKey === workspaceKey ? now.snapshot.state : undefined;
+        const here = !!live && listedCollection(live, now.contentCollection, now.post)?.settings.id === target.collectionId;
+        const turned = here && move === 'first' && contentListSort(now) !== 'order';
+        if (turned) setContentSort('order');
+        if (here && fromSidebar)
+          requestAnimationFrame(() => {
+            const row = rowAt(target.entryId);
+            row?.scrollIntoView({ block: 'nearest' });
+            // A row the list drew again elsewhere took its focus with it.
+            if (row && (!document.activeElement || document.activeElement === document.body)) row.focus({ preventScroll: true });
+          });
+        if (move === 'first') {
+          const title = c.entries[target.entryId]?.title || 'Untitled';
+          toast(
+            `Moved “${title}” to first in ${c.settings.name}.${turned ? ' The list now shows the collection’s own order.' : ''}`,
+            'success',
+            undoOf(r)
+          );
+        }
+        return;
+      }
+      toast('The project changed meanwhile, so the order was not changed. Try again.', 'error');
+    });
+
   /** File the picked posts under terms, or take them out of them, as one change. True once it is made (or needs none). */
   const bulkTerms = async (ids: string[], changes: TermChange[]): Promise<boolean> => {
     let done = false;
@@ -1939,7 +1995,7 @@ export function PostsPanel() {
   /** The collection's options: its order, its groupings, imports, settings, layout and source. */
   const openOptions = (el: HTMLElement) => {
     if (!collection) return;
-    const { main, terms, source } = actions.commands();
+    const { main, terms, source, order } = actions.commands();
     const items: MenuItem[] = [
       ...main,
       { heading: 'Sort' },
@@ -1954,6 +2010,8 @@ export function PostsPanel() {
             }))
           ]
         : POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) }))),
+      // The collection's own order, with how the list is sorted: back to newest first (#6718).
+      ...order,
       // Its own rows' titles: not while the main list shows the entries and this sidebar their scopes (#5910).
       ...(scopesHere
         ? []
@@ -1997,6 +2055,41 @@ export function PostsPanel() {
     return editsDrafts(source) && e?.source?.sourceId === source!.id ? e.source.externalId : undefined;
   };
 
+  /**
+   * Where a post can move in its collection's own order (#6718), which the site's lists follow. Move to first is the
+   * whole collection's first, so it is offered whatever the list finds or sorts by; one place up or down only where the
+   * list shows that order whole, so the places are the ones on screen.
+   */
+  const moveItems = (r: PostRow, fromSidebar: boolean, several: boolean): MenuItem[] => {
+    if (readOnly || several || !collection) return [];
+    const target = { collectionId: collection.settings.id, entryId: r.id };
+    const can = (move: EntryMove) => !!movedEntryOrder(collection, r.id, move);
+    const stepping = sort === 'order' && status === 'all' && !finding && !filed.length;
+    return [
+      { separator: true },
+      {
+        label: 'Move to first',
+        icon: <ArrowUpToLine />,
+        description: can('first')
+          ? `First in the ${collection.settings.name} collection’s own order, which its lists on the site follow.`
+          : `Already first in the ${collection.settings.name} collection’s own order.`,
+        disabled: !can('first'),
+        onSelect: () => void moveEntry(target, 'first', fromSidebar)
+      },
+      ...(stepping
+        ? [
+            { label: 'Move up', icon: <ArrowUp />, disabled: !can('up'), onSelect: () => void moveEntry(target, 'up', fromSidebar) },
+            {
+              label: 'Move down',
+              icon: <ArrowDown />,
+              disabled: !can('down'),
+              onSelect: () => void moveEntry(target, 'down', fromSidebar)
+            }
+          ]
+        : [])
+    ];
+  };
+
   /** A post's options, at its … button or where the pointer or keyboard asked for them. */
   const postMenu = (at: HTMLElement | { x: number; y: number; row: HTMLElement; main?: (entryId: string) => void }, r: PostRow) => {
     // From a main list's row, Open is that list's, which keeps its place for the way back (#5910).
@@ -2032,7 +2125,8 @@ export function PostsPanel() {
             ...(editsWithAi ? [{ label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) }] : []),
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { label: 'Change date…', icon: <CalendarDays />, onSelect: () => openDateDialog(collection!.settings.id, r.id) }
-          ])
+          ]),
+      ...moveItems(r, !(!(at instanceof HTMLElement) && at.main), several)
     ];
     // Delete stands apart at the end, after picking, so the destructive command is never the one next to Select.
     const removal: MenuItem[] = readOnly
