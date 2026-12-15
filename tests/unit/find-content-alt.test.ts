@@ -277,6 +277,103 @@ describe('finding alt text on pages', () => {
     expect([reads.has('b.photo'), reads.has('a.photo'), reads.has('c')]).toEqual([true, false, false]);
   });
 
+  it('finds a theme hero’s picture its script shows under another name, and changes it (#6521)', () => {
+    const s = starter();
+    const hero = heroOf(s);
+    const def = s.components[hero.definitionId];
+    expect([def.owner, def.source?.includes('<SoImage {image}') || def.source?.includes('image={image}')]).toEqual(['theme', true]);
+    // As Panorama hero is written: the picture that leads is one of two.
+    def.source = def
+      .source!.replace('</script>', '\tconst opening = $derived(so_eager && has(image2) ? image2 : image);\n</script>')
+      .replace(/(<SoImage\s+)(?:\{image\}|image=\{image\})/, '$1image={opening}');
+    expect(def.source).toContain('image={opening}');
+    const ms = findContent(s, 'linen curtains');
+    expect(ms.map(row)).toEqual([['Home', 'Image › Alt text', 'linen curtains', null]]);
+    expect(ms[0].field.destination).toMatchObject({ kind: 'prop', nodeId: hero.id, prop: 'image', control: 'alt' });
+    const { after } = replace(s, ms, 'wool drapes');
+    expect((after.pages[pageAt(s, '/').id].nodes[hero.id] as InstanceNode).props.image).toMatchObject({
+      alt: 'A bright living room with oak furniture and wool drapes'
+    });
+  });
+
+  it.each<[string, string, string, string[]]>([
+    ['either way a condition goes', 'const shown = $derived(has(a) ? a : b);', '<SoImage image={shown} />', ['a', 'b']],
+    ['never what a condition asks about', 'const shown = $derived(has(a) && b);', '{#if has(c)}<SoImage image={shown} />{/if}', ['b']],
+    ['a fallback', 'const shown = $derived(a ?? list[0]?.image);', '<SoImage image={shown} />', ['a', 'list.image']],
+    ['a list given a default', '', '{#each list ?? [] as item (item.id)}<SoImage image={item.image} />{/each}', ['list.image']],
+    [
+      'a list filtered, and an item with its index',
+      'const rows = $derived((Array.isArray(list) ? list : []).filter((r) => has(r.image)));',
+      '{#each rows as row, i (row.id)}<SoImage image={i ? row.image : a} />{/each}',
+      ['a', 'list.image']
+    ],
+    [
+      'pictures gathered into one list',
+      'const slides = $derived.by(() => { if (!has(a)) return []; return [a, ...list.filter((r) => has(b)).map((r) => r.image)]; });',
+      '{#each slides as slide}<SoImage image={slide} />{/each}',
+      ['a', 'list.image']
+    ],
+    [
+      'objects the script makes',
+      "const plates = $derived([{ id: 'a', image: a }, { id: 'b', image: b, hint: c }].filter((p) => has(p.image)));",
+      '{#each plates as plate (plate.id)}<SoImage image={plate.image} />{/each}',
+      ['a', 'b']
+    ],
+    [
+      'items grouped a push at a time',
+      `const days = $derived.by(() => {
+        const runs = [];
+        for (const item of list ?? []) {
+          const row = { item, time: item.time };
+          const last = runs.at(-1);
+          if (last && last.day === item.day) last.items.push(row);
+          else runs.push({ day: item.day, items: [row] });
+        }
+        return runs;
+      });`,
+      '{#each days as day (day.day)}{#each day.items as { item, time } (item.id)}{time}<SoImage image={item.image} />{/each}{/each}',
+      ['list.image']
+    ],
+    [
+      'a function, and a name the markup gives',
+      "const picture = (item) => (kind === 'plan' ? item.plan : item.image);",
+      '{#each list as item}{@const shown = picture(item)}<SoImage image={shown} />{/each}',
+      ['list.image', 'list.plan']
+    ],
+    [
+      'a snippet handed some of a list',
+      '',
+      '{#snippet faces(group, size = 1)}{#each group as one}<SoImage image={one.image} />{/each}{/snippet}{@render faces(list.slice(0, 2), 2)}',
+      ['list.image']
+    ],
+    [
+      'a copy, its words replaced or not, and not another picture written over it',
+      'const quiet = (image) => ({ ...image, alt: "" });',
+      '<SoImage image={quiet(a)} /><SoImage image={{ ...b, src: c.src }} />',
+      ['a', 'c']
+    ],
+    [
+      'the picture chosen with a press',
+      'let chosen = $state(null);',
+      '{#each list as item}<button onclick={() => (chosen = item)}>{item.name}</button>{/each}<SoImage image={chosen?.image} />',
+      ['list.image']
+    ],
+    ['a list in brackets', '', '{#each (list ?? []) as item}<SoImage image={item.image} />{/each}', ['list.image']],
+    [
+      'a copy at another address',
+      '',
+      '<SoImage image={{ ...a, src: `${a.src}?v=1` }} /><SoImage image={{ ...b, src: b.src + c }} />',
+      ['a', 'b']
+    ],
+    ['by name, code too deep to follow', `const sum = ${Array(6000).fill('1').join('+')};`, '<SoImage image={a} />', ['a']],
+    ['a name each loop gives its own item', '', '{#each list as a}{a.name}{/each}<SoImage image={a} />', ['a']],
+    ['a script written in TypeScript, by the names its tags write', 'const n: number = 1;', '<SoImage image={a} />', ['a']]
+  ])('follows a picture to its field: %s', (_what, script, markup, fields) => {
+    const source = `<script>\nimport { has } from '../runtime/util.js';\nlet { a, b, c, list = [], kind } = $props();\n${script}\n</script>\n${markup}`;
+    const reads = soImageReads({ source } as unknown as ComponentDefinition);
+    expect([...reads.keys()].sort()).toEqual(fields);
+  });
+
   it('reads which of a theme section’s images its markup hands to a picture, and leaves a video’s poster out', () => {
     const theme = findTheme('foundation')!;
     const reads = (id: string) => soImageReads(theme.components.find((c) => c.componentId === id) as unknown as ComponentDefinition);

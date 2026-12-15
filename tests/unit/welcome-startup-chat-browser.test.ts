@@ -541,9 +541,19 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect
         .poll(() => page.evaluate(`document.activeElement?.tagName + ' ' + document.activeElement?.textContent?.trim()`))
         .toBe('H2 Find a theme with AI');
-      for (const name of ['Use free SiteOrigin AI', 'Connect a provider', 'Set up a local server', 'Turn off AI features'])
+      // Two ways to set one up, and nothing else (#6137).
+      for (const name of ['Set up free SiteOrigin AI', 'Use your own key or local model'])
         expect(await finder(page).getByRole('button', { name, exact: true }).count(), name).toBe(1);
-      // The free tier is the finder's own choice: the box comes, and Settings stay as they are.
+      for (const name of ['Connect a provider', 'Set up a local server', 'Turn off AI features'])
+        expect(await finder(page).getByRole('button', { name, exact: true }).count(), name).toBe(0);
+      // The free tier is confirmed in place, after what it receives: Escape steps back without closing the finder.
+      await finder(page).getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+      await finder(page).getByRole('heading', { name: 'Use free SiteOrigin AI?' }).waitFor();
+      await expect.poll(() => focused(page)).toBe('Use free SiteOrigin AI?');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => focused(page)).toBe('Set up free SiteOrigin AI');
+      await finder(page).getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+      // The finder's own choice: the box comes, and Settings stay as they are.
       await finder(page).getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).click();
       await box(page).waitFor();
       await finder(page).getByRole('button', { name: 'This chat: SiteOrigin AI. Change this chat’s model', exact: true }).waitFor();
@@ -767,7 +777,7 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await expect.poll(() => box(page).count()).toBe(0);
       await finder(page).getByRole('button', { name: 'Edit message', exact: true }).click();
       await expect.poll(() => box(page).inputValue()).toBe('A bakery');
-      expect(await finder(page).getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).count()).toBe(1);
+      expect(await finder(page).getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).count()).toBe(1);
       // Emptied to write it again, the box stays, and nothing can be sent until a model is ready.
       await box(page).fill('');
       await page.waitForTimeout(100);

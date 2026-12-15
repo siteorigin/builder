@@ -14,8 +14,8 @@
  * (`color.custom-palette-blue-500`). The file is bounded: a size, a nesting depth and a number of tokens past which it
  * is not read.
  */
-import type { TokenDef, TokenGroup, TokenValue } from './types';
-import { readPresetStyles, type PresetStyles } from './style-preset';
+import type { TokenDef, TokenGroup, TokenOrigin, TokenValue } from './types';
+import { readPresetStyles, readTokenOrigin, type PresetStyles } from './style-preset';
 import { MAX_FONT_STACK, fontStackEntry } from './fonts';
 
 /** The longest file read, in characters. */
@@ -729,6 +729,22 @@ export function readDtcgRoot(
   const out = place(read.candidates, read.skipped, read.count, themeById);
   if (dark) out.dark = readDark(dark, out.mapped, out.styles);
   return out;
+}
+
+/**
+ * An import's styles as the file `from` names brings them (#5915): each it adds as the author's own keeps where it came
+ * from, so the next version of the file is matched to it there.
+ */
+export function withTokenOrigins(read: Pick<DtcgImport, 'styles' | 'mapped'>, from: Omit<TokenOrigin, 'path'>): PresetStyles {
+  const paths = new Map(read.mapped.filter((m) => !m.theme).map((m) => [m.id, m.path]));
+  return {
+    ...read.styles,
+    custom: read.styles.custom.map((t) => {
+      const path = paths.get(t.id);
+      const origin = path === undefined ? null : readTokenOrigin({ ...from, file: from.file.slice(0, 255), path });
+      return origin ? { ...t, origin } : t;
+    })
+  };
 }
 
 /** Candidates placed: each sets the theme style its path names, or is added as the author's own, as styles hold them. */

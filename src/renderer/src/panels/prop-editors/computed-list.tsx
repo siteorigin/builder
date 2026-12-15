@@ -9,6 +9,7 @@ import {
   feedLimit,
   entryQuery,
   ENTRY_QUERY_PROPS,
+  entriesLackPages,
   feedCollection,
   listedEntries,
   publishedEntries,
@@ -21,16 +22,19 @@ import {
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
 import { findEntry } from '@shared/collections';
-import { openPost } from '../../lib/actions';
+import { scheduledMoment } from '@shared/dates';
+import { collectionDesignOffered, openPost } from '../../lib/actions';
+import { openEditorDestination } from '../../lib/open-destination';
+import { contentMode } from '../../lib/content-mode';
 import { resolveRef, placedFeedRows, sampleQuery, sampleTree, treeFor } from '@shared/model';
 
-/** Open the Content panel, where a collection's entries are written and published, or a blog is started. */
+/** Open the Content panel, where a blog or other collection is started. */
 function openContentPanel() {
   setState({ leftTab: 'posts' });
 }
 
 /** A computed list's row: what it shows, and where selecting it goes. */
-interface ComputedRow {
+export interface ComputedRow {
   id: string;
   title: string;
   meta?: string;
@@ -47,7 +51,7 @@ interface ComputedEmpty {
  * The rows a computed list shows, each a button that opens where that item is changed, or why it shows none. The
  * count says how many of the items that could show are shown; one row (a featured post) is shown without a number.
  */
-function ComputedRows({
+export function ComputedRows({
   label,
   rows,
   total,
@@ -171,7 +175,7 @@ function ComputedRows({
 }
 
 /** A date and a byline as a row's quiet second line: "21 Nov 2026 by Ana Ruiz", or either alone. */
-const rowMeta = (date?: string, byline?: string) => {
+export const rowMeta = (date?: string, byline?: string) => {
   const d = date?.trim();
   const b = byline?.trim();
   return d && b ? `${d} by ${b}` : d || b || undefined;
@@ -195,6 +199,10 @@ export function ComputedList({
   setProps?: (patch: Record<string, unknown>, label: string) => void;
 }) {
   const limit = feedLimit(schema);
+  // In Content mode what a feed shows is part of the design: an empty one says so and offers no change of it (#6525).
+  const locked = useStore((s) => contentMode(s.snapshot));
+  // Whether Collection settings can be opened here: not in Content mode, a guest's editor or a read-only project.
+  const settingsOffered = useStore(collectionDesignOffered);
   const node = place ? resolveRef(state, place.ref).node : undefined;
   const instance = node?.kind === 'instance' ? node : undefined;
   const properties = (instance && state.components[instance.definitionId]?.properties) || {};
@@ -278,13 +286,23 @@ export function ComputedList({
     const fix = (patch: Partial<EntryQuery>, words: string): ComputedEmpty['action'] =>
       setProps && after(patch) > 0 && !Object.keys(patch).some(bound) ? { label: words, run: () => setProps(patch, words) } : undefined;
     const another = 'Publish another entry to fill it.';
+    // The feed's own collection, never whichever one Content showed last (#6499).
+    const openCollection: ComputedEmpty['action'] = collection && {
+      label: `Open ${named}`,
+      run: () => openEditorDestination({ kind: 'collection', collectionId: collection.settings.id })
+    };
+    const unlockToChange = (text: string, what: string) => `${text} Unlock design editing to change ${what}.`;
     const filterFix = (patch: Partial<EntryQuery>, words: string, text: string): ComputedEmpty => {
       const action = fix(patch, words);
-      if (action) return { text, action };
+      if (action) {
+        if (!locked) return { text, action };
+        const filter = 'category' in patch && 'tag' in patch ? 'filters' : 'category' in patch ? 'category filter' : 'tag filter';
+        return { text: unlockToChange(text, `the ${filter}`) };
+      }
       // Clearing it would not help: in a layout, the page's own entry is all there is; or the filter is read from each
       // entry.
       if (Object.keys(patch).some(bound)) return { text: `${text} That filter is read from each entry, in Entry content.` };
-      return { text: `${text} ${another}`, action: { label: 'Open Content', run: openContentPanel } };
+      return { text: `${text} ${another}`, action: openCollection };
     };
     const both = !!(query.category && query.tag);
     // A pinned entry stands in for the automatic choice: when it cannot show, the list is empty for that reason alone.
@@ -295,8 +313,14 @@ export function ComputedList({
       elsewhere: `The pinned entry, “${pinned?.entry.title}”, is in ${pinned?.collection.settings.name}, not ${named}.`,
       draft: `The pinned entry, “${pinned?.entry.title}”, is a draft. Publish it to show it here.`,
       unlisted: `The pinned entry, “${pinned?.entry.title}”, has no page on the site.`,
-      here: 'The pinned entry is the one this page shows, and a list leaves that one out.'
+      here: 'The pinned entry is the one this page shows, and a list leaves that one out.',
+      scheduled: `The pinned entry, “${pinned?.entry.title}”, is scheduled for ${scheduledMoment(pinned?.entry.publishAt, state.site.language)}. The first publish after that includes it.`
     };
+    // A term the collection lacks: in Content mode no published entry can bring it back, only a change of the filter.
+    const missingTermFix = (patch: Partial<EntryQuery>, words: string, text: string): ComputedEmpty =>
+      locked && !Object.keys(patch).some(bound)
+        ? { text: unlockToChange(text, `the ${'category' in patch ? 'category' : 'tag'} filter`) }
+        : filterFix(patch, words, text);
     // Every entry it could show is one a feed above it lists, which it leaves out (#5748): showing them here too fills it.
     const skippedAll =
       !!query.except?.length &&
@@ -304,10 +328,24 @@ export function ComputedList({
       listedEntries(state, { ...query, except: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
     const skippedEmpty: ComputedEmpty = {
       text: 'Every entry it could show is already listed by a section above it, and this list leaves those out.',
-      ...(setProps && !bound(SKIP_SHOWN_PROP)
+      ...(setProps && !locked && !bound(SKIP_SHOWN_PROP)
         ? { action: { label: 'Show them here too', run: () => setProps({ [SKIP_SHOWN_PROP]: false }, 'Show entries shown above') } }
         : {})
     };
+    if (locked && !bound(SKIP_SHOWN_PROP)) skippedEmpty.text = `${skippedEmpty.text} Unlock design editing to show them here too.`;
+    // Entries are ready, but with no pages of their own no pin, filter or publishing brings one here. A pin or filter
+    // that would keep the list empty even with them is named too.
+    const pagesOff = !!collection && pin !== 'elsewhere' && entriesLackPages(collection);
+    const pagesOffText = [
+      `The entries in ${named} have no pages of their own, which this list needs.`,
+      settingsOffered
+        ? `Turn on “A page for each entry” in the Collection settings of ${named}. To keep them without pages, use a section whose list shows a collection instead.`
+        : `“A page for each entry” is off in the Collection settings of ${named}.${locked ? ' Unlock design editing to turn it on.' : ''}`,
+      ...(pin === 'draft' ? [`The pinned entry, “${pinned?.entry.title}”, is also a draft.`] : []),
+      ...(pin === 'missing' ? [pinWords.missing] : []),
+      ...(pin === 'none' && missingTerm('categories', query.category) ? [`${named} also has no category called “${query.category}”.`] : []),
+      ...(pin === 'none' && missingTerm('tags', query.tag) ? [`${named} also has no tag called “${query.tag}”.`] : [])
+    ].join(' ');
     // What else it leaves out, for the line under its rows.
     const skips = !!query.skipShown && !query.entry;
     const leftOut = [
@@ -315,66 +353,84 @@ export function ComputedList({
       ...(skips ? ['the entries listed by sections above it'] : [])
     ];
     const empty: ComputedEmpty = !hasCollections(state)
-      ? {
-          text: 'This site has no blog or other collection yet. Start one in Content.',
-          action: { label: 'Open Content', run: openContentPanel }
-        }
+      ? locked
+        ? { text: 'This site has no blog or other collection yet. Unlock design editing to start one.' }
+        : {
+            text: 'This site has no blog or other collection yet. Start one in Content.',
+            action: { label: 'Open Content', run: openContentPanel }
+          }
       : !collection
         ? isEntryBinding(props.collection)
           ? { text: `There is no collection called “${query.collection}”. The collection is read from each entry, in Entry content.` }
-          : setProps && fallback && listedEntries(state, { ...query, collection: '', count: undefined }, where).entries.length > 0
-            ? {
-                text: `There is no collection called “${query.collection}”.`,
-                action: {
-                  label: `Use ${fallback.settings.name} instead`,
-                  run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`)
-                }
-              }
-            : { text: `There is no collection called “${query.collection}”. Choose one under Which entries.` }
-        : pinWords[pin]
-          ? // Its own recovery: publishing another entry never brings back the one pinned.
-            bound('entry')
-            ? { text: `${pinWords[pin]} The pinned entry is read from each entry, in Entry content.` }
-            : setProps
+          : locked
+            ? { text: `There is no collection called “${query.collection}”. Unlock design editing to choose a collection.` }
+            : setProps && fallback && listedEntries(state, { ...query, collection: '', count: undefined }, where).entries.length > 0
               ? {
-                  text: `${pinWords[pin]} Choose another under Pinned entry, or use the automatic choice.`,
-                  action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') }
+                  text: `There is no collection called “${query.collection}”.`,
+                  action: {
+                    label: `Use ${fallback.settings.name} instead`,
+                    run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`)
+                  }
                 }
-              : { text: `${pinWords[pin]} Choose another under Pinned entry, or Automatic.` }
-          : missingTerm('categories', query.category)
-            ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
-            : missingTerm('tags', query.tag)
-              ? filterFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
-              : skippedAll
-                ? skippedEmpty
-                : !published
+              : { text: `There is no collection called “${query.collection}”. Choose one under Which entries.` }
+        : pagesOff
+          ? { text: pagesOffText, ...(settingsOffered ? { action: openCollection } : {}) }
+          : pinWords[pin]
+            ? // Its own recovery: publishing another entry never brings back the one pinned.
+              bound('entry')
+              ? { text: `${pinWords[pin]} The pinned entry is read from each entry, in Entry content.` }
+              : locked
+                ? {
+                    text: unlockToChange(pinWords[pin]!, 'the pinned entry'),
+                    // A draft or scheduled pin is brought back in its post's details, which Content mode allows.
+                    ...((pin === 'draft' || pin === 'scheduled') && pinned
+                      ? { action: { label: 'Open in Content', run: () => void openPost(pinned.collection.settings.id, pinned.entry.id) } }
+                      : {})
+                  }
+                : setProps
                   ? {
-                      text: `Nothing in ${named} is published yet. Drafts don’t show.`,
-                      action: { label: 'Open Content', run: openContentPanel }
+                      text: `${pinWords[pin]} ${pin === 'scheduled' ? 'To fill the section sooner, choose' : 'Choose'} another under Pinned entry, or use the automatic choice.`,
+                      action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') }
                     }
-                  : withHere > 0 &&
-                      (query.category || query.tag) &&
-                      fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
-                    ? filterFix(
-                        both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                        both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                        `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
-                      )
-                    : withHere > 0
-                      ? {
-                          text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
-                          action: { label: 'Open Content', run: openContentPanel }
-                        }
-                      : query.category || query.tag
-                        ? filterFix(
-                            both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                            both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                            `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
-                          )
-                        : {
-                            text: `Nothing in ${named} can show here. ${another}`,
-                            action: { label: 'Open Content', run: openContentPanel }
-                          };
+                  : {
+                      text: `${pinWords[pin]} ${pin === 'scheduled' ? 'To fill the section sooner, choose' : 'Choose'} another under Pinned entry, or Automatic.`
+                    }
+            : missingTerm('categories', query.category)
+              ? missingTermFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
+              : missingTerm('tags', query.tag)
+                ? missingTermFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
+                : skippedAll
+                  ? skippedEmpty
+                  : !published
+                    ? {
+                        text: Object.keys(collection.entries).length
+                          ? `Nothing in ${named} is published yet. Drafts don’t show.`
+                          : `${named} has no entries yet.`,
+                        action: openCollection
+                      }
+                    : withHere > 0 &&
+                        (query.category || query.tag) &&
+                        fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
+                      ? filterFix(
+                          both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                          both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                          `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
+                        )
+                      : withHere > 0
+                        ? {
+                            text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
+                            action: openCollection
+                          }
+                        : query.category || query.tag
+                          ? filterFix(
+                              both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                              both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                              `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
+                            )
+                          : {
+                              text: `Nothing in ${named} can show here. ${another}`,
+                              action: openCollection
+                            };
     const filters = [inWords, taggedWords].filter(Boolean).join(', ');
     // A layout with no entry to show it on: which entries appear depends on that entry, so none are listed as if they did.
     const unresolved = !!layoutId && !shown;

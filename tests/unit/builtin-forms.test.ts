@@ -1,7 +1,7 @@
 /**
  * The site's built-in form handler (#5503): the contract a theme's form takes part in it with, the endpoint a site with
  * a server is generated with, what that endpoint does with a message, and what publishing says of a form that sends
- * with it. The theme's forms adopt the contract in builder-themes, so the form here is Foundation's with its snippets.
+ * with it. The theme's forms adopt the contract in studio-themes, so the form here is Foundation's with its snippets.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

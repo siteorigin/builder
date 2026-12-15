@@ -211,6 +211,8 @@ export function serializeResult(result: ToolResult | UnrevisedResult, tool = '',
     how = error.recoverable
       ? 'Correct what the message names and try again.'
       : 'No call can do this in this request: do not try it again, and follow what the message says instead.';
+    const { linksTo } = (details ?? {}) as { linksTo?: string };
+    if (linksTo) how = `search_site_content for "${linksTo}" lists every one of these links, a page at a time.`;
   }
   const keys = Object.keys(rest);
   const body = JSON.stringify(rest);

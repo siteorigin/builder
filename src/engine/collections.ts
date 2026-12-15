@@ -5,6 +5,7 @@
  */
 import { oldEntryAddressProblem, oldUrlOnSite, redirectTargetKey, splitRedirectTarget, withoutAddress } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
+import { detachedEntry, detachedFrom, isArticleAddress, linksHome, linksLeftBehind } from '@shared/source-links';
 import type {
   ArchiveDates,
   ArchiveSort,
@@ -79,6 +80,9 @@ import {
   authorArchiveRoute,
   authorArchiveTail,
   isTermArchiveAddress,
+  isLaterArchivePage,
+  isLaterIndexPage,
+  isRetiringArchiveAddress,
   termArchiveAwaiter,
   termArchiveTail,
   type ArchivePage
@@ -129,6 +133,8 @@ export const MAX_TAXONOMIES = 10;
 /** The key of a WordPress taxonomy a grouping was filled from (CollectionTaxonomy.wordpressTaxonomy), as WordPress allows one. */
 const WORDPRESS_TAXONOMY_KEY = /^[a-z0-9_-]{1,32}$/;
 export const MAX_TERMS = 200;
+/** The most former IDs a term keeps (CollectionTerm.formerIds), its latest renames'. */
+export const MAX_FORMER_TERM_IDS = 20;
 const MAX_FIELDS = 30;
 /** The most entries one reference field names, as many as an entry can be filed under in one grouping. */
 export const MAX_REFERENCES = 50;
@@ -309,6 +315,7 @@ function refuseFolderClash(
       o.archiveOf === collectionId &&
       (archivePathTail(route, o.route, folders) === null ||
         authorArchiveTail(route, o.route) !== null ||
+        isLaterArchivePage(route, o.route) ||
         (termAliases && isTermArchiveAddress(route, o.route, folders))));
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
   const inFolder = (o: RouteOwner) =>
@@ -453,7 +460,8 @@ function releaseArchiveAddresses(
   collectionId: string,
   prefix: string,
   folders: readonly string[],
-  only?: readonly string[]
+  only?: readonly string[],
+  leaving?: string
 ) {
   const list = keptAddresses(state);
   // With `only`, just those in these folders (the ones a grouping it did not have takes) that a move kept, leading to
@@ -467,7 +475,12 @@ function releaseArchiveAddresses(
     if (authorArchiveTail(prefix, from)) return typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
     // So does a term's old address leading to another term's archive (a renamed term's, #5734): only one leading to
     // the same page at another address is taken back.
-    if (!only) return !isTermArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
+    // As is a later page's of the index kept by hand, leading elsewhere in the archive (#6384): only one leading to the
+    // same page at the address the collection leaves is taken back, whatever that address ends in.
+    if (!only && leaving !== undefined && isLaterIndexPage(prefix, from))
+      return typeof to === 'string' && redirectTargetKey(to) === redirectTargetKey(`${leaving}${tail}`);
+    if (!only)
+      return !isRetiringArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
   const taken = (r: SiteRedirect) => r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to);
@@ -568,7 +581,8 @@ function keepArchiveAddresses(
     return folder !== undefined && folder !== 'page' && !folders.includes(folder);
   };
   // An address an export delivered for the archive, with a page of it there as it moved, follows that page, as any
-  // delivered address does: an old address kept there behind it for a term that had it before (#5734) gives way.
+  // delivered address does: an old address kept there behind it for a term that had it before (#5734), or for a page
+  // the series had given up (#6384), gives way.
   const shown = new Set(before.filter((p) => !p.authorId).map((p) => p.route.toLowerCase()));
   const follow = (r: SiteRedirect): SiteRedirect[] => {
     if (typeof r.to !== 'string') return [r];
@@ -587,7 +601,9 @@ function keepArchiveAddresses(
     const gives =
       typeof r.from === 'string' &&
       shown.has(r.from.toLowerCase()) &&
-      isTermArchiveAddress(from, r.from, read) &&
+      // A later page's only while the page is there at the new address: one the same change retires keeps its own.
+      (isTermArchiveAddress(from, r.from, read) ||
+        (isLaterIndexPage(from, r.from) && after.has(`${prefix}${r.from.slice(from.length)}`.toLowerCase()))) &&
       publishedArchiveAt(state, r.from) === collectionId;
     // An imported old site's is set aside (#5961), still following the page it leads to.
     if (gives) return withoutAddress(r).flatMap(follow);
@@ -644,6 +660,15 @@ function keepArchiveAddresses(
     if ((held && !ownAlias) || others.has(to.toLowerCase())) continue;
     // An old address kept there before keeps how it was sent on (temporary, a query, a section).
     const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
+    // A later page kept by hand once the author's series gave it up keeps leading where it was sent (#6384): only one a
+    // move kept, leading to the same page, is replaced.
+    if (
+      was &&
+      at.page > 1 &&
+      !after.has(to.toLowerCase()) &&
+      !((authorArchiveTail(prefix, splitRedirectTarget(was.to as string).path)?.page ?? 1) > 1)
+    )
+      continue;
     const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
     moves.push({
       from: route,
@@ -951,12 +976,18 @@ function normalizeTaxonomies(
       const description = textOf('description');
       // The WordPress term an import made it of (#6282): kept while a change leaves it out.
       const slug = term.wordpressSlug ?? keptTerm?.wordpressSlug;
+      // The IDs its renames left behind (#6418) are the engine's record, never given by a change: kept as they were.
+      // One another term has now is that term's (#6418).
+      const formerIds = (Array.isArray(keptTerm?.formerIds) ? keptTerm.formerIds : []).filter(
+        (f) => typeof f === 'string' && isTermId(f) && !Object.hasOwn(t.terms ?? {}, f)
+      );
       out[id].terms[termId] = {
         label,
         ...(seoTitle ? { seoTitle } : {}),
         ...(description ? { description } : {}),
         ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {}),
-        ...(typeof slug === 'string' && slug && slug.length <= 700 ? { wordpressSlug: slug } : {})
+        ...(typeof slug === 'string' && slug && slug.length <= 700 ? { wordpressSlug: slug } : {}),
+        ...(formerIds?.length ? { formerIds: formerIds.slice(-MAX_FORMER_TERM_IDS) } : {})
       };
     }
   }
@@ -1460,6 +1491,27 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
 }
 
+/**
+ * Every one of `uses` by its text and where it is, for a refusal to name them all: the author clears them in one pass,
+ * not one refused save at a time (#6498).
+ */
+function everyLink(state: ProjectState, uses: PageLinkUse[]): string {
+  const named = uses.map((u) => ({ u, name: `“${u.label}” in ${u.where}`, holder: JSON.stringify(u.owner) }));
+  const counts = new Map<string, number>();
+  for (const { u, name, holder } of named) {
+    // Two pages or entries of one title are told apart by where each one is.
+    let at: string | undefined;
+    if (named.some((o) => o.name === name && o.holder !== holder)) {
+      if (u.owner.kind === 'page') at = `at ${state.pages[u.owner.id]?.route}`;
+      else if (u.owner.kind === 'entry' && 'collectionId' in u.owner)
+        at = `with the slug ${state.collections[u.owner.collectionId]?.entries[u.owner.id]?.slug}`;
+    }
+    const full = at ? `${name} ${at}` : name;
+    counts.set(full, (counts.get(full) ?? 0) + 1);
+  }
+  return [...counts].map(([name, n]) => (n > 1 ? `${name} (${n} links)` : name)).join(', ');
+}
+
 export function collectionUpdate(
   state: ProjectState,
   op: Op<'collection.update'>,
@@ -1472,11 +1524,14 @@ export function collectionUpdate(
   // An article's stays the theme's as it is, and an edited layout is the author's.
   const follows = (collectionKind(c.settings) === 'structured' || op.kind === 'structured') && isDefaultLayout(state, c.settings);
   applyIdentity(c.settings, op);
-  // Detached, its entries are local: edited here, and left alone by syncs. Nothing says they came from the source any
-  // more, so no later sync of it can claim them.
+  // Detached, its entries are local: edited here, and left alone by syncs. Nothing says a source writes them any more, so
+  // no later sync of it can claim them: only the address each article had there is kept, which links may still go to.
+  if (op.bringLinksHome && op.sourceId !== null)
+    fail(`Links to the ${c.settings.name} collection's source become links here only as it is detached: send sourceId null with them.`);
   if (op.sourceId === null) {
+    const home = op.bringLinksHome ? linksHome(state, c.settings.id).entries : {};
     delete c.settings.sourceId;
-    for (const e of Object.values(c.entries)) delete e.source;
+    for (const [id, e] of Object.entries(c.entries)) c.entries[id] = { ...detachedEntry(e), ...own(home, id) };
   }
   const name = c.settings.name;
   const was = { route: c.settings.route, detail: hasDetailPages(c.settings), archive: hasArchivePages(c.settings) };
@@ -1488,7 +1543,8 @@ export function collectionUpdate(
     const held = collectionLinkUses(state, c.settings.id);
     if (held.length)
       fail(
-        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index (in ${[...new Set(held.map((u) => u.where))].slice(0, 3).join(', ')}). Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`
+        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index: ${everyLink(state, held)}. Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`,
+        { references: held.length, linksTo: c.settings.route }
       );
   }
   if (pages.detail && route === undefined) fail(`The ${name} collection needs an address for its pages, such as "/${c.settings.id}/".`);
@@ -1503,7 +1559,14 @@ export function collectionUpdate(
     const prefix = route!;
     // Old addresses where its own archive pages can be generated are taken back.
     if (pages.archive)
-      releaseArchiveAddresses(state, c.settings.id, prefix, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
+      releaseArchiveAddresses(
+        state,
+        c.settings.id,
+        prefix,
+        archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }),
+        undefined,
+        moved && typeof was.route === 'string' ? was.route : undefined
+      );
     // The collection and every entry move together: each new address must be free of everything else, apart from
     // an old address of the entry's own, which it takes back.
     const except = { collectionId: c.settings.id };
@@ -1925,8 +1988,8 @@ export function collectionRemove(
     const n = outside.length;
     throw new EngineError(
       'VALIDATION_FAILED',
-      `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`,
-      { references: n }
+      `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point${n === 1 ? 's' : ''} to ${toIndex.length ? 'its list or its entries' : 'its entries'}: ${everyLink(state, outside)}. Point ${n === 1 ? 'it' : 'them'} elsewhere first.`,
+      { references: n, linksTo: c.settings.route }
     );
   }
   // Its versions in other languages, and its entries', are no longer translations of it.
@@ -2017,15 +2080,17 @@ export function strandedSyncedEntry(before: ProjectState, after: ProjectState): 
   return null;
 }
 
-/** Whether `after` is `before` with each entry given where it came from (`source`, from `sourceId`) and nothing else. */
-function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, sourceId: string): boolean {
-  const ids = Object.keys(after);
+/**
+ * Whether `before`'s entries are `c`'s, of `state`, as detaching it from the source it is synced from left them, its
+ * links brought home or not (#6187), and nothing else.
+ */
+function detachedEntries(before: Record<string, EntryDoc>, c: Collection, state: ProjectState): boolean {
+  const ids = Object.keys(c.entries);
   if (ids.length !== Object.keys(before).length) return false;
+  const left = detachedFrom(state);
   return ids.every((id) => {
-    const [b, a] = [own(before, id), after[id]];
-    if (!b || b.source !== undefined || a.source?.sourceId !== sourceId) return false;
-    const { source: _given, ...rest } = a;
-    return sameValue(b, rest);
+    const [b, a] = [own(before, id), c.entries[id]];
+    return !!b && b.source === undefined && a.source?.sourceId === c.settings.sourceId && left(a, b);
   });
 }
 
@@ -2103,8 +2168,8 @@ export function syncedEntryChange(before: ProjectState, after: ProjectState, exc
     // author's, and a sync writes what its source says only into those the collection has.
     if (was.settings.sourceId === c.settings.sourceId && (lessRetired(was, c) || lessRetired(c, was))) continue;
     // Attached again as it was detached (an undo of Detach): the very same entries, each given back only where it came
-    // from, by the source it is attached to.
-    if (!isSyncedCollection(was.settings) && sameEntriesBut(was.entries, c.entries, c.settings.sourceId!)) continue;
+    // from, by the source it is attached to, and the links that came home with it.
+    if (!isSyncedCollection(was.settings) && detachedEntries(was.entries, c, after)) continue;
     return `would change the entries of the ${c.settings.name} collection, which is synced from an external source, so they are read-only here. Change them in the source, or detach the collection from it first.`;
   }
   return null;
@@ -2505,7 +2570,8 @@ export function entryUpdate(
   // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes. Only
   // an entry that remembers no origin takes one: where a post or another item came from is never replaced.
   if (op.imported !== undefined) {
-    if (entry.imported !== undefined && JSON.stringify(entry.imported) !== JSON.stringify(op.imported))
+    // One detached from a source (#6187) remembers only its article's address there: an import of that site knows it better.
+    if (entry.imported !== undefined && entry.imported.kind !== 'source' && JSON.stringify(entry.imported) !== JSON.stringify(op.imported))
       fail(`“${entry.title}” already remembers where it was imported from, which an update never replaces.`);
     setImported(entry, op.imported);
   }
@@ -2514,7 +2580,7 @@ export function entryUpdate(
 }
 
 /** Record the WordPress post, Markdown file or Webflow CMS item an entry was imported from. */
-function setImported(entry: EntryDoc, imported: EntryImport) {
+function setImported(entry: EntryDoc, imported: Exclude<EntryImport, { kind: 'source' }>) {
   if (entryImportProblem(imported))
     fail(
       `“${entry.title}”: where it was imported from is not a WordPress site and post ID, a folder and a Markdown file in it, or a Webflow collection and item.`
@@ -2731,6 +2797,9 @@ function linksIn(v: unknown, out: LinkValue[] = []): LinkValue[] {
   return out;
 }
 
+/** How many addresses a warning about an entry's links names. */
+const MAX_LEFT_NAMED = 3;
+
 /**
  * What is wrong with the project's collections, as hand edits can leave them: settings, addresses (checked against
  * `routes`, every page's and old page address's, which it extends), entries, their groupings, fields, pictures and
@@ -2746,6 +2815,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     else routes.set(key, label);
   };
   const entryIds = new Map<string, string>();
+  // The addresses each detached entry's links still have on the site its source was on (#6187).
+  const leftBehind = linksLeftBehind(state);
   for (const [cid, c] of Object.entries(state.collections ?? {})) {
     const s = c?.settings;
     const owner = { kind: 'collection' as const, id: cid };
@@ -2964,6 +3035,17 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           owner: eo,
           site: 'imported'
         });
+      const there = leftBehind.get(eid);
+      if (there) {
+        const more = there.length - MAX_LEFT_NAMED;
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_LINKS_TO_SOURCE',
+          message: `${what} still links to the site it was synced from: ${there.slice(0, MAX_LEFT_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Before that site is shut down, link to a page or a file of this website instead, or remove ${there.length === 1 ? 'the link' : 'the links'}.`,
+          owner: eo,
+          site: 'source-links'
+        });
+      }
       if (!isCalendarDate(e.publishedAt))
         out.push({
           severity: 'warning',
@@ -3266,15 +3348,15 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (!archive || archive.kind !== 'collection' || (o.kind === 'entry' && o.collectionId === archive.collectionId)) continue;
     // Nor an imported alias the collection owns at an address its archive pages never have (see refuseFolderClash).
     const owner = state.collections[archive.collectionId].settings;
-    // And an author's or a term's old address the collection keeps (#4333, #5734): an archive page there takes the
-    // address from it.
+    // And an author's or a term's old address the collection keeps, or one at a later page its index gave up (#4333,
+    // #5734, #6384): an archive page there takes the address from it.
     if (
       o.kind === 'redirect' &&
       'archiveOf' in o &&
       o.archiveOf === archive.collectionId &&
       (archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null ||
         authorArchiveTail(owner.route!, o.route) !== null ||
-        isTermArchiveAddress(owner.route!, o.route, archiveFolders(owner)))
+        isRetiringArchiveAddress(owner.route!, o.route, archiveFolders(owner)))
     )
       continue;
     // A draft is left out of the website, where an archive page can show at its address instead; anything else there
@@ -3468,8 +3550,7 @@ function wordsLinkedTo(value: unknown, id: string): string[] {
       const linked = span?.link?.type === 'page' && span.link.target === id;
       // Two links side by side, to different sections say, are two.
       if (linked && link !== (link = JSON.stringify(span.link))) end();
-      // A space between two parts of a link is stored on its own, without the link.
-      if (span && typeof span.text === 'string' && (linked || (words && !span.link && !span.text.trim()))) words += span.text;
+      if (span && typeof span.text === 'string' && linked) words += span.text;
       else {
         end();
         walk(x);
@@ -3610,6 +3691,7 @@ function entryImportProblem(imported: unknown): boolean {
     const id = (v: unknown) => typeof v === 'string' && WEBFLOW_ID_RE.test(v);
     return !id(i.collection) || !id(i.item) || (i.locale !== undefined && !id(i.locale));
   }
+  if (i.kind === 'source') return !isArticleAddress(i.url);
   return true;
 }
 
@@ -3621,7 +3703,8 @@ function entrySourceProblem(source: unknown): string | null {
     !text('externalId') ||
     !text('contentHash') ||
     !text('syncedAt') ||
-    Number.isNaN(Date.parse(src.syncedAt as string))
+    Number.isNaN(Date.parse(src.syncedAt as string)) ||
+    (src.address !== undefined && !isArticleAddress(src.address))
   )
     return 'where it was synced from is damaged.';
   return null;

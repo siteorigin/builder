@@ -47,6 +47,8 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
 <div hidden ${at('hidden-attr')}><p ${at('in-hidden-attr')}>Hidden attr</p></div>
 <div style="display:none"><p ${at('in-display-none')}>Hidden at this size</p></div>
 <details data-so-ctx="page:home|faq" data-so-node="item" data-so-items="q1"><summary data-so-ctx="page:home|faq" data-so-node="summary" data-so-items="q1">Q1</summary><p data-so-ctx="page:home|faq" data-so-node="answer" data-so-items="q1">A1</p></details>
+<div ${at('faq-edit-list')}><details ${at('faq-edit')}><summary ${at('faq-edit-q')}>Edited</summary><p ${at('in-faq-edit')}>Answer</p><p ${at('in-faq-edit-2')}>More of it</p></details></div>
+<p ${at('after-faq-edit')}>Next question</p>
 <section ${at('bottom')}>Bottom</section>
 </main>
 <script type="module" src="/bridge.js"></script></body></html>`;
@@ -529,5 +531,125 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     expect(await seen()).toBe(true);
     await select('top');
     await expect.poll(shownMark).toBe(false);
+  });
+
+  it('reports no box for a selection in a closed disclosure, never the place of what follows it (#6423)', async () => {
+    await select('in-faq-edit');
+    await settle();
+    expect(await isOpen('faq-edit')).toBe(false);
+    expect(await selectedFor('in-faq-edit')).toEqual([]);
+    // Nor for a wrapper laid out as its content (a code component's), measured by what it holds.
+    await select('in-wrapper');
+    await settle();
+    expect(await isOpen('wrapped')).toBe(false);
+    expect(await selectedFor('in-wrapper')).toEqual([]);
+  });
+
+  it('keeps an answer edited on the page shown while it stays selected, as the page closes it after the save (#6423)', async () => {
+    const box = (node: string) =>
+      frame.evaluate(`(() => { const r = ${q(node)}.getBoundingClientRect(); return { y: r.top, height: r.height }; })()`) as Promise<{
+        y: number;
+        height: number;
+      }>;
+    // Opened by the author on the page, as a visitor opens it, then the answer selected and edited there.
+    await frame.evaluate(`${q('faq-edit')}.querySelector('summary').click()`);
+    await expect.poll(() => isOpen('faq-edit')).toBe(true);
+    await select('in-faq-edit');
+    await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: 'e-6423' });
+    await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    await frame.evaluate(`${q('in-faq-edit')}.textContent = 'Replaced answer'`);
+    await post('commitTextEdit', {});
+    await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(false);
+    // The save arrives and the page sets the disclosure back to its own first state, in place: closed.
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    expect(await isOpen('faq-edit')).toBe(false);
+    // Outlined where the answer is, under its own question, not over the next one.
+    const answer = await box('in-faq-edit');
+    await expect.poll(() => selectedFor('in-faq-edit').then((b) => b?.[0] && Math.round(b[0].y))).toBe(Math.round(answer.y));
+    expect((await box('after-faq-edit')).y).toBeGreaterThanOrEqual(answer.y + answer.height);
+    // Rendered afresh, closed: the new copy shows too.
+    await frame.evaluate(
+      `(() => { const d = ${q('faq-edit')}; const fresh = d.cloneNode(true); fresh.removeAttribute('data-so-shown'); fresh.open = false; d.replaceWith(fresh); })()`
+    );
+    await expect.poll(() => marked('faq-edit')).toBe(true);
+    expect(await visible('in-faq-edit')).toBe(true);
+    expect(await isOpen('faq-edit')).toBe(false);
+    // Rendered afresh open (a site whose answers start open), then closed in place: it still shows.
+    await frame.evaluate(
+      `(() => { const d = ${q('faq-edit')}; const fresh = d.cloneNode(true); fresh.removeAttribute('data-so-shown'); fresh.open = true; d.replaceWith(fresh); })()`
+    );
+    await expect.poll(() => marked('faq-edit')).toBe(true);
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await settle();
+    expect(await visible('in-faq-edit')).toBe(true);
+    // Another selection: the page's own state, closed, is back.
+    await select('top');
+    await expect.poll(() => visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
+    expect(await isOpen('faq-edit')).toBe(false);
+    // Edited again, then its question selected: the answer goes back to the page's state, closed.
+    await frame.evaluate(`${q('faq-edit')}.open = true`);
+    await select('in-faq-edit');
+    await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: 'e-6423-again' });
+    await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    await post('commitTextEdit', {});
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    await select('faq-edit-q');
+    await expect.poll(() => visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
+  });
+
+  it('lets the author close an answer held after its edit, and leaves it closed for that selection (#6423)', async () => {
+    await frame.evaluate(`${q('faq-edit')}.open = true`);
+    // The edit begins before the editor's selection of the answer reaches the page, a section around it selected.
+    await select('top');
+    await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: 'e-6423-close' });
+    await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    await select('in-faq-edit');
+    await post('commitTextEdit', {});
+    await expect.poll(() => marked('faq-edit')).toBe(true);
+    // Closed by the page as the save arrives, shown for the selection, then closed by the author's press.
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    await frame.evaluate(`${q('faq-edit')}.querySelector('summary').click()`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(false);
+    expect(await isOpen('faq-edit')).toBe(false);
+    await frame.evaluate(`${q('in-faq-edit')}.append(document.createElement('i'))`);
+    await settle();
+    expect(await visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
+    expect(await selectedFor('in-faq-edit')).toEqual([]);
+    await frame.evaluate(`${q('in-faq-edit')}.querySelector('i').remove()`);
+  });
+
+  it('never hands the hold of an edited answer to the selection made just after it, nor takes a request to show it back (#6423)', async () => {
+    const edit = async (id: string) => {
+      await frame.evaluate(`${q('faq-edit')}.open = true`);
+      await select('in-faq-edit');
+      await post('beginTextEdit', { desc: desc('in-faq-edit'), editId: id });
+      await expect.poll(() => frame.evaluate(`${q('in-faq-edit')}.isContentEditable`)).toBe(true);
+    };
+    // The section around it selected as soon as the edit ends: the answer goes back to the page's state.
+    await edit('e-6423-next');
+    await post('commitTextEdit', {});
+    await select('faq-edit-list');
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await settle();
+    expect(await visible('in-faq-edit')).toBe(false);
+    expect(await marked('faq-edit')).toBe(false);
+    // Asked for from Layers while it is held, then more of the answer selected: shown for that, as any request is.
+    await edit('e-6423-asked');
+    await post('commitTextEdit', {});
+    await frame.evaluate(`${q('faq-edit')}.open = false`);
+    await expect.poll(() => visible('in-faq-edit')).toBe(true);
+    await jump('in-faq-edit');
+    await select('in-faq-edit-2');
+    await settle();
+    expect(await visible('in-faq-edit-2')).toBe(true);
+    await select('top');
+    await expect.poll(() => visible('in-faq-edit-2')).toBe(false);
+    expect(await isOpen('faq-edit')).toBe(false);
   });
 });

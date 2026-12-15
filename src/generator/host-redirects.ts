@@ -234,7 +234,8 @@ function apacheSource(mount: string, r: Rule): string | null {
 /**
  * Where a rule leads as `RedirectMatch` writes it: its path decoded, since Apache escapes it again, and its query and
  * section as they are. Apache adds the visitor's query to a destination without one of its own, after any section, so
- * one that names a section gets an empty query ahead of it. Another site's address is sent as the Node.js server sends
+ * one that names a section gets an empty query ahead of it (a mod_rewrite rule ahead of it carries the visitor's
+ * query there instead, apacheSectionRewrite). Another site's address is sent as the Node.js server sends
  * it (nodeRedirectLocation): without the visitor's query, and with a section, an empty one when it names none, so the
  * old link's never carries across. `$` stands for part of the match there, and `&` for all of it on some servers, so
  * both are escaped. Null when Apache would send visitors somewhere else (see apachePath), the address holds a password,
@@ -256,6 +257,30 @@ function apacheRule(mount: string, r: Rule): string | null {
   const source = apacheSource(mount, r);
   const target = apacheDestination(mount, r);
   return source === null || target === null ? null : `RedirectMatch ${r.status} "${source}" "${target}"`;
+}
+
+/**
+ * The mod_rewrite rule written ahead of a `RedirectMatch` that leads to a section of this website with no query of its
+ * own (#6496): mod_alias can only add the visitor's query after the section, where the browser drops it, so its rule
+ * gives an empty one instead and the referral is lost. mod_rewrite answers first and puts the visitor's query ahead of
+ * the section, as the redirect page and the Node.js server do; the `RedirectMatch` stays for a server without it. The
+ * old address is matched as `RedirectMatch` matches it (REQUEST_URI is the decoded path), and where it leads is kept as
+ * written (NE, which also keeps the # from becoming %23), with `$` and `\` escaped since mod_rewrite reads them in its
+ * substitution. A destination holding an escape (a non-ASCII path, say) is left to the `RedirectMatch`, since
+ * OpenLiteSpeed decodes one there and would send it unescaped. So is a request holding an escaped ? (%3F) anywhere,
+ * which Apache 2.4.60 to 2.4.62 refuse with HTTP 403 when a rewrite gives a query. Null for every other rule, for one
+ * Apache can't have (apacheRule), and for a section ending in `&`, which mod_rewrite would drop as the end of the query.
+ */
+function apacheSectionRewrite(mount: string, r: Rule): string[] | null {
+  if (isExternalRedirect(r.to) || apacheRule(mount, r) === null) return null;
+  const url = new URL(destinationOf(mount, r), 'https://site.invalid');
+  if (url.search || !url.hash || url.hash.endsWith('&') || (url.pathname + url.hash).includes('%')) return null;
+  const literal = (text: string) => text.replace(/[\\$]/g, '\\$&');
+  return [
+    `RewriteCond %{REQUEST_URI} "${apacheSource(mount, r)}"`,
+    'RewriteCond %{THE_REQUEST} "!%3f" [NC]',
+    `RewriteRule ^ "${literal(url.pathname)}?%{QUERY_STRING}${literal(url.hash)}" [R=${r.status},NE,L]`
+  ];
 }
 
 /**
@@ -337,6 +362,15 @@ export function generateHtaccess(state: ProjectState): string | null {
   ];
   const rules = redirectRules(state);
   const written = rules.flatMap((r) => apacheRule(mount, r) ?? []);
+  const sections = rules.flatMap((r) => apacheSectionRewrite(mount, r) ?? []);
+  if (sections.length)
+    lines.push(
+      '',
+      "# Old addresses that lead to a section of a page, sent on with the visitor's query ahead of the section (the rules below would put it after, where browsers drop it).",
+      '<IfModule mod_rewrite.c>',
+      ...sections.map((line) => `  ${line}`),
+      '</IfModule>'
+    );
   if (written.length)
     lines.push(
       '',

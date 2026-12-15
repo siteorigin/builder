@@ -115,7 +115,7 @@ describe('the application menu (#810)', () => {
       ]);
       // The report opens the repository's new-issue form in the browser, with nothing filled in or sent for the person.
       click(help.find((i) => i.label === 'Report a Problem…'));
-      expect(a.openLink).toHaveBeenCalledWith('https://github.com/siteorigin/builder/issues/new');
+      expect(a.openLink).toHaveBeenCalledWith('https://github.com/siteorigin/studio/issues/new');
       click(help.find((i) => i.label === 'Copy Build Details'));
       expect(a.copyBuildDetails).toHaveBeenCalledOnce();
       click(help.find((i) => i.label === 'Show Log File'));

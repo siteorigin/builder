@@ -221,6 +221,7 @@ export function BackgroundImageControl({
   size,
   tokens,
   previewed,
+  revealKey = '',
   onPreview,
   onSet
 }: {
@@ -246,6 +247,11 @@ export function BackgroundImageControl({
   tokens: TokenDef[];
   /** Whether the canvas shows this value at that size, so the box's shape can be measured there. */
   previewed: boolean;
+  /**
+   * The element's own styles, or anything else only the author changes: a picture's crop that starts just after it
+   * changes brings its focus into view, where one that starts as the canvas measures the box does not (#6468).
+   */
+  revealKey?: string;
   /** May return the change's promise, settling to the result (with the revision it made), or null when refused. */
   onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
 }) {
@@ -736,6 +742,7 @@ export function BackgroundImageControl({
                 previewed={previewed}
                 ratio={ratio}
                 fit="cover"
+                revealKey={revealKey}
                 backdrop
                 image={
                   asset

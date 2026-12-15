@@ -79,7 +79,7 @@ async function doubleClick(node: string, word: string, at = 2): Promise<Message>
   return (await messages()).slice(before).find((m) => m.type === 'dblclick')!;
 }
 
-/** The editor's answer to a double-click on text it lets the author edit there (Canvas.tsx does the same). */
+/** The editor's answer to a double-click on text it lets the author edit there (useTextEditing does the same). */
 async function answer(dbl: Message, hit: string | null = dbl.payload.hit ?? null, extra: Record<string, unknown> = {}) {
   const desc = dbl.payload.chain![0];
   const editId = `e-${Math.random().toString(36).slice(2)}`;
@@ -160,7 +160,8 @@ async function command(name: string) {
  * itself. macOS binds it to nothing: there the command goes with the key, as one bound to it would.
  */
 async function matchStyleKey(written = 'V') {
-  const key = { modifiers: 2 | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
+  // Command (4) on a Mac, Ctrl (2) elsewhere, with Shift (8).
+  const key = { modifiers: (process.platform === 'darwin' ? 4 : 2) | 8, key: written, code: 'KeyV', windowsVirtualKeyCode: 86 };
   await cdp.send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     ...key,
@@ -368,6 +369,28 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
         ' tonight.'
       )
     ]);
+  });
+
+  describe('keys in a field the page’s own code made (#6524)', () => {
+    it('leaves it the keys without the command modifier, such as a Mac’s Control-E', async () => {
+      // In a shadow root, so the key reaches the bridge's listener from the field's host, which is no field.
+      await frame.evaluate(`(() => {
+        const host = document.body.appendChild(document.createElement('div'));
+        const input = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('input'));
+        input.addEventListener('keydown', (e) => e.key.toLowerCase() === 'e' && setTimeout(() => (window.held = e.defaultPrevented)));
+        input.focus();
+      })()`);
+      const mac = process.platform === 'darwin';
+      const held = async (chord: string) => {
+        await frame.evaluate('window.held = undefined');
+        await page.keyboard.press(chord);
+        await expect.poll(() => frame.evaluate('window.held'), WAIT).toBeDefined();
+        return frame.evaluate('window.held');
+      };
+      // The command modifier's chord is the editor's; a Mac's Control is the field's own.
+      expect(await held(mac ? 'Meta+e' : 'Control+e')).toBe(true);
+      expect(await held(mac ? 'Control+e' : 'Meta+e')).toBe(false);
+    });
   });
 
   describe('pasting', () => {

@@ -218,7 +218,8 @@ describe("the editor's change as main answers it (#1435)", () => {
         code: 'SAVE_FAILED',
         message: expect.stringMatching(/^That change is not saved yet: the folder “siteorigin\/pages”/),
         recoverable: false,
-        details: { save: 'unfinished' }
+        // Naming the journal it left, which leaving without it may let go of (#6489).
+        details: { save: 'unfinished', journal: 8 }
       }
     });
     expect((await written(session('failed'), Promise.reject(eacces()))).error).toMatchObject({
@@ -234,7 +235,8 @@ describe("the editor's change as main answers it (#1435)", () => {
           code: 'SAVE_FAILED',
           message: saveFailureMessage(eacces(), project, kind),
           recoverable: false,
-          details: { save: kind }
+          // A save whose documents landed names its journal, at the revision it moved to (#6489).
+          details: kind === 'landed' ? { save: kind, journal: 7 } : { save: kind }
         }
       });
   });

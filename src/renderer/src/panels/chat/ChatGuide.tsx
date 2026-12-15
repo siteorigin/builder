@@ -16,6 +16,7 @@ import {
   Shuffle
 } from 'lucide-react';
 import { contentModeOn } from '@shared/content-mode';
+import { AI_ATTACHMENT_FACTS } from '../../lib/ai-privacy';
 import { Modal, Segmented } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { useStore } from '../../store';
@@ -41,21 +42,42 @@ export function ChatGuide() {
   );
 }
 
-function Tip({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+function Tip({ icon, title, children, more }: { icon: ReactNode; title: string; children: ReactNode; more?: ReactNode }) {
   return (
     <section className="chat-guide-tip">
       <span aria-hidden="true">{icon}</span>
       <div>
         <h3>{title}</h3>
         <p>{children}</p>
+        {more}
       </div>
     </section>
   );
 }
 
-export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
+/** What leaves the computer with an attachment (#6137): one fact a line, as App settings says them in its note. */
+function AttachmentFacts() {
+  return (
+    <ul className="chat-guide-facts" aria-label="What happens to files and images">
+      {AI_ATTACHMENT_FACTS.map((f) => (
+        <li key={f.what}>
+          <strong>{f.what}</strong> {f.sent}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** `topic` opens the guide at one of its topics: Attach files' own question opens it at Context. */
+export function ChatGuideDialog({
+  onClose,
+  topic: first = 'editing'
+}: {
+  onClose: () => void;
+  topic?: 'editing' | 'context' | 'branches';
+}) {
   const id = useId();
-  const [topic, setTopic] = useState('editing');
+  const [topic, setTopic] = useState<string>(first);
   const contentOnly = useStore((s) => contentModeOn(s.snapshot?.state));
   const readOnly = useStore((s) => s.snapshot?.readOnly);
   if (readOnly) {
@@ -73,6 +95,12 @@ export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <Tip icon={<History />} title="AI requests unavailable">
               You can still read previous conversations.
+            </Tip>
+          )}
+          {/* Asked from Attach files, the one question it opens on is answered here too. */}
+          {readOnly.canUnlock && first === 'context' && (
+            <Tip icon={<Paperclip />} title="What happens to files and images" more={<AttachmentFacts />}>
+              Attachments go with your question to the model this chat uses.
             </Tip>
           )}
           <Tip icon={<GitBranch />} title="Read a branch without switching designs">
@@ -121,7 +149,7 @@ export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
             Type <strong>@</strong> and part of a name to mention a page, section, image or another conversation. Mentions give the AI
             context. The target beside Edit still limits what it can change.
           </Tip>
-          <Tip icon={<Paperclip />} title="Show the AI what you mean">
+          <Tip icon={<Paperclip />} title="Show the AI what you mean" more={<AttachmentFacts />}>
             Use the paperclip to attach files or the camera to capture the canvas. Check the attachments below your message before sending.
           </Tip>
           <Tip icon={<NotebookPen />} title="Keep instructions across chats">

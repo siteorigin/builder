@@ -60,7 +60,7 @@ import { elementMenu } from '../../lib/element-menu';
 import { notePinPage } from '../../lib/notes';
 import { pinNoteOn } from '../../lib/pin-note';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
-import { entryAt, sectionSources } from '../../lib/entry-source';
+import { entryAt, feedAt, sectionSources } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '@shared/content';
 import { loopCollection } from '@engine/collection-sources';
 import { copyPasteItems } from '../CopyPaste';
@@ -68,6 +68,7 @@ import { copySelection, cutOffered, cutSelection, pasteFromMenu } from '../../li
 import { askAiHint } from '../../lib/ask-ai-key';
 import { keys } from './shortcut-text';
 import type { MoveAxis } from './move-direction';
+import { feedEntryItems } from './feed-entry-items';
 import { chromeLabel, siblings } from './SelectionChrome';
 
 /** What openCanvasContextMenu reaches in the canvas, bound for the render that calls it. */
@@ -205,9 +206,10 @@ export function openCanvasContextMenu(
   const partOffered = partOffer(shown, ref);
   // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
   // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
-  const fromEntry = contentJumpsOffered(shown)
-    ? entryAt(state, ref, shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null)
-    : null;
+  const sample = shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null;
+  const fromEntry = contentJumpsOffered(shown) ? entryAt(state, ref, sample) : null;
+  // A part of a post feed shows the entries the section lists (#6428).
+  const fromFeed = contentJumpsOffered(shown) && !fromEntry && !definitionMode ? feedAt(state, ref, sample) : null;
   const placed =
     contentJumpsOffered(shown) && !fromEntry && !ref.instancePath.length && ref.slot === undefined
       ? resolveRef(state, ref).node
@@ -226,11 +228,13 @@ export function openCanvasContextMenu(
           onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref })
         }
       ]
-    : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({
-        label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`,
-        icon: <Library />,
-        onSelect: () => void openSourceCollection(c.settings.id, { section: ref })
-      }));
+    : fromFeed
+      ? feedEntryItems(state, ref, fromFeed, followOn)
+      : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({
+          label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`,
+          icon: <Library />,
+          onSelect: () => void openSourceCollection(c.settings.id, { section: ref })
+        }));
   const items = elementMenu(
     { ai: editWithAiOffered(shown), structure: structureOffered(shown) },
     {

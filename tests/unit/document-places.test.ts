@@ -105,6 +105,16 @@ describe('where a document is linked from', () => {
     expect(places.reduce((n, p) => n + p.count, 0)).toBe(assetUsages(state)[pdf.id]);
   });
 
+  it('lists a redirect to it, which can be opened, matching the count (#6465)', () => {
+    const state = applyOperations(createStarterState('blank', 'Studio', false), [
+      { type: 'asset.add', asset: pdf },
+      { type: 'redirect.add', from: '/old-menu.pdf', assetId: pdf.id }
+    ]).state;
+    const places = placesOf(state, pdf.id);
+    expect(places.map((p) => [p.icon, p.where, p.what, p.count, !!p.go])).toEqual([['site', 'Redirect', 'From /old-menu.pdf', 1, true]]);
+    expect(assetUsages(state)[pdf.id]).toBe(1);
+  });
+
   it('opens the entry of the row chosen', () => {
     const places = placesOf(journal(), pdf.id);
     opened.length = 0;

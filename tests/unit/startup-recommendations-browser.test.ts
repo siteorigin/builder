@@ -364,6 +364,32 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
   /** The rail's Home, which stays the place on show while a design opened from beside it is previewed. */
   const home = () => page.getByRole('navigation', { name: 'Welcome' }).getByRole('button', { name: 'Home', exact: true });
   const nameField = () => page.locator('#new-project-name');
+  /**
+   * Where a card's style preview sets its words and colours in its frame (#6522), in px: from its top to the label, from
+   * its bottom to the swatches, from its inline start to the label, from its inline end to the furthest word or colour,
+   * and its frame's height against a 16:10 one of its width, each from the last answer's card for `design`.
+   */
+  const sheet = (design: string) =>
+    page.evaluate<{ top: number; bottom: number; start: number; end: number; height: number; ratio: number; lines: number; rows: number }>(
+      `(() => {
+        const recs = document.querySelectorAll('.finder-recs');
+        const last = recs[recs.length - 1];
+        const r = (e) => e.getBoundingClientRect();
+        const sheet = r(last.querySelector('[data-design=${JSON.stringify(design)}] .starter-art.style-preview'));
+        const part = (c) => r(last.querySelector('[data-design=${JSON.stringify(design)}] .style-preview-' + c));
+        const [label, heading, text, swatches] = ['label', 'heading', 'text', 'swatches'].map(part);
+        return {
+          top: label.top - sheet.top,
+          bottom: sheet.bottom - swatches.bottom,
+          start: label.left - sheet.left,
+          end: sheet.right - Math.max(label.right, heading.right, text.right, swatches.right),
+          height: sheet.height,
+          ratio: (sheet.width * 10) / 16,
+          lines: heading.height / parseFloat(getComputedStyle(last.querySelector('[data-design=${JSON.stringify(design)}] .style-preview-heading')).lineHeight),
+          rows: new Set([...last.querySelectorAll('[data-design=${JSON.stringify(design)}] .style-preview-swatches > i')].map((i) => Math.round(i.getBoundingClientRect().top))).size
+        };
+      })()`
+    );
 
   it('shows each design as a card with its cover, theme, style and why it fits, and none for an answer that recommends nothing', async () => {
     await open();
@@ -388,6 +414,14 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     expect(await studio.locator('.style-preview-label').innerText()).toMatch(/style preview/i);
     expect(await studio.locator('.style-preview-heading').innerText()).toBe('Night');
     expect(await studio.locator('.sheet').count()).toBe(0);
+    // Inset alike on every side in the frame a cover has (#6522), the frame's spare height between its words and its
+    // colours rather than above and below them, here at the narrowest a carousel's card is.
+    const night = await sheet('foundation/studio');
+    expect(night.start).toBeCloseTo(20, 0);
+    expect(Math.abs(night.top - night.start)).toBeLessThanOrEqual(2);
+    expect(Math.abs(night.bottom - night.start)).toBeLessThanOrEqual(2);
+    expect(night.end).toBeGreaterThanOrEqual(night.start - 2);
+    expect(Math.abs(night.height - night.ratio)).toBeLessThanOrEqual(1);
     // The style by its colours, beside its name, as the preview's style choices show it: separate squared chips.
     expect(await studio.locator('.finder-rec-style .np-swatches').count()).toBe(1);
     expect(await studio.locator('.finder-rec-style .np-swatches i').count()).toBeGreaterThan(0);
@@ -412,12 +446,37 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       [studio, 'Studio'],
       [cafe, 'Café']
     ] as const) {
-      expect(await c.getByRole('button', { name: 'Preview', exact: true }).isEnabled()).toBe(true);
+      expect(await c.getByRole('button', { name: `Preview ${name}`, exact: true }).isEnabled()).toBe(true);
       expect(await c.getByRole('button', { name: `Start with ${name}`, exact: true }).isEnabled()).toBe(true);
     }
-    expect(await cafe.getByRole('button', { name: 'Preview' }).getAttribute('aria-describedby')).toBe(
-      await cafe.locator('.design-name strong').getAttribute('id')
-    );
+    // A style whose name runs past the narrowest card keeps it to one line, and the twelve colours a catalogue style can
+    // have keep to one row, all of it still clear of the frame's foot and end.
+    await page.evaluate(`(() => {
+      const preview = document.querySelector('[data-design="foundation/studio"] .starter-art.style-preview');
+      preview.querySelector('.style-preview-heading').textContent = 'Warm Terracotta Evening';
+      const swatches = preview.querySelector('.style-preview-swatches');
+      while (swatches.children.length < 12) swatches.append(swatches.firstElementChild.cloneNode());
+    })()`);
+    const long = await sheet('foundation/studio');
+    expect(long.lines).toBeCloseTo(1, 1);
+    expect(long.rows).toBe(1);
+    expect(Math.abs(long.bottom - long.start)).toBeLessThanOrEqual(2);
+    expect(long.end).toBeGreaterThanOrEqual(long.start - 2);
+  });
+
+  it('insets a lone card’s style preview alike on every side at the finder’s widest, in light and dark (#6522)', async () => {
+    await open({ viewport: { width: 1920, height: 1080 } });
+    await answer('One design fits.', [STUDIO]);
+    await card('Studio').locator('.starter-art.style-preview').waitFor();
+    for (const appearance of ['light', 'dark']) {
+      await page.evaluate(`document.documentElement.dataset.appearance = ${json(appearance)}`);
+      const night = await sheet('foundation/studio');
+      expect(night.start).toBeCloseTo(20, 0);
+      expect(Math.abs(night.top - night.start)).toBeLessThanOrEqual(2);
+      expect(Math.abs(night.bottom - night.start)).toBeLessThanOrEqual(2);
+      // Still the picture's frame, so nothing under it moves if the design's covers come in.
+      expect(Math.abs(night.height - night.ratio)).toBeLessThanOrEqual(1);
+    }
   });
 
   it('starts a site from a card on naming it, with the design, its style and the name suggested', async () => {
@@ -430,7 +489,9 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     // Back closes it: the card is where the design was chosen.
     await newProject().getByRole('button', { name: 'Back', exact: true }).click();
     await newProject().waitFor({ state: 'detached' });
-    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.textContent?.trim()')).toBe('Start with Studio');
+    await expect
+      .poll(() => page.evaluate<string | null | undefined>('document.activeElement?.getAttribute("aria-label")'))
+      .toBe('Start with Studio');
     // Again, and made: from the installed theme, in the style recommended, under the name suggested.
     await card('Studio').getByRole('button', { name: 'Start with Studio', exact: true }).click();
     await newProject().waitFor();
@@ -522,10 +583,10 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
-      .toBe('foundation/studio Preview');
+      .toBe('foundation/studio Preview Studio');
     // Escape goes Home from it too, the focus back on the same Preview.
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
     await preview.waitFor();
@@ -535,10 +596,10 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
-      .toBe('foundation/studio Preview');
+      .toBe('foundation/studio Preview Studio');
     await card('Studio').getByRole('button', { name: 'Preview' }).click();
     await preview.waitFor();
     await preview.getByRole('button', { name: 'Start with Studio', exact: true }).click();
@@ -713,7 +774,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
       .toBe('harbor/cafe Start with Café');
@@ -748,7 +809,7 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect
       .poll(() =>
         page.evaluate<string | undefined>(
-          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.textContent?.trim()'
+          'document.activeElement?.closest(".finder-rec")?.dataset.design + " " + document.activeElement?.getAttribute("aria-label")'
         )
       )
       .toBe('harbor/cafe Start with Café');

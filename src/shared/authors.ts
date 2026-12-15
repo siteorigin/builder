@@ -147,11 +147,12 @@ export function authorWithSlug(
 /**
  * A slug for a new author called `name` that no other author has: the name as an address (`Jane Doe` is `jane-doe`),
  * numbered when it is taken or is no address part (`jane-doe-2`, `con-2`: Windows keeps `con` for a device), and
- * `author` for a name with no letters an address spells.
+ * `author` for a name with no letters an address spells. One in `redirected` is taken too: an old address still sends
+ * its visitors to someone else (redirectedAuthorSlugs, in lowercase).
  */
-export function freeAuthorSlug(authors: Readonly<Record<string, AuthorProfile>>, name: string): string {
+export function freeAuthorSlug(authors: Readonly<Record<string, AuthorProfile>>, name: string, redirected: ReadonlySet<string>): string {
   const base = slugify(name) || 'author';
-  const free = (slug: string) => !validateSegment(slug) && !authorWithSlug(authors, slug);
+  const free = (slug: string) => !validateSegment(slug) && !authorWithSlug(authors, slug) && !redirected.has(slug.toLowerCase());
   if (free(base)) return base;
   for (let n = 2; ; n++) {
     const next = numberedSlug(base, n);

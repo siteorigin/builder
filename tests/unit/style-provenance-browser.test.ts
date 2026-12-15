@@ -29,7 +29,7 @@ const ENTRY = [
   'window.store = useStore;',
   'window.opened = [];',
   'window.asked = [];',
-  "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve({ values: { opacity: '0.8' }, revision: null })));",
+  "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve(window.reading ?? { values: { opacity: '0.8' }, revision: null })));",
   'const design = { base: { opacity: 0.5 }, desktop: { opacity: 0.6 } };',
   'function Host() {',
   "  const [styles, setStyles] = useState({ base: { opacity: 0.8 }, phone: { opacity: 0.3 }, 'base:hover': { opacity: 0.9 } });",
@@ -55,7 +55,19 @@ const ENTRY = [
   "  const allowed = ['marginBlockStart', 'marginBlockEnd', 'minHeight', 'textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textTransform', 'textAlign'];",
   '  return h(StyleControls, { styles: {}, stored, start, designSizesWin: true, allowed, tokens: window.__theme.tokens, onSet: () => {}, measured: true });',
   '}',
-  "createRoot(document.getElementById('root')).render(h(location.hash === '#text' ? TextHost : location.hash === '#tucked' ? TuckedHost : Host));"
+  // A code component's button (#6458): nothing set, its look measured on the page (`window.reading`).
+  'function FillHost() {',
+  '  const [styles, setStyles] = useState(undefined);',
+  '  const onSet = (prop, value) => {',
+  '    setStyles(value === null ? undefined : { base: { [prop]: value } });',
+  '    useStore.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }));',
+  '  };',
+  '  window.setFill = (value) => onSet("background", value);',
+  "  const allowed = ['color', 'background', 'backgroundImage'];",
+  '  return h(StyleControls, { styles, inherited: undefined, allowed, tokens: window.__theme.tokens, onSet, measureDefaults: true });',
+  '}',
+  "if (location.hash === '#fill') useStore.setState({ selection: { owner: { kind: 'page', id: 'home' }, nodeId: 'hero', partId: 'action', instancePath: [], itemKeyPath: [] } });",
+  "createRoot(document.getElementById('root')).render(h(location.hash === '#fill' ? FillHost : location.hash === '#text' ? TextHost : location.hash === '#tucked' ? TuckedHost : Host));"
 ].join('\n');
 
 const BRIDGE = `
@@ -125,8 +137,18 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
           })
     );
     await page.goto(`${SITE}/${hash}`);
-    await page.locator(`[data-prop="${hash === '#text' ? 'fontSize' : hash ? 'fontFamily' : 'opacity'}"] .style-control`).waitFor();
+    await page
+      .locator(
+        `[data-prop="${hash === '#fill' ? 'background' : hash === '#text' ? 'fontSize' : hash ? 'fontFamily' : 'opacity'}"] .style-control`
+      )
+      .waitFor();
   };
+  /** What a row shows: its text, and its fields' placeholders. */
+  const row = (prop: string) =>
+    page.evaluate<string>(`(() => {
+      const el = document.querySelector('[data-prop="${prop}"]');
+      return [el.textContent, ...[...el.querySelectorAll('input')].map((i) => i.placeholder + i.value)].join(' ');
+    })()`);
   const trigger = () => page.getByRole('button', { name: 'Provenance of Opacity' });
   const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
   /** The popover's rows as they read: headings, then each row's text. */
@@ -142,6 +164,40 @@ describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout
       state: window.store.getState().styleState,
       focused: document.activeElement?.closest('.style-control')?.closest('[data-prop]')?.getAttribute('data-prop') ?? null
     })`);
+
+  it('names the fill a button inherits, as the page gives it at rest, through a site change, a local fill and its reset (#6458)', async () => {
+    const reading = (color: string, hovered = false) =>
+      page.evaluate(
+        `window.reading = { values: { color: 'rgb(255, 255, 255)', 'background-color': '${color}', 'background-image': 'none' }, revision: null, hovered: ${hovered} }`
+      );
+    await open('#fill');
+    // Just clicked: the pointer is still on it, so its colour is its hovered one and is not named.
+    await reading('rgb(1, 2, 3)', true);
+    await expect.poll(() => row('color')).toContain('#ffffff');
+    const asked = (await page.evaluate('window.asked.length')) as number;
+    await expect.poll(() => page.evaluate('window.asked.length'), { timeout: 10_000 }).toBeGreaterThan(asked + 6);
+    expect(await row('background')).toContain('Theme default');
+    expect(await row('background')).not.toContain('#010203');
+    // The pointer leaves, and nothing else changes.
+    await reading('rgb(16, 86, 83)');
+    await expect.poll(() => row('background')).toContain('#105653');
+    expect(await page.locator('[data-prop="background"] .style-lead.color-chip').count()).toBe(1);
+    // It is read once more at most: nothing goes on asking.
+    const settled = (await page.evaluate('window.asked.length')) as number;
+    await page.waitForTimeout(900);
+    expect(await page.evaluate('window.asked.length')).toBe(settled);
+    // The site colour changes.
+    await reading('rgb(105, 46, 136)');
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: s.snapshot.revision + 1 } }))');
+    await expect.poll(() => row('background')).toContain('#692e88');
+    // A fill of its own takes the row, whose reset says what it brings back.
+    await reading('rgb(255, 0, 0)');
+    await page.evaluate("window.setFill('#ff0000')");
+    await page.getByRole('button', { name: /^Reset Background to theme default \(#692e88 on Desktop\)/ }).waitFor();
+    await reading('rgb(105, 46, 136)');
+    await page.evaluate('window.setFill(null)');
+    await expect.poll(() => row('background')).toContain('#692e88');
+  });
 
   it('lists every rule in cascade order, marks the one in effect, and says why the others lose', async () => {
     await open();

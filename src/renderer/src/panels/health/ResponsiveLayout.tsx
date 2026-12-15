@@ -1,48 +1,52 @@
 /**
- * Project health's responsive layout check (#5307, shared/responsive-check): a page of the site measured at phone,
- * tablet and desktop widths, in windows of the app's own that are never shown, only when the author presses Check
- * responsive layout: never as the site is edited. Its findings lead to the element at the width it was measured at,
- * or to the page, and offer Fix with AI where the AI is offered. The check is called off when Project health closes,
- * or the project does; one made before the project changed says so, with the way to check again.
+ * Project health's responsive layout check (#5307, shared/responsive-check): a page of the site, or one entry's own
+ * page (#6369), measured at phone, tablet and desktop widths, in windows of the app's own that are never shown, only
+ * when the author presses Check responsive layout: never as the site is edited. Its findings lead to the element at the
+ * width it was measured at, or to the page, and offer Fix with AI where the AI is offered. The check is called off when
+ * Project health closes, or the project does; one made before the project changed says so, with the way to check again.
  */
-import { useEffect, useId, useRef, useState } from 'react';
-import { CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CircleCheck, Eye, Info, TriangleAlert } from 'lucide-react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { InspectionRef } from '@shared/inspection';
-import { refExists } from '@shared/model';
-import { pageName } from '@shared/chatSuggestions';
+import { refExists, treeFor } from '@shared/model';
+import { pageName, quoted } from '@shared/chatSuggestions';
+import { entryNounLower, entryPickerLabel, entryTitleCounts, siteEntries } from '@shared/collections';
+import { previewedEntry } from '@shared/inspect-target';
 import {
   RESPONSIVE_KINDS,
   RESPONSIVE_VIEWPORTS,
+  needsLook,
   responsiveName,
   responsiveRows,
   responsiveWidth,
+  unlistedContrast,
   type ResponsiveCheckResult,
   type ResponsiveRow,
   type ResponsiveViewport
 } from '@shared/responsive-check';
 import type { SeoHandoff } from '@shared/seoHandoff';
-import { api, getState, setViewport, useStore } from '../../store';
-import { selectPage } from '../../lib/actions';
+import { api, getState, setState, setViewport, toast, useStore } from '../../store';
+import { OPEN_ENTRY_NOT_SAVED, selectPage } from '../../lib/actions';
+import { saveOpenPost } from '../../lib/post-draft';
 import { requestItemReach } from '../../lib/open-destination';
 import { itemReachKey } from '../../lib/item-reach';
 import { isRemoteShell, aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Spinner } from '../../components/ui';
-import { HealthRow, offeredFix, showElement, showPage } from './parts';
+import { contentMode } from '../../lib/content-mode';
+import { activeWorkspace } from '../../lib/workspace';
+import { postShown, postStatusOf } from '../../lib/posts';
+import { showEntryPage } from '../collection-preview';
+import { HealthRow, offeredFix, showElement, showEntryElement, showPage } from './parts';
 
 /** The element a finding names, as the editor selects it: a declared part of a placement is selected as that part. */
 export function measuredElement(state: ProjectState, ref: InspectionRef): ElementRef | null {
   const owner = ref.owner;
   const base: ElementRef = { owner, instancePath: [], nodeId: ref.nodeId };
   if (ref.partId && ref.partId !== 'root') {
-    const tree =
-      owner.kind === 'page'
-        ? state.pages[owner.id]
-        : owner.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')
-          ? state.site.shell[owner.id]
-          : undefined;
+    const tree = treeFor(state, owner);
     const node = tree && Object.hasOwn(tree.nodes, ref.nodeId) ? tree.nodes[ref.nodeId] : undefined;
     const def =
       node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
@@ -61,6 +65,42 @@ export function measuredElement(state: ProjectState, ref: InspectionRef): Elemen
   return refExists(state, base) ? base : null;
 }
 
+/** A page the check can measure, as it is named: “the “Home” page”, “the “Spring classes” post”. */
+interface Checked {
+  name: string;
+  noun: string;
+  route: string;
+  /** The collection of an entry's page. */
+  collection?: { id: string; name: string };
+}
+
+/** The page with this ID, or the entry with it whose page the preview has; null once it has gone. */
+export function checkedPage(state: ProjectState, id: string): Checked | null {
+  if (Object.hasOwn(state.pages, id)) return { name: pageName(state, state.pages[id]), noun: 'page', route: state.pages[id].route };
+  const found = previewedEntry(state, id);
+  if (!found) return null;
+  const { collection, entry, route } = found;
+  const twin = (entryTitleCounts(collection).get(entry.title) ?? 0) > 1;
+  return {
+    name: `${quoted(entry.title || 'Untitled')}${twin ? ` (${route})` : ''}`,
+    noun: entryNounLower(collection),
+    route,
+    collection: { id: collection.settings.id, name: collection.settings.name }
+  };
+}
+
+/** The entry the editor shows, or else the page: a post written or previewed, and an entry its collection's layout is shown on. */
+function shownTarget(s: ReturnType<typeof getState>): string | null {
+  const state = s.snapshot?.state;
+  const at = activeWorkspace(s);
+  if (state && (at === 'write' || at === 'preview')) {
+    const shown = postShown(state, at, s.post, s.postPreviewAt);
+    if (shown.kind === 'page') return shown.pageId;
+    if (shown.kind === 'post' && shown.ref) return shown.ref.entryId;
+  } else if (!at && s.templateMode && !s.templateMode.archive && s.templateMode.entryId) return s.templateMode.entryId;
+  return s.pageId;
+}
+
 /** The widths a row was found at, in words: “At phone width”, “At phone and tablet widths”, “At every width”. */
 export function widthsWords(viewports: readonly ResponsiveViewport[]): string {
   if (viewports.length === RESPONSIVE_VIEWPORTS.length) return 'At every width';
@@ -77,35 +117,45 @@ export function measuredWords(row: ResponsiveRow): string {
 
 /**
  * Fix with AI for one finding, at the widths it was found at: asked of its page, or of the whole site for an element of
- * the shared header or footer, which a page's request can't change.
+ * the shared header or footer, which a page's request can't change. An entry's page is its collection's layout, shared
+ * by every entry, so what is found on one is asked of the site too, the entry's own words kept.
  */
 export function responsiveHandoff(state: ProjectState, pageId: string, row: ResponsiveRow): SeoHandoff | null {
-  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  const page = checkedPage(state, pageId);
   if (!page) return null;
+  const on = `the ${page.name} ${page.noun}${page.collection ? ` at ${page.route}` : ''}`;
   const what = RESPONSIVE_KINDS[row.kind].toLowerCase();
   const quote = row.text ? ` (“${row.text.length > 80 ? `${row.text.slice(0, 79).trimEnd()}…` : row.text}”)` : '';
   const widths = row.viewports.length === 1 ? 'that width' : 'those widths';
   const found = `${what}${quote}. ${measuredWords(row)}`;
+  // Text only to be looked at has no measured fault to fix.
+  const ask = needsLook(row.kind) ? 'Make sure the text reads well, changing it only if it may not,' : null;
   const shell =
     row.ref?.owner.kind === 'shell' && (row.ref.owner.id === 'header' || row.ref.owner.id === 'footer') ? row.ref.owner.id : null;
   if (shell)
     return {
       mode: 'edit',
       scope: 'site',
-      text: `In the site ${shell}, as the ${pageName(state, page)} page shows it: ${found} Fix it so the ${shell} works at ${widths}`
+      text: `In the site ${shell}, as ${on} shows it: ${found} ${ask ?? `Fix it so the ${shell} works`} at ${widths}`
+    };
+  if (page.collection)
+    return {
+      mode: 'edit',
+      scope: 'site',
+      text: `In the ${quoted(page.collection.name)} entry layout, as ${on} shows it: ${found} ${ask ?? 'Fix it so the page works'} at ${widths}, keeping the words of the ${page.noun}`
     };
   return {
     mode: 'edit',
     scope: 'page',
     pageId,
-    text: `On the ${pageName(state, page)} page: ${found} Fix it so the page works at ${widths}`
+    text: `On ${on}: ${found} ${ask ?? 'Fix it so the page works'} at ${widths}`
   };
 }
 
 type Run =
   | { status: 'idle' }
-  | { status: 'running'; opening: string; pageId: string; revision: number }
-  | { status: 'done'; opening: string; pageId: string; revision: number; result: ResponsiveCheckResult };
+  | { status: 'running'; opening: string; pageId: string; noun: string; revision: number }
+  | { status: 'done'; opening: string; pageId: string; noun: string; revision: number; result: ResponsiveCheckResult };
 
 export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const headId = useId();
@@ -113,19 +163,35 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
   const revision = useStore((s) => s.snapshot?.revision ?? 0);
   const local = useStore((s) => !isRemoteShell(s) && !isRemoteOpening(s.snapshot?.workspaceKey));
-  const shownPage = useStore((s) => s.pageId);
+  const shown = useStore(shownTarget);
   const role = useStore(viewRole);
   const offersAi = useStore(aiHandoffOffered);
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id));
+  // The entries the preview has a page for, drafts among them, by collection.
+  const groups = useMemo(() => {
+    const out = new Map<string, { id: string; name: string; entries: Array<{ id: string; label: string }> }>();
+    const titles = new Map<string, Map<string, number>>();
+    for (const { collection, entry } of siteEntries(state)) {
+      const { id, name } = collection.settings;
+      if (!out.has(id)) {
+        out.set(id, { id, name, entries: [] });
+        titles.set(id, entryTitleCounts(collection));
+      }
+      const status = { drafts: 'Draft: ', scheduled: 'Scheduled: ', published: '' }[postStatusOf(entry)];
+      out.get(id)!.entries.push({ id: entry.id, label: `${status}${entryPickerLabel(collection, entry, titles.get(id))}` });
+    }
+    return [...out.values()];
+  }, [state]);
+  const has = (id: string | null): id is string =>
+    !!id && (Object.hasOwn(state.pages, id) || groups.some((g) => g.entries.some((e) => e.id === id)));
   const [picked, setPicked] = useState<string | null>(null);
-  const pageId =
-    picked && Object.hasOwn(state.pages, picked)
-      ? picked
-      : shownPage && Object.hasOwn(state.pages, shownPage)
-        ? shownPage
-        : Object.hasOwn(state.pages, state.site.homePageId)
-          ? state.site.homePageId
-          : (pages[0] ?? null);
+  const pageId = has(picked)
+    ? picked
+    : has(shown)
+      ? shown
+      : Object.hasOwn(state.pages, state.site.homePageId)
+        ? state.site.homePageId
+        : (pages[0] ?? null);
   const [run, setRun] = useState<Run>({ status: 'idle' });
   // The check under way, called off when Project health closes or the project does: its answer is then no one's.
   const live = useRef<{ opening: string; asked: number } | null>(null);
@@ -145,6 +211,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       live.current = null;
       void api.project.cancelResponsiveLayout(was.opening);
     }
+    setPicked(null);
     setRun((r) => (r.status !== 'idle' && r.opening !== opening ? { status: 'idle' } : r));
   }, [opening]);
 
@@ -152,9 +219,11 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const check = async () => {
     if (!pageId) return;
     const ask = ++asked.current;
-    const at = { opening, pageId, revision };
+    const at = { opening, pageId, noun: checkedPage(state, pageId)?.noun ?? 'page', revision };
     live.current = { opening, asked: ask };
     setRun({ status: 'running', ...at });
+    // Check again asks for this page again, wherever the editor's view goes meanwhile.
+    setPicked(pageId);
     let result: ResponsiveCheckResult;
     try {
       result = await api.project.checkResponsiveLayout(opening, pageId);
@@ -173,10 +242,20 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     if (was) void api.project.cancelResponsiveLayout(was.opening);
     setRun({ status: 'idle' });
   };
+  const pageOptions = pages.map((id) => (
+    <option key={id} value={id}>
+      {state.pages[id].title || state.pages[id].route}
+    </option>
+  ));
   const running = run.status === 'running';
   const done = run.status === 'done' ? run : null;
   const measured = done?.result.ok ? done.result : null;
-  const rows = measured ? responsiveRows(measured.widths) : [];
+  const found = measured ? responsiveRows(measured.widths) : [];
+  // Problems measured, then text whose contrast couldn't be: the second is for the author to judge, and counts as none.
+  const problems = found.filter((r) => !needsLook(r.kind));
+  const rows = [...problems, ...found.filter((r) => needsLook(r.kind))];
+  const unlisted = measured ? measured.widths.filter((w) => unlistedContrast(w) > 0) : [];
+  const toLook = rows.length > problems.length || unlisted.length > 0;
   const failed = measured ? measured.widths.filter((w) => w.error) : [];
   const incomplete = !!measured?.widths.some((w) => w.checks && Object.values(w.checks).some((c) => c?.incomplete));
   // Measured before the project's latest change: it says so, and Check again measures it as it is. Each width says
@@ -184,21 +263,40 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
   const served = measured ? measured.widths.flatMap((w) => (typeof w.previewRevision === 'number' ? [w.previewRevision] : [])) : [];
   const stale = !!done && (served.length ? served.some((r) => r !== revision) : done.revision !== revision);
   // The page checked, gone since: its findings are kept for reference, with nowhere to go.
-  const gone = !!done && !Object.hasOwn(state.pages, done.pageId);
-  const doneName = done && !gone ? pageName(state, state.pages[done.pageId]) : null;
+  const checked = done ? checkedPage(state, done.pageId) : null;
+  const gone = !!done && !checked;
 
   /** Show a finding's element at the width it was found at, on the page measured. */
-  const show = (row: ResponsiveRow) => {
+  const show = async (row: ResponsiveRow) => {
+    if (!done) return;
+    // An entry's page opens in place of the writer: what is being written is saved first, or stays open and says why.
+    const dialog = getState().modal;
+    const latest = asked.current;
+    if (!Object.hasOwn(state.pages, done.pageId)) {
+      if (!(await saveOpenPost())) return toast(OPEN_ENTRY_NOT_SAVED, 'error');
+      // The dialog closed, or the page checked again, meanwhile: this jump is no longer wanted.
+      if (getState().modal !== dialog || asked.current !== latest) return;
+    }
     const now = getState().snapshot;
-    if (!done || now?.workspaceKey !== done.opening || !Object.hasOwn(now.state.pages, done.pageId)) return;
-    setViewport(responsiveWidth(row.viewports[0]));
+    if (now?.workspaceKey !== done.opening) return;
+    const at = checkedPage(now.state, done.pageId);
+    if (!at) return;
+    const width = responsiveWidth(row.viewports[0]);
+    setViewport(width);
     const el = row.ref ? measuredElement(now.state, row.ref) : null;
+    // An entry's page: its collection's layout on that entry, or, with no element to select or the design locked, the
+    // page as visitors see it.
+    if (at.collection && (!el || contentMode(now))) {
+      setState({ modal: null });
+      return void showEntryPage(at.collection.id, done.pageId, width);
+    }
     if (!el) return showPage(done.pageId);
     // A shared header's or footer's element is shown on the page it was measured on.
-    if (el.owner.kind === 'shell' && getState().pageId !== done.pageId) selectPage(done.pageId, null);
+    if (!at.collection && el.owner.kind === 'shell' && getState().pageId !== done.pageId) selectPage(done.pageId, null);
     // One card's part opens on that card alone ("This card"), as a jump to its own styles does.
     if (el.itemPath?.length && el.instancePath.length)
       requestItemReach(itemReachKey(el.owner, el.instancePath[el.instancePath.length - 1], el.itemPath[0]));
+    if (at.collection) return showEntryElement(el, at.collection.id, done.pageId);
     showElement(el);
   };
   // What the live region says once a check ends: found, clean, or not all measured.
@@ -208,7 +306,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
       ? `Couldn’t check the page. ${done.result.message}`
       : failed.length === measured!.widths.length
         ? 'Couldn’t measure the page at any width.'
-        : `${rows.length ? `${rows.length} layout ${rows.length === 1 ? 'problem' : 'problems'} found` : 'No layout problems found'}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.`;
+        : `${problems.length ? `${problems.length} layout ${problems.length === 1 ? 'problem' : 'problems'} found` : `No layout problems found${incomplete ? ' in what this check covered' : ''}`}${failed.length ? `, and ${failed.length === 1 ? 'one width' : `${failed.length} widths`} couldn’t be measured` : ''}.${toLook ? ' Some text’s contrast couldn’t be measured, so check it by eye.' : ''}`;
 
   return (
     <section
@@ -219,7 +317,7 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
     >
       <div className="health-group-head">
         <h3 id={headId} tabIndex={-1}>
-          Responsive layout {measured && rows.length > 0 && <span className="health-count">{rows.length}</span>}
+          Responsive layout {measured && problems.length > 0 && <span className="health-count">{problems.length}</span>}
         </h3>
       </div>
       <p className="health-note">
@@ -234,10 +332,15 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
           Page to check
         </label>
         <select id={pickId} className="select sm" value={pageId} disabled={running} onChange={(e) => setPicked(e.currentTarget.value)}>
-          {pages.map((id) => (
-            <option key={id} value={id}>
-              {state.pages[id].title || state.pages[id].route}
-            </option>
+          {groups.length ? <optgroup label="Pages">{pageOptions}</optgroup> : pageOptions}
+          {groups.map((g) => (
+            <optgroup key={g.id} label={g.name}>
+              {g.entries.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         {running ? (
@@ -265,14 +368,16 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
             <Info aria-hidden="true" />{' '}
             <span>
               {gone
-                ? 'The page this check measured has since been deleted.'
-                : `Checked the ${doneName} page.${stale ? ' The project has changed since, so check again to measure it as it is now.' : ''}`}
+                ? done.noun === 'page'
+                  ? 'The page this check measured has since been deleted.'
+                  : `The ${done.noun} this check measured no longer has a page on the site.`
+                : `Checked the ${checked!.name} ${checked!.noun}.${stale ? ' The project has changed since, so check again to measure it as it is now.' : ''}`}
             </span>
           </p>
           <ul className="health-list">
             {!done.result.ok ? (
               <HealthRow tone="warn" icon={<TriangleAlert />}>
-                <strong>Couldn’t check {doneName ?? 'the page'}.</strong> {done.result.message}
+                <strong>Couldn’t check {checked?.name ?? `the ${done.noun}`}.</strong> {done.result.message}
               </HealthRow>
             ) : (
               <>
@@ -281,17 +386,17 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                   return (
                     <HealthRow
                       key={row.key}
-                      tone="warn"
-                      icon={<TriangleAlert />}
+                      tone={needsLook(row.kind) ? 'quiet' : 'warn'}
+                      icon={needsLook(row.kind) ? <Eye /> : <TriangleAlert />}
                       actions={
                         gone ? undefined : (
                           <>
-                            <button className="btn btn-sm" onClick={() => show(row)}>
+                            <button className="btn btn-sm" onClick={() => void show(row)}>
                               {row.ref ? 'Show on page' : 'Open page'}
                             </button>
                             {fix && (
                               <AiHandoffButton
-                                label="Fix with AI"
+                                label={needsLook(row.kind) ? 'Review with AI' : 'Fix with AI'}
                                 request={() => responsiveHandoff(getState().snapshot?.state ?? state, done.pageId, row)}
                               />
                             )}
@@ -306,14 +411,23 @@ export function ResponsiveLayout({ state }: { state: ProjectState }) {
                     </HealthRow>
                   );
                 })}
+                {unlisted.map((w) => (
+                  <HealthRow key={`unlisted-${w.viewport}`} tone="quiet" icon={<Eye />}>
+                    <strong>More text to check at {responsiveName(w.viewport).toLowerCase()} width.</strong> The contrast of{' '}
+                    {unlistedContrast(w)} more {unlistedContrast(w) === 1 ? 'piece' : 'pieces'} of text couldn’t be measured, more than one
+                    check lists.
+                  </HealthRow>
+                ))}
                 {failed.map((w) => (
                   <HealthRow key={`failed-${w.viewport}`} tone="warn" icon={<TriangleAlert />}>
                     <strong>Couldn’t measure at {responsiveName(w.viewport).toLowerCase()} width.</strong> {w.error}
                   </HealthRow>
                 ))}
-                {rows.length === 0 && failed.length === 0 && (
-                  <HealthRow tone="quiet" icon={<CircleCheck />}>
-                    No layout problems found at phone, tablet or desktop width.
+                {rows.length === 0 && failed.length === 0 && !toLook && (
+                  <HealthRow tone="quiet" icon={incomplete ? <Info /> : <CircleCheck />}>
+                    {incomplete
+                      ? 'No layout problems found in what this check covered.'
+                      : 'No layout problems found at phone, tablet or desktop width.'}
                   </HealthRow>
                 )}
               </>

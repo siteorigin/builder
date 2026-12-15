@@ -39,7 +39,7 @@ Paths are relative to this skill's directory, `.agents/skills/release/` (also re
 ## How the release is laid out
 
 - **One pinned commit.** `RELEASE_SHA` is `origin/develop` at the moment the version is settled. The changelog is researched against it and the release branch is cut from it, so what was researched, validated and shipped is the same tree. PRs that merge into `develop` afterwards wait for the next release.
-- **Its own worktree.** All release work happens in `WT=<repo root>/../siteorigin-builder-worktrees/release-vX.Y.Z`, on `release/vX.Y.Z`. The main checkout and any other session's worktree are never touched, and `main` and `develop` are only ever updated by pushing commits built on detached `origin/main` and `origin/develop` inside `WT`.
+- **Its own worktree.** All release work happens in `WT=<repo root>/../siteorigin-studio-worktrees/release-vX.Y.Z`, on `release/vX.Y.Z`. The main checkout and any other session's worktree are never touched, and `main` and `develop` are only ever updated by pushing commits built on detached `origin/main` and `origin/develop` inside `WT`.
 - **Shell blocks that can't fail silently.** The shell is zsh. Every block starts with `set -euo pipefail`. Write variables in braces wherever a `:` follows: `"${MAIN}:refs/heads/main"`, never `"$MAIN:refs/heads/main"`, which zsh reads as the `:r` modifier and mangles into `…efs/heads/main`. Send a push's output to a file and check its exit code; never pipe it into `tail` or `grep`, which hides the failure and lets the next line run. If any command fails unexpectedly, stop the block and find out why before continuing.
 - **Waiting.** Never use `gh run watch`: it exits non-zero on a dropped connection, which reads as a red run. Wait with `scripts/watch-runs.mjs --runs <ids> --minutes 9 --version X.Y.Z` in the foreground (Bash timeout 600000), repeated. It prints each run's job progress, failed or cancelled jobs and the three feeds, and exits 0 when every run is terminal, 4 as soon as a job newly fails or is cancelled (triage it then; the runs keep going), 3 when the window ends.
 
@@ -71,8 +71,8 @@ That answer is the last input you take. Post: "Releasing vX.Y.Z unattended from 
 set -euo pipefail
 git fetch origin
 RELEASE_SHA=$(git rev-parse origin/develop)
-mkdir -p "$(git rev-parse --show-toplevel)/../siteorigin-builder-worktrees"
-WT="$(git rev-parse --show-toplevel)/../siteorigin-builder-worktrees/release-vX.Y.Z"
+mkdir -p "$(git rev-parse --show-toplevel)/../siteorigin-studio-worktrees"
+WT="$(git rev-parse --show-toplevel)/../siteorigin-studio-worktrees/release-vX.Y.Z"
 git worktree add -b release/vX.Y.Z "${WT}" "${RELEASE_SHA}"
 ln -s "$(git rev-parse --show-toplevel)/node_modules" "${WT}/node_modules"
 git -C "${WT}" push -u origin release/vX.Y.Z

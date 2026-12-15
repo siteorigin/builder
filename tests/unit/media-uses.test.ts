@@ -29,7 +29,7 @@ interface Words {
   keep(u: MediaUses, others: boolean, editable: boolean): string;
   inPlace(u: MediaUses, file: MediaUses): string;
 }
-let FILE_WORDS: { audio: Words; video: Words };
+let FILE_WORDS: { document: Words; audio: Words; video: Words };
 let placesOf: (state: ProjectState, assetId: string) => Place[];
 beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ path);
@@ -90,7 +90,7 @@ function site(kind: 'audio' | 'video', players: number, links: number): ProjectS
 }
 
 describe('the uses of a recording or a video', () => {
-  it('are told apart as players and download links', () => {
+  it('are told apart as players and links', () => {
     for (const kind of ['audio', 'video'] as const) {
       const s = site(kind, 1, 1);
       expect(mediaUses(s, 'a_kiln')).toEqual({ players: 1, links: 1 });
@@ -101,8 +101,8 @@ describe('the uses of a recording or a video', () => {
         ['play0', 1, 0]
       ]);
     }
-    expect(mediaUsesPhrase({ players: 1, links: 1 })).toBe('1 player and 1 download link');
-    expect(mediaUsesPhrase({ players: 0, links: 2 })).toBe('2 download links');
+    expect(mediaUsesPhrase({ players: 1, links: 1 })).toBe('1 player and 1 link');
+    expect(mediaUsesPhrase({ players: 0, links: 2 })).toBe('2 links');
   });
 
   it('are not found in a value that only happens to hold the file’s ID among other keys', () => {
@@ -139,19 +139,26 @@ describe('the uses of a recording or a video', () => {
       ];
       expect(said.join(' ')).not.toMatch(/play/i);
     }
-    expect(FILE_WORDS.audio.moved(linked, 'kiln', 'interview')).toBe('The download link to kiln now downloads interview.');
+    expect(FILE_WORDS.audio.moved(linked, 'kiln', 'interview')).toBe('The link to kiln now goes to interview.');
+  });
+
+  // A link may open its file rather than download it, so replacing a file says neither (#6463).
+  it('claim no download for a replaced file’s links', () => {
+    for (const links of [1, 4]) {
+      const uses: MediaUses = { players: 0, links };
+      for (const words of [FILE_WORDS.document, FILE_WORDS.audio, FILE_WORDS.video])
+        expect(words.replaced(uses)).toBe(links === 1 ? 'Its link goes to the new file.' : 'All 4 links go to the new file.');
+    }
   });
 
   it('say both where a player and a link use the file, and leave players alone as they were', () => {
     const both: MediaUses = { players: 1, links: 1 };
     const two: MediaUses = { players: 2, links: 0 };
     const audio = FILE_WORDS.audio;
-    expect(audio.howOften(both)).toBe('in 1 player and 1 download link');
-    expect(audio.moveTo(both)).toBe('Use another recording in 1 player and 1 download link');
-    expect(audio.moved(both, 'kiln', 'interview')).toBe('interview replaced kiln in 1 player and 1 download link.');
-    expect(audio.keep(both, true, true)).toBe(
-      'To remove this recording, replace it in its player and download link, or change them above first.'
-    );
+    expect(audio.howOften(both)).toBe('in 1 player and 1 link');
+    expect(audio.moveTo(both)).toBe('Use another recording in 1 player and 1 link');
+    expect(audio.moved(both, 'kiln', 'interview')).toBe('interview replaced kiln in 1 player and 1 link.');
+    expect(audio.keep(both, true, true)).toBe('To remove this recording, replace it in its player and link, or change them above first.');
     expect(audio.howOften(two)).toBe('2 times');
     expect(audio.moveTo(two)).toBe('Play another recording in all 2 players');
     expect(audio.moved(two, 'kiln', 'interview')).toBe('All 2 players of kiln now play interview.');
@@ -160,7 +167,7 @@ describe('the uses of a recording or a video', () => {
   it('are named where removing the file is refused, and both move on replacing it', () => {
     const s = site('audio', 1, 1);
     expect(() => applyOperations(s, [{ type: 'asset.remove', assetId: 'a_kiln' }])).toThrow(
-      'This recording is used in 1 player and 1 download link.'
+      'This recording is used in 1 player and 1 link.'
     );
     const moved = applyOperations(s, [{ type: 'asset.replace', assetId: 'a_kiln', withAssetId: 'a_interview' }]).state;
     expect(mediaUses(moved, 'a_interview')).toEqual({ players: 1, links: 1 });

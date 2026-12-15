@@ -182,7 +182,28 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 	// A picture's own words describe a picture. With none chosen, the slot is an empty box: only the caller's fallback
 	// (the name a link or control around it needs) is announced, never the sample description the slot came with.
 	const label = $derived(image?.decorative ? '' : image?.src ? String(image?.alt ?? '').trim() || fallback : fallback);
-	const url = (path) => (path.startsWith('/') && !path.startsWith('//') ? asset(path.slice(1)) : path);
+	// On the server asset() is relative to the page rendered ("./assets/logo.svg" on Home), and when the page starts
+	// Svelte keeps an <img>'s src and srcset as the server wrote them. A lazy picture resolves its address only once it
+	// is near the screen, and a picture in the layout (a shared header or footer) is never drawn again, so after the
+	// visitor moves to another page first ("/planning/fees/") that address would lead nowhere. Once the page has
+	// started, a site file's address is written again in full, which leads to the same file from every page. It has
+	// to differ from what the page started with, or Svelte would not write it: in the browser asset() already gives
+	// the address from the root.
+	let started = $state(false);
+	$effect(() => {
+		started = true;
+	});
+	const url = (path) => {
+		if (!path.startsWith('/') || path.startsWith('//')) return path;
+		const file = asset(path.slice(1));
+		if (!started) return file;
+		// A page with no address of its own (about:blank) has nothing to resolve it from.
+		try {
+			return new URL(file, location.href).href;
+		} catch {
+			return file;
+		}
+	};
 	const local = (set) =>
 		set
 			.split(', ')
@@ -355,7 +376,8 @@ export const ACTION_SVELTE = `<script>
 	let dialog = $state();
 	let caption = $state();
 	// Whether the caption needs its own scrolling area: Safari and other WebKit browsers leave such an area out of the
-	// Tab order, so it becomes a stop (and the arrow, Page and End keys scroll it) only then.
+	// Tab order, so it becomes a stop (and the arrow, Page and End keys scroll it) only then. Otherwise it is -1, not
+	// left off: a caption holding focus when it stops scrolling would drop focus out of the viewer, arrow keys and all.
 	let captionScrolls = $state(false);
 	let slides = $state([]);
 	let index = $state(0);
@@ -482,7 +504,7 @@ export const ACTION_SVELTE = `<script>
 			</button>
 			<figure class="so-viewer__figure">
 				<img class="so-viewer__img" src={current.src} alt={current.alt} width={current.width} height={current.height} decoding="async" />
-				{#if current.caption}<!-- svelte-ignore a11y_no_noninteractive_tabindex --><figcaption bind:this={caption} class="so-viewer__caption" tabindex={captionScrolls ? 0 : undefined}>{current.caption}</figcaption>{/if}
+				{#if current.caption}<!-- svelte-ignore a11y_no_noninteractive_tabindex --><figcaption bind:this={caption} class="so-viewer__caption" tabindex={captionScrolls ? 0 : -1}>{current.caption}</figcaption>{/if}
 			</figure>
 			{#if slides.length > 1}
 				<div class="so-viewer__nav">
@@ -621,6 +643,16 @@ export const RICHTEXT_SVELTE = `<script>
 		}
 		return out;
 	}
+	/** Neighbouring spans with the same link are one link, however they are marked. */
+	function linkRuns(spans) {
+		const out = [];
+		for (const s of spans ?? []) {
+			const last = out.at(-1);
+			if (last?.link && s.link && JSON.stringify(last.link) === JSON.stringify(s.link)) last.spans.push(s);
+			else out.push({ link: s.link, spans: [s] });
+		}
+		return out;
+	}
 	const items = $derived(list ? toItems(value ?? paragraphs, list === 'check' ? 'check' : 'ul') : null);
 	const blocks = $derived(items ? [] : nest(toBlocks(value ?? paragraphs)));
 	const LIST_CLASS = { ul: 'so-rich--bullet', check: 'so-rich--check', ol: 'so-rich--number' };
@@ -634,7 +666,8 @@ export const RICHTEXT_SVELTE = `<script>
 {#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
 {#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol} start={node.start}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
-{#snippet inline(spans)}{#each spans as s, i (i)}{#if s.link}<SoLink link={s.link} appearance="link">{@render marked(s)}</SoLink>{:else}{@render marked(s)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
+{#snippet words(run)}{#each run as s, j (j)}{#if s.id}<span id={s.id}>{@render marked(s)}</span>{:else}{@render marked(s)}{/if}{/each}{/snippet}
+{#snippet inline(spans)}{#each linkRuns(spans) as r, i (i)}{#if r.link}<SoLink link={r.link} appearance="link">{@render words(r.spans)}</SoLink>{:else}{@render words(r.spans)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
 
 {#if items}
 	<ul class={['so-rich', 'so-rich--' + list, className]} {...rest}>
@@ -1727,6 +1760,10 @@ export const HISTORY_SCROLL_JS = `/**
  *
  * A jump still scrolling when the visitor goes Back stops, or it would carry the page on past the position put back;
  * Chromium still takes the jump's last step in the next frame, so that frame puts the position back again.
+ *
+ * A page that comes back shorter than the visitor left it, its content still arriving (a collection's expanded results
+ * loading again, #6431), stops at its end; the position is put back once the page has grown to reach it, unless the
+ * visitor has moved the page by then.
  */
 import { onMount } from 'svelte';
 import { onNavigate } from '$app/navigation';
@@ -1772,8 +1809,14 @@ function restore(...args) {
 	const top0 = args.length >= 2 ? Number(args[1]) : NaN;
 	const numeric = Number.isFinite(left0) && Number.isFinite(top0);
 	const behavior = !numeric && typeof args[0] === 'object' ? args[0]?.behavior : undefined;
-	if (held && numeric) native.call(window, { left: left0, top: top0, behavior: 'instant' });
-	else native.apply(window, args);
+	if (held && numeric) {
+		asked = { left: left0, top: top0 };
+		native.call(window, { left: left0, top: top0, behavior: 'instant' });
+	} else {
+		// The site's own scroll wins over the position restored before it.
+		asked = null;
+		native.apply(window, args);
+	}
 	// Held, only a smooth scroll asked for is smooth; after the holds, only an instant one is instant.
 	const instant = held ? behavior !== 'smooth' : behavior === 'instant';
 	if (!stopped || !instant) return putBack();
@@ -1817,6 +1860,54 @@ function briefly() {
 	setTimeout(hold(), 0);
 }
 
+// How long after a Back or Forward to another page the position it could not reach yet is still waited for.
+const REACH_MS = 3000;
+// Where SvelteKit last asked the page to scroll while held: the position it restores, if it restores one.
+let asked = null;
+// Ends the wait for that position, while there is one.
+let reaching = null;
+
+function stopReaching() {
+	reaching?.();
+	reaching = null;
+}
+
+/**
+ * Content that arrives after the page is put in place, such as a collection's expanded results loading again
+ * (#6431), can leave the page shorter than the visitor left it, so SvelteKit's restore stops at its end. Once the page
+ * has grown enough, the position is put back, unless the visitor has moved the page themselves, another navigation
+ * has begun, or it has taken too long. A page that got there, or stopped anywhere but its end, is left as it is.
+ */
+function reach({ left, top }) {
+	stopReaching();
+	const root = document.scrollingElement ?? document.documentElement;
+	const farthest = () => root.scrollHeight - root.clientHeight;
+	if (top <= scrollY + 1 || scrollY < farthest() - 1) return;
+	// Looked at each frame rather than through a ResizeObserver, which a page root of a fixed height would never tell.
+	let frame = 0;
+	const check = () => {
+		if (farthest() < top - 1) {
+			frame = requestAnimationFrame(check);
+			return;
+		}
+		stopReaching();
+		native.call(window, { left, top, behavior: 'instant' });
+	};
+	// The visitor's own move; a scroll event alone may be the page's restore or its growth.
+	const keys = (event) => /^(?:Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|Home|End|Tab| )$/.test(event.key) && stopReaching();
+	const inputs = ['wheel', 'touchstart', 'pointerdown'];
+	for (const type of inputs) addEventListener(type, stopReaching, { capture: true, passive: true });
+	addEventListener('keydown', keys, true);
+	const timer = setTimeout(stopReaching, REACH_MS);
+	reaching = () => {
+		cancelAnimationFrame(frame);
+		clearTimeout(timer);
+		for (const type of inputs) removeEventListener(type, stopReaching, { capture: true });
+		removeEventListener('keydown', keys, true);
+	};
+	frame = requestAnimationFrame(check);
+}
+
 export function keepHistoryScroll() {
 	// To another page: held from just before the page is put in place until the navigation has settled, or until
 	// the next navigation or Back or Forward (one another onNavigate callback ended early never settles).
@@ -1827,20 +1918,32 @@ export function keepHistoryScroll() {
 	};
 	onNavigate((navigation) => {
 		settle();
+		stopReaching();
 		if (navigation?.type !== 'popstate' || !navigation.complete) return;
 		const release = hold();
+		asked = null;
 		const done = () => {
 			release();
 			if (navigating === done) navigating = null;
 		};
 		navigating = done;
-		navigation.complete.then(done, done);
+		navigation.complete.then(
+			() => {
+				// Only while this is still the latest navigation and the layout is still here.
+				const current = navigating === done;
+				done();
+				if (current && asked) reach(asked);
+			},
+			done
+		);
 	});
 	onMount(() => {
 		native = window.scrollTo;
 		// Only an entry SvelteKit keeps a position for: following a link to a section is the browser's own popstate,
 		// whose jump stays smooth.
 		const popped = (event) => {
+			// Any Back or Forward, even within the page, ends a wait for where an earlier one left off.
+			stopReaching();
 			if (!event.state?.['sveltekit:metadata']?.historyIndex) return;
 			settle();
 			briefly();
@@ -1848,21 +1951,29 @@ export function keepHistoryScroll() {
 		const shown = (event) => {
 			if (event.persisted) briefly();
 		};
+		// A navigation still under way as the page is left never reaches for its position in a page shown again.
+		const hidden = () => {
+			stopReaching();
+			settle();
+		};
 		// A browser that cannot say when a scroll ends counts every scroll as under way.
 		const ends = 'onscrollend' in window;
 		const scrolled = () => (moving = true);
 		const ended = () => (moving = !ends);
 		window.addEventListener('popstate', popped);
 		window.addEventListener('pageshow', shown);
+		window.addEventListener('pagehide', hidden);
 		window.addEventListener('scroll', scrolled, { passive: true });
 		window.addEventListener('scrollend', ended);
 		return () => {
 			window.removeEventListener('popstate', popped);
 			window.removeEventListener('pageshow', shown);
+			window.removeEventListener('pagehide', hidden);
 			window.removeEventListener('scroll', scrolled);
 			window.removeEventListener('scrollend', ended);
 			cancelCorrection();
 			settle();
+			stopReaching();
 			if (holds.size) unhold();
 			else putBack();
 		};
@@ -2012,6 +2123,80 @@ export function crossFadePages() {
 			for (const settled of [transition.ready, transition.updateCallbackDone, transition.finished]) settled.catch(() => {});
 			transition.finished.then(done, done);
 		});
+	});
+}
+`;
+
+/** The runtime file that loads a page again once a newer build of the website is published (NEW_VERSION_JS). */
+export const NEW_VERSION_FILE = 'new-version.js';
+
+/**
+ * How long after a page is put in place the answer that a newer build is published still loads it again, in
+ * milliseconds: later, the visitor is using the page, and the next move to another does it.
+ */
+export const NEW_VERSION_LATE_MS = 3000;
+
+/**
+ * A page a visitor moves to is loaded again, whole, once a newer build of the website is published (#6452). The root
+ * layout calls it once, on the website only: the editor's preview is always the site as it is.
+ */
+export const NEW_VERSION_JS = `/**
+ * SvelteKit shows a page it already has in the browser (one the visitor has been to, or one it loaded ahead as the
+ * pointer passed over a link) from what it has, and asks whether the website has a newer build only when a page fails
+ * to load or the visitor comes back to the tab. So a page visited before a change would show the old prices, and the
+ * next page, which the browser did not have, the new ones.
+ *
+ * As each move to another page starts, the website is asked which build it serves (SvelteKit's _app/version.json).
+ * The move never waits for the answer: the page is put in place as ever, and loads again from the website if the
+ * answer is a newer build. A reload keeps the visitor's place, a message they were writing and the browser's history
+ * as SvelteKit has them, and asks the website for the page even where the browser may keep a copy of it. A move
+ * within the page (a search or a filter rewriting its address) asks nothing.
+ */
+import { onNavigate } from '$app/navigation';
+import { navigating, updated } from '$app/state';
+
+// An answer this long after the page is in place leaves the page as it is: the next move to another page acts on it.
+const LATE_MS = ${NEW_VERSION_LATE_MS};
+
+/** Whether this navigation puts another page of the site in place. */
+function toAnotherPage(navigation) {
+	const from = navigation.from?.url;
+	const to = navigation.to?.url;
+	return !navigation.shallow && !!from && !!to && from.pathname !== to.pathname;
+}
+
+/** Waits until the page has stopped scrolling: a theme's smooth scrolling takes a moment to reach the page's place. */
+async function atRest() {
+	let from;
+	do {
+		from = scrollY;
+		await new Promise((rested) => setTimeout(rested, 100));
+	} while (scrollY !== from);
+}
+
+export function loadNewVersion() {
+	// The latest move's, aborted once its page is not to load again: the visitor has moved on from it, or is using it.
+	let latest;
+	onNavigate((navigation) => {
+		latest?.abort();
+		if (!toAnotherPage(navigation)) return;
+		const own = (latest = new AbortController());
+		const { signal } = own;
+		// What the visitor does, never an event a script on the page sends.
+		const stop = (event) => event.isTrusted && own.abort();
+		for (const type of ['popstate', 'input', 'submit']) addEventListener(type, stop, { capture: true, signal });
+		const newer = updated.check();
+		const arrived = async () => {
+			const since = performance.now();
+			if (!(await newer)) return;
+			await atRest();
+			if (signal.aborted || performance.now() - since > LATE_MS) return;
+			// Another move is under way, which asks for itself; or the website cannot be reached, and this page can be read.
+			if (navigating.complete || !navigator.onLine) return;
+			location.reload();
+		};
+		// A move that is given up (the visitor went elsewhere first) has no page to load again.
+		navigation.complete.then(arrived, () => {}).then(() => own.abort());
 	});
 }
 `;

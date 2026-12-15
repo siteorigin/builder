@@ -7,13 +7,14 @@
  */
 import { createHash } from 'node:crypto';
 import type { Collection, EntrySource, ProjectState, PropSchema, SourceDoc } from '@shared/types';
+import type { SourceWithdrawal } from '@shared/api';
 import { isEmptyPropValue } from '@shared/required';
 import type { EditOperation } from '@shared/ops';
-import { findEntry, orderedEntries } from '@shared/collections';
+import { findEntry, isDraftEntry, orderedEntries } from '@shared/collections';
 import { INCOMPLETE_SYNC, sourceRemoval } from '@shared/sources';
 import { freeEntrySlug } from '@engine/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { recordHash, slugIsStem } from './hash';
+import { canonical, recordHash, slugIsStem } from './hash';
 import { oneLine } from './mapping';
 import {
   imageKey,
@@ -81,6 +82,39 @@ const givesSlugStems = (source: SourceDoc) => slugIsStem(source.adapter, source.
 /** Whether the plan changes nothing at all. */
 export const planIsEmpty = (p: SyncPlan) =>
   !p.attach && !p.creates.length && !p.updates.length && !p.republish.length && !p.unpublish.length && !p.remove.length && !p.order;
+
+/** How many of the entries a withdrawal would take are named. */
+const WITHDRAWAL_TITLES = 3;
+
+/**
+ * What `plan`, made of `records`, would withdraw because the source sent none at all (#6231), or null when the sync may
+ * go ahead unasked: it sent some, or no entry it brought would be made a draft or deleted (a first sync, entries kept
+ * or already drafts). `gone` names a record the author just withdrew at the source themselves, whose entry alone going
+ * is what they asked for.
+ */
+export function emptyWithdrawal(
+  plan: SyncPlan,
+  state: ProjectState,
+  source: SourceDoc,
+  records: readonly NormalizedRecord[],
+  gone?: string
+): SourceWithdrawal | null {
+  if (records.length) return null;
+  const c = state.collections[plan.collectionId];
+  const ids = new Set([...plan.unpublish, ...plan.remove]);
+  const entries = orderedEntries(c).filter((e) => ids.has(e.id));
+  if (entries.every((e) => e.source?.externalId === gone)) return null;
+  const published = entries.filter((e) => !isDraftEntry(e));
+  return {
+    token: createHash('sha256')
+      .update(canonical({ source, unpublish: plan.unpublish, remove: plan.remove, published: published.map((e) => e.id) }))
+      .digest('hex'),
+    removal: plan.remove.length ? 'remove' : 'unpublish',
+    entries: entries.length,
+    published: published.length,
+    titles: entries.slice(0, WITHDRAWAL_TITLES).map((e) => e.title)
+  };
+}
 
 /**
  * A new entry's ID for a record: the same for the same source and record every time (so two syncs of one source plan
@@ -166,8 +200,14 @@ export function planSourceSync(
   };
   const planned = new Set<string>();
   const seen = new Set<string>();
-  const stamp = (entryId: string, externalId: string, hash: string) =>
-    (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
+  const stamp = (entryId: string, r: NormalizedRecord, hash: string) =>
+    (plan.provenance[entryId] = {
+      sourceId: source.id,
+      externalId: r.externalId,
+      syncedAt,
+      contentHash: hash,
+      ...(r.address !== undefined ? { address: r.address } : {})
+    });
   /**
    * What a record's entry is stamped with: its hash, or, written without a picture, the pictures left out, the
    * collection's fields as they were (a field's default, or a cell made optional, changes what an entry without the
@@ -223,7 +263,7 @@ export function planSourceSync(
       planned.add(id);
       const kept = written(r, hash);
       plan.creates.push({ entryId: id, record: r, hash: kept });
-      stamp(id, r.externalId, kept);
+      stamp(id, r, kept);
       continue;
     }
     const entry = c.entries[entryId];
@@ -232,7 +272,7 @@ export function planSourceSync(
       if (entry.draft === (r.draft === true)) plan.unchanged++;
       else {
         plan.republish.push({ entryId, record: r, hash });
-        stamp(entryId, r.externalId, hash);
+        stamp(entryId, r, hash);
       }
       continue;
     }
@@ -246,7 +286,7 @@ export function planSourceSync(
     }
     const kept = written(r, hash);
     plan.updates.push({ entryId, record: r, hash: kept });
-    stamp(entryId, r.externalId, kept);
+    stamp(entryId, r, kept);
   }
   const removal = sourceRemoval(source);
   for (const [externalId, entryId] of [...index].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

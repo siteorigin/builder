@@ -376,7 +376,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
   });
 
   it('takes every part of a link whose first part mixes bold and plain words', async () => {
-    await setRich('<p><a href="/about/"><b>First</b><br>line</a> <a href="/about/"><strong>second</strong></a> end</p>');
+    await setRich('<p><a href="/about/"><b>First</b><br>line</a><a href="/about/"><strong> second</strong></a> end</p>');
     await beginEdit('r');
     await select('second', 2);
     await button('Edit link').click();
@@ -395,7 +395,7 @@ describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is ed
 
   it('changes and removes a link over words with different marks as one link', async () => {
     // As the page shows it: the parts of one link, with the page's own markers between them.
-    await setRich('<p>Meet <a href="/about/"><strong>local</strong></a><!----> <a href="/about/">makers</a> today</p>');
+    await setRich('<p>Meet <a href="/about/"><strong>local</strong></a><!----><a href="/about/"> makers</a> today</p>');
     await beginEdit('r');
     await select('makers', 2);
     await button('Edit link').click();

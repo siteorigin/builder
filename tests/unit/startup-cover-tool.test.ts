@@ -28,7 +28,7 @@ import {
 } from '../../src/main/project/media-client';
 import { handleVariantRequest, renderCoverCopy } from '../../src/main/project/image-variants';
 import { designCoverTool, VIEW_DESIGN_COVER, type DesignCoverDeps } from '../../src/main/startup-cover-tool';
-import { galleryCatalogue } from './fixtures/gallery-catalogue';
+import { galleryCatalogue, splitGalleryCatalogue } from './fixtures/gallery-catalogue';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const APP: AppCompatibility = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
@@ -99,6 +99,7 @@ function tool(over: Partial<DesignCoverDeps> = {}, view = catalogueView('fresh')
     designs: async () => ({ view, installed: [foundation] }),
     packFile: readPackFile,
     cataloguePicture: fixturePicture,
+    cataloguePreviews: async () => ({ state: 'failed', reason: 'Not offered.' }),
     coverCopy: (bytes, mime, signal) => worker.coverCopy(bytes, mime, signal),
     ...over
   };
@@ -188,6 +189,39 @@ describe('view_design_cover', () => {
     expect({ width: image.width, height: image.height }).toEqual({ width: 1024, height: 640 });
     expect(meta.hasAlpha).toBe(false);
     expect(outcome.content).toMatchObject({ design: { themeId: 'harbor', kitId: 'restaurant', version: '1.4.0' }, page: { key: 'home' } });
+  });
+
+  it('shows a page only a release’s previews file lists once it has read it, and Home without it (#5877)', async () => {
+    const { offers } = harbor(index);
+    const split = splitGalleryCatalogue(index).index;
+    const view = catalogueView('fresh', [foundation], split);
+    const listed = harbor(split).offers;
+    const about = listed.siteKits.find((k) => k.id === 'restaurant')!.pages[1].key;
+    const asking = { themeId: 'harbor', kitId: 'restaurant', page: about, viewport: 'phone' };
+    const cataloguePreviews = vi.fn<DesignCoverDeps['cataloguePreviews']>(async () => ({
+      state: 'ready',
+      covers: offers.covers,
+      renders: offers.renders
+    }));
+    const outcome = ok(await call(tool({ cataloguePreviews }, view), asking));
+    expect(cataloguePreviews.mock.calls[0][0]).toBe(listed.previews!.sha256);
+    expect(outcome.content).toMatchObject({ page: { key: about }, viewport: 'phone' });
+    await jpegOf(outcome);
+
+    // Without it the cover the index lists is still there, and a page it doesn't list is out of reach, not undrawn.
+    const away = tool({ cataloguePreviews: async () => ({ state: 'offline', reason: 'No connection.' }) }, view);
+    expect(ok(await call(away, { themeId: 'harbor', kitId: 'restaurant' })).content).toMatchObject({ page: { key: 'home' } });
+    expect(failed(await call(away, asking)).message).toMatch(/isn’t saved on this computer/);
+
+    // The same release publishing another list while the cover was read.
+    const relisted = structuredClone(split);
+    harbor(relisted).offers.previews!.sha256 = 'f'.repeat(64);
+    let reads = 0;
+    const changing = tool({
+      cataloguePreviews,
+      designs: async () => ({ view: reads++ ? catalogueView('fresh', [foundation], relisted) : view, installed: [foundation] })
+    });
+    expect(failed(await call(changing, asking)).message).toMatch(/changed while its cover was read/);
   });
 
   it('reads a blank or null optional field as one left out, and the kit’s own style named as none', async () => {

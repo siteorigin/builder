@@ -737,6 +737,141 @@ describe('the slots of a component that shows several (#652)', () => {
   });
 });
 
+describe('a section dropped on an empty slot (#6417)', () => {
+  /** A Shop front whose one slot takes one Product grid, between two sections on a 1000px page: its words, then the
+   *  placeholder of its slot across its foot. */
+  const shop = () => {
+    let state = createStarterState('blank', 'Alder Thread', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const step = (ops: EditOperation[]) => {
+      const out = applyOperations(state, ops);
+      state = out.state;
+      return out.results;
+    };
+    const definitionId = step([
+      {
+        type: 'component.upsert',
+        name: 'Shop front',
+        insertAs: 'section',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['products'] },
+          { kind: 'slot', id: 'products', slot: 'products' }
+        ],
+        slots: { products: { label: 'Products or details', componentIds: ['shop.product-grid'], max: 1 } }
+      }
+    ])[0].definitionId as string;
+    const [front, next] = step([
+      { type: 'node.insert', owner, parentId: null, definitionId },
+      { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
+    ]).map((r) => r.nodeId as string);
+    const key = slotKey(front, 'products');
+    const measured = new Map<string, Measured | null>([
+      [front, box(0, 0, 1000, 400)],
+      [next, box(0, 420, 1000, 300)],
+      [key, box(50, 300, 900, 80)]
+    ]);
+    const dest = (spec: InsertSpec) => {
+      const role = insertRole(state, spec);
+      expect(role).toBe('section');
+      return insertDestination(state, owner, role, incomingOrder(state, spec), (at) => insertOps(at, spec, role));
+    };
+    return { owner, front, next, key, measured, dest, step, state: () => state };
+  };
+  const GRID: InsertSpec = { componentId: 'shop.product-grid' };
+
+  it('goes into it on its placeholder, and between the page’s sections everywhere else', () => {
+    const p = shop();
+    const d = p.dest(GRID);
+    const lists = d.lists(p.measured);
+    expect(d.surfaces(lists)).toEqual([{ key: p.key, box: rect(50, 300, 900, 80), label: 'Products or details' }]);
+    const on = d.aim(lists, 500, 340, 1)!;
+    expect(on).toMatchObject({
+      at: { owner: p.owner, parentId: p.front, slot: 'products', index: 0 },
+      refused: null,
+      line: null,
+      outline: rect(50, 300, 900, 80),
+      where: { lead: 'inside', target: 'Products or details', within: 'Shop front' }
+    });
+    const roots = p.state().pages[p.owner.id].rootIds;
+    p.step(insertOps(on.at!, GRID, 'section'));
+    expect(p.state().pages[p.owner.id].rootIds).toEqual(roots);
+    expect((p.state().pages[p.owner.id].nodes[p.front] as InstanceNode).slots?.products).toHaveLength(1);
+    // Beside the placeholder, near its edges, in the gap below and on the next section: between sections.
+    for (const [x, y, index] of [
+      [500, 100, 0],
+      [20, 340, 1],
+      [500, 304, 1],
+      [500, 376, 1],
+      [500, 410, 1],
+      [500, 650, 2]
+    ])
+      expect(d.aim(lists, x, y, 1), `${x},${y}`).toMatchObject({ at: { parentId: null, index }, refused: null });
+  });
+
+  it('counts only what the page shows of the placeholder, never reaching over the gap below', () => {
+    const p = shop();
+    const d = p.dest(GRID);
+    // 8px show of it at the foot of Shop front: made 72px tall, as for an element, it would cover the gap.
+    const low = d.lists(new Map(p.measured).set(p.key, box(50, 392, 900, 72)));
+    expect(d.surfaces(low)[0].box).toEqual(rect(50, 392, 900, 8));
+    expect(d.aim(low, 500, 396, 1)).toMatchObject({ at: { parentId: p.front, slot: 'products' } });
+    expect(d.aim(low, 500, 410, 1)).toMatchObject({ at: { parentId: null, index: 1 } });
+    // Collapsed, or not shown at this size, it is no place to drop.
+    for (const none of [box(50, 380, 900, 0), null]) {
+      const lists = d.lists(new Map(p.measured).set(p.key, none));
+      expect(d.surfaces(lists)).toEqual([]);
+      expect(d.aim(lists, 500, 380, 1)).toMatchObject({ at: { parentId: null } });
+    }
+  });
+
+  it('keeps to what the slot takes, and to one that is empty', () => {
+    const p = shop();
+    const other = p.dest({ componentId: 'layout.section' });
+    const lists = other.lists(p.measured);
+    expect(other.surfaces(lists).map((s) => s.key)).not.toContain(p.key);
+    expect(other.aim(lists, 500, 340, 1)).toMatchObject({ at: null, refused: expect.stringMatching(/Products or details/) });
+    expect(other.place({ owner: p.owner, parentId: p.front, slot: 'products', index: 0 }).refused).toMatch(/Products or details/);
+    // In Layers, its row takes the one it allows.
+    const inLayers: InsertAt = { owner: p.owner, parentId: p.front, slot: 'products', index: 0 };
+    expect(p.dest(GRID).place(inLayers)).toMatchObject({ refused: null, where: { target: 'Products or details' } });
+    // Filled, even by something that does not show at this size, it is no empty place.
+    p.step(insertOps(inLayers, GRID, 'section'));
+    const full = p.dest(GRID);
+    expect(full.aim(full.lists(p.measured), 500, 340, 1)).toMatchObject({ at: { parentId: null, index: 1 } });
+    expect(full.place({ ...inLayers, index: 1 })).toEqual({ refused: SECTION_TOP });
+  });
+
+  it('reaches each empty slot of a component nested in a section, only as far as that section shows it', () => {
+    const p = withSplit();
+    const d = insertDestination(p.state, p.owner, 'section', 0, (at) => insertOps(at, { componentId: 'layout.section' }, 'section'));
+    // The second slot takes text only: aimed at by name, and refused. The first takes the section.
+    expect(d.aim(d.lists(p.measured), 300, 486, 1)).toMatchObject({ at: { parentId: p.split, slot: 'main', index: 0 } });
+    expect(d.aim(d.lists(p.measured), 700, 486, 1)).toMatchObject({ at: null, refused: expect.stringMatching(/Sidebar/) });
+    // The section ends at 440, cutting off the Split inside it: what it hides is no place to drop.
+    const cut = d.lists(new Map(p.measured).set(p.second, box(0, 400, 1000, 40)));
+    expect(d.surfaces(cut)).toEqual([]);
+    expect(d.aim(cut, 300, 486, 1)).toMatchObject({ at: { parentId: null } });
+  });
+
+  it('refuses the slot of a locked placement, and draws no place there', () => {
+    const p = shop();
+    p.step([{ type: 'node.setLocked', owner: p.owner, nodeId: p.front, locked: true }]);
+    const d = p.dest(GRID);
+    expect(d.aim(d.lists(p.measured), 500, 340, 1)).toMatchObject({ at: null, refused: expect.stringMatching(/.+/) });
+    expect(d.surfaces(d.lists(p.measured)).map((s) => s.key)).not.toContain(p.key);
+  });
+
+  it('leaves a section already on the page to move among the sections, even one the slot takes', () => {
+    const p = shop();
+    const grid = p.step([{ type: 'node.insert', owner: p.owner, parentId: null, ...GRID }])[0].nodeId as string;
+    const d = moveDestination(p.state(), p.owner, grid)!;
+    const lists = d.lists(new Map(p.measured).set(grid, box(0, 740, 1000, 200)));
+    expect(d.aim(lists, 500, 340, 1)).toMatchObject({ op: { nodeId: grid, parentId: null, index: 1 }, refused: null });
+    expect(d.surfaces(lists)).toEqual([]);
+  });
+});
+
 /** Insert `ops` into `state`, returning the new state and the IDs the inserts made. */
 function inserted(state: ProjectState, ops: EditOperation[]) {
   const out = applyOperations(state, ops);
@@ -1138,5 +1273,70 @@ describe('the place a drag over Layers points at, as the page draws it (#4655)',
     expect(gapLine(cells, 2)).toEqual({ x: 0, y: 59, width: 100, height: 3 });
     expect(gapLine(cells, 3)).toEqual({ x: 0, y: 109, width: 100, height: 3 });
     expect(gapLine([], 0)).toBeNull();
+  });
+});
+
+describe('an element aimed inside a section that takes nothing new (#6365)', () => {
+  /** The page as in #52, its second section made into a component with no slot, between the first and an empty Section. */
+  function withBand(spec: InsertSpec = { primitive: 'paragraph' }) {
+    const p = page();
+    const out = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'heading', text: 'See you there' },
+      { type: 'component.createFromNode', owner: p.owner, nodeId: p.second, name: 'Closing band' },
+      { type: 'node.insert', owner: p.owner, parentId: null, componentId: 'layout.section' }
+    ]);
+    const [band, last] = [out.results[1].nodeId as string, out.results[2].nodeId as string];
+    const role = insertRole(out.state, spec);
+    const dest = insertDestination(out.state, p.owner, role, incomingOrder(out.state, spec), (at) => insertOps(at, spec, role));
+    const measured = new Map(p.measured).set(band, box(0, 400, 1000, 300)).set(last, box(0, 700, 1000, 200));
+    const aim = (y: number, over: Array<[string, Measured | null]> = [], scale = 1) =>
+      dest.aim(measuredLists(dest.specs, new Map([...measured, ...over])), 500, y, scale)!;
+    return { ...p, band, last, aim };
+  }
+  const closed = { box: rect(0, 400, 1000, 300), why: 'Closing band has no place for extra content' };
+
+  it('says so on the section, whichever side of it the drop lands, and leaves the place as it was', () => {
+    const p = withBand();
+    expect(p.aim(650)).toMatchObject({
+      at: { parentId: null, index: 2 },
+      refused: null,
+      where: { lead: 'in a new section after', target: 'Closing band' },
+      closed
+    });
+    expect(p.aim(650).line).toMatchObject({ y: 699 });
+    // Its top half lands before it: the place names the section above, the reason still the one pointed at.
+    expect(p.aim(450)).toMatchObject({ at: { parentId: null, index: 1 }, where: { lead: 'in a new section after' }, closed });
+    expect(p.aim(450).where!.target).not.toBe('Closing band');
+    expect(p.aim(450).line).toMatchObject({ y: 399 });
+  });
+
+  it('says nothing where the element goes in, between sections, or for a whole section', () => {
+    const p = withBand();
+    // Inside the empty Section: into its Content.
+    expect(p.aim(800)).toMatchObject({ at: { parentId: p.last, slot: 'content' }, refused: null });
+    expect(p.aim(800).closed).toBeUndefined();
+    // At the section's edges, between it and the next one, as pointed at.
+    for (const y of [396, 404, 696]) {
+      expect(p.aim(y).at).toMatchObject({ parentId: null });
+      expect(p.aim(y).closed).toBeUndefined();
+    }
+    // The edge is the same on screen however small the page is drawn: 15 of its pixels are 7.5 at half size.
+    expect(p.aim(685).closed).toBeDefined();
+    expect(p.aim(685, [], 0.5).closed).toBeUndefined();
+    const section = withBand({ componentId: 'layout.section' }).aim(650);
+    expect(section).toMatchObject({ at: { parentId: null, index: 2 }, where: { lead: 'after' } });
+    expect(section.closed).toBeUndefined();
+  });
+
+  it('says nothing where the pointer is not plainly on one section', () => {
+    const p = withBand();
+    expect(p.aim(650, [[p.band, { ...box(0, 400, 1000, 300), many: true }]]).closed).toBeUndefined();
+    expect(p.aim(650, [[p.band, null]]).closed).toBeUndefined();
+    const under = p.aim(690, [[p.last, box(0, 600, 1000, 300)]]);
+    expect(under.closed).toBeUndefined();
+    // However little of the other section the pointer is on.
+    expect(p.aim(605, [[p.last, box(0, 600, 1000, 300)]]).closed).toBeUndefined();
+    // One beside it, which the pointer is not on, takes nothing away.
+    expect(p.aim(605, [[p.last, box(1000, 400, 200, 300)]]).closed).toEqual(closed);
   });
 });

@@ -9,7 +9,7 @@
 import type { ProjectState } from '@shared/types';
 import { createTracer, splitRedirectTarget, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
-import { buildFollowsRedirect, createSectionCheck, type RedirectSection } from './redirect-sections';
+import { buildFollowsRedirect, createSectionCheck, visitorSectionId, type RedirectSection } from './redirect-sections';
 import { websiteFileAt } from './website-files';
 import { holdingState } from './holding';
 import { holdingMode } from '@shared/site-visibility';
@@ -18,11 +18,12 @@ import { holdingMode } from '@shared/site-visibility';
 const MAINTENANCE_FILES = ['/robots.txt', '/favicon.ico'];
 
 /**
- * An address followed as the website answers it, with the section the redirects on the way send visitors to (#5729):
- * whether the page they land on has it, and which redirect names it (`by`). The website's build stops on a redirect
- * to a section its page does not have, so landing on the page is not taken for landing on the section.
+ * An address followed as the website answers it, with the section visitors are sent to: whether the page they land on
+ * has it, so landing on the page is not taken for landing on the section. It is the one the redirects on the way name
+ * (#5729), with which of them names it (`by`) and whether the website's build stops on it when it is missing
+ * (`stops`); or, where none does, the visitor's own (#6470), with no `by`, which no build follows.
  */
-export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by: string; stops: boolean } };
+export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by?: string; stops: boolean } };
 
 /**
  * A tracer for one project state: what it follows addresses with, its published state among it, is worked out once, the
@@ -35,18 +36,20 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
   let held: ProjectState | undefined;
   const checks = new Map<ProjectState, ReturnType<typeof createSectionCheck>>();
   const withSection = (from: ProjectState, trace: RedirectTrace | null): CheckedTrace | null => {
-    if (!trace || trace.landing === undefined || (trace.end.kind !== 'page' && trace.end.kind !== 'entry' && trace.end.kind !== 'archive'))
-      return trace;
+    if (!trace || (trace.end.kind !== 'page' && trace.end.kind !== 'entry' && trace.end.kind !== 'archive')) return trace;
+    // Visitors get no page at a draft, with a redirect to it or without.
+    if ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft) return trace;
     // The section the last redirect naming one names: the one the website's redirect page links to. A visitor's own
     // goes along only where none does, and no build follows it.
     const by = trace.hops.findLast((h) => splitRedirectTarget(h.to).hash.length > 1);
-    if (!by) return trace;
     let check = checks.get(from);
     if (!check) checks.set(from, (check = createSectionCheck(from)));
-    const section = check(
-      { to: trace.end.to, page: trace.end.kind === 'page' ? trace.end.page : undefined },
-      splitRedirectTarget(by.to).hash
-    );
+    const place = { to: trace.end.to, page: trace.end.kind === 'page' ? trace.end.page : undefined };
+    if (!by) {
+      const own = check(place, trace.hash, visitorSectionId);
+      return own ? { ...trace, section: { ...own, stops: false } } : trace;
+    }
+    const section = check(place, splitRedirectTarget(by.to).hash);
     // The website's page at the address asked for links straight to the end: the build follows it there, if any.
     return section ? { ...trace, section: { ...section, by: by.from, stops: buildFollowsRedirect(from, trace.hops[0].from) } } : trace;
   };

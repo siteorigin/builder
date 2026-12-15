@@ -91,7 +91,7 @@ const FIELDS = `number title body mergedAt additions deletions changedFiles
 
 function fetchBatch(numbers) {
   const aliases = numbers.map((n) => `p${n}: pullRequest(number: ${n}) { ${FIELDS} }`).join("\n");
-  const query = `query { repository(owner: "siteorigin", name: "builder") { ${aliases} } }`;
+  const query = `query { repository(owner: "siteorigin", name: "studio") { ${aliases} } }`;
   for (let attempt = 1; ; attempt++) {
     try {
       const raw = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {

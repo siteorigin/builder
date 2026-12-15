@@ -22,7 +22,7 @@ import { adminToken, convert, slugify, type Sizes } from './ghost-html';
 
 const REF = resolve(dirname(fileURLToPath(import.meta.url)), '../../tests/import-corpus/reference');
 /** Where a picture Ghost refuses (HEIC) is linked from instead, as the Webflow seed links it. */
-const RAW = 'https://raw.githubusercontent.com/siteorigin/builder/develop/tests/import-corpus/reference/posts/pictures/';
+const RAW = 'https://raw.githubusercontent.com/siteorigin/studio/develop/tests/import-corpus/reference/posts/pictures/';
 /** Ghost's own uploads take these; anything else is linked from RAW. */
 const UPLOADS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.svg', '.gif']);
 /** The post `change` edits and the post `delete` deletes. */

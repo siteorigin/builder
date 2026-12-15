@@ -56,7 +56,7 @@ afterEach(async () => {
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -238,6 +238,55 @@ describe('exporting the editable project with published content only (#2140)', (
     expect(await reopened.fileDiagnostics()).toEqual([]);
     expect(reopened.snapshot()!.conflicts).toEqual([]);
     expect(existsSync(join(out, ORIGINAL))).toBe(false);
+  });
+
+  it('leaves out an unused sample picture the starter gave, and keeps its record of the ones the website shows (#6514)', async () => {
+    const { dir, bytes, c } = await privateProject();
+    // The starter recorded its sample pictures by asset ID: the porch is on the home page, the spare one nowhere.
+    const manifestPath = join(dir, 'siteorigin.project.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ProjectState['manifest'];
+    const pictures = { a_porch: sha(bytes[PHOTO]), a_spare: sha(bytes[SPARE]) };
+    writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, starterSite: { content: 'x', components: 'y', pictures } }, null, 2)}\n`);
+    await c.close();
+    const c2 = await open(dir);
+    const out = join(temp('out'), 'handoff');
+    const r = await c2.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
+    expect(r.ok, r.message).toBe(true);
+
+    expect(existsSync(join(out, SPARE))).toBe(false);
+    const library = (JSON.parse(readFileSync(join(out, 'siteorigin/assets.json'), 'utf8')) as { assets: Record<string, AssetRecord> })
+      .assets;
+    expect(Object.keys(library).sort()).toEqual(['a_menu', 'a_porch', 'a_team']);
+    const handed = JSON.parse(readFileSync(join(out, 'siteorigin.project.json'), 'utf8')) as ProjectState['manifest'];
+    expect(handed.starterSite?.pictures).toEqual({ a_porch: pictures.a_porch });
+    for (const rel of filesIn(out).filter((f) => !f.startsWith('node_modules/')))
+      expect(readFileSync(join(out, rel), 'latin1').includes('a_spare'), rel).toBe(false);
+
+    // The sender keeps both, and the starter's record of them.
+    expect(readFileSync(join(dir, SPARE))).toEqual(bytes[SPARE]);
+    expect(Object.hasOwn(c2.snapshot()!.state.assets.assets, 'a_spare')).toBe(true);
+    expect(c2.snapshot()!.state.manifest.starterSite?.pictures).toEqual(pictures);
+  });
+
+  it('stops for a picture whose original is damaged or changed, rather than handing it over as the one recorded (#6386)', async () => {
+    const { c, dir } = await privateProject();
+    const other = Buffer.concat([geotaggedJpeg(), Buffer.from([0])]);
+    for (const [bytes, how] of [
+      [Buffer.alloc(0), 'damaged'],
+      [other, 'changed']
+    ] as const) {
+      writeFileSync(join(dir, PHOTO), bytes);
+      const out = join(temp('out'), 'handoff');
+      const r = await c.exportSourceTo(out, 'folder', undefined, { publishedOnly: true });
+      expect(r).toMatchObject({
+        ok: false,
+        assetId: 'a_porch',
+        message: `Porch has a ${how} original file (porch-6a7b8c9d.jpg) in the project folder, and the website uses it. Locate the original or choose another picture in Assets, then export again.`
+      });
+      expect(existsSync(out)).toBe(false);
+      // The author's file is left as it is.
+      expect(readFileSync(join(dir, PHOTO)).equals(bytes)).toBe(true);
+    }
   });
 
   it('leaves out a copy an editor left beside a draft’s document, and keeps data of the author’s own', async () => {

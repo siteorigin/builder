@@ -665,6 +665,8 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean, cli
   // A component edited everywhere has no sections: what was copied goes where an element does, into the selected
   // container, else into the component's own root.
   const at = places[entry.section && !s.definitionMode ? 'section' : 'element'];
+  // A slot picked in the shared header or footer, or one that has gone, is no place on this page.
+  if (!at && !s.definitionMode) return void toast(`Nothing was pasted. There is no place here for ${entry.label}.`, 'info');
   // A component edited everywhere whose root holds nothing to put content in (a paragraph) has nowhere to paste.
   if (!at) return void toast(`Nothing was pasted. This component’s design has no container to hold ${entry.label}.`, 'info');
   // Beside layers selected together, the place is a position in their list as the project was at the keypress: a

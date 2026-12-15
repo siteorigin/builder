@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementNode, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -13,9 +13,10 @@ import {
   refExists,
   refLabel,
   selectionFromChain,
+  withoutSlot,
   type BridgeDesc
 } from '@shared/model';
-import { insertAt } from '@shared/insert-at';
+import { insertAt, whereFor, whereText } from '@shared/insert-at';
 import { addPoints } from '../../src/renderer/src/lib/inline-insert';
 import { placeToKeep, readPlaces } from '../../src/renderer/src/lib/page-place';
 import { chainOf, slotBoxes } from '../../src/renderer/src/lib/payload';
@@ -140,8 +141,33 @@ describe('a slot picked by its empty box (#652)', () => {
     expect(
       insertAt(st, p.owner, 'element', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: p.id, slot: 'sidebar' })
     ).toBeNull();
-    // A section still goes after the section holding it.
-    expect(insertAt(st, p.owner, 'section', p.slot('sidebar'))).toEqual({ owner: p.owner, parentId: null, index: 1 });
+  });
+
+  it('takes a section as it takes an element, as the same slot picked in Layers does (#6417)', () => {
+    const p = split();
+    const st = p.state();
+    const inSidebar = { owner: p.owner, parentId: p.id, slot: 'sidebar' };
+    expect(insertAt(st, p.owner, 'section', p.slot('sidebar'))).toEqual(inSidebar);
+    expect(insertAt(st, p.owner, 'section', null, undefined, inSidebar)).toEqual(inSidebar);
+    expect(whereText(whereFor(st, inSidebar, 'section')!)).toBe('inside Sidebar in Split');
+    // A component with one slot names it too.
+    const content = insertAt(st, p.owner, 'section', { owner: p.owner, instancePath: [], nodeId: p.section, slot: 'content' });
+    expect(content).toEqual({ owner: p.owner, parentId: p.section, slot: 'content' });
+    expect(whereText(whereFor(st, content, 'section')!)).toBe('inside Content in Section');
+    // The placement itself, or anything in it, is no such pick: a section goes after the section holding it.
+    expect(insertAt(st, p.owner, 'section', withoutSlot(p.slot('sidebar')))).toEqual({ owner: p.owner, parentId: null, index: 1 });
+    // One in the shared header, or one its component no longer has, is nowhere.
+    expect(
+      insertAt(st, p.owner, 'section', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: p.id, slot: 'sidebar' })
+    ).toBeNull();
+    // Still declared, but no longer in the design, so nothing put in it would show.
+    const hidden = structuredClone(st);
+    const nodes = hidden.components[p.definitionId].tree!.nodes;
+    (nodes.sideCol as ElementNode).children = [];
+    delete nodes.side;
+    expect(insertAt(hidden, p.owner, 'section', p.slot('sidebar'))).toBeNull();
+    p.step([{ type: 'component.removeSlot', definitionId: p.definitionId, slot: 'sidebar' }]);
+    expect(insertAt(p.state(), p.owner, 'section', p.slot('sidebar'))).toBeNull();
   });
 
   it('holds while its placement declares it, filled or not, and is let go once it does not', () => {

@@ -227,6 +227,20 @@ const barAction = async (name) => {
   await win.locator('.post-bar').getByRole('button', { name: 'More post actions' }).click();
   await win.getByRole('menuitem', { name }).click();
 };
+// A rule first, then everything replaced: the browser leaves the new words directly under the writer (#6519).
+await body.click();
+await win.keyboard.type('---');
+await win.keyboard.press('Enter');
+await win.keyboard.type('Below the rule.');
+await body.locator('hr').waitFor({ state: 'attached' });
+await win.keyboard.press(`${MOD}+a`);
+await win.keyboard.type('On the mudflats');
+await textStyle('Heading 2');
+await body.getByRole('heading', { level: 2, name: 'On the mudflats' }).waitFor();
+assert.equal(await body.locator('hr').count(), 0, 'the words replaced the rule');
+await win.keyboard.press(`${MOD}+a`);
+await win.keyboard.press('Backspace');
+await textStyle('Paragraph');
 await body.click();
 await win.keyboard.type('The first firing of the year.');
 await win.keyboard.press('Enter');

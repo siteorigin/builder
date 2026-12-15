@@ -2331,7 +2331,10 @@ export async function restoreNow(
         if (await session.putFilesBack(written, aside)) await clear();
         if (written.length) await session.refreshAssetFiles().catch(() => false);
       }
-      if (e instanceof DiskConflictError || e instanceof RestoreStopped) return { ok: false, message: e.message, backup: way };
+      // One that leaves the save unsettled is told as any save stopped so is: Retry or reopening finishes it.
+      if (e instanceof DiskConflictError)
+        return { ok: false, message: session.unsettled ? session.diskConflict(e).message : e.message, backup: way };
+      if (e instanceof RestoreStopped) return { ok: false, message: e.message, backup: way };
       throw e;
     }
     if (!ev) {

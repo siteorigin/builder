@@ -193,6 +193,7 @@ const PROJECT_OPEN: ReadonlySet<string> = new Set([
   'flush',
   'previewRouteReady',
   'warmPreviewRoute',
+  'setPreviewShopView',
   'retryPreview',
   'starterPicture',
   'checkThemeSwitch',

@@ -57,6 +57,31 @@ export interface OutlineRow {
   sharedLevel?: boolean;
   /** The other headings whose level the same setting chooses, by their words, for the row to say what changes with it. */
   sharedWith?: string[];
+  /** The key of the section setting (a LevelGroup) that chooses this heading's level with others. */
+  group?: string;
+}
+
+/**
+ * A section's Heading level that chooses several headings' levels at once (#6256): the section's own heading, when it
+ * shows one, and one level below it, the titles of its items (a card's title). Changing it changes every one of them.
+ */
+export interface LevelGroup {
+  /** Names the setting across revisions: its placement and property. */
+  key: string;
+  owner: OwnerRef;
+  /** The section's placement, and its property that holds the level. */
+  nodeId: string;
+  prop: string;
+  /** The section as the author knows it: its placement's name, else its component's. */
+  name: string;
+  /** The level the setting holds now, 1–6: its own heading's, one above its items' (never above Heading 6). */
+  level: number;
+  /** The section's own heading's row, when it shows one. */
+  own?: string;
+  /** Its items' heading rows, in outline order. */
+  items: string[];
+  /** What one item's heading is called, in lower case ("card title"). */
+  noun: string;
 }
 
 export interface PageOutline {
@@ -66,7 +91,84 @@ export interface PageOutline {
   uninspected: boolean;
   /** For a page with no Heading 1: its first heading, when it can be made one from here. */
   titleFix?: OutlineRow;
+  /** The section settings that choose several of the listed headings' levels at once, by key. */
+  groups: Record<string, LevelGroup>;
 }
+
+/** The level a section's Heading level holds: `h1`–`h6`, any other value counting as Heading 2, as its items read it. */
+const settingLevel = (value: unknown) => Number((typeof value === 'string' ? /^h([1-6])$/.exec(value)?.[1] : undefined) ?? 2);
+
+/** The key of the section setting that chooses a heading's level along with its items' titles' levels, if one does. */
+function groupKeyOf(h: OutlineHeading): string | null {
+  const s = h.levelSource;
+  const own = s?.kind === 'prop' && s.prop === 'headingLevel' && s.itemId === undefined && s.field === undefined;
+  if (!(h.levelFromSection && !s) && !own) return null;
+  return JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, 'headingLevel']);
+}
+
+/**
+ * The section settings among an outline's rows that choose more than one heading's level: a section's Heading level
+ * with at least one item title one level below it. Each grouped row is marked with its group's key.
+ */
+function levelGroups(state: ProjectState, rows: OutlineRow[]): Record<string, LevelGroup> {
+  const found = new Map<string, OutlineRow[]>();
+  for (const r of rows) {
+    const k = groupKeyOf(r.heading);
+    if (k) found.set(k, [...(found.get(k) ?? []), r]);
+  }
+  const groups: Record<string, LevelGroup> = {};
+  for (const [key, members] of found) {
+    const items = members.filter((r) => r.heading.levelFromSection && !r.heading.levelSource);
+    if (!items.length) continue;
+    const { owner, nodeId } = items[0].heading;
+    const tree = treeFor(state, owner);
+    const node = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
+    const def = placedBy(state, node);
+    if (node?.kind !== 'instance' || !def || !Object.hasOwn(def.properties, 'headingLevel')) continue;
+    const value = Object.hasOwn(node.props, 'headingLevel') ? node.props.headingLevel : def.properties.headingLevel.default;
+    const part = items[0].heading.partId;
+    const label = part && Object.hasOwn(def.parts ?? {}, part) ? def.parts[part].label : '';
+    const own = members.find((r) => !items.includes(r));
+    groups[key] = {
+      key,
+      owner,
+      nodeId,
+      prop: 'headingLevel',
+      name: node.name ?? def.name,
+      level: settingLevel(value),
+      ...(own ? { own: own.key } : {}),
+      items: items.map((r) => r.key),
+      noun: label ? label.charAt(0).toLowerCase() + label.slice(1) : 'heading'
+    };
+    for (const r of members) r.group = key;
+  }
+  return groups;
+}
+
+/** "3 card titles", "the card title": a group's item headings, counted. */
+export function groupItems(g: LevelGroup): string {
+  const n = g.items.length;
+  return n === 1 ? `its ${g.noun}` : `${n === 2 ? 'both' : `all ${n}`} ${g.noun.endsWith('s') ? g.noun : `${g.noun}s`}`;
+}
+
+/**
+ * How a group's items' level follows its setting, said for the level chosen: one level below its heading (or, with
+ * none, the level chosen), down to Heading 6, where the section's heading and its items share it.
+ */
+export function groupRule(g: LevelGroup): string {
+  const one = g.items.length === 1;
+  const items = one ? `its ${g.noun}` : `its ${g.noun.endsWith('s') ? g.noun : `${g.noun}s`}`;
+  if (g.level >= 6) return `Heading 6 is the lowest level, so ${items} ${one ? 'is' : 'are'} Heading 6 too.`;
+  // One level down is the lowest there is: choosing it here leaves them where they are.
+  if (g.level === 5)
+    return `${items.charAt(0).toUpperCase() + items.slice(1)} ${one ? 'is' : 'are'} Heading 6, the lowest level, so choosing Heading 6 here leaves ${one ? 'it' : 'them'} there.`;
+  return g.own
+    ? `${items.charAt(0).toUpperCase() + items.slice(1)} ${one ? 'sits' : 'sit'} one level below its heading.`
+    : `With no heading of its own, only ${items} ${one ? 'shows' : 'show'}, one level below the level chosen here.`;
+}
+
+/** The level a group's items take for a level of its setting: one below it, never past Heading 6. */
+export const itemLevelFor = (level: number) => Math.min(level + 1, 6);
 
 /**
  * The sizes a flagged row's warning holds at: where it is another title, or where the level it skips shows (every
@@ -135,9 +237,21 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     const k = sourceKey(h);
     if (k) sharing.set(k, (sharing.get(k) ?? 0) + (h.repeated ? 2 : 1));
   }
-  const fixable = (h: OutlineHeading, level: number) => canSetLevel(h, level) && !h.levelConditions && sharing.get(sourceKey(h)!) === 1;
+  // A section's Heading level that also sets its items' titles one level below (#6256): its own heading's level is
+  // shared with them, though their level has no source of its own, so it is changed for all of them in the Inspector.
+  const groups = levelGroups(state, rows);
+  const grouped = new Set(rows.filter((r) => r.group).map((r) => r.heading));
+  const fixable = (h: OutlineHeading, level: number) =>
+    canSetLevel(h, level) && !h.levelConditions && sharing.get(sourceKey(h)!) === 1 && !grouped.has(h);
   rows.forEach((r) => {
     const k = sourceKey(r.heading);
+    const g = r.group;
+    if (g) {
+      r.sharedLevel = true;
+      const others = [...new Set(rows.filter((o) => o !== r && o.group === g).map((o) => headingWords(o.heading)))];
+      if (others.length) r.sharedWith = others;
+      return;
+    }
     if (!k || !(r.heading.levelConditions || sharing.get(k)! > 1)) return;
     r.sharedLevel = true;
     const others = [...new Set(rows.filter((o) => o !== r && sourceKey(o.heading) === k).map((o) => headingWords(o.heading)))];
@@ -219,8 +333,48 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     review.missingTitle && !review.titles.length && review.titleGaps.length === SIZES.length && firstOwn && fixable(firstOwn.heading, 1)
       ? firstOwn
       : undefined;
-  return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}) };
+  return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}), groups };
 }
+
+/**
+ * The group a selection belongs to: a heading of it selected, or its section's placement itself, or a part of that
+ * placement (a card's title, its icon). Null for anything else.
+ */
+export function selectionGroup(outline: PageOutline, selection: ElementRef | null): LevelGroup | null {
+  if (!selection) return null;
+  const placement = selection.instancePath[0] ?? selection.nodeId;
+  return (
+    Object.values(outline.groups).find(
+      (g) => g.owner.kind === selection.owner.kind && g.owner.id === selection.owner.id && g.nodeId === placement
+    ) ?? null
+  );
+}
+
+/**
+ * What a group's setting should be set to, when a heading it sets is flagged (a skipped level, or a second main
+ * heading): the flagged row, the level to choose, and the level the items then take. One recommendation, read both in
+ * the outline and at the setting, so the two never disagree. Null while none of its headings is flagged.
+ */
+export function groupAdvice(outline: PageOutline, g: LevelGroup): { row: OutlineRow; level: number; items: number } | null {
+  const keys = [...(g.own ? [g.own] : []), ...g.items];
+  // A second title that is the only one at another screen size keeps its level (the outline says how to hide the
+  // overlap instead), so it is never advised a lower one here.
+  const row = outline.rows.find((r) => keys.includes(r.key) && (r.skip || (r.extraTitle && !r.onlyTitleAt)));
+  if (!row) return null;
+  const wanted = row.skip?.suggest ?? 2;
+  // The section's own heading takes the setting's level; its items' titles, one below it.
+  const level = row.key === g.own ? wanted : Math.max(wanted - 1, 1);
+  return { row, level, items: itemLevelFor(level) };
+}
+
+/** The group a selection is the section of: the section's placement itself selected, not a heading or part inside it. */
+export const atSetting = (g: LevelGroup, selection: ElementRef | null): boolean =>
+  !!selection &&
+  !selection.instancePath.length &&
+  !selection.partId &&
+  selection.nodeId === g.nodeId &&
+  selection.owner.kind === g.owner.kind &&
+  selection.owner.id === g.owner.id;
 
 /** What selecting a heading selects: its own element, or the part of the section placed on the page that shows it. */
 export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRef {
@@ -456,6 +610,15 @@ export function levelField(
   h: OutlineHeading
 ): { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null {
   const src = h.levelSource;
+  // An item's title one level below its section's heading (#6256): the section's Heading level sets it, so that field,
+  // on the section's placement, is where its level is changed.
+  if (!src && h.levelFromSection && h.direct) {
+    const tree = treeFor(state, h.owner);
+    const def = placedBy(state, tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined);
+    return def && Object.hasOwn(def.properties, 'headingLevel')
+      ? { owner: h.owner, nodeId: h.nodeId, prop: 'headingLevel', label: 'Heading level' }
+      : null;
+  }
   const target = headingTarget(state, h);
   // Set on the placement the heading is selected as, on the code placement whose declared part it is (#2304), or on
   // the placement whose own design shows it: the field is the placement's, which the Inspector opens it on.

@@ -189,7 +189,7 @@ export interface LinkValue {
    * address of a hosted payment provider (shared/payment-links.ts, #5508).
    */
   target: string;
-  /** Optional in-page anchor for page links. */
+  /** On a `page` or an `entry` link: the ID of the section, or the place in the entry's text (#6187), it goes to. */
   anchor?: string;
   /**
    * What follows an entry's, a page's or a library file's address, from its "?" on ("?mode=briefing"): kept on `entry`,
@@ -1667,6 +1667,14 @@ export interface ComponentDefinition {
    * ships (engine/shipped-copy.ts bundledClippedPictures), held to the release's code by tests.
    */
   clippedPictures?: string[];
+  /**
+   * Whether Make it my own (#3478) can rebuild a theme's code section as a managed design, as someone who read it found
+   * (docs/themes.md, engine/rebuild-review.ts): the SHA-256 of the implementation they read, and, when a managed design
+   * can't reproduce it, why, read after the section's name. Read only on a definition that is exactly one a first-party
+   * theme ships (engine/theme-rebuild.ts), and only while that implementation is the one named; anywhere else it grants
+   * nothing.
+   */
+  rebuildReview?: { implementation: string; refused?: string };
   /** Canvas controls bound to the variables its parts declare (code components only, shared/part-variables.ts). */
   handles?: ComponentHandle[];
   /** Project-relative path of an authored project code component. */
@@ -1745,12 +1753,27 @@ export interface TextStyleValue {
 }
 export type TokenValue = string | TextStyleValue | { token: string };
 
+/**
+ * Where in a design tokens file one of the author's own styles came from (#5915): the token's path there, and for a
+ * Figma export the collection it is in. A revised file's token at the same place can then update the style rather than
+ * come in beside it. `file` is the name of the file that last set it, shown and never matched: a designer's next file is
+ * often named anew.
+ */
+export interface TokenOrigin {
+  kind: 'dtcg' | 'figma';
+  path: string;
+  collection?: string;
+  file: string;
+}
+
 export interface TokenDef {
   id: string;
   label: string;
   group: TokenGroup;
   value: TokenValue;
   description?: string;
+  /** Set on one of the author's own styles a design tokens file brought. Absent: made here, or by anything else. */
+  origin?: TokenOrigin;
 }
 
 /**
@@ -2304,6 +2327,21 @@ export interface SiteIntegrations {
   plausible?: { site: string; host?: string; script?: string; collector?: string };
   /** Simple Analytics, counting each visit under its own hostname, or under `hostname` when the author gives one. */
   simpleAnalytics?: { hostname?: string };
+  /** Cabin Analytics, which has no setting: it counts each visit under its own hostname. */
+  cabin?: Record<string, never>;
+  /**
+   * OpenPanel, by the project's client ID; `apiUrl` is the author's own OpenPanel's API, else OpenPanel Cloud; `script` is
+   * its script's own address (an https address, or a path on the site's own domain).
+   */
+  openpanel?: { clientId: string; apiUrl?: string; script?: string };
+  /** Swetrix, by project ID, with its script and collector addresses when the author serves their own. */
+  swetrix?: { projectId: string; script?: string; collector?: string };
+  /** Vemetric, by the project's token (`data-token`). */
+  vemetric?: { token: string };
+  /** Seline, by the project's token (`data-token`). */
+  seline?: { token: string };
+  /** Clicky, by the numeric site ID from the site's preferences there. */
+  clicky?: { siteId: string };
   /** Pirsch, by the identification code from its dashboard. */
   pirsch?: { code: string };
   /**
@@ -2352,6 +2390,10 @@ export interface SiteIntegrations {
   pinterestTag?: { tagId: string };
   /** The TikTok Pixel, by its 20-character pixel ID, for TikTok ads. */
   tiktokPixel?: { pixelId: string };
+  /** The LinkedIn Insight Tag, by its numeric partner ID, for LinkedIn ads, and the conversion each form sent counts as. */
+  linkedinInsight?: { partnerId: string; conversionId?: string };
+  /** The Meta Pixel, by its numeric pixel ID, for Facebook and Instagram ads. */
+  metaPixel?: { pixelId: string };
 }
 
 /**
@@ -2430,15 +2472,17 @@ export interface SiteIdentity {
 
 /**
  * An old address that sends visitors on: to a page or a collection entry, by ID, so it follows that one's later moves,
- * or to another address of the site (`to`, a route), whatever has it then. It names exactly one of them. `custom` marks
+ * to a document of the library (`assetId`, #6465), by ID, so it follows the files it is given later, or to another
+ * address of the site (`to`, a route), whatever has it then. It names exactly one of them. `custom` marks
  * one the author added, rather than one a move recorded. `archiveOf` marks one a collection's move recorded for a page
  * of its archive (its index, a later page, a category's), by the collection's ID: the collection's later moves send
  * it on to the page's new address, and the collection takes the address back when it returns there (#1548).
  * `grouping` marks one a term's rename kept for its archive (#5734), by the grouping's ID: it goes when the grouping
  * does.
  *
- * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). `temporary` marks one that is
- * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
+ * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"); a document's are its `suffix`
+ * ("#page=2"), and it is always `temporary`, or a browser would keep the file's address and miss the next one.
+ * `temporary` marks one that is only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
  *
  * `oldUrl` marks one an import kept for a WordPress site that was installed in a folder (#5961): the whole address the
  * old site had it at (`https://kitchen.example/newsletter/category/salt/`). What that is on the website depends on the
@@ -2454,9 +2498,10 @@ export type SiteRedirect = {
   grouping?: string;
   oldUrl?: string;
 } & (
-  | { pageId: string; entryId?: never; to?: never }
-  | { entryId: string; pageId?: never; to?: never }
-  | { to: string; pageId?: never; entryId?: never }
+  | { pageId: string; entryId?: never; assetId?: never; suffix?: never; to?: never }
+  | { entryId: string; pageId?: never; assetId?: never; suffix?: never; to?: never }
+  | { assetId: string; suffix?: string; pageId?: never; entryId?: never; to?: never }
+  | { to: string; pageId?: never; entryId?: never; assetId?: never; suffix?: never }
 );
 
 /**
@@ -2623,6 +2668,15 @@ export interface FormerPage {
   route: string;
 }
 
+/**
+ * An email address or telephone number a site kit links to (ProjectManifest.starterKit): the address in lower case, or
+ * the number as its links dial it (dialString), with its leading + kept.
+ */
+export interface StarterContact {
+  kind: 'email' | 'phone';
+  value: string;
+}
+
 export interface ProjectManifest {
   schemaVersion: number;
   projectId: string;
@@ -2637,8 +2691,13 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
-  /** The site kit the project was made from, and its theme: what Project health reads that sample text from. */
-  starterKit?: { theme: string; kit: string };
+  /**
+   * The site kit the project was made from, and its theme: what Project health reads that sample text from. `contacts`
+   * are the email and phone links the kit itself wrote into the pages and the shared header and footer, besides the
+   * catalogue's own samples (SAMPLE_CONTACT): kept as the site was made, so the export still names them after the
+   * kit's next release changes them (#6416).
+   */
+  starterKit?: { theme: string; kit: string; contacts?: StarterContact[] };
   /**
    * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
    * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
@@ -2657,6 +2716,13 @@ export interface ProjectManifest {
    * has changed is theirs, and is left as it is.
    */
   starterParts?: Record<string, string>;
+  /**
+   * Each collection entry the kit made, by ID, with what it said and showed as the kit made it (shared/starter-entries.ts):
+   * while one still does, and the website includes it, Project health offers it for review with the sample content
+   * (#6443). A change made elsewhere that rewrites it (a picture replaced everywhere, a field removed) adds how it reads
+   * then to the marks it has.
+   */
+  starterEntries?: Record<string, string[]>;
   /**
    * The whole site as its starter (blank included) made it (see starterSiteMark): while the site is still exactly that,
    * the AI composer's first request with nothing selected reaches the whole site without asking first (#3842).
@@ -2957,6 +3023,12 @@ export interface EntrySource {
   syncedAt: string;
   /** A hash of the source record as last synced, so a sync can tell whether it changed. */
   contentHash: string;
+  /**
+   * The web address of the record's own page on the source's site, where its kind of source gives one (a Ghost or
+   * WordPress post's, a feed item's): how a link to it in another entry's text is known once the collection is detached
+   * (#6187, shared/source-links.ts).
+   */
+  address?: string;
 }
 
 /** What a sync does with an entry whose record the source no longer has: draft it (saved links stay; the website leaves it out), delete it, or leave it. */
@@ -3184,6 +3256,11 @@ export interface CollectionTerm {
    * whatever either is called, and never another term's of its name.
    */
   wordpressSlug?: string;
+  /**
+   * The IDs it had before its renames (#6418), oldest first, at most MAX_FORMER_TERM_IDS: a visitor's shared view of
+   * the collection's index that names one still selects it, unless another term has that ID now. Absent: never renamed.
+   */
+  formerIds?: string[];
 }
 
 /**
@@ -3421,12 +3498,15 @@ export type EntryAuthorCredit = { authorId: string } | { credit: string };
  * What an entry was imported from: a WordPress post (the site's address, as its export names it, and the post's ID
  * there), a Markdown file (the folder it was read from, as a digest of its real path, and the file's path in it), or a
  * Webflow CMS item (its collection's, locale's and item's IDs there, as a CMS export's columns give them: #6271), which
- * a later export of that collection is matched to whatever its slug has become.
+ * a later export of that collection is matched to whatever its slug has become. Or, for an entry of a collection detached
+ * from its source (#6187), the web address the article had there, which links to it still go to until they are changed:
+ * only detaching gives one, never an operation.
  */
 export type EntryImport = (
   | { kind: 'wordpress'; site: string; postId: string }
   | { kind: 'markdown'; folder: string; file: string }
   | { kind: 'webflow'; collection: string; item: string; locale?: string }
+  | { kind: 'source'; url: string }
 ) & {
   /**
    * The address the source had the post at on the website, lowercased: its own there, or one the import kept working

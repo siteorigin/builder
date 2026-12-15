@@ -702,8 +702,12 @@ function addRules(rules: RuleSet, raw: string, given: ResponsiveStyles | undefin
         const d = own ? null : opts.unhide(r);
         if (d) rules[r].push(rule([`display: ${d}`]));
       }
-    // Custom CSS has the last word from tablet up too, where these values land after the base rule.
-    if (tabletAndUp.length && props.customCss !== undefined) tabletAndUp.push(...styleToCss('customCss', props.customCss).filter(safeDecl));
+    // Custom CSS has the last word from tablet up too, where these values land after the base rule. A display in it is
+    // left to the base rule when that hides the element: again here, it would show what the hide after it there hides.
+    if (tabletAndUp.length && props.customCss !== undefined) {
+      const custom = styleToCss('customCss', props.customCss).filter(safeDecl);
+      tabletAndUp.push(...(props.hidden === true ? custom.filter((d) => !/^display\s*:/i.test(d)) : custom));
+    }
     if (tabletAndUp.length) rules.tabletAndUp.push(rule(oneStartLine(tabletAndUp)));
     if (tabletAndUpItems.length) rules.tabletAndUp.push(itemsRule(tabletAndUpItems));
     const tabletAndUpEdge =

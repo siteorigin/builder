@@ -149,7 +149,7 @@ async function open(dir: string, ca: string) {
   const c = new Controller(() => null);
   const sent: unknown[] = [];
   c.send = (...args: unknown[]) => void sent.push(args);
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   const git = inProcessGit(ca);
   c.repository = (root) => git.repository(root);

@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
+import type { AssetRecord } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://redirect-form.test';
@@ -54,6 +55,17 @@ const BRIDGE = `
 const before = createStarterState('business', 'Kloof Studio', false);
 const ADD = { type: 'redirect.add', from: '/old-services/', pageId: before.site.pageOrder[0] } as const;
 const after = applyOperations(before, [ADD]).state;
+
+const FEES: AssetRecord = {
+  id: 'a_fees',
+  name: 'Design fees',
+  file: 'static/assets/fees-be568d04.pdf',
+  mime: 'application/pdf',
+  bytes: 10,
+  hash: 'h1',
+  kind: 'document',
+  createdAt: '2026-01-01T00:00:00.000Z'
+};
 
 const css = ['tokens', 'reset', 'primitives'].map((n) => readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')).join('\n');
 
@@ -144,11 +156,12 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
 
   const about = () => Object.values(before.pages).find((p) => p.title === 'About')!.id;
 
-  for (const kind of ['A page', 'An entry', 'An address'] as const)
+  for (const kind of ['A page', 'An entry', 'A document', 'An address'] as const)
     it(`says a refused old address at Old address, ${kind.toLowerCase()} chosen as where it goes (#5964)`, async () => {
       const state = applyOperations(before, [
         { type: 'collection.create', collectionId: 'posts' },
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: 'News', publishedAt: '2026-04-02' }
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: 'News', publishedAt: '2026-04-02' },
+        { type: 'asset.add', asset: FEES }
       ]).state;
       await show(state);
       await page.getByRole('button', { name: 'Add redirect' }).click();
@@ -158,8 +171,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       const target =
         kind === 'An address'
           ? page.getByRole('textbox', { name: 'Address', exact: true })
-          : page.getByRole('combobox', { name: kind === 'A page' ? 'Page' : 'Entry' });
-      const chosen = kind === 'A page' ? about() : kind === 'An entry' ? 'en_news' : '/about/';
+          : page.getByRole('combobox', { name: kind === 'A page' ? 'Page' : kind === 'An entry' ? 'Entry' : 'Document' });
+      const chosen = kind === 'A page' ? about() : kind === 'An entry' ? 'en_news' : kind === 'A document' ? FEES.id : '/about/';
       if (kind === 'An address') await target.fill(chosen);
       else await target.selectOption(chosen);
       await page.getByRole('button', { name: 'Add redirect' }).last().click();
@@ -173,6 +186,73 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       expect(await target.getAttribute('aria-invalid')).toBeNull();
       expect(await target.inputValue()).toBe(chosen);
     });
+
+  it('sends visitors to a document chosen from Assets, and reads its address when that is typed (#6465)', async () => {
+    const state = applyOperations(before, [
+      { type: 'asset.add', asset: FEES },
+      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' },
+      { type: 'redirect.add', from: '/fees-2023.pdf', assetId: FEES.id }
+    ]).state;
+    await show(state);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    await page.getByRole('textbox', { name: 'Old address' }).fill('/assets/fees-dba2c51c.pdf');
+    await page.getByRole('radio', { name: 'A document' }).check();
+    await page.getByRole('combobox', { name: 'Document' }).selectOption({ label: 'Design fees' });
+    // A document's redirect is always temporary, and says why.
+    expect(await page.getByRole('radio', { name: 'Temporary (302)' }).isChecked()).toBe(true);
+    expect(await page.getByRole('radio', { name: 'Permanent (301)' }).isDisabled()).toBe(true);
+    expect(await page.getByText('Always temporary for a document').count()).toBe(1);
+    await page.getByRole('button', { name: 'Add redirect' }).last().click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.add', from: '/assets/fees-dba2c51c.pdf', assetId: FEES.id }
+    ]);
+    // One with a section opens as the address it has now, with the document it belongs to named under it.
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    const typed = page.getByRole('textbox', { name: 'Address', exact: true });
+    expect(await typed.inputValue()).toBe('/assets/fees-be568d04.pdf#page=2');
+    await expect.poll(() => page.getByText('Design fees in Assets has this address.').count()).toBe(1);
+    // Its file replaced while another form is open, it comes back with the address the document has now.
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    await show(
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: FEES.id, file: 'static/assets/fees-0a1b2c3d.pdf', mime: 'application/pdf', bytes: 12, hash: 'h2' }
+      ]).state
+    );
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=2');
+    // Typed over, it is that document's all the same; saved, it goes as the address the document has now.
+    await typed.fill('/assets/fees-0a1b2c3d.pdf#page=3');
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-be568d04.pdf#page=3');
+    await page.getByRole('button', { name: 'Save', exact: false }).last().click();
+    await expect.poll(saves).toBe(2);
+    expect(await page.evaluate('window.saves[1].batch.operations')).toEqual([
+      { type: 'redirect.update', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=3', temporary: true }
+    ]);
+  });
+
+  it('stays with its own document when another shares the file and only the section changes (#6465)', async () => {
+    const state = applyOperations(before, [
+      { type: 'asset.add', asset: FEES },
+      { type: 'redirect.add', from: '/fees-2024.pdf', to: '/assets/fees-be568d04.pdf#page=2' },
+      { type: 'redirect.add', from: '/fees-2023.pdf', assetId: FEES.id }
+    ]).state;
+    state.assets.assets = { a_0twin: { ...FEES, id: 'a_0twin', name: 'Twin' }, ...state.assets.assets };
+    await show(state);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    const typed = page.getByRole('textbox', { name: 'Address', exact: true });
+    await typed.fill('/assets/fees-be568d04.pdf#page=3');
+    await page.locator('[data-from="/fees-2023.pdf"] .so-redirect-edit').click();
+    const replaced = structuredClone(state);
+    replaced.assets.assets[FEES.id].file = 'static/assets/fees-0a1b2c3d.pdf';
+    await show(replaced);
+    await page.locator('[data-from="/fees-2024.pdf"] .so-redirect-edit').click();
+    expect(await typed.inputValue()).toBe('/assets/fees-0a1b2c3d.pdf#page=3');
+  });
 
   it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
@@ -556,6 +636,29 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     // The redirect's form takes the test's place, at the destination that names the section.
     await expect.poll(() => page.locator('.so-trace').count()).toBe(0);
     await expect.poll(() => page.locator('.so-redirect-path-input').inputValue()).toBe('/about/#team');
+  });
+
+  it('warns of a section the pasted address names and its page lacks, with no redirect to change (#6470)', async () => {
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/a/', to: '/about/' }]).state);
+    await page.getByRole('button', { name: 'Test an address' }).click();
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const end = page.locator('.so-trace-end');
+    for (const [typed, landed] of [
+      ['/a/?ref=brochure#visits', 'Visitors land on About at /about/?ref=brochure#visits, through one redirect (permanent (301)).'],
+      ['/about/#visits', 'About is here: visitors see it, with no redirect.']
+    ]) {
+      await address.fill(typed);
+      expect((await end.innerText()).trim()).toBe(
+        `${landed} But About has no section with the ID “visits”, so visitors land at the top of the page.`
+      );
+      expect(await end.getAttribute('class')).toContain('is-warning');
+      expect(await page.getByRole('button', { name: /^Change the redirect/ }).count()).toBe(0);
+    }
+    // A text fragment can still find its text further down, so where visitors land is not said.
+    await address.fill('/about/#visits:~:text=Our%20people');
+    expect((await end.innerText()).trim()).toMatch(/But About has no section with the ID “visits”\.$/);
+    await address.fill('/a/?ref=brochure#main');
+    expect(await end.getAttribute('class')).toContain('is-ok');
   });
 
   it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {

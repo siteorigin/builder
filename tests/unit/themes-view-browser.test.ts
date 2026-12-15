@@ -334,6 +334,58 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     return names;
   };
 
+  it('lays the search, Kind of site, Theme and On this computer on one row at 1440×900, the count and Sort on the next (#6388)', async () => {
+    await open({ width: 1440, height: 900 });
+    await expect.poll(focused).toBe('Search theme designs');
+    const row = () =>
+      page.evaluate<{ count: number; centres: number; order: boolean }>(`(() => {
+        const els = ['.np-finder > .np-search', '.np-kind-facet .option-select-button', '.np-theme-facet .option-select-button', '.np-finder .np-local']
+          .map((s) => document.querySelector(s)).filter(Boolean);
+        const centre = (el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+        const count = document.querySelector('.np-finder-order > .np-gallery-count').getBoundingClientRect();
+        const sort = document.querySelector('.np-finder-order > .np-sort-facet').getBoundingClientRect();
+        return {
+          count: els.length,
+          centres: new Set(els.map(centre)).size,
+          order: Math.abs(count.top + count.height / 2 - (sort.top + sort.height / 2)) <= 1 && count.top > els[0].getBoundingClientRect().bottom
+        };
+      })()`);
+    expect(await row()).toEqual({ count: 4, centres: 1, order: true });
+    // Narrowing by a kind of site puts its chip between the count and Sort: neither moves, nor do the designs.
+    const at = () =>
+      page.evaluate<number[]>(
+        `['.np-finder-order > .np-sort-facet', '.design-grid'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))`
+      );
+    const before = await at();
+    await choose(kindFacet(), 'Places to eat, stay and visit');
+    await page.locator('.np-finder-order .np-applied-chip').waitFor();
+    expect(await at()).toEqual(before);
+    // On this computer, on, keeps the other filters where they were, its box checked and its width unchanged.
+    const local = page.locator('.np-finder .np-local');
+    const width = (await local.boundingBox())!.width;
+    await local.click();
+    await expect.poll(() => local.getAttribute('aria-pressed')).toBe('true');
+    expect((await local.boundingBox())!.width).toBe(width);
+    expect(await row()).toEqual({ count: 4, centres: 1, order: true });
+    // A theme chosen with none of its designs on this computer stays chosen: the count says none of all on offer, the
+    // gallery says why, and including what isn't installed brings its designs back with the choices kept.
+    await local.click();
+    await expect.poll(() => local.getAttribute('aria-pressed')).toBe('false');
+    await choose(themeFacet(), 'Harbor');
+    const shown = await cards();
+    expect(shown.length).toBeGreaterThan(0);
+    await local.click();
+    await themes()
+      .getByText(/^No Harbor designs for places to eat, stay and visit on this computer\.$/)
+      .waitFor();
+    expect(await page.locator('.np-theme-facet .option-select-button').innerText()).toBe('Harbor');
+    expect(await page.locator('.np-gallery-count > span').innerText()).toMatch(/^0 of \d+$/);
+    await themes().getByRole('button', { name: 'Include designs not on this computer' }).click();
+    await expect.poll(cards).toEqual(shown);
+    expect(await local.getAttribute('aria-pressed')).toBe('false');
+    expect(await page.locator('.np-theme-facet .option-select-button').innerText()).toBe('Harbor');
+  });
+
   it('fills the window over what was there, lists every design and each theme without one, and closes back to its opener', async () => {
     await open();
     const box = await themes().boundingBox();
@@ -449,7 +501,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     const update = entry(copy.id, copy.name, [{ id: 'new-site', name: 'Orchard' }], 7);
     update.installed = { state: 'update-available', version: copy.version, source: 'user' };
     await open({ installed: [copy], catalogue: view([update, HARBOR]) });
-    const local = page.getByRole('button', { name: 'On this computer' });
+    const local = page.getByRole('button', { name: 'On this computer', exact: true });
     const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await expect.poll(cards).toContain('Orchard');
     await search.fill('fjord');
@@ -871,11 +923,15 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Top picks: by rating alone, with no featured designs leading.
     await choose(sortFacet(), 'Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
-    // On this computer's few designs, unrated, are a showcase with no Sort, and that doesn't let go of the order chosen:
-    // the catalogue's designs are by top picks again.
-    const local = page.getByRole('button', { name: 'On this computer' });
+    // On this computer narrows to its few designs as any filter does (#6388): Sort stays where it was, at its width. Its
+    // unrated designs are shown in the Hot order without letting go of the order chosen: the catalogue's designs are by
+    // top picks again once it is off.
+    const local = page.getByRole('button', { name: 'On this computer', exact: true });
+    const sortWidth = (await page.locator('.np-sort-facet').boundingBox())!.width;
     await local.click();
-    await expect.poll(() => page.locator('.np-sort-facet').count()).toBe(0);
+    await expect.poll(() => local.getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(sortShown).toBe('Hot');
+    expect((await page.locator('.np-sort-facet').boundingBox())!.width).toBe(sortWidth);
     await local.click();
     await expect.poll(sortShown).toBe('Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);

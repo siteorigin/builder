@@ -37,9 +37,25 @@ function styledRoot(wrapper) {
 }
 
 /**
+ * Where each CSS transition running on `el` is taking its property: a button's fill is read as the colour it is
+ * settling on, never one of those it passes through after a change or as the pointer leaves it.
+ */
+function settling(el) {
+  const ends = new Map();
+  for (const a of typeof CSSTransition === 'undefined' ? [] : el.getAnimations()) {
+    if (!(a instanceof CSSTransition)) continue;
+    const name = a.transitionProperty;
+    const end = a.effect?.getKeyframes().at(-1)?.[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
+    if (typeof end === 'string') ends.set(name, end);
+  }
+  return ends;
+}
+
+/**
  * The computed value of each CSS property named, on the element `desc` finds where it first shows (one hidden at this
  * width is still read), or null when the page has no such element. A name that is not a plain CSS property is skipped,
- * and a value too long to show is left out.
+ * and a value too long to show is left out. `hovered` says the pointer is on that
+ * element or anywhere in the section around it, whose hover rules (a card's, for the button in it) may then be giving its look.
  */
 export function computedOf(desc, names) {
   const all = findAll(desc);
@@ -49,11 +65,16 @@ export function computedOf(desc, names) {
   // box the component lays out as. Any other element is read as it is, display: contents included.
   if (el.getAttribute('data-so-code') === 'true') el = styledRoot(el) ?? boxInside(el) ?? el;
   const cs = getComputedStyle(el);
-  const out = {};
+  const ends = settling(el);
+  const values = {};
   for (const name of (Array.isArray(names) ? names : []).slice(0, MAX_NAMES)) {
     if (typeof name !== 'string' || !NAME.test(name)) continue;
-    const value = cs.getPropertyValue(name).trim();
-    if (value.length <= MAX_VALUE) out[name] = value;
+    let value = (ends.get(name) ?? cs.getPropertyValue(name)).trim();
+    // A picture written into its own address still says it is a picture, without the address.
+    if (value.length > MAX_VALUE) value = value.replace(/"(?:[^"\\]+|\\.)*"/g, '""');
+    if (value.length <= MAX_VALUE) values[name] = value;
   }
-  return out;
+  let around = el;
+  for (let e = el.closest('[data-so-node]'); e; e = e.parentElement?.closest('[data-so-node]')) around = e;
+  return { values, hovered: around.matches(':hover') };
 }

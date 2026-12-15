@@ -6,7 +6,7 @@ import { createMainLog, type MainLog } from './main-log';
  * A developer's trace of the app (in logs/ beside main.log, in the app's own data folder, never a project's or the
  * source's): what it does step by step, so a problem that shows no error (an open that never finishes, a preview that
  * never shows) can be read back afterwards. Nothing is sent anywhere. On in a build run from the source and with
- * Developer mode on (index.ts). Each traced launch writes its own file, named for when its trace started
+ * Developer mode on (app/log.ts). Each traced launch writes its own file, named for when its trace started
  * (trace-2026-11-28T15-44-08-135Z.log), and the last few are kept, so launching again to look into a hang leaves the
  * hang's record. Past its size threshold a launch's file moves aside to `.1` (replacing the one before), so each launch
  * kept has two files of about that size at most (more only if the file cannot be moved). A launch that does not trace

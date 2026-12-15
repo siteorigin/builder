@@ -79,7 +79,7 @@ type Use = { where: string; what: string };
 function signupsGo(sent: NewsletterSubmission): string {
   if (sent.mode !== 'provider-form') return `, ${sent.mode === 'native-post' ? 'posted' : 'sent'} to ${destination(sent.action)}`;
   const at = destination(sent.form.url);
-  return sent.form.kind === 'embed' ? `, through its own form embedded from ${at}` : `, on its own sign-up page at ${at}`;
+  return sent.form.kind === 'hosted' ? `, on its own sign-up page at ${at}` : `, through its own form embedded from ${at}`;
 }
 
 /** What each tree's code components reach outside the site, by where they are placed. */
@@ -303,6 +303,15 @@ export function projectHandover(
         `- ${plain(text(settings.name) || id)}: ${plain(adapter.name)}${own.length ? `, self-hosted at ${own.map(code).join(', ')}` : ''}${unseen}`
       ];
     });
+  // What a provider shown by one of those lines needs said of it, once.
+  const notes = [
+    ...new Set(
+      Object.values(state.collections ?? {}).flatMap((c) => {
+        const on = c?.settings?.comments === undefined ? null : checkCollectionComments(c.settings.comments);
+        return (on?.ok && on.value.enabled && commentAdapter(on.value.provider)?.handover) || [];
+      })
+    )
+  ].sort();
   if (comments.length)
     lines.push(
       '### Comments',
@@ -310,7 +319,8 @@ export function projectHandover(
       'The comments under each collection’s entries, by the service that shows them. The service’s account holds the comments and their moderation, and a self-hosted one runs on a server of its own, so both must be handed over too:',
       '',
       ...comments,
-      ''
+      '',
+      ...notes.flatMap((note) => [note, ''])
     );
 
   const sources = Object.values(state.sources ?? {});

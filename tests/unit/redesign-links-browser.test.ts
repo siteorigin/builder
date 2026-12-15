@@ -191,6 +191,43 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
       expect(all.collections.notes.entries[id].body).toMatchObject([{ spans: [{}, { link: { type: 'page', target: orders } }, {}] }]);
   });
 
+  it('leaves the places other links go to in the text where they are through the writer’s edits (#6187)', async () => {
+    const s = redesigned();
+    const body: RichText = [
+      { type: 'h2', id: 'plans', spans: [{ text: 'Plans' }] },
+      { type: 'p', spans: [{ text: 'Two notes: ' }, { text: 'one and ', id: 'fnref-1' }, { text: 'two', strong: true, id: 'fnref-2' }] }
+    ];
+    await open(s);
+    const draw = () =>
+      page.evaluate(
+        `{ document.getElementById('w')?.remove(); document.body.insertAdjacentHTML('afterbegin', '<div id="w" class="post-body" contenteditable="true"></div>'); postDom.renderArticle(w, ${json(body)}, window.__project, null); w.focus(); }`
+      );
+    const read = () => page.evaluate<RichText>('postDom.readArticle(w, window.__project)');
+    /** Put the caret before the words of the element `selector` finds. */
+    const caret = (selector: string) =>
+      page.evaluate(
+        `getSelection().collapse(document.createTreeWalker(w.querySelector(${json(selector)}), NodeFilter.SHOW_TEXT).nextNode(), 0)`
+      );
+    const paste = (...lines: string[]) =>
+      page.evaluate(`postDom.pasteArticle(w, ${json(lines.map((text) => ({ type: 'p', spans: [{ text }] })))}, window.__project, null)`);
+    await draw();
+    expect(await read()).toEqual(body);
+    await caret('h2');
+    await page.evaluate(`postDom.setBlock(w, 'h3')`);
+    expect(await read()).toEqual([{ ...body[0], type: 'h3' }, body[1]]);
+
+    // Blocks pasted before a heading's words, or a place's, leave it with them.
+    await draw();
+    await caret('h2');
+    expect(await paste('First', 'Second')).toBe(true);
+    const pasted = await read();
+    expect(pasted.filter((b) => 'id' in b && b.id === 'plans')).toHaveLength(1);
+    await draw();
+    await caret('[data-place="fnref-1"]');
+    expect(await paste('First', 'Second')).toBe(true);
+    expect(JSON.stringify(await read())).toMatch(/"text":"one and ","id":"fnref-1"|"id":"fnref-1","text":"one and "/);
+  });
+
   it('is marked in the writer, which keeps where it went until it goes somewhere else', async () => {
     const s = redesigned();
     const body = s.collections.notes.entries.en_buns.body;

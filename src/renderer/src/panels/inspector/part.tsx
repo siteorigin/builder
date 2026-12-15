@@ -4,10 +4,10 @@ import { useState, useEffect, useId } from 'react';
 import { Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ComponentDefinition, ListItem } from '@shared/types';
 import { isBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
 import { ownStatesOf, partStyleControls } from '@shared/styles';
 import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
+import { unusedProps } from '@engine/unused-props';
 import { itemActionHidden, itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
 import { listEditLabel } from '../../lib/list-editor';
@@ -25,14 +25,15 @@ import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
 import { resolveRef, refLabel, placedFeedRows } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
-import { followChange, openPost } from '../../lib/actions';
+import { followChange } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, unlinkedNote } from '../../lib/unlinked';
 import { teaserFieldNote } from '../../lib/page-teasers';
 import { forwardedBinding } from '../../lib/design-content';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { EntrySourceNote } from '../CollectionListControls';
 import { connectedListItems } from '@generator/collection-loops';
-import { entryAt, listSourceCollection } from '../../lib/entry-source';
+import { entryAt, feedAt, listSourceCollection } from '../../lib/entry-source';
+import { FeedEntriesSection } from './feed-entries';
 import { CodeImportantNote, elementKind, Header, LEVEL, Problem, Problems, Section, siteNameHint, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -61,6 +62,7 @@ import {
 import { focusName, openList, revealContentField, selectAndFocus, useFieldRefusals } from './reveal';
 import { designLayerInfo, EverywhereScope, ForwardedDefault } from './definition-parts';
 import { OwnerScope, PartsButton } from './scopes';
+import { SectionLayoutNote } from './layout-note';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 export function PartInspector({
@@ -116,8 +118,11 @@ export function PartInspector({
   if (node.kind === 'element') pushB(node.link, 'link');
   if (node.kind === 'icon') pushB(node.icon, 'icon');
   // A component placed in the design (in one of its lists, say) shows what its values are bound to: the selected
-  // item's own fields, or the section's properties.
-  if (node.kind === 'instance') for (const v of Object.values(node.props)) pushB(v, 'value');
+  // item's own fields, or the section's properties. Not one it is given and nothing in it shows (#6508).
+  if (node.kind === 'instance') {
+    const unused = unusedProps(state, state.components[node.definitionId]);
+    for (const [k, v] of Object.entries(node.props)) if (!unused.includes(k)) pushB(v, 'value');
+  }
   const contentList = Object.entries(def.properties).find(
     ([, p]) => p.type === 'list' && bindings.some((b) => b.item && b.item in (p as { fields: object }).fields)
   )?.[0];
@@ -165,6 +170,8 @@ export function PartInspector({
   const listItems = feedRows ?? connectedRows ?? (Array.isArray(ownList) ? (ownList as Array<Record<string, unknown>>) : []);
   // The entry the selected card or row shows, when it shows one.
   const fromEntry = !everywhere ? entryAt(state, selection, templateMode && !templateMode.archive ? templateMode.entryId : null) : null;
+  // And for a post feed, the entries it lists, or the one the selected card is.
+  const fromFeed = !everywhere && feedRows && !fromEntry ? feedAt(state, selection, sample?.entryId ?? null) : null;
   const itemLabel = listSchema?.itemLabel.toLowerCase() ?? 'item';
   const listLabel = listSchema?.label.toLowerCase() ?? 'items';
   const itemIndex = itemId ? listItems.findIndex((x) => x.id === itemId) : -1;
@@ -388,6 +395,8 @@ export function PartInspector({
           />
         )}
       </Header>
+      {/* A part of the placement itself, not of a component inside it or of a design edited everywhere. */}
+      {!everywhere && !nested && partId && <SectionLayoutNote parent={parent} def={def} node={inst} partId={partId} />}
       <Problems>
         {unlinked?.link && linkSlot && (
           <Problem onGo={() => revealContentField('part-content', linkSlot)} go="Choose a link">
@@ -409,13 +418,14 @@ export function PartInspector({
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
+      {fromFeed && <FeedEntriesSection state={state} selection={selection} styled />}
       {nested ? (
         <Section title="Content" id="part-content" level={LEVEL}>
           <p className="muted insp-note">
             This belongs to a component inside {def.name}. Change it with Edit everywhere on that component, or make {def.name} unique.
           </p>
         </Section>
-      ) : fromEntry && connectedRows && !bindings.some((b) => b.prop) ? null : bindings.length ? (
+      ) : ((fromEntry && connectedRows) || fromFeed) && !bindings.some((b) => b.prop) ? null : bindings.length ? (
         // When some of this part's words are the card's own and some every card shares, each field says which instead.
         <Section
           title="Content"
@@ -625,12 +635,8 @@ export function PartInspector({
               }
             />
           )}
-          {feedRows && perItem && (
-            <ComputedItemNote
-              state={state}
-              entryId={itemId && feedRows.some((r) => r.id === itemId) ? itemId : undefined}
-              listLabel={listLabel}
-            />
+          {feedRows && perItem && !fromFeed && (
+            <p className="muted insp-note">The {listLabel} come from a collection’s entries, and are changed there, in Content.</p>
           )}
           {connectedRows && perItem && !fromEntry && (
             <p className="muted insp-note">
@@ -890,26 +896,6 @@ export function PartInspector({
           )}
         </Section>
       )}
-    </>
-  );
-}
-
-/** What a part of a computed list shows, and where to change it: the post it comes from. */
-function ComputedItemNote({ state, entryId, listLabel }: { state: ProjectState; entryId?: string; listLabel: string }) {
-  const post = entryId ? findEntry(state, entryId) : undefined;
-  if (!post)
-    return (
-      <p className="muted insp-note">The {listLabel} come from a collection’s entries. Click one on the page to see where it comes from.</p>
-    );
-  return (
-    <>
-      <p className="muted insp-note">
-        From “{post.entry.title}” in {post.collection.settings.name}, and follows it: its title, date, author, excerpt, featured image and
-        categories are changed there, and every feed shows the change.
-      </p>
-      <button className="btn btn-sm insp-inline-btn" onClick={() => void openPost(post.collection.settings.id, post.entry.id)}>
-        Edit {post.entry.title}
-      </button>
     </>
   );
 }

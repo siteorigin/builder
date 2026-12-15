@@ -137,7 +137,7 @@ describe.skipIf(!browserInstalled)('a screen that fails while rendering (#886)',
   it('says where to report the problem when the report page cannot be opened', async () => {
     await page.evaluate("window.builder = { app: { openExternal: () => Promise.reject(new Error('no browser')) } }; window.breakScreen()");
     await failure().getByRole('button', { name: 'Report a problem' }).click();
-    await expect.poll(() => failure().getByRole('status').first().innerText()).toContain('github.com/siteorigin/builder/issues/new');
+    await expect.poll(() => failure().getByRole('status').first().innerText()).toContain('github.com/siteorigin/studio/issues/new');
   });
 
   it('offers to close the project only when one is open', async () => {

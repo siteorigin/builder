@@ -17,7 +17,7 @@
  */
 import type { ArchiveDates, ArchiveSort, Collection, CollectionDoc, EntryDoc, ProjectState } from './types';
 import { browseSortKind, type BrowseSortKind } from './collection-browse';
-import { entryFieldValue } from './entry-fields';
+import { entryFieldPresent, entryFieldValue } from './entry-fields';
 import { publishedEntries } from './entry-feed';
 import { collectionLanguage } from './languages';
 import { calendarDayOf, isCalendarDate } from './dates';
@@ -74,8 +74,10 @@ export function sortArchiveEntries(state: ProjectState, collection: Collection, 
   if (!sort) return entries;
   const collator = sort.kind === 'text' ? textCollator(collectionLanguage(state, collection.settings)) : null;
   const read = (entry: EntryDoc): string | number | undefined => {
-    const v = entryFieldValue({ state, collection, entry, neighbours: {} }, sort.field, 'raw');
-    if (sort.kind === 'number') return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+    const ctx = { state, collection, entry, neighbours: {} };
+    const v = entryFieldValue(ctx, sort.field, 'raw');
+    // A number never filled in is no value, not zero (#6412), as visitor sorting reads it.
+    if (sort.kind === 'number') return typeof v === 'number' && Number.isFinite(v) && entryFieldPresent(ctx, sort.field, v) ? v : undefined;
     // A date is a calendar date or nothing (entryFieldValue reads anything else as ''); text blank however many spaces it holds.
     return typeof v === 'string' && v.trim() ? v.trim() : undefined;
   };

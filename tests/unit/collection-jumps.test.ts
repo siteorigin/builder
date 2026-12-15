@@ -17,6 +17,7 @@ import { CURRENT_COLLECTION, queryEntries } from '@shared/collection-query';
 import { itemOverrideClass } from '@shared/item-styles';
 import {
   codeTextEntry,
+  collectionsShownAt,
   entryAt,
   listSourceCollection,
   returnTarget,
@@ -383,6 +384,8 @@ describe('a design’s connected cards and a collection loop’s rows', () => {
     const row: ElementRef = { owner, instancePath: [], nodeId: text, itemPath: ['en_ines'] };
     expect(entryAt(s, row)?.entry.title).toBe('Ines Park');
     expect(entryAt(s, { ...row, itemPath: ['en_dana'] })).toBeNull();
+    expect(collectionsShownAt(s, [descOf(s, row)]).map((c) => c.settings.id)).toEqual(['team']);
+    expect(collectionsShownAt(s, [descOf(s, { owner, instancePath: [], nodeId: box })])).toEqual([]);
     expect(sectionOf(s, row)).toEqual({ owner, instancePath: [], nodeId: box });
 
     // Team's own layout lists the other people: "this collection", leaving out the entry whose page it is.

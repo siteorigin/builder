@@ -7,7 +7,7 @@
  *     [--key-id siteorigin-release-2026] [--out <file.sopack>]
  *   npm run pack:sopack -- --keygen <private key file>   (a new key pair; prints the public key)
  *
- * The release folder is one `npm run build` in builder-themes made (`dist/packs/<id>/`): it is loaded exactly as the
+ * The release folder is one `npm run build` in studio-themes made (`dist/packs/<id>/`): it is loaded exactly as the
  * app loads an installed theme before it is signed, so a release that would be refused is never published.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { PACK_MANIFEST } from '@catalogue/pack';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, checkPackSignature, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { zipEntries } from '../../src/main/zip';
+import { rebuildReviewStops } from './rebuild-reviews';
 import { createPublicKey } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 
@@ -52,6 +53,9 @@ try {
   // Loaded as an installed theme is: a release the app would refuse is not packaged.
   const { pack } = await loadPackDir(dir, { dir: dirname(dir), source: 'user' });
   if (!pack.signed) throw new Error('The release did not load as signed.');
+  // Nor one that says a section was reviewed for Make it my own when its code is not the code someone read.
+  const stops = rebuildReviewStops(pack);
+  if (stops.length) throw new Error(stops.join('\n'));
   const id = basename(dir);
   // Exactly the files the signed manifest lists, each a plain file: nothing else in the folder goes out.
   const listed = [

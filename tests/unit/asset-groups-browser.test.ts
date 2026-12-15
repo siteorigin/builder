@@ -213,10 +213,11 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     expect(await page.locator('[data-asset="img-garden"]').getAttribute('aria-pressed')).toBe('true');
     // A click selects rather than opens the image.
     expect(await page.locator('.asset-detail').count()).toBe(0);
-    await expect.poll(() => page.locator('.asset-group-foot .asset-choose-sum').textContent()).toBe('2 of 5 selected');
-    const name = page.locator('.asset-group-foot .asset-group-form input');
+    await expect.poll(() => page.locator('.asset-select-bar .asset-choose-sum').textContent()).toBe('2 of 5 selected');
+    const name = page.locator('.asset-select-bar .asset-group-form input');
     await name.fill('Open day');
-    await page.locator('.asset-group-foot').getByRole('button', { name: 'Add to new group' }).click();
+    // The buttons count what they change.
+    await page.locator('.asset-select-bar').getByRole('button', { name: 'Add 2 to new group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
     const [batch] = await sent();
     // One change, planned against the project as shown.
@@ -230,14 +231,16 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     const group = page.getByLabel('Group', { exact: true }).first();
     await expect.poll(() => group.locator('option').allTextContents()).toContain('Open day (2)');
     await name.fill('open day');
-    await page.locator('.asset-group-foot').getByRole('button', { name: 'Remove from group' }).click();
+    // Both pictures now carry the group's mark.
+    await expect.poll(() => page.locator('.asset-grid .asset-member').count()).toBe(2);
+    await page.locator('.asset-select-bar').getByRole('button', { name: 'Take 2 out of group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(2);
     expect((await sent())[1].operations).toEqual([
       { type: 'asset.update', assetId: 'img-garden', groups: [] },
       { type: 'asset.update', assetId: 'img-hannah', groups: ['Team'] }
     ]);
     // Every image is still in the library.
-    await page.getByRole('button', { name: 'Cancel' }).focus();
+    await page.getByRole('button', { name: 'Done' }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(tiles).toHaveLength(5);
     // Focus goes back to the toggle that started selecting.

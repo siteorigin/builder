@@ -14,7 +14,7 @@ import type { BundledModel } from './bundled-model';
  * startup chat alone. Choosing one never changes Settings.
  */
 
-/** A provider's adapter as the editor's chat opens it (`orchestratorDeps.adapter` in src/main/index.ts). */
+/** A provider's adapter as the editor's chat opens it (`orchestratorDeps.adapter` in src/main/app/providers.ts). */
 export type OpenedProvider = {
   adapter: AgentModelAdapter;
   model: string;

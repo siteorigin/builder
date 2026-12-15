@@ -20,6 +20,7 @@ import { HISTORY_LIMIT } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { LOCK_STALE_MS, ProjectLockedError, ProjectSession } from '../../src/main/project/session';
 import { sha, toJson } from '../../src/main/project/fsutil';
+import { claimLock } from '../../src/main/project/project-lock';
 import { instancesOf } from '@engine/tree';
 import { denyAccess } from './deny-access';
 import { makeInstance } from '@engine/install';
@@ -444,6 +445,268 @@ describe('an interrupted save stopped part way (#6425)', () => {
   });
 });
 
+/**
+ * A Redo that created a page (#6409) stopped after its journal was in place, and another copy of the page arrived while
+ * the project was closed: the journal still creates the file (`before: null`), which now holds someone else's newer text.
+ */
+async function interruptedCreation() {
+  const { dir, s } = await make();
+  const r = await s.apply({ operations: [{ type: 'page.create', title: 'Draft' }] }, { label: 'x' });
+  expect(r.ok).toBe(true);
+  const pageId = Object.values(s.state.pages).find((p) => p.title === 'Draft')!.id;
+  const pagePath = `siteorigin/pages/${pageId}.json`;
+  await s.close();
+  const page = read(dir, pagePath);
+  const local = toJson({ ...page, title: 'Confirmed local C334' });
+  const later = toJson({ ...page, title: 'Later from Desktop L921' });
+  writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(local)}.json`), local);
+  const journal = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    writes: [{ path: pagePath, blob: sha(local), before: null }],
+    deletes: []
+  });
+  writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+  writeFileSync(join(dir, pagePath), later);
+  return { dir, pageId, pagePath, local, later, journal };
+}
+
+describe('an interrupted creation whose file cannot be read as the project opens (#6409)', () => {
+  /** Once the file can be read, both versions are kept for the author to choose between. */
+  async function offersBoth(dir: string, pagePath: string, later: string, pageId: string) {
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+    // On record before the journal went, so another crash cannot lose the version it was saving.
+    expect(read(dir, '.siteorigin/conflicts.json')).toBeTruthy();
+    expect(JSON.stringify(read(dir, '.siteorigin/conflicts.json'))).toContain(pagePath);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  }
+
+  /**
+   * The next read of `rel` in `dir` that interrupted-save recovery makes fails once with `code`; returns how many reads
+   * it has failed.
+   */
+  function failReadOnce(dir: string, rel: string, code: string | undefined, call: 'readFile' | 'readdir' = 'readFile') {
+    const real = (fsp[call] as (...args: unknown[]) => Promise<unknown>).bind(fsp);
+    const failed = { count: 0 };
+    vi.spyOn(fsp, call).mockImplementation((async (...args: unknown[]) => {
+      if (!failed.count && String(args[0]) === join(dir, rel) && new Error().stack?.includes('recoverJournal')) {
+        failed.count++;
+        throw Object.assign(new Error('injected read failure'), code === undefined ? {} : { code });
+      }
+      return real(...args);
+    }) as never);
+    return failed;
+  }
+
+  it.each([
+    ['EIO', 'EIO'],
+    ['EPERM', 'EPERM'],
+    ['no error code', undefined]
+  ])('never writes over a file it cannot read just now (%s), and offers both versions once it can', async (_, code) => {
+    const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
+    const failed = failReadOnce(dir, pagePath, code);
+    await expect(reopen(dir)).rejects.toThrow(`because ${pagePath} could not be read just now`);
+    expect(failed.count).toBe(1);
+    vi.restoreAllMocks();
+    // The newer file and the interrupted save both wait for an opening that can read the file.
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    await offersBoth(dir, pagePath, later, pageId);
+  });
+
+  // Write-only to its owner, in a folder they may change: replacing it would succeed. Windows has no such mode.
+  it.skipIf(process.platform === 'win32')(
+    'never writes over a file its owner may not read, and offers both versions once they may',
+    async () => {
+      const { dir, pageId, pagePath, later, journal } = await interruptedCreation();
+      chmodSync(join(dir, pagePath), 0o200);
+      try {
+        await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+      } finally {
+        chmodSync(join(dir, pagePath), 0o644);
+      }
+      expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+      expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+      await offersBoth(dir, pagePath, later, pageId);
+    }
+  );
+
+  it('never takes a file it is deleting for gone while it cannot be read just now', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'page.create', title: 'Draft' }] }, { label: 'x' })).ok).toBe(true);
+    const pageId = Object.values(s.state.pages).find((p) => p.title === 'Draft')!.id;
+    const pagePath = `siteorigin/pages/${pageId}.json`;
+    await s.close();
+    const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+    const siteAfter = toJson({ ...JSON.parse(siteBefore), pageOrder: read(dir, SITE).pageOrder.filter((id: string) => id !== pageId) });
+    const page = readFileSync(join(dir, pagePath), 'utf8');
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(siteAfter)}.json`), siteAfter);
+    const journal = JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }],
+      deletes: [{ path: pagePath, before: sha(page) }]
+    });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    failReadOnce(dir, pagePath, 'EIO');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    // Once it can be read, the deletion is finished.
+    const again = await reopen(dir);
+    expect(existsSync(join(dir, pagePath))).toBe(false);
+    expect(again.state.pages[pageId]).toBeUndefined();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('never deletes a collection while its entries cannot be listed just now', async () => {
+    const { dir, s } = await make();
+    const ops = [
+      { type: 'collection.create' as const, collectionId: 'posts' },
+      { type: 'entry.create' as const, collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }
+    ];
+    expect((await s.apply({ operations: ops }, { label: 'x' })).ok).toBe(true);
+    await s.close();
+    const settingsPath = 'siteorigin/collections/posts/collection.json';
+    const settings = readFileSync(join(dir, settingsPath), 'utf8');
+    const journal = JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: settingsPath, before: sha(settings) }] });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    const failed = failReadOnce(dir, 'siteorigin/collections/posts/entries', 'EIO', 'readdir');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed.count).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(settings);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    // Once they can be listed, the collection stays with its entry.
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(settings);
+    expect(again.state.collections?.posts).toBeDefined();
+  });
+
+  it('never writes over a file that arrived after it looked, holding both versions instead', async () => {
+    const { dir, pageId, pagePath, later } = await interruptedCreation();
+    rmSync(join(dir, pagePath));
+    // Not there when recovery looks, then synced in from another computer before the save's version replaces it.
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let looked = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (!looked && String(args[0]) === join(dir, pagePath) && new Error().stack?.includes('recoverJournal')) {
+        looked++;
+        try {
+          return await real(...args);
+        } finally {
+          writeFileSync(join(dir, pagePath), later);
+        }
+      }
+      return real(...args);
+    }) as typeof fsp.readFile);
+    const again = await reopen(dir);
+    expect(looked).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+  });
+
+  it('stops on a version of a deleted component it cannot read just now, never taking it for one with no code file', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    // A save deleting a code component, whose definition is already gone: what its stored version names decides
+    // whether the deletion was made outside the app.
+    const defPath = 'siteorigin/components/cmp_gone/component.json';
+    const sourcePath = 'src/lib/siteorigin/custom/Gone.svelte';
+    const def = toJson({ id: 'cmp_gone', kind: 'code', sourcePath });
+    const source = '<p>Gone</p>\n';
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(def)}.json`), def);
+    mkdirSync(join(dir, 'src/lib/siteorigin/custom'), { recursive: true });
+    writeFileSync(join(dir, sourcePath), source);
+    const journal = JSON.stringify({
+      schemaVersion: SCHEMA_VERSION,
+      writes: [],
+      deletes: [
+        { path: sourcePath, before: sha(source) },
+        { path: defPath, before: sha(def) }
+      ]
+    });
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+    const failed = failReadOnce(dir, `.siteorigin/history/blobs/${sha(def)}.json`, 'EIO');
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed.count).toBe(1);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    await reopen(dir);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('never brings back a component definition beside its code file that cannot be read just now', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_gone')).toBeNull();
+    await s.releaseLock();
+    // The run removed a code component's definition; while the app was closed the definition went outside the app,
+    // its code file still there. A run's delete removes the code file first, so this was not the run's.
+    const defPath = 'siteorigin/components/cmp_gone/component.json';
+    const sourcePath = 'src/lib/siteorigin/custom/Gone.svelte';
+    const def = toJson({ schemaVersion: SCHEMA_VERSION, id: 'cmp_gone', kind: 'code', sourcePath });
+    writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(def)}.json`), def);
+    mkdirSync(join(dir, 'src/lib/siteorigin/custom'), { recursive: true });
+    writeFileSync(join(dir, sourcePath), '<p>Gone</p>\n');
+    const marker = read(dir, '.siteorigin/sessions/active-run.json');
+    write(dir, '.siteorigin/sessions/active-run.json', { ...marker, paths: { [defPath]: { before: sha(def), after: null } } });
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === join(dir, sourcePath) && new Error().stack?.includes('recoverInterruptedRun'))
+        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      return real(...args);
+    }) as typeof fsp.readFile);
+    // The stand-in definition is no whole component, so the project does not load past recovery either way.
+    await reopen(dir, 'test', { force: true }).catch(() => undefined);
+    vi.restoreAllMocks();
+    // Never written back: held, on record, as a change made outside the app.
+    expect(existsSync(join(dir, defPath))).toBe(false);
+    expect(JSON.stringify(read(dir, '.siteorigin/conflicts.json'))).toContain(defPath);
+  });
+
+  it('never deletes a file synced in while it was finishing the deletion', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }] }, { label: 'x' })).ok).toBe(true);
+    await s.close();
+    const settingsPath = 'siteorigin/collections/posts/collection.json';
+    const settings = readFileSync(join(dir, settingsPath), 'utf8');
+    const later = toJson({ ...JSON.parse(settings), name: 'Later from Desktop L921' });
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [{ path: settingsPath, before: sha(settings) }] })
+    );
+    // Another computer's settings land while recovery lists the collection's entries, after it checked the file.
+    const real = fsp.readdir.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let listed = 0;
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]) === join(dir, 'siteorigin/collections/posts/entries') && new Error().stack?.includes('recoverJournal')) {
+        listed++;
+        writeFileSync(join(dir, settingsPath), later);
+      }
+      return real(...args);
+    }) as never);
+    const again = await reopen(dir);
+    vi.restoreAllMocks();
+    expect(listed).toBe(1);
+    expect(readFileSync(join(dir, settingsPath), 'utf8')).toBe(later);
+    expect(again.conflicts.map((c) => c.path)).toEqual([settingsPath]);
+  });
+
+  it('still finishes the creation when the file is not there', async () => {
+    const { dir, pageId, pagePath, local } = await interruptedCreation();
+    rmSync(join(dir, pagePath));
+    const again = await reopen(dir);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(local);
+    expect(again.conflicts).toEqual([]);
+    expect(again.state.pages[pageId].title).toBe('Confirmed local C334');
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+});
+
 describe('a held version that cannot be read just now (#6430)', () => {
   const CONFLICTS = '.siteorigin/conflicts.json';
   const blobAt = (dir: string, text: string) => join(dir, '.siteorigin/history/blobs', `${sha(text)}.json`);
@@ -683,6 +946,151 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect((await again.retrySave()).ok).toBe(true);
     expect(read(dir, SITE).name).toBe('Persist');
     expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
+  // The app only ever writes its record whole, so one read short (or empty) is a read that failed, never no run (#6529).
+  for (const [kind, cut] of [
+    ['cut short', (t: string) => t.slice(0, 40)],
+    ['empty', () => ''],
+    ['as JSON of another shape', () => JSON.stringify({ id: 'run_unread', paths: { [SITE]: {} } })]
+  ] as const)
+    it(`keeps a run whose record reads back ${kind} as unfinished, never discarding it`, async () => {
+      const { dir, home } = await crashedRun();
+      const whole = readFileSync(join(dir, MARKER), 'utf8');
+      writeFileSync(join(dir, MARKER), cut(whole));
+      const again = await reopen(dir);
+      // The record is left as it is, the run is not taken for finished, and nothing more is saved meanwhile.
+      expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(cut(whole));
+      expect(read(dir, SITE).name).toBe('Draft name');
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect((await again.undo()).ok).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+      // A Retry while it still reads short says so, and leaves the record for one that can read it.
+      const retried = await again.retrySave();
+      expect(retried.ok).toBe(false);
+      expect(retried.ok === false && retried.message).toMatch(/could not be read/);
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+      // Read whole, it rolls the run back.
+      writeFileSync(join(dir, MARKER), whole);
+      expect((await again.retrySave()).ok).toBe(true);
+      expect(again.saveUnfinished).toBe(false);
+      expect(read(dir, SITE).name).toBe('Persist');
+      expect(existsSync(join(dir, MARKER))).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+    });
+
+  /** Every read of the run's record returns only its first 40 bytes, with no error, while the file stays whole. */
+  function readMarkerShort() {
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const got = await real(...args);
+      return String(args[0]).endsWith('active-run.json') ? (got as string | Buffer).slice(0, 40) : got;
+    }) as typeof fsp.readFile);
+  }
+
+  it('leaves a whole record on disk as it is when it reads back short, and rolls the run back from a whole read', async () => {
+    const { dir, home } = await crashedRun();
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    readMarkerShort();
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+    expect((await again.retrySave()).ok).toBe(false);
+    vi.restoreAllMocks();
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
+    expect(read(dir, SITE).name).toBe('Draft name');
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(again.saveUnfinished).toBe(false);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(again.state.pages[home].seo.description).toBe('Mine');
+  });
+
+  it('still finishes a save of the run’s own beside a record that reads back cut short, leaving the run to roll back', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_mid');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_mid', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    // The run's next save lands its journal (a new page and the order naming it), and the app goes down at once.
+    const session = s as unknown as { placeJournal: (...a: unknown[]) => Promise<void> };
+    const place = session.placeJournal.bind(s);
+    vi.spyOn(session, 'placeJournal').mockImplementation(async (...a: unknown[]) => {
+      await place(...a);
+      throw new Error('injected crash');
+    });
+    await s
+      .apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, { label: 'AI', source: 'ai', runId: 'run_mid', history: false })
+      .catch(() => undefined);
+    vi.restoreAllMocks();
+    await s.releaseLock();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    writeFileSync(join(dir, MARKER), whole.slice(0, 40));
+    // The save is finished, so the project opens with its documents in step; the run waits, its record kept.
+    const again = await reopen(dir, 'test', { force: true });
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+    expect(again.saveUnfinished).toBe(true);
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole.slice(0, 40));
+    writeFileSync(join(dir, MARKER), whole);
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(Object.values(again.state.pages).map((p) => p.title)).not.toContain('AI page');
+  });
+
+  it('decides nothing of a finished run beside a record that reads back short: a whole read finishes it', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_done')).toBeNull();
+    const ops = [{ type: 'site.update' as const, name: 'AI name' }];
+    expect((await s.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_done', history: false })).ok).toBe(true);
+    // The app stops once the completion's journal is in place, before History is.
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json')) throw Object.assign(new Error('injected crash'), { code: 'EIO' });
+      return rename(from, to);
+    });
+    await s.completeRun('AI: test').catch(() => undefined);
+    vi.restoreAllMocks();
+    await s.releaseLock();
+    const journal = readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8');
+    const whole = readFileSync(join(dir, MARKER), 'utf8');
+    expect(JSON.parse(journal).finishRun).toBe('run_done');
+    // Only the save's own read of the record is short; every other read, the run's rollback among them, is whole.
+    // Neither the completion nor the rollback is decided from the short read, so the whole one after never undoes a
+    // request that had finished.
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let short = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const journalRead = String(args[0]).endsWith('active-run.json') && /recoverJournal/.test(new Error().stack ?? '');
+      const got = await real(...args);
+      if (!journalRead) return got;
+      short++;
+      return (got as string | Buffer).slice(0, 40);
+    }) as typeof fsp.readFile);
+    const again = await reopen(dir, 'test', { force: true });
+    expect(short).toBe(1);
+    expect(again.saveUnfinished).toBe(true);
+    expect(read(dir, SITE).name).toBe('AI name');
+    // A Retry while it still reads short stops, deciding nothing.
+    expect((await again.retrySave()).ok).toBe(false);
+    expect(short).toBe(2);
+    vi.restoreAllMocks();
+    expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    expect(readFileSync(join(dir, MARKER), 'utf8')).toBe(whole);
+    expect(read(dir, SITE).name).toBe('AI name');
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('AI name');
+    expect(again.historyInfo().entries.find((e) => e.runId === 'run_done')?.applied).toBe(true);
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   });
 
   it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
@@ -994,6 +1402,101 @@ describe('project lock', () => {
     open.push(...winners);
     expect(winners).toHaveLength(1);
     expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual([]);
+  });
+
+  it('passes over an empty claim a crash left within one unlock, after a restart (#6473)', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), instance: 'crashed', token: 'dddd' }));
+    // The owner stopped between creating its claim and writing it: nothing says whose it was.
+    writeFileSync(`${lockFile(dir)}.dddd.claim.1`, '');
+    // This app has never seen that claim (a restart forgets what it saw), and its clock runs on while the unlock waits.
+    let t = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (t += 20));
+    const unlocked = await reopen(dir, 'fresh', { force: 'dddd' });
+    clock.mockRestore();
+    expect(unlocked.readOnly).toBeNull();
+    expect((await unlocked.apply({ operations: [{ type: 'site.update', name: 'Back to editing' }] }, { label: 'x' })).ok).toBe(true);
+    expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual([]);
+  });
+
+  it('refuses an ordinary open while an empty claim is younger than the grace, offering an unlock', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    writeFileSync(lockFile(dir), JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), instance: 'crashed', token: 'eeee' }));
+    writeFileSync(`${lockFile(dir)}.eeee.claim.1`, '');
+    let t = performance.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += 20));
+    const shown = await ProjectSession.open(dir, 'me').catch((e) => e);
+    expect(shown).toBeInstanceOf(ProjectLockedError);
+    expect((shown as ProjectLockedError).owner.token).toBe('eeee');
+    expect(readFileSync(`${lockFile(dir)}.eeee.claim.1`, 'utf8')).toBe('');
+  });
+
+  describe('a claim that names no one (#6473)', () => {
+    const live = (holder: string) => JSON.stringify({ pid: process.pid, host: hostname(), holder });
+    /** This process's clock, running on `step` each time it is read. */
+    const running = (step = 100) => {
+      let t = performance.now();
+      vi.spyOn(performance, 'now').mockImplementation(() => (t += step));
+    };
+    /** Run `then` once, as the claim at `name` is made (between its creation and its being written). */
+    const asMade = (name: string, then: () => void) => {
+      const open = fsp.open.bind(fsp);
+      vi.spyOn(fsp, 'open').mockImplementation(async (path, flags, mode) => {
+        const handle = await open(path, flags, mode);
+        if (String(path).endsWith(name)) then();
+        return handle;
+      });
+    };
+
+    it('is passed over only once it has stayed empty for the grace', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      writeFileSync(`${lockFile(dir)}.gggg.claim.1`, '');
+      // Just made, it may be a writer about to fill it in: not even an unlock passes over it at once, nor a while later.
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', ownerGone: true })).toBeNull();
+      running(400);
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 3000 })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.gggg.claim.1']);
+      expect(await claimLock(lockFile(dir), 'gggg', { holder: 'me', waitMs: 8000 })).toBe(`${lockFile(dir)}.gggg.claim.2`);
+    });
+
+    it('is not taken for passed over by a third claimant while the slow writer it hid writes', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      // The writer filled in its claim after an unlock made the next one, and that unlock stopped before it looked again.
+      writeFileSync(`${lockFile(dir)}.jjjj.claim.1`, live('jjjj'));
+      writeFileSync(`${lockFile(dir)}.jjjj.claim.2`, JSON.stringify({ pid: 2 ** 22 + 4321, host: hostname(), holder: 'gone' }));
+      expect(await claimLock(lockFile(dir), 'jjjj', { holder: 'third', ownerGone: true })).toBeNull();
+      expect(
+        readdirSync(join(dir, '.siteorigin'))
+          .filter((f) => f.startsWith('lock.json.'))
+          .sort()
+      ).toEqual(['lock.json.jjjj.claim.1', 'lock.json.jjjj.claim.2']);
+    });
+
+    it('is given up by a writer that was only slow, when an unlock passed over it before it wrote', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      // The writer stalls between creating its claim and writing it, and an unlock makes the next one meanwhile.
+      asMade('.hhhh.claim.1', () => writeFileSync(`${lockFile(dir)}.hhhh.claim.2`, live('taker')));
+      expect(await claimLock(lockFile(dir), 'hhhh', { holder: 'hhhh' })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.hhhh.claim.2']);
+    });
+
+    it('stops an unlock that passed over it when its writer fills it in meanwhile', async () => {
+      const { dir, s } = await make();
+      await s.close();
+      const slow = `${lockFile(dir)}.iiii.claim.1`;
+      writeFileSync(slow, '');
+      running();
+      // The writer wakes and writes its claim as the unlock makes the next one.
+      asMade('.iiii.claim.2', () => writeFileSync(slow, live('iiii')));
+      expect(await claimLock(lockFile(dir), 'iiii', { holder: 'taker', ownerGone: true, waitMs: 5500 })).toBeNull();
+      expect(readdirSync(join(dir, '.siteorigin')).filter((f) => f.startsWith('lock.json.'))).toEqual(['lock.json.iiii.claim.1']);
+      expect(readFileSync(slow, 'utf8')).toBe(live('iiii'));
+    });
   });
 
   it('moves its lock time only from the heartbeat, which a long read never holds up', async () => {

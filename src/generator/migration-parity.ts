@@ -133,23 +133,17 @@ function fate(
   url: WordpressMigrationUrl,
   feedGap: () => ReturnType<typeof siteFeedGap>
 ): Fate {
-  const { from } = url;
   const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
-  const cut = from.search(/[?#]/);
-  const path = cut < 0 ? from : from.slice(0, cut);
-  const within = withinMount(mount, path);
-  if (within === null) return lost('outside');
-  // An import gives every address a final slash, a file's (`/offer.html`, of a permalink ending in one) among them.
-  const file = within.replace(/\/$/, '');
-  const at = isFileAddress(file) ? file : within;
-  const query = cut < 0 ? '' : from.slice(cut);
+  const asks = oldSiteAddress(mount, url.from);
+  if (!asks) return lost('outside');
+  const { at, query } = asks;
   let t = trace(at + query);
   // What the website has in other capitals tells why: that one may arrive nowhere either, and else only they differ.
   if (t?.end.kind === 'none' && t.end.otherwise !== undefined) t = trace(t.end.otherwise + query);
   if (!t) return lost('none');
   const { end, hops } = t;
   // What a query names (`/?p=42`) is not what the website has at the path: only a redirect there sends it anywhere.
-  if (cut >= 0 && !hops.length) return lost('query');
+  if (query && !hops.length) return lost('query');
   const place = 'to' in end ? { to: isExternalRedirect(end.to) ? end.to : mount + end.to } : {};
   const named = 'title' in end ? { ...place, title: end.title } : place;
   if (end.kind === 'none' || end.kind === 'loop' || end.kind === 'invalid' || end.kind === 'missing') return lost(end.kind, place);
@@ -184,15 +178,17 @@ function fate(
  * another page or entry, an archive, the feed, a file or another site. Undefined when it is that item, or the import
  * named no single item for it (an archive's address, or one whose target it never knew).
  */
-function expectedElsewhere(
-  state: ProjectState,
-  mount: string,
-  { target, title }: WordpressMigrationUrl,
-  end: TraceEnd
-): ExpectedItem | undefined {
+function expectedElsewhere(state: ProjectState, mount: string, url: WordpressMigrationUrl, end: TraceEnd): ExpectedItem | undefined {
+  const { target } = url;
+  if (target?.kind === 'page' && end.kind === 'page' && end.page.id === target.pageId) return undefined;
+  if (target?.kind === 'entry' && end.kind === 'entry' && end.entry.entry.id === target.entryId) return undefined;
+  return importedItem(state, mount, url);
+}
+
+/** The page or post an address was imported for, as the project has it now, or undefined when the import named no single item for it. */
+export function importedItem(state: ProjectState, mount: string, { target, title }: WordpressMigrationUrl): ExpectedItem | undefined {
   const gone = (item: 'page' | 'post'): ExpectedItem => ({ item, gone: true, ...(title?.trim() ? { title } : {}) });
   if (target?.kind === 'page') {
-    if (end.kind === 'page' && end.page.id === target.pageId) return undefined;
     const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
     if (!page) return gone('page');
     // As the website has it: the home page is never left out.
@@ -200,7 +196,6 @@ function expectedElsewhere(
     return { item: 'page', title: page.title, at: mount + page.route, ...(draft ? { draft: true as const } : {}) };
   }
   if (target?.kind === 'entry') {
-    if (end.kind === 'entry' && end.entry.entry.id === target.entryId) return undefined;
     const found = findEntry(state, target.entryId);
     if (!found) return gone('post');
     const route = entryRoute(found.collection, found.entry);
@@ -217,6 +212,19 @@ function expectedElsewhere(
 
 /** An address without its final slash, which the website answers with and without. */
 const slashed = (path: string) => path.replace(/\/$/, '');
+
+/**
+ * An old site's address (`/blog/old/?p=2`, from its host's root) as the website is asked for it: its path with the folder
+ * the website is published in taken off, and its query or section apart. Null for one outside that folder.
+ */
+export function oldSiteAddress(mount: string, from: string): { at: string; query: string } | null {
+  const cut = from.search(/[?#]/);
+  const within = withinMount(mount, cut < 0 ? from : from.slice(0, cut));
+  if (within === null) return null;
+  // An import gives every address a final slash, a file's (`/offer.html`, of a permalink ending in one) among them.
+  const file = within.replace(/\/$/, '');
+  return { at: isFileAddress(file) ? file : within, query: cut < 0 ? '' : from.slice(cut) };
+}
 
 /** An address from its host's root as the website has it, the folder it is published in taken off, or null outside that folder. */
 function withinMount(mount: string, path: string): string | null {

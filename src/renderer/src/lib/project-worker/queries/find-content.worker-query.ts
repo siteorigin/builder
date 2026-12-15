@@ -14,7 +14,7 @@ const listed = new WeakMap<ProjectState, { packs: number; fields: ContentField[]
 export default answers(findSiteContent, function* (input, { state }) {
   const { role, grant } = input;
   if (input.sample) {
-    const found = sampleContactMatches(state).find((g) => g.kind === input.sample)?.matches ?? [];
+    const found = sampleContactMatches(state).find((g) => g.key === input.sample)?.matches ?? [];
     return { matches: guestMatches(state, found, role, grant), caseless: null };
   }
   const words = input.query.trim();

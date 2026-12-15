@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { findContent, planReplace } from '@shared/find-content';
+import { callLinksLeft, findContent, planReplace } from '@shared/find-content';
 import { inlineProjectWorker } from './fixtures/inline-project-worker';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -28,10 +28,10 @@ const ENTRY = [
   `import { listThemes, registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.__catalogue = { listThemes, registerPacks };',
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', revision: 1, state: window.project.state }, modal: { kind: 'find' } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: 'Acme' })));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: window.project.find ?? 'Acme' })));"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing, but an edit sent is kept, and never answered. */
+/** The preload bridge: every call answers nothing, but an edit sent is kept, and answered only where a test says how. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
@@ -40,7 +40,7 @@ const BRIDGE = `
   window.__applied = [];
   const project = new Proxy({}, {
     get: (_, key) => key === 'apply'
-      ? (batch, opts) => (window.__applied.push(JSON.parse(JSON.stringify({ batch, opts }))), new Promise(() => {}))
+      ? (batch, opts) => (window.__applied.push(JSON.parse(JSON.stringify({ batch, opts }))), window.__answer ? window.__answer() : new Promise(() => {}))
       : key === 'then' || typeof key === 'symbol' ? undefined : any('project.' + String(key))
   });
   const root = any('');
@@ -113,8 +113,8 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     expect(errors).toEqual([]);
   });
 
-  const open = async (state: ProjectState, changed?: ProjectState) => {
-    const data = JSON.stringify({ state, changed }).replace(/</g, '\\u003c');
+  const open = async (state: ProjectState, changed?: ProjectState, find?: string) => {
+    const data = JSON.stringify({ state, changed, find }).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -198,5 +198,61 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     await expect.poll(() => replaceButton().isEnabled()).toBe(true);
     await replaceButton().click();
     await expect.poll(async () => (await applied()).length).toBe(1);
+  });
+
+  it('shows the call links a replaced number leaves behind, changes those chosen, and says which still dial it (#6411)', async () => {
+    const base = createStarterState('business', 'Acme Kilns', false);
+    const home = base.pages[base.site.homePageId];
+    for (const [id, label] of [
+      ['n_call_one', 'Call (555) 010-0142'],
+      ['n_call_two', 'Call us']
+    ]) {
+      home.nodes[id] = { id, kind: 'link', label, link: { type: 'tel', target: '+15550100142' }, appearance: 'primary' };
+      home.rootIds.push(id);
+    }
+    const chosen = findContent(base, '(555) 010-0142');
+    const [first] = callLinksLeft(base, chosen, '+1 202 555 0138', planReplace(base, chosen, '+1 202 555 0138'));
+    const replaced = applyOperations(base, planReplace(base, [...chosen, first], '+1 202 555 0138').operations).state;
+    await open(base, replaced, '(555) 010-0142');
+    await page.getByRole('button', { name: 'Replace…' }).click();
+    await page.getByLabel('Replace with').fill('+1 202 555 0138');
+    const links = page.getByTestId('find-calls');
+    await links.waitFor();
+    expect(await links.locator('li').count()).toBe(2);
+    // None is chosen for the author: Replace still changes only the words.
+    const boxes = links.locator('li').getByRole('checkbox');
+    expect(await boxes.first().isChecked()).toBe(false);
+    await expect.poll(() => replaceButton().innerText()).toBe('Replace 1 match');
+    expect(await links.locator('li').nth(1).innerText()).toContain('2 of 2 with this name');
+    await boxes.first().check();
+    await expect.poll(() => replaceButton().innerText()).toBe('Replace 1 match and 1 call link');
+    expect(await links.locator('li').first().innerText()).toContain('+12025550138');
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+
+    // The edit lands as the app lands it: the project it leaves, then the answer.
+    await page.evaluate(() => {
+      const w = globalThis as unknown as {
+        project: { changed: unknown };
+        __store: { getState(): { snapshot: object }; setState(patch: object): void };
+        __answer: () => Promise<object>;
+      };
+      w.__answer = async () => {
+        w.__store.setState({
+          snapshot: { ...w.__store.getState().snapshot, revision: 2, state: w.project.changed, history: { entries: [] } }
+        });
+        return { ok: true, revision: 2, entryId: 'h1' };
+      };
+    });
+    await replaceButton().click();
+    const [{ batch }] = await expect.poll(applied).toHaveLength(1).then(applied);
+    const sent = applyOperations(base, (batch as { operations: Parameters<typeof applyOperations>[1] }).operations).state;
+    expect(['n_call_one', 'n_call_two'].map((id) => (sent.pages[home.id].nodes[id] as { link?: { target: string } }).link?.target)).toEqual(
+      ['+12025550138', '+15550100142']
+    );
+    const still = page.getByTestId('find-result-calls');
+    await expect.poll(() => page.locator('.find-result').innerText()).toContain('1 call link still dials the old number.');
+    await still.getByRole('button', { name: 'Find +15550100142' }).click();
+    await expect.poll(() => page.locator('[data-match]').count()).toBe(1);
+    expect(await page.locator('[data-match]').innerText()).toContain('+15550100142');
   });
 });

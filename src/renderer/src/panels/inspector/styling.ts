@@ -29,6 +29,7 @@ import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
 import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
 import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
+import { columnSizesOps } from '@shared/container-layout';
 
 /**
  * A style edit's history key: changes to one property in a row merge into one Undo step. A focal point and a gradient
@@ -38,6 +39,26 @@ import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
  */
 export const styleKey = (property: string, key: string, value?: StyleValue | null, opts?: StyleSaveOptions) =>
   opts?.ownStep || property === 'objectPosition' || paintsGradient(property, value) ? undefined : key;
+
+/**
+ * The edits an element's own style change brings with it, planned on the project as it is now: column sizes for all
+ * sizes on a split whose columns span its tracks clear those spans, so the columns sit side by side one to a track
+ * (#6505). Saved in the same batch, they are one change and one Undo, sent with the revision they were planned on so
+ * an edit landing first (a column moved away) refuses them rather than clearing a span somewhere else.
+ */
+export function styleChangesWith(
+  owner: OwnerRef,
+  nodeId: string,
+  scope: StyleScope,
+  property: string,
+  value: StyleValue | null,
+  inState?: StyleState
+): { ops: EditOperation[]; revision?: number } {
+  const snap = getState().snapshot;
+  if (!snap?.state || inState || scope !== 'base' || property !== 'gridTemplate') return { ops: [] };
+  const ops = columnSizesOps(snap.state, owner, nodeId, value);
+  return ops.length ? { ops, revision: snap.revision } : { ops };
+}
 
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
 export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });

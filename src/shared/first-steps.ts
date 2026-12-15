@@ -1,5 +1,5 @@
 import type { GraphNode, ProjectState, TokensDoc } from './types';
-import { richTextToPlain, type RichText } from './richtext';
+import { headingText, pageTitles, type PageTitle } from './page-title';
 
 /**
  * Get started (#951): the short list a new Business site opens with under its pages, of what a first-time author does
@@ -42,9 +42,9 @@ export interface FirstStepsStart {
   colorIds: string[];
   colors: string;
   pages: string[];
-  /** The home page's main heading: the first section on it with one. */
+  /** The home page's main heading (homeHeading). */
   heading?: { pageId: string; nodeId: string; prop: string; value: string };
-  /** Every section heading the starter wrote, on any page, so one of them moving up is not a heading written. */
+  /** Every heading the starter wrote, on any page or as an entry's title, so one of them moving up is not a heading written. */
   headings: string[];
 }
 
@@ -80,19 +80,28 @@ export function furtherOutcome(was: FirstStepsOutcome | undefined, now: FirstSte
   return was && OUTCOMES.indexOf(was) > OUTCOMES.indexOf(now) ? was : now;
 }
 
-type Heading = NonNullable<FirstStepsStart['heading']>;
+/** The home page's main heading, and where its words are written (see PageTitle). */
+export type Heading = { pageId: string } & PageTitle;
 
 /**
- * The home page's main heading: the first top-level section on it, in its current order, whose `heading` property has
- * words (an empty optional heading above it never leads), or, for a section with no such property, the first heading
- * element placed straight in its slots, as Insert's Heading arrives in a Section of its own (#3768). With `first`, the
- * first section with a heading at all, emptied or not: where the step goes, so an emptied heading can be written
- * again. Values are the text a visitor reads (see headingText).
+ * The home page's main heading: the first H1 its content shows that has words, wherever the page holds it (pageTitles,
+ * #6420), so a section with a smaller heading, or a label, above it never leads. A page with no H1 at all leads with the
+ * first top-level section, in its current order, whose `heading` property has words (an empty optional heading above it
+ * never leads), or, for a section with no such property, the first heading element placed straight in its slots, as
+ * Insert's Heading arrives in a Section of its own (#3768). With `first`, one emptied counts too: where the step goes,
+ * so it can be written again. Values are the text a visitor reads (see headingText).
  */
 export function homeHeading(state: ProjectState, first = false): Heading | undefined {
   const pageId = state.site.homePageId;
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return undefined;
+  let emptied: PageTitle | undefined;
+  for (const title of pageTitles(state, page)) {
+    if (title.value) return { pageId, ...title };
+    emptied ??= title;
+  }
+  // The page has a title to write: no smaller heading stands in for it.
+  if (emptied) return first ? { pageId, ...emptied } : undefined;
   for (const id of page.rootIds) {
     const node = page.nodes[id];
     const shown = shownHeading(state, node);
@@ -140,23 +149,6 @@ function shownHeading(state: ProjectState, n: GraphNode | undefined): unknown {
   return def && Object.hasOwn(def.properties, 'heading') ? (def.properties.heading.default ?? '') : undefined;
 }
 
-/**
- * A heading as a visitor reads it: its words with the spacing evened out, so a stray space is no change while case and
- * punctuation are. Rich text reads as its plain text.
- */
-export function headingText(value: unknown): string {
-  let text = '';
-  if (typeof value === 'string') text = value;
-  else if (Array.isArray(value)) {
-    try {
-      text = richTextToPlain(value as RichText);
-    } catch {
-      text = '';
-    }
-  }
-  return text.replace(/\s+/g, ' ').trim();
-}
-
 /** What the colour of the site is made of: the colour tokens' own values, the dark palette and which palettes it has. */
 function colorsOf(tokens: TokensDoc, ids: string[]): string {
   const own = Object.fromEntries(ids.filter((id) => Object.hasOwn(tokens.overrides, id)).map((id) => [id, tokens.overrides[id]]));
@@ -166,27 +158,27 @@ function colorsOf(tokens: TokensDoc, ids: string[]): string {
 
 /** The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens. */
 export function firstStepsStart(state: ProjectState, colorIds: string[], baseTokens: TokensDoc = state.tokens): FirstStepsStart {
+  const lead = homeHeading(state);
+  const headings = Object.values(state.pages).flatMap((p) => [
+    ...Object.values(p.nodes)
+      .flatMap((n) => (headingElement(n) ? [n.text] : [shownHeading(state, n)]))
+      .map(headingText),
+    ...[...pageTitles(state, p)].map((t) => t.value)
+  ]);
+  const entries = Object.values(state.collections ?? {}).flatMap((c) => Object.values(c.entries).map((e) => headingText(e.title)));
   return {
     themeId: state.site.themeId,
     colorIds,
     colors: colorsOf(baseTokens, colorIds),
     pages: [...state.site.pageOrder],
-    heading: homeHeading(state),
-    headings: [
-      ...new Set(
-        Object.values(state.pages).flatMap((p) =>
-          Object.values(p.nodes).flatMap((n) =>
-            headingElement(n) ? [headingText(n.text)] : shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]
-          )
-        )
-      )
-    ].filter(Boolean)
+    heading: lead && { pageId: lead.pageId, nodeId: lead.nodeId, prop: lead.prop, value: lead.value },
+    headings: [...new Set([...headings, ...entries])].filter(Boolean)
   };
 }
 
 /**
- * Where the heading step goes: the section that leads the home page now, in its current order (the author may have
- * added one above the starter's hero, replaced it, or chosen another home page), even with its heading emptied.
+ * Where the heading step goes: the heading that leads the home page now (the author may have added one above the
+ * starter's hero, replaced it, or chosen another home page), even emptied.
  */
 export function headingTarget(state: ProjectState): Heading | undefined {
   return homeHeading(state, true);
@@ -198,7 +190,7 @@ export function headingTarget(state: ProjectState): Heading | undefined {
  */
 export function firstStepsDone(state: ProjectState, record: FirstStepsRecord, visitors = false): Record<FirstStepId, boolean> {
   const { start } = record;
-  // Written: the home page's main heading has words, and they are none of the headings the starter wrote.
+  // Written: the home page's main heading has words, and they are none the starter wrote as a heading or a post's title.
   const now = homeHeading(state);
   const heading = !!now && !!now.value && now.value !== start.heading?.value && !start.headings.includes(now.value);
   const known = new Set(start.pages);

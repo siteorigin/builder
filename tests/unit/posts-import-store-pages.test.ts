@@ -320,7 +320,10 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
       { label: 'My account', link: { type: 'url', target: 'https://riverside.example/my-account/' }, sub: false },
       { label: 'Gift guide', link: { type: 'page', target: guide }, sub: false }
     ]);
-    const ops = [...planOperations(selectPlan(plan, 'skip'), new Map()), ...menuOperations(state, { header: main.storeRows!.header })];
+    const ops = [
+      ...planOperations(selectPlan(plan, 'skip'), new Map()),
+      ...menuOperations(state, [{ part: 'header', rows: main.storeRows!.header! }])
+    ];
     const after = applyOperations(state, ops).state;
     expect((headerMenu(after)!.node.props.links as Array<{ label: string; link: unknown }>).map((l) => [l.label, l.link])).toEqual([
       ['Shop', { type: 'url', target: 'https://riverside.example/shop/' }],

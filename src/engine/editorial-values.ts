@@ -6,7 +6,7 @@
  */
 import type { EditorialLink, EditorialRichText, EditorialRun, ImageRef, ImageSource } from '@shared/editorial/content';
 import type { ImageValue, LinkValue } from '@shared/types';
-import type { RichBlock, RichSpan, RichText } from '@shared/richtext';
+import { blockId, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 
 /** The library picture a picture of a submission is, by its source: null when it names none the library has. */
 export type ResolveImage = (source: ImageSource) => string | null;
@@ -58,6 +58,7 @@ export function toEditorialRun(spans: readonly RichSpan[]): EditorialRun {
       ...(s.strong ? { strong: true } : {}),
       ...(s.em ? { em: true } : {}),
       ...(s.code ? { code: true } : {}),
+      ...(s.id ? { id: s.id } : {}),
       ...(link ? { link } : {})
     };
   });
@@ -70,6 +71,7 @@ export function fromEditorialRun(run: EditorialRun): RichSpan[] {
     ...(s.strong ? { strong: true } : {}),
     ...(s.em ? { em: true } : {}),
     ...(s.code ? { code: true } : {}),
+    ...(s.id ? { id: s.id } : {}),
     ...(s.link ? { link: fromEditorialLink(s.link) } : {})
   }));
 }
@@ -117,7 +119,12 @@ export function toEditorialRichText(blocks: RichText): EditorialRichText {
           ...(b.start !== undefined ? { start: b.start } : {})
         };
       default:
-        return { type: b.type, spans: toEditorialRun(b.spans), ...(b.lang !== undefined ? { lang: b.lang } : {}) };
+        return {
+          type: b.type,
+          spans: toEditorialRun(b.spans),
+          ...(b.lang !== undefined ? { lang: b.lang } : {}),
+          ...(blockId(b) ? { id: blockId(b) } : {})
+        };
     }
   });
 }
@@ -150,7 +157,12 @@ export function fromEditorialRichText(blocks: EditorialRichText, resolve: Resolv
           ...(b.start !== undefined ? { start: b.start } : {})
         };
       default:
-        return { type: b.type, spans: fromEditorialRun(b.spans), ...(b.lang !== undefined ? { lang: b.lang } : {}) };
+        return {
+          type: b.type,
+          spans: fromEditorialRun(b.spans),
+          ...(b.lang !== undefined ? { lang: b.lang } : {}),
+          ...(b.id ? { id: b.id } : {})
+        };
     }
   });
 }

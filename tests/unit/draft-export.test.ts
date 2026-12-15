@@ -10,6 +10,7 @@ import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { icoImages } from './ico';
 import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
+import type { EditOperation } from '@shared/ops';
 
 const env = vi.hoisted(() => ({ userData: '', dialogs: 0, pick: null as null | (() => Promise<string>), builds: 0 }));
 vi.mock('electron', () => ({
@@ -104,7 +105,7 @@ async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
   // The preview runtime is not under test here.
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -158,6 +159,36 @@ describe('exporting a project with a draft', () => {
     expect(existsSync(join(dir, 'src/routes/winter/+page.svelte'))).toBe(true);
     expect(existsSync(join(dir, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(true);
     expect(c.snapshot()!.state.pages.pg_winter01.draft).toBe(true);
+  });
+
+  it('#6504: calls scheduled entries what they are in the editable project’s notes, not drafts', async () => {
+    const dir = temp('project');
+    const scheduled = (entryId: string, title: string): EditOperation => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId,
+      title,
+      draft: false,
+      publishAt: '2999-01-01T09:00:00Z'
+    });
+    const state = applyOperations(createStarterState('business', 'Bookshop', false), [
+      { type: 'collection.create', collectionId: 'posts' },
+      scheduled('en_spring01', 'Spring stock'),
+      scheduled('en_summer01', 'Summer stock')
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    mkdirSync(join(dir, 'static/blog/spring-stock'), { recursive: true });
+    writeFileSync(join(dir, 'static/blog/spring-stock/index.html'), '<p>An older copy</p>');
+    const c = await open(dir);
+    const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(r.ok).toBe(true);
+    expect(r.warnings).toContainEqual(
+      expect.stringMatching(/^The scheduled entries (Spring|Summer) stock and (Spring|Summer) stock are kept in the project/)
+    );
+    expect(r.warnings).toContain(
+      'static/blog/spring-stock/index.html is served at /blog/spring-stock/, the address of the scheduled entry Spring stock, so a build of the exported project publishes it there. Remove or move the file before building.'
+    );
+    expect(r.warnings.filter((w) => /draft/i.test(w))).toEqual([]);
   });
 
   it('#4213: names a collection index it delivers with no published entry on it, until an entry is published', async () => {
@@ -1297,9 +1328,12 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
     expect(await centre(readFileSync(join(dir, 'static/icon-512.png')))).toEqual([0, 0, 255]);
-    // Replaced in place with no document changing, and exported straight away.
-    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), await square('#ff0000'));
+    // Replaced in place with no document changing: the export waits until the author keeps the new picture (#6386).
+    const red = await square('#ff0000');
+    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), red);
     const dest = join(temp('out'), 'site');
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, assetId: 'as_logo' });
+    expect(await c.locateAsset('as_logo', join(dir, 'static/assets/logo-1a2b3c4d.png'))).toMatchObject({ ok: true });
     expect((await c.buildStaticTo(dest)).ok).toBe(true);
     for (const f of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png'])
       expect(await centre(readFileSync(join(dest, f)))).toEqual([255, 0, 0]);
@@ -1307,9 +1341,7 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
       Array(3).fill([255, 0, 0])
     );
     // The tab's own favicon is the picture itself, which the website keeps.
-    expect(readFileSync(join(dest, 'assets/logo-1a2b3c4d.png')).equals(readFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png')))).toBe(
-      true
-    );
+    expect(readFileSync(join(dest, `assets/logo-${sha(red).slice(0, 8)}.png`)).equals(red)).toBe(true);
   }, 30_000);
 });
 

@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { ProviderId } from '@shared/api';
 import type { BundledModelStatus } from '@shared/personalize';
-import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import {
   STARTUP_CHAT_TEXT_MAX,
   type StartupChatAssistantMessage,
@@ -30,8 +30,7 @@ import {
 } from '@shared/startup-chat';
 import { providerLabel } from '@shared/turn-model';
 import { localServerKey } from '@shared/local';
-import { api, refreshProviders, setState, toast, useStore } from '../store';
-import { setAiFeatures } from '../lib/ai-switch';
+import { api, refreshProviders, setState, useStore } from '../store';
 import { useI18n } from '../lib/i18n';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
@@ -52,6 +51,7 @@ import {
 } from '../lib/startup-model-picker';
 import { Md } from '../panels/chat/Markdown';
 import { Steps } from '../panels/chat/TurnParts';
+import { AiSetup } from '../panels/chat/AiSetup';
 import { sizeToFit } from '../panels/chat/layout';
 import type { ChosenDesign } from '../lib/design-gallery-state';
 import { RecommendedDesigns } from './RecommendedDesigns';
@@ -202,14 +202,6 @@ export function StartupFinder({
     focusBox();
   };
   const useFreeTier = () => choose({ provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id });
-  const turnAiOff = () =>
-    void setAiFeatures(false).then((saved) => {
-      if (saved)
-        toast('AI features are off. Turn them back on in App settings › AI assistant.', 'info', {
-          label: 'Undo',
-          run: () => void setAiFeatures(true)
-        });
-    });
   // The local server checked again: its models listed, which says whether it answers now.
   const checkAgain = async () => {
     setChecking(true);
@@ -348,7 +340,10 @@ export function StartupFinder({
         onClick={(e) => openMenu(e.currentTarget)}
         onKeyDown={menuKeys}
       >
-        <span className="label">{targetText}</span>
+        {/* The free tier by the name it was chosen by, as the editor's composer shows it (#6137); its model is in the tooltip. */}
+        <span className="label">
+          {target?.kind === 'model' && target.provider === 'siteorigin' ? providerLabel('siteorigin') : targetText}
+        </span>
         <ChevronDown className="caret" aria-hidden="true" />
       </button>
     </Tooltip>
@@ -362,71 +357,42 @@ export function StartupFinder({
     if (!setupNeeded) setKeepBox(false);
   }, [setupNeeded]);
   const empty = turns === 0;
-  // Nothing set up yet: the ways to set a model up, as the editor's chat offers them (`.chat-connect-start`), but as
-  // the pane's second choice rather than its first: beside Welcome's designs and Themes', choosing a design is the one
-  // primary action, so setting up the AI that helps choose takes outlined buttons.
-  const connect = setupNeeded && (
-    <div className="chat-connect-start finder-connect">
-      {another ? (
-        <>
-          <button
-            type="button"
-            className="btn connected-model"
-            {...menu.triggerProps()}
-            onClick={(e) => openMenu(e.currentTarget)}
-            onKeyDown={menuKeys}
-          >
-            <Cpu aria-hidden="true" /> Choose another model <ChevronDown className="caret" aria-hidden="true" />
-          </button>
-          <button type="button" className="btn" onClick={() => openSettings()}>
-            <KeyRound aria-hidden="true" /> Connect a provider
-          </button>
-        </>
-      ) : freeTier ? (
-        <>
-          <button
-            type="button"
-            className="btn"
-            aria-describedby={freeTier.serviceCheck?.ok === false ? `${id}-free-problem ${id}-free-note` : `${id}-free-note`}
-            onClick={useFreeTier}
-          >
-            <Sparkles aria-hidden="true" /> Use free SiteOrigin AI
-          </button>
-          {freeTier.serviceCheck?.ok === false && (
-            <p className="chat-free-tier-note" id={`${id}-free-problem`}>
-              <CircleAlert aria-hidden="true" /> {freeTier.serviceCheck.message}
-            </p>
-          )}
-          <p className="chat-free-tier-note" id={`${id}-free-note`}>
-            {freeTier.disclosure ?? SITEORIGIN_AI_DISCLOSURE}
-          </p>
-          <button type="button" className="btn" onClick={() => openSettings()}>
-            <KeyRound aria-hidden="true" /> Connect a provider
-          </button>
-        </>
-      ) : (
+  // Nothing set up yet: the editor chat's own setup (#6137), the same two ways and the same confirm step, but as the
+  // pane's second choice rather than its first: beside Welcome's designs and Themes', choosing a design is the one primary
+  // action, so setting up the AI that helps choose takes outlined buttons. With a model set up elsewhere, switching to it
+  // leads instead.
+  const connect =
+    setupNeeded &&
+    (another ? (
+      <div className="chat-connect-start finder-connect">
+        <button
+          type="button"
+          className="btn connected-model"
+          {...menu.triggerProps()}
+          onClick={(e) => openMenu(e.currentTarget)}
+          onKeyDown={menuKeys}
+        >
+          <Cpu aria-hidden="true" /> Choose another model <ChevronDown className="caret" aria-hidden="true" />
+        </button>
         <button type="button" className="btn" onClick={() => openSettings()}>
           <KeyRound aria-hidden="true" /> Connect a provider
         </button>
-      )}
-      <p className="chat-byok-note">
-        {freeTier
-          ? 'Or use your own OpenAI or Anthropic key, or a model that runs on this computer. OpenAI and Anthropic bill your account for what you use, not SiteOrigin. A model that runs on this computer has no usage charges.'
-          : 'Use your own OpenAI or Anthropic key, or a free model that runs on this computer. Hosted providers bill your account for what you use, not SiteOrigin.'}{' '}
-        <button type="button" className="link-btn" onClick={() => openSettings('local')}>
-          Set up a local server
-        </button>
-      </p>
-      {!another && (
-        <p className="chat-off-choice">
-          Working without AI?{' '}
-          <button type="button" className="link-btn" onClick={turnAiOff}>
-            Turn off AI features
-          </button>
-        </p>
-      )}
-    </div>
-  );
+      </div>
+    ) : (
+      <div className="finder-connect">
+        <AiSetup
+          id={`${id}-setup`}
+          // In the empty column it is the heading too; under a conversation, the buttons take the composer's place.
+          title={empty ? 'Get help choosing a design' : undefined}
+          detail={empty ? 'Describe your site and the AI suggests designs to start from.' : undefined}
+          freeTier={freeTier}
+          primary={false}
+          onUseFree={useFreeTier}
+          onOwnKey={() => openSettings()}
+          disabled={covered}
+        />
+      </div>
+    ));
 
   return (
     // Over the pane, Escape hides the finder once a menu or tooltip in it has had the key. Beside the pane it is part of the
@@ -484,14 +450,17 @@ export function StartupFinder({
         {empty && (
           // The starters sit just above the box they fill, as the editor chat's do, the heading still at the top.
           <div className={`chat-empty finder-empty${setupNeeded ? '' : ' composing'}`}>
-            <div className="chat-empty-head">
-              <h3>{setupNeeded ? (another ? 'Choose another model' : 'Get help choosing a design') : 'Describe the site you want'}</h3>
-              <p>
-                {setupNeeded
-                  ? 'Connect an AI model, then describe the site you want and it suggests designs to start from.'
-                  : 'The AI looks through every theme’s designs and suggests a few that fit. You can preview each before starting a site.'}
-              </p>
-            </div>
+            {/* Setting up, the setup holds the heading, so its confirm step takes the heading's place. */}
+            {!(setupNeeded && !another) && (
+              <div className="chat-empty-head">
+                <h3>{setupNeeded ? 'Choose another model' : 'Describe the site you want'}</h3>
+                <p>
+                  {setupNeeded
+                    ? 'Connect an AI model, then describe the site you want and it suggests designs to start from.'
+                    : 'The AI looks through every theme’s designs and suggests a few that fit. You can preview each before starting a site.'}
+                </p>
+              </div>
+            )}
             {/* Starters fill the box, as the editor chat's do; once something is written they step aside rather than replace it. */}
             {!setupNeeded && !draft.trim() && (
               <div className="suggestions" role="group" aria-labelledby={`${id}-starters`}>

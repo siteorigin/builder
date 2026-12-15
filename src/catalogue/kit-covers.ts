@@ -11,7 +11,7 @@
  *
  * Like catalogue-index.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
-import type { CatalogueOffers, CataloguePicture } from './catalogue-index';
+import type { CatalogueCover, CatalogueOffers, CataloguePicture } from './catalogue-index';
 import type { CoverViewport, KitCover } from './content';
 
 /** One width a catalogue picture is published in: its own digest, and how many pixels wide it is. */
@@ -118,6 +118,44 @@ export function catalogueKitCovers(
       }
     ];
   });
+}
+
+/**
+ * Of each of a theme's kits, the pages that tell it from the others (#5807): past its Home, the ones no other kit of the
+ * theme has, that it has a desktop cover of (`covered`), in its order. `kits` are the keys of each kit's pages, Home first.
+ */
+export function ownPages(kits: readonly (readonly string[])[], covered: (kit: number, page: string) => boolean): string[][] {
+  return kits.map((keys, i) =>
+    keys
+      .slice(1)
+      .filter((key) => !kits.some((other, j) => j !== i && other.includes(key)))
+      .filter((key) => covered(i, key))
+  );
+}
+
+/**
+ * The covers a gallery opens with, which the index lists for a release whose pictures are in a previews file (#5877): of
+ * each kit, on a desktop, the cover its card shows (its Home, else the first page that has one; in its own style, else in
+ * the first of the theme's that has any) and the first page of its own (ownPages), which Welcome pictures it by beside its
+ * theme's other kits; and on a phone, its Home (else the first page that has one). Three covers a kit, however many pages
+ * and styles it has.
+ */
+export function openingCovers({
+  siteKits,
+  styleVariations,
+  covers
+}: Pick<CatalogueOffers, 'siteKits' | 'styleVariations' | 'covers'>): CatalogueCover[] {
+  const at = (kit: string, page: string, viewport: CoverViewport, variation?: string) =>
+    covers.find((c) => c.kit === kit && c.page === page && c.viewport === viewport && c.variation === variation);
+  const keys = siteKits.map((k) => [k.home, ...k.pages.map((p) => p.key).filter((key) => key !== k.home)]);
+  const own = ownPages(keys, (kit, page) => !!at(siteKits[kit].id, page, 'desktop'));
+  const opens = siteKits.flatMap((kit, i) => {
+    const desktop = (style?: string) => keys[i].map((page) => at(kit.id, page, 'desktop', style)).find(Boolean);
+    const style = [undefined, ...styleVariations.map((v) => v.id)].find((s) => desktop(s));
+    const phone = keys[i].map((page) => at(kit.id, page, 'phone', style)).find(Boolean);
+    return [desktop(style), own[i][0] && at(kit.id, own[i][0], 'desktop'), phone];
+  });
+  return covers.filter((c) => opens.includes(c));
 }
 
 /** An installed kit as its covers are worked out: its ID, its style, its pages and the covers its release carries. */

@@ -187,6 +187,22 @@ describe.skipIf(!browserInstalled)('an entry’s details in the Inspector beside
     expect(between).toBeLessThan(80);
   });
 
+  it('leaves a Mac’s Control-E to the field being written in, and opens Publish on Command-E (#6524)', async () => {
+    await open();
+    const modal = () => inPage<string | null>(`return window.__store.getState().modal?.kind ?? null;`);
+    await details().getByRole('button', { name: 'Post details' }).click();
+    for (const field of ['#editor-dock [data-entry-field="excerpt"] textarea', '.post-page .post-title-input', '.post-page .post-body']) {
+      await page!.locator(field).click();
+      await page!.keyboard.press('Control+e');
+      await page!.keyboard.press('Control+k');
+      expect(await modal(), field).toBeNull();
+      expect(await page!.getByRole('dialog').count(), field).toBe(0);
+    }
+    await page!.locator('.post-page .post-title-input').click();
+    await page!.keyboard.press('Meta+e');
+    await expect.poll(modal).toBe('export');
+  });
+
   /** Whether an edit of `entryId`'s address to `slug` has been sent to the project. */
   const sentSlug = (entryId: string, slug: string) =>
     inPage<boolean>(

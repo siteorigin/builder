@@ -11,7 +11,7 @@ import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirec
 import { readIfExists, toJson } from './fsutil';
 import { DOC_DIR, foreignFormat, ProjectFormatError } from './documents';
 import { heldAsMedia } from './versions';
-import type { HistoryEntry, HistoryFile, PendingNotes } from './session-types';
+import type { HistoryEntry, HistoryFile, PendingNotes, RunMarker } from './session-types';
 import type { ToolError } from '@shared/ops';
 import type { FileText } from '@shared/api';
 import { type ComponentDefinition, GENERATOR_VERSION, type ProjectState } from '@shared/types';
@@ -21,6 +21,12 @@ import { formatRefusal } from '@shared/format';
 import { join } from 'node:path';
 
 export const LOCAL_DIR = '.siteorigin';
+
+/**
+ * In LOCAL_DIR: a save finished for a crash is owed an automatic backup (#6494). Written before the journal that showed
+ * it goes, and removed once the backup owed is on this computer's record, so a crash between the two leaves it owed.
+ */
+export const BACKUP_OWED = 'backup-owed.json';
 
 /** The generated manifest's text for these claims, as writeManifest writes it: the files in order of their paths. */
 export function manifestText(files: Record<string, string>, pending?: Record<string, string>): string {
@@ -61,13 +67,12 @@ export const writtenByHand = (path: string) =>
 export const UNSETTLED =
   'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
-/** Why a project opens read-only with History's file there but unreadable just then (#6424): denied, failing or emptied. */
+/** Said as a project opens with History's file there but unreadable just then (#6424): denied, failing or emptied. */
 export const HISTORY_UNREADABLE =
-  'History could not be read as the project opened, so it is open read-only and every step in it was kept. Once its file in the .siteorigin folder can be read, open the project again to edit it.';
+  'History could not be read as the project opened, so earlier steps can’t be undone for now. It was left as it is: open the project again once it can be read to get them back. Changes you make until then can be undone only until the project closes.';
 
-/** Why a change wasn't saved in a project opened without History's file, once that file is back (#6424). */
-export const HISTORY_RETURNED =
-  'History’s file came back while the project was open, so your edit was not saved over it: it may hold every earlier step. Close the project and open it again to carry on.';
+export const HISTORY_BEHIND =
+  'History opened as an earlier list than the one last saved, perhaps while a sync catches up, so its latest steps can’t be undone for now. It was left as it is: open the project again once the sync has finished to get them back. Changes you make until then can be undone only until the project closes.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
@@ -76,10 +81,11 @@ export const PAGE_DOC = new RegExp(`^${DOC_DIR}/pages/([^/]+)\\.json$`);
 
 /**
  * The manifest's fields saved outside History: how the working copy opens for editing (Content mode, #2403), whether
- * its writer updates the live site (#3069), and the project's own name (#4144). A step is told apart from the manifest it left without them, and puts back
+ * its writer updates the live site (#3069), the project's own name (#4144), and the marks of the kit's entries (#6443),
+ * which only gain how an entry a step rewrote reads, for whichever version of the site is restored later. A step is told apart from the manifest it left without them, and puts back
  * a manifest that keeps them as they are now, so turning one on never stops an earlier rename being undone.
  */
-export const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive', 'workingCopyName'] as const;
+export const OUTSIDE_HISTORY = ['editingMode', 'publishPostsLive', 'workingCopyName', 'starterEntries'] as const;
 
 export const historyManifest = (text: string): Record<string, unknown> => {
   const m = JSON.parse(text) as Record<string, unknown>;
@@ -113,48 +119,11 @@ export class DiskConflictError extends Error {
   }
 }
 
-/** History's file came back while a project opened without one is open (#6424): a change is never saved over it. */
-export class HistoryReturnedError extends DiskConflictError {
-  constructor() {
-    super(join(LOCAL_DIR, 'history', 'history.json'), true);
-    this.message = HISTORY_RETURNED;
-  }
-}
-
-/** What a session knows of History's file when it opened without one (#6424, listCameBack). */
-export interface ListHost {
-  /** The versions in History's store as the project opened with no History file, or null when it opened with one. */
-  readonly storedUnlisted: ReadonlySet<string> | null;
-  /** History's file as this session last wrote it (stampOf), or null before it has. */
-  listStamp: string | null;
-  local: (...parts: string[]) => string;
-}
-
-/** A file told apart from any other put in its place, or null when there is none. */
-async function stampOf(path: string): Promise<string | null> {
-  try {
-    const s = await fs.stat(path);
-    return `${s.ino}:${s.size}:${s.mtimeMs}`;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw e;
-  }
-}
-
 /**
- * Whether History's file is there and not as this session wrote it, in a session that opened without one (#6424): a
- * list moved away and put back while the project is open, which may hold every earlier step, so it is never written over.
+ * An entry (`path`) found in a collection's folder as a save was about to remove the collection's settings (#6486):
+ * added outside the app after the save read the project. The settings stay, and finishing the save keeps them.
  */
-export async function listCameBack(session: ListHost): Promise<boolean> {
-  if (!session.storedUnlisted) return false;
-  const now = await stampOf(session.local('history', 'history.json')).catch(() => 'unknown');
-  return now !== null && now !== session.listStamp;
-}
-
-/** Note History's file as this session just wrote it, in a session that opened without one (listCameBack). */
-export async function listWritten(session: ListHost): Promise<void> {
-  if (session.storedUnlisted) session.listStamp = await stampOf(session.local('history', 'history.json')).catch(() => null);
-}
+export class EntryArrivedError extends DiskConflictError {}
 
 /** Validation codes that make a project unsafe to generate from. */
 export const FATAL_CODES = new Set([
@@ -251,14 +220,42 @@ export const foreignJournal = (version: number) =>
  */
 export async function assertKnownRollback(dir: string) {
   const marker = await readIfExists(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'));
-  let paths: unknown;
+  // One that does not read as a whole record is never rolled back: recovery leaves the run unfinished (#6529).
+  const run = marker === null ? null : runMarkerOf(marker);
+  if (run) await assertKnownRollbackOf(dir, run);
+}
+
+/**
+ * An AI run's marker (RunMarker) as `text` holds it, or null when it is not a whole one: empty, cut short, or not the
+ * shape the app writes. The app only ever replaces it whole, so a marker that reads so was read short or is damaged,
+ * never a run with nothing to roll back (#6529).
+ */
+export function runMarkerOf(text: string): RunMarker | null {
+  let run: unknown;
   try {
-    paths = marker ? (JSON.parse(marker) as { paths?: unknown } | null)?.paths : undefined;
+    run = JSON.parse(text);
   } catch {
-    return; // recovery discards an unreadable marker
+    return null;
   }
-  if (!paths || typeof paths !== 'object') return;
-  for (const [path, d] of Object.entries(paths as Record<string, { before?: unknown } | null>)) {
+  // Each file names the version from before the run and its latest (a stored version's hash, or null for none).
+  const version = (h: unknown) => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
+  const entries = (v: unknown) =>
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.values(v).every(
+      (d: { before?: unknown; after?: unknown; written?: unknown } | null) =>
+        !!d && typeof d === 'object' && version(d.before) && version(d.after) && (d.written === undefined || Array.isArray(d.written))
+    );
+  if (!run || typeof run !== 'object' || Array.isArray(run)) return null;
+  const r = run as { id?: unknown; paths?: unknown; files?: unknown };
+  if (typeof r.id !== 'string' || !entries(r.paths) || (r.files !== undefined && !entries(r.files))) return null;
+  return run as RunMarker;
+}
+
+/** Refuse rolling back `run` when it would write a document of another format (assertKnownRollback). */
+export async function assertKnownRollbackOf(dir: string, run: RunMarker) {
+  for (const [path, d] of Object.entries(run.paths as Record<string, { before?: unknown } | null>)) {
     const blob = d?.before;
     if (typeof blob !== 'string' || !/^[a-f0-9]{64}$/.test(blob)) continue;
     const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));

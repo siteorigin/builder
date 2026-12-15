@@ -6,9 +6,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { IPC } from '@shared/ipc-contract';
+import { mainSource } from './helpers/main-source';
 
 const preload = readFileSync('src/preload/index.ts', 'utf8');
-const main = readFileSync('src/main/index.ts', 'utf8');
+const main = mainSource();
 
 describe('the client review’s IPC', () => {
   it.each([

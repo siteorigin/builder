@@ -478,8 +478,11 @@ let actions: {
   chromeCodeText: (
     texts: Array<{ ctx: string; node: string; items: string; bind: string; rich: boolean }>
   ) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
+  holdTextHit: (desc: { ctx: string; node: string; items: string; bind?: string } | null) => void;
+  heldCodeText: (ref: unknown) => { desc: Record<string, unknown>; code: CodeTextTarget } | null;
 };
 let setState: (p: Record<string, unknown>) => void;
+let store: { showLayer: (ref: unknown) => void; getState: () => { showSelection: number } };
 
 function refresh<T>(r: T): T {
   setState({
@@ -503,7 +506,8 @@ describe('typing over a code component’s marked text', () => {
   beforeEach(async () => {
     vi.stubGlobal('window', { builder: bridge });
     actions = await load('../../src/renderer/src/lib/actions');
-    ({ setState } = await load('../../src/renderer/src/store'));
+    store = await load('../../src/renderer/src/store');
+    ({ setState } = store as unknown as { setState: typeof setState });
     const dir = mkdtempSync(join(tmpdir(), 'so-code-text-'));
     dirs.push(dir);
     const made = services();
@@ -646,5 +650,83 @@ describe('typing over a code component’s marked text', () => {
     // Nor is one begun while a component is edited everywhere, where a double-click types over none either.
     setState({ definitionMode: { definitionId: 'x' } });
     expect(actions.chromeCodeText(texts)).toBeNull();
+  });
+
+  it('begins Edit text on the words a press landed on as it selected the section, not its heading (#6360)', () => {
+    const section = { owner, instancePath: [], nodeId: node };
+    const pressed = (id: string) => ({ ctx: `page:${owner.id}`, node, items: '', bind: `features.title#${id}` });
+    const later = { desc: pressed(ids[1]), code: target(`features.title#${ids[1]}`) };
+    // A press on a later card's title selects the whole section: Edit text begins on that title.
+    setState({ selection: section });
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(section)).toEqual(later);
+    // Only for the selection the press made.
+    expect(actions.heldCodeText({ ...section, nodeId: 'other' })).toBeNull();
+    // The card moved to the front of the list is still the card pressed.
+    const reordered = structuredClone(session.state);
+    (reordered.pages[owner.id].nodes[node] as InstanceNode).props.features = [
+      ...((reordered.pages[owner.id].nodes[node] as InstanceNode).props.features as unknown[])
+    ].reverse() as never;
+    setState({
+      snapshot: {
+        state: reordered,
+        revision: session.revision + 1,
+        history: session.historyInfo(),
+        workspaceKey: opening,
+        aiBusy: false,
+        dir: 'project'
+      } as unknown as ProjectSnapshot
+    });
+    expect(actions.heldCodeText(section)).toEqual(later);
+    // A card no longer there leaves the section's own first text to Edit text.
+    const removed = structuredClone(session.state);
+    (removed.pages[owner.id].nodes[node] as InstanceNode).props.features = [
+      ((removed.pages[owner.id].nodes[node] as InstanceNode).props.features as unknown[])[0]
+    ] as never;
+    setState({
+      snapshot: {
+        state: removed,
+        revision: session.revision + 2,
+        history: session.historyInfo(),
+        workspaceKey: opening,
+        aiBusy: false,
+        dir: 'project'
+      } as unknown as ProjectSnapshot
+    });
+    expect(actions.heldCodeText(section)).toBeNull();
+    refresh(null);
+    expect(actions.heldCodeText(section)).toEqual(later);
+    // Another selection lets the press go: the section selected again (from Layers, say) begins on its heading (#4948).
+    setState({ selection: { ...section, nodeId: 'other' } });
+    setState({ selection: section });
+    expect(actions.heldCodeText(section)).toBeNull();
+    // As does the same section picked again in Layers, with no other selection between.
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(section)).toEqual(later);
+    // Shown again where it is, as another preview width does, it is still the press's selection.
+    setState({ showSelection: store.getState().showSelection + 1 });
+    expect(actions.heldCodeText(section)).toEqual(later);
+    store.showLayer({ ...section });
+    expect(actions.heldCodeText(section)).toBeNull();
+    // Words of a placement in the selected one's slot are not the selection's own.
+    const outer = { ...section, nodeId: 'other' };
+    setState({ selection: outer });
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(outer)).toBeNull();
+    // Those of the placement one of its own parts is selected in are.
+    const part = { owner, instancePath: [node], nodeId: 'card', partId: 'card' };
+    setState({ selection: part });
+    actions.holdTextHit(pressed(ids[1]));
+    expect(actions.heldCodeText(part)).toEqual(later);
+    setState({ selection: section });
+    // So does a press that lands on no marked text.
+    actions.holdTextHit(pressed(ids[0]));
+    expect(actions.heldCodeText(section)?.code).toEqual(target(`features.title#${ids[0]}`));
+    actions.holdTextHit(null);
+    expect(actions.heldCodeText(section)).toBeNull();
+    // Nor while a component is edited everywhere.
+    actions.holdTextHit(pressed(ids[0]));
+    setState({ definitionMode: { definitionId: 'x' } });
+    expect(actions.heldCodeText(section)).toBeNull();
   });
 });

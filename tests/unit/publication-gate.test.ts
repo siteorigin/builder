@@ -332,6 +332,27 @@ describe('publication gate', () => {
       expect(vite.messages()).toHaveLength(1);
     });
 
+    it('passes on a change of unchanged bytes it is told is news, as the preview’s shop view switching is (#6474)', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      // A report of the same bytes a moment later is taken for a repeat.
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(1);
+      // Told it is news, while another save is held: Vite is to read the module again, so the report waits with the
+      // batch and reaches it.
+      gate.hold('2');
+      gate.news(file('src/lib/A.svelte'));
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      gate.release('2', []);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 20);
+      expect(vite.messages()).toHaveLength(2);
+    });
+
     it('passes on a change made after the one it reported, and one long after', async () => {
       const gate = createPublicationGate({ root, ignored: () => false });
       const vite = knowing(gate);

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { editorBackground, editorScheme, knownAppearance } from '@shared/appearance';
+import { mainSource } from './helpers/main-source';
 
 function rendererCssFiles(dir = 'src/renderer/src'): string[] {
   const out: string[] = [];
@@ -36,7 +37,7 @@ describe('editor appearance', () => {
 
   it('leaves Electron following this computer, so the preview’s color scheme is a visitor’s', () => {
     // Setting Electron's theme forces prefers-color-scheme on every page, the website preview included.
-    const main = readFileSync('src/main/index.ts', 'utf8');
+    const main = mainSource();
     expect(main).not.toMatch(/themeSource\s*=/);
     const allCss = rendererCssFiles()
       .map((f) => readFileSync(f, 'utf8'))

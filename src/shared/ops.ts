@@ -78,7 +78,7 @@ import {
   AUTHOR_URL,
   ENTRY_AUTHORS
 } from './authors';
-import { WORDPRESS_MIGRATION_BATCH } from './wordpress-migration';
+import { MIGRATION_CLEANUPS, WORDPRESS_MIGRATION_BATCH } from './wordpress-migration';
 
 /**
  * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
@@ -1272,12 +1272,18 @@ export const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
+  assetId: z
+    .string()
+    .optional()
+    .describe(
+      'A document in Assets (a PDF, say), by ID: visitors get its file, whichever one it has then, and the website ships it. Always sent as temporary (302).'
+    ),
   to: z
     .string()
     .max(REDIRECT_PATH_MAX)
     .optional()
     .describe(
-      'Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.'
+      'Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). Or the address of a document in Assets now ("/assets/fees-1a2b3c4d.pdf"), kept as that document. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.'
     )
 };
 
@@ -1300,6 +1306,63 @@ export const CODE_PROPERTIES_HELP =
   'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included). A property may have rules: [{ effect: "show" | "hide" | "required", when: { prop, equals } or { axis, equals } }], which show its Content field only while one show rule holds, hide it while a hide rule holds, or require it while a required rule holds, testing a choice or yes/no property’s value or a variant axis’s option; and a boolean, enum or number property conditionalDefaults: [{ when, value }], the first that holds being the default a placement without its own value shows.';
 /** How code draws a table property (#3444, #3453): left out of a focused run's component.createCode, which has no room for it. */
 export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
+
+/** The variant options a part variable or a handle belongs to (VariantMatch). */
+const VARIANT_MATCH = z
+  .record(z.string(), z.array(z.string()).min(1))
+  .optional()
+  .describe('The variant options it belongs to, by axis. Left out: every one.');
+/** A part variable as component.setPartVariable declares it; what it may hold is shared/part-variables.ts's to say. */
+const PART_VARIABLE = z
+  .object({
+    css: z.string().max(60).describe('The CSS custom property its <style> sets and reads: --copy-share.'),
+    kind: z.literal('number'),
+    label: z.string().min(1).max(60),
+    description: z.string().max(300).optional(),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().optional().describe('1 when left out.'),
+    default: z.number().describe('What its <style> sets.'),
+    presets: z
+      .array(z.object({ value: z.number(), label: z.string().min(1).max(60) }).strict())
+      .max(12)
+      .optional(),
+    variants: VARIANT_MATCH
+  })
+  .strict();
+/** The canvas handle bound to that variable: its part and variable are the operation's own. */
+const VARIABLE_HANDLE = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('split'),
+      label: z.string().min(1).max(60),
+      between: z.array(z.string()).length(2).describe('The two parts side by side; the value is the first one’s shares.'),
+      of: z.number().int().describe('How many shares they divide, 2 to 24.'),
+      sizing: z
+        .enum(['tracks', 'space'])
+        .describe(
+          'tracks: the part is a grid and the first covers round(tracks × value / of) tracks. space: they share the row after its gap.'
+        ),
+      variants: VARIANT_MATCH
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('edge'),
+      label: z.string().min(1).max(60),
+      edgePart: z.string().optional().describe('The part whose side is dragged, when not partId.'),
+      edge: z.enum(['top', 'bottom', 'left', 'right']),
+      grows: z.enum(['up', 'down', 'left', 'right']).describe('The way a drag across that side makes the value larger.'),
+      variants: VARIANT_MATCH
+    })
+    .strict()
+]);
+const CLEAR_VALUES = z
+  .boolean()
+  .optional()
+  .describe(
+    'true drops the values placements set that the change leaves no place for. Without it such a change is refused, naming them: ask the user first.'
+  );
 
 export const OPERATION_SCHEMAS = {
   'page.create': z
@@ -1337,6 +1400,13 @@ export const OPERATION_SCHEMAS = {
         .optional()
         .describe(
           "Whether the new page's link joins the shared footer's links, apart from the header menu: true without addToNavigation for a footer-only page (a privacy policy, terms), false with it to keep the page out of the footer. Omitted: as addToNavigation. A page inside another never joins the footer."
+        ),
+      footerColumn: z
+        .string()
+        .max(40)
+        .optional()
+        .describe(
+          'The footer column the new page\'s link goes in: a value of the "column" field of the footer\'s links ("2"). Omitted: the first. Only for a link that joins the footer.'
         ),
       draft: z
         .boolean()
@@ -2280,7 +2350,13 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('token.applyPreset'),
       styles: z
         .unknown()
-        .describe('Site styles saved to the personal library, or read from a design tokens file (shared/style-preset.ts PresetStyles).')
+        .describe('Site styles saved to the personal library, or read from a design tokens file (shared/style-preset.ts PresetStyles).'),
+      update: z
+        .record(z.string().max(120), z.string().max(120))
+        .optional()
+        .describe(
+          "The site's own styles to update in place, by the ID `styles` has for each: only one an earlier design tokens file brought from the same place in it. The rest are added."
+        )
     })
     .describe(
       "Lay site styles saved to the author's personal library, or imported from a design tokens file, over the site's in one step: theme styles this theme has take their saved values, the author's own styles are added (under a new ID where the site already uses theirs for another style), and a dark palette, motion style and font loading come with them. Entries the site can't take are left out."
@@ -2538,13 +2614,40 @@ export const OPERATION_SCHEMAS = {
           websiteId: 'DataFast website ID ("dfid_…"), or its whole snippet, which gives the domain too.',
           domain: 'The website’s domain as added in DataFast ("example.com").'
         }).describe('DataFast (no cookies).'),
+        cabin: integrationOp('cabin', {}).describe('Cabin Analytics (no cookies). {} adds it: it has no settings.'),
+        openpanel: integrationOp('openpanel', {
+          clientId: 'OpenPanel client ID, never a client secret ("sec_…").',
+          apiUrl: 'https:// address of the author\'s own OpenPanel API ("https://openpanel.example.com/api"); "" sends to OpenPanel Cloud.',
+          script: 'Its script\'s own https:// address or path on the site ("/stats/op1.js"); "" loads it from openpanel.dev.'
+        }).describe('OpenPanel (no cookies).'),
+        swetrix: integrationOp('swetrix', {
+          projectId: 'Swetrix Project ID, 12 characters ("WvZCYTrOPzSK").',
+          script: 'Only for a self-hosted or proxied Swetrix: the script’s full address. "" for Swetrix’s own.',
+          collector: 'Only for a self-hosted or proxied Swetrix: its log endpoint (apiURL). "" for Swetrix’s cloud.'
+        }).describe('Swetrix (no cookies), in its cloud or self-hosted.'),
+        vemetric: integrationOp('vemetric', {
+          token: 'Vemetric project token (data-token), or its whole snippet.'
+        }).describe('Vemetric (no cookies).'),
+        seline: integrationOp('seline', { token: 'Seline project token (data-token), or its whole snippet.' }).describe(
+          'Seline (no cookies).'
+        ),
+        clicky: integrationOp('clicky', { siteId: 'Clicky site ID, a number ("101234567"), or its whole tracking code.' }).describe(
+          'Clicky: real-time visits, with forms sent as goals (sets cookies unless visitor privacy is on in Clicky).'
+        ),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),
         tiktokPixel: integrationOp('tiktokPixel', {
           pixelId:
             'TikTok pixel ID, 20 capital letters and digits ("C4A1B2C3D4E5F6G7H8I9"), or its whole base code from TikTok Events Manager.'
-        }).describe('TikTok Pixel: page visits and each form sent (sets cookies for advertising).')
+        }).describe('TikTok Pixel: page visits and each form sent (sets cookies for advertising).'),
+        linkedinInsight: integrationOp('linkedinInsight', {
+          partnerId: 'LinkedIn partner ID, a number ("1234567"), or its whole Insight Tag code from Campaign Manager.',
+          conversionId: 'Conversion ID each form sent counts as, a number ("12345678"), or its event-specific code.'
+        }).describe('LinkedIn Insight Tag: page visits, clicks and, with conversionId, each form sent (sets cookies for advertising).'),
+        metaPixel: integrationOp('metaPixel', {
+          pixelId: 'Meta (Facebook) pixel ID, a number ("1234567890123456"), or its whole base code from Meta Events Manager.'
+        }).describe('Meta Pixel: page visits and each form sent as a lead (sets cookies for advertising).')
       })
       .strict()
       .optional()
@@ -2555,7 +2658,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, pinterestTag and tiktokPixel, else Analytics. Its words are visitor text consent*. Default false.'
+        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, pinterestTag, tiktokPixel, linkedinInsight and metaPixel, else Analytics. Its words are visitor text consent*. Default false.'
       ),
     verification: SITE_VERIFICATION_PATCH.optional(),
     deployTarget: z
@@ -2827,7 +2930,7 @@ export const OPERATION_SCHEMAS = {
         .describe('Internal: the whole address an imported site had it at, which `from` follows when the Public URL changes.')
     })
     .describe(
-      'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'
+      'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId, assetId or to.'
     ),
   'redirect.update': z
     .object({
@@ -2836,12 +2939,19 @@ export const OPERATION_SCHEMAS = {
       ...REDIRECT_TARGET,
       temporary: z.boolean().optional().describe('true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was.')
     })
-    .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
+    .describe('Send an old address somewhere else. Give exactly one of pageId, entryId, assetId or to; it replaces where it went.'),
   'shell.localize': z
     .object({
       type: z.literal('shell.localize'),
       part: z.enum(['header', 'footer']).describe('The shared part.'),
-      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.')
+      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.'),
+      newNodeIds: z
+        .array(z.string().regex(/^n_[a-z0-9]{4,32}$/))
+        .max(100)
+        .optional()
+        .describe(
+          'Internal: names the copy of each top-level node, in order, so one batch can copy the part and fill its menu. Not offered to the model.'
+        )
     })
     .describe(
       "Give the shared header or footer a version of its own for one language: a copy of the one that language's pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. In the copy, a link it holds to a page with a published linked version in the language (page.update linkTranslationTo) leads to that version, and a label that was the page's title takes the version's. Edit the copy like any other part of the shell (owner {kind:'shell', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, \"es-MX\" for \"es\" too unless it has one of its own, shows it; Pages > Menu adds a new page in it to its menu."
@@ -2938,13 +3048,21 @@ export const OPERATION_SCHEMAS = {
   'author.remove': z.object({ type: z.literal('author.remove'), authorId: AUTHOR_ID }),
   // Editor only: what a WordPress import committed here found and kept (#5770, shared/wordpress-migration), which never
   // reaches the website. An import records its batch in its own transaction; the author dismisses the scorecard (the
-  // evidence stays), restores it, or clears the record. Never offered to a run.
+  // evidence stays), restores it, or clears the record, and marks what an item lost as resolved or not (#5797). Never
+  // offered to a run.
   'wordpressMigration.record': z
     .object({ type: z.literal('wordpressMigration.record'), batch: WORDPRESS_MIGRATION_BATCH })
     .describe('Internal: a WordPress import records what it found and kept. Not offered to the model.'),
   'wordpressMigration.manage': z.object({
     type: z.literal('wordpressMigration.manage'),
     action: z.enum(['dismiss', 'restore', 'clear'])
+  }),
+  'wordpressMigration.resolve': z.object({
+    type: z.literal('wordpressMigration.resolve'),
+    batchId: z.string().min(1).max(200),
+    key: z.string().min(1).max(200),
+    what: z.enum(MIGRATION_CLEANUPS),
+    resolved: z.boolean()
   }),
 
   'storefront.customize': z
@@ -3189,6 +3307,29 @@ export const OPERATION_SCHEMAS = {
     styleControls: z.array(z.string()).optional()
   }),
   'component.removePart': z.object({ type: z.literal('component.removePart'), definitionId: z.string(), partId: z.string() }),
+  // A code component's own layout controls (#6333): the variables its stylesheet reads and the canvas handles bound to
+  // them, as a theme's release declares them (docs/themes.md).
+  'component.setPartVariable': z
+    .object({
+      type: z.literal('component.setPartVariable'),
+      definitionId: z.string(),
+      partId: z.string().describe('The part whose class sets the CSS property; a handle needs a named part, never "root".'),
+      variable: z.string().describe('Its ID, named for what it means: copyShare. Placements set it as var:copyShare.'),
+      declaration: PART_VARIABLE,
+      handle: VARIABLE_HANDLE.nullable()
+        .optional()
+        .describe('The canvas handle that drags it. Left out keeps the one it has; null removes it.'),
+      clearValues: CLEAR_VALUES
+    })
+    .describe(
+      "Declare or change a layout control of a project code component: a bounded number its CSS reads, which each placement sets in the Inspector or by dragging a handle. Its <style> must already set the property to the default on the part's class and read it with var()."
+    ),
+  'component.removePartVariable': z.object({
+    type: z.literal('component.removePartVariable'),
+    definitionId: z.string(),
+    variable: z.string(),
+    clearValues: CLEAR_VALUES
+  }),
   'component.setVariant': z.object({
     type: z.literal('component.setVariant'),
     definitionId: z.string(),
@@ -3347,6 +3488,12 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe(
         'null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.'
+      ),
+    bringLinksHome: z
+      .literal(true)
+      .optional()
+      .describe(
+        'With sourceId null: links between its articles that still go to the source\u2019s own site become links to their entries here, where the entry and the place in its text they go to are known.'
       )
   }),
   'collection.remove': z

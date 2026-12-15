@@ -14,6 +14,7 @@ import { pointedAt } from '../../src/renderer/src/lib/payload';
 import {
   aimKey,
   assetAim,
+  blockedWhy,
   imageDropOps,
   imageDropTargets,
   resolveImageDrop,
@@ -432,7 +433,9 @@ describe('the image a drop changes (#505)', () => {
     expect(targets).toHaveLength(2);
     expect(new Set(targets.map((t) => t.desc.items)).size).toBe(2);
     expect(targets.map((t) => t.field)).toEqual([null, null]);
-    expect(pick(s.state, targets, [{ ...targets[1].desc, tag: 'img' }], { src: '/assets/img_nook.png', own: false })).toBeNull();
+    expect(pick(s.state, targets, [{ ...targets[1].desc, tag: 'img' }], { src: '/assets/img_nook.png', own: false })).toEqual({
+      blocked: true
+    });
   });
 
   it('fills an Image placed in a Section handed on into a Card’s slot from the Card, where it shows', () => {
@@ -624,16 +627,16 @@ describe('the image a drop changes (#505)', () => {
     const targets = imageDropTargets(s.state, s.owner.id);
     // A picture inside the hero's text (rich text's own image): the hero's empty image is not what the pointer is on.
     const heading = headingOf(s.state, s.node(s.hero));
-    expect(
-      pick(s.state, targets, chain(s.state, s.owner, s.hero, heading.id, [], 'p'), { src: '/assets/inline.png', own: false })
-    ).toBeNull();
+    expect(pick(s.state, targets, chain(s.state, s.owner, s.hero, heading.id, [], 'p'), { src: '/assets/inline.png', own: false })).toEqual(
+      { blocked: true }
+    );
     // A picture the header's code draws of its own, while its logo is empty.
     expect(
       pick(s.state, targets, [{ ctx: 'shell:header', node: s.header, items: '', tag: 'div', code: true }], {
         src: '/assets/badge.png',
         own: true
       })
-    ).toBeNull();
+    ).toEqual({ blocked: true });
   });
 
   it('reaches the header’s logo, which the header’s code draws itself, while the page shows the header', () => {
@@ -660,8 +663,8 @@ describe('the image a drop changes (#505)', () => {
       direct: true,
       target: { unfilled: false, field: { prop: 'logo' } }
     });
-    expect(pick(s.state, targets, at, { src: '/assets/badge.png', own: true })).toBeNull();
-    expect(pick(s.state, targets, at, { src: logoFile, own: false })).toBeNull();
+    expect(pick(s.state, targets, at, { src: '/assets/badge.png', own: true })).toEqual({ blocked: true });
+    expect(pick(s.state, targets, at, { src: logoFile, own: false })).toEqual({ blocked: true });
     expect(pick(s.state, targets, at)).toBeNull();
     // A page that hides the header has none of its images.
     s.step([{ type: 'page.update', pageId: s.owner.id, showHeader: false }]);
@@ -879,10 +882,14 @@ describe('a Foundation section’s filled picture (#1386)', () => {
       target: { unfilled: false, field: { nodeId: s.gallery, prop: 'images', itemId: second.id, field: 'image' } }
     });
     expect(hit!.target.label).toBe(`Image${second.caption ? ` (${second.caption})` : ''} in Gallery`);
-    // Not a picture the Gallery draws, or no picture at all: no item.
-    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(second.image.assetId!), own: false })).toBeNull();
+    // Not a picture the Gallery draws: no item takes it. No picture at all: nothing is pointed at.
+    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(second.image.assetId!), own: false })).toEqual({
+      blocked: true
+    });
     expect(pick(s.state, targets, on(s.owner, s.gallery))).toBeNull();
-    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file('elsewhere'), own: false, inside: true })).toBeNull();
+    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file('elsewhere'), own: false, inside: true })).toEqual({
+      blocked: true
+    });
     s.step(imageDropOps(s.owner, hit!.target.field!, studio.id));
     expect(rows().map((r) => [r.id, r.image, r.caption])).toEqual(
       before.map((r) => [r.id, r.id === second.id ? { assetId: studio.id, alt: studio.altSuggestion } : r.image, r.caption])
@@ -997,6 +1004,87 @@ describe('a Foundation section’s filled picture (#1386)', () => {
       target: { field: { nodeId: placed.id, itemId: first, field: 'photo' } }
     });
     expect(pick(s.state, targets, at, { src: s.file(nook.id), own: false, inside: true })).toEqual({ blocked: true });
+  });
+});
+
+describe('an entry’s picture (#6427)', () => {
+  /** Home with Foundation's Team grid showing a Team collection, each person's portrait their entry's featured image. */
+  function team() {
+    let state: ProjectState = createStarterState('business', 'Studio', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const apply = (...ops: EditOperation[]) => {
+      const out = applyOperations(state, ops);
+      state = out.state;
+      return out.results[0]?.nodeId as string;
+    };
+    apply({ type: 'asset.add', asset: nook }, { type: 'asset.add', asset: studio });
+    apply({
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      singularName: 'Team member',
+      route: '/team/',
+      fields: {}
+    } as EditOperation);
+    apply({
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_hannah',
+      title: 'Hannah Wells',
+      featuredImage: nook.id,
+      draft: false
+    } as EditOperation);
+    const grid = apply({ type: 'node.insert', owner, parentId: null, componentId: 'team.grid' } as EditOperation);
+    apply({
+      type: 'instance.setListSource',
+      owner,
+      nodeId: grid,
+      prop: 'people',
+      source: { query: { collectionId: 'team' }, fields: { name: 'title', portrait: 'featuredImage' } }
+    } as EditOperation);
+    const at: BridgeDesc[] = [{ ctx: `page:${owner.id}`, node: grid, items: '', tag: 'section', code: true }];
+    const feed = apply({ type: 'node.insert', owner, parentId: null, componentId: 'blog.posts' } as EditOperation);
+    apply({ type: 'instance.setProp', owner, nodeId: feed, prop: 'collection', value: 'team' });
+    const onFeed: BridgeDesc[] = [{ ctx: `page:${owner.id}`, node: feed, items: '', tag: 'section', code: true }];
+    return { state, owner, at, onFeed };
+  }
+
+  it('names the entry on a card of a Blog posts feed, which chooses its collection by a property', () => {
+    const { state, owner, onFeed } = team();
+    const picture = { src: '/assets/img_nook.png', own: false, inside: true };
+    expect(resolveImageDrop(state, imageDropTargets(state, owner.id), { chain: onFeed, picture })).toEqual({ blocked: true });
+    expect(blockedWhy(state, { chain: onFeed, picture })).toMatch(/^That picture belongs to “Hannah Wells” in Team\./);
+  });
+
+  it('takes nothing, is never gone beside, and says which entry it is changed in', () => {
+    const { state, owner, at } = team();
+    const targets = imageDropTargets(state, owner.id);
+    // A card among several, and the section's only card.
+    for (const own of [false, true]) {
+      const picture = { src: '/assets/img_nook.png', own, inside: true };
+      const hit = resolveImageDrop(state, targets, { chain: at, picture });
+      expect(hit).toEqual({ blocked: true });
+      expect(assetAim(hit, null, true, () => ({ at: null }) as unknown as InsertAim)).toEqual({ kind: 'none' });
+      expect(blockedWhy(state, { chain: at, picture })).toBe(
+        'That picture belongs to “Hannah Wells” in Team. Change it in that entry, under Content'
+      );
+    }
+    // Off every picture, the section is still a place to go between.
+    expect(resolveImageDrop(state, targets, { chain: at, picture: null })).toBeNull();
+  });
+
+  it('names no entry for a picture the section holds itself, though an entry holds the same file', () => {
+    const { state, owner, at } = team();
+    (state.pages[owner.id].nodes[at[0].node] as InstanceNode).props.backdrop = { assetId: nook.id, alt: '' };
+    expect(blockedWhy(state, { chain: at, picture: { src: '/assets/img_nook.png', own: false } })).toMatch(/can’t be replaced/);
+  });
+
+  it('names no entry for a picture none holds', () => {
+    const { state, at } = team();
+    expect(blockedWhy(state, { chain: at, picture: { src: '/assets/img_studio.png', own: false } })).toBe(
+      'That picture can’t be replaced by dropping an image on it'
+    );
   });
 });
 

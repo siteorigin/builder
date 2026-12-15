@@ -38,7 +38,7 @@ import {
   Wrench,
   X
 } from 'lucide-react';
-import type { RecentProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { DifferentProject, RecentProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import type { ChosenDesign } from './lib/design-gallery-state';
 import {
   api,
@@ -57,7 +57,8 @@ import { damagedReply } from './lib/damaged-project';
 import { dialogFocusClaimed, Disclosure, Modal, openDialogs, openRecentDir, Spinner } from './components/ui';
 import { ImportRoutes, type RouteHere } from './components/ImportRoutes';
 import type { ImportPlatform, ImportPlatformId, ImportRoute } from '@shared/import-routes';
-import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
+import { DifferentProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
+import { InterruptedUnpacksModal, InterruptedUnpacksNotice, useInterruptedUnpacks } from './components/InterruptedUnpacks';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
@@ -461,6 +462,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     if (recents !== null) perfMarkOnce('launch.recentsShown', { count: recents.length });
   }, [recents]);
+  // What unpacking a ZIP file left when the app was stopped part way (#6451), and whether the dialog on it is open.
+  const [interrupted, loadInterrupted] = useInterruptedUnpacks();
+  const [interruptedOpen, setInterruptedOpen] = useState(false);
+  const [interruptedBusy, setInterruptedBusy] = useState<string | null>(null);
+  const closeInterrupted = useCallback(() => setInterruptedOpen(false), []);
   const refusedPacks = useStore((st) => st.packs.refused);
   const devThemeDirs = useStore((st) => st.packs.devDirs);
   // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on;
@@ -483,7 +489,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // The projects and websites found in a folder dropped here, handed to the app or chosen (#4563), to choose one from.
   const [picking, setPicking] = useState<SiteDiscovery | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
-  const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
+  const [trust, setTrust] = useState<(TrustRequest & { replaces?: string; separately?: string }) | null>(null);
+  // Another project than the one Find folder… looked for (#6371), and the page a link asked for, if any.
+  const [different, setDifferent] = useState<(DifferentProject & { page?: string }) | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   // A project folder or ZIP file being dragged over the window, which a drop opens (#2406).
   const [dropping, setDropping] = useState(false);
@@ -590,6 +598,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         : '';
   const refresh = (early: EarlyRecents | null = null) => {
     const read = ++reads.current;
+    void loadInterrupted();
     // Returned, so a change can say which reading shows it. The first, at launch, was asked for before Welcome mounted:
     // if that failed, the list is read again now, as it was before there was one.
     void (early ? early.list.catch(() => api.projects.recents()) : api.projects.recents()).then((list) => {
@@ -604,7 +613,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     if (repairedOpen === null) return;
     setState({ repairedOpen: null });
-    void open(repairedOpen);
+    void open(repairedOpen.dir, repairedOpen.retry);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repairedOpen]);
 
@@ -670,11 +679,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Why a damaged project was not opened is said in a dialog: focus goes back once that has gone too.
   const damagedShown = useStore((s) => !!s.damagedProject);
   useEffect(() => {
-    if (opening || trust || covered || damagedShown) return;
+    if (opening || trust || different || covered || damagedShown) return;
     const back = returnFocus.current;
     returnFocus.current = null;
     if (back?.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus();
-  }, [opening, trust, covered, damagedShown]);
+  }, [opening, trust, different, covered, damagedShown]);
   useEffect(() => {
     const next = focusAfterRemove.current;
     if (next === null || recents === null || shownRead.current < focusRead.current) return;
@@ -695,7 +704,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   }, [recents]);
 
   // `recent`: chosen from Open Recent (#4146), so a listed folder found to have gone is looked for with Find folder….
-  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }) => {
+  // `separately`: another project than the missing entry's, by its ID, which the author chose to open all the same (#6371).
+  const open = async (
+    dir?: string,
+    opts?: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string }
+  ) => {
     // One open at a time: a second request must not clear the busy state of the first, or race it in the main process.
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
@@ -710,8 +723,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     intent.current?.opening();
     // The editor's code loads while the main process opens the project, so it is here when the project is.
     void loadEditor().catch(() => undefined);
-    returnFocus.current =
-      document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    // Asked for again from the dialog that said it was another project (#6371), which is going: focus still goes back to
+    // what began the search.
+    const from = document.activeElement;
+    if (!returnFocus.current || !from?.closest('.modal'))
+      returnFocus.current = from instanceof HTMLElement && from !== document.body ? from : null;
     setOpening(dir ?? opts?.replaces ?? (opts?.folder ? 'folder-dialog' : 'dialog'));
     // A recent project opened from its card goes straight to the editor's outline, in this same frame. An open that
     // starts with a chooser (Open project…, a folder, Find folder…) keeps Welcome until a project arrives.
@@ -735,12 +751,17 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       await whenThemesReady();
       // Restored from a saved version (#3837), or a project beside the folder chosen, it opens as this did: for the same
       // missing entry if any, at the page a link asked for if any.
-      const retried = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
-      const sayDamaged = damagedReply(undefined, (d) => void open(d, retried));
+      const retried =
+        opts?.replaces === undefined && opts?.page === undefined
+          ? undefined
+          : { replaces: opts.replaces, separately: opts.separately, page: opts.page };
+      const sayDamaged = damagedReply(undefined, (d) => void open(d, retried), retried);
       const r = await api.projects.open(dir, opts);
       if (dir === undefined && chosenIn(r)) forgetHandedPath();
       opened = r.ok && !r.needsTrust;
-      if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
+      if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces, separately: opts?.separately });
+      // Another project than the one Find folder… looked for (#6371): said before anything of it opens.
+      else if (!r.ok && r.different) setDifferent({ ...r.different, page: opts?.page });
       // A WordPress site dropped here starts a new project from it (#3698).
       else if (!r.ok && r.wordpress) openCreating({ wordpress: r.wordpress });
       // So does a plain website's folder (#4562).
@@ -1307,13 +1328,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onClick={(e) => browseThemes(e.currentTarget)}
             >
               <LayoutTemplate className="ico" aria-hidden="true" />
-              {/* New designs the Themes view hasn't shown yet (#5149). */}
+              <span className="label">{t('places.designs')}</span>
+              {/* New designs the Themes view hasn't shown yet (#5149), after the name so it starts on the rail's text line. */}
               {unseenDesigns && (
                 <span className="badge welcome-new" aria-hidden="true">
                   {t('actions.themesNew')}
                 </span>
               )}
-              <span className="label">{t('places.designs')}</span>
             </button>
             {/* Outside the button, so its name stays "Browse themes": only its description. */}
             {unseenDesigns && (
@@ -1423,6 +1444,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </button>
             </Tooltip>
           </section>
+          <InterruptedUnpacksNotice left={interrupted} disabled={!!opening} onOpen={() => setInterruptedOpen(true)} />
           {devThemeDirs.length > 0 && (
             // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the installed themes.
             <button
@@ -1939,7 +1961,40 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       {picking && !covered && (
         <SitePickerModal sites={picking} onClose={() => setPicking(null)} onChoose={(dir) => void open(dir, { dropped: true })} />
       )}
-      {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
+      {interruptedOpen && !covered && (
+        <InterruptedUnpacksModal
+          left={interrupted}
+          busy={interruptedBusy}
+          setBusy={setInterruptedBusy}
+          reload={loadInterrupted}
+          onClose={closeInterrupted}
+          onOpenProject={(dir) => {
+            closeInterrupted();
+            void open(dir);
+          }}
+        />
+      )}
+      {different && !covered && (
+        <DifferentProjectModal
+          found={different}
+          onClose={() => setDifferent(null)}
+          onLookAgain={() => {
+            setDifferent(null);
+            void open(undefined, { folder: true, replaces: different.looking.dir, page: different.page });
+          }}
+          onOpen={() => {
+            setDifferent(null);
+            void open(different.dir, { replaces: different.looking.dir, separately: different.projectId, page: different.page });
+          }}
+        />
+      )}
+      {trust && !covered && (
+        <TrustProjectModal
+          project={trust}
+          onReopen={(d) => void open(d, { replaces: trust.replaces, separately: trust.separately, page: trust.page })}
+          onClose={() => setTrust(null)}
+        />
+      )}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}
       {modal?.kind === 'help' && !covered && <HelpReader start={modal.ref} here={helpHere} />}
     </div>

@@ -5812,14 +5812,14 @@ export const aiMemory: Scenario = {
 // welcome
 // ---------------------------------------------------------------------------
 
-/** The size of the empty app's window: the editor window's (src/main/index.ts), never shown. */
+/** The size of the empty app's window: the editor window's (src/main/app/window.ts), never shown. */
 export const EMPTY_WINDOW = { width: 1480, height: 920 };
 /** The empty app's page: nothing in it. */
 export const EMPTY_PAGE = `data:text/html;charset=utf-8,${encodeURIComponent('<!doctype html><title>Empty</title>')}`;
 
 /**
  * The switches the empty app sets: those the app sets in every automated launch that bear on what Chromium runs (the
- * mock keychain, src/main/index.ts; a hidden window kept at full speed, headless-desktop.ts), so the two differ only in
+ * mock keychain, src/main/app/launch.ts; a hidden window kept at full speed, headless-desktop.ts), so the two differ only in
  * what the app does. The app's own memory choices (#1043) are its own and not here.
  */
 export const emptyAppSwitches = (platform: NodeJS.Platform = process.platform): string[] => [

@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { Collection, CollectionFieldSchema, EntryDoc, ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
-import { entryFieldValue, entryTermLabels, type EntryReadContext } from '@shared/entry-fields';
+import { entryFieldPresent, entryFieldValue, entryTermLabels, type EntryReadContext } from '@shared/entry-fields';
 import { entryByline } from '@shared/authors';
 import { formatScheduledTime, isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { isScheduledEntry } from '@shared/generation-day';
@@ -239,6 +239,8 @@ export function cellText(state: ProjectState, collection: Collection, entry: Ent
       return v && ((typeof v.assetId === 'string' && v.assetId) || (typeof v.url === 'string' && v.url.trim())) ? 'Recording' : '';
     }
     default: {
+      // A number left at its default of zero holds nothing, as on the page and in the list (#2227): an empty cell.
+      if (schema.type === 'number' && !entryFieldPresent(ctx, column.key, raw)) return '';
       // A line of text, a number, a choice, a date or the entries it names: as the entry's page shows it.
       const shown = entryFieldValue(ctx, column.key);
       return typeof shown === 'string' ? shown : typeof shown === 'number' ? String(shown) : '';
@@ -271,7 +273,7 @@ function sortKey(state: ProjectState, collection: Collection, entry: EntryDoc, c
   }
   if (column.schema?.type === 'number') {
     const v = cellValue(collection, entry, column);
-    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    return typeof v === 'number' && Number.isFinite(v) && entryFieldPresent({ collection, entry }, column.key, v) ? v : null;
   }
   if (column.schema?.type === 'boolean') return cellValue(collection, entry, column) === true ? 1 : 0;
   // A choice sorts in its options' order, as the author set them out ("Small, Medium, Large").

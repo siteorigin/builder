@@ -51,6 +51,7 @@ import {
   unbindOp,
   variantStylable
 } from '../../src/renderer/src/lib/component-contract';
+import { showProps } from './helpers/shown-props';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const pageOwner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
@@ -681,6 +682,7 @@ describe('the Required switch of a property or one of its fields', () => {
     let s = made.state;
     for (const [prop, schema] of Object.entries(properties))
       s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop, schema }]).state;
+    s = showProps(s, defId);
     const owner = pageOwner(s);
     for (let i = 0; i < 3; i++) s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, definitionId: defId }]).state;
     const [other, second] = placed(s, defId);

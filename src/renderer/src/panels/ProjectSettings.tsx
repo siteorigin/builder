@@ -286,7 +286,7 @@ function HandoverField({ locked, held }: { locked: boolean; held: string | undef
       </Field>
       {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
       <div className="brief-handover-lock" id="project-content-mode-row" tabIndex={-1} role="group" aria-label="Design lock">
-        <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
+        <ContentModeSetting id="project-content-mode" label="Lock design" hint={CONTENT_MODE_HINT} />
       </div>
       <Recovery />
     </section>

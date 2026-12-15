@@ -17,6 +17,7 @@ import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
+import { isArticleAddress } from '@shared/source-links';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
 import { recordHash, slugIsStem } from './hash';
 import { AdapterError, PictureError, type AdapterEnv, type SourceAdapter } from './registry';
@@ -363,7 +364,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         if (adapter.ownFetch && !converterProblems(req.converter).length && readsItsOwnWay(req.converter))
           return failed('converter', 'a converter of this kind of source converts the records it is given: take out its fetchAll');
         // What a converter reads as text is no record's own page, so its relative links have nowhere to be read from.
-        const links: LinkRead = { dropped: 0 };
+        // A field's text loses the places in it as the record is put in shape.
+        const links: LinkRead = { dropped: 0, places: true };
         const out = await runConverter(
           req.converter,
           {
@@ -455,6 +457,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               adapter.omitsFalse === true,
               req.mapping ?? {}
             );
+            // Where links to it go, for the day its collection is detached (#6187).
+            if (isArticleAddress(links.base)) r.address = links.base;
             if (links.dropped) {
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);

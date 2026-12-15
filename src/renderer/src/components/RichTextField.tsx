@@ -27,6 +27,7 @@ import {
 import { pastedRichText } from '../lib/post-dom';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
+import { commandHeld } from '../panels/canvas/shortcut-text';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
 import { Tooltip } from './Tooltip';
 import { DraftInput, SwitchRow, useFieldHome, useLockedFields, type DraftHandle } from './ui';
@@ -603,7 +604,7 @@ export function RichTextField({
     if (!el) return;
     const onKey = (ev: Event) => {
       const e = ev as globalThis.KeyboardEvent;
-      if (e.isComposing || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.isComposing || !commandHeld(e) || e.shiftKey || e.altKey) return;
       const cmd = KEYS[e.key.toLowerCase()];
       if (!cmd) return;
       // Ours while typing here, not the command menu's or the app's.

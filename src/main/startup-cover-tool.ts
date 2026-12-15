@@ -12,10 +12,11 @@
  * with what read_design says.
  */
 import { z } from 'zod';
-import { designCovers, designInventory } from '@catalogue/design-inventory';
+import { designCovers, designInventory, designPreviews } from '@catalogue/design-inventory';
 import { pickWidth, pictureWidths, withFirstScreens, type KitCoverPage, type KitCoverShot, type KitViewport } from '@catalogue/kit-covers';
+import type { CataloguePictures } from '@catalogue/catalogue-index';
 import type { ThemePack } from '@catalogue/pack';
-import { fold, type CatalogueImage, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { fold, type CatalogueImage, type CataloguePreviewsAnswer, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { toolError, type ToolOutcome } from '@agent/result';
 import { findStartupDesign } from '@agent/startup-design-tools';
 import { cutAtWord } from '@agent/turn-name';
@@ -68,6 +69,8 @@ export interface DesignCoverDeps {
   packFile(pack: string, file: string, digest: string | undefined): Promise<Buffer>;
   /** The picture the theme catalogue offers with this SHA-256, fetched or kept, checked against the index. */
   cataloguePicture(sha256: string): Promise<CatalogueImage>;
+  /** Every picture of the release whose previews file has this SHA-256 (#5877), fetched or kept, checked against the index. */
+  cataloguePreviews(sha256: string): Promise<CataloguePreviewsAnswer>;
   /** The cover's small JPEG for the model (renderCoverCopy), made in the media worker. */
   coverCopy(bytes: Buffer, mime: string, signal: AbortSignal): Promise<CoverCopyResult>;
 }
@@ -105,7 +108,8 @@ const viewportsOf = (page: KitCoverPage) => VIEWPORTS.filter((v) => page[v]);
 const sourceOf = (shot: KitCoverShot) => ('sha256' in shot.source ? shot.source.sha256 : `${shot.source.pack}\n${shot.source.file}`);
 
 type Located =
-  | { ok: false; refusal: ToolOutcome }
+  /** `uncovered`: the design is on offer, and no cover of what was asked for is listed. */
+  | { ok: false; refusal: ToolOutcome; uncovered?: true }
   | {
       ok: true;
       design: { themeId: string; kitId: string; version: string; digest?: string; variation?: string };
@@ -117,13 +121,21 @@ type Located =
       others: KitCoverPage[];
     };
 
-/** The cover `args` ask for, in the designs on offer now, or why there is none. */
-function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalogueView, installed: readonly ThemePack[]): Located {
+/**
+ * The cover `args` ask for, in the designs on offer now, or why there is none. `pictures` are every picture of its
+ * theme's release, where the catalogue's index lists only the opening ones (designPreviews).
+ */
+function locate(
+  args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>,
+  view: ThemeCatalogueView,
+  installed: readonly ThemePack[],
+  pictures?: CataloguePictures
+): Located {
   const inventory = designInventory(view, installed);
   const found = findStartupDesign(inventory, args.themeId, args.kitId, args.variation);
   if (!found.ok) return found;
   const { theme, kit, style } = found;
-  const covers = designCovers(view, installed, theme.id, kit.id, style?.id);
+  const covers = designCovers(view, installed, theme.id, kit.id, style?.id, pictures);
   // On offer as the inventory reads it, so the covers' reading of the same designs has it too.
   if (!covers) return { ok: false, refusal: unavailable(`${theme.name}’s ${kit.name} kit is no longer on offer.`) };
   const pages = withFirstScreens(covers.pages);
@@ -131,6 +143,7 @@ function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalog
   if (!pages.length)
     return {
       ok: false,
+      uncovered: true,
       refusal: style
         ? toolError('VALIDATION_FAILED', `${theme.name}’s ${kit.name} kit has no cover${named}: leave variation out to see its own style.`)
         : unavailable(`${theme.name}’s ${kit.name} kit has no cover. ${FALLBACK}`)
@@ -162,6 +175,7 @@ function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalog
     if (!page?.[viewport])
       return {
         ok: false,
+        uncovered: true,
         refusal: toolError(
           'VALIDATION_FAILED',
           `${kit.name}’s ${asked.title} page has no ${viewport} cover${named}. Pages with covers: ${list(pages)}.`
@@ -172,6 +186,7 @@ function locate(args: z.infer<typeof VIEW_DESIGN_COVER_ARGS>, view: ThemeCatalog
     if (!page)
       return {
         ok: false,
+        uncovered: true,
         refusal: toolError('VALIDATION_FAILED', `${kit.name} has no ${viewport} cover${named}. Pages with covers: ${list(pages)}.`)
       };
   }
@@ -241,8 +256,19 @@ export function designCoverTool(deps: DesignCoverDeps): StartupChatTool {
       );
     const args = r.data;
     const before = await deps.designs();
-    const at = locate(args, before.view, before.installed);
-    if (!at.ok) return at.refusal;
+    // Its other pages, styles and phone screens are listed apart from the index, with every picture of its release.
+    const listed = designPreviews(before.view, before.installed, args.themeId);
+    let pictures: CataloguePictures | undefined;
+    let unread: ToolOutcome | undefined;
+    if (listed) {
+      const answer = await deps.cataloguePreviews(listed).catch(() => null);
+      if (signal.aborted) return toolError('CANCELLED', 'Stopped.');
+      if (answer?.state === 'ready') pictures = answer;
+      // Without it, a cover its installed release carries, or the index lists, is still there to look at.
+      else unread = unavailable(answer?.state === 'offline' ? OFFLINE : UNREADABLE);
+    }
+    const at = locate(args, before.view, before.installed, pictures);
+    if (!at.ok) return (at.uncovered && unread) || at.refusal;
     if (signal.aborted) return toolError('CANCELLED', 'Stopped.');
     const read = await picture(at.shot, at.design.digest);
     if ('ok' in read) return read;
@@ -252,8 +278,10 @@ export function designCoverTool(deps: DesignCoverDeps): StartupChatTool {
     if (!copy.ok) return unavailable(UNCONVERTED);
     // The picture is of the design as it was asked for: one installed, updated or withdrawn meanwhile is read again.
     const after = await deps.designs();
-    const now = locate(args, after.view, after.installed);
+    const now = locate(args, after.view, after.installed, pictures);
     if (
+      // Its release published again with other pictures names another list of them.
+      designPreviews(after.view, after.installed, args.themeId) !== listed ||
       !now.ok ||
       now.design.themeId !== at.design.themeId ||
       now.design.kitId !== at.design.kitId ||

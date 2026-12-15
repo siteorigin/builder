@@ -31,6 +31,7 @@ import {
   type UpdateState
 } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
+import { mainSource } from './helpers/main-source';
 
 /** The filesystem calls replaceAppImage makes: the real ones, unless a test holds or fails one (#4294). */
 type FsStep = 'copyFile' | 'chmod' | 'rename';
@@ -262,7 +263,7 @@ describe('whether a launch checks for updates (#3870)', () => {
     walk('src');
     const users = files.filter((f) => /electron-updater/.test(readFileSync(f, 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')));
     expect(users).toEqual([join('src', 'main', 'lazy-packages.ts')]);
-    const index = readFileSync('src/main/index.ts', 'utf8');
+    const index = mainSource();
     // One call of the loader, inside the `load` startAppUpdates is given, and the launch it is given is this one's.
     expect(index.match(/electronUpdater\(\)/g)).toHaveLength(1);
     expect(index).toMatch(/startAppUpdates\(\s*\{ packaged: app\.isPackaged, automated \},\s*\(\) => electronUpdater\(\)\.autoUpdater/);
@@ -951,8 +952,8 @@ describe('in-app updates (#3870)', () => {
     expect(starting.time.pending()).toEqual([]);
   });
 
-  it('on Linux, index.ts hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
-    const index = readFileSync('src/main/index.ts', 'utf8');
+  it('on Linux, the main process hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
+    const index = mainSource();
     expect(index).toMatch(/installAppImage: appImage \? \(downloaded, signal\) => replaceAppImage\(appImage, downloaded, signal\)/);
     // First in before-quit, and noted, so a quit the install held goes ahead if the install fails. Only the one-shot
     // pass a wait for links' clones gave (#4578) is taken before it, so a held quit uses it up too.

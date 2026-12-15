@@ -46,10 +46,10 @@ const ENTRY = [
   // rules in the test, where the theme packs are loaded (see `checks`), and looked up here by list and index.
   'window.overlay = getOverlay;',
   'window.setInsertDragging = setInsertDragging;',
-  'window.dragWith = (name, checks) => {',
+  'window.dragWith = (name, role, checks) => {',
   '  window.log.refreshed = 0;',
   "  const place = (at) => checks[JSON.stringify([at.parentId, at.slot ?? null, at.index ?? null])] ?? { refused: 'Not checked in this test.' };",
-  "  window.drag = { name, owner: { kind: 'page', id: useStore.getState().pageId }, own: 0, place, refresh: () => window.log.refreshed++ };",
+  "  window.drag = { name, role, owner: { kind: 'page', id: useStore.getState().pageId }, own: 0, place, refresh: () => window.log.refreshed++ };",
   '};',
   'window.aimAt = (x, y) => insertTreeTarget()?.aim({ x, y }, window.drag) ?? null;',
   'window.letGo = () => insertTreeTarget()?.clear();',
@@ -965,7 +965,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       const checks = Object.fromEntries(
         ats.map((a) => [JSON.stringify([a.parentId, a.slot ?? null, a.index]), dest.place({ owner: p.owner, ...a })])
       );
-      await page.evaluate(`window.dragWith(${JSON.stringify(name)}, ${JSON.stringify(checks).replace(/</g, '\\u003c')})`);
+      await page.evaluate(
+        `window.dragWith(${JSON.stringify(name)}, ${JSON.stringify(role)}, ${JSON.stringify(checks).replace(/</g, '\\u003c')})`
+      );
     };
     /** Aim the drag at a point `at` of the way down a row (0: its top, 1: its bottom), in its middle. */
     const aim = async (id: string, at: number) => {
@@ -1015,7 +1017,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       const inside = await aim(p.section, 0.5);
       expect(inside).toEqual({
         at: null,
-        refused: 'A section goes between the page’s sections, not inside another layer.',
+        refused: 'A section goes between the page’s sections or into an empty place for content, not here.',
         label: 'Can’t place Section here'
       });
       expect(await classes(p.section)).toContain('drop-refused');
@@ -1161,7 +1163,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
         { parentId: null, index: end }
       ]);
       // Held over the closed section, it opens onto its empty Content slot.
-      await aim(last, 0.5);
+      expect(await aim(last, 0.4)).toMatchObject({ at: null, refused: SECTION_TOP });
       await expect.poll(() => row(last).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
       const content = page.locator(`.layers-tree [data-row="page:${home}:${last}:slot:content"]`);
       await content.waitFor();
@@ -1171,7 +1173,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await at(0.8)).toMatchObject({ at: { owner, parentId: null, index: end }, refused: null });
       expect(await content.getAttribute('class')).toContain('drop-after');
       expect(await treeDrop()).toEqual({ owner, parentId: null, before: null, own: 0 });
-      expect(await at(0.2)).toMatchObject({ at: null, refused: SECTION_TOP });
+      // Over its top half, into the slot, which is empty (#6417).
+      expect(await at(0.2)).toMatchObject({ at: { owner, parentId: last, slot: 'content', index: 0 }, refused: null });
       expect(await content.getAttribute('class')).toContain('drop-inside');
       await page.evaluate('window.letGo()');
     });

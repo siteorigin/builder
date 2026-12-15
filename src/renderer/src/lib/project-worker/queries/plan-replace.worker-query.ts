@@ -1,10 +1,18 @@
-import { planReplace } from '@shared/find-content';
-import { guestBatchProblem } from '../../find-guest';
+import { callLinksLeft, planReplace } from '@shared/find-content';
+import { guestBatchProblem, guestMatches } from '../../find-guest';
 import { answers } from '../protocol';
-import { reviewReplace } from './plan-replace';
+import { callKey, reviewReplace } from './plan-replace';
 
-export default answers(reviewReplace, function* ({ chosen, replacement, role, grant }, { state }) {
-  const plan = planReplace(state, chosen, replacement);
+export default answers(reviewReplace, function* ({ chosen, replacement, listed, calls: wanted, role, grant }, { state }) {
+  let plan = planReplace(state, chosen, replacement);
+  yield;
+  // Worked out from the chosen words alone, so the list stays the same as its links are chosen.
+  const calls = guestMatches(state, callLinksLeft(state, chosen, replacement, plan, new Set(listed)), role, grant);
+  const also = calls.filter((m) => !m.blocked && m.to !== undefined && wanted.includes(callKey(state, m)));
+  if (also.length) {
+    yield;
+    plan = planReplace(state, [...chosen, ...also], replacement);
+  }
   const refused = new Set<string>();
   let remainderOk = false;
   // The plan reports one error for the batch, so each chosen link is tried alone to say which ones are refused.
@@ -20,5 +28,5 @@ export default answers(reviewReplace, function* ({ chosen, replacement, role, gr
       remainderOk = !planReplace(state, rest, '').error;
     }
   }
-  return { plan, refused: [...refused], remainderOk, guestRefusal: plan.error ? null : guestBatchProblem(state, plan, role, grant) };
+  return { plan, calls, refused: [...refused], remainderOk, guestRefusal: plan.error ? null : guestBatchProblem(state, plan, role, grant) };
 });

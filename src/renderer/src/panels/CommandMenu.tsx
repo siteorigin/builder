@@ -1057,7 +1057,7 @@ export function CommandMenu() {
         : []),
       {
         id: 'content-mode',
-        label: 'Lock design (Content mode)',
+        label: 'Lock design…',
         keywords: 'content mode lock unlock design protect client editing',
         action: 'Open the design lock in Site settings',
         kind: 'Site settings',
@@ -1641,7 +1641,7 @@ export function CommandMenu() {
                   label: 'Unlock design editing…',
                   keywords: `${c.keywords ?? ''} unlock`,
                   action: 'Unlock design editing',
-                  kind: 'Content mode is on',
+                  kind: 'Design is locked',
                   icon: <LockOpen />,
                   run: () => void setContentMode(false)
                 }
@@ -1922,7 +1922,7 @@ export function CommandMenu() {
   const readOnly = !!snap?.readOnly;
   const importBusy = useStore(() => importReadBusy());
   const unavailable = (c: Cmd) => {
-    if (c.locked) return 'Locked in Content mode';
+    if (c.locked) return 'Design locked';
     if (c.id === 'undo') return history?.canUndo ? undefined : (history?.undoBlocked ?? 'Nothing to undo');
     if (c.id === 'redo') return history?.canRedo ? undefined : (history?.redoBlocked ?? 'Nothing to redo');
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))

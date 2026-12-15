@@ -19,6 +19,7 @@ import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { STATIC_HTML_DATA, staticPageJs, staticHeaderPageIds } from '@generator/static-pages';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
@@ -170,7 +171,8 @@ const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
   // What the route's module loaded, as the server rendered it: a page served as plain HTML says so.
   '\0$app/state':
-    'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), get data() { return globalThis.soPageData ?? {}; } };',
+    'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), get data() { return globalThis.soPageData ?? {}; } }; ' +
+    IDLE_STATE,
   // afterNavigate callbacks hear the visit's `enter` once the site has started, as they do when SvelteKit hydrates.
   '\0$app/navigation':
     "import { onMount } from 'svelte'; const callbacks = new Set(); export function afterNavigate(fn) { onMount(() => { callbacks.add(fn); return () => callbacks.delete(fn); }); } export function navigated(type) { for (const fn of callbacks) fn({ type }); } export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}"

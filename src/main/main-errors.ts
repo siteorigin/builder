@@ -46,7 +46,7 @@ function describe(error: unknown): string {
 export const MAIN_ERROR_BUTTONS = ['Quit', 'Keep Working'];
 
 /** Where a report goes, as a person would type it from a dialog that has no link. */
-const REPORT_ADDRESS = 'github.com/siteorigin/builder/issues';
+const REPORT_ADDRESS = 'github.com/siteorigin/studio/issues';
 
 /** What to do after an error nothing caught, in general. */
 const RUNNING =

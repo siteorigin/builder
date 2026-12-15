@@ -1,7 +1,7 @@
 /**
  * Building a pack: an authored pack (TypeScript) becomes the data and files of a release. The fonts' faces are
  * read from the stylesheets the pack names; the files themselves are copied as they are. Used by
- * `npm run build:packs` (through siteorigin/builder-themes, which authors the themes) and by tests that author a
+ * `npm run build:packs` (through siteorigin/studio-themes, which authors the themes) and by tests that author a
  * pack of their own.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

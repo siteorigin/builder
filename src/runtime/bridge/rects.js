@@ -119,7 +119,9 @@ function collapseOf(el) {
 export function sendRects() {
   const t0 = bridge.timeRects ? performance.now() : 0;
   const selEls = bridge.selected ? findAll(bridge.selected) : [];
-  const selBoxes = selEls.map(rectOf);
+  // Only what the page shows: a selection in a closed disclosure's body has no box, rather than one over what follows
+  // the disclosure (#6423).
+  const selBoxes = selEls.map((el) => rectOf(el, true));
   sampleSelection(selEls, selBoxes);
   const sel = selBoxes.filter(Boolean);
   // Each selected element with no size (an empty container, a wrapper with nothing in it) is reported where it sits,

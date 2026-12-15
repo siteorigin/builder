@@ -1,4 +1,5 @@
 /** Which designs Welcome shows (WelcomeDesigns), apart from the DOM, so a unit test drives it. */
+import { ownPages } from '@catalogue/kit-covers';
 import type { Design } from '../lib/design-gallery';
 
 /** A kind of site a design is for, as its kit says. */
@@ -27,13 +28,9 @@ export function leadPages(designs: readonly Design[]): Map<string, string> {
     // Each design's pages by key, Home first: as its kit lists them, else as its release drew them.
     const covers = group.map((d) => d.kit.coversIn());
     const pages = group.map((d, i) => d.kit.pageKeys ?? covers[i].map((p) => p.key));
-    // Its own pages: past its Home, ones no other design of the theme has, of which its release drew a desktop cover.
-    const own = pages.map((keys, i) =>
-      keys
-        .slice(1)
-        .filter((key) => !pages.some((other, j) => j !== i && other.includes(key)))
-        .filter((key) => covers[i].some((p) => p.key === key && p.desktop))
-    );
+    // Its own pages: past its Home, ones no other design of the theme has, of which its release drew a desktop cover. The
+    // first of them is among the covers the catalogue's index lists (openingCovers), so this needs nothing more.
+    const own = ownPages(pages, (i, key) => covers[i].some((p) => p.key === key && p.desktop));
     const home = Math.max(
       0,
       own.findIndex((keys) => keys.length === 0)

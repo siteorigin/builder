@@ -19,6 +19,7 @@ import { browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { deliveredEntries, orderedEntries } from '@shared/collections';
+import { scheduledMoment } from '@shared/dates';
 import { withPublished } from '@shared/published';
 import { codeEntryQueries, entryQuery, entryQueryKey, entryRows, pinState, publishedEntries, termsNamed } from '@shared/entry-feed';
 import { propsJsonSchema } from '@agent/propschema';
@@ -1673,6 +1674,81 @@ describe('a Featured post pinned to one entry (#3142)', () => {
       value: 'notes'
     } as EditOperation);
     expect(titles(items(there, home, nodeId))).toEqual(['A note']);
+  });
+
+  it('says when a scheduled pin is due instead of calling it a draft', () => {
+    const base = pinned(blog(), 'en_open');
+    const { home, nodeId } = base;
+    const query = { collection: '', entry: 'en_open' };
+    const publishAt = '2999-03-03T09:00:00+00:00';
+    const waiting = run(base.s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', publishAt } as EditOperation);
+    expect(titles(items(waiting, home, nodeId))).toEqual([]);
+    expect(pinState(waiting, query)).toBe('scheduled');
+    const message = validateState(waiting).find((d) => d.code === 'SECTION_EMPTY' && d.nodeId === nodeId)?.message;
+    expect(message).toContain(
+      `Its pinned entry, “Open studio”, is scheduled for ${scheduledMoment(publishAt, 'en-GB')}, and the first publish after that includes it: to fill the section sooner, pin another or set it back to Automatic`
+    );
+    expect(message).not.toContain('draft');
+    // Held as a draft, it waits for more than its time.
+    const held = run(waiting, { type: 'entry.update', collectionId: 'posts', entryId: 'en_open', draft: true } as EditOperation);
+    expect(pinState(held, query)).toBe('draft');
+    // Neither waiting nor publishing brings the pin to its own page, and a time that names no moment never comes.
+    expect(pinState(waiting, query, { entry: { collectionId: 'posts', entryId: 'en_open' } })).toBe('here');
+    const unreadable = structuredClone(waiting);
+    unreadable.collections.posts.entries.en_open.publishAt = 'next spring';
+    expect(pinState(unreadable, query)).toBe('draft');
+    const unaddressed = structuredClone(waiting);
+    unaddressed.collections.posts.entries.en_open.slug = 'not/an address';
+    expect(pinState(unaddressed, query)).toBe('unlisted');
+    // Its time come, it leads.
+    const due = run(waiting, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_open',
+      publishAt: '2000-01-01T09:00:00+00:00'
+    } as EditOperation);
+    expect(pinState(due, query)).toBe('shown');
+    expect(titles(items(due, home, nodeId))).toEqual(['Open studio']);
+  });
+
+  it('promises a layout’s section nothing for a scheduled pin that is its collection’s only entry', () => {
+    const publishAt = '2999-03-03T09:00:00+00:00';
+    const s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'notes' } as EditOperation,
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'A note', draft: false, body: ['Note.'] } as EditOperation,
+      { type: 'entry.update', collectionId: 'notes', entryId: 'en_note', publishAt } as EditOperation,
+      {
+        type: 'node.insert',
+        owner: { kind: 'template', id: 'notes' },
+        parentId: null,
+        componentId: 'blog.featured',
+        props: { entry: 'en_note' }
+      } as EditOperation
+    );
+    const found = (state: ProjectState) =>
+      validateState(state).find((d) => d.code === 'SECTION_EMPTY' && d.owner?.kind === 'template')?.message;
+    expect(found(s)).toContain(
+      `scheduled for ${scheduledMoment(publishAt, 'en-GB')}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
+    );
+    expect(found(s)).not.toContain('first publish');
+    const two = run(s, {
+      type: 'entry.create',
+      collectionId: 'notes',
+      entryId: 'en_other',
+      title: 'Another',
+      draft: false,
+      body: ['More.']
+    } as EditOperation);
+    expect(found(two)).toContain('the first publish after that includes it');
+    // One due only after the pin has no page yet when the pin is due.
+    const later = run(two, {
+      type: 'entry.update',
+      collectionId: 'notes',
+      entryId: 'en_other',
+      publishAt: '2999-04-04T09:00:00+00:00'
+    } as EditOperation);
+    expect(found(later)).toContain('no other entry will have a page');
   });
 
   it('is left out on the pinned entry’s own page in the collection’s layout, and leads on every other', () => {

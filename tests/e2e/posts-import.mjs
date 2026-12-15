@@ -35,6 +35,23 @@ async function picture(file, width, height, format) {
 step('a WordPress export with its uploads folder, and a folder of Markdown posts');
 const wp = join(WORK, 'wordpress');
 cpSync(join(FIXTURES, 'wordpress'), wp, { recursive: true });
+// Readers' comments under a post and the page (#6284): two approved on each, and one under the post still waiting.
+const comment = (approved) =>
+  `<wp:comment><wp:comment_author>A reader</wp:comment_author><wp:comment_author_email>reader@private.example</wp:comment_author_email><wp:comment_content>A letter</wp:comment_content><wp:comment_approved>${approved}</wp:comment_approved><wp:comment_type>comment</wp:comment_type></wp:comment>`;
+const commented = { 'Winter workshop &amp; tasting': ['1', '1', '0'], 'About us': ['1', '1'] };
+let commentedItems = 0;
+writeFileSync(
+  join(wp, 'export.xml'),
+  readFileSync(join(wp, 'export.xml'), 'utf8').replace(/<item>[^]*?<\/item>/g, (item) => {
+    const found = Object.entries(commented).find(
+      ([title]) => item.includes(title) && /post_type>(?:<!\[CDATA\[)?(?:post|page)\b/.test(item)
+    );
+    if (!found) return item;
+    commentedItems++;
+    return item.replace('</item>', `${found[1].map(comment).join('')}</item>`);
+  })
+);
+assert.equal(commentedItems, 2, 'the export has a post and a page with comments');
 await picture(join(wp, 'uploads/2019/03/loaf.jpg'), 1600, 1000, 'jpg');
 await picture(join(wp, 'uploads/2019/03/snow.jpg'), 1200, 800, 'jpg');
 await picture(join(wp, 'uploads/2019/04/tart.png'), 800, 600, 'png');
@@ -99,11 +116,13 @@ for (const fact of [
   /Posts\s+2 published and 1 draft/,
   /Pictures\s+3 found, 1 missing/,
   /Into\s+Posts, a new collection at \/blog\//,
-  /Old addresses\s+6 keep working, 1 opens the starter’s page/,
+  /Old addresses\s+3 keep working, 1 opens the starter’s page, 3 unverified/,
   /To check\s+1 page choice, and 3 posts, listed below/,
-  /Pages\s+1 published/
+  /Pages\s+1 published/,
+  /Reader comments\s+4 approved comments on 1 post and 1 page not imported\. Comments still waiting for approval are not imported or counted\./
 ])
   assert.match(summary, fact, summary);
+assert.match(await modal.getByTestId('post-import-comments-list').innerText(), /About us \(page\): 2 approved comments/);
 // What the import does on its own waits under Import details (#5953).
 await modal.getByTestId('post-import-details').locator('summary').click();
 const details = await modal.getByTestId('post-import-details').innerText();
@@ -135,10 +154,28 @@ assert.match(
   await modal.getByTestId('post-import-result-lead').innerText(),
   /^The import is done, but 1 missing picture was left out, so its post shows without it\. Undo import takes the whole import back\.$/
 );
-assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
+assert.equal(await modal.getByRole('button', { name: 'Open About us', exact: true }).count(), 1, 'the imported page is offered');
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
-assert.match(await modal.getByTestId('post-import-addresses-done').innerText(), /Added 7 redirects for those that moved\./);
+assert.match(
+  await modal.getByTestId('post-import-addresses-done').innerText(),
+  /Added 7 redirects for those that moved and those unverified\./
+);
 assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
+// The conversations left on the old site, each with where it is there, in Copy list too (#6284).
+const threads = await modal.getByTestId('post-import-comments-done').innerText();
+assert.match(threads, /4 approved comments on 1 post and 1 page not imported[^]*SiteOrigin Studio doesn’t move the old ones into it\./);
+assert.match(threads, /2 approved comments at https:\/\/riverside\.example\/2019\/03\/winter-workshop\//, threads);
+assert.equal(await modal.getByTestId('post-import-thread').getByRole('button').count(), 2, 'each opens here');
+await win.evaluate(() => {
+  window.copiedList = '';
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text) => void (window.copiedList = text) }
+  });
+});
+await modal.getByTestId('post-import-copy-list').click();
+const copied = await win.evaluate(() => window.copiedList);
+assert.match(copied, /^About us: 2 approved comments not imported\. https:\/\/riverside\.example\/about\/$/m, copied);
 await modal.getByRole('button', { name: 'Close' }).last().click();
 await modal.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal((await posts()).length, 3, 'three posts are in the project'));
@@ -162,6 +199,7 @@ const types = winter.body.map((b) => b.type);
 assert.deepEqual(types, ['p', 'h2', 'ul', 'blockquote', 'image', 'p'], `the text keeps its structure: ${types}`);
 const stored = readFileSync(join(dir, 'siteorigin/collections/posts/entries', `${winter.id}.json`), 'utf8');
 assert.ok(!/alert|ads\.example|<script/i.test(stored), 'nothing unsafe is stored');
+assert.ok(!/A letter|private\.example/.test(stored), 'no comment is stored');
 const loaf = s1.state.assets.assets[winter.body.find((b) => b.type === 'image').assetId];
 assert.equal(loaf.width, 1600, 'the original upload is imported, not its resized copy');
 assert.equal(loaf.originalName, 'loaf.jpg', 'the picture keeps the name of the file that was read');

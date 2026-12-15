@@ -171,7 +171,7 @@ async function siteWithLoop(
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

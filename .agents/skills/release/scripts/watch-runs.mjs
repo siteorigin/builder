@@ -39,7 +39,7 @@ if (!ids.length || !Number.isFinite(minutes) || minutes <= 0) {
   console.error("usage: watch-runs.mjs --runs <id,id,...> [--minutes 9] [--version X.Y.Z]");
   process.exit(2);
 }
-const repo = args.repo ?? "siteorigin/builder";
+const repo = args.repo ?? "siteorigin/studio";
 const deadline = Date.now() + minutes * 60_000;
 // The feeds a version publishes to: a stable version's are latest-*, an rc's
 // rc-* and a beta's beta-* (the release workflows' channel rule).

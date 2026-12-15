@@ -15,6 +15,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
@@ -104,7 +105,7 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
           if (id === '\0entry') return entry;
           if (id === '\0empty') return '';
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
-          if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") };';
+          if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") }; ' + IDLE_STATE;
           // The layout's draft keeper registers a snapshot; these pages are never left, so it is never captured.
           if (id === '\0$app/navigation')
             return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';

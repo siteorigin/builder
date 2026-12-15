@@ -817,6 +817,61 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { header: '30' } }]);
   });
 
+  it('puts each language’s menu on its own pages, starting at the language its links are in (#6312)', async () => {
+    const languages = (arabic: PostImportMenu['header'] = { links: 4, creates: true }) => [
+      { language: 'fr-FR', header: { links: 5, creates: true as const }, footer: { links: 5, creates: true as const } },
+      { language: 'ar', header: arabic, footer: { links: 4, creates: true as const } }
+    ];
+    const [main, footer] = menus();
+    const refused = { refused: 'The Arabic header’s menu is locked.' };
+    await mount(
+      site,
+      preview(false, {
+        kind: 'wordpress',
+        menus: [
+          { ...main, name: 'Primary', languages: languages() },
+          { ...footer, name: 'Principal', language: 'fr-FR', languages: languages() },
+          { ...footer, id: '32', name: 'Arabe', language: 'ar', languages: languages(refused) }
+        ]
+      }),
+      { ok: true, imported: 1, menus: { header: 'Primary', languages: [{ language: 'fr-FR', header: 'Principal' }] } }
+    );
+    const shownIn = (name: string) => menuOf(name).getByTestId('post-import-menu-language');
+    // Nothing to ask of a menu left out.
+    expect(await shownIn('Primary').count()).toBe(0);
+    await menuOf('Primary').getByTestId('post-import-menu-header').check();
+    expect(await shownIn('Primary').inputValue()).toBe('');
+    await menuOf('Principal').getByTestId('post-import-menu-header').check();
+    expect(await shownIn('Principal').inputValue()).toBe('fr-FR');
+    // Both stay: each has a header of its own to go in.
+    expect(await menuOf('Primary').getByTestId('post-import-menu-header').isChecked()).toBe(true);
+    expect(await menuOf('Principal').textContent()).toContain('French (France) pages get a header of their own');
+    expect(await page.getByRole('dialog').textContent()).toContain('French (France) pages show “Principal” in the header');
+    // One whose language can't take it says why, and the French header chosen for it leaves Principal out.
+    await menuOf('Arabe').getByTestId('post-import-menu-footer').check();
+    expect(await shownIn('Arabe').inputValue()).toBe('ar');
+    await shownIn('Arabe').selectOption('fr-FR');
+    await menuOf('Arabe').getByTestId('post-import-menu-header').check();
+    expect(await menuOf('Arabe').textContent()).toContain('Not in Arabic alone: The Arabic header’s menu is locked.');
+    expect(await shownIn('Arabe').locator('option[value="ar"]').isDisabled()).toBe(true);
+    // Both places it can have are taken, so it takes the shared one until it is given another.
+    await shownIn('Arabe').selectOption('fr-FR');
+    expect(await menuOf('Principal').getByTestId('post-import-menu-none').isChecked()).toBe(true);
+    await menuOf('Primary').getByTestId('post-import-menu-header').check();
+    await menuOf('Principal').getByTestId('post-import-menu-header').check();
+    expect(await menuOf('Arabe').getByTestId('post-import-menu-none').isChecked()).toBe(true);
+    expect(await importing()).toEqual([
+      'review-1',
+      'w',
+      false,
+      'skip',
+      { menus: { header: '30', languages: [{ language: 'fr-FR', header: '31' }] } }
+    ]);
+    await expect
+      .poll(toasts)
+      .toEqual(['Imported 1 post. The header menu is now “Primary”, and the French (France) header menu is now “Principal”.']);
+  });
+
   it('imports a menu alone when every post is already here (#3706)', async () => {
     const here = preview(false, {
       kind: 'wordpress',

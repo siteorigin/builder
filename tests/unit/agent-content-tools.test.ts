@@ -289,6 +289,30 @@ describe('replace_site_text', () => {
     expect(JSON.stringify(session.state.collections.posts.entries.en_news.body)).toContain('https://north.example/');
   });
 
+  it('names the row and cell of a match in an entry’s list, and changes that cell alone (#6407)', async () => {
+    const card = [
+      { id: 'i_mail', value: 'Email us', link: { type: 'url', target: 'https://harbour.example/' } },
+      { id: 'i_call', value: '(555) 010-0142', link: { type: 'tel', target: '+15550100142' } }
+    ];
+    const fields = {
+      card: { type: 'list', label: 'Card', fields: { value: { type: 'string', label: 'Value' }, link: { type: 'link', label: 'Link' } } }
+    };
+    const state = applyOperations(project().state, [
+      { type: 'collection.create', collectionId: 'services', name: 'Services', fields },
+      { type: 'entry.create', collectionId: 'services', entryId: 'en_leaks', title: 'Leaks', values: { card } }
+    ] as unknown as EditOperation[]).state;
+    const { session, host } = await hostFor(state);
+    const found = await call(host, 'search_site_content', { query: '+15550100142' });
+    expect(found.hits).toMatchObject([
+      { kind: 'link', entry: { entryId: 'en_leaks', field: 'value', valueName: 'card', row: { id: 'i_call', cell: 'link' } } }
+    ]);
+    await call(host, 'replace_site_text', { query: '+15550100142', replacement: '+15550100199', includeLinks: true });
+    expect(session.state.collections.services.entries.en_leaks.values.card).toEqual([
+      card[0],
+      { ...card[1], link: { type: 'tel', target: '+15550100199' } }
+    ]);
+  });
+
   it('keeps a page-limited run to its page: the header, other pages, the site and entries are left with why', async () => {
     const { state, table } = project();
     const pageId = state.site.homePageId;

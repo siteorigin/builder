@@ -80,6 +80,7 @@ import {
   ownNotFoundFileStop,
   projectReadme,
   pruneWebsiteAssets,
+  stripCodeMarkers,
   settleServerHook,
   settlePageModules,
   MANIFEST_PATH,
@@ -187,9 +188,24 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
 /** The project as it is published (publicationState): kept in the engine, for the script a publication runs (#5510). */
 export { publicationState };
 
-/** The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. */
+/**
+ * The text of `state`'s canonical documents other than its library's, where a record in use is named by its ID. The
+ * sample pictures a starter gave the project (`starterSite.pictures`, by asset ID) are bookkeeping, never a use (#6514).
+ */
 const namingDocsText = (state: ProjectState) =>
-  [...stateToDocs({ ...state, assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+  [...stateToDocs({ ...withStarterPictures(state, new Set()), assets: { ...state.assets, assets: {} } })].map(([, t]) => t).join('\n');
+
+/** `state` with its starter's record of sample pictures (`starterSite.pictures`) holding only those `ids` names. */
+function withStarterPictures(state: ProjectState, ids: ReadonlySet<string>): ProjectState {
+  const mark = state.manifest.starterSite;
+  const pictures = mark?.pictures;
+  if (!mark || !pictures || typeof pictures !== 'object') return state;
+  const kept = Object.fromEntries(Object.entries(pictures).filter(([id]) => ids.has(id)));
+  if (Object.keys(kept).length === Object.keys(pictures).length) return state;
+  const { pictures: _pictures, ...rest } = mark;
+  void _pictures;
+  return { ...state, manifest: { ...state.manifest, starterSite: Object.keys(kept).length ? { ...rest, pictures: kept } : rest } };
+}
 
 /**
  * `state`'s library as the publication has it: the records its other canonical documents name (a page's picture, an
@@ -220,7 +236,8 @@ export async function libraryAsShipped(dir: string, state: ProjectState, { keepG
     assets[id] =
       shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
-  return { ...state, assets: { ...state.assets, assets } };
+  // The starter's record of its sample pictures keeps only those the publication has (#6514).
+  return withStarterPictures({ ...state, assets: { ...state.assets, assets } }, new Set(Object.keys(assets)));
 }
 
 /**
@@ -260,15 +277,20 @@ function withoutComponents(state: ProjectState, ids: ReadonlySet<string>): Proje
 /**
  * `state` with the editor's markers taken out of every code component's code (see stripCodeMarkers): a component's
  * canonical document holds a theme's code itself, and an authored component's source is written from it. The name of
- * one whose code could not be read to take them out (it does not parse), which would carry them, or null.
+ * one whose code could not be read to take them out (it does not parse), which would carry them, or null. With
+ * `keepTheme`, a theme's code keeps them, as an editable copy needs them to edit its text on the canvas (#6515).
  */
-async function withoutEditorMarkers(state: ProjectState): Promise<{ state: ProjectState; marked: ComponentDefinition | null }> {
+async function withoutEditorMarkers(
+  state: ProjectState,
+  { keepTheme = false } = {}
+): Promise<{ state: ProjectState; marked: ComponentDefinition | null }> {
   const components = { ...state.components };
   for (const [id, def] of Object.entries(components)) {
     if (def.kind !== 'code' || typeof def.source !== 'string') continue;
     const clean = await withoutCodeMarkers(def.source);
+    // Kept or not, they must come out of the generated website source, which is written from this code.
     if (carriesCodeMarker(clean)) return { state, marked: def };
-    if (clean !== def.source) components[id] = { ...def, source: clean };
+    if (clean !== def.source && !(keepTheme && def.owner === 'theme')) components[id] = { ...def, source: clean };
   }
   return { state: { ...state, components }, marked: null };
 }
@@ -343,7 +365,9 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   const parts = rel.split('/');
   if (parts[0] !== 'siteorigin' || snapshotPlace(rel).kind === 'tree') return false;
   if (parts.length > 2) return ['pages', 'components', 'collections', 'sources'].includes(parts[1].toLowerCase());
+  // Or after the marked code an export holds (CODE_MARKERS_FILE), which may be a removed component's.
   if (
+    !/code[^a-z0-9]+markers/i.test(parts[1]) &&
     !parts[1]
       .toLowerCase()
       .split(/[^a-z0-9]+/)
@@ -358,9 +382,19 @@ async function strayDocumentCopy(dir: string, rel: string): Promise<boolean> {
   }
 }
 
+/**
+ * The stop for a picture the website uses, or whose file is in `kept`, when its original is damaged or changed (#6386):
+ * its record would go out as whatever the file now holds (libraryAsShipped). Null when there is none.
+ */
+async function suspectOriginalsStop(dir: string, state: ProjectState, kept: ReadonlySet<string>) {
+  const found = (await missingWebsiteAssets(dir, state)).filter((m) => m.missing.originalProblem && (m.used || kept.has(m.asset.file)));
+  return found.length ? { ok: false as const, ...missingAssetsStop(found), assetId: found[0].asset.id } : null;
+}
+
 /** What `projectPublishedOnly` made of a staged editable project, or why it stopped. */
 export type PublishedOnlyProjection =
-  { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] } | { ok: false; message: string; warnings: string[] };
+  | { ok: true; state: ProjectState; located: string[]; mediaLocated: string[] }
+  | { ok: false; message: string; warnings: string[]; assetId?: string };
 
 /**
  * Turn the staged editable project in `dir` (snapshotSource's, from `state`) into a published-only handoff (#2140):
@@ -399,7 +433,9 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
           manifest: { ...shown.manifest, ...(editingMode ? { editingMode } : {}), ...(publishPostsLive ? { publishPostsLive } : {}) }
         }
       : shown;
-  const cleaned = await withoutEditorMarkers(handed);
+  // An editable project still: a theme's canonical code keeps the markers its text is edited through on the canvas,
+  // and only the generated website source is cleaned of them, below (#6515).
+  const cleaned = await withoutEditorMarkers(handed, { keepTheme: true });
   if (cleaned.marked)
     return stop(
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`
@@ -417,6 +453,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
       text.includes(JSON.stringify(a.id)) ? [a.file, ...(a.variants ?? []).map((v) => v.file)] : []
     )
   );
+  const suspect = await suspectOriginalsStop(dir, projected, keep);
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, projected);
   await pruneWebsiteAssets(dir, projected, keep);
   // A cropped or rotated picture's original the website itself uses by its path is not left out, and the handoff never
@@ -447,7 +485,20 @@ export async function projectPublishedOnly(dir: string, state: ProjectState, day
   await shipFeedSizes(dir, projected);
   // An editable project: the author's groups of the images it keeps go with them (#4223).
   projected = await libraryAsShipped(dir, projected, { keepGroups: true });
+  // A theme component's code is in its document, where every editable project keeps the editor's markers: the copy's
+  // first opening generates its file from there, so its text can be typed over on the canvas (#6503).
+  const components = { ...projected.components };
+  for (const def of Object.values(components)) {
+    const marked = def.sourcePath === undefined ? state.components[def.id]?.source : undefined;
+    // Only markers are put back: anything else the projection took out of the code stays out.
+    if (marked !== undefined && marked !== def.source && (await withoutCodeMarkers(marked)) === def.source)
+      components[def.id] = { ...def, source: marked };
+  }
+  projected = { ...projected, components };
   await writePublicationDocs(dir, projected);
+  // As the source export ships it: no marker in the generated files, which opening the copy writes back from the
+  // canonical code (stripCodeMarkers).
+  await stripCodeMarkers(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
   // A document the handoff holds stays, whatever a saved version would make of its path.
   const docs = stateToDocs(projected);
@@ -778,6 +829,8 @@ export async function projectPublication(
   const used = approved ? new Set([...(await websiteUse(dir, projected)).used, ...portraits]) : new Set<string>();
   const waiting = approved ? waitingFiles(approved, used) : new Set<string>();
   const shown = approved ?? projected;
+  const suspect = await suspectOriginalsStop(dir, shown, new Set([...portraits, ...waiting]));
+  if (suspect) return suspect;
   const credits = await variantCredits(dir, shown);
   // The author directory goes with the site, as the published posts credit it (#4327), so their portraits do too,
   // though no page shows one yet (#4325); one only a pruned profile showed goes unless the site uses it elsewhere.

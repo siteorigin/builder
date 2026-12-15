@@ -47,16 +47,23 @@ export interface AutomaticBackup {
   provider: string | null;
   /** The folder is on the same disk as the project (null: the folder or the project couldn't be looked at). */
   sameDisk: boolean | null;
-  /** When the last backup was written and checked, in ms since the epoch, and its file's name. */
+  /** When the last backup was written and checked, in ms since the epoch, whether or not it is still in the folder. */
   lastAt: number | null;
-  lastFile: string | null;
+  /**
+   * When the newest backup still in the folder was made, and its file's name, as last looked at (#6354): the newest
+   * there is to recover from. Null when none is there.
+   */
+  newestAt: number | null;
+  newestFile: string | null;
+  /** The last backup, made after that one, isn't there as it was written (moved, removed or changed since). */
+  newerMissing: boolean;
   /** How many of this project's backups the folder holds, as last looked at. */
   count: number;
   /** Why the last try failed, while it is the latest outcome, and when. */
   failure: { message: string; at: number } | null;
   /** Why older backups couldn't be removed after the last one was written. */
   pruneProblem: string | null;
-  /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
+  /** How many files the site uses the newest backup still in the folder was made without (missing or damaged in the project then). */
   lacking: number;
   /**
    * While the newest backup lacks files, the newest in the folder made with each of them, which are kept too (#6475),
@@ -64,6 +71,8 @@ export interface AutomaticBackup {
    */
   lastWith: string[];
   unheld: number;
+  /** Of lastWith, those that couldn't be read to check they are as written when they were kept for the files (#6433). */
+  unsure?: string[];
   /** A backup is being made now. */
   running: boolean;
   /** Why the automatic backup that is due is held, while it is (a file in conflict, a save that failed, the AI at work). */
@@ -128,8 +137,8 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         auto.waiting && !auto.running ? auto.waiting : null,
         auto.unrecorded ?? null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
-        auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
-        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld) : null,
+        auto.lastAt !== null ? madeLine(auto, auto.lastAt, auto.lacking ? 'last' : 'last good') : null,
+        auto.lacking ? lackingLine(auto) : null,
         ...places
       ]
         .filter(Boolean)
@@ -152,7 +161,9 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   if (auto?.lacking && !auto.running)
     return {
       tone: 'warn',
-      title: 'The newest backup is missing files the site uses.',
+      title: auto.newerMissing
+        ? 'The newest backup in the folder lacks files the site used.'
+        : 'The newest backup is missing files the site uses.',
       detail: [autoLine(auto), ...places].join(' ')
     };
   if (backupsOffMachine(auto)) {
@@ -167,16 +178,18 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   }
   if (places.length)
     return { tone: 'ok', title: 'A copy is kept off this computer.', detail: [...places, ...(auto ? [autoLine(auto)] : [])].join(' ') };
+  // Nothing to recover from (#6354), which matters before where the folder is.
+  const none = !!auto && auto.lastAt !== null && !auto.count;
   if (auto && auto.sameDisk && !auto.provider)
     return {
       tone: 'warn',
-      title: 'Backups stay on this computer.',
+      title: none ? NONE_LEFT : 'Backups stay on this computer.',
       detail: `${autoLine(auto)} The backup folder is on the same disk as the project, so losing this computer loses both. Choose a folder on another drive or in a cloud drive.`
     };
   if (auto)
     return {
       tone: 'warn',
-      title: auto.running || auto.lastAt === null ? 'The first backup is on its way.' : 'No backup is in the backup folder.',
+      title: none ? NONE_LEFT : auto.lastAt === null ? 'The first backup is on its way.' : 'Backups may stay on this computer.',
       detail: autoLine(auto)
     };
   return {
@@ -186,17 +199,34 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
   };
 }
 
+const NONE_LEFT = 'No backup is in the backup folder.';
+
 /** A time, as the author's computer writes one. */
 const when = (at: number) => new Date(at).toLocaleString();
 
+/**
+ * When the newest backup there is to recover from was made (#6354), and the last one written, at `lastAt`, when that one
+ * isn't in the folder now as it was written: moved, removed or changed since, or on a drive that isn't connected. `last`
+ * is what it is called while it is there.
+ */
+function madeLine(auto: AutomaticBackup, lastAt: number, last = 'last'): string {
+  if (auto.newestAt === null)
+    return `None of this project’s backups can be found unchanged in the folder now. The last one was made ${when(lastAt)}.`;
+  if (auto.newerMissing)
+    return `The newest backup in the folder was made ${when(auto.newestAt)}. A newer one, made ${when(lastAt)}, can’t be found unchanged there.`;
+  return `The ${last} backup was made ${when(lastAt)}.`;
+}
+
 function autoLine(auto: AutomaticBackup): string {
   const where = auto.provider ? `${auto.folder}, which ${auto.provider} syncs` : auto.folder;
-  const now = auto.running
-    ? 'A backup is being made now.'
-    : auto.lastAt !== null
-      ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
-      : 'No backup has been made yet.';
-  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld)}` : '';
+  const made =
+    auto.lastAt !== null
+      ? `${madeLine(auto, auto.lastAt)}${auto.count ? ` The folder holds ${auto.count} of this project’s backups.` : ''}`
+      : auto.running
+        ? ''
+        : 'No backup has been made yet.';
+  const now = [auto.running ? 'A backup is being made now.' : '', made].filter(Boolean).join(' ');
+  const lacking = auto.lacking && !auto.running ? ` ${lackingLine(auto)}` : '';
   const kept =
     auto.keep === null
       ? 'no backup is removed until you choose how many to keep in Backup settings: the number recorded on this computer can’t be used'
@@ -204,24 +234,45 @@ function autoLine(auto: AutomaticBackup): string {
   return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and ${kept}. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
 }
 
+/** The first few backups' names. */
+const list = (all: readonly string[]) =>
+  all.length <= 3
+    ? all.length > 1
+      ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+      : all[0]
+    : `${all.slice(0, 3).join(', ')} and ${all.length - 3} more`;
+
+/** Named, but couldn't be read to check (#6433): an older one made with the files is kept as well, and named. */
+const unsureNote = (unsure: readonly string[] = []) =>
+  unsure.length
+    ? ` ${list(unsure)} couldn’t be read to check that ${unsure.length > 1 ? 'they are' : 'it is'} undamaged: ${unsure.length > 1 ? 'they' : 'it'} may be held online only.`
+    : '';
+
+/**
+ * What the newest backup in the folder was made without. With a newer one gone from it, only that is known: the project
+ * may have had the files back by then.
+ */
+function lackingLine(auto: AutomaticBackup): string {
+  if (!auto.newerMissing) return lackingNote(auto.lacking, auto.lastWith, auto.unheld, auto.unsure);
+  const one = auto.lacking === 1;
+  const has = auto.lastWith.length
+    ? `${list(auto.lastWith)}, also there, ${auto.lastWith.length === 1 ? 'was' : 'were'} made with ${auto.unheld ? `all but ${auto.unheld} of them` : one ? 'it' : 'them'}.${unsureNote(auto.unsure)}`
+    : `No other backup in the folder has ${one ? 'it' : 'them'}.`;
+  return `The newest backup in the folder was made without ${one ? 'a file' : `${auto.lacking} files`} the site used then. ${has}`;
+}
+
 /**
  * What is said of a backup made without `lacking` files the site uses (#6349), of `lastWith`, the newest backups recorded
  * that were made with them (kept past the number set, #6475), and of how many of them none was made with (`unheld`).
  */
-export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number): string {
+export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number, unsure: readonly string[] = []): string {
   const one = lacking === 1;
   const them = one ? 'it' : 'them';
   const files = one ? 'a file the site uses' : `${lacking} files the site uses`;
   const what = `The newest backup was made without ${files}: ${one ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${them} back.`;
   if (!lastWith.length) return `${what} No backup this computer made in the folder has ${them}.`;
   const several = lastWith.length > 1;
-  const names =
-    lastWith.length <= 3
-      ? several
-        ? `${lastWith.slice(0, -1).join(', ')} and ${lastWith.at(-1)}`
-        : lastWith[0]
-      : `${lastWith.slice(0, 3).join(', ')} and ${lastWith.length - 3} more`;
-  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${names}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
-  if (!unheld) return `${what} ${kept}`;
-  return `${what} ${kept} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
+  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${list(lastWith)}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
+  if (!unheld) return `${what} ${kept}${unsureNote(unsure)}`;
+  return `${what} ${kept}${unsureNote(unsure)} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
 }

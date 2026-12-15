@@ -18,6 +18,7 @@ import {
   folderIdentity,
   hashSiteFiles,
   keptSiteFilesNote,
+  leftoverSiteFilesNote,
   namesList,
   planSiteFolderUpdate,
   prepareSiteFolderUpdate,
@@ -45,7 +46,7 @@ import type {
   RecheckExportResult
 } from '@shared/api';
 import type { ProjectState, PublishedDoc } from '@shared/types';
-import { EXPORT_CANCELLED } from '@shared/api';
+import { EXPORT_CANCELLED, originalUnusable } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFolderAddress, routeUrl, slugify } from '@shared/routes';
 import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
@@ -106,6 +107,7 @@ import { addPagesForms, checkPagesFormsAddress, PAGES_ROUTES_FILE, PagesFormsBui
 import { ownServerHook } from '../project/server-hook';
 import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
+import { ZipLeftovers, zipLeftoversNote, ZipNotRecorded } from '../zip-leftovers';
 import { markHandover } from '../project/handover-marker';
 import { StaticPreviews } from '../static-preview';
 import {
@@ -306,6 +308,8 @@ import {
 import { redactSecrets } from '../sources/redact';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
+import { holdCodeMarkers } from '../project/held-code-markers';
+import { holdSampleReviews } from '../project/held-sample-reviews';
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
@@ -470,6 +474,8 @@ type SourceSnapshot =
       history: { id: string; revision: number } | null;
       unsaved?: string;
       drafts?: Map<string, string>;
+      /** The sample content kept as it is when the copy was taken (#6374), for an editable export. */
+      keptSamples?: ReadonlySet<string>;
       review?: { state: ProjectState; shown: ReviewShown };
       /** The day the copy's generated files list dated entries on (#4227): the build's (SnapshotOptions.buildDay), else today as the export started. */
       day: string;
@@ -728,6 +734,14 @@ export class ExportCoordinator {
 
   private get hosting(): HostingPublishing {
     return this.peers.hosting;
+  }
+
+  /** The temporary archives ZIP exports write beside their destination, and those an interrupted one left (#6373). */
+  private readonly zipLeftovers = new ZipLeftovers(() => app.getPath('userData'));
+
+  /** Clear what ZIP exports an earlier run of the app ended during left behind. Only ever for the one running instance. */
+  async clearZipLeftovers(): Promise<void> {
+    await this.zipLeftovers.clear();
   }
 
   /** Previews of the open project's exported websites, one per export. */
@@ -1093,13 +1107,15 @@ export class ExportCoordinator {
 
   /**
    * Put a finished folder or ZIP file in place, unless the project was taken over or closed meanwhile (only the lock's
-   * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into.
+   * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into. A ZIP export also
+   * clears the temporary archives interrupted ones left (#6373), and says through `warn` which it couldn't.
    */
   private async publish(
     s: ProjectSession,
     from: string,
     dest: string,
     format: ExportFormat,
+    warn: (message: string) => void,
     zipFolder = '',
     job?: SiteExportJob
   ): Promise<string | null> {
@@ -1125,7 +1141,7 @@ export class ExportCoordinator {
     };
     try {
       // A ZIP file of a large site takes a while to write: called off meanwhile, it stops at the next file (#1891).
-      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, stop);
+      if (format === 'zip') await this.zipLeftovers.during(dest, (tmp) => zipDirectory(from, dest, zipFolder, stillOwned, stop, tmp));
       // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be. A
       // copy to another disk called off meanwhile copies nothing more.
       else
@@ -1135,13 +1151,18 @@ export class ExportCoordinator {
         });
       return null;
     } catch (e) {
-      if (e instanceof ExportStopped) return e.message;
+      if (e instanceof ExportStopped || e instanceof ZipNotRecorded) return e.message;
       const code = (e as NodeJS.ErrnoException).code;
       if (format === 'folder' && code === 'EEXIST') return 'Choose a new folder; the export never overwrites an existing location.';
       // Asking again cannot help: the chosen location is the problem.
       if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
         return `SiteOrigin Studio cannot write to ${dirname(dest)}. Choose another location for the export.`;
       throw e;
+    } finally {
+      if (format === 'zip') {
+        const left = await this.zipLeftovers.clear(dirname(dest));
+        if (left.length) warn(zipLeftoversNote(left));
+      }
     }
   }
 
@@ -1160,7 +1181,7 @@ export class ExportCoordinator {
     dest: string,
     next: ReadonlyMap<string, string>,
     job?: SiteExportJob
-  ): Promise<{ problem: string | null; kept: string[]; unrecorded?: true }> {
+  ): Promise<{ problem: string | null; kept: string[]; leftovers?: string[]; unrecorded?: true }> {
     const refused = (problem: string) => ({ problem, kept: [] });
     const name = basename(dest);
     const id = await folderIdentity(dest);
@@ -1216,8 +1237,8 @@ export class ExportCoordinator {
         if (old.previewUrl) this.previews.stop(old.previewUrl);
         if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
       }
-      const recorded = await applySiteFolderUpdate(userData, projectId, from, dest, id, record, next, plan);
-      return { problem: null, kept: plan.kept, ...(recorded ? {} : { unrecorded: true as const }) };
+      const { recorded, leftovers } = await applySiteFolderUpdate(userData, projectId, from, dest, id, record, next, plan);
+      return { problem: null, kept: plan.kept, leftovers, ...(recorded ? {} : { unrecorded: true as const }) };
     } catch (e) {
       const partly = begun ? ' The update stopped part way: export again to finish it.' : ' Nothing in the folder was changed.';
       if (e instanceof SiteFolderChanged)
@@ -1283,7 +1304,8 @@ export class ExportCoordinator {
       const clean = options.publishedOnly
         ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state, snap.day))()
         : null;
-      if (clean && !clean.ok) return { ok: false, message: clean.message, warnings: clean.warnings };
+      if (clean && !clean.ok)
+        return { ok: false, message: clean.message, warnings: clean.warnings, ...(clean.assetId ? { assetId: clean.assetId } : {}) };
       // The published-only copy rewrote the project's documents: where the site is published is said in its note again (#2655).
       if (clean) await writeHandoverPublication(folder, await this.hosting.handoverPublication(s));
       // The state the handed-over project's documents hold.
@@ -1339,12 +1361,14 @@ export class ExportCoordinator {
       const sourcesNote = heldEditSourcesNote(snap.state, sources);
       if (sourcesNote) warn(sourcesNote);
       if (!clean) warn(...(await missingEditSourceWarnings(folder, snap.state)));
-      for (const { file, route, draft, markdown } of clean ? [] : withheldStaticFiles(folder, snap.state))
+      for (const { file, route, draft, scheduled, markdown } of clean ? [] : withheldStaticFiles(folder, snap.state)) {
+        const held = `${scheduled ? 'the scheduled entry' : 'the draft'} ${draft}`;
         warn(
           markdown
-            ? `${file} is served at ${route} as the Markdown copy of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
-            : `${file} is served at ${route}, the address of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
+            ? `${file} is served at ${route} as the Markdown copy of ${held}, so a build of the exported project publishes it there. Remove or move the file before building.`
+            : `${file} is served at ${route}, the address of ${held}, so a build of the exported project publishes it there. Remove or move the file before building.`
         );
+      }
       const kept = clean
         ? locationRemovedNote(clean.located, 'The exported project')
         : locationKeptNote(await locatedPhotos(folder, snap.state));
@@ -1360,12 +1384,20 @@ export class ExportCoordinator {
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
       if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
+      // The project's own code goes out without the editor's markers: they are held beside the documents, for the copy's
+      // first opening to put back, so text typed over on the canvas here can be there too (#6503).
+      await holdCodeMarkers(folder, snap.state, handed, s.dir);
+      // The sample content kept as it is goes too, so whoever receives it isn't asked to review it again (#6374). Only
+      // what the published site shows is ever reviewed, so a published-only copy names no draft either.
+      if (snap.keptSamples) await holdSampleReviews(folder, s.reviewedSamples(snap.state, snap.keptSamples));
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
       const included = privateNotes ? await writeExportedNotes(folder, snap.state, privateNotes) : null;
-      const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
-      if (problem) return { ok: false, message: problem, warnings: [] };
+      const said = notes.length;
+      const problem = await this.publish(s, folder, dest, format, warn, `${slugify(snap.state.site.name) || 'website'}-source`);
+      // Of what was noted, only what putting it in place said (a copy left in the folder) is true of one that failed.
+      if (problem) return { ok: false, message: problem, warnings: notes.slice(said).map((n) => n.message) };
       this.context.allowReveal(dest);
       await this.notePublished(s, live, warn, undefined, snap.day);
       await this.listExported(s, snap.milestone, warn);
@@ -2219,7 +2251,7 @@ export class ExportCoordinator {
         // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
         // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
         // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
-        await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false }))();
+        await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false, live: held ?? target }))();
         // What the editor finds in code components by their markers: neither export carries a marker, whoever owns the code.
         await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
         if (opts.forBuild) {
@@ -2251,6 +2283,7 @@ export class ExportCoordinator {
           ...(authored !== undefined ? { authored } : {}),
           ...(unsaved ? { unsaved } : {}),
           ...(drafts ? { drafts } : {}),
+          ...(opts.forBuild ? {} : { keptSamples: s.keptSampleKeys }),
           ...(shows ? { review: shows } : {})
         };
       })
@@ -3027,7 +3060,7 @@ export class ExportCoordinator {
     );
     if (on('FORM_NAME_DUPLICATE')) notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
-    const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
+    const absent = new Set(missingFiles.filter((m) => originalUnusable(m.missing)).map((m) => m.asset.id));
     warn(...assetSizeWarnings(website, omitted, absent));
     warn(...missingUnusedWarnings(missingFiles));
     const left = omittedAssetsWarning(omitted);
@@ -3266,10 +3299,11 @@ export class ExportCoordinator {
       };
     const updated =
       opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
-    const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
+    const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, warn, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     const unremembered = `The website was exported, but SiteOrigin Studio couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
+    if (updated?.leftovers?.length) warn(leftoverSiteFilesNote(basename(dest), updated.leftovers));
     if (updated?.unrecorded) warn(unremembered);
     if (delivered && !updated)
       await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered.files).catch(() => warn(unremembered));

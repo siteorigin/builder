@@ -494,6 +494,319 @@ describe('settling a copy in Project health', () => {
   });
 });
 
+/** What the second computer changed in each of the project's single documents (#6446). */
+const ELSEWHERE: Record<string, (doc: any) => unknown> = {
+  site: (d) => ({ ...d, description: 'Described on the laptop' }),
+  tokens: (d) => ({ ...d, overrides: { ...d.overrides, 'color.primary': '#123456' } }),
+  assets: (d) => ({ ...d, assets: { ...d.assets, as_mill: { ...PICTURE, description: 'A mill at dawn' } } }),
+  brief: (d) => ({ ...d, notes: 'Notes from the laptop' }),
+  tasks: (d) => ({ ...d, items: [{ ...d.items[0], title: 'Call the printer' }] }),
+  handover: (d) => ({ ...d, note: 'Welcome, from the laptop' }),
+  authors: (d) => ({ ...d, authors: { ...d.authors, au_sara00: { ...d.authors.au_sara00, name: 'Sara Laptop' } } })
+};
+const PICTURE = {
+  id: 'as_mill',
+  name: 'Mill',
+  file: 'static/assets/mill-12345678.png',
+  mime: 'image/png',
+  bytes: 4,
+  width: 10,
+  height: 10,
+  hash: '12345678',
+  kind: 'image',
+  description: 'A mill'
+};
+
+describe('a conflict copy of the site settings or the project’s notes', () => {
+  const sessions: ProjectSession[] = [];
+  afterEach(async () => {
+    for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
+  });
+  const path = (id: string, suffix = '') => `siteorigin/${id}${suffix}.json`;
+  /** A closed project holding one of each single document, with the file of its one library picture. */
+  async function full() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-sync-single-')));
+    dirs.push(dir);
+    const state = createStarterState('blank', 'Cafe', false);
+    state.assets = { ...state.assets, assets: { ...state.assets.assets, as_mill: PICTURE as never } };
+    state.brief = { schemaVersion: SCHEMA_VERSION, description: 'A cafe', notes: 'Notes' };
+    state.tasks = { schemaVersion: SCHEMA_VERSION, items: [{ id: 'task_abcd', title: 'Call', done: false } as never] };
+    state.handover = { schemaVersion: SCHEMA_VERSION, note: 'Welcome' };
+    state.authors = {
+      schemaVersion: SCHEMA_VERSION,
+      authors: { au_sara00: { id: 'au_sara00', name: 'Sara', slug: 'sara', retired: false } as never }
+    };
+    write(dir, PICTURE.file, 'png');
+    await (await ProjectSession.create(dir, state)).close();
+    return dir;
+  }
+  /** The copy of `id` a second computer's change left, as that computer wrote it. */
+  const leave = (dir: string, id: string, suffix = ' (1)', change = ELSEWHERE[id]) => {
+    write(dir, path(id, suffix), JSON.stringify(change(JSON.parse(read(dir, path(id)))), null, 2) + '\n');
+    return path(id, suffix);
+  };
+  const open = async (dir: string) => {
+    const s = await ProjectSession.open(dir, 'test');
+    sessions.push(s);
+    return s;
+  };
+  const keep = async (s: ProjectSession, copy: string) => s.resolveCloudCopy(copy, 'copy', (await s.compareCloudCopy(copy)).token);
+
+  it.each([[' 2'], [' (1)'], ['-MOUNTAIN-PC'], ['-Saras-MacBook'], [" (Sara's conflicted copy 2026-12-09)"]])(
+    'opens with the originals and lists a copy of each named with "%s"',
+    async (suffix) => {
+      const dir = await full();
+      const before = new Map<string, string>();
+      for (const id of Object.keys(ELSEWHERE)) {
+        const copy = leave(dir, id, suffix);
+        for (const p of [copy, path(id)]) before.set(p, read(dir, p));
+      }
+      const s = await open(dir);
+      expect(s.cloudCopies).toHaveLength(7);
+      expect(s.cloudCopies).toEqual(
+        expect.arrayContaining(Object.keys(ELSEWHERE).map((id) => ({ path: path(id, suffix), original: path(id), kind: 'document' })))
+      );
+      expect(s.openNotes).toEqual([expect.stringContaining('second copies of 7 files')]);
+      expect(s.state.brief?.notes).toBe('Notes');
+      expect(s.state.handover?.note).toBe('Welcome');
+      for (const [p, text] of before) expect(read(dir, p), p).toBe(text);
+    }
+  );
+
+  it('passes over a file that is no such copy, never stopping the open', async () => {
+    const dir = await full();
+    const site = read(dir, path('site'));
+    const changed = JSON.stringify(ELSEWHERE.site(JSON.parse(site)));
+    // Files of the author's own, whatever they hold.
+    for (const name of ['site-backup', 'site-old-2', 'site copy', 'my site (1)', 'sitemap (1)', 'site 1', 'theme-lock (1)'])
+      write(dir, path(name), changed);
+    // The same as the original, its fields in another order.
+    write(dir, path('site', ' 2'), JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(site)).reverse())));
+    // Damaged, of another format, another document, one that holds nothing, a folder and a link.
+    write(dir, path('site', ' 3'), changed.slice(0, 40));
+    write(dir, path('site', ' 4'), JSON.stringify({ ...JSON.parse(changed), schemaVersion: SCHEMA_VERSION + 1 }));
+    write(dir, path('site', ' 5'), changed.replace(/\}$/, `,"deep":${'['.repeat(20000)}${']'.repeat(20000)}}`));
+    write(dir, path('tokens', ' 2'), changed);
+    write(dir, path('assets', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, assets: { as_x: 'x' } }));
+    write(dir, path('brief', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, description: '', notes: ' ' }));
+    write(dir, path('tasks', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: [] }));
+    mkdirSync(join(dir, path('handover', ' 2')));
+    write(dir, 'elsewhere.json', JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: 'Elsewhere' }));
+    symlinkSync(join(dir, 'elsewhere.json'), join(dir, path('handover', ' 3')));
+    expect((await readProject(dir)).cloudCopies).toEqual([]);
+    expect((await readProject(dir, { only: (await readProject(dir)).raw })).cloudCopies).toEqual([]);
+    expect((await open(dir)).openNotes).toEqual([]);
+  });
+
+  it.each(Object.keys(ELSEWHERE))('keeps the copy of %s as a step Undo takes back, with the original under Saved copies', async (id) => {
+    const dir = await full();
+    const was = read(dir, path(id));
+    const copy = leave(dir, id);
+    const text = read(dir, copy);
+    const s = await open(dir);
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true, saved: 1 });
+    expect(JSON.parse(read(dir, path(id)))).toEqual(JSON.parse(text));
+    expect(read(dir, r.movedTo!)).toBe(text);
+    expect(existsSync(join(dir, copy))).toBe(false);
+    expect(s.cloudCopies).toEqual([]);
+    expect(read(dir, s.savedCopies[0].file)).toBe(was);
+    expect((await s.undo()).ok).toBe(true);
+    expect(read(dir, path(id))).toBe(was);
+  });
+
+  it('keeps the original: the project is unchanged and the copy goes to the recovery folder', async () => {
+    const dir = await full();
+    const copy = leave(dir, 'brief');
+    const text = read(dir, copy);
+    const s = await open(dir);
+    const r = await s.resolveCloudCopy(copy, 'original');
+    expect(read(dir, r.movedTo!)).toBe(text);
+    expect(s.state.brief?.notes).toBe('Notes');
+    expect(s.cloudCopies).toEqual([]);
+  });
+
+  it('puts back notes the project no longer has', async () => {
+    const dir = await full();
+    const copy = leave(dir, 'brief');
+    rmSync(join(dir, path('brief')));
+    const s = await open(dir);
+    expect(s.cloudCopies).toEqual([{ path: copy, original: path('brief'), kind: 'document', originalMissing: true }]);
+    expect(await s.compareCloudCopy(copy)).toMatchObject({ ok: true, original: { state: 'missing' } });
+    expect(await keep(s, copy)).toMatchObject({ ok: true, saved: 0 });
+    expect(s.state.brief?.notes).toBe('Notes from the laptop');
+  });
+
+  it('lists a copy that arrives while the project is open', async () => {
+    const dir = await full();
+    const s = await open(dir);
+    expect(s.cloudCopies).toEqual([]);
+    const copy = leave(dir, 'tasks');
+    expect((await s.reloadChanged([copy])).ok).toBe(true);
+    expect(s.cloudCopies).toEqual([{ path: copy, original: path('tasks'), kind: 'document' }]);
+  });
+
+  it('keeps the site settings’ copy with the pages that are here, and names the project as the copy does', async () => {
+    const dir = await full();
+    const first = await ProjectSession.open(dir, 'test');
+    const old = JSON.parse(read(dir, path('site')));
+    expect((await first.apply({ operations: [{ type: 'page.create', title: 'Menu' }] }, { label: 'Add page' })).ok).toBe(true);
+    await first.close();
+    // The laptop never knew of Menu.
+    const copy = path('site', ' (1)');
+    write(dir, copy, JSON.stringify({ ...old, name: 'Harbour Cafe' }));
+    const s = await open(dir);
+    const order = s.state.site.pageOrder;
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true });
+    expect(s.state.site.pageOrder).toEqual(order);
+    expect(s.state.site.name).toBe('Harbour Cafe');
+    expect(s.state.manifest.name).toBe('Harbour Cafe');
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.manifest.name).toBe('Cafe');
+  });
+
+  it('brings in the page a site settings copy lists once its file is here, though the original kept it out', async () => {
+    const dir = await full();
+    const s = await open(dir);
+    const home = s.state.pages[s.state.site.homePageId];
+    const menu = { ...home, id: 'pg_menu', title: 'Menu', route: '/menu/' };
+    write(dir, 'siteorigin/pages/pg_menu.json', JSON.stringify(menu, null, 2) + '\n');
+    const copy = leave(dir, 'site', ' (1)', (d) => ({ ...d, pageOrder: ['pg_menu', ...d.pageOrder] }));
+    expect((await s.reloadChanged(['siteorigin/pages/pg_menu.json', copy])).ok).toBe(false);
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true });
+    expect(s.state.site.pageOrder).toEqual(['pg_menu', home.id]);
+    expect(s.state.pages.pg_menu.title).toBe('Menu');
+  });
+
+  it('keeps the welcome note’s words alone: where the site is published stays as the project records it', async () => {
+    const dir = await full();
+    const published = { provider: 'netlify', kind: 'site', siteName: 'harbour' };
+    write(dir, path('handover'), JSON.stringify({ ...JSON.parse(read(dir, path('handover'))), published }, null, 2) + '\n');
+    // A copy that differs in that record alone has nothing of the author's to recover.
+    write(dir, path('handover', ' 2'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, note: 'Welcome' }));
+    const theirs = { ...published, siteName: 'another' };
+    const copy = leave(dir, 'handover', ' (1)', (d) => ({ ...d, note: 'Hello', published: theirs }));
+    // The note cleared on the other computer, its record kept.
+    const cleared = leave(dir, 'handover', ' 3', (d) => ({ ...d, note: '', published: theirs }));
+    const s = await open(dir);
+    expect(s.cloudCopies.map((c) => c.path)).toEqual([copy, cleared]);
+    expect((await keep(s, copy)).ok).toBe(true);
+    expect(s.state.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: 'Hello', published });
+    expect((await keep(s, cleared)).ok).toBe(true);
+    expect(s.state.handover).toEqual({ schemaVersion: SCHEMA_VERSION, note: '', published });
+  });
+
+  it('keeps an author’s published archive address working when the copy has another slug', async () => {
+    const dir = await full();
+    const first = await ProjectSession.open(dir, 'test');
+    const blog = await first.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'blog' },
+          {
+            type: 'entry.create',
+            collectionId: 'blog',
+            entryId: ENTRY,
+            title: 'Hello',
+            publishedAt: '2026-01-01',
+            draft: false,
+            authors: [{ authorId: 'au_sara00' }]
+          }
+        ]
+      } as never,
+      { label: 'Blog' }
+    );
+    expect(blog.ok, JSON.stringify(blog)).toBe(true);
+    const at = '/blog/author/sara/';
+    await first.close();
+    const published = {
+      schemaVersion: SCHEMA_VERSION,
+      pages: {},
+      entries: {},
+      archives: { [at]: 'blog' },
+      archiveAuthors: { [at]: 'au_sara00' }
+    };
+    write(dir, path('published'), JSON.stringify(published, null, 2) + '\n');
+    const copy = leave(dir, 'authors', ' (1)', (d) => ({ ...d, authors: { au_sara00: { ...d.authors.au_sara00, slug: 'sara-b' } } }));
+    const s = await open(dir);
+    const r = await keep(s, copy);
+    expect(r, r.message).toMatchObject({ ok: true });
+    expect(s.state.site.redirects).toContainEqual({ from: at, to: '/blog/author/sara-b/', archiveOf: 'blog' });
+  });
+
+  it('refuses a copy the rest of the project cannot take, keeping both', async () => {
+    const dir = await full();
+    const first = await ProjectSession.open(dir, 'test');
+    const shown = await first.apply(
+      {
+        operations: [
+          { type: 'site.update', favicon: 'as_mill' },
+          { type: 'collection.create', collectionId: 'blog' },
+          {
+            type: 'entry.create',
+            collectionId: 'blog',
+            entryId: ENTRY,
+            title: 'Hello',
+            publishedAt: '2026-01-01',
+            draft: false,
+            authors: [{ authorId: 'au_sara00' }]
+          }
+        ]
+      } as never,
+      { label: 'Use it' }
+    );
+    expect(shown.ok, JSON.stringify(shown)).toBe(true);
+    await first.close();
+    const cases: Array<[string, (d: any) => unknown, RegExp]> = [
+      ['site', (d) => ({ ...d, themeId: 'another' }), /made with another theme/],
+      // Its file may still be on its way.
+      ['site', (d) => ({ ...d, pageOrder: [...d.pageOrder, 'menu'] }), /lists a page that is not in the project folder/],
+      ['assets', (d) => ({ ...d, assets: {} }), /does not have “Mill”, which the site uses/],
+      [
+        'assets',
+        (d) => ({ ...d, assets: { as_mill: { ...d.assets.as_mill, file: 'static/assets/new-87654321.png' } } }),
+        /The file of “Mill”, which the site uses, is not in the project folder/
+      ],
+      [
+        'authors',
+        (d) => ({ ...d, authors: { au_greg00: { ...d.authors.au_sara00, id: 'au_greg00', slug: 'greg' } } }),
+        /Sara is still credited by “Hello”/
+      ]
+    ];
+    for (const [id, change, why] of cases) {
+      const copy = leave(dir, id, ' (1)', change);
+      const was = read(dir, path(id));
+      const s = await open(dir);
+      const r = await keep(s, copy);
+      expect(r).toMatchObject({ ok: false, message: expect.stringMatching(why) });
+      expect(read(dir, path(id))).toBe(was);
+      expect(existsSync(join(dir, copy))).toBe(true);
+      expect(s.savedCopies).toEqual([]);
+      await s.close();
+      rmSync(join(dir, copy));
+    }
+  });
+
+  it('keeps words but no design in Content mode', async () => {
+    const dir = await full();
+    const manifest = JSON.parse(read(dir, 'siteorigin.project.json'));
+    write(dir, 'siteorigin.project.json', JSON.stringify({ ...manifest, editingMode: 'content' }, null, 2) + '\n');
+    for (const id of Object.keys(ELSEWHERE)) leave(dir, id);
+    const other = leave(dir, 'assets', ' 2', (d) => ({ ...d, assets: { as_mill: { ...d.assets.as_mill, hash: '87654321' } } }));
+    const s = await open(dir);
+    for (const copy of [path('site', ' (1)'), path('tokens', ' (1)'), other])
+      expect(await keep(s, copy), copy).toMatchObject({ ok: false, message: expect.stringContaining('unlock design editing') });
+    for (const id of ['assets', 'brief', 'tasks', 'handover', 'authors']) {
+      const r = await keep(s, path(id, ' (1)'));
+      expect(r, `${id} ${r.message}`).toMatchObject({ ok: true });
+    }
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.authors?.authors.au_sara00.name).toBe('Sara');
+  });
+});
+
 describe('naming a copy in Project health', () => {
   it('names it by what its original holds, or as gone when the original is', () => {
     const { state, home, component } = project();
@@ -512,6 +825,18 @@ describe('naming a copy in Project health', () => {
     expect(cloudCopySubject(state, { path: 'x', original: 'siteorigin/pages/gone.json', kind: 'page', originalMissing: true })).toBe(
       'Page no longer in the project'
     );
+    const single = (id: string, originalMissing?: true) =>
+      cloudCopySubject(state, { path: 'x', original: `siteorigin/${id}.json`, kind: 'document', originalMissing });
+    expect(['site', 'tokens', 'assets', 'brief', 'tasks', 'handover', 'authors'].map((id) => single(id))).toEqual([
+      'Site settings',
+      'Site styles',
+      'Asset library',
+      'Project brief',
+      'Project tasks',
+      'Welcome note',
+      'Author directory'
+    ]);
+    expect(single('brief', true)).toBe('Project brief');
   });
 });
 

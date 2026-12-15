@@ -8,6 +8,7 @@ import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
+import { IDLE_STATE } from '../helpers/app-state';
 
 const GEN = '\0gen:';
 
@@ -37,7 +38,7 @@ export async function renderRoute(files: Map<string, string>, route: string, kee
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
+          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') }; " + IDLE_STATE;
           if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);

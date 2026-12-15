@@ -44,6 +44,17 @@ export interface SiteFiles {
   others: string[];
 }
 
+/** What applySiteFolderUpdate did. */
+export interface SiteFolderUpdated {
+  /** Whether the folder's new record was written. */
+  recorded: boolean;
+  /**
+   * Temporary files an earlier update the app quit during left in the folder, which could not be removed: copies of
+   * website files, perhaps of pages the website no longer publishes. By forward-slash path.
+   */
+  leftovers: string[];
+}
+
 /** An update stopped because the folder changed under it; `changedPath` names what changed. */
 export class SiteFolderChanged extends Error {
   constructor(readonly changedPath: string) {
@@ -265,6 +276,8 @@ export async function planSiteFolderUpdate(
   const byCase = new Map<string, string[]>();
   for (const p of next.keys()) byCase.set(p.toLowerCase(), [...(byCase.get(p.toLowerCase()) ?? []), p]);
   for (const rel of Object.keys(record.files)) {
+    // A temporary file an update could not remove, recorded only so its folder is swept again: never the website's.
+    if (TMP.test(basename(rel))) continue;
     if (next.has(rel) || remove.has(rel) || (await blockedOnTheWay(root, rel))) continue;
     // On a disk that does not tell names apart by case, `About.html` is the `about.html` the website now writes.
     let written = false;
@@ -293,7 +306,8 @@ export async function prepareSiteFolderUpdate(
   plan: SiteFolderPlan
 ): Promise<string> {
   const pending = Object.create(null) as Record<string, string[]>;
-  for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) pending[rel] = [...hashes];
+  // A kept file stays named, vouching for nothing, so an update stopped before its folder is swept still looks there.
+  for (const [rel, hashes] of Object.entries(record.files)) pending[rel] = plan.kept.includes(rel) ? [] : [...hashes];
   for (const [rel, hash] of next)
     pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : await recordedHashes(root, record, rel)), hash])];
   return recordSiteFolder(userData, root, projectId, pending, id);
@@ -304,7 +318,9 @@ export async function prepareSiteFolderUpdate(
  * `plan` says, once prepareSiteFolderUpdate has recorded it as pending. Each change looks again at what it replaces or
  * removes just before making it, and at the folder itself, so a file someone changed meanwhile, or another folder put
  * in its place, stops it (SiteFolderChanged) with that file kept. Each file is replaced in one step, and everything is
- * on disk before the record names only the new contents. Returns false when that last record could not be written.
+ * on disk before the record names only the new contents. Temporary files an earlier update left (the app quit during
+ * it) go too, from every folder the website or the earlier record has files in, so a page the website withdrew leaves
+ * no copy behind (#6464); any that cannot be removed are returned, and stay recorded so the next update looks again.
  */
 export async function applySiteFolderUpdate(
   userData: string,
@@ -315,7 +331,7 @@ export async function applySiteFolderUpdate(
   record: SiteFolderRecord,
   next: ReadonlyMap<string, string>,
   plan: SiteFolderPlan
-): Promise<boolean> {
+): Promise<SiteFolderUpdated> {
   // What the earlier export delivered, unchanged: a file that appeared meanwhile is someone's, whatever it holds.
   const ours = async (rel: string, now: string | null | 'other') =>
     now === null || (now !== 'other' && (await recordedHashes(root, record, rel)).includes(now));
@@ -325,6 +341,43 @@ export async function applySiteFolderUpdate(
   const touched = new Set<string>();
   const swept = new Set<string>();
   const emptied = new Set<string>();
+  const leftovers = new Set<string>();
+  /** Clear the folder `dir` (relative, `.` for the website folder) of what an update the app quit during left behind. */
+  const sweep = async (dir: string) => {
+    if (swept.has(dir)) return;
+    swept.add(dir);
+    const at = dir === '.' ? root : join(root, dir);
+    // Only in the folder listed, through real folders: one put in its place, or a link, leads somewhere else.
+    const folder = () => fs.lstat(at, { bigint: true }).catch(() => null);
+    const listed = await folder();
+    const here = async () => {
+      await stillRoot(dir);
+      if (await blockedOnTheWay(root, `${dir}/-`)) return false;
+      const now = await folder();
+      return !!listed && !!now && now.isDirectory() && now.dev === listed.dev && now.ino === listed.ino;
+    };
+    if (!(await here())) return;
+    const names = await fs
+      .readdir(at)
+      .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : Promise.reject(e)));
+    for (const name of names) {
+      const rel = dir === '.' ? name : `${dir}/${name}`;
+      // A file the website delivers is never taken for one, whatever its name.
+      if (!TMP.test(name) || next.has(rel) || (Object.hasOwn(record.files, rel) && record.files[rel].length)) continue;
+      // Only a file an update writes, in the folder listed, looked at again just before it goes.
+      const st = await fs.lstat(join(at, name)).catch(() => null);
+      if (!st?.isFile() || !(await here())) continue;
+      if (
+        await fs.rm(join(at, name), { force: true }).then(
+          () => true,
+          () => false
+        )
+      ) {
+        touched.add(at);
+        for (let d = dir; d !== '.'; d = dirname(d)) emptied.add(d);
+      } else leftovers.add(rel);
+    }
+  };
   const removeStale = async (rel: string) => {
     await stillRoot(rel);
     if (await blockedOnTheWay(root, rel)) return;
@@ -346,15 +399,22 @@ export async function applySiteFolderUpdate(
     // Stopped part way: the record accepts the new contents only of the files actually written, so nothing else that
     // appears where the website would have put a file is ever taken for one it delivered.
     const files = Object.create(null) as Record<string, string[]>;
-    for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) files[rel] = [...hashes];
+    for (const [rel, hashes] of Object.entries(record.files)) files[rel] = plan.kept.includes(rel) ? [] : [...hashes];
     for (const rel of written) files[rel] = [...new Set([...(Object.hasOwn(files, rel) ? files[rel] : []), next.get(rel)!])];
+    for (const rel of leftovers) files[rel] = [];
     await recordSiteFolder(userData, root, projectId, files, id).catch(() => undefined);
     throw e;
   }
-  return recordSiteFolder(userData, root, projectId, next, id).then(
+  // A temporary file that could not be removed stays recorded, holding nothing of the website's, so the next update
+  // sweeps its folder again.
+  const files = Object.create(null) as Record<string, string[]>;
+  for (const [rel, hash] of next) files[rel] = [hash];
+  for (const rel of leftovers) files[rel] = [];
+  const recorded = await recordSiteFolder(userData, root, projectId, files, id).then(
     () => true,
     () => false
   );
+  return { recorded, leftovers: [...leftovers].sort() };
 
   async function writeAll() {
     for (const rel of blockers) await removeStale(rel);
@@ -365,11 +425,7 @@ export async function applySiteFolderUpdate(
       if (!(await ours(rel, await current(root, rel)))) throw new SiteFolderChanged(rel);
       const dir = dirname(target);
       await fs.mkdir(dir, { recursive: true });
-      if (!swept.has(dir)) {
-        swept.add(dir);
-        // What an update the app quit during left behind.
-        for (const name of await fs.readdir(dir)) if (TMP.test(name)) await fs.rm(join(dir, name), { force: true }).catch(() => undefined);
-      }
+      await sweep(dirname(rel));
       const tmp = join(dir, `.${randomUUID()}.siteorigin-tmp`);
       try {
         await fs.copyFile(join(from, rel), tmp);
@@ -395,11 +451,13 @@ export async function applySiteFolderUpdate(
         for (let d = dir; d !== root && d.startsWith(root); d = dirname(d)) touched.add(d);
         touched.add(root);
       } catch (e) {
-        await fs.rm(tmp, { force: true }).catch(() => undefined);
+        await fs.rm(tmp, { force: true }).catch(() => leftovers.add(relative(root, tmp).split(sep).join('/')));
         throw e;
       }
     }
     for (const rel of plan.remove) if (!blockers.includes(rel)) await removeStale(rel);
+    // Folders the website no longer writes to may hold a temporary copy too: a withdrawn page's, say.
+    for (const rel of Object.keys(record.files)) await sweep(dirname(rel));
     // Folders left empty by what was removed go too, deepest first; never the website folder itself, nor one with
     // anything else in it.
     await stillRoot('.');
@@ -436,6 +494,14 @@ export function keptSiteFilesNote(kept: string[]): string {
   return kept.length === 1
     ? `${kept[0]} was exported before and edited since, so the update kept it although the website no longer has it. A host may still serve it from the folder: delete it if it is no longer wanted.`
     : `These files were exported before and edited since, so the update kept them although the website no longer has them: ${namesList(kept)}. A host may still serve them from the folder: delete them if they are no longer wanted.`;
+}
+
+/**
+ * The export note naming temporary files an earlier update left in the website folder `name` that this one could not
+ * remove (applySiteFolderUpdate's leftovers): hidden copies of website files, perhaps of pages no longer published.
+ */
+export function leftoverSiteFilesNote(name: string, leftovers: string[]): string {
+  return `An earlier update of ${name} stopped part way and left hidden temporary copies of website files that SiteOrigin Studio couldn’t remove, which may hold pages the website no longer publishes: ${namesList(leftovers)}. Delete them, or export again, before handing the folder over.`;
 }
 
 /** Whether `name` is an export folder's name for `base`: `base` itself, or `base-2`, `base-3`, … */

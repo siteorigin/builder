@@ -1,5 +1,5 @@
 /**
- * A theme form as builder-themes will write it for the site's built-in form handler (#5503): Foundation's, with the
+ * A theme form as studio-themes will write it for the site's built-in form handler (#5503): Foundation's, with the
  * contract's snippets in its code and the service among its choices. Until a Foundation release carries them, tests
  * build the form this way.
  */
@@ -15,7 +15,7 @@ import {
 const SITE_KEY_BEFORE = `	const siteKey = $derived(connected && /^https:\\/\\//i.test(action ?? '') ? String(turnstileSiteKey ?? '').trim() : '');`;
 const NETLIFY_NAME_INPUT = `{#if provider === 'netlify'}<input type="hidden" name="form-name" value={netlifyName} />{/if}`;
 
-/** A theme form as builder-themes will write it: Foundation's, taking part in the built-in handler's contract. */
+/** A theme form as studio-themes will write it: Foundation's, taking part in the built-in handler's contract. */
 export function withBuiltin(def: ComponentDefinition): ComponentDefinition {
   const source = def
     .source!.replace(PROJECT_SERVICE_SOURCE, BUILTIN_SERVICE_SOURCE)

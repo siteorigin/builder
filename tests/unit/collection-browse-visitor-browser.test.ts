@@ -341,6 +341,40 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
+  it('says on paper how many matches it lists, while more match than show (#6526)', async () => {
+    const { page, problems } = await open();
+    try {
+      const printed = page.getByText('3 of 4 matches shown');
+      await page.getByRole('search', { name: 'Browse Homes' }).getByRole('checkbox', { name: 'North Coast' }).check();
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      expect(await printed.isVisible()).toBe(false);
+      await page.emulateMedia({ media: 'print' });
+      expect(await printed.isVisible()).toBe(true);
+      // The controls, the count they announce and the button stay off the paper.
+      expect(await page.locator('.so-browse fieldset').first().isVisible()).toBe(false);
+      expect(await page.locator('.so-browse__status').isVisible()).toBe(false);
+      expect(await page.locator('.so-browse__more').isVisible()).toBe(false);
+      // Once every match is listed the paper needs no count.
+      await page.emulateMedia({ media: 'screen' });
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => titles(page)).toHaveLength(4);
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText(/matches shown/).count()).toBe(0);
+      expect(await page.locator('.so-browse').isVisible()).toBe(false);
+      // Sorting alone lists every entry, and the line counts what Show more has added while some are still left.
+      await page.emulateMedia({ media: 'screen' });
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await page.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Title: A to Z' });
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(() => titles(page)).toHaveLength(6);
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText('6 of 7 matches shown').isVisible()).toBe(true);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   const WRONG = 'The minimum must be at or below the maximum.';
   // Longer than the pause the page waits for before it points a reversed range out.
   const settled = { timeout: 5000 };
@@ -624,17 +658,25 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       search: '?ref=mail&browse.terms.region=nowhere&browse.field.garden=maybe&browse.field.price.min=lots&browse.sort=colour%3Aasc#list'
     });
     try {
-      // Nothing it names is offered, so the page shows as written, and nothing loads.
+      // Nothing it names is offered, so the page shows as written, and nothing loads; it says the link names options
+      // it no longer offers (#6418), and Clear all takes them out of the address.
+      const notice = page.locator('.so-browse__unavailable');
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
       await expect(status(page).innerText()).resolves.toBe('');
+      await expect(notice.innerText()).resolves.toBe('This link includes options that are no longer available.');
+      await expect(page.getByRole('button', { name: 'Clear all' }).isDisabled()).resolves.toBe(false);
+      expect(loads()).toBe(0);
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => address(page)).toBe('/homes/?ref=mail#list');
+      await expect.poll(() => notice.count()).toBe(0);
       await expect(page.getByRole('button', { name: 'Clear all' }).isDisabled()).resolves.toBe(true);
       expect(loads()).toBe(0);
       const box = page.getByRole('searchbox', { name: 'Search' });
       await box.pressSequentially('orchard');
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect.poll(() => address(page)).toBe('/homes/?ref=mail&browse.q=orchard#list');
-      // Once for the words, not once a letter.
-      expect(await page.evaluate('window.addressWrites')).toBe(1);
+      // Once for Clear all, then once for the words, not once a letter.
+      expect(await page.evaluate('window.addressWrites')).toBe(2);
       await page.getByRole('button', { name: 'Clear all' }).click();
       await expect.poll(() => address(page)).toBe('/homes/?ref=mail#list');
       expect(problems).toEqual([]);
@@ -672,6 +714,25 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Quay Flat', 'Harbour Loft']);
       expect(address(page)).toBe('/homes/?browse.field.garden=no');
       expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps saying a link it follows while it stays named options no longer offered, until the visitor changes the view (#6418)', async () => {
+    const { page, problems } = await open();
+    try {
+      const notice = page.locator('.so-browse__unavailable');
+      await page.evaluate(
+        `history.replaceState(null, '', '/homes/?browse.terms.region=nowhere&browse.sort=field.price%3Aasc'); window.navigated.forEach((fn) => fn({ shallow: false }))`
+      );
+      await expect.poll(() => notice.count()).toBe(1);
+      // The address comes to name the view it shows, and the page still says what the link asked for that it lacks.
+      await expect.poll(() => address(page)).toBe('/homes/?browse.sort=field.price%3Aasc');
+      await expect(notice.innerText()).resolves.toBe('This link includes options that are no longer available.');
+      await page.getByRole('checkbox', { name: 'North Coast' }).check();
+      await expect.poll(() => notice.count()).toBe(0);
       expect(problems).toEqual([]);
     } finally {
       await page.close();

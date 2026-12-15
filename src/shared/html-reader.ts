@@ -163,6 +163,12 @@ export interface ReadHtmlOptions {
    * own (see RichTextBlock.id, #6258).
    */
   headingIds?: true;
+  /**
+   * The ID each place in the text with one of its own keeps (#6187), or undefined for none: a heading's is its block's,
+   * and any other element's (a footnote, the number that leads to it, an empty anchor) its first words' (see
+   * RichSpan.id). For an entry's text, which alone keeps the second.
+   */
+  placeId?: (id: string) => string | undefined;
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
   /** Hears each link in a picture's caption, which is plain text and so keeps none (#5979). */
@@ -2078,10 +2084,22 @@ function convert(
       }
     } else if (KEEP.has(tag)) {
       // A subheading's too, which it keeps in its section's text (#6258).
-      const id = opts.headingIds && /^h[1-6]$/.test(tag) ? node.attrs.id : undefined;
+      const id = opts.headingIds && HEADINGS.includes(tag) ? node.attrs.id : undefined;
       out.push({ tag, children: kids(), ...(id ? { id } : {}) });
     } else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
+    if (opts.placeId && out.length > from) {
+      const own = node.attrs.id || (tag === 'a' ? node.attrs.name : undefined);
+      const id = own ? opts.placeId(own) : undefined;
+      const first = out[from];
+      if (id && typeof first !== 'string' && HEADINGS.includes(first.tag) && !within.list && !within.table) first.id ??= id;
+      else if (id) {
+        // Within what the element became, so its first words are the place's, or before what holds no words of its own.
+        const mark: RichDomNode = { tag: 'span', id, children: [] };
+        if (typeof first === 'string' || first.image || ['br', 'hr', 'pre', 'table'].includes(first.tag)) out.splice(from, 0, mark);
+        else first.children.unshift(mark);
+      }
+    }
     // A list whose tables gave up pictures puts every picture in it after it, in the order they were in: one within an
     // item would part its words into two items.
     if (list?.tablePictures) {

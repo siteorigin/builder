@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -164,6 +164,11 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   const modal = () => page.evaluate('so.modal()');
   const menu = () => page.getByRole('menu', { name: 'Model for this chat' });
   const modelButton = (name: string) => page.getByRole('button', { name: `This chat: ${name}. Change this chat’s model`, exact: true });
+  /** The texts a control's aria-describedby names, in order. */
+  const described = async (el: Locator) => {
+    const ids = ((await el.getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
+    return Promise.all(ids.map(async (id) => ((await page.locator(`[id="${id}"]`).textContent()) ?? '').trim()));
+  };
 
   beforeEach(() => {
     errors = [];
@@ -429,14 +434,14 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   it('offers setup when the only other provider has an unchecked local address', async () => {
     const alternatives = [hosted('openai', false), hosted('anthropic', false), local(true)];
     await mount(alternatives, 'openai');
-    await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Set up the AI assistant', exact: true }).waitFor();
     expect(await page.getByRole('button', { name: 'Choose another model', exact: true }).count()).toBe(0);
     const connected: ProviderStatus[] = [...alternatives.slice(0, 2), { ...local(true), check: { ok: true } }];
     await page.evaluate(`so.providers(${JSON.stringify(connected)})`);
     await page.getByRole('heading', { name: 'Choose another model', exact: true }).waitFor();
   });
 
-  it('offers the free SiteOrigin AI tier from the empty chat, with what it receives, for this chat only (#3865)', async () => {
+  it('offers the free SiteOrigin AI tier from the empty chat, confirmed after what it receives, for this chat only (#3865, #6137)', async () => {
     const free: ProviderStatus = {
       id: 'siteorigin',
       label: 'SiteOrigin AI',
@@ -447,17 +452,23 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       disclosure: 'SiteOrigin receives your messages.'
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
-    // Offered to everyone, it is not a provider set up: the chat still leads with connecting, and offers it first.
-    await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
-    const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
-    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-note chat-free-tier-disclosure');
-    expect(await page.locator('#chat-free-tier-note').innerText()).toBe('No key needed. The free tier has usage limits.');
-    expect(await page.locator('#chat-free-tier-disclosure').innerText()).toBe(
-      'If you choose free SiteOrigin AI, SiteOrigin receives your messages.'
-    );
+    // Offered to everyone, it is not a provider set up: the chat leads with setting one up, the free tier first.
+    await page.getByRole('heading', { name: 'Set up the AI assistant', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Use your own key or local model', exact: true }).waitFor();
-    // Showing the offer asks the service for nothing.
+    await page.getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+    // Confirmed in place, after what it receives: the button is described by that, then by what choosing does.
+    await page.getByRole('heading', { name: 'Use free SiteOrigin AI?', exact: true }).waitFor();
+    const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
+    expect(await described(use)).toEqual([
+      'SiteOrigin receives your messages.',
+      'Your choice applies to this chat only. Nothing is sent until you send a message.'
+    ]);
+    // Back steps out, and the confirm step comes again from the same button.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
+    // Showing the offer and its confirm step asks the service for nothing and changes no setting.
     expect(await calls('ai.testProvider')).toEqual([]);
+    expect(await calls('app.setSettings')).toEqual([]);
     await use.click();
     // This chat's pick, kept for when it is reopened; the default other chats and the code editor use is left alone.
     await modelButton('Qwen 4 35B-A3B, SiteOrigin AI').waitFor();
@@ -472,6 +483,16 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a3b' });
   });
 
+  it('answers what happens to files and images from Attach files, in the Chat guide’s Context topic (#6137)', async () => {
+    await mount([hosted('openai', true), hosted('anthropic', false), local(false)], 'openai');
+    await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+    await page.getByText('What happens to files and images…', { exact: true }).click();
+    const context = page.getByRole('tab', { name: 'Context', exact: true });
+    await context.waitFor();
+    expect(await context.getAttribute('aria-selected')).toBe('true');
+    await page.getByRole('list', { name: 'What happens to files and images' }).waitFor({ state: 'visible' });
+  });
+
   it('says what the free tier showed last, such as a used-up allowance, before it is chosen again (#3865)', async () => {
     const free: ProviderStatus = {
       id: 'siteorigin',
@@ -483,11 +504,17 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
       serviceCheck: { ok: false, cause: 'quota', message: 'Your free SiteOrigin AI allowance is used up for now.' }
     };
     await mount([free, hosted('openai', false), hosted('anthropic', false), local(false)], 'openai');
+    await page.getByRole('button', { name: 'Set up free SiteOrigin AI', exact: true }).click();
     const use = page.getByRole('button', { name: 'Use free SiteOrigin AI', exact: true });
-    expect(await use.getAttribute('aria-describedby')).toBe('chat-free-tier-problem chat-free-tier-note chat-free-tier-disclosure');
-    expect((await page.locator('#chat-free-tier-problem').innerText()).trim()).toBe(
-      'Your free SiteOrigin AI allowance is used up for now.'
-    );
+    // The problem first, then what it receives, then that the chat can be written in now but sent only later (#6137).
+    const [problem, disclosure, scope] = await described(use);
+    expect(problem).toBe('Your free SiteOrigin AI allowance is used up for now.');
+    expect(disclosure).toContain('SiteOrigin receives your messages');
+    expect(scope).toBe('Your choice applies to this chat only. You can write a message now and send it once your allowance is back.');
+    // No longer the easy way on, and the way to another provider is beside the problem.
+    expect(await use.getAttribute('class')).not.toContain('btn-primary');
+    await page.getByRole('button', { name: 'Open AI settings', exact: true }).click();
+    expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
   });
 
   it('switches this chat to a provider that is set up, while the default has no key', async () => {

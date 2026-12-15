@@ -464,7 +464,7 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
 
   it('finds every part of a link split by bold or italic, and nothing of a link beside it', async () => {
     await tab.setContent(`<!doctype html><div id="body"><p>
-      <a id="p1" href="https://shop.example/" data-siteorigin-event=""><strong>Big</strong></a> <a id="p2" href="https://shop.example/" data-siteorigin-event=""><em>deal</em></a><a id="p3" href="https://shop.example/" data-siteorigin-event="">now</a>
+      <a id="p1" href="https://shop.example/" data-siteorigin-event=""><strong>Big</strong></a><a id="p2" href="https://shop.example/" data-siteorigin-event=""><em> deal</em></a><a id="p3" href="https://shop.example/" data-siteorigin-event="">now</a>
       <a id="o1" href="https://shop.example/" data-siteorigin-event="Other"><em>other</em></a>
       <a id="n1" href="https://shop.example/"><strong>No</strong></a><a id="n2" href="https://shop.example/" data-siteorigin-event=""><em>count</em></a>
       <a id="c1" href="https://code.example/"><b>Read</b></a><a id="c2" href="https://code.example/"><code>guide</code></a>

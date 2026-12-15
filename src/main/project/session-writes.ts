@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { NoteChange } from '@shared/live/notes';
-import { promises as fs, statSync } from 'node:fs';
+import { promises as fs, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative as relativePath, resolve as resolvePath } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
@@ -78,6 +78,7 @@ import {
   converterPathOf,
   CUSTOM_SOURCE_RE,
   DOC_DIR,
+  entryOnDisk,
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
@@ -101,11 +102,9 @@ import type {
 } from './session-types';
 import {
   DiskConflictError,
+  EntryArrivedError,
   GuardRefusal,
-  HistoryReturnedError,
   historyText,
-  listCameBack,
-  listWritten,
   LOCAL_DIR,
   LOCK_UNCHECKED,
   manifestText,
@@ -309,10 +308,10 @@ export interface WritesHost {
   state: ProjectState;
   stillOwner: () => Promise<boolean>;
   storeBlobs: (blobs: Map<string, string>) => Promise<void>;
-  /** The versions in History's store as the project opened with no History file (#6424, listCameBack). */
-  readonly storedUnlisted: ReadonlySet<string> | null;
-  /** History's file as this session last wrote it, when it opened without one (#6424, listCameBack). */
-  listStamp: string | null;
+  /** History's file could not be read as the project opened (#6424): a change never writes it. */
+  readonly historyUnread: boolean;
+  /** The revision History's file was written at as the session last read or wrote it (#6532). */
+  listedRevision: number;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -627,6 +626,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     planned = { ...planned, history: rest };
   } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
+  // History's file as the change leaves it: never written over one that could not be read as the project opened
+  // (#6424), which may hold every earlier step. The change's step is kept in memory then, its revision recorded alone.
+  const listed = planned && !session.historyUnread ? planned.history : null;
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
   const guard = opts.guard;
@@ -636,9 +638,6 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     return true;
   };
   stillAllowed();
-  // Never saved over a History file put back while a project opened without one is open (#6424): it may hold every
-  // earlier step. Turned away now, nothing of the change is on disk but its blobs.
-  if (planned && (await listCameBack(session))) throw new HistoryReturnedError();
   // A page this change empties, or takes more than half the nodes of, is kept as it is on disk first (#4572), each
   // copy flushed before the journal that could finish the change takes its place. Best-effort: never stops the save.
   // A page whose file is already gone has nothing on disk to keep.
@@ -709,6 +708,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         for (const path of opts.absent ?? []) if (Object.hasOwn(changed, path)) await unchangedOnDisk(path);
         for (const d of deletes) {
           await unchangedOnDisk(d.path);
+          // A collection's settings go only once none of its entries is left: one added outside the app since this change
+          // read the project (while its journal took its place, say) would be left without its collection, which stops
+          // the project opening (#6486). The save stops before them, its journal kept: finishing it keeps them.
+          const settingsOf = collectionPathOf(d.path);
+          const arrived = settingsOf && settingsOf.entryId === undefined ? await entryOnDisk(session.dir, settingsOf.collectionId) : null;
+          if (arrived) throw new EntryArrivedError(arrived);
           await session.removeCanonical(d.path);
           session.landing?.add(d.path);
           installed++;
@@ -778,12 +783,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       await session.finishSave(staged, [
         ...session.blobWrites(blobs),
         // A change that records History records its revision there (HistoryFile.revision): one file and folder fewer to flush.
-        ...(planned ? [{ path: session.local('history', 'history.json'), data: historyText(planned.history, session.revision) }] : []),
+        ...(listed ? [{ path: session.local('history', 'history.json'), data: historyText(listed, session.revision) }] : []),
         ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-        ...(planned ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
+        ...(listed ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
       session.savedRevision = session.revision;
-      if (planned) await listWritten(session);
+      if (listed) session.listedRevision = session.revision;
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));
@@ -827,9 +832,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
  * the journal is about to take its place.
  */
 export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
-  const [journal] = await stageWrites([
-    { path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }
-  ]);
+  const [journal] = await stageWrites([{ path: session.local('journal.json'), data: journalText(session, j) }]);
   try {
     if (await journal.replace(beforeReplace)) session.journalInPlace = true;
     await syncStaged([journal]);
@@ -861,9 +864,18 @@ export async function writeJournal(
   // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
   return atomicWrite(
     session.local('journal.json'),
-    toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal),
+    journalText(session, j),
     beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {}
   );
+}
+
+/** A journal as written: one that History couldn't be read for (#6424) never has its History installed by recovery. */
+function journalText(session: WritesHost, j: Omit<Journal, 'schemaVersion'>): string {
+  return toJson({
+    schemaVersion: SCHEMA_VERSION,
+    ...j,
+    ...(j.history && session.historyUnread ? { historyHeld: true as const } : {})
+  } satisfies Journal);
 }
 
 /**
@@ -1157,17 +1169,33 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   const prev = session.generated.files;
   const inflight = session.generated.pending ?? {};
   const known = (path: string) => !!prev[path] || !!inflight[path];
+  // A file there that already is what is generated now is this app's too, unclaimed or not (a manifest set aside as
+  // damaged, #6421): never taken for one of the author's, which would leave its generated server hook or route out.
+  const generatedHere = (path: string) => {
+    if (known(path)) return true;
+    const content = clean.get(path);
+    if (content === undefined) return false;
+    const bytes = typeof content === 'string' ? Buffer.from(content) : content;
+    try {
+      // Only a plain file of the same size is read: never a pipe, which would block.
+      const abs = safeJoin(session.dir, path);
+      const st = statSync(abs, { throwIfNoEntry: false });
+      return !!st?.isFile() && st.size === bytes.length && readFileSync(abs).equals(bytes);
+    } catch {
+      return false;
+    }
+  };
   // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out. The site's
   // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
   // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
   // the export of the website says.
-  const hook = ownServerHookOf(session.dir, known(SERVER_HOOK_FILE)) ?? null;
+  const hook = ownServerHookOf(session.dir, generatedHere(SERVER_HOOK_FILE)) ?? null;
   if (hook) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
   // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
   // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
   const pageModules = [...clean].filter(([, content]) => STATIC_PAGE_MODULES.includes(content)).map(([path]) => path);
   const kept: string[] = [];
-  const hasOwnRoute = ownRouteFiles(session.dir, known);
+  const hasOwnRoute = ownRouteFiles(session.dir, generatedHere);
   for (const path of pageModules) {
     if (!hasOwnRoute(path)) continue;
     for (const files of [clean, dev]) files.delete(path);

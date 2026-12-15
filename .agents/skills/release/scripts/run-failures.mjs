@@ -37,7 +37,7 @@ if (!args.run || !args.out) {
   console.error("usage: run-failures.mjs --run <id> --out <dir> [--job <id>] [--repo owner/name]");
   process.exit(2);
 }
-const repo = args.repo ?? "siteorigin/builder";
+const repo = args.repo ?? "siteorigin/studio";
 const dir = path.join(args.out, `run-${args.run}`);
 mkdirSync(dir, { recursive: true });
 

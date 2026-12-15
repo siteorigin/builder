@@ -40,6 +40,24 @@ export function sectionId(hash: string): string | null {
 }
 
 /**
+ * The ID a visitor's own section ("#team" in the address they ask for) names, as a browser reads it rather than the
+ * build (#6470): without a text fragment (":~:text=…"), each percent-encoded run decoded where it is valid. Null when
+ * there is none to look for, or every page has it: the main landmark, and "top" in any capitals for the top of the page.
+ */
+export function visitorSectionId(hash: string): string | null {
+  const raw = hash.replace(/^#/, '').replace(/:~:[\s\S]*$/, '');
+  if (!raw) return null;
+  const id = raw.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+  return /^top$/i.test(id) || LAYOUT_IDS.includes(id) ? null : id;
+}
+
+/**
  * Whether the website's build follows the link on the page of the redirect at `from`, and so stops on a section its
  * page lacks: a static website's redirect pages are prerendered and followed, but an old address without one (see
  * redirectPages) is sent on by the host's rules, and a Node.js server answers every old address as it is asked for.
@@ -101,13 +119,16 @@ export function pageIdsUncertain(state: ProjectState, page: PageDoc): boolean {
 
 /**
  * A check of redirects' sections against one project state: each page's IDs are worked out once, however many
- * redirects lead to it. Null for no section, and for an end whose sections the build never checks: another site's
+ * redirects lead to it. `read` takes the ID from the section: a redirect's as the build does, or a visitor's own
+ * (visitorSectionId). Null for no section, and for an end whose sections the build never checks: another site's
  * address, or the site's feed.
  */
-export function createSectionCheck(state: ProjectState): (place: SectionPlace, hash: string) => RedirectSection | null {
+export function createSectionCheck(
+  state: ProjectState
+): (place: SectionPlace, hash: string, read?: (hash: string) => string | null) => RedirectSection | null {
   const pages = new Map<string, ReturnType<typeof pageIdKnowledge>>();
-  return (place, hash) => {
-    const id = sectionId(hash);
+  return (place, hash, read = sectionId) => {
+    const id = read(hash);
     if (id === null || isExternalRedirect(place.to) || place.to === RSS_HREF) return null;
     const page = place.page;
     if (!page || !Object.hasOwn(state.pages, page.id)) return { status: 'unknown', id };

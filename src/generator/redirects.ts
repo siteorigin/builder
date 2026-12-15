@@ -43,6 +43,8 @@ export function redirectFile(from: string): string {
  * as soon as its link has been read, and keeps the query and the section the old link asked for; without them, a
  * meta refresh goes to the page. Either way it works from the prerendered HTML alone, on any static host.
  *
+ * One to a document of the library (`file`, #6465) goes to the file itself, which is no route.
+ *
  * A query or section the redirect names is used in place of the old link's. A temporary redirect names no canonical
  * address, since the old one is to be asked for again.
  *
@@ -53,7 +55,7 @@ export function redirectFile(from: string): string {
 export function generateRedirect(
   state: ProjectState,
   from: string,
-  page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>>,
+  page: Pick<PageDoc, 'route'> & Partial<Pick<PageDoc, 'language'>> & { file?: true },
   rule: Partial<Pick<LiveRedirect, 'query' | 'hash' | 'temporary'>> = {}
 ): string {
   const base = publicUrl(state.site);
@@ -62,7 +64,7 @@ export function generateRedirect(
   const canonical = base && !rule.temporary ? `\n\t<link rel="canonical" href={${js(base + routeUrl(page.route) + query)}} />` : '';
   // Where the script goes: `to` unless the redirect names a query or section, which then replaces the old link's.
   const named = query || hash;
-  const resolved = `resolve(${js(page.route)})`;
+  const resolved = page.file ? `asset(${js(page.route.slice(1))})` : `resolve(${js(page.route)})`;
   const declared = !named ? `const to = ${resolved};` : `const address = ${resolved};\n\tconst to = address + ${js(query + hash)};`;
   const start = !named ? 'to' : query ? `address + ${js(query)}` : 'address';
   // Written into a string of its own, so the section is quoted with double quotes (it can hold none itself).
@@ -82,7 +84,7 @@ export function generateRedirect(
     `<script>
 	// ${from} is an old address of a page, kept working for old links and bookmarks.
 	import { onMount } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { ${page.file ? 'asset' : 'resolve'} } from '$app/paths';
 
 	${declared}
 	/** @type {HTMLAnchorElement} */

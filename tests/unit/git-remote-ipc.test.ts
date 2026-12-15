@@ -4,13 +4,13 @@
  * method of the same name. Connecting, disconnecting and publishing change the project, so a project open read-only
  * refuses them before the controller is asked; checking only reads, and is asked whatever the project.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { IPC, checkIpcArgs } from '@shared/ipc-contract';
 import { canCall } from '@shared/live/capabilities';
 import { GUEST_ROLES } from '@shared/live/limits';
+import { mainSource } from './helpers/main-source';
 
-const main = readFileSync('src/main/index.ts', 'utf8');
+const main = mainSource();
 const METHODS = [
   'gitRemoteStatus',
   'gitRemoteConnect',

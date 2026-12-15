@@ -4,7 +4,16 @@
  */
 import { app } from 'electron';
 import { join } from 'node:path';
-import type { DamagedProject, NearbyProject, SiteDiscovery, StarterRefusal, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type {
+  DamagedProject,
+  DifferentProject,
+  NearbyProject,
+  SiteDiscovery,
+  StarterRefusal,
+  TrustRequest,
+  WebsiteStart,
+  WordPressStart
+} from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { FontCategory, FontSource, StockSource } from '@shared/types';
 import { ProjectSession } from '../project/session';
@@ -68,6 +77,8 @@ export type OpenResult = {
   /** Asked for from Open Recent (`recent`), the listed folder holds no project any more: it was moved, renamed or
    *  deleted since it was listed, and nothing was opened or said (#4146). */
   missing?: true;
+  /** Chosen with Find folder… (`replaces`), it is another project than the one looked for (#6371): nothing was opened. */
+  different?: DifferentProject;
 };
 
 /** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */

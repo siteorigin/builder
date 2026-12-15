@@ -1,7 +1,7 @@
 /**
  * How a component reads the theme's CSS variables (the theme contract, docs/themes.md "The theme contract"): one rule,
  * held the same way by `npm run build:packs`, by placing a theme's component on any site, by the code check of a
- * project's own components, and by builder-themes through its pinned SiteOrigin Studio. Pure, so builder-themes can import it.
+ * project's own components, and by studio-themes through its pinned SiteOrigin Studio. Pure, so studio-themes can import it.
  *
  * - A core token (CORE_TOKEN_IDS), a variable the component sets itself and one the generated site sets (RUNTIME_VARS)
  *   may always be read without a fallback.

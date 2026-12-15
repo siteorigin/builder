@@ -53,6 +53,9 @@ vi.mock('../../src/main/runtime/manager', () => ({
       this.publishedFns.push(fn);
     }
     onGone() {}
+    setShopView() {
+      return true;
+    }
     notifyRevision(revision: number, ticket: number) {
       this.notices.push([revision, ticket]);
     }

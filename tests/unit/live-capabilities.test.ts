@@ -42,6 +42,7 @@ const REFUSED_OPERATIONS = [
   // What a WordPress import found (#5770) is the host's evidence of the move.
   'wordpressMigration.record',
   'wordpressMigration.manage',
+  'wordpressMigration.resolve',
   // The project's to-do list is the host's alone (#1927).
   'task.add',
   'task.update',
@@ -90,6 +91,8 @@ const REFUSED_OPERATIONS = [
   'component.containerToSlot',
   'component.setPart',
   'component.removePart',
+  'component.setPartVariable',
+  'component.removePartVariable',
   'component.setVariant',
   'component.removeVariant',
   'component.setSlot',

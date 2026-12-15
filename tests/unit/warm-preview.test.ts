@@ -325,7 +325,7 @@ describe('pointing at a recent project on Welcome', () => {
     const dir = await recentProject(c, 'taken');
     c.warm(dir);
     await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
-    partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'lifecycle').warmed!.lease.emit('lock-lost');
+    partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'earlyStarts').warmed!.lease.emit('lock-lost');
     await until(() => !c.isWarm, 'the warm start to end');
     expect(running()).toHaveLength(0);
   });
@@ -408,7 +408,7 @@ describe('pointing at a recent project on Welcome', () => {
       c.warm(a);
       await until(() => forkedIn(a).length === 3, 'the warm start of a again');
       expect(scans[2].size).toBeGreaterThan(0);
-      partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'lifecycle').warmed!.lease.emit('lock-lost');
+      partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'earlyStarts').warmed!.lease.emit('lock-lost');
       expect(scans[2].size).toBe(0);
       await until(() => !c.isWarm, 'the warm start to end');
     });
@@ -723,6 +723,7 @@ describe('a project whose open would not start its preview without asking', () =
       }
     ],
     ['library files are kept aside for drafts', (dir) => mkdirSync(join(dir, 'siteorigin/draft-assets/photos'), { recursive: true })],
+    ['its own code’s markers are held for its opening', (dir) => writeFileSync(join(dir, 'siteorigin/code-markers.json'), '{}')],
     [
       'component previews an earlier run left are there',
       (dir) => mkdirSync(join(dir, '.siteorigin/cache/dev/isolated/x'), { recursive: true })
@@ -898,12 +899,12 @@ function atOpeningPublication(dir: string, begun: () => void, gate: Promise<void
   });
 }
 
-type Lifecycle = {
+type EarlyPreviews = {
   earlyChecks(dir: string, off: () => boolean): Promise<unknown>;
   checkRuntime(...args: unknown[]): void;
   prepareRuntime(...args: unknown[]): unknown;
 };
-const lifecycleOf = (c: InstanceType<typeof Controller>) => partOf<Lifecycle>(c, 'lifecycle');
+const earlyStartsOf = (c: InstanceType<typeof Controller>) => partOf<EarlyPreviews>(c, 'earlyStarts');
 
 /**
  * Run `then` once the open of the project in `dir` has found its documents sound, and the checks made for the preview
@@ -911,11 +912,11 @@ const lifecycleOf = (c: InstanceType<typeof Controller>) => partOf<Lifecycle>(c,
  * before that start's last look.
  */
 function onceChecked(c: InstanceType<typeof Controller>, dir: string, then: () => unknown) {
-  const lifecycle = lifecycleOf(c);
-  const checks = lifecycle.earlyChecks.bind(lifecycle);
+  const earlyStarts = earlyStartsOf(c);
+  const checks = earlyStarts.earlyChecks.bind(earlyStarts);
   const seen = { found: false };
   let found = false;
-  vi.spyOn(lifecycle, 'earlyChecks').mockImplementation(async (at, off) => {
+  vi.spyOn(earlyStarts, 'earlyChecks').mockImplementation(async (at, off) => {
     const result = await checks(at, off);
     if (at === dir && result) found = true;
     return result;
@@ -1232,9 +1233,9 @@ describe('the preview started while a project opens (#4396)', () => {
   it('is never started for a project opened read-only, whose preview runs from a copy', async () => {
     const c = controller();
     const dir = await makeProject('early-locked');
-    const lifecycle = lifecycleOf(c);
-    const checkRuntime = vi.spyOn(lifecycle, 'checkRuntime');
-    const prepareRuntime = vi.spyOn(lifecycle, 'prepareRuntime');
+    const earlyStarts = earlyStartsOf(c);
+    const checkRuntime = vi.spyOn(earlyStarts, 'checkRuntime');
+    const prepareRuntime = vi.spyOn(earlyStarts, 'prepareRuntime');
     writeFileSync(
       lockPath(dir),
       JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'abc', started: new Date().toISOString() })
@@ -1287,11 +1288,11 @@ describe('the preview started while a project opens (#4396)', () => {
     const c = controller();
     const dir = await makeProject('early-slow');
     mkdirSync(join(dir, '.svelte-kit'));
-    const lifecycle = lifecycleOf(c);
-    const checks = lifecycle.earlyChecks.bind(lifecycle);
+    const earlyStarts = earlyStartsOf(c);
+    const checks = earlyStarts.earlyChecks.bind(earlyStarts);
     let letChecks!: () => void;
     const checksHeld = new Promise<void>((r) => (letChecks = r));
-    vi.spyOn(lifecycle, 'earlyChecks').mockImplementation(async (at, off) => {
+    vi.spyOn(earlyStarts, 'earlyChecks').mockImplementation(async (at, off) => {
       const found = await checks(at, off);
       await checksHeld;
       return found;
@@ -1458,9 +1459,9 @@ describe('the preview started while a project opens (#4396)', () => {
   it('forks nothing for a project whose open fails after its checks began, and lets its lock go', async () => {
     const c = controller();
     const dir = await makeProject('early-theme');
-    const lifecycle = lifecycleOf(c);
-    const checkRuntime = vi.spyOn(lifecycle, 'checkRuntime');
-    const prepareRuntime = vi.spyOn(lifecycle, 'prepareRuntime');
+    const earlyStarts = earlyStartsOf(c);
+    const checkRuntime = vi.spyOn(earlyStarts, 'checkRuntime');
+    const prepareRuntime = vi.spyOn(earlyStarts, 'prepareRuntime');
     const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
     writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
     // Opened for inspection instead, with no preview.

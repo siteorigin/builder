@@ -347,6 +347,54 @@ describe('finding content', () => {
     expect(placedSections(s).find((x) => sectionMatches(x, 'footer'))?.pageId).toBeNull();
   });
 
+  // Another theme's form shows another way to reach the business while it cannot send (issue #6408).
+  it('finds and replaces the other contact route a form shows while it cannot send', () => {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    const owner = { kind: 'page' as const, id: contact.id };
+    const added = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form' }]);
+    const st = added.state;
+    const formId = added.results[0].nodeId as string;
+    const form = st.pages[contact.id].nodes[formId] as InstanceNode;
+    Object.assign(st.components[form.definitionId].properties, {
+      fallbackLabel: { type: 'string', label: 'Other way to reach you', default: '' },
+      fallbackLink: { type: 'link', label: 'Other way to reach you: link', default: { type: 'none', target: '' } }
+    } satisfies Record<string, PropSchema>);
+    const set = (from: ProjectState, label: string, link: LinkValue) =>
+      applyOperations(from, [
+        { type: 'instance.setProp', owner, nodeId: formId, prop: 'fallbackLabel', value: label },
+        { type: 'instance.setProp', owner, nodeId: formId, prop: 'fallbackLink', value: link }
+      ]).state;
+    const placed = set(st, 'Call (555) 010-0142', { type: 'tel', target: '+15550100142' });
+
+    const words = findContent(placed, '(555) 010-0142');
+    const link = findContent(placed, '+15550100142');
+    expect([...words, ...link].map((m) => [m.field.label, m.kind, !!m.blocked])).toEqual([
+      ['Other way to reach you', 'text', false],
+      ['Other way to reach you: link', 'link', false]
+    ]);
+    // The site's search never quotes it: the page shows it only while the form cannot send.
+    expect(pageText(placed, placed.pages[contact.id])).not.toContain('(555) 010-0142');
+    expect(contentTarget(placed, words[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLabel' });
+    expect(contentTarget(placed, link[0].field, contact.id)).toMatchObject({ section: 'content', focus: 'fallbackLink' });
+
+    const renamed = apply(placed, words, '(555) 020-0199').after;
+    const after = apply(renamed, findContent(renamed, '+15550100142'), '+15550200199').after;
+    expect((after.pages[contact.id].nodes[formId] as InstanceNode).props).toMatchObject({
+      fallbackLabel: 'Call (555) 020-0199',
+      fallbackLink: { type: 'tel', target: '+15550200199' }
+    });
+
+    // The form shows neither without both words and somewhere to go.
+    for (const none of [
+      set(placed, ' ', { type: 'tel', target: '+15550100142' }),
+      set(placed, 'Call (555) 010-0142', { type: 'none', target: '' })
+    ]) {
+      expect(findContent(none, '(555) 010-0142')).toEqual([]);
+      expect(findContent(none, '+15550100142')).toEqual([]);
+    }
+  });
+
   it('does not list a styled button the site leaves out for having no destination', () => {
     const s = designed();
     const contact = pageAt(s, '/contact/');
@@ -2505,5 +2553,194 @@ describe('structured records and collection layouts (#1906)', () => {
     const withLayout = sampleContactMatches(s);
     expect(withLayout.flatMap((g) => g.matches).filter((m) => m.field.owner.kind === 'template')).toEqual([]);
     expect(withLayout.length).toBe(before.length);
+  });
+});
+
+describe('the rows of an entry’s list field (#6407)', () => {
+  const OLD = { words: '(555) 010-0142', dials: '+15550100142' };
+  const row = (id: string, label: string, value: string, link: LinkValue) => ({ id, label, value, link });
+  /** A plumber's services, each with a Call row and an Email row in its card. */
+  function withServices(): ProjectState {
+    const card = [
+      row('i_call', 'Call', OLD.words, { type: 'tel', target: OLD.dials }),
+      row('i_mail', 'Email', 'jobs@harbour.example', { type: 'email', target: 'jobs@harbour.example' })
+    ];
+    return applyOperations(fresh(), [
+      {
+        type: 'collection.create',
+        collectionId: 'services',
+        name: 'Services',
+        kind: 'structured',
+        fields: {
+          card: {
+            type: 'list',
+            label: 'Card',
+            itemLabel: 'Row',
+            titleField: 'label',
+            fields: {
+              label: { type: 'string', label: 'Label' },
+              value: { type: 'string', label: 'Value' },
+              link: { type: 'link', label: 'Link' },
+              note: { type: 'richtext', label: 'Note' },
+              picture: { type: 'image', label: 'Picture' },
+              count: { type: 'number', label: 'Count' }
+            }
+          }
+        }
+      },
+      ...['en_leaks', 'en_boilers'].map((entryId) => ({
+        type: 'entry.create' as const,
+        collectionId: 'services',
+        entryId,
+        title: entryId === 'en_leaks' ? 'Leaking taps and pipes' : 'Boilers',
+        draft: false,
+        values: { card }
+      }))
+    ] as Parameters<typeof applyOperations>[1]).state;
+  }
+  const cardOf = (s: ProjectState, id = 'en_leaks') => s.collections.services.entries[id].values.card as unknown as ListItem[];
+  const inEntries = (s: ProjectState, query: string) => findContent(s, query).filter((m) => m.field.entry);
+
+  it('finds the words and the number a row dials, each by its entry, row and field, and opens it there', () => {
+    const s = withServices();
+    const words = inEntries(s, OLD.words);
+    const dials = inEntries(s, OLD.dials);
+    expect([...words, ...dials].map((m) => [m.field.section, m.field.where, m.field.label, m.kind, m.blocked])).toEqual([
+      ['Services', 'Boilers', 'Card › Call › Value', 'text', undefined],
+      ['Services', 'Leaking taps and pipes', 'Card › Call › Value', 'text', undefined],
+      ['Services', 'Boilers', 'Card › Call › Link', 'link', undefined],
+      ['Services', 'Leaking taps and pipes', 'Card › Call › Link', 'link', undefined]
+    ]);
+    expect(entryTarget(s, dials[1].field)).toEqual({
+      collectionId: 'services',
+      entryId: 'en_leaks',
+      field: 'body',
+      valueName: 'card',
+      row: { id: 'i_call', cell: 'link' }
+    });
+    // Two rows, and two cells of one, are fields of their own.
+    const keys = contentFields(s).map((f) => f.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('replaces the chosen matches in one edit of the entry, every other row and the order as they were', () => {
+    const s = withServices();
+    const [, words] = inEntries(s, OLD.words);
+    const [, dials] = inEntries(s, OLD.dials);
+    // The words alone leave where the row goes as it was, and the other way round.
+    const worded = apply(s, [words], '(555) 010-0199');
+    expect(cardOf(worded.after)[0]).toEqual({ ...cardOf(s)[0], value: '(555) 010-0199' });
+    const dialled = apply(s, [dials], '+15550100199');
+    expect(cardOf(dialled.after)[0]).toEqual({ ...cardOf(s)[0], link: { type: 'tel', target: '+15550100199' } });
+    expect(dialled.plan.changes).toMatchObject([{ kind: 'link', before: `Phone ${OLD.dials}`, after: 'Phone +15550100199' }]);
+    expect(dialled.plan.replaced).toEqual([dials.id]);
+    for (const { after } of [worded, dialled]) {
+      expect(cardOf(after)[1]).toEqual(cardOf(s)[1]);
+      expect(after.collections.services.entries.en_boilers).toEqual(s.collections.services.entries.en_boilers);
+    }
+    // Two cells of one row change together, in one edit, and so do cells of two rows.
+    const number = inEntries(s, '0142').filter((m) => m.field.entry!.entryId === 'en_leaks');
+    const once = apply(s, number, '0199');
+    expect(once.plan.operations).toHaveLength(1);
+    expect(cardOf(once.after)).toEqual([
+      { ...cardOf(s)[0], value: '(555) 010-0199', link: { type: 'tel', target: '+15550100199' } },
+      cardOf(s)[1]
+    ]);
+    const both = inEntries(s, 'a').filter(
+      (m) => m.field.entry!.entryId === 'en_leaks' && m.field.entry!.row?.cell === 'label' && m.match === 'a'
+    );
+    expect(both.map((m) => m.field.entry!.row!.id)).toEqual(['i_call', 'i_mail']);
+    const { plan, after } = apply(s, both, 'o');
+    expect(plan.operations).toHaveLength(1);
+    expect(cardOf(after).map((r) => [r.id, r.label])).toEqual([
+      ['i_call', 'Coll'],
+      ['i_mail', 'Emoil']
+    ]);
+  });
+
+  it('replaces the words and the link in a row’s rich text', () => {
+    const s = applyOperations(withServices(), [
+      {
+        type: 'entry.update',
+        collectionId: 'services',
+        entryId: 'en_leaks',
+        values: {
+          card: [
+            { ...cardOf(withServices())[0], note: `Or **call** [${OLD.words}](tel:${OLD.dials}) at night.` },
+            cardOf(withServices())[1]
+          ]
+        }
+      }
+    ] as Parameters<typeof applyOperations>[1]).state;
+    const note = (q: string) => inEntries(s, q).filter((m) => m.field.entry!.row?.cell === 'note');
+    expect(note(OLD.words).map((m) => m.field.label)).toEqual(['Card › Call › Note']);
+    const { after } = apply(s, note(OLD.dials), '+15550100199');
+    expect(JSON.stringify(cardOf(after)[0].note)).toBe(JSON.stringify(cardOf(s)[0].note).replace(OLD.dials, '+15550100199'));
+    expect(JSON.stringify(cardOf(apply(s, note(OLD.words), 'us').after)[0].note)).toContain('"text":"us"');
+  });
+
+  it('finds the words a row shows by its cell’s default, and gives the row its own when they are replaced', () => {
+    const s = withServices();
+    const field = s.collections.services.settings.fields!.card as Extract<PropSchema, { type: 'list' }>;
+    (field.fields.value as { default: string }).default = 'Ask for Harbour';
+    // As a hand edit can leave a row: without the cells it takes the defaults of.
+    for (const r of cardOf(s)) if (r.id === 'i_mail') for (const cell of ['value', 'note', 'picture', 'count']) delete r[cell];
+    const [m] = inEntries(s, 'ask for harbour');
+    expect([m.field.label, m.blocked]).toEqual(['Card › Email › Value', undefined]);
+    expect(cardOf(apply(s, [m], 'Ask for Pier').after).map((r) => r.value)).toEqual([OLD.words, 'Ask for Pier']);
+  });
+
+  it('finds the words of a list that can’t be stored again as it is, but leaves changing it to the writer', () => {
+    const held = /change more of this list than the match\. Change it in the writer/;
+    const damage: Array<[string, (rows: Array<Record<string, unknown>>) => unknown]> = [
+      // The site passes over a row without an ID: stored again, it would be given one and show.
+      ['a row with no ID', (rows) => rows.push({ label: 'Hidden' })],
+      ['an ID used twice', (rows) => rows.push({ ...rows[0] })],
+      ['a cell of another kind', (rows) => (rows[1].value = 5)],
+      ['a picture marked with a word', (rows) => (rows[1].picture = { assetId: null, alt: '', decorative: 'yes' })],
+      ['a cell the list does not have', (rows) => (rows[1].extra = 'Kept')]
+    ];
+    for (const [what, harm] of damage) {
+      const s = withServices();
+      harm(cardOf(s) as Array<Record<string, unknown>>);
+      const ms = inEntries(s, OLD.dials);
+      expect(
+        ms.map((m) => [m.field.where, held.test(m.blocked ?? '')]),
+        what
+      ).toEqual([
+        ['Boilers', false],
+        ['Leaking taps and pipes', true]
+      ]);
+      // The rest of the batch still replaces, and the held list stays byte for byte.
+      const { plan, after } = apply(s, ms, '+15550100199');
+      expect(plan.skipped, what).toBe(1);
+      expect(cardOf(after), what).toEqual(cardOf(s));
+    }
+  });
+
+  it('holds a row’s text whose section heading the site leaves out, and not the row’s other cells', () => {
+    const s = withServices();
+    cardOf(s)[0].note = [
+      { type: 'h2', spans: [{ text: 'Night line' }] },
+      { type: 'p', spans: [{ text: 'Night calls.' }] }
+    ];
+    expect(inEntries(s, 'night line')).toEqual([]);
+    expect(inEntries(s, 'night calls').map((m) => !!m.blocked)).toEqual([true]);
+    const { after } = apply(s, inEntries(s, OLD.dials), '+15550100199');
+    expect(cardOf(after)[0].note).toEqual(cardOf(s)[0].note);
+  });
+
+  it('keeps a synced collection’s rows read-only', () => {
+    const s = withServices();
+    s.collections.services.settings.sourceId = 'airtable';
+    const ms = [...inEntries(s, OLD.words), ...inEntries(s, OLD.dials)];
+    expect(ms).toHaveLength(4);
+    expect(ms.every((m) => /synced from an external source/.test(m.blocked ?? ''))).toBe(true);
+    expect(planReplace(s, ms, 'x')).toMatchObject({ operations: [], skipped: 4 });
+  });
+
+  it('refuses a number the project would refuse before anything is changed', () => {
+    const s = withServices();
+    expect(planReplace(s, inEntries(s, OLD.dials), 'nobody')).toMatchObject({ operations: [], error: expect.stringMatching(/Link/) });
   });
 });

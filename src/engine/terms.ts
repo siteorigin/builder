@@ -44,7 +44,7 @@ import { allTrees, displayName, fail } from './tree';
 import { normalizeScalar } from './values';
 import { defFile } from '@shared/component-paths';
 import { queryTermSlots } from './collection-sources';
-import { MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
+import { MAX_FORMER_TERM_IDS, MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionLinkUses, settleTermLinks } from './page-links';
 
@@ -478,6 +478,7 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
   const target = { collectionId: c.settings.id, taxonomyId: op.taxonomyId };
   const planned = plan(state, feedUses(state), target.collectionId, target.taxonomyId, (id) => id);
   t.terms[termId] = { label };
+  releaseFormerId(t, termId);
   keepLists(
     state,
     planned,
@@ -486,6 +487,22 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
     { capture: true, unread: false }
   );
   return { collectionId: c.settings.id, taxonomyId: op.taxonomyId, termId };
+}
+
+/**
+ * A term has ID `id` now, so a link naming it means that term (#6418): no other term of the grouping keeps it among
+ * its former IDs, or it would take the link over again once that term went.
+ */
+function releaseFormerId(t: CollectionTaxonomy, id: string): void {
+  for (const [termId, term] of Object.entries(t.terms)) {
+    if (termId === id || !Array.isArray(term.formerIds) || !term.formerIds.includes(id)) continue;
+    const formerIds = term.formerIds.filter((f) => f !== id);
+    if (formerIds.length) t.terms[termId] = { ...term, formerIds };
+    else {
+      const { formerIds: _gone, ...rest } = term;
+      t.terms[termId] = rest;
+    }
+  }
 }
 
 export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>): OpResult {
@@ -505,8 +522,16 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
     slot,
     was: termNamed(c, op.taxonomyId, slot.value.trim())
   }));
-  // The term keeps its place among the others, which is the order they are offered in.
-  t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, { ...x, label }] : [id, x])));
+  // The term keeps its place among the others, which is the order they are offered in. A new ID keeps the old one
+  // among its former IDs (#6418), so a visitor's shared view that names it still selects the term; renamed back, the
+  // ID it has again is no former one.
+  const renamed = (x: CollectionTerm): CollectionTerm => {
+    if (termId === op.termId) return { ...x, label };
+    const kept = Array.isArray(x.formerIds) ? x.formerIds.filter((f) => typeof f === 'string' && f !== op.termId && f !== termId) : [];
+    return { ...x, label, formerIds: [...kept, op.termId].slice(-MAX_FORMER_TERM_IDS) };
+  };
+  t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, renamed(x)] : [id, x])));
+  if (termId !== op.termId) releaseFormerId(t, termId);
   if (termId !== op.termId) {
     // Text linking to its archive follows it to its new address.
     settleTermLinks(state, c.settings.id, { taxonomy: op.taxonomyId, from: op.termId, to: termId });

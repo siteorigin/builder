@@ -7,6 +7,7 @@ export default {
   topics: 'المواضيع',
   back: 'رجوع',
   allTopics: 'كل المواضيع',
+  readGuide: 'اقرأ من البداية',
   close: 'إغلاق',
   loading: 'جارٍ فتح المساعدة…',
   retry: 'حاول مجددًا',

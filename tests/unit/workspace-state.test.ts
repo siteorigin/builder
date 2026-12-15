@@ -42,6 +42,9 @@ vi.mock('../../src/main/runtime/manager', () => ({
     onStatus() {}
     onPublished() {}
     onGone() {}
+    setShopView() {
+      return true;
+    }
     notifyRevision() {}
     async start() {}
     async stop() {}

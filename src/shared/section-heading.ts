@@ -6,7 +6,7 @@ import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, ProjectSta
 import { isBinding, slotChildren, slotFallback } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { richTextToPlain, spansText, toRichText } from '@shared/richtext';
-import { evaluate, renderedTag, rendersIn, type Scope } from '@generator/checks';
+import { effectiveProps, evaluate, renderedTag, rendersIn, type Scope } from '@generator/checks';
 
 /** The heading's words, or, in the design of a component, the label of the setting it shows. */
 export type SectionHeading = { words: string } | { setting: string };
@@ -128,3 +128,14 @@ function firstHeading(state: ProjectState, ids: string[], frame: Frame, walk: Wa
 export function sectionHeading(state: ProjectState, tree: NodeTree, n: InstanceNode, def?: ComponentDefinition): SectionHeading | null {
   return placementHeading(state, n, { tree, def }, { left: BUDGET });
 }
+
+/** The tag a node of a managed design has in a placement with these values, or undefined when it is not shown there. */
+export function designTag(state: ProjectState, def: ComponentDefinition, tree: NodeTree, props: Scope['props'], n: GraphNode) {
+  const scope: Scope = { props, everyState: true };
+  if (!rendersIn(state, tree, scope, n)) return undefined;
+  return n.kind === 'text' ? renderedTag(n, scope, def).tag : n.kind;
+}
+
+/** What a section placed on a page shows for each property, the entries its lists take from a collection included. */
+export const shownProps = (state: ProjectState, def: ComponentDefinition, n: InstanceNode, page: NodeTree) =>
+  effectiveProps(state, def, n, { props: {} }, undefined, undefined, undefined, page);

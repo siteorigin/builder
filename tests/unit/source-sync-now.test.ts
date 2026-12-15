@@ -19,7 +19,18 @@ type Result =
       images: number;
       cooldownUntil?: number;
     }
-  | { ok: false; message: string; code?: string; cooldownUntil?: number };
+  | { ok: false; message: string; code?: string; cooldownUntil?: number; withdrawal?: Withdrawal };
+type Withdrawal = { token: string; removal: 'unpublish' | 'remove'; entries: number; published: number; titles: string[] };
+type Question = {
+  title: string;
+  body: string;
+  subject?: string;
+  tone?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  details?: Array<{ kind: string; text: string }>;
+  resolve: (ok: boolean | null) => void;
+};
 type Source = {
   schemaVersion: number;
   id: string;
@@ -32,7 +43,7 @@ type Source = {
 type Slot = { opening: string; collectionId: string; sourceId: string } | null;
 type Action = { label: string; opening?: string; run: () => void };
 
-const calls: Array<{ sourceId: string; opening: string }> = [];
+const calls: Array<{ sourceId: string; opening: string; allow?: string }> = [];
 const settles: Array<(r: Result) => void> = [];
 
 vi.stubGlobal('window', {
@@ -41,9 +52,9 @@ vi.stubGlobal('window', {
     on: () => () => undefined,
     project: {
       saveLocalState: async () => undefined,
-      syncSource: (sourceId: string, opening: string) =>
+      syncSource: (sourceId: string, opening: string, allow?: string) =>
         new Promise<Result>((resolve) => {
-          calls.push({ sourceId, opening });
+          calls.push({ sourceId, opening, ...(allow === undefined ? {} : { allow }) });
           settles.push(resolve);
         })
     }
@@ -61,8 +72,10 @@ let store: {
     sourceSyncCooldowns: Record<string, { opening: string; until: number }>;
   };
   setState: (s: object) => void;
+  getConfirm: () => Question | null;
 };
 let sync: {
+  withdrawalQuestion: (name: string, collection: string, w: Withdrawal) => Omit<Question, 'resolve'>;
   syncSourceNow: (collectionId: string, sourceId: string, name: string) => Promise<void>;
   syncSavedAction: (saved: Source, opening: string) => Action;
 };
@@ -84,7 +97,15 @@ const ok: Result = { ok: true, revision: 3, created: 2, updated: 0, unchanged: 1
 
 const open = (workspaceKey: string, sources: Source[] = [SOURCE], readOnly = false) =>
   store.setState({
-    snapshot: { workspaceKey, revision: 2, readOnly, state: { sources: Object.fromEntries(sources.map((s) => [s.id, s])) } }
+    snapshot: {
+      workspaceKey,
+      revision: 2,
+      readOnly,
+      state: {
+        sources: Object.fromEntries(sources.map((s) => [s.id, s])),
+        collections: { team: { settings: { id: 'team', name: 'Team' }, entries: {} } }
+      }
+    }
   });
 const said = () => store.getState().toasts.map((t) => t.text);
 
@@ -139,6 +160,110 @@ describe('syncing a source now', () => {
     await later;
     expect(store.getState().sourceSyncing).toBeNull();
     expect(said()).toEqual(['The source could not be reached.']);
+  });
+});
+
+describe('a source that sent no records (#6231)', () => {
+  const withdrawal: Withdrawal = { token: 't1', removal: 'unpublish', entries: 5, published: 5, titles: ['Ana', 'Bo', 'Cy'] };
+  const heldBack = (w: Withdrawal = withdrawal): Result => ({
+    ok: false,
+    code: 'no-records',
+    message: 'held',
+    cooldownUntil: Date.now() + 30_000,
+    withdrawal: w
+  });
+  const asked = () => vi.waitFor(() => (expect(store.getConfirm()).not.toBeNull(), store.getConfirm()!));
+
+  it('asks before its entries go, changes nothing when they are kept, and says nothing more of it', async () => {
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0](heldBack());
+    const q = await asked();
+    expect(q).toMatchObject({
+      title: 'Take all 5 published entries offline?',
+      subject: 'Team',
+      tone: 'caution',
+      cancelLabel: 'Keep entries'
+    });
+    // Still under way while it is asked: a second click starts no other.
+    await sync.syncSourceNow('team', 'team-api', 'Team API');
+    expect(calls).toHaveLength(1);
+    q.resolve(false);
+    await run;
+    expect(calls).toEqual([{ sourceId: 'team-api', opening: 'a' }]);
+    expect(store.getState().sourceSyncing).toBeNull();
+    expect(said()).toEqual([]);
+    expect(store.getState().sourceSyncCooldowns['team-api'].opening).toBe('a');
+  });
+
+  it('goes on with exactly what was allowed, past the cooldown, and asks again when that has changed', async () => {
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0](heldBack());
+    (await asked()).resolve(true);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toEqual({ sourceId: 'team-api', opening: 'a', allow: 't1' });
+    settles[1](heldBack({ ...withdrawal, token: 't2', entries: 1, published: 1, titles: ['Ana'] }));
+    const again = await asked();
+    expect(again.title).toBe('Take the only published entry offline?');
+    again.resolve(true);
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2].allow).toBe('t2');
+    settles[2]({ ...ok, created: 0, unchanged: 0, unpublished: 1 });
+    await run;
+    expect(said()).toEqual(['Synced “Team API”: 1 made a draft.']);
+  });
+
+  it('takes the question back when the project closes, and syncs nothing in the one opened since', async () => {
+    const run = sync.syncSourceNow('team', 'team-api', 'Team API');
+    settles[0](heldBack());
+    await asked();
+    open('b');
+    await run;
+    expect(store.getConfirm()).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(said()).toEqual([]);
+    // Closed before it could be asked: never asked at all.
+    open('a');
+    store.setState({ sourceSyncCooldowns: {} });
+    const late = sync.syncSourceNow('team', 'team-api', 'Team API');
+    open('b');
+    settles[1](heldBack());
+    await late;
+    expect(store.getConfirm()).toBeNull();
+  });
+
+  it('says which entries go and how, and that Undo is no way back', () => {
+    const drafts = sync.withdrawalQuestion('Team API', 'Team', withdrawal);
+    expect(drafts.body).toBe('“Team API” answered, but sent no records. Nothing has changed yet.');
+    expect(drafts.confirmLabel).toBe('Make them drafts');
+    expect(drafts.details!.map((d) => d.text)).toEqual([
+      'Turns “Ana”, “Bo”, “Cy” and 2 more into drafts. They are published now, and leave the website when you next publish it.',
+      'A changed filter or a problem at the source can look like this. If so, keep them and sync again later.',
+      'Undo doesn’t take back a sync. They come back if the source sends their records again.'
+    ]);
+    const deletes = sync.withdrawalQuestion('Team API', 'Team', {
+      ...withdrawal,
+      removal: 'remove',
+      entries: 2,
+      titles: ['Ana', 'Bo'],
+      published: 1
+    });
+    expect(deletes).toMatchObject({ title: 'Delete both entries?', tone: 'danger', confirmLabel: 'Delete entries' });
+    expect(deletes.details![0].text).toBe(
+      'Deletes “Ana” and “Bo”. Of these, 1 is published now, and leaves the website when you next publish it.'
+    );
+    // Scheduled for later, it is not on the website yet.
+    const scheduled = sync.withdrawalQuestion('Team API', 'Team', { ...withdrawal, entries: 1, titles: ['Ana'], published: 0 });
+    expect(scheduled.title).toBe('Take the only published or scheduled entry offline?');
+    expect(scheduled.details![0].text).toBe('Turns “Ana” into a draft.');
+    const one = sync.withdrawalQuestion('Team API', 'Team', {
+      ...withdrawal,
+      removal: 'remove',
+      entries: 1,
+      titles: ['Ana'],
+      published: 0
+    });
+    expect(one).toMatchObject({ title: 'Delete the only entry?', confirmLabel: 'Delete entry', cancelLabel: 'Keep entry' });
+    expect(one.details![0].text).toBe('Deletes “Ana”.');
   });
 });
 

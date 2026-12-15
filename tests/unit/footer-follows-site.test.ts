@@ -51,6 +51,28 @@ describe('pages and collections added to the site menus', () => {
     expect(new Set(links(s, 'footer').map((l) => l.id)).size).toBe(4);
   });
 
+  it('adds a new page’s link once, in the footer column asked for, and leaves the rest alone (#6435)', () => {
+    const start = createStarterState('business', 'Riverside Studio', false);
+    const s = setFooterLinks(
+      start,
+      links(start, 'footer').map((l, i) => ({ ...l, column: String(i + 1) }))
+    );
+    const op = { type: 'page.create', title: 'Candidate support', addToFooter: true, footerColumn: '2' } as const;
+    expect(validateOperation(op)).toMatchObject({ ok: true, op });
+    const made = apply(s, op);
+    expect(made.results[0]).toMatchObject({ addedToFooter: true });
+    expect(links(made.state, 'footer').slice(0, -1)).toEqual(links(s, 'footer'));
+    expect(links(made.state, 'footer').at(-1)).toMatchObject({
+      label: 'Candidate support',
+      link: { type: 'page', target: made.results[0].pageId },
+      column: '2'
+    });
+    expect(links(made.state, 'header')).toEqual(links(s, 'header'));
+    // A column with no links yet can be started on purpose.
+    expect(links(run(s, { ...op, footerColumn: '4' }), 'footer').at(-1)).toMatchObject({ column: '4' });
+    expect(() => apply(s, { ...op, footerColumn: '9' })).toThrow('The footer’s links have no column "9".');
+  });
+
   it('adds a page to the footer links only, or to the header menu only, as asked (#4086)', () => {
     const s = createStarterState('business', 'Riverside Studio', false);
     const privacy = apply(s, { type: 'page.create', title: 'Privacy Policy', addToFooter: true });

@@ -19,7 +19,7 @@ import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import type { InsertSpec, Primitive } from '@shared/insert-search';
 import { catalogueRole, definitionRole, themeCatalogueComponent, themeCatalogueDependencies, type InsertRole } from '@engine/insert-role';
 import { inlineHolder, insertsInline, placementInline } from '@engine/semantic-tags';
-import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
+import { shownSlots, slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
 import type { InsertAt } from './insert-ops';
 
@@ -170,7 +170,8 @@ function captionSafe(tree: NodeTree, parentId: string | null | undefined, index:
  * section goes after the top-level section that holds the selection. `definitionId`: the component being inserted,
  * whose own selected placement asks for another beside it (a second card), never one inside it. `held`: the slot of
  * the selected placement that the selection picked (see heldSlot), in place of its first. A slot picked on the canvas
- * (ElementRef.slot) takes an element itself, whatever it is; one its placement no longer declares takes nothing.
+ * (ElementRef.slot) is where anything goes, as one picked in Layers is (see insertAt): a section too (#6417), and
+ * nowhere when its placement no longer shows it, or it is in the shared header or footer, which Insert doesn't add to.
  */
 export function placeFor(
   state: ProjectState,
@@ -182,15 +183,9 @@ export function placeFor(
 ): InsertAt | null {
   const tree = treeFor(state, owner);
   if (!tree) return null;
-  // A slot picked in the shared header or footer is not on the page Insert adds to: what is added goes nowhere, rather
-  // than somewhere the author did not pick.
-  if (sel?.slot !== undefined && role === 'element' && (sel.owner.kind !== owner.kind || sel.owner.id !== owner.id)) return null;
+  if (sel?.slot !== undefined) return slotPlace(state, owner, { owner: sel.owner, parentId: sel.nodeId, slot: sel.slot });
   if (sel && sel.owner.kind === owner.kind && sel.owner.id === owner.id) {
     const node = own(tree.nodes, sel.nodeId);
-    if (sel.slot !== undefined && role === 'element') {
-      const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
-      return node && def?.slots && Object.hasOwn(def.slots, sel.slot) ? { owner, parentId: node.id, slot: sel.slot } : null;
-    }
     const same = node?.kind === 'instance' && !!definitionId && node.definitionId === definitionId;
     if (role === 'element' && node && !same) {
       if (node.kind === 'element') return { owner, parentId: node.id, ...beforeCaption(tree, node) };
@@ -264,7 +259,7 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
   const list = spec.loop !== undefined || spec.rows !== undefined;
   let inline: boolean | undefined;
   const seen = new Set<string>();
-  for (let place = at; ;) {
+  for (let place = list ? beyondEntryList(state, at) : at; ;) {
     const tree = place?.parentId ? treeFor(state, place.owner) : undefined;
     const parent = place?.parentId && tree ? own(tree.nodes, place.parentId) : undefined;
     if (!place || !tree || !parent || seen.has(parent.id)) return place;
@@ -277,6 +272,44 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
     if (!info || (info.parentId === null && place.owner.kind === 'component')) return place;
     place = { owner: place.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
   }
+}
+
+/**
+ * `at`, or just after the block an entry's list was inserted as when `at` is anywhere in one: the outermost element
+ * around `at` that is shown only while one of the entry's lists has rows (`when` on that list's field) and holds that
+ * list's repeat (Insert's band, reading column, heading and list). A list put there would be hidden whenever the
+ * first one is empty, or sit inside its `ul`, so a second list inserted with any part of the first selected (its row
+ * after an insert, its heading, the whole block) goes beside it instead.
+ */
+function beyondEntryList(state: ProjectState, at: InsertAt | null): InsertAt | null {
+  const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
+  if (!at?.parentId || !tree) return at;
+  const seen = new Set<string>();
+  let block: string | undefined;
+  for (let id: string | null = at.parentId; id && !seen.has(id); id = findParent(tree, id)?.parentId ?? null) {
+    seen.add(id);
+    const node = own(tree.nodes, id);
+    if (!node) break;
+    const field = (node.when as { $entry?: unknown } | undefined)?.$entry;
+    if (typeof field === 'string' && holdsEntryList(tree, id, field)) block = id;
+  }
+  const info = block ? findParent(tree, block) : null;
+  if (!info || (info.parentId === null && at.owner.kind === 'component')) return at;
+  return { owner: at.owner, parentId: info.parentId, slot: info.slot, index: captionSafe(tree, info.parentId, info.index + 1) };
+}
+
+/** Whether `id` holds, however deep, a repeat over the entry's list `field`. */
+function holdsEntryList(tree: NodeTree, id: string, field: string): boolean {
+  const seen = new Set<string>();
+  const walk = (nodeId: string): boolean => {
+    if (seen.has(nodeId)) return false;
+    seen.add(nodeId);
+    const node = own(tree.nodes, nodeId);
+    if (!node) return false;
+    if (node.kind === 'repeat' && (node.list as { $entry?: unknown }).$entry === field) return true;
+    return childLists(node).some(({ ids }) => ids.some(walk));
+  };
+  return walk(id);
 }
 
 /** Whether a repeat holds `id`, however deep, in its own tree: a list inside it would be one list inside another. */
@@ -415,6 +448,26 @@ export function nodeBefore(
 
 export const nodeLabel = (st: ProjectState, owner: OwnerRef, nodeId: string) => refLabel(st, { owner, instancePath: [], nodeId });
 
+/**
+ * Why nothing new goes inside the top-level section `nodeId` of `owner`, or null where something can: a placed component
+ * that shows no slot (a theme's hero) keeps its own parts, so an element aimed at it lands outside it (#6365).
+ */
+export function closedSection(st: ProjectState, owner: OwnerRef, nodeId: string): string | null {
+  const tree = treeFor(st, owner);
+  const node = tree?.rootIds.includes(nodeId) ? own(tree.nodes, nodeId) : undefined;
+  if (node?.kind !== 'instance' || !own(st.components, node.definitionId) || shownSlots(st, node.definitionId).length) return null;
+  return `${nodeLabel(st, owner, nodeId)} has no place for extra content`;
+}
+
+/** Why an element placed at `at` for the selection `from` lands after the section that holds it rather than inside
+ *  (see closedSection), or null where it goes in, or somewhere the selection does not say. */
+export function besideClosed(st: ProjectState, at: InsertAt | null, role: InsertRole, from: ElementRef | null): string | null {
+  const placed = placementOf(from);
+  if (!at || !placed || role !== 'element' || at.parentId !== null) return null;
+  if (placed.owner.kind !== at.owner.kind || placed.owner.id !== at.owner.id) return null;
+  return nodeBefore(st, at.owner, null, undefined, at.index) === placed.nodeId ? closedSection(st, at.owner, placed.nodeId) : null;
+}
+
 /** Where an element inserted at `at` goes. On a page with nowhere to put it, insertOps wraps it in a new section. */
 export function elementWhere(st: ProjectState, at: InsertAt | null): Where {
   if (!at) return null;
@@ -446,7 +499,8 @@ function namedSlot(st: ProjectState, owner: OwnerRef, parentId: string, slot: st
   return typeof label === 'string' && label.trim() ? label.trim() : slot;
 }
 
-/** Where a section inserted at `at` goes: after the section before it, else at the top or end of the page. */
+/** Where a section inserted at `at` goes: after the section before it, inside the slot it fills, named as a picked one
+ *  is (see slotWhere), else at the top or end of the page. */
 export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
   if (!at) return null;
   const before = nodeBefore(st, at.owner, at.parentId, at.slot, at.index);
@@ -456,6 +510,7 @@ export function sectionWhere(st: ProjectState, at: InsertAt | null): Where {
       target: nodeLabel(st, at.owner, before),
       ...(at.parentId ? { within: nodeLabel(st, at.owner, at.parentId) } : {})
     };
+  if (at.parentId && at.slot !== undefined) return slotWhere(st, { owner: at.owner, parentId: at.parentId, slot: at.slot });
   if (at.parentId) return { lead: 'inside', target: nodeLabel(st, at.owner, at.parentId) };
   return { lead: at.index === 0 ? 'at the top of' : 'at the end of', target: ownerLabel(st, at.owner) };
 }

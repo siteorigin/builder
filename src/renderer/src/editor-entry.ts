@@ -11,6 +11,8 @@ export { slashOnPage } from './lib/live-cursor';
 // Whether a theme can make a starting point, which New project asks once the engine has loaded.
 export { starterProblem } from '@catalogue/starters';
 
+// What the engine reads a component's script with.
+import './lib/script-parser';
 import { applyOperations } from '@pipeline/apply';
 import { provideEditing } from './store';
 import { perfMark } from './lib/perf';

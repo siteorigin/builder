@@ -127,6 +127,22 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('features.title#b'), editId: 'e2', text: 'Building things' });
   });
 
+  // #6366: the editor says a double-click types there only where one would.
+  it('says how marked text pressed is shown where an edit of it can begin, and nothing where one is refused', async () => {
+    for (const [id, bind, rich] of [
+      ['h', 'heading', false],
+      ['body', 'body', true],
+      ['svgt', 'caption', undefined],
+      ['outer', 'outer', undefined]
+    ] as const) {
+      await page.evaluate(`window.seen = []`);
+      const b = await boxOf(id);
+      await page.mouse.click(b.x + 4, b.y + b.height / 2);
+      await expect.poll(() => lastOf('select').then((p) => p?.bind), { message: id }).toEqual(desc(bind));
+      expect((await lastOf('select'))!.rich, id).toBe(rich);
+    }
+  });
+
   // #4994: a new site's main heading takes the caret from a single press, and Get started's step selects its words.
   it('puts the caret where a press on marked text landed, and selects the whole text for an edit begun to type over', async () => {
     const b = await boxOf('h');
@@ -321,6 +337,35 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       );
     }
   });
+  it('begins Edit text on a later item a press selected its section from, which the selection does not report (#6360)', async () => {
+    await frame.evaluate(
+      `['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`
+    );
+    const section = { ctx: 'page:p', node: 'svc', items: '' };
+    try {
+      await post('track', { selected: section, hovered: null });
+      // The section reports its heading and the list's first item only.
+      const binds = async () => ((await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined)?.map((t) => t.bind) ?? [];
+      await expect.poll(binds).toContain('features.title#a');
+      expect(await binds()).not.toContain('features.title#b');
+      // Edit text on the item pressed: that item's words, not the heading's or the first item's.
+      await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i1', rich: false, within: section });
+      await expect.poll(() => editable('t2')).toBe('plaintext-only');
+      expect(await editable('t1')).toBeNull();
+      expect(await editable('h')).toBeNull();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => editable('t2')).toBeNull();
+      // Hidden at this width, it begins no edit out of sight: the editor is told, and begins on the section's first text.
+      await frame.evaluate(`document.getElementById('t2').style.display = 'none'`);
+      await post('beginTextEdit', { desc: desc('features.title#b'), editId: 'i2', rich: false, within: section });
+      await expect.poll(async () => (await lastOf('textCancel'))?.editId).toBe('i2');
+      expect(await editable('t2')).toBeNull();
+    } finally {
+      await frame.evaluate(`document.getElementById('t2').style.removeProperty('display')`);
+      await post('track', { selected: null, hovered: null });
+    }
+  });
+
   it('names a point asked about as a pick as a click there names it, with which copy it is and the word under it (#5506)', async () => {
     const b = await boxOf('dup2');
     const x = b.x + 4;

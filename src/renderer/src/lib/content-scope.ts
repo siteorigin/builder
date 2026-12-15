@@ -1,5 +1,5 @@
 /**
- * Content's working set (#5910): the words found, the status and the category or tag a collection's entries are narrowed
+ * Content's working set (#5910): the words found, the status and the terms a collection's entries are narrowed
  * to, and the entries picked from them, held once for the collection Content lists. The sidebar and the main list both
  * read and change this one set, so they can never show two different answers to "which stories am I working on": while
  * the main list shows the entries, the sidebar shows the set's scopes (its statuses and terms with their counts); while
@@ -20,14 +20,18 @@ import {
   type PostSort,
   type PostStatus
 } from './posts';
+import type { Collection } from '@shared/types';
 import { entryTableTakesSidebar } from './workspace';
 
-/** What a collection's entries are narrowed to. `group` is one term of one grouping, as `grouping/term`; empty for all. */
+/**
+ * What a collection's entries are narrowed to. `terms` holds at most one term of each grouping, as `grouping/term`
+ * (#6199): an entry is shown only filed under every one of them. Empty for all.
+ */
 export interface ContentScope {
   key: string;
   query: string;
   status: PostStatus;
-  group: string;
+  terms: string[];
 }
 
 /** The entries picked to change together, of the collection the key names. */
@@ -43,6 +47,45 @@ export const groupKeyToFilter = (key: string): PostGrouping | undefined => {
   return at > 0 ? { taxonomyId: key.slice(0, at), termId: key.slice(at + 1) } : undefined;
 };
 
+/**
+ * The terms chosen that the collection's groupings still have, in the groupings' order: one gone narrows nothing. Each
+ * is called by its own name, with its grouping's beside it where two chosen terms share one.
+ */
+export function chosenTerms(
+  groups: ReadonlyArray<{ id: string; label: string; terms: ReadonlyArray<{ id: string; label: string }> }>,
+  keys: readonly string[]
+): Array<PostGrouping & { key: string; label: string }> {
+  const chosen = groups.flatMap((g) => {
+    const t = g.terms.find((t) => keys.includes(groupKeyOf(g.id, t.id)));
+    return t ? [{ taxonomyId: g.id, termId: t.id, key: groupKeyOf(g.id, t.id), label: t.label, of: g.label }] : [];
+  });
+  return chosen.map(({ of, ...c }) => ({
+    ...c,
+    label: chosen.filter((o) => o.label === c.label).length > 1 ? `${c.label} (${of})` : c.label
+  }));
+}
+
+/**
+ * The chosen terms after a change to the collection: a renamed one is followed to the term that took its ID over
+ * (CollectionTerm.formerIds), and one deleted or undone away is let go of, so a later term of its name is not chosen.
+ */
+function followTerms(keys: string[], was: Collection, now: Collection): string[] {
+  const terms = (c: Collection, id: string) => c.settings.taxonomies?.[id]?.terms ?? {};
+  const next = keys.flatMap((k) => {
+    const { taxonomyId, termId } = groupKeyToFilter(k)!;
+    const [before, after] = [terms(was, taxonomyId), terms(now, taxonomyId)];
+    if (Object.hasOwn(after, termId) || !Object.hasOwn(before, termId)) return [k];
+    // Not where it also took over another term's ID that went in the same change: which it was is then a guess.
+    const renamed = Object.keys(after).find((id) => {
+      const former: unknown = after[id].formerIds;
+      if (Object.hasOwn(before, id) || !Array.isArray(former) || !former.includes(termId)) return false;
+      return former.filter((f) => Object.hasOwn(before, f) && !Object.hasOwn(after, f)).length === 1;
+    });
+    return renamed ? [groupKeyOf(taxonomyId, renamed)] : [];
+  });
+  return next.join() === keys.join() ? keys : next;
+}
+
 type ScopeState = Pick<State, 'snapshot' | 'contentCollection' | 'post'>;
 
 /** The working set's key: the opening and the collection Content lists now; null with none. */
@@ -52,10 +95,11 @@ export function contentScopeKey(s: ScopeState): string | null {
   return c ? `${s.snapshot.workspaceKey}:${c.settings.id}` : null;
 }
 
-const WHOLE = { query: '', status: 'all' as PostStatus, group: '' };
+const NO_TERMS: string[] = [];
+const WHOLE = { query: '', status: 'all' as PostStatus, terms: NO_TERMS };
 
 /** The scope of the collection listed now: the whole collection until something narrows it. */
-export function scopeOf(s: ScopeState & Pick<State, 'contentScope'>): { query: string; status: PostStatus; group: string } {
+export function scopeOf(s: ScopeState & Pick<State, 'contentScope'>): { query: string; status: PostStatus; terms: string[] } {
   const key = contentScopeKey(s);
   return key && s.contentScope?.key === key ? s.contentScope : WHOLE;
 }
@@ -65,15 +109,21 @@ function narrow(part: Partial<Omit<ContentScope, 'key'>>) {
   const key = contentScopeKey(s);
   if (!key) return;
   const was = scopeOf(s);
-  setState({ contentScope: { key, query: was.query, status: was.status, group: was.group, ...part } });
+  setState({ contentScope: { key, query: was.query, status: was.status, terms: was.terms, ...part } });
 }
 export const setScopeQuery = (query: string) => narrow({ query });
 export const setScopeStatus = (status: PostStatus) => narrow({ status });
-export const setScopeGroup = (group: string) => narrow({ group });
-/** Just the collection's drafts, as a jump from a section asks (#3018): no words, no category or tag. */
-export const showScopeDrafts = () => narrow({ query: '', status: 'drafts', group: '' });
-/** The whole collection again: no words, every status, no category or tag. */
-export const clearScope = () => narrow({ query: '', status: 'all', group: '' });
+/** Choose a grouping's term, in place of its last one; an empty `termId` lets go of that grouping's choice. */
+export function setScopeTerm(taxonomyId: string, termId: string) {
+  const others = scopeOf(getState()).terms.filter((k) => groupKeyToFilter(k)?.taxonomyId !== taxonomyId);
+  narrow({ terms: termId ? [...others, groupKeyOf(taxonomyId, termId)] : others });
+}
+/** Every grouping's choice let go of. */
+export const clearScopeTerms = () => narrow({ terms: NO_TERMS });
+/** Just the collection's drafts or scheduled entries, as a jump from a section asks (#3018): no words, no terms. */
+export const showScopeOnly = (status: 'drafts' | 'scheduled') => narrow({ query: '', status, terms: NO_TERMS });
+/** The whole collection again: no words, every status, no terms. */
+export const clearScope = () => narrow({ query: '', status: 'all', terms: NO_TERMS });
 
 /**
  * The working set follows what Content lists, whichever pane is on screen (the sidebar may be hidden, held, or never
@@ -92,17 +142,26 @@ useStore.subscribe((s, prev) => {
     if (Object.keys(patch).length) setState(patch);
     return;
   }
+  // Only with terms chosen: nothing else follows a change to the collection.
+  const { terms } = scopeOf(s);
+  if (terms.length) {
+    const listed = (at: typeof s) => at.snapshot && listedCollection(at.snapshot.state, at.contentCollection, at.post);
+    const [was, is] = [listed(prev), listed(s)];
+    const followed = was && is && was !== is ? followTerms(terms, was, is) : terms;
+    if (followed !== terms) narrow({ terms: followed });
+  }
   if (!s.post || !s.snapshot || s.post.entryId === prev.post?.entryId) return;
-  const scope = scopeOf(s);
+  const scope = scopeOf(getState());
   if (scope === WHOLE) return;
   const c = listedCollection(s.snapshot.state, s.contentCollection, s.post);
   if (!c || c.settings.id !== s.post.collectionId || !Object.hasOwn(c.entries, s.post.entryId)) return;
   const e = c.entries[s.post.entryId];
-  const grouping = groupKeyToFilter(scope.group);
   const part: Partial<Omit<ContentScope, 'key'>> = {};
   // Under another status than the list shows (a draft, scheduled for later #5504, or published): every one then.
   if (scope.status !== 'all' && postStatusOf(e) !== scope.status) part.status = 'all';
-  if (grouping && !filedUnder(e, grouping)) part.group = '';
+  // Only the terms the entry is not filed under hide it; the others stay chosen.
+  const holds = scope.terms.filter((k) => filedUnder(e, groupKeyToFilter(k)!));
+  if (holds.length < scope.terms.length) part.terms = holds;
   if (
     scope.query.trim() &&
     !postRows(c, scope.query, 'newest', {}, s.snapshot.state.collections, s.snapshot.state).some((r) => r.id === e.id)
@@ -111,12 +170,12 @@ useStore.subscribe((s, prev) => {
   if (Object.keys(part).length) narrow(part);
 });
 
-/** The working set's words, status and term, each its own value so a change to one draws only what reads it. */
+/** The working set's words, status and terms, each its own value so a change to one draws only what reads it. */
 export function useContentScope() {
   const query = useStore((s) => scopeOf(s).query);
   const status = useStore((s) => scopeOf(s).status);
-  const group = useStore((s) => scopeOf(s).group);
-  return { query, status, group };
+  const terms = useStore((s) => scopeOf(s).terms);
+  return { query, status, terms };
 }
 
 /**

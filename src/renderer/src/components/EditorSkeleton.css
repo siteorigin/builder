@@ -262,7 +262,7 @@
   }
 
   /* ---------- The page on its way (CanvasSkeleton) ----------
-     Where the frame will be: the canvas's 28px padding, and the 14px strip above the page (Canvas.tsx FRAME_LABEL).
+     Where the frame will be: the canvas's 28px padding, and the 14px strip above the page (useCanvasFoot.ts FRAME_LABEL).
      Over the canvas while the editor shows it, under the canvas's state card and its foot. */
   .canvas-skeleton {
     --sk-page-w: min(1280px, 100% - 56px);
@@ -276,7 +276,7 @@
     background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
     background-size: 16px 16px;
   }
-  /* The page has arrived: the outline lifts off it (Canvas.tsx OUTLINE_FADE_MS); reduced motion swaps at once. */
+  /* The page has arrived: the outline lifts off it (useFirstPage.ts OUTLINE_FADE_MS); reduced motion swaps at once. */
   .canvas-skeleton.leaving {
     animation: sk-lift 150ms ease-out forwards;
   }

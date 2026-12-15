@@ -405,6 +405,18 @@
     margin: 0;
     color: var(--text-2);
   }
+  /* The rest of a design's pictures, on their way or not to be had: one quiet line beside the ones shown. */
+  .kit-previews-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   @media (forced-colors: active) {
     .kit-cover {
       border: 1px solid CanvasText;

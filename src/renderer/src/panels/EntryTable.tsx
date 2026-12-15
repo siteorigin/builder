@@ -43,6 +43,8 @@ export interface EntryTableApi {
   cell(entryId: string): HTMLElement | null;
   /** An entry's row, put in the page first, for where the table is scrolled to; focus stays where it is. */
   row(entryId: string): HTMLElement | null;
+  /** Bring the cell keyboard focus last sat on in an entry's row into view, clear of the pinned columns, when it is not. */
+  show(entryId: string): void;
 }
 
 /** What a save that did not go through says beside its cell, its value kept there to try again. */
@@ -79,6 +81,11 @@ const retireLost = (key: string) => {
 const HEAD = '';
 /** The first column: each row's way into its entry. */
 const OPEN = 0;
+/** The title's column, after the way in: the two stay in view as the table scrolls across (#5723). */
+const TITLE = 1;
+/** The way in's and the title's widths, pinned together; and the least room beside them for the title to be pinned. */
+const PINNED = 44 + 260;
+const ROOM = 100;
 
 /** An entry's row as the windowed table lays it out. */
 interface RowShape {
@@ -160,6 +167,7 @@ export function EntryTable({
   onUp,
   onEscape,
   initial,
+  initialColumn = null,
   api
 }: {
   state: ProjectState;
@@ -175,14 +183,16 @@ export function EntryTable({
   opening: string;
   noun: string;
   onOpen: (entryId: string) => void;
-  /** A cell of an entry's row took keyboard focus: its row and place. */
-  onFocusRow: (entryId: string, i: number) => void;
+  /** A cell of an entry's row took keyboard focus: its row and place, and its column's key (null for the way in). */
+  onFocusRow: (entryId: string, i: number, column: string | null) => void;
   /** Up from the headings: back to the find. */
   onUp: () => void;
   /** Escape in a cell (not one being changed): true when it did something (cleared the find). */
   onEscape: () => boolean;
-  /** The row to start on (back from its entry): its way in. */
+  /** The row to start on (back from its entry): its way in, or the cell of `initialColumn`. */
   initial: string | null;
+  /** The column, by key, of the cell to start on in `initial`'s row (back from an entry opened from it, #5723). */
+  initialColumn?: string | null;
   api: Ref<EntryTableApi | null>;
 }) {
   const collectionId = collection.settings.id;
@@ -190,7 +200,10 @@ export function EntryTable({
   const rowsApi = useRef<WindowedRowsApi | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   /** The cell keyboard focus last sat on: its row (HEAD for the headings) and column (0 the way in). */
-  const [active, setActive] = useState<{ row: string; col: number }>(() => ({ row: initial ?? rows[0]?.id ?? HEAD, col: OPEN }));
+  const [active, setActive] = useState<{ row: string; col: number }>(() => ({
+    row: initial ?? rows[0]?.id ?? HEAD,
+    col: initial && initialColumn ? Math.max(OPEN, columns.findIndex((c) => c.key === initialColumn) + 1) : OPEN
+  }));
   const [editing, setEditingState] = useState<Editing | null>(null);
   const editingRef = useRef(editing);
   /**
@@ -293,6 +306,54 @@ export function EntryTable({
     return !!col && !!e && cellEditable(access, col, e);
   };
 
+  /**
+   * Whether the title is pinned beside the way in: while the sheet leaves room beside them for a column to show (a
+   * narrow window, a large zoom), else it scrolls with the rest, so every column can still be scrolled to (#5723). Said
+   * to the sheet (`loose`), whose scroll padding keeps cells clear of what is pinned.
+   */
+  const [pinTitle, setPinTitle] = useState(true);
+  useLayoutEffect(() => {
+    // The sheet the table is put in: its scroller, whose ref is not yet set while the table's effects first run.
+    const box = scroller.current ?? tableRef.current?.parentElement;
+    if (!box) return;
+    const fit = () => {
+      const pin = !box.clientWidth || box.clientWidth >= PINNED + ROOM;
+      box.classList.toggle('loose', !pin);
+      setPinTitle(pin);
+    };
+    fit();
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    watch?.observe(box);
+    return () => {
+      watch?.disconnect();
+      box.classList.remove('loose');
+    };
+  }, []);
+  // The title pinned or let go of under the cell with focus (an editor open in it, too): that cell kept in view, from its
+  // start.
+  /**
+   * A press in the table, until the task it is in ends: the focus it gives (a mouse's, a tap's synthesized press) is
+   * the press's, never scrolled from under it. Nothing is left set past it, however the press ends.
+   */
+  const pressing = useRef(false);
+  const press = () => {
+    pressing.current = true;
+    setTimeout(() => (pressing.current = false));
+  };
+  // A cell's editor opening (Enter, F2, typing, a double-click): its cell clear of the pinned title, from its start, once.
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const el = tableRef.current?.querySelector<HTMLElement>(`tr[data-entry="${CSS.escape(editing.entryId)}"] > .editing [data-editor]`);
+    if (el) across(el);
+  }, [editing?.token]);
+  const pinnedOnce = useRef(pinTitle);
+  useLayoutEffect(() => {
+    if (pinnedOnce.current === pinTitle) return;
+    pinnedOnce.current = pinTitle;
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && tableRef.current?.contains(at)) across(at);
+  }, [pinTitle]);
+
   /** The element keyboard focus goes to for a cell: its control when it holds one, else the cell. */
   const cellAt = (row: string, col: number): HTMLElement | null => {
     const table = tableRef.current;
@@ -301,15 +362,57 @@ export function EntryTable({
     const cell = tr?.querySelector<HTMLElement>(`:scope > [data-col="${col}"]`);
     return cell?.querySelector<HTMLElement>('[data-cell-control]') ?? cell ?? null;
   };
+  /**
+   * Scroll the sheet across, and only across, so a cell shows beside the way in and the title pinned at its start
+   * (#5723): from its start when it is wider than the room beside them (a narrow sheet). With `partly`, such a wide cell
+   * some of which shows is left where it is (scrolled across on purpose to read the rest). A pinned cell is always in view.
+   */
+  const across = (el: HTMLElement, partly = false) => {
+    const box = scroller.current;
+    const td = el.closest<HTMLElement>('[data-col]');
+    const pins = td?.closest('tr')?.querySelectorAll<HTMLElement>(':scope > .entry-table-pin');
+    const pinned = pins?.[pins.length - 1];
+    if (!box || !td || !pinned || td.classList.contains('entry-table-pin')) return;
+    const cell = td.getBoundingClientRect();
+    const pin = pinned.getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    // Not laid out (a row put away): nothing to measure.
+    if (!cell.width || !pin.width || !r.width) return;
+    const rtl = getComputedStyle(box).direction === 'rtl';
+    // The room beside the pins: from their inner edge to the sheet's other inner edge.
+    const start = rtl ? pin.left : pin.right;
+    // Inside its borders and scrollbar (clientLeft takes in a scrollbar on the left, as RTL puts it).
+    const inner = r.left + box.clientLeft;
+    const end = rtl ? inner : inner + box.clientWidth;
+    const lead = rtl ? start - cell.right : cell.left - start;
+    const trail = rtl ? cell.left - end : end - cell.right;
+    // Wider than the room beside the pins and some of it showing: scrolled across on purpose, to read the rest.
+    const room = rtl ? start - end : end - start;
+    if (partly && cell.width > room && lead > 1 - cell.width && trail > 1 - cell.width) return;
+    // How far the cell moves away from the pins: back out from under them, else on until its end shows, never past its start.
+    const by = lead < -0.5 ? -lead : trail < -0.5 ? -Math.min(-trail, lead) : 0;
+    // Away from the pins is rightward in LTR (scrollLeft falls) and leftward in RTL (it rises toward 0).
+    if (by) box.scrollLeft += rtl ? by : -by;
+  };
   const focusCell = (row: string, col: number) => {
     setActive({ row, col });
     const el = cellAt(row, col);
-    el?.focus();
-    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!el) return;
+    // Scrolled to here, not by focus, which knows nothing of the pinned columns: its row down, the sheet across.
+    el.focus({ preventScroll: true });
+    const box = scroller.current;
+    const was = box?.scrollLeft ?? 0;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (box && (col === OPEN || (col === TITLE && pinTitle))) box.scrollLeft = was;
+    across(el);
   };
   useImperativeHandle(api, () => ({
     cell: (entryId) => (setActive({ row: entryId, col: activeCol }), cellAt(entryId, activeCol)),
-    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null
+    row: (entryId) => rowsApi.current?.reveal(entryId) ?? null,
+    show: (entryId) => {
+      const el = cellAt(entryId, activeCol);
+      if (el) across(el, true);
+    }
   }));
 
   /**
@@ -612,7 +715,10 @@ export function EntryTable({
       // Its row's open editor, wherever its column is now (the columns may have moved since), else the row.
       focus: () => {
         const tr = rowsApi.current?.reveal(ed.entryId);
-        (tr?.querySelector<HTMLElement>('[data-editor]') ?? tr?.querySelector<HTMLElement>('[data-col]'))?.focus();
+        const el = tr?.querySelector<HTMLElement>('[data-editor]') ?? tr?.querySelector<HTMLElement>('[data-col]');
+        el?.focus();
+        // Clear of the pinned title, as an editor opening is.
+        if (el) across(el);
       },
       get isConnected() {
         return live.current && editingRef.current?.token === ed.token;
@@ -828,9 +934,16 @@ export function EntryTable({
     const e = entryOf(r.id);
     if (!e) return null;
     if (c.kind === 'title')
+      // A draft says so beside its title, which stays in view as the Status column scrolls away (#5723).
       return (
         <>
           {r.missingPicture && <span className="badge amber entry-cell-flag">{MISSING_PICTURE}</span>}
+          {/* For the eye: Status says it to a screen reader, as the row is read across. */}
+          {e.draft !== false && (
+            <span className="badge entry-table-draft" aria-hidden="true">
+              Draft
+            </span>
+          )}
           <Marked text={r.title} words={words} />
         </>
       );
@@ -882,14 +995,18 @@ export function EntryTable({
         data-row={r.id}
         data-entry={r.id}
         aria-rowindex={i + 2}
-        className={`entry-table-row${r.draft ? ' draft' : ''}`}
+        // The row of the cell worked on is marked across the sheet, its pinned title too, so the cell has its entry beside it.
+        className={`entry-table-row${r.draft ? ' draft' : ''}${r.id === activeRow ? ' current' : ''}`}
         onFocus={(e) => {
           const col = Number((e.target as HTMLElement).closest<HTMLElement>('[data-col]')?.dataset.col ?? OPEN);
+          // Focus not from a press (Tab, the find's Down, an editor opening): its cell clear of the pinned title. A press
+          // (a mouse, a tap) lands on what shows: scrolled from under it, a click would miss or a caret go astray.
+          if (!pressing.current) across(e.target as HTMLElement);
           setActive({ row: r.id, col });
-          onFocusRow(r.id, listAt.get(r.id) ?? Math.min(i, rows.length - 1));
+          onFocusRow(r.id, listAt.get(r.id) ?? Math.min(i, rows.length - 1), grid[col]?.key ?? null);
         }}
       >
-        <td data-col={OPEN} className="entry-table-open">
+        <td data-col={OPEN} className="entry-table-open entry-table-pin">
           <button
             type="button"
             className="icon-btn sm"
@@ -911,7 +1028,7 @@ export function EntryTable({
               data-col={col}
               tabIndex={editingHere ? undefined : focusAt(col)}
               aria-readonly={editable ? undefined : true}
-              className={`entry-table-cell${c.numeric ? ' numeric' : ''}${editingHere ? ' editing' : ''}${editable ? ' editable' : ''}`}
+              className={`entry-table-cell${col === TITLE && pinTitle ? ' entry-table-pin' : ''}${c.numeric ? ' numeric' : ''}${editingHere ? ' editing' : ''}${editable ? ' editable' : ''}`}
               onDoubleClick={(e) => {
                 if ((e.target as HTMLElement).closest('[data-editor]')) return;
                 if (!editable) return onOpen(r.id);
@@ -959,6 +1076,7 @@ export function EntryTable({
             <th
               data-col={OPEN}
               scope="col"
+              className="entry-table-pin"
               tabIndex={activeRow === HEAD && activeCol === OPEN ? 0 : -1}
               onFocus={() => setActive({ row: HEAD, col: OPEN })}
             >
@@ -972,7 +1090,9 @@ export function EntryTable({
                   data-col={k + 1}
                   scope="col"
                   aria-sort={on === 'asc' ? 'ascending' : on === 'desc' ? 'descending' : undefined}
-                  className={c.numeric ? 'numeric' : undefined}
+                  className={
+                    [k + 1 === TITLE && pinTitle && 'entry-table-pin', c.numeric && 'numeric'].filter(Boolean).join(' ') || undefined
+                  }
                 >
                   <button
                     type="button"
@@ -1001,7 +1121,14 @@ export function EntryTable({
   }, []);
 
   return (
-    <div ref={tableRef} className="entry-table-frame" onKeyDown={onKey}>
+    <div
+      ref={tableRef}
+      className="entry-table-frame"
+      onKeyDown={onKey}
+      onMouseDownCapture={press}
+      // A key pressed (Tab) ends a press at once: the focus it moves is the keyboard's.
+      onKeyDownCapture={() => void (pressing.current = false)}
+    >
       <WindowedRows
         table
         scroller={scroller}

@@ -81,7 +81,7 @@ export interface AppMenuOptions {
  * open; nothing of this computer's own opens while it is in another computer's live session. None is offered while a
  * dialog is open, since the screen under it would drop the command (#4119): the dialog is closed first, through its own
  * question about unsaved work. Close Window and Quit stay, since leaving the project settles what a dialog holds.
- * The template and the main process's in-place update (index.ts) both read it, so they never disagree.
+ * The template and the main process's in-place update (app/menu.ts) both read it, so they never disagree.
  */
 export function menuCommandsOffered({
   projectOpen,
@@ -142,7 +142,7 @@ export type ViewMenuItemId =
 /**
  * Whether each of the menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
  * editor shows a project). A check mark stays while a dialog is open, which only makes the item unavailable (#4119).
- * The template and the main process's in-place update (index.ts) both read it, so they never disagree.
+ * The template and the main process's in-place update (app/menu.ts) both read it, so they never disagree.
  */
 export function viewMenuItems(
   view: EditorViewMenuState | null,

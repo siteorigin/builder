@@ -13,6 +13,8 @@
 import type { CollectionComments, CollectionDoc, ProjectState } from './types';
 import { hasDetailPages } from './collections';
 import { CUSDIS_COMMENTS } from './comments-cusdis';
+import { DISQUS_COMMENTS } from './comments-disqus';
+import { GISCUS_COMMENTS } from './comments-giscus';
 import { HYVOR_TALK_COMMENTS } from './comments-hyvor-talk';
 import { REMARK42_COMMENTS } from './comments-remark42';
 import { BLOCKED_PORTS } from './public-url';
@@ -31,8 +33,8 @@ export interface CommentField {
   kind?: 'text' | 'host';
   /** For a `host`: the provider's own origin (one of its `origins`) that it takes the place of, so with a value nothing loads from there. */
   replaces?: string;
-  /** The only values it takes, as a menu. Without a value it is the first. */
-  options?: ReadonlyArray<{ value: string; label: string }>;
+  /** The only values it takes, as a menu. Without a value it is the first. `warning`: what choosing it risks, said under the menu. */
+  options?: ReadonlyArray<{ value: string; label: string; warning?: string }>;
   /** The longest text it takes, in characters. Absent: COMMENT_VALUE_MAX. */
   max?: number;
   /** The value out of what an author may paste for it (the provider's embed code), or the text as it was. */
@@ -48,7 +50,25 @@ export interface CommentAdapter {
   name: string;
   /** Where the author sets the service up, offered under the provider's choice. */
   setup?: { label: string; url: string };
+  /** What the author should know before choosing it (third-party tracking), said under the choice. */
+  warning?: string;
+  /** Its comments can carry advertising: on a site that asks about Marketing on its own, they wait for that yes too. */
+  advertising?: boolean;
+  /** What the handover README adds about the provider, a sentence or two of Markdown. */
+  handover?: string;
+  /**
+   * Domains the service loads from under names that can't be listed ahead (a subdomain for each account): SiteOrigin
+   * Studio's hidden windows send nothing to them or to any name under them.
+   */
+  domains?: readonly string[];
+  /** The origins a collection's own settings add (the account's subdomain), counted by consent as the rest are. */
+  settingOrigins?(settings: Readonly<Record<string, string>>): string[];
   fields: readonly CommentField[];
+  /**
+   * Every one of its settings out of the provider's whole embed code, pasted into any of its text fields, or null for
+   * text that isn't that code. They take the place of all the settings there were (fillCommentSettings).
+   */
+  fill?(value: string): Record<string, string> | null;
   /** Where the service's own code is served from and talks to, whatever a collection's settings (never the author's own address). */
   origins: readonly string[];
   /**
@@ -116,7 +136,13 @@ export const COMMENT_PASTE_MAX = 2000;
 const ADAPTER_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The providers SiteOrigin Studio offers. Each lands as its own adapter (#5798 to #5802). */
-const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS, REMARK42_COMMENTS, HYVOR_TALK_COMMENTS];
+const COMMENT_ADAPTERS: readonly CommentAdapter[] = [
+  CUSDIS_COMMENTS,
+  REMARK42_COMMENTS,
+  HYVOR_TALK_COMMENTS,
+  GISCUS_COMMENTS,
+  DISQUS_COMMENTS
+];
 
 const adapters: CommentAdapter[] = [...COMMENT_ADAPTERS];
 
@@ -177,6 +203,16 @@ export const commentHostProblem = (service: string): string =>
 /** A collection's comments as checked: the setting as it is kept, or why it can't be one (and the setting it is about). */
 export type CommentsCheck = { ok: true; value: CollectionComments } | { ok: false; message: string; field?: string };
 
+/** A provider's settings with embed code pasted into one of its text fields (its adapter's `fill`) read into all of them. */
+export function fillCommentSettings(adapter: CommentAdapter, settings: Record<string, string>): Record<string, string> {
+  for (const f of adapter.fields) {
+    const value = f.options ? undefined : settings[f.key];
+    const filled = typeof value === 'string' && value.length <= COMMENT_PASTE_MAX ? adapter.fill?.(value) : null;
+    if (filled) return filled;
+  }
+  return settings;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
@@ -206,9 +242,10 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
   const unknown = Object.keys(given).find((k) => !adapter.fields.some((f) => f.key === k));
   if (unknown !== undefined)
     return { ok: false, message: `${adapter.name} has no setting “${unknown.slice(0, 40)}”.`, field: `settings.${unknown.slice(0, 40)}` };
+  const filled = fillCommentSettings(adapter, given as Record<string, string>);
   const settings: Record<string, string> = {};
   for (const f of adapter.fields) {
-    const raw = Object.hasOwn(given, f.key) ? given[f.key] : undefined;
+    const raw: unknown = Object.hasOwn(filled, f.key) ? filled[f.key] : undefined;
     const field = `settings.${f.key}`;
     if (raw !== undefined && typeof raw !== 'string') return { ok: false, message: `${adapter.name}’s ${f.label} is not text.`, field };
     const typed = (raw ?? '').trim();
@@ -263,7 +300,8 @@ export function commentOrigins(comments: unknown): string[] {
   const replaced = adapter.fields.flatMap((f) =>
     f.kind === 'host' && f.replaces && own.includes(c.value.settings[f.key]) ? [f.replaces] : []
   );
-  return [...adapter.origins.filter((origin) => !replaced.includes(origin)), ...own];
+  const account = adapter.settingOrigins?.(c.value.settings) ?? [];
+  return [...adapter.origins.filter((origin) => !replaced.includes(origin)), ...account, ...own];
 }
 
 /**
@@ -307,10 +345,16 @@ export function forgetCommentHosts(): void {
 /** Whether a request goes to a comment service: a provider's own, or the author's own copy of one a build loaded. */
 export function commentRequest(url: string): boolean {
   let origin: string;
+  let host: string;
   try {
-    origin = new URL(url).origin;
+    ({ origin, hostname: host } = new URL(url));
   } catch {
     return false;
   }
-  return ownHosts.has(origin) || adapters.some((a) => a.origins.includes(origin));
+  // A final dot names the same host.
+  host = host.replace(/\.$/, '');
+  return (
+    ownHosts.has(origin) ||
+    adapters.some((a) => a.origins.includes(origin) || !!a.domains?.some((d) => host === d || host.endsWith(`.${d}`)))
+  );
 }

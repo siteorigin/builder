@@ -5,17 +5,19 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { mainSource } from './helpers/main-source';
 
-const index = readFileSync('src/main/index.ts', 'utf8');
-const quit = index.slice(index.indexOf("app.on('before-quit'"));
+const index = mainSource();
+const quitting = readFileSync('src/main/app/quit.ts', 'utf8');
+const quit = quitting.slice(quitting.indexOf("app.on('before-quit'"));
 
 describe('quitting with website tools set up ahead of Create (#4393)', () => {
   it('waits for them to stop on a quit with no project open, beginning no project meanwhile', () => {
     expect(quit).toMatch(
-      /if \(quitState === 'idle' && \(writesLeft\(\) \|\| toolsSeeding\(\)\)\) \{\s*e\.preventDefault\(\);\s*quitState = 'closing';\s*(?:\/\/.*\n\s*)*controller\.quitting = true;\s*void Promise\.all\(\[drainWrites\(\), endToolsSeeds\(TOOLS_SEED_QUIT_MS\)\]\)\.finally\(\(\) => \{\s*quitState = 'done';\s*app\.quit\(\);\s*\}\);/
+      /if \(quitState === 'idle' && \(writesLeft\(\) \|\| toolsSeeding\(\)\)\) \{\s*e\.preventDefault\(\);\s*setQuitState\('closing'\);\s*(?:\/\/.*\n\s*)*controller\.quitting = true;\s*void Promise\.all\(\[drainWrites\(\), endToolsSeeds\(TOOLS_SEED_QUIT_MS\)\]\)\.finally\(\(\) => \{\s*setQuitState\('done'\);\s*app\.quit\(\);\s*\}\);/
     );
     // A quit with nothing left to wait for starts none either.
-    expect(quit).toMatch(/quitAccepted = true;\s*void endToolsSeeds\(0\);/);
+    expect(quit).toMatch(/setQuitAccepted\(true\);\s*void endToolsSeeds\(0\);/);
   });
 
   it('waits for them once the open project has closed, only after the author chose to leave', () => {

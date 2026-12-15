@@ -3,6 +3,7 @@ import { selectedVariants } from '@shared/variants';
 import { generateTokensCss } from '@generator/index';
 import { findTheme, siteTheme } from '@catalogue/index';
 import { PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
+import { shippedExactly } from '@engine/shipped-copy';
 import { agentProps, inheritedProps } from './context';
 
 /**
@@ -31,14 +32,19 @@ const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) =>
 
 /**
  * The released source of a theme's code component that any run may read as a design reference, or null. Only the
- * theme's own release is shown, never the bytes a project holds: an installed copy may be older than the release, or
- * changed by hand, and what a project changed is its own code, which stays behind Developer mode (read_source).
+ * theme's own release is shown, never the bytes a project holds: the release the copy is exactly from when it is on this
+ * computer, else the one its theme has now, since an installed copy may be older than that, or changed by hand, and what
+ * a project changed is its own code, which stays behind Developer mode (read_source).
  */
 export function releasedSource(
   state: ProjectState,
   def: ComponentDefinition | undefined
 ): { source: string; differs: boolean; newer?: boolean } | null {
   if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
+  // A copy that is exactly a first-party release's is shown as that release has it, one kept for the project beside a
+  // newer release included (#5352): a section made one's own (#6330) is read from the release whose review let it.
+  const exact = shippedExactly(def)?.def.source;
+  if (exact !== undefined) return { source: exact, differs: false };
   // From the theme it came with: a pattern of another installed theme places its components in this site too.
   // The site's own theme's from the release the project adopted (#5351).
   const foreign = def.provenance?.pack && def.provenance.pack !== state.site.themeId ? def.provenance.pack : undefined;

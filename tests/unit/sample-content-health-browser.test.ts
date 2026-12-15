@@ -118,7 +118,10 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(errors).toEqual([]);
   });
 
-  const open = async (readOnly = false, { section, diagnostics = found }: { section?: string; diagnostics?: object[] } = {}) => {
+  const open = async (
+    readOnly = false,
+    { section, diagnostics = found, project = state }: { section?: string; diagnostics?: object[]; project?: typeof state } = {}
+  ) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -128,7 +131,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__diagnostics = ${json(diagnostics)}; window.__readOnly = ${readOnly}; window.__section = ${json(section ?? null)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__diagnostics = ${json(diagnostics)}; window.__readOnly = ${readOnly}; window.__section = ${json(section ?? null)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -200,6 +203,26 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
     expect(await page.evaluate('window.__kept()')).toEqual([]);
     expect(await page.evaluate('window.__saved.at(-1)')).toEqual([{ keptSampleContent: [] }, 'w1']);
+  });
+
+  it('lists the starter’s entries under their collection, each opened by its own name and kept on its own (#6443)', async () => {
+    const journal = createStarterState('journal', 'Kitchen notes', false);
+    const samples = validateState(journal).filter((d) => d.code.startsWith('SAMPLE_'));
+    const entries = samples.filter((d) => d.code === 'SAMPLE_STARTER_ENTRY');
+    expect(entries).toHaveLength(3);
+    await open(false, { project: journal, diagnostics: samples });
+    const area = panel().locator('[data-area="collection:journal"]');
+    expect(await area.locator('.sample-area-name').textContent()).toBe('Journal');
+    expect(await area.locator('.health-count').textContent()).toBe('3');
+    await area.locator('.sample-area-toggle').click();
+    const title = 'Three questions to ask before you plan a kitchen';
+    const entry = area.locator('.health-row').filter({ hasText: title });
+    expect(await entry.locator('.sample-words').textContent()).toBe(title);
+    expect(await entry.locator('.sample-what').textContent()).toBe(', Post');
+    expect(await actions(entry).allTextContents()).toEqual(['Open post', 'Keep']);
+    if (process.env.SHOT) await page.locator('.modal').first().screenshot({ path: process.env.SHOT });
+    await entry.getByRole('button', { name: 'Keep as is' }).click();
+    expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(entries.find((d) => d.sample!.words === title)!)]);
   });
 
   it('offers Site details for each contact detail the publisher has none of, and not once it has its own (#4114)', async () => {

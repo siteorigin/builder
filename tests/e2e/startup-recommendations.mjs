@@ -57,7 +57,8 @@ try {
           rationale: 'A calm studio site with room for your pots.',
           suggestedSiteName: 'Clay & Kiln'
         }
-      ]
+      ],
+      fewer: 'Only Studio is a studio site with a page for classes.'
     }),
     textReply('Studio suits a pottery studio, in its Night style.')
   );
@@ -76,7 +77,7 @@ try {
   await win.screenshot({ path: join(SHOTS, 'startup-recommendation-card.png') });
 
   step('Preview opens it in place beside Home in its style, and Start with Studio there names the site as suggested');
-  await card.getByRole('button', { name: 'Preview', exact: true }).click();
+  await card.getByRole('button', { name: 'Preview Studio', exact: true }).click();
   const themes = win.getByRole('region', { name: 'Studio preview' });
   await themes.waitFor();
   await eventually(async () =>

@@ -490,6 +490,28 @@ describe('the starter’s sample content a project made from a WordPress site le
     expect(site()).toEqual(before);
   });
 
+  it('goes from a language’s own header and footer too, made in the same import (#6312)', async () => {
+    const { museumExport } = await import('./fixtures/posts-import/polylang-menus');
+    const { c, key, review, site, state } = await started(museumExport());
+    const again = await c.refreshPostImport((await review()).id, key, [], undefined, 'replace');
+    if (!again.ok) throw new Error(again.message);
+    const p = again.preview;
+    const [english, french] = p.menus!;
+    const r = await c.commitPostImport(p.id, key, false, 'skip', {
+      removeStarterContent: true,
+      menus: { header: english.id, languages: [{ language: 'fr-FR', header: french.id, footer: english.id }] }
+    });
+    expect(r).toMatchObject({ ok: true });
+    expect(site().routes).not.toContain('/contact/');
+    const copy = (part: 'header' | 'footer') => {
+      const { rootIds, nodes } = state().site.shell[part];
+      return nodes[rootIds.find((id) => nodes[id].language === 'fr-fr')!] as unknown as { props: Record<string, unknown> };
+    };
+    expect(copy('header').props).toMatchObject({ ctaLabel: '', ctaLink: { type: 'none' } });
+    expect((copy('header').props.links as unknown[]).length).toBe(5);
+    expect(copy('footer').props.contact).toEqual([]);
+  });
+
   it('stays when the author keeps it', async () => {
     const { c, key, review, homeAs, site } = await started();
     const before = site();

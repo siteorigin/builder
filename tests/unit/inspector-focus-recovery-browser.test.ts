@@ -87,6 +87,12 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
         '<button id="tip" class="info-tip">About Photo</button><button id="change">Change…</button><textarea id="alt"></textarea>'
       )
     ).toBe('change');
+    // A choice opens on the option it is at: the one before it would change it when pressed (#6440).
+    expect(
+      await picked(
+        '<button id="own" role="radio" tabindex="-1">Its own items</button><button id="from" role="radio" tabindex="0">A collection</button>'
+      )
+    ).toBe('from');
   });
 
   it('gives focus to the selection’s name when the focused field is taken away', async () => {

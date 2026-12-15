@@ -1,7 +1,7 @@
 // Design capture for the controls a selected section carries on the canvas, seen together: the vertical padding
 // handles on its top and bottom bands, the Add (+) buttons on its top and bottom edges, and the grips beside the page
 // that resize the preview. A specimen, not the running editor: the editor's own stylesheets (tokens, primitives,
-// Canvas.css) over the overlay's real markup, placed where Canvas.tsx, add-place.ts and spacing-drag.ts put it, on
+// Canvas.css) over the overlay's real markup, placed where overlayControls.ts, add-place.ts and spacing-drag.ts put it, on
 // stand-in sections (a testimonials section, a dark one, one in the selection's own blue, a photo). It needs no
 // preview server, so it renders in seconds and on any machine. Hover, focus and press are real input. Opt-in only,
 // never part of `npm run test:e2e`:
@@ -159,7 +159,7 @@ async function draw(theme, sc) {
           <div class="ov-space-handle padding y" data-side="bottom" tabindex="0" role="slider" aria-label="Padding, bottom" style="left:${b.left + b.width / 2}px;top:${b.top + b.height - depth}px"></div>
         </div>`
       );
-      // Canvas.tsx frameHandle: one in each gutter.
+      // useFrameResize's frameHandle: one in each gutter.
       for (const side of ['left', 'right'])
         wrap.insertAdjacentHTML(
           'beforeend',

@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { codeTextDesc } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -315,5 +316,37 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await draw();
     await page.waitForTimeout(200);
     expect(await focused()).toBe('canvas');
+  });
+
+  it('says where shared text will show while it is typed, with no side panel to say it (#6361)', async () => {
+    const nodeId = state.site.shell.header.rootIds[0];
+    const desc = codeTextDesc({ owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'siteName', rich: false, label: 'Site name' });
+    const reach = 'Shared header. Changes will show on Home, About and Contact.';
+    await selectDrawn(top[0]);
+    const chip = page.locator('.ov-chip');
+    expect(await chip.locator('.scope').count()).toBe(0);
+    await send('dblclick', { chain: [desc], bind: desc });
+    await page.locator('.ov-chip.editing').waitFor();
+    await expect.poll(() => chip.locator('.scope').innerText()).toBe('on 3 pages');
+    expect(await chip.getAttribute('aria-description')).toContain(reach);
+    const said = async () => (await page.locator('[role="status"]').allTextContents()).map((t) => t.trim());
+    // Said once the page has opened the edit, not when it was asked to, and taken back when the edit ends.
+    expect(await said()).not.toContain(reach);
+    const begin = (await frame.evaluate<Command[]>('window.got')).find((m) => m.type === 'beginTextEdit')!;
+    await send('textEditStarted', { editId: begin.payload.editId });
+    await expect.poll(said).toContain(reach);
+    await send('textCancel', { editId: begin.payload.editId });
+    await expect.poll(said).not.toContain(reach);
+  });
+
+  it('says nothing of reach while a page’s own text is typed (#6361)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const nodeId = home.rootIds[0];
+    const desc = codeTextDesc({ owner: { kind: 'page', id: home.id }, nodeId, prop: 'heading', rich: false, label: 'Heading' });
+    await selectDrawn(top[1]);
+    await send('dblclick', { chain: [desc], bind: desc });
+    await page.locator('.ov-chip.editing').waitFor();
+    expect(await page.locator('.ov-chip .scope').count()).toBe(0);
+    expect(await page.locator('.ov-chip').getAttribute('aria-description')).toBeNull();
   });
 });

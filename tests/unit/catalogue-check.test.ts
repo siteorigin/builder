@@ -36,7 +36,7 @@ const tmp = () => {
 
 /**
  * A copy of the committed releases with Foundation as a published release, signed with a key the test trusts and
- * pinned with its archive's SHA-256, and that archive, as builder-themes packs it.
+ * pinned with its archive's SHA-256, and that archive, as studio-themes packs it.
  */
 let root: string;
 let archive: Buffer;

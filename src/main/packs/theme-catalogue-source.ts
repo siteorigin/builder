@@ -22,7 +22,7 @@ export const CATALOGUE_INDEX_FILE = 'index.json';
 /** The public key (SubjectPublicKeyInfo PEM) a fixture's index was signed with, beside it in the fixture's folder. */
 export const FIXTURE_KEY_FILE = 'catalog-key.pem';
 
-/** The folder in a fixture's folder its pictures are read from, each named by its SHA-256 (catalogue-images.ts). */
+/** The folder in a fixture's folder its pictures and previews files are read from, each named by its SHA-256 (catalogue-images.ts). */
 export const FIXTURE_IMAGES_DIR = 'images';
 
 /** The key ID a fixture's index is signed with. */

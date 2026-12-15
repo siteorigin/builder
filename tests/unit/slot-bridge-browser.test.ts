@@ -38,6 +38,7 @@ type Message = {
     slots?: Array<{ desc: Record<string, unknown>; box: Box }>;
     rects?: Array<(Box & { many?: boolean }) | null>;
     requestId?: string;
+    picture?: { src: string } | null;
   };
 };
 const messages = () => page.evaluate<Message[]>(`window.seen`);
@@ -161,5 +162,29 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     await expect
       .poll(async () => (await messages()).find((m) => m.type === 'pointed')?.payload.chain?.map((d) => d.slot ?? d.node))
       .toEqual(['split']);
+  });
+
+  it('reports the picture under a card’s title link stretched over the whole card (#6427)', async () => {
+    await frame.evaluate(
+      `document.getElementById('root').insertAdjacentHTML('afterend', '<style>.card{position:relative;width:200px}.card img{display:block;width:200px;height:100px}.card a{display:block}.card a::after{content:"";position:absolute;inset:0}</style><article class="card"><img id="card-picture" data-so-ctx="page:p" data-so-node="story" src="/story.png" alt=""><p id="card-text" style="height:40px;margin:0">Words</p><a href="#">Title</a></article>')`
+    );
+    const pointed = async (requestId: string, box: Box) => {
+      await post('pointAt', { requestId, x: box.x + 5, y: box.y + 5 });
+      const found = async () => (await messages()).find((m) => m.type === 'pointed' && m.payload.requestId === requestId);
+      await expect.poll(found).toBeTruthy();
+      const { picture, chain } = (await found())!.payload;
+      return { src: picture?.src ?? null, node: chain?.[0]?.node ?? null };
+    };
+    expect(await pointed('card-1', await boxOf('card-picture'))).toEqual({ src: '/story.png', node: 'story' });
+    // Off the picture, the stretched link is over no picture.
+    expect(await pointed('card-2', await boxOf('card-text'))).toMatchObject({ src: null });
+    // An empty overlay with a box of its own is over the picture too; an opaque fill over it hides it.
+    await frame.evaluate(`document.querySelector('.card a').style.cssText = 'position:absolute;inset:0'`);
+    await frame.evaluate(`document.querySelector('.card a').textContent = ''`);
+    expect(await pointed('card-3', await boxOf('card-picture'))).toEqual({ src: '/story.png', node: 'story' });
+    await frame.evaluate(
+      `document.querySelector('.card a').insertAdjacentHTML('beforebegin', '<div style="position:absolute;inset:0;background:#fff"></div>')`
+    );
+    expect(await pointed('card-4', await boxOf('card-picture'))).toMatchObject({ src: null });
   });
 });

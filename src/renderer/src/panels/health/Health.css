@@ -1552,10 +1552,13 @@
     color: var(--text-2);
   }
   /* The WordPress migration scorecard (#5783): its counts choose the list below them. */
-  .wordpress-migration > h4 {
+  .wordpress-migration h4 {
     margin: 0 0 4px;
     font-size: 13px;
     font-weight: 600;
+  }
+  .migration-seo {
+    margin-top: 16px;
   }
   .migration-bar {
     display: flex;
@@ -1565,15 +1568,40 @@
     gap: 8px;
     margin: 0 0 8px;
   }
+  .migration-known {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
+  .migration-known > .health-note {
+    flex: 1 1 320px;
+    margin: 0;
+  }
   .migration-count {
     margin-inline-start: 2px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .wordpress-migration .health-text code {
+  .wordpress-migration :is(.health-text, .health-below) code {
     overflow-wrap: anywhere;
-    /* Copied into Test an address, or a new redirect. */
+    /* Copied into Test an address, a new redirect, or a search for the missing file. */
     user-select: text;
+  }
+  /* What the import could not bring (#5797), below the addresses. */
+  .migration-cleanup {
+    margin-top: 16px;
+  }
+  .migration-missing {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    color: var(--text-2);
   }
   [dir='rtl'] .migration-go {
     transform: scaleX(-1);

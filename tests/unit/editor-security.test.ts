@@ -16,6 +16,7 @@ import {
   withEditorHeaders,
   type PermissionAsker
 } from '../../src/main/editor-security';
+import { mainSource } from './helpers/main-source';
 
 type Handler = (...args: never[]) => unknown;
 
@@ -193,11 +194,19 @@ describe("the editor's window", () => {
   });
 
   it('no longer relies on did-attach-webview, which cannot be cancelled', () => {
-    const main = readFileSync(resolve('src/main/index.ts'), 'utf8');
+    const main = mainSource();
     expect(main).not.toMatch(/did-attach-webview/);
-    expect(main).toMatch(/blockWebviews\(win\.webContents\)/);
-    // With the microphone granted only while a dictation holds it (#4535).
+    // The window's own contents are handed to the guard that refuses one.
     expect(main).toMatch(
+      /function restrictNavigation\(editorContents: WebContents\) \{[^]*?\n {2}blockWebviews\(editorContents\);[^]*?\n\}\n/
+    );
+    expect(main).toMatch(/const self = new BrowserWindow\(\{[^]*?\n {2}restrictNavigation\(self\.webContents\);/);
+    // With the microphone granted only while a dictation holds it (#4535).
+    const index = readFileSync(resolve('src/main/index.ts'), 'utf8');
+    // Before the first window loads anything, and beside the requests it may make.
+    const ready = index.slice(index.indexOf('.whenReady()'), index.indexOf('    await createWindow();'));
+    expect(ready).toMatch(/\n {4}registerIpc\(\);\n/);
+    expect(ready).toMatch(
       /hardenEditorSession\(electronSession\.defaultSession, isEditorUrl, \(\) => dictationService\?\.capturing\(\) \?\? false\)/
     );
   });

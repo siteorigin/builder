@@ -263,7 +263,7 @@ async function siteState(opts: SiteOptions) {
     contact.nodes[node.id] = node;
     contact.rootIds.push(node.id);
   }
-  // A contact form that sends with the site's built-in form handler (#5503), as builder-themes will write it.
+  // A contact form that sends with the site's built-in form handler (#5503), as studio-themes will write it.
   if (opts.builtinForm) {
     const contact = Object.values(state.pages).find((p) => p.route === '/contact/')!;
     const id = installComponent(state, 'contact.form');
@@ -288,7 +288,7 @@ async function open(dir: string, host = fakeHost(), builder = fixtureServerBuild
     sent.push([channel, payload]);
     if (channel === 'hosting:progress') progress.push(payload as HostingProgress);
   };
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   c.hostingProviders = { netlify: host.adapter };
   c.hostingServerBuilder = builder;
   // The full site live at the host is the fake's, answered at once: no request leaves the machine.

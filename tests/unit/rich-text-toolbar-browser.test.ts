@@ -44,7 +44,7 @@ const ENTRY = [
 
 /** The preload bridge: every call answers nothing. */
 const BRIDGE = `
-  const any = () => new Proxy(function () {}, { get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any()), apply: () => any() });
+  const any = () => new Proxy(function () {}, { get: (_, key) => (key === 'platform' ? '${process.platform}' : key === 'then' || typeof key === 'symbol' ? undefined : any()), apply: () => any() });
   window.builder = any();
 `;
 

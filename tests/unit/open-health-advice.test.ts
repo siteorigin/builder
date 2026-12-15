@@ -65,7 +65,6 @@ afterEach(async () => {
 type Lifecycle = {
   workspaceKey: string;
   attachShown(s: unknown, workspace: object, runtimeError: object | null): Promise<string>;
-  previewForked(s: unknown): void;
 };
 
 interface Sent {
@@ -92,6 +91,7 @@ async function openProject(opts: { forkFirst?: boolean } = {}) {
   const c = new Controller(() => null);
   controllers.push(c);
   const lifecycle = partOf<Lifecycle>(c, 'lifecycle');
+  const runtime = partOf<{ previewForked(s: unknown): void }>(c, 'runtime');
   const editor = { reader: new ProjectFeedReader(), sent: [] as Sent[] };
   c.send = (channel: string, payload?: unknown) => {
     if (channel !== 'project:changed') return;
@@ -102,12 +102,12 @@ async function openProject(opts: { forkFirst?: boolean } = {}) {
       advised: advised.filter((st) => st === state).length
     });
   };
-  if (opts.forkFirst) lifecycle.previewForked(session);
+  if (opts.forkFirst) runtime.previewForked(session);
   // Before the opening's hold on its advice begins.
   const attachedAt = Date.now();
   await lifecycle.attachShown(session, {}, null);
   await c.startingVersion;
-  return { c, session, editor, lifecycle, attachedAt, fork: () => lifecycle.previewForked(session) };
+  return { c, session, editor, lifecycle, attachedAt, fork: () => runtime.previewForked(session) };
 }
 
 const addPage = (): EditOperation =>

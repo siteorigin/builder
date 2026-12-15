@@ -150,19 +150,20 @@ export async function zipEntries(entries: ReadonlyArray<{ name: string; data: Bu
  * Zip every regular file under `dir` into `zipPath`, with paths relative to `dir` (optionally under a
  * top-level `folder`). Symbolic links are skipped. The archive is written to a new temporary file beside its
  * destination and renamed into place, so a failed export never leaves a partial ZIP or damages an existing one.
- * `beforeFile` runs before each file is added, and may call the export off by throwing (#1891).
+ * `beforeFile` runs before each file is added, and may call the export off by throwing (#1891). `tmp` names the
+ * temporary file, for a caller that records it first (zip-leftovers.ts).
  */
 export async function zipDirectory(
   dir: string,
   zipPath: string,
   folder = '',
   beforeCommit?: () => Promise<void>,
-  beforeFile?: () => void
+  beforeFile?: () => void,
+  tmp = `${zipPath}.${randomUUID()}.tmp`
 ): Promise<{ files: number; bytes: number }> {
   if (folder && !/^[\w][\w.-]*$/.test(folder)) throw new Error('Invalid folder name for a ZIP export.');
   const files = (await listFiles(dir)).sort();
   if (files.length > 0xffff) throw new Error('Too many files for a ZIP export.');
-  const tmp = `${zipPath}.${randomUUID()}.tmp`;
   const out = await fs.open(tmp, 'wx');
   const central: Buffer[] = [];
   let centralSize = 0;

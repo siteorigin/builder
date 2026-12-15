@@ -296,6 +296,36 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
     expect(unchanged(s)).toEqual(before);
   });
 
+  it('takes back an edit that rewrote a starter’s entry, though the host’s since rewrote another (#6443)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-guest-history-'));
+    dirs.push(dir);
+    const start = createStarterState('journal', 'Kitchen notes', true);
+    const [one, two] = Object.values(start.collections.journal.entries).filter((e) => e.featuredImage);
+    expect(two.featuredImage).not.toBe(one.featuredImage);
+    const [p, q] = [one.featuredImage!, two.featuredImage!];
+    start.assets.assets.a_new = { ...start.assets.assets[p], id: 'a_new' };
+    const s = await ProjectSession.create(dir, start);
+    const swap = (assetId: string): EditOperation[] => [{ type: 'asset.replace', assetId, withAssetId: 'a_new' }];
+    const pictureOf = (id: string) => s.state.collections.journal.entries[id].featuredImage;
+    const access = { guestName: 'Ann', guestGrant: 'grant-Ann', guestAccess: { role: 'collaborator' as const, generation: 0 } };
+    expect(await s.apply({ operations: swap(p) }, { label: 'Swap (Ann)', ...access })).toMatchObject({ ok: true });
+    expect(await s.apply({ operations: swap(q) }, { label: 'Host swap' })).toMatchObject({ ok: true });
+    const marks = structuredClone(s.state.manifest.starterEntries!);
+    expect([marks[one.id].length, marks[two.id].length]).toEqual([2, 2]);
+    const undone = await s.stepGuestHistory({
+      grant: 'grant-Ann',
+      name: 'Ann',
+      direction: 'undo',
+      entryId: s.guestHistory('grant-Ann').undo!.entryId,
+      refusal: () => null,
+      guard: () => null
+    });
+    expect(undone, JSON.stringify(undone)).toMatchObject({ ok: true });
+    expect([pictureOf(one.id), pictureOf(two.id)]).toEqual([p, 'a_new']);
+    // The marks are no step's: each stays.
+    expect(s.state.manifest.starterEntries).toEqual(marks);
+  });
+
   it('is recorded so a reopened History still reads it', async () => {
     const { s, a, guest, words, step } = await project();
     await guest('Ann', [words(a, 'One')], 'First');

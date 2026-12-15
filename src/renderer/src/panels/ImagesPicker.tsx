@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as Reac
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, ImageOff, Images, Plus, TriangleAlert, Upload, X } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState } from '@shared/types';
-import { copiesWrong } from '@shared/api';
+import { copiesWrong, filesKey, filesWrong, type MissingAssetFiles } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../store';
 import { SwitchRow, useLockedFields } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -32,18 +32,11 @@ import { importImages } from '../lib/import-images';
 import { isRemoteShell } from '../lib/remote-session';
 import { StockPhotoDialog } from './StockPhotoDialog';
 import { GallerySequence } from './prop-editors/gallery-sequence';
+import type { ListItemNotes } from './prop-editors/shared';
 
-/**
- * Changes when a picture's files go missing, are damaged or come back, so a preview that gave up on a file tries it
- * again: by the files themselves, since one copy repaired as another is damaged leaves the count the same.
- */
-export const missingKey = (
-  snapshot: { missingAssets: Array<{ assetId: string; original: boolean; variants: string[] }> } | null | undefined,
-  id: string
-) => {
-  const gone = snapshot?.missingAssets.find((m) => m.assetId === id);
-  return gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present';
-};
+/** The key a library picture's preview is drawn under (filesKey), from what the snapshot says of its files. */
+export const missingKey = (snapshot: { missingAssets: MissingAssetFiles[] } | null | undefined, id: string) =>
+  filesKey(snapshot?.missingAssets.find((m) => m.assetId === id));
 
 /**
  * Arrow keys move between the thumbnails of a picker grid (three to a row); the grid is one tab stop. A grid that
@@ -131,8 +124,8 @@ export function ImagesPicker({
   seqSlot?: HTMLElement | null;
   /** How many images the gallery will have once the choice is added; null while nothing is chosen, and on close. */
   onTotal?: (total: number | null) => void;
-  /** What the list says of one of its rows under its name (its picture's own focus point), said on its tile too. */
-  noteOf?: (itemId: string) => string | undefined;
+  /** What the list says of one of its rows under its name (its picture's own focus point, where it is hidden), said on its tile too. */
+  noteOf?: (itemId: string) => ListItemNotes | undefined;
 }) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
@@ -170,15 +163,17 @@ export function ImagesPicker({
   const kept = items.filter((it) => !(replace && samples.includes(it.id)));
   const keptTiles = kept.map((it, i) => {
     const image = listItemImage(schema, it, assets);
+    const notes = noteOf?.(it.id);
     return {
       id: `kept-${it.id}`,
       asset: image?.kind === 'image' ? image : null,
       name: listRowTitle(schema, it, i, image?.name),
-      note: noteOf?.(it.id),
+      note: notes?.meta,
+      hidden: notes?.hidden,
       // Its file gone, or some of its copies, as Assets says (damageOf, below, for the chosen ones).
       missing: (() => {
         const m = image && snapshot?.missingAssets.find((x) => x.assetId === image.id);
-        return m ? (m.original ? ('original' as const) : ('copies' as const)) : null;
+        return m ? filesWrong(m) : null;
       })(),
       inert: true
     };
@@ -241,9 +236,14 @@ export function ImagesPicker({
   latest.current = { raw: chosenRaw, room, filtered };
   const full = chosen.length >= room;
   // As Replace everywhere: a picture with any of its files gone can't go into a gallery until it is repaired in Assets.
-  const damageOf = (id: string): 'original' | 'copies' | null => {
+  const damageOf = (id: string): ReturnType<typeof filesWrong> | null => {
     const m = snapshot?.missingAssets.find((x) => x.assetId === id);
-    return m ? (m.original ? 'original' : 'copies') : null;
+    return m ? filesWrong(m) : null;
+  };
+  // What is wrong with a picture, under its name: "Missing", "Original damaged", "Copy missing".
+  const wrongOf = (id: string) => {
+    const hurt = damageOf(id);
+    return hurt === 'copies' ? `Copy ${copiesOf(id)}` : hurt === 'damaged' || hurt === 'changed' ? `Original ${hurt}` : 'Missing';
   };
   // Whether the copies at fault are missing or there but damaged.
   const copiesOf = (id: string) => {
@@ -525,7 +525,7 @@ export function ImagesPicker({
               <span>{actName}</span>
               {lost(acting) && (
                 <span className="insp-pick-order-miss">
-                  <TriangleAlert aria-hidden="true" /> {damageOf(acting) === 'copies' ? `Copy ${copiesOf(acting)}` : 'Missing'}
+                  <TriangleAlert aria-hidden="true" /> {wrongOf(acting)}
                 </span>
               )}
             </span>
@@ -689,7 +689,12 @@ export function ImagesPicker({
                   const blocked = (at < 0 && full) || (at < 0 && missing);
                   const label = labels.get(a.id)?.label ?? a.name;
                   const hurt = damageOf(a.id);
-                  const what = hurt === 'copies' ? `some of its smaller copies are ${copiesOf(a.id)}` : 'its file is missing';
+                  const what =
+                    hurt === 'copies'
+                      ? `some of its smaller copies are ${copiesOf(a.id)}`
+                      : hurt === 'damaged' || hurt === 'changed'
+                        ? `its original file is ${hurt}`
+                        : 'its file is missing';
                   const why = missing
                     ? at >= 0
                       ? `${what}, so leave it out or repair it in Assets`

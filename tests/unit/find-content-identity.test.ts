@@ -3,6 +3,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { sitePublisher } from '@shared/site-identity';
+import { generateProject } from '@generator/index';
 import { contentTarget, findContent, literalResult, planReplace, type ContentMatch } from '@shared/find-content';
 
 const PHONE = '+47 22 55 01 90';
@@ -280,5 +281,90 @@ describe('Find and replace in a local business’s service area (#2161)', () => 
     const s = areas();
     s.site.identity = { kind: 'Organization', areaServed: ['Bærum'] };
     expect(publishedBy(findContent(s, 'Bærum'))).toEqual([]);
+  });
+});
+
+describe('Find and replace in a local business’s postal address and price range (#6372)', () => {
+  const OLD = '5 Fig Tree Mews';
+  const NEW = '18 Pepper Grove';
+  const moved = () =>
+    applyOperations(business(), [
+      {
+        type: 'site.update',
+        identity: {
+          address: `${OLD}, Gardens, Cape Town`,
+          streetAddress: `${OLD}, Gardens`,
+          addressLocality: 'Cape Town',
+          addressRegion: 'Western Cape',
+          postalCode: '8001',
+          addressCountry: 'ZA',
+          priceRange: 'R2,625–R26,500'
+        }
+      }
+    ]).state;
+
+  it('finds each part and the price range, named as Site details names them', () => {
+    const s = moved();
+    const found = (q: string) => publishedBy(findContent(s, q, { matchCase: true })).map((m) => m.field.label);
+    expect(found(OLD)).toEqual(['Address', 'Street address']);
+    expect(found('Cape Town')).toEqual(['Address', 'City or locality']);
+    expect(found('Western Cape')).toEqual(['Region']);
+    expect(found('8001')).toEqual(['Postal code']);
+    expect(found('ZA')).toEqual(['Country']);
+    expect(found('26,500')).toEqual(['Price range']);
+    // Each row writes the value it shows.
+    const keys = ['Western Cape', '8001', 'ZA', '26,500'].flatMap((q) =>
+      publishedBy(findContent(s, q, { matchCase: true })).map((m) => m.field.setting)
+    );
+    expect(keys).toEqual(['addressRegion', 'postalCode', 'addressCountry', 'priceRange'].map((field) => ({ kind: 'identity', field })));
+  });
+
+  it('replaces the street in the address line and in the structured data’s street, each keeping its own form', () => {
+    const s = moved();
+    const { plan, after } = replaced(s, findContent(s, OLD), NEW);
+    expect(plan.operations[0]).toMatchObject({
+      type: 'site.update',
+      identity: { address: `${NEW}, Gardens, Cape Town`, streetAddress: `${NEW}, Gardens` }
+    });
+    expect(sitePublisher(after.site, () => true).postalAddress).toMatchObject({
+      streetAddress: `${NEW}, Gardens`,
+      addressLocality: 'Cape Town'
+    });
+    expect(findContent(after, OLD)).toEqual([]);
+  });
+
+  it('replaces the street part alone, leaving the address line as written', () => {
+    const s = moved();
+    const part = findContent(s, OLD).filter((m) => m.field.label === 'Street address');
+    const { after } = replaced(s, part, NEW);
+    expect(after.site.identity).toMatchObject({ streetAddress: `${NEW}, Gardens`, address: `${OLD}, Gardens, Cape Town` });
+  });
+
+  it('exports the new street and price range in the pages’ structured data after replacing every match', () => {
+    let s = applyOperations(moved(), [{ type: 'site.update', baseUrl: 'https://quill.example' }]).state;
+    s = replaced(s, findContent(s, OLD), NEW).after;
+    s = replaced(s, findContent(s, 'R26,500'), 'R29,500').after;
+    const pages = [...generateProject(s).values()].filter((file) => file.includes('LocalBusiness'));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      expect(page).not.toContain(OLD);
+      expect(page).not.toContain('R26,500');
+      expect(page).toContain(`${NEW}, Gardens`);
+      expect(page).toContain('R2,625–R29,500');
+    }
+  });
+
+  it('replaces the price range', () => {
+    const s = moved();
+    const { after } = replaced(s, findContent(s, 'R26,500'), 'R29,500');
+    expect(sitePublisher(after.site, () => true).priceRange).toBe('R2,625–R29,500');
+  });
+
+  it('reads none of them for another kind of publisher, which does not publish them', () => {
+    const s = moved();
+    const org = { ...s, site: { ...s.site, identity: { ...s.site.identity!, kind: 'Organization' as const } } };
+    expect(publishedBy(findContent(org, OLD)).map((m) => m.field.label)).toEqual(['Address']);
+    expect(publishedBy(findContent(org, 'Western Cape'))).toEqual([]);
+    expect(publishedBy(findContent(org, '26,500'))).toEqual([]);
   });
 });

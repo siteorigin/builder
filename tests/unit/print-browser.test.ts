@@ -17,6 +17,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { pdfPages, pdfSheets, squash, type PdfSheet } from './pdf-text';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const ORIGIN = 'https://site.test';
 const ENGINES = (
@@ -249,7 +250,7 @@ async function bundleSite(files: Map<string, string>, page: string): Promise<str
           if (id === '\0empty') return '';
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
           if (id === '\0$app/state')
-            return 'export const page = { route: { id: "/contact" }, url: new URL("https://site.test/contact/") };';
+            return 'export const page = { route: { id: "/contact" }, url: new URL("https://site.test/contact/") }; ' + IDLE_STATE;
           if (id === '\0$app/navigation')
             return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
           const text = src.get(id);

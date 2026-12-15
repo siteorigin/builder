@@ -48,7 +48,10 @@ export type RichDomNode =
       download?: boolean;
       image?: RichDomImage;
       lang?: string;
-      /** The element's own ID, kept on a section heading only where the reader asks for it (see ArticleRead.sectionId). */
+      /**
+       * The element's own ID, kept on a section heading only where the reader asks for it (see ArticleRead.sectionId). On
+       * a `span`, in an article, the place its words begin, which links go to (see RichSpan.id).
+       */
       id?: string;
       children: RichDomNode[];
     };
@@ -176,6 +179,8 @@ export function blocksFromDom(
   let type: RichTextBlock['type'] = 'p';
   /** The ID of the heading being read, which its block keeps (see RichTextBlock.id, #6258). */
   let headingId: string | undefined;
+  /** A place links go to whose words are still to come: an empty anchor's are the next (see RichSpan.id, #6187). */
+  let place: string | undefined;
   let droppedLinks = 0;
   /** The breaks read from <br>: the last one in a block shows no line (see flush). */
   const brs = new WeakSet<RichSpan>();
@@ -211,6 +216,10 @@ export function blocksFromDom(
       if (out.length) out.push({ text: '\n' });
       for (const s of r) out.push(s);
     }
+    if (place && out.length) {
+      out.unshift({ text: '', id: place });
+      place = undefined;
+    }
     return out;
   };
   const walk = (n: RichDomNode, marks: Omit<RichSpan, 'text'>) => {
@@ -220,6 +229,10 @@ export function blocksFromDom(
       // collapse.
       const text = { text: n.replace(/[ \t\r\n\f]+/g, ' ').replace(/\u00a0/g, ' '), ...marks };
       if (/[^ \t\r\n\f]/.test(n)) shown.add(text);
+      if (place && /\S/.test(n)) {
+        run.push({ text: '', id: place });
+        place = undefined;
+      }
       run.push(text);
       return;
     }
@@ -231,6 +244,8 @@ export function blocksFromDom(
       run.push(br);
       return;
     }
+    // The nearest to the words is theirs: a note's own ID, rather than that of the list it begins.
+    if (article && tag === 'span' && n.id && HEADING_ID_RE.test(n.id)) place = n.id;
     const inner = { ...marks };
     const strong = tag === 'strong' || tag === 'b' ? true : (n.b ?? marks.strong);
     const em = tag === 'em' || tag === 'i' ? true : (n.i ?? marks.em);
@@ -245,6 +260,8 @@ export function blocksFromDom(
       flush();
       const inner = n.children.find((c): c is Exclude<RichDomNode, string> => typeof c !== 'string' && c.tag.toLowerCase() === 'code');
       const lang = codeLang(inner?.lang) ?? codeLang(n.lang);
+      // Code and a picture have no place for a link to go to: one before them is never the words' after them.
+      place = undefined;
       blocks.push({ type: 'pre', spans: [{ text: preText(n.children) }], ...(lang ? { lang } : {}) });
       return;
     }
@@ -271,6 +288,7 @@ export function blocksFromDom(
     // A picture between paragraphs, in an article: it ends the block before it, and its caption is its own.
     if (article && tag === 'figure') {
       flush();
+      place = undefined;
       const img = n.image;
       if (img && typeof img.assetId === 'string' && img.assetId)
         blocks.push({

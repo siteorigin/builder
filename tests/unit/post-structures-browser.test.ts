@@ -44,7 +44,10 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
     if (run) return void (e.preventDefault(), run());
   });
   // As its input handler, and its commands once run.
-  el.addEventListener('input', () => postDom.settleListStarts(el));
+  el.addEventListener('input', (e) => {
+    postDom.settleListStarts(el);
+    if (!e.isComposing) postDom.wrapLooseLines(el);
+  });
   const body = ${JSON.stringify(content.body ?? null)};
   if (body) postDom.renderArticle(el, body, state, null);
   // As PostWriter's key handler.
@@ -829,5 +832,72 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
         `postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`
       )
     ).toBe('BLOCKQUOTE');
+  });
+
+  describe('the line typed over everything, a table or a rule among it (#6519)', () => {
+    const table: RichText = [{ type: 'table', rows: [[[{ text: 'Tide' }]], [[{ text: 'High' }]]] }, p('words')];
+    const rule: RichText = [{ type: 'hr' }, p('words')];
+    const selectAll = () => page.evaluate(`getSelection().selectAllChildren(document.getElementById('body'))`);
+    const replace = async (body: RichText) => {
+      await writer({ body });
+      await selectAll();
+      await page.keyboard.type('On the mudflats');
+    };
+    const words = [{ text: 'On the mudflats' }];
+
+    it('is a paragraph at once, with the caret where it was', async () => {
+      for (const body of [table, rule]) {
+        await replace(body);
+        expect(await html()).toBe('<p>On the mudflats</p>');
+        await page.keyboard.type('!');
+        expect(await read()).toEqual([p('On the mudflats!')]);
+      }
+    });
+
+    it('takes a heading, a quote or a list', async () => {
+      for (const tag of ['h2', 'blockquote']) {
+        await replace(table);
+        expect(await run(`setBlock(document.getElementById('body'), '${tag}')`)).toBe(true);
+        expect(await read()).toEqual([{ type: tag, spans: words }]);
+      }
+      await replace(table);
+      expect(await run(`toggleList(document.getElementById('body'), 'ul')`)).toBe(true);
+      expect(await read()).toEqual([{ type: 'ul', items: [words] }]);
+    });
+
+    it('takes a Markdown marker typed at its start', async () => {
+      await writer({ body: table });
+      await selectAll();
+      await page.keyboard.type('## Tides');
+      expect(await read()).toEqual([{ type: 'h2', spans: [{ text: 'Tides' }] }]);
+    });
+
+    it('keeps a caret at the end of a loose line in it, a block following', async () => {
+      await writer({ html: 'Words<hr><p>More</p>' }, 'More');
+      await page.evaluate(`getSelection().collapse(document.getElementById('body'), 1)`);
+      await page.evaluate(`postDom.wrapLooseLines(document.getElementById('body'))`);
+      expect(await run(`setBlock(document.getElementById('body'), 'h2')`)).toBe(true);
+      expect(await html()).toBe('<h2>Words</h2><hr><p>More</p>');
+    });
+
+    it('takes a rich paste over everything with its formatting', async () => {
+      const pasted: RichText = [{ type: 'h2', spans: [{ text: 'Tides' }] }, p('High water')];
+      for (const body of [table, rule]) {
+        await writer({ body });
+        await selectAll();
+        expect(await run(`pasteArticle(document.getElementById('body'), ${JSON.stringify(pasted)}, window.state, null)`)).toBe(true);
+        expect(await read()).toEqual(pasted);
+      }
+    });
+
+    it('is a paragraph while still empty, so a style chosen before typing holds', async () => {
+      await writer({ body: table });
+      await selectAll();
+      await page.keyboard.press('Backspace');
+      expect(await html()).toBe('<p><br></p>');
+      expect(await run(`setBlock(document.getElementById('body'), 'h2')`)).toBe(true);
+      await page.keyboard.type('Tides');
+      expect(await read()).toEqual([{ type: 'h2', spans: [{ text: 'Tides' }] }]);
+    });
   });
 });

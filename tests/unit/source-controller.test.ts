@@ -445,6 +445,68 @@ describe('how a source last synced (#1859)', () => {
     expect(file().cache).toBeUndefined();
   });
 
+  it('holds a sync that finds no records and would take every entry offline, until the author allows it (#6231)', async () => {
+    const { c, dir } = await opened([{ ...plain, type: 'source.upsert' } as EditOperation]);
+    // A first sync that finds nothing has nothing to withdraw: it is the source's first sync all the same.
+    expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, created: 0, unpublished: 0 });
+    env.syncReply = twoRecords;
+    expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, created: 2 });
+    const entries = () => Object.values(c.session!.state.collections.team.entries).map((e) => [e.title, e.draft]);
+    const success = c.snapshot()!.sourceSyncStatus!.team;
+    const revision = c.session!.revision;
+    coordinator(c).syncCooldownMs = 30_000;
+
+    // The source answers, with nothing in it: nothing changes, and what would have is said.
+    env.syncReply = undefined;
+    const held = await c.syncSource('team', c.openingKey!);
+    expect(held).toMatchObject({
+      ok: false,
+      code: 'no-records',
+      message:
+        '“Team API” was not synced: it sent no records, which would make both published entries of Team drafts. The collection was left as it is.',
+      withdrawal: { removal: 'unpublish', entries: 2, published: 2, titles: ['Ana', 'Bo'] }
+    });
+    expect(c.session!.revision).toBe(revision);
+    expect(entries()).toEqual([
+      ['Ana', false],
+      ['Bo', false]
+    ]);
+    // The entries in use are still the last good sync's, and the project says so, reopened too.
+    const status = { ...success, lastFailure: { at: expect.any(String), code: 'no-records' } };
+    expect(c.snapshot()!.sourceSyncStatus!.team).toEqual(status);
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8')).sources.team).toEqual(status);
+
+    // Only what it was held on goes past the cooldown, and only once.
+    const token = (!held.ok && held.withdrawal?.token) || '';
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    env.syncs = [];
+    expect(await c.syncSource('team', c.openingKey!, undefined, 'another')).toMatchObject({ ok: false, code: 'cooldown' });
+    expect(env.syncs).toEqual([]);
+    expect(await c.syncSource('team', c.openingKey!, undefined, token)).toMatchObject({ ok: true, unpublished: 2 });
+    expect(entries()).toEqual([
+      ['Ana', true],
+      ['Bo', true]
+    ]);
+    expect(c.snapshot()!.sourceSyncStatus!.team.lastFailure).toBeUndefined();
+    expect(await c.syncSource('team', c.openingKey!, undefined, token)).toMatchObject({ ok: false, code: 'cooldown' });
+
+    // Already drafts: a source still empty withdraws nothing more, so it is not asked about again.
+    coordinator(c).syncCooldownMs = 0;
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    try {
+      expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, unpublished: 0, kept: 2 });
+      // Its records back, the entries are published again as they were.
+      env.syncReply = twoRecords;
+      expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, updated: 2 });
+    } finally {
+      later.mockRestore();
+    }
+    expect(entries()).toEqual([
+      ['Ana', false],
+      ['Bo', false]
+    ]);
+  });
+
   it('holds back a sync from the editor asked again within its cooldown, without asking the source or keeping a failure (#4558)', async () => {
     const { c } = await opened([{ ...plain, type: 'source.upsert' } as EditOperation]);
     coordinator(c).syncCooldownMs = 30_000;

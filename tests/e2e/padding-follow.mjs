@@ -3,7 +3,7 @@
 // grip goes with the button's own right edge. Dragged out, the grip follows the pointer and the padding grows; dragged
 // in, it follows and the padding shrinks; a release saves the side padding the page showed.
 //
-// Runs on the committed Foundation; SO_DEV_PACKS (a folder of development themes, such as a builder-themes checkout's
+// Runs on the committed Foundation; SO_DEV_PACKS (a folder of development themes, such as a studio-themes checkout's
 // dist/packs) runs it on a Foundation built there instead.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';

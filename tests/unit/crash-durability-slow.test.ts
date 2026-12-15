@@ -694,14 +694,15 @@ describe('crash durability', { timeout: 300_000 }, () => {
       expect(again.recoveryNotes.join(' ')).toMatch(/could not be finished/);
     });
 
-    it('never finishes a run from a completion with an empty or unapplied step, or beside an unreadable marker', async () => {
+    it('never finishes a run from a completion with an empty or unapplied step, nor decides one beside an unreadable marker', async () => {
+      const MARKER = '.siteorigin/sessions/active-run.json';
       const damage: Array<(j: { history: { cursor: number; entries: Array<{ runId?: string; docs: unknown }> } }, dir: string) => void> = [
         (j) => (j.history.entries.find((e) => e.runId === 'run_x')!.docs = {}),
         (j) => (j.history.cursor = j.history.entries.findIndex((e) => e.runId === 'run_x')),
         (j) => (j.history.entries.find((e) => e.runId === 'run_x')!.docs = null),
-        (_j, dir) => writeFileSync(join(dir, '.siteorigin/sessions/active-run.json'), '{"id": "run_x", "paths": {'.slice(0, 12))
+        (_j, dir) => writeFileSync(join(dir, MARKER), '{"id": "run_x", "paths": {'.slice(0, 12))
       ];
-      for (const harm of damage) {
+      for (const [i, harm] of damage.entries()) {
         const { dir, s } = await make();
         expect(await s.beginRun('run_x')).toBeNull();
         expect(
@@ -721,7 +722,16 @@ describe('crash durability', { timeout: 300_000 }, () => {
         writeFileSync(journalPath, JSON.stringify(journal));
         const again = await reopen(dir);
         expect(again.historyInfo().entries.find((e) => e.runId === 'run_x' && e.applied)).toBeUndefined();
-        expect(again.recoveryNotes.join(' ')).toMatch(/could not be finished/);
+        if (i < 3) {
+          expect(again.recoveryNotes.join(' ')).toMatch(/could not be finished/);
+          continue;
+        }
+        // A marker read short is never taken for another run's (#6529): the save and the run both wait, their records
+        // kept, until a Retry or reopen reads it whole.
+        expect(again.saveUnfinished).toBe(true);
+        expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+        expect(existsSync(journalPath)).toBe(true);
+        expect(readFileSync(join(dir, MARKER), 'utf8')).toBe('{"id": "run_x", "paths": {'.slice(0, 12));
       }
     });
   });

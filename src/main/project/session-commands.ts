@@ -28,7 +28,7 @@ import {
   introducedDiagnostics,
   joinValidation
 } from '@pipeline/validate';
-import { withoutKeptSamples } from '@pipeline/sample-content';
+import { isSampleFinding, keptSampleKey, withoutKeptSamples } from '@pipeline/sample-content';
 import { contentModeOn } from '@pipeline/content-mode';
 import { findMissingAssetFiles } from './asset-files';
 import type { WriteFailure } from './save-error';
@@ -357,6 +357,21 @@ export function keepSamples(session: CommandsHost, kept: readonly string[] | und
   const strings = (v: readonly unknown[] | undefined) =>
     new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
   session.keptSamples = { kept: strings(kept), fixtures: strings(fixtures) };
+}
+
+/**
+ * Which of the sample content kept as it is (`kept`) `state` still shows, in order, for an editable export to carry
+ * (#6374): never one kept of content changed or removed since, which is no more than this project's past. None when
+ * the state cannot be checked.
+ */
+export function reviewedSamples(session: CommandsHost, state: ProjectState, kept: ReadonlySet<string>): string[] {
+  if (!kept.size) return [];
+  try {
+    const keys = new Set(session.problemsOf(state).filter(isSampleFinding).map(keptSampleKey));
+    return [...keys].filter((k) => kept.has(k)).sort();
+  } catch {
+    return [];
+  }
 }
 
 /**

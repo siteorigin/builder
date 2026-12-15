@@ -1,5 +1,5 @@
 /**
- * Development theme folders (#3781): someone working on a theme in siteorigin/builder-themes names its build output
+ * Development theme folders (#3781): someone working on a theme in siteorigin/studio-themes names its build output
  * (`dist/packs/` and `dist/packs-dev/`) at launch, and every release in those folders loads through the same loader as
  * the app's own, trusted as the app's own: a release there may bring Svelte code of its own without a signature, and one
  * with a bundled ID (Foundation) is used in place of the shipped release for that launch. Settings → Themes reloads

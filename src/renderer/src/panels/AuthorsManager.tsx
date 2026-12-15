@@ -1,6 +1,7 @@
 import './AuthorsManager.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Plus, UserRound } from 'lucide-react';
+import { redirectedAuthorSlugs } from '@shared/archives';
 import { authorWithSlug, freeAuthorSlug, projectAuthors } from '@shared/authors';
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, ProjectState } from '@shared/types';
@@ -260,7 +261,7 @@ function AuthorForm({
     setProblem((p) => (p?.field === key || p?.field === 'save' ? null : p));
   };
   const errorFor = (field: keyof AuthorDraft) => (problem?.field === field ? problem.message : undefined);
-  const suggestedSlug = freeAuthorSlug(projectAuthors(state), draft.name.trim() || 'author');
+  const suggestedSlug = freeAuthorSlug(projectAuthors(state), draft.name.trim() || 'author', redirectedAuthorSlugs(state));
 
   const submit = async () => {
     if (readOnly || busy) return;

@@ -146,4 +146,12 @@ export const LIVE_BATCH_LABEL_MAX = 120;
  * component that passes one of its own properties into a nested form's settings is caught by the host's check against
  * the project as the batch would leave it (engine/guest-edits.ts), which this contract cannot see.
  */
-export const HOST_ONLY_PROPS = ['endpoint', 'accessKey', 'buttondownUsername'] as const;
+export const HOST_ONLY_PROPS = [
+  'endpoint',
+  'accessKey',
+  'buttondownUsername',
+  'kitForm',
+  'mailchimpAction',
+  'mailerliteForm',
+  'beehiivForm'
+] as const;

@@ -51,6 +51,8 @@ export interface AiTurnCommitted {
  * it has each of these).
  */
 export interface AiRunsHost {
+  /** History's file was read as an earlier list than the one last saved (#6532). */
+  readonly historyBehind: boolean;
   activeRun: ActiveRunInfo | null;
   /** The conversation whose branch the site's design is (session-branches.ts, #5168). */
   readonly branchOwner: string | null;
@@ -245,13 +247,18 @@ export function emitNotes(session: AiRunsHost, pending: PendingNotes[]): void {
   if (pending.length) session.emit('notes', pending);
 }
 
+/** The note moves History lists, none from an earlier list (#6532): each may since have been made, or the notes changed. */
+function listedNotes(session: AiRunsHost): NonNullable<AiRunsHost['history']['notesPending']> {
+  return !session.historyBehind && Array.isArray(session.history.notesPending) ? session.history.notesPending : [];
+}
+
 /**
  * The note changes History moves made that the notes may not have yet (#2000), oldest first: the controller makes
  * them on opening, as a move made just before a crash left them, and then lets them go (notesApplied).
  */
 export function notesPending(session: AiRunsHost): PendingNotes[] {
   // Only records this app wrote: a damaged one is never made, so it cannot spoil the notes (notesApplied lets it go).
-  return (Array.isArray(session.history.notesPending) ? session.history.notesPending : []).filter(
+  return listedNotes(session).filter(
     (p) =>
       !!p &&
       typeof p.id === 'string' &&
@@ -265,9 +272,7 @@ export function notesPending(session: AiRunsHost): PendingNotes[] {
 /** Pending records that are not ones this app wrote, to let go of without making them. */
 export function notesPendingUnreadable(session: AiRunsHost): string[] {
   const fine = new Set(session.notesPending().map((p) => p.id));
-  return (Array.isArray(session.history.notesPending) ? session.history.notesPending : []).flatMap((p) =>
-    p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []
-  );
+  return listedNotes(session).flatMap((p) => (p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []));
 }
 
 /** The notes now have these moves' changes (or never will): they are no longer pending. */

@@ -51,7 +51,7 @@ const ENTRY = [
 /** The preload bridge: edits go to `window.__apply`; history calls are recorded on `window.historyCalls`. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
-    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    get: (_, key) => (key === 'platform' ? '${process.platform}' : key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.apply') return window.__apply(...args);
       if (path === 'project.undo' || path === 'project.redo') {

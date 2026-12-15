@@ -13,7 +13,7 @@
  * - `tab:pages`: a view of the left sidebar (its rail button and its command).
  * - `key:z`, `key:Escape`: a key the editor's global shortcut handler acts on, with whatever modifiers it checks.
  * - `item:context-menu:Edit text`, `item:Layers:Select *`: an item of a menu the editor draws, by the file that builds it and
- *   its label (`*` stands for the part made from data); `item:Chat:<data>` stands for the items a file labels wholly
+ *   its label (`*` stands for the part made from data); `item:useScopeChip:<data>` stands for the items a file labels wholly
  *   from data (a list of pages, conversations or choices), so a new such menu in a new file needs a row too.
  *
  * The readers parse the source with TypeScript and say where a shape they do not know is, so a refactor that hides an

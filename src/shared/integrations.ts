@@ -71,6 +71,35 @@
  *   page changes made without a reload itself, when the path changes: not for a query alone, and it counts one address
  *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
  *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
+ * - Cabin Analytics (#5758): its script (hello.js), with no setting: it counts each visit under the hostname it is made
+ *   on, as https://docs.withcabin.com/install describes. It follows page changes made without a reload itself, hearing
+ *   the router's history.pushState and every popstate, so a jump to an anchor on the same page counts too.
+ * - OpenPanel (#5761): its script (op1.js) with the project's client ID, sending to OpenPanel Cloud or to the author's
+ *   own OpenPanel (`apiUrl`), as https://openpanel.dev/docs/sdks/script describes. It counts page changes made without a
+ *   reload itself (`trackScreenViews`), by the whole address, so a jump to an anchor counts too. Its own recording of
+ *   clicks (`trackOutgoingLinks`, `trackAttributes`) stays off, so a counted link is the one way a click is reported,
+ *   and so does session replay. It is given no device ID, so it keeps nothing in the visitor's browser.
+ * - Swetrix (#5760): its script, in the cloud or on the author's own server, initialised with the project ID and the
+ *   log endpoint (`apiURL`), as https://swetrix.com/docs/swetrix-js-reference describes. Its own page views follow the
+ *   address by looking every two seconds, so a quick Back is missed: only its first is let through (trackViews, which
+ *   also beats for live visitors and time on site), and it hears of each page after it (Integration.pageChanges). It
+ *   counts nothing on localhost or in an automated browser. It keeps nothing it is told before it runs.
+ * - Vemetric (#5763): its script (main.js) with the project's token (`data-token`), behind the queue its docs set up
+ *   (`window.vmtrcq`), as https://vemetric.com/docs/sdks/html-script describes, never with `data-allow-cookies`. It
+ *   follows page changes made without a reload itself (history.pushState, replaceState, popstate and hashchange,
+ *   counting one address once while it stays the same), and records clicks on links off the site by itself.
+ * - Seline (#5762): its script with the project's token (`data-token`), as https://seline.com/docs/install-seline
+ *   describes, never with its cookie settings (`data-cookie`, `data-cookie-on-identify`). It follows page changes made
+ *   without a reload itself (history.pushState and popstate), by the path alone: not for a query, a jump to an anchor
+ *   or an address changed in place. Its own recording of clicks off the site (`data-outbound`) stays off, so a counted
+ *   link is the one way a click is reported.
+ * - Clicky (#5764): its script for the numeric site ID (https://static.getclicky.com/<id>.js), as
+ *   https://clicky.com/help/custom describes, without its <noscript> image, which would report a visit before any
+ *   consent. It sets cookies unless visitor privacy is on in the site's Clicky preferences, which the page cannot know.
+ *   Its own following of page changes is off (`history_disable`), as it counts a jump to an anchor too, so
+ *   it hears of each page after the first (Integration.pageChanges) through `clicky.log(url, title, 'pageview')`. It
+ *   records clicks on links off the site and downloads by itself, as actions; a sent form and a counted link are goals
+ *   (`clicky.goal(name)`), which Clicky logs no action for, so no click is an action twice.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -86,14 +115,31 @@
  *   that measurement on. Each form the website sends is a SubmitForm event named by the form. On a site that asks for
  *   consent, the visitor's yes is granted to it once it loads, and a withdrawal revokes it (`revokeConsent`) before the
  *   page reloads.
+ * - LinkedIn Insight Tag (#5788): LinkedIn's base code (lintrk) with the partner ID, loading
+ *   https://snap.licdn.com/li.lms-analytics/insight.min.js, as https://www.linkedin.com/help/lms/answer/a418880
+ *   describes, without its <noscript> image, which would report a visit before any consent. It is advertising. Its code
+ *   follows page changes made without a reload itself (traced in a browser, December 2026: one PAGE_VISIT for each new
+ *   address, by push, Back or anchor, none for the same address replaced; LinkedIn calls it Website Actions,
+ *   https://www.linkedin.com/help/lms/answer/a1377941), so a lintrk call for each page would report it twice. It records
+ *   clicks itself too, by the words on what was clicked, never what is typed. Each form the website sends is the
+ *   conversion its conversion ID names, when it has one. LinkedIn has no call to take consent back: a withdrawal quiets
+ *   the tag, clears what it kept on the site, and reloads the page without it.
+ * - Meta Pixel (#5787): Meta's base code (fbq) with the pixel ID, loading https://connect.facebook.net/en_US/fbevents.js,
+ *   as https://developers.facebook.com/docs/meta-pixel/get-started describes, without its <noscript> image, which would
+ *   report a visit before any consent. It is advertising. Its code's own counting of page changes is turned off, as it
+ *   goes by every change of address (a jump to an anchor, too): it hears of each page after the first
+ *   (Integration.pageChanges). Automatic events and automatic advanced matching are turned off in the page, whatever the
+ *   pixel's settings, as they read buttons and what visitors type into forms. Each form the website sends is a Lead named
+ *   by the form. On a site that asks for consent, a withdrawal revokes it (`fbq('consent', 'revoke')`) before the page
+ *   reloads.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
  * A published website moves between its pages without reloading (SvelteKit's router). Every service above but
- * GoatCounter follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
+ * GoatCounter, Matomo, Swetrix, the Pinterest Tag and the Meta Pixel follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
- * Every one but Cloudflare's (and Google Ads' without a conversion label) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
+ * Every one but Cloudflare's (and Google Ads' without a conversion label, or LinkedIn's without a conversion ID) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
  * the published head's listener makes (generator/form-events.ts). Every one but Cloudflare's and Google Ads' counts
  * clicks on the links an author chose too (#3614): `event` is its call for one, which the published head's click
  * listener makes (generator/link-events.ts). Google Ads records only its conversion, so it has none.
@@ -120,8 +166,16 @@ export const INTEGRATION_IDS = [
   'matomo',
   'ahrefs',
   'datafast',
+  'cabin',
+  'openpanel',
+  'swetrix',
+  'vemetric',
+  'seline',
+  'clicky',
   'pinterestTag',
-  'tiktokPixel'
+  'tiktokPixel',
+  'linkedinInsight',
+  'metaPixel'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -276,6 +330,11 @@ interface IntegrationBase {
   pageChanges?(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
+  /**
+   * For an origin of `origins` that serves much else (www.facebook.com, with its pages and embeds), the paths there that
+   * are the service's: SiteOrigin Studio's hidden windows leave out only those (integrationRequest). None: the whole origin.
+   */
+  originPaths?: Readonly<Record<string, RegExp>>;
   /**
    * Its script's and reports' addresses at the author's own address (a self-hosted one, or a proxy), without their
    * queries: an https address, or a path on the site's own domain (/stats/api/event).
@@ -571,6 +630,16 @@ const TAG_ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'
 const SCRIPT_TAG = new RegExp(`^<script((?:${TAG_ATTRIBUTE.source})*)\\s*/?>\\s*(?:</script\\s*>)?$`, 'i');
 /** The queue's own script as DataFast's docs give it, with or without an ID, which an author may paste ahead of the tag. */
 const DATAFAST_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.datafast\s*=\s*window\.datafast\s*\|\|[\s\S]*?<\/script\s*>/i;
+/** A script tag's attributes by name, or null for a name given twice. */
+function tagAttributes(attributes: string): Map<string, string> | null {
+  const out = new Map<string, string>();
+  for (const [, name, double, single, bare] of attributes.matchAll(TAG_ATTRIBUTE)) {
+    const key = name.toLowerCase();
+    if (out.has(key)) return null;
+    out.set(key, (double ?? single ?? bare ?? '').trim());
+  }
+  return out;
+}
 /**
  * The settings in DataFast's snippet, pasted whole for one of them: its script tag alone (the queue ahead of it or not),
  * with both. The standard script's tag gives them too, as that is what DataFast's dashboard shows; the website gets the
@@ -587,12 +656,8 @@ function datafastSnippet(v: unknown): { websiteId: string; domain: string } | nu
       .trim()
   );
   if (!tag) return null;
-  const attributes = new Map<string, string>();
-  for (const [, name, double, single, bare] of tag[1].matchAll(TAG_ATTRIBUTE)) {
-    const key = name.toLowerCase();
-    if (attributes.has(key)) return null;
-    attributes.set(key, (double ?? single ?? bare ?? '').trim());
-  }
+  const attributes = tagAttributes(tag[1]);
+  if (!attributes) return null;
   const src = attributes.get('src') ?? '';
   const websiteId = attributes.get('data-website-id');
   const domain = attributes.get('data-domain');
@@ -606,6 +671,224 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
   const alone = new RegExp(`^data-${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))$`, 'i').exec(t);
   return datafastSnippet(t)?.[key] ?? alone?.slice(1).find(Boolean)?.trim() ?? t;
 }
+/** Cabin's script, which reports (by beacon and XHR) to its collector. It finds the site by the hostname it runs on. */
+export const CABIN_SCRIPT = 'https://scripts.withcabin.com/hello.js';
+const CABIN_REPORTS = 'https://ping.withcabin.com';
+/** OpenPanel's script, which a self-hosted instance's visits are counted with too, and OpenPanel Cloud's API. */
+export const OPENPANEL_SCRIPT = 'https://openpanel.dev/op1.js';
+export const OPENPANEL_API = 'https://api.openpanel.dev';
+/**
+ * OpenPanel's queue, as its own snippet makes it (https://openpanel.dev/docs/sdks/script): each call waits on it until
+ * op1.js has loaded, which reads the first as `init`. An element with the ID "op" is no queue.
+ */
+const OPENPANEL_QUEUE = `window.op = typeof window.op === 'function' ? window.op : (() => {
+	const n = [];
+	return new Proxy(function () { arguments.length && n.push([].slice.call(arguments)); }, {
+		get: (t, r) => (r === 'q' ? n : function () { n.push([r].concat([].slice.call(arguments))); }),
+		has: (t, r) => r === 'q'
+	});
+})();`;
+/**
+ * An address of OpenPanel's API as kept: https:// and its host as a browser reads it, then its path as typed without a
+ * trailing slash, so its check reads what the author wrote. "" for OpenPanel Cloud's own, which needs none.
+ */
+function openpanelApiText(v: unknown): string {
+  const t = trimmed(v);
+  const parts = /^(?:https:\/\/)?([^/?#\\]+)(\/[^?#]*)?$/i.exec(t);
+  if (!parts) return t;
+  try {
+    const url = new URL(`https://${parts[1]}`);
+    if (url.username || url.password) return t;
+    const address = `${url.origin}${(parts[2] ?? '').replace(/\/$/, '')}`;
+    return address === OPENPANEL_API ? '' : address;
+  } catch {
+    return t;
+  }
+}
+/** Why an API address cannot be used: an https address, with a plain path at most, which needs no escaping in a script. */
+function openpanelApiProblem(v: string): string | null {
+  const problem =
+    'Enter the https:// address of your own OpenPanel’s API, such as https://openpanel.example.com/api, or leave it empty for OpenPanel Cloud.';
+  const path = /^https:\/\/[^/?#\\]+(\/.*)?$/.exec(v)?.[1];
+  if (!/^https:\/\//.test(v) || (path !== undefined && !requestPath(path))) return problem;
+  try {
+    const url = new URL(v);
+    return !url.username && !url.password && HOST.test(url.hostname) && `${url.origin}${path ?? ''}` === v ? null : problem;
+  } catch {
+    return problem;
+  }
+}
+/** Swetrix's hosted script (which redirects to its latest release) and the log endpoint its cloud reports to. */
+export const SWETRIX_SCRIPT = 'https://swetrix.org/swetrix.js';
+export const SWETRIX_COLLECTOR = 'https://api.swetrix.com/log';
+/** A project ID as Swetrix's own server reads it: twelve letters, digits or single dashes. */
+const SWETRIX_ID = /^(?!.*--)[A-Za-z0-9-]{12}$/;
+/** Where Swetrix's script is served from and reports to: the author's own addresses, else its cloud's. */
+function swetrixAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; own: boolean } {
+  return { script: s.script || SWETRIX_SCRIPT, collector: s.collector || SWETRIX_COLLECTOR, own: Boolean(s.script || s.collector) };
+}
+/**
+ * The queue Swetrix's page views and events go through, set up ahead of its tag, which calls `load`. The first view is
+ * Swetrix's own, at the page its tag ran on; what is heard before it has run waits, in order, and each page's path is
+ * counted as it changes (never a query or a jump alone, as its own count reads the path). `report` exists once it is
+ * counting, for a sent form to wait for. A yes taken back ends it (`stop`): its heartbeat asks no one before it sends,
+ * and reads its address at each send, so that address becomes one that goes nowhere.
+ */
+const SWETRIX_QUEUE = `(() => {
+	const waiting = [];
+	let off = false, live = null, lib = null, options = null, opened = '', last = '';
+	// Its own page is the one it last looked at, up to two seconds behind: an event is filed under the page it happened on.
+	const file = (swetrix, event, page) => {
+		if (lib) lib.activePage = page;
+		return swetrix.track(event);
+	};
+	const run = () => {
+		while (live && !off && waiting.length) waiting.shift()(live);
+	};
+	const queue = (window.soSwetrix = {
+		load(src, id, collector) {
+			if (options) return;
+			options = { apiURL: collector };
+			opened = last = location.pathname;
+			const script = document.createElement('script');
+			script.src = src;
+			script.async = true;
+			script.onload = () => {
+				const swetrix = window.swetrix;
+				if (off || !swetrix) return;
+				lib = swetrix.init(id, options);
+				let first = true;
+				const callback = () => {
+					if (!first) return false;
+					first = false;
+					// Moved on while it loaded: the view is still the page its tag ran on, whose title is gone.
+					return last === opened || { pg: opened, title: undefined };
+				};
+				swetrix.trackViews({ callback }).then(() => {
+					// No first view: it counts nothing here, so nothing else is sent either.
+					if (first) return queue.stop();
+					live = swetrix;
+					queue.report = (event) => (off ? undefined : file(swetrix, event, location.pathname));
+					run();
+				});
+			};
+			document.head.append(script);
+		},
+		track(event) {
+			if (off) return;
+			const page = location.pathname;
+			waiting.push((swetrix) => file(swetrix, event, page));
+			run();
+		},
+		stop() {
+			off = true;
+			waiting.length = 0;
+			if (options) Object.assign(options, { disabled: true, apiURL: 'data:,' });
+		}
+	});
+	return ({ url, title }) => {
+		const pg = new URL(url).pathname;
+		if (off || pg === last) return;
+		last = pg;
+		waiting.push((swetrix) => swetrix.pageview({ payload: { pg, title } }));
+		run();
+	};
+})()`;
+
+/** Vemetric's script, and the hub it reports to. A proxy of the author's own (`data-host`) is not offered. */
+export const VEMETRIC_SCRIPT = 'https://cdn.vemetric.com/main.js';
+export const VEMETRIC_HUB = 'https://hub.vemetric.com';
+/** Room for its whole snippet pasted for the token, which is kept as the token alone. */
+const VEMETRIC_PASTE_MAX = 1000;
+/** A Vemetric project token: letters and digits (sixteen in the ones given today), so nothing in it needs escaping. */
+const VEMETRIC_TOKEN = /^[A-Za-z0-9]{8,64}$/;
+/**
+ * The queue Vemetric's docs set up ahead of its script, for events sent before it has loaded. It is marked (soQueue), so
+ * a sent form waits for the script itself: one left queued is lost when the form goes on to another page.
+ */
+const VEMETRIC_QUEUE = `<script>window.vmtrcq = window.vmtrcq || []; window.vmtrc = window.vmtrc || Object.assign(function () { window.vmtrcq.push(Array.prototype.slice.call(arguments)); }, { soQueue: true });</script>`;
+/** The queue's own script as Vemetric's docs give it, which an author pastes ahead of the tag. */
+const VEMETRIC_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.vmtrcq\s*=\s*window\.vmtrcq\s*\|\|[\s\S]*?<\/script\s*>/i;
+/**
+ * What is typed for Vemetric's token, as kept: the token alone, also out of its `data-token` attribute or its snippet
+ * (the script tag, the queue ahead of it or not). A snippet that reports through a proxy (`data-host`), hides paths
+ * (`data-mask-paths`) or sets options in its code (`vmtrcOptions`) is kept as pasted, for its check to refuse: the
+ * website would get none of them, and would report elsewhere, or more, than the author set up.
+ */
+function vemetricTokenText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > VEMETRIC_PASTE_MAX) return t;
+  const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
+  if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
+  // Looked for in the paste as typed: inside a script, `<!--` lines are no comment, and what they wrap still runs.
+  if (/\bvmtrcOptions\b/.test(t)) return t;
+  const code = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+  const tag = SCRIPT_TAG.exec(code.replace(VEMETRIC_QUEUE_PASTE, '').trim());
+  const attributes = tag && tagAttributes(tag[1]);
+  if (!attributes || !/^(?:https:)?\/\/cdn\.vemetric\.com\/main\.js$/i.test(attributes.get('src') ?? '')) return t;
+  if ((attributes.get('data-host') || VEMETRIC_HUB) !== VEMETRIC_HUB || attributes.has('data-mask-paths')) return t;
+  return attributes.get('data-token') || t;
+}
+/** Seline's script, and the API it reports to. A proxy of the author's own (`data-api-host`) is not offered. */
+export const SELINE_SCRIPT = 'https://cdn.seline.com/seline.js';
+export const SELINE_API = 'https://api.seline.com';
+/** Room for its whole snippet pasted for the token, which is kept as the token alone. */
+const SELINE_PASTE_MAX = 1000;
+/**
+ * A Seline project token: fifteen hex digits in the ones given today. Seline documents no format, so any plain code is
+ * taken, of signs that need no escaping, but for the placeholder its docs show.
+ */
+const SELINE_TOKEN = /^(?!PROJECT_TOKEN$)[A-Za-z0-9_-]{8,64}$/i;
+/**
+ * What is typed for Seline's token, as kept: the token alone, also out of its `data-token` attribute or its script tag.
+ * A tag that reports through a proxy, leaves out or hides paths, turns off its page views or records clicks off the site
+ * is kept as pasted, for its check to refuse: the website would do none of that. Its cookie settings are left out.
+ */
+function selineTokenText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > SELINE_PASTE_MAX) return t;
+  const alone = /^data-token\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i.exec(t);
+  if (alone) return alone.slice(1).find(Boolean)?.trim() ?? t;
+  const tag = SCRIPT_TAG.exec(t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim());
+  const attributes = tag && tagAttributes(tag[1]);
+  if (!attributes || !/^(?:https:)?\/\/cdn\.seline\.com\/seline\.js$/i.test(attributes.get('src') ?? '')) return t;
+  if (['data-api-host', 'data-skip-patterns', 'data-mask-patterns'].some((name) => attributes.has(name))) return t;
+  if ((attributes.get('data-auto-page-view') || 'true') !== 'true' || (attributes.get('data-outbound') || 'false') !== 'false') return t;
+  return attributes.get('data-token') || t;
+}
+/** Where Clicky's script is served from, by site ID, and where it reports. */
+export const CLICKY_SCRIPTS = 'https://static.getclicky.com/';
+const CLICKY_REPORTS = 'https://in.getclicky.com';
+/** A Clicky site ID: a number. */
+const CLICKY_ID = /^[1-9][0-9]{0,11}$/;
+/** Room for Clicky's whole tracking code pasted for the ID, which is kept as the ID alone. */
+const CLICKY_PASTE_MAX = 4000;
+/** Every place Clicky's code names a site ID: its script's address, data-id, the older queue, globals and init, and the image's address. */
+const CLICKY_IDS =
+  /(?<![\w.-]|[^/]\/)static\.getclicky\.com\/([0-9]+)(?:\.js|(?=["'?\s>]|$))|\bdata-id\s*=\s*["']?([0-9]+)(?![\w{])|\bclicky_site_ids\s*\.\s*push\s*\(\s*["']?([0-9]+)["']?\s*\)|\bclicky\s*\.\s*init\s*\(\s*["']?([0-9]+)["']?\s*\)|\b(?:clicky|async)_site_id\s*=\s*["']?([0-9]+)(?![\w{])|(?<![\w.-]|[^/]\/)in\.getclicky\.com\/([0-9]+)ns\.gif|clicky\.com\/[^\s"'<>]*[?&](?:amp;)?site_id=([0-9]+)(?![\w{])/gi;
+/** An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own): the live ID may not be one the paste shows. */
+const CLICKY_UNNAMED =
+  /\bdata-id\s*=\s*(?!\s|["']?[0-9]+(?:["'\s>/]|$))|\bclicky_site_ids\s*\.\s*push\s*\(\s*(?!\s|(["']?)[0-9]+\1\s*\))|\bclicky\s*\.\s*init\s*\(\s*(?!\s|(["']?)[0-9]+\2\s*\))/i;
+/**
+ * A Clicky site ID as typed, or out of Clicky's tracking code or address pasted whole. A paste that names two IDs, or
+ * one nothing shows, is kept as typed, for its check to say why: which is meant is never guessed.
+ */
+function clickyIdText(v: unknown): string {
+  const t = trimmed(v);
+  // Another service's tag may have a data-id of its own.
+  const code = t.replace(/<[a-z][^>]*>/gi, (tag) => (/getclicky\.com\//i.test(tag) ? tag : tag.replace(/\bdata-id\b/gi, '')));
+  if (t.length > CLICKY_PASTE_MAX || !/clicky/i.test(t) || CLICKY_UNNAMED.test(code)) return t;
+  const ids = new Set([...code.matchAll(CLICKY_IDS)].map((m) => m.slice(1).find(Boolean)!));
+  return ids.size === 1 ? [...ids][0] : t;
+}
+/** Where the page keeps what Clicky is told of page changes until it has reported the first page (the `clicky` entry's tags). */
+const CLICKY_PAGES = `window[Symbol.for('so-clicky-pages')]`;
+/**
+ * What stops Clicky in the page, which has no call for it: its settings, and, once its script has run, the functions
+ * everything it sends (`inject`) and every cookie it keeps (`set_cookie`, from a report's answer, `jsonfun`) go through.
+ */
+const CLICKY_STOP = `Object.assign((window.clicky_custom = window.clicky_custom || {}), { pageview_disable: 1, ping_disable: 1, heatmap_disable: 1, outbound_disable: 1, cookies_disable: 1 });
+			if (window.clicky?.inject) window.clicky.inject = window.clicky.set_cookie = window.clicky.jsonfun = () => {};`;
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -759,6 +1042,130 @@ const TIKTOK_QUEUE = `const w = window, t = 'ttq';
  * session and its count): a withdrawal clears them.
  */
 const TIKTOK_STORAGE = ['tt_appInfo', 'tt_sessionId', 'tt_pixel_session_index'];
+/** Where the LinkedIn Insight Tag's code is served from. */
+export const LINKEDIN_SCRIPT = 'https://snap.licdn.com/li.lms-analytics/insight.min.js';
+/** Where the LinkedIn Insight Tag reports: page loads and conversions (/collect), page visits and clicks (/wa/). */
+const LINKEDIN_REPORTS = ['https://px.ads.linkedin.com'];
+/** A LinkedIn partner ID: a number, which its code reads as one. */
+const LINKEDIN_PARTNER_ID = /^[1-9][0-9]{1,11}$/;
+/** A LinkedIn conversion ID: a number, short enough that a script holds it exactly. */
+const LINKEDIN_CONVERSION_ID = /^[1-9][0-9]{0,14}$/;
+/** Room for the tag's whole base code and a conversion's event code pasted for an ID, which is kept as the ID alone. */
+const LINKEDIN_PASTE_MAX = 4000;
+/** An escape that could spell a digit of an ID no candidate shows: a paste holding one is kept as typed. */
+const LINKEDIN_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/**
+ * An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own, a comment before it),
+ * where a partner ID is set, added to the page's IDs or in the <noscript> image's address, or where a conversion is named
+ * or sent: the live ID may not be one the paste shows, so none is taken. The base code's own push(_linkedin_partner_id)
+ * names the ID set above it.
+ */
+const LINKEDIN_UNNAMED = [
+  /_linkedin_partner_id\b(?!\s*=\s*(['"]?)[0-9]+\1[^\S\r\n]*(?:[;,<\r\n]|\/[/*]|$))(?!\s*\))/,
+  /_linkedin_data_partner_ids\s*\.\s*push\b(?!\s*\(\s*(?:(?:window\s*\.\s*)?_linkedin_partner_id|(['"]?)[0-9]+\1)\s*\))/,
+  /[?&](?:amp;)?pid=(?![0-9]+(?![\w{]))/,
+  /\bconversion_id\b(?!['"]?\s*:\s*(['"]?)[0-9]+\1\s*[,}])/,
+  /\blintrk\s*\(\s*(['"])track\1\s*,(?!\s*\{)/
+];
+/** Every partner ID a paste names: set, added to the page's IDs, or in the <noscript> image's address. */
+const LINKEDIN_PARTNERS =
+  /_linkedin_partner_id\s*=\s*['"]?([0-9]+)|_linkedin_data_partner_ids\s*\.\s*push\s*\(\s*['"]?([0-9]+)|[?&](?:amp;)?pid=([0-9]+)/g;
+/** Every conversion ID a paste names, in a lintrk('track', { conversion_id: … }) call. */
+const LINKEDIN_CONVERSIONS = /\bconversion_id['"]?\s*:\s*['"]?([0-9]+)/g;
+/**
+ * The IDs in LinkedIn's code pasted whole: its base code's partner ID, a conversion's event code's, or both from the two
+ * together; null when it names none. No other number stands in that code, so one that stands anywhere else (an ID left in
+ * a comment, or behind one) leaves it unclear which is meant. That is never guessed, and neither is which of two IDs of a
+ * kind: such a paste gives nothing, not even the ID of the other kind.
+ */
+function linkedinCode(v: unknown): { partnerId?: string; conversionId?: string } | null {
+  const t = trimmed(v);
+  if (t.length > LINKEDIN_PASTE_MAX || LINKEDIN_ESCAPES.test(t) || LINKEDIN_UNNAMED.some((r) => r.test(t))) return null;
+  const partners = new Set([...t.matchAll(LINKEDIN_PARTNERS)].map((m) => m[1] ?? m[2] ?? m[3]));
+  const conversions = new Set([...t.matchAll(LINKEDIN_CONVERSIONS)].map((m) => m[1]));
+  const numbers = t.match(/(?<![\w.])[0-9]{2,}(?![\w.])/g) ?? [];
+  if (partners.size > 1 || conversions.size > 1 || numbers.some((n) => !partners.has(n) && !conversions.has(n))) return null;
+  const [partnerId] = partners;
+  const [conversionId] = conversions;
+  return partnerId || conversionId ? { ...(partnerId && { partnerId }), ...(conversionId && { conversionId }) } : null;
+}
+/** What LinkedIn's code pasted for one of its settings gives the other, when it names both. */
+const linkedinFills =
+  (key: 'partnerId' | 'conversionId') =>
+  (v: unknown): Record<string, string> | null => {
+    const { partnerId, conversionId } = linkedinCode(v) ?? {};
+    return partnerId && conversionId ? (key === 'partnerId' ? { conversionId } : { partnerId }) : null;
+  };
+/**
+ * LinkedIn's queue, as its base code makes it (https://www.linkedin.com/help/lms/answer/a418880): the page's partner IDs
+ * where its code reads them, and each lintrk call waiting on `q` until that code has loaded, which then takes them in
+ * order and puts its own lintrk in its place.
+ */
+const linkedinQueue = (partnerId: string): string =>
+  `window._linkedin_partner_id = '${partnerId}';\nwindow._linkedin_data_partner_ids = window._linkedin_data_partner_ids || [];\nwindow._linkedin_data_partner_ids.push(window._linkedin_partner_id);\nif (!window.lintrk) {\n\twindow.lintrk = function (a, b) { window.lintrk.q.push([a, b]); };\n\twindow.lintrk.q = [];\n}`;
+/** What the LinkedIn Insight Tag's code keeps in local storage: the browser's ID, and an email address hashed if a script gave it one. */
+const LINKEDIN_STORAGE = ['li_adsId', 'li_hem'];
+/** Where the Meta Pixel's code is served from. It loads the pixel's settings (/signals/config/<id>) from there too. */
+export const META_SCRIPT = 'https://connect.facebook.net/en_US/fbevents.js';
+/** Where the Meta Pixel reports its events, each at /tr/. */
+const META_REPORTS = ['https://www.facebook.com', 'https://www.instagram.com'];
+/** A Meta pixel ID, as Meta Events Manager gives every pixel (it calls them datasets): 15 or 16 digits for most. */
+const META_PIXEL_ID = /^[1-9][0-9]{13,17}$/;
+/** An escape that could spell a digit of an ID no candidate shows: a paste holding one is kept as typed. */
+const META_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/** Meta's init call naming its pixel by an ID alone, however it is spelled: fbq('init', …), window['fbq']('init', …). */
+const META_INIT = /(?<![\w$-])fbq\b['"`\]?.\s]*\(\s*(['"`])init\1\s*,\s*(['"]?)([0-9]+)\2\s*[,)]/gi;
+/**
+ * An init left once those are taken out: named by a tag manager's {{variable}}, a script's own, after a comment, or
+ * another script's. The live ID may not be one the paste shows, so none is taken.
+ */
+const META_INIT_UNNAMED = /(['"`])init\1/i;
+/** What follows the ? in the address of the pixel's image, whose ids name its pixel. */
+const META_IMAGE = /(?<![\w.-]|[^/]\/)(?:www\.)?facebook\.com\/tr\/?\?([^\s"'<>]*)/gi;
+/** Room for the pixel's whole base code pasted for its ID, which is kept as the ID alone. */
+const META_PASTE_MAX = 4000;
+/**
+ * What is typed for the Meta pixel ID, as kept: the ID alone, also out of the pixel's base code pasted whole. A paste that
+ * names two IDs (a live one and one left commented out alike), or starts its pixel by anything but an ID, is kept as
+ * pasted for its check to refuse: which pixel is meant is never guessed.
+ */
+function metaPixelIdText(v: unknown): string {
+  const t = trimmed(v);
+  if (META_PIXEL_ID.test(t) || t.length > META_PASTE_MAX || META_ESCAPES.test(t)) return t;
+  if (META_INIT_UNNAMED.test(t.replace(META_INIT, ''))) return t;
+  const queries = [...t.matchAll(META_IMAGE)].flatMap((m) => m[1].split(/&(?:amp;)?/));
+  const ids = new Set([...t.matchAll(META_INIT)].map((m) => m[3]).concat(queries.filter((q) => /^id=/i.test(q)).map((q) => q.slice(3))));
+  const [id] = ids;
+  return ids.size === 1 && META_PIXEL_ID.test(id) ? id : t;
+}
+/**
+ * Meta's queue, as its base code makes it: each call waits on it until the pixel's code has loaded, which reads it in
+ * order and takes each call made after that. Two switches its code reads beside it: `disablePushState`, so it does not
+ * count changes of address itself, and `allowDuplicatePageViews`, without which it drops every PageView after the first.
+ */
+const META_QUEUE = `if (!window.fbq) {
+	const fbq = (window.fbq = function () { fbq.callMethod ? fbq.callMethod.apply(fbq, arguments) : fbq.queue.push(arguments); });
+	if (!window._fbq) window._fbq = fbq;
+	fbq.push = fbq;
+	fbq.loaded = true;
+	fbq.version = '2.0';
+	fbq.queue = [];
+}
+window.fbq.disablePushState = true;
+window.fbq.allowDuplicatePageViews = true;`;
+/**
+ * A page seen after the first. The pixel reads the address as it takes a call, and holds calls on its queue until its
+ * code and the pixel's settings have loaded, so a PageView still waiting there counts the page in view then: a page seen
+ * meanwhile adds none, as it would count that page twice. The pixel's own tags set it up: this never makes it before they
+ * have. A page brought back whole (the back-forward cache) is counted by Meta's code itself.
+ */
+const META_PAGE_SEEN = `() => {
+		const fbq = window.fbq;
+		if (typeof fbq !== 'function' || Array.from(fbq.queue ?? []).some((c) => c?.[0] === 'track' && c[1] === 'PageView')) return;
+		fbq('track', 'PageView');
+	}`;
+/** What the Meta Pixel's code keeps in local storage beside its cookies (the ad click's ID, where the visit came from). */
+const META_STORAGE = ['multiFbc', 'fbcEbpOrigin', 'lastExternalReferrer', 'lastExternalReferrerTime'];
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -1951,10 +2358,340 @@ export const INTEGRATIONS: readonly Integration[] = [
     event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
   },
   {
+    id: 'cabin',
+    name: 'Cabin Analytics',
+    category: 'cookieless',
+    rank: 12,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'withcabin'],
+    summary: 'Privacy-first visit counts and events, with nothing to set up here.',
+    links: { service: 'https://withcabin.com/', setting: 'https://docs.withcabin.com/install' },
+    setup:
+      'Add the site’s domain in Cabin too: it counts each visit under the domain it is made on. Forms sent and counted links show only on a Cabin plan that includes custom events.',
+    // It has no setting: Cabin knows the site by its hostname.
+    fields: [],
+    tags: () => `<script async defer src="${CABIN_SCRIPT}"></script>`,
+    origins: [new URL(CABIN_SCRIPT).origin, CABIN_REPORTS],
+    // An event of Cabin's is a name alone, so the form's name goes in it: https://docs.withcabin.com/events. Its call
+    // sends a beacon before it returns, and exists only once its script has run.
+    formEvent: () => ({
+      ready: 'window.cabin?.event',
+      send: `(form) => window.cabin.event(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
+    event: () => '(name) => window.cabin?.event(name)',
+    // Its own switch for leaving a page out (window.disableCabin), which its script deletes as it reads it: locked on,
+    // over one the page already set, so no later page or time on page is reported. Its events do not ask it, so
+    // window.cabin is held too, against a script still loading; blockMe, a visitor's own opt-out, stays.
+    consent: () => ({
+      denied: `try { Object.defineProperty(window, 'disableCabin', { configurable: false, get: () => true }); } catch { Reflect.set(window, 'disableCabin', true); }
+\t\t\ttry {
+\t\t\t\tconst quiet = { event: async () => {}, blockMe: window.cabin?.blockMe ?? (() => {}) };
+\t\t\t\tObject.defineProperty(window, 'cabin', { configurable: false, get: () => quiet, set: () => {} });
+\t\t\t} catch {}`
+    })
+  },
+  {
+    id: 'openpanel',
+    name: 'OpenPanel',
+    category: 'cookieless',
+    rank: 13,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events, in OpenPanel Cloud or on your own server.',
+    links: { service: 'https://dashboard.openpanel.dev/', setting: 'https://openpanel.dev/docs/sdks/script' },
+    setup: 'Add the site’s domain to the allowed domains of the project in OpenPanel too: it takes visits only from those.',
+    fields: [
+      {
+        key: 'clientId',
+        label: 'Client ID',
+        info: 'The client ID in your OpenPanel project’s settings, also in its snippet as clientId. It is public, made to be in a website’s code.',
+        placeholder: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47',
+        max: 64,
+        missing: 'Enter the client ID from your OpenPanel project’s settings.',
+        text: trimmed,
+        problem: (v) =>
+          v.startsWith('sec_')
+            ? 'That is a client secret, which must never be in a website: use the client ID.'
+            : /^[A-Za-z0-9_-]{8,64}$/.test(v)
+              ? null
+              : 'An OpenPanel client ID is a code of letters, digits and dashes, from your project’s settings.'
+      },
+      {
+        key: 'apiUrl',
+        label: 'API address',
+        info: 'Only for OpenPanel you host yourself, or serve from your own domain: the address of its API, such as https://openpanel.example.com/api. Leave it empty for OpenPanel Cloud.',
+        placeholder: 'https://openpanel.example.com/api',
+        max: ADDRESS_MAX,
+        optional: true,
+        advanced: true,
+        takesAddress: true,
+        text: openpanelApiText,
+        problem: openpanelApiProblem
+      },
+      requestField(
+        'script',
+        'Only for OpenPanel’s script served from your own domain: its full address, such as /stats/op1.js there. Leave it empty to load it from openpanel.dev.',
+        '/stats/op1.js'
+      )
+    ],
+    // The ID is letters, digits and dashes, and an address an origin or a path of unreserved characters: none needs
+    // escaping. On a site that asks, the tags run once the visitor accepts, and `filter`, which OpenPanel asks before
+    // everything it sends, drops all of it once that yes no longer holds.
+    tags: (s) => {
+      const says = JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics);
+      const api = s.apiUrl ? ` apiUrl: ${JSON.stringify(s.apiUrl)},` : '';
+      return `<script>(() => {\n\t${OPENPANEL_QUEUE}\n\tconst root = document.documentElement, held = root.getAttribute(${says}) === 'accept';\n\twindow.op('init', { clientId: ${JSON.stringify(s.clientId)},${api} trackScreenViews: true, filter: () => !held || root.getAttribute(${says}) === 'accept' });\n})();</script>\n<script async src="${s.script || OPENPANEL_SCRIPT}"></script>`;
+    },
+    origins: [new URL(OPENPANEL_SCRIPT).origin, OPENPANEL_API],
+    // op1.js retries a report that failed without asking `filter` again, so a yes taken back stops its transport too.
+    consent: () => ({ denied: `const api = window.openpanel?.api;\n\t\t\tif (api) api.post = async () => null;` }),
+    // Its script, when the author serves it, and the one address it reports to at their own API.
+    ownRequests: (s) => [...(s.script ? [s.script] : []), ...(s.apiUrl ? [`${s.apiUrl}/track`] : [])],
+    // A form is recorded once op1.js has run (window.openpanel, never an element with that ID), not left on the queue as the page goes on. Its report
+    // is a keepalive request, which leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.openpanel?.track && window.op',
+      send: `(form) => window.op?.('track', ${JSON.stringify(FORM_EVENT_NAME)}, { form })`
+    }),
+    // Through the queue until its script has loaded. OpenPanel reads these three names as its own page views and
+    // visits, so a link given one is told apart.
+    event: () =>
+      "(name, url) => window.op?.('track', /^(screen_view|session_start|session_end)$/.test(name) ? `link ${name}` : name, { url })"
+  },
+  {
+    id: 'swetrix',
+    name: 'Swetrix',
+    category: 'cookieless',
+    rank: 14,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events, in Swetrix’s cloud or on your own server.',
+    links: { service: 'https://swetrix.com/', setting: 'https://swetrix.com/docs/install-script' },
+    fields: [
+      {
+        key: 'projectId',
+        label: 'Project ID',
+        info: 'The 12-character Project ID of your project in Swetrix, shown in its settings and in its installation snippet.',
+        placeholder: 'WvZCYTrOPzSK',
+        max: 12,
+        missing: 'Enter the Project ID of your project in Swetrix.',
+        text: trimmed,
+        problem: (v) => (SWETRIX_ID.test(v) ? null : 'Enter the 12-character Project ID Swetrix gives your project.')
+      },
+      requestField(
+        'script',
+        'Only for Swetrix you serve yourself or through a proxy: the script’s full address. Leave it empty to use Swetrix’s own.',
+        '/stats/swetrix.js'
+      ),
+      {
+        ...requestField(
+          'collector',
+          'Only for Swetrix you host yourself or reach through a proxy: the address its script sends to (apiURL), such as https://stats.example.com/backend/v1/log. Leave it empty for Swetrix’s cloud.',
+          '/stats/log'
+        ),
+        // The script adds its own slash after it.
+        text: (v) => requestText(v).replace(/(?<=.)\/$/, '')
+      }
+    ],
+    // An ID is letters, digits and dashes, and an address an origin or a path of unreserved characters.
+    tags: (s) => {
+      const { script, collector } = swetrixAddresses(s);
+      return `<script>window.soSwetrix?.load(${[script, s.projectId, collector].map((v) => JSON.stringify(v)).join(', ')});</script>`;
+    },
+    pageChanges: () => SWETRIX_QUEUE,
+    origins: [new URL(SWETRIX_SCRIPT).origin, new URL(SWETRIX_COLLECTOR).origin],
+    ownRequests: (s) => {
+      const { script, collector, own } = swetrixAddresses(s);
+      // Its page views, events and heartbeat.
+      return own ? [script, ...['/', '/custom', '/hb'].map((path) => `${collector}${path}`)] : [];
+    },
+    formEvent: () => ({
+      ready: 'window.soSwetrix?.report',
+      send: `(form) => window.soSwetrix.report({ ev: ${JSON.stringify(FORM_EVENT_NAME)}, meta: { form } })`
+    }),
+    // Through the queue until it is counting.
+    event: () => '(name, url) => window.soSwetrix?.track({ ev: name, meta: { url } })',
+    consent: () => ({ denied: 'window.soSwetrix?.stop();' })
+  },
+  {
+    id: 'vemetric',
+    name: 'Vemetric',
+    category: 'cookieless',
+    rank: 15,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source'],
+    summary: 'Open-source, EU-hosted visit counts and events.',
+    links: { service: 'https://app.vemetric.com/', setting: 'https://vemetric.com/docs/sdks/html-script' },
+    setup: `Each form sent is its “${FORM_EVENT_NAME}” event. Clicks on links to other sites are counted there without any setup.`,
+    fields: [
+      {
+        key: 'token',
+        label: 'Project token',
+        info: 'The data-token in your Vemetric project’s snippet, in its settings. You can paste the whole snippet here.',
+        placeholder: 'AbCdEf0123456789',
+        max: VEMETRIC_PASTE_MAX,
+        missing: 'Enter the project token from your Vemetric project’s settings.',
+        takesAddress: true,
+        text: vemetricTokenText,
+        problem: (v) =>
+          VEMETRIC_TOKEN.test(v)
+            ? null
+            : 'A Vemetric project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-host), masked paths (data-mask-paths) or vmtrcOptions is not supported.'
+      }
+    ],
+    // The token is letters and digits alone, so it needs no escaping. Its hub and no cookies are said on the tag, over
+    // whatever the page's own code puts in window.vmtrcOptions.
+    tags: (s) =>
+      `${VEMETRIC_QUEUE}\n<script defer src="${VEMETRIC_SCRIPT}" data-token="${s.token}" data-host="${VEMETRIC_HUB}" data-allow-cookies="false"></script>`,
+    // Its script has no opt-out, and its listeners stay while a reload is held up: so a yes taken back drops what goes to
+    // its hub from this document (beacons and XHR, whether its script has loaded or not), and empties the queue.
+    consent: () => ({
+      denied: `if (window.vmtrcq) window.vmtrcq.length = 0;
+\t\t\tconst own = (url) => String(url).startsWith(${JSON.stringify(`${VEMETRIC_HUB}/`)});
+\t\t\tconst beacon = navigator.sendBeacon;
+\t\t\tnavigator.sendBeacon = function (url, data) { return own(url) || beacon.call(this, url, data); };
+\t\t\tconst open = XMLHttpRequest.prototype.open;
+\t\t\tXMLHttpRequest.prototype.open = function (method, url, ...rest) { open.call(this, method, url, ...rest); if (own(url)) this.send = () => {}; };`
+    }),
+    origins: [new URL(VEMETRIC_SCRIPT).origin, VEMETRIC_HUB],
+    // Its call returns a promise of the report, sent by XHR: https://vemetric.com/docs/sdks/html-script#trackevent
+    formEvent: () => ({
+      ready: 'window.vmtrc?.soQueue ? undefined : window.vmtrc',
+      send: `(form) => window.vmtrc?.('trackEvent', ${JSON.stringify(FORM_EVENT_NAME)}, { eventData: { form } })`
+    }),
+    // By beacon, as the click may leave the page, and through the queue until its script has loaded.
+    event: () => "(name, url) => window.vmtrc?.('trackEvent', name, { eventData: { url }, beacon: true })"
+  },
+  {
+    id: 'seline',
+    name: 'Seline',
+    category: 'cookieless',
+    rank: 16,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR'],
+    summary: 'Simple, private visit counts and events.',
+    links: { service: 'https://seline.com/', setting: 'https://seline.com/docs/install-seline' },
+    setup: `Each form sent is its “${FORM_EVENT_NAME}” event.`,
+    fields: [
+      {
+        key: 'token',
+        label: 'Project token',
+        info: 'The token in your Seline project’s settings, also in its snippet as data-token. You can paste the whole <script> tag here.',
+        placeholder: '0a1b2c3d4e5f6a7',
+        max: SELINE_PASTE_MAX,
+        missing: 'Enter the project token from your Seline project’s settings.',
+        takesAddress: true,
+        text: selineTokenText,
+        problem: (v) =>
+          SELINE_TOKEN.test(v)
+            ? null
+            : 'A Seline project token is a short code of letters and digits, from its snippet’s data-token. A snippet with a proxy (data-api-host), skipped or masked paths, outbound links (data-outbound) or page views turned off is not supported.'
+      }
+    ],
+    // The token is letters, digits, - and _ alone, so it needs no escaping.
+    tags: (s) => `<script async src="${SELINE_SCRIPT}" data-token="${s.token}"></script>`,
+    // Its script reads its own opt-out flag (localStorage's seline-do-not-track) before each thing it sends, so a yes
+    // taken back answers that read with "1" from then on in this document, whether the script has loaded or not: nothing
+    // is stored, so no later yes is refused. The mark it keeps of having reported where the visitor came from goes too,
+    // and is not written again, as it would be by a script that arrives late or a hidden tab shown for the first time.
+    consent: () => ({
+      denied: `const read = Storage.prototype.getItem;
+\t\t\tStorage.prototype.getItem = function (key) {
+\t\t\t\treturn key === 'seline-do-not-track' ? '1' : read.call(this, key);
+\t\t\t};
+\t\t\tconst write = Storage.prototype.setItem;
+\t\t\tStorage.prototype.setItem = function (key, value) {
+\t\t\t\tif (key !== 'seline:referrer') write.call(this, key, value);
+\t\t\t};
+\t\t\ttry { sessionStorage.removeItem('seline:referrer'); } catch {}`
+    }),
+    origins: [new URL(SELINE_SCRIPT).origin, SELINE_API],
+    // Its call returns nothing to wait for; its report is a beacon or a keepalive request, which leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.seline?.track',
+      send: `(form) => window.seline?.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })`
+    }),
+    event: () => '(name, url) => window.seline?.track?.(name, { url })'
+  },
+  {
+    id: 'clicky',
+    name: 'Clicky',
+    category: 'behavior',
+    rank: 3,
+    terms: ['analytics', 'stats', 'tracking', 'real-time', 'goals', 'heatmaps', 'getclicky', 'cookies'],
+    summary: 'Real-time visits, visitors and goals. Sets cookies unless visitor privacy is on in Clicky.',
+    links: { service: 'https://clicky.com/user/', setting: 'https://clicky.com/help/custom' },
+    setup: `Each form sent is a goal in Clicky, named “${FORM_EVENT_NAME}:” and the form’s name. Clicky lists clicks on links to other sites and downloads by itself.`,
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The number in your Clicky site’s Preferences, on the Info tab. You can paste the whole tracking code here.',
+        placeholder: '101234567',
+        max: CLICKY_PASTE_MAX,
+        missing: 'Enter the site ID from your Clicky site’s preferences.',
+        text: clickyIdText,
+        problem: (v) =>
+          CLICKY_ID.test(v) ? null : 'A Clicky site ID is a number, such as 101234567, from the Info tab of the site’s preferences.'
+      }
+    ],
+    // Those its script and its server's answers keep on the site's domain. _no_tracky_<id>, a visitor's own opt-out, stays.
+    cookies: (s) => new RegExp(`^(?:_jsuid|_first_pageview|_referrer_og|_utm_og|_custom_data_[A-Za-z0-9_-]+|_heatmaps_g2g_${s.siteId})$`),
+    handover: 'it uses cookies unless visitor privacy is on in its own preferences',
+    // The ID is digits alone, so it needs no escaping. Its script reports the page 200 ms after it has run, with the
+    // address and title it finds then: both are held to the first page's until it has (a visitor may have moved on
+    // while it loaded), and pages moved to meanwhile wait for that, on a timer as long as Clicky's and set after it, so it
+    // runs next. `defer`: Svelte writes the title after these tags. Clicky reads its settings as it goes.
+    tags: (s) => {
+      const script = `${CLICKY_SCRIPTS}${s.siteId}.js`;
+      return `<script>(() => {
+	const custom = (window.clicky_custom = window.clicky_custom || {});
+	const listen = EventTarget.prototype.addEventListener, d = document;
+	${MATOMO_HELD}
+	let first = true;
+	const named = () => { if (first) custom.title = d.title; };
+	custom.history_disable = 1;
+	custom.href = location.pathname + location.search;
+	if (d.readyState === 'loading') listen.call(d, 'readystatechange', named, { once: true });
+	else named();
+	const send = (view) => {
+		${MATOMO_SENDS}
+		window.clicky?.log?.(view.url.replace(/#.*/, ''), view.title, 'pageview');
+	};
+	listen.call(d, 'load', (e) => {
+		if (!first || e.target.src !== ${JSON.stringify(script)}) return;
+		// It arrived after the visitor's yes was taken back, in a page that stayed.
+		if (held && root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}) !== 'accept') {
+			${CLICKY_STOP}
+			return;
+		}
+		setTimeout(() => {
+			first = false;
+			delete custom.href;
+			delete custom.title;
+			const waiting = ${CLICKY_PAGES} || [];
+			${CLICKY_PAGES} = { push: send };
+			waiting.forEach(send);
+		}, 200);
+	}, true);
+})();</script>
+<script defer src="${script}"></script>`;
+    },
+    // Told only once the first page has been reported (its tags), by https://clicky.com/help/custom/manual's call.
+    pageChanges: () => `(view) => (${CLICKY_PAGES} = ${CLICKY_PAGES} || []).push(view)`,
+    // Before the cookies are expired: a report under way would bring them back with its answer. A script that arrives
+    // after this stops itself as it loads (its tags).
+    consent: () => ({ denied: CLICKY_STOP }),
+    origins: [new URL(CLICKY_SCRIPTS).origin, CLICKY_REPORTS],
+    // A goal named here needs no setting up in Clicky, and logs no action. Its report is a keepalive request, which
+    // leaves though the page does.
+    formEvent: () => ({
+      ready: 'window.clicky?.goal',
+      send: `(form) => window.clicky.goal(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
+    // A name of digits alone is a goal's ID to Clicky, so a link given one is told apart.
+    event: () => '(name) => window.clicky?.goal?.(/^[0-9]+$/.test(name) ? `link ${name}` : name)'
+  },
+  {
     id: 'pinterestTag',
     name: 'Pinterest Tag',
     category: 'advertising',
-    rank: 3,
+    rank: 4,
     terms: ['Pinterest', 'pins', 'ads', 'advertising', 'conversion tracking', 'conversions', 'leads', 'pintrk', 'cookies'],
     summary:
       'Records the pages visitors see and the forms they send as leads for your Pinterest ads, so Pinterest can measure and optimize them. Sets cookies for advertising.',
@@ -2013,7 +2750,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'tiktokPixel',
     name: 'TikTok Pixel',
     category: 'advertising',
-    rank: 4,
+    rank: 5,
     terms: ['TikTok', 'ttq', 'ads', 'advertising', 'conversion tracking', 'conversions', 'pixel', 'cookies'],
     summary:
       'Records the pages visitors see and the forms they send for your TikTok ads, so TikTok can measure and optimize them. Sets cookies for advertising.',
@@ -2068,6 +2805,174 @@ export const INTEGRATIONS: readonly Integration[] = [
     formEvent: () => ({
       ready: 'window.ttq?.track',
       send: "(form) => window.ttq.track('SubmitForm', { description: form })"
+    })
+  },
+  {
+    id: 'linkedinInsight',
+    name: 'LinkedIn Insight Tag',
+    category: 'advertising',
+    rank: 6,
+    terms: ['LinkedIn', 'lintrk', 'B2B', 'ads', 'advertising', 'conversion tracking', 'conversions', 'retargeting', 'pixel', 'cookies'],
+    summary:
+      'Records the pages visitors see, what they click and, if you choose, the forms they send for your LinkedIn ads, so LinkedIn can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://www.linkedin.com/campaignmanager/',
+      setting: 'https://www.linkedin.com/help/lms/answer/a418880'
+    },
+    setup:
+      'To count the forms visitors send as a conversion, set up an event-specific Insight Tag conversion in LinkedIn Campaign Manager and copy the conversion ID from its code (conversion_id).',
+    // Those LinkedIn's cookie table (https://www.linkedin.com/legal/l/cookie-table) lists on the site's own domain by a
+    // name of its own, and li_adsId, which its code sets where local storage is refused. The rest are on linkedin.com,
+    // out of the page's reach.
+    cookies: /^(?:li_fat_id|li_giant|li_adsId|ln_or|oribi_cookie_test|oribili_user_guid)$/,
+    advertising: true,
+    handover:
+      'it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads',
+    fields: [
+      {
+        key: 'partnerId',
+        label: 'Partner ID',
+        info: 'The number of your Insight Tag, in LinkedIn Campaign Manager under Measure > Signals manager > Insight Tag: in its code it is _linkedin_partner_id. You can paste the tag’s whole code here.',
+        placeholder: '1234567',
+        max: LINKEDIN_PASTE_MAX,
+        missing: 'Enter the partner ID from your Insight Tag in LinkedIn Campaign Manager.',
+        takesAddress: true,
+        // A conversion is another account's once the partner ID changes.
+        resets: ['conversionId'],
+        // The tag's code pasted with a conversion's event code after it names both.
+        fills: linkedinFills('partnerId'),
+        text: (v) => linkedinCode(v)?.partnerId ?? trimmed(v),
+        problem: (v) =>
+          LINKEDIN_PARTNER_ID.test(v)
+            ? null
+            : 'A LinkedIn partner ID is a number, such as 1234567, from your Insight Tag in LinkedIn Campaign Manager.'
+      },
+      {
+        key: 'conversionId',
+        label: 'Conversion ID',
+        info: 'The number of the conversion each form sent counts as: in its event-specific code it is conversion_id. You can paste that whole code here. Leave it empty to add the tag without sending form conversions.',
+        placeholder: '12345678',
+        max: LINKEDIN_PASTE_MAX,
+        optional: true,
+        takesAddress: true,
+        hint: 'Leave it empty to add the tag without sending form conversions.',
+        fills: linkedinFills('conversionId'),
+        text: (v) => linkedinCode(v)?.conversionId ?? trimmed(v),
+        problem: (v) =>
+          LINKEDIN_CONVERSION_ID.test(v)
+            ? null
+            : 'A LinkedIn conversion ID is a number, such as 12345678, from the conversion’s event-specific code (conversion_id).'
+      }
+    ],
+    fillsUpdates: true,
+    facts: (s) => [
+      { value: s.partnerId, name: 'Partner ID' },
+      s.conversionId ? { text: 'Form conversion', value: s.conversionId } : { text: 'Tag only, no form conversions' }
+    ],
+    // The ID is digits alone, so it needs no escaping. LinkedIn's queue first, then its code, as its base code has them,
+    // without its <noscript> image. Its code counts the page it starts on and each page after it by itself.
+    tags: (s) => `<script>${linkedinQueue(s.partnerId)}</script>\n<script async src="${LINKEDIN_SCRIPT}"></script>`,
+    // LinkedIn has no call that takes a yes back, so none is made: the reload is what stops the tag. Until the page has
+    // gone, or where it stays (a reload the page holds up), it is kept from sending more: lintrk does nothing, for
+    // any script that calls it, and what waited on its queue goes with it; its code, if still loading, is moved to a document that runs no scripts; and, as far as its code allows
+    // (settings of its own, which LinkedIn does not document), its reports of pages, clicks and time on the page are off,
+    // the last of which it would send as the page is left. What it kept in local storage is cleared.
+    consent: () => ({
+      denied: `window.lintrk = () => {};
+			const inert = document.implementation.createHTMLDocument('');
+			for (const s of document.querySelectorAll('script[src="${LINKEDIN_SCRIPT}"]')) inert.adoptNode(s);
+			const actions = (window.ORIBILI ??= {});
+			actions.scriptInitialized = true;
+			actions.enableDwellTracking = false;
+			try { actions._DEBUG?.disableScript?.(); } catch {}
+			try { for (const key of ${JSON.stringify(LINKEDIN_STORAGE)}) localStorage.removeItem(key); } catch {}`
+    }),
+    origins: [new URL(LINKEDIN_SCRIPT).origin, ...LINKEDIN_REPORTS],
+    // The conversion alone, never the form's name or what was typed, with the tag's callback once it has been sent.
+    formEvent: (s) =>
+      s.conversionId
+        ? {
+            ready: 'window.lintrk',
+            send: `() => new Promise((done) => { const timer = setTimeout(done, 1000); window.lintrk('track', { conversion_id: ${Number(s.conversionId)}, commandCallback: () => (clearTimeout(timer), done()) }); })`
+          }
+        : null
+  },
+  {
+    id: 'metaPixel',
+    name: 'Meta Pixel',
+    category: 'advertising',
+    rank: 3,
+    terms: [
+      'Meta',
+      'Facebook',
+      'Instagram',
+      'fbq',
+      'ads',
+      'advertising',
+      'conversion tracking',
+      'conversions',
+      'leads',
+      'pixel',
+      'cookies'
+    ],
+    summary:
+      'Records the pages visitors see and the forms they send as leads for your Facebook and Instagram ads, so Meta can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://business.facebook.com/events_manager2',
+      setting: 'https://www.facebook.com/business/help/952192354843755'
+    },
+    setup:
+      'The pixel is added with automatic events and automatic advanced matching off, so it never reads what visitors type into the site’s forms: keep both off in the pixel’s settings in Meta Events Manager too.',
+    // Its own on the site's domain: the browser's ID (_fbp), the ad click's (_fbc) and the lead's after one (_fbleid).
+    cookies: /^_fb(?:p|c|leid)$/,
+    advertising: true,
+    handover: 'it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads',
+    fields: [
+      {
+        key: 'pixelId',
+        label: 'Pixel ID',
+        info: 'The number of your pixel, in Meta Events Manager under Data sources (where Meta may call it a dataset ID). You can paste the pixel’s whole base code here.',
+        placeholder: '1234567890123456',
+        max: META_PASTE_MAX,
+        missing: 'Enter the pixel ID from Meta Events Manager.',
+        takesAddress: true,
+        text: metaPixelIdText,
+        problem: (v) =>
+          META_PIXEL_ID.test(v)
+            ? null
+            : 'A Meta pixel ID is a number of 14 to 18 digits, such as 1234567890123456, from Meta Events Manager.'
+      }
+    ],
+    // The ID is digits alone, so it needs no escaping. Meta's queue, then, before the pixel starts, its automatic events
+    // and automatic advanced matching turned off (its settings, which load after, leave what the page turned off alone),
+    // then its init and PageView calls, as its base code has them: the PageView counts the page it starts on.
+    tags: (s) =>
+      `<script>${META_QUEUE}\nwindow.fbq('set', 'autoConfig', false, '${s.pixelId}');\nwindow.fbq('optOut', '${s.pixelId}', 'AutomaticMatching');\nwindow.fbq('init', '${s.pixelId}');\nwindow.fbq('track', 'PageView');</script>\n<script async src="${META_SCRIPT}"></script>`,
+    // A yes taken back: what still waits on the queue, before its code has read it, is dropped, so code that loads after
+    // (a reload the page holds up) sets up no pixel; then it is revoked (https://developers.facebook.com/docs/meta-pixel/implementation/gdpr),
+    // after which its code sends nothing, and what it kept in storage is cleared.
+    consent: (s) => ({
+      denied: `const fbq = window.fbq;
+			if (typeof fbq === 'function') {
+				if (Array.isArray(fbq.queue)) fbq.queue.length = 0;
+				fbq('consent', 'revoke');
+			}
+			try { for (const key of ${JSON.stringify(META_STORAGE)}) localStorage.removeItem(key); sessionStorage.removeItem('_fbq_rc_${s.pixelId}'); } catch {}`
+    }),
+    // Each page after the first (META_PAGE_SEEN).
+    pageChanges: () => META_PAGE_SEEN,
+    origins: [new URL(META_SCRIPT).origin, ...META_REPORTS],
+    originPaths: {
+      'https://connect.facebook.net': /^\/(?:[a-z]{2}_[A-Z]{2}\/fbevents\.js$|signals\/|log\/)/,
+      'https://www.facebook.com': /^\/(?:tr\/?$|privacy_sandbox\/)/,
+      'https://www.instagram.com': /^\/tr\/?$/
+    },
+    // Meta's standard event for a form sent, named by the form alone (https://developers.facebook.com/docs/meta-pixel/reference).
+    // Its call returns nothing to wait for, and its code holds it on the queue while the pixel's settings load: a form
+    // going on to the page after sending waits until the queue is empty, for a second at most.
+    formEvent: () => ({
+      ready: 'window.fbq?.callMethod',
+      send: "(form) => { window.fbq('track', 'Lead', { content_name: form }); return new Promise((done) => { const end = Date.now() + 1000, look = () => (window.fbq.queue?.length && Date.now() < end ? setTimeout(look, 25) : done()); look(); }); }"
     })
   }
 ];
@@ -2229,10 +3134,12 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
   // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
   const unknown = unknownSetting(id, settings);
-  if (unknown !== null)
-    return `“${unknown}” is not one of its settings (${integration(id)
-      .fields.map((f) => f.key)
-      .join(', ')}).`;
+  if (unknown !== null) {
+    const keys = integration(id).fields.map((f) => f.key);
+    return keys.length
+      ? `“${unknown}” is not one of its settings (${keys.join(', ')}).`
+      : `It has no settings, so “${unknown}” cannot be used: remove it and add it again.`;
+  }
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
@@ -2270,6 +3177,13 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 /** Where the services' own code is served from and reports to, whatever a site's settings. */
 export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIONS.flatMap((i) => i.origins), TURNSTILE_ORIGIN])];
+
+/** The paths of an origin that are a service's, for one that serves much else (Integration.originPaths). */
+const ORIGIN_PATHS: Readonly<Record<string, RegExp>> = Object.assign({}, ...INTEGRATIONS.map((i) => i.originPaths));
+
+/** Whether an address is a service's own: at one of their origins, and for one that serves much else, at the service's paths. */
+const serviceRequest = (at: URL): boolean =>
+  INTEGRATION_ORIGINS.includes(at.origin) && (ORIGIN_PATHS[at.origin]?.test(at.pathname) ?? true);
 
 /** The script and report addresses (origin and path) of the self-hosted integrations of the open project's builds. */
 const ownRequests = new Set<string>();
@@ -2320,7 +3234,7 @@ export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
     return (
-      INTEGRATION_ORIGINS.includes(at.origin) ||
+      serviceRequest(at) ||
       goatcounterAccount(at.hostname) ||
       ownRequests.has(`${at.origin}${at.pathname}`) ||
       (thisComputer(at.hostname) && ownPaths.has(at.pathname))

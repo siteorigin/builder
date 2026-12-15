@@ -1,4 +1,4 @@
-// A shipped theme's committed release is the one builder-themes published (#5064): `npm run build:packs` takes it from
+// A shipped theme's committed release is the one studio-themes published (#5064): `npm run build:packs` takes it from
 // the release build's output, exactly as it was signed, and refuses anything that is not that release.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -23,7 +23,7 @@ const tmp = () => {
   return d;
 };
 
-/** Studio 1.0.0 as builder-themes signs it: its release folder's files, by path. */
+/** Studio 1.0.0 as studio-themes signs it: its release folder's files, by path. */
 let release: Map<string, Buffer>;
 let untrust = () => undefined as void;
 
@@ -43,7 +43,7 @@ beforeAll(() => {
 afterAll(() => untrust());
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-/** The entries builder-themes packs: pack.json, pack.sig, then the files the manifest lists, sorted, under `studio/`. */
+/** The entries studio-themes packs: pack.json, pack.sig, then the files the manifest lists, sorted, under `studio/`. */
 function publishedEntries(files: Map<string, Buffer> = release): { name: string; data: Buffer }[] {
   const listed = Object.keys((JSON.parse(files.get(PACK_MANIFEST)!.toString('utf8')) as { files: object }).files).sort();
   return [PACK_MANIFEST, PACK_SIGNATURE, ...listed].filter((f) => files.has(f)).map((f) => ({ name: `studio/${f}`, data: files.get(f)! }));
@@ -105,11 +105,11 @@ describe('a published release, taken from the release build (#5064)', () => {
   it('is refused unless it is a publishable, signed release of the theme from the checkout’s commit, built clean', async () => {
     const cases: [string, (r: ReleaseRecord) => ReleaseRecord, RegExp][] = [
       ['test key', (r) => ({ ...r, publishable: false }), /is not publishable: it was signed with test-key, not SiteOrigin's release key/],
-      ['dirty', (r) => ({ ...r, source: { ...r.source, dirty: true } }), /built from a builder-themes checkout with uncommitted changes/],
+      ['dirty', (r) => ({ ...r, source: { ...r.source, dirty: true } }), /built from a studio-themes checkout with uncommitted changes/],
       [
         'another commit',
         (r) => ({ ...r, source: { ...r.source, commit: 'c'.repeat(40) } }),
-        /was built from builder-themes cccccccccccc, but the checkout is at aaaaaaaaaaaa/
+        /was built from studio-themes cccccccccccc, but the checkout is at aaaaaaaaaaaa/
       ],
       ['another theme', (r) => ({ ...r, id: 'aurora' }), /records a release of "aurora", not studio/],
       [

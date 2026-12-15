@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { WORDPRESS_MIGRATION_BATCH } from '@shared/wordpress-migration';
+import { WORDPRESS_MIGRATION_BATCH, type WordpressMigrationBatch } from '@shared/wordpress-migration';
 import { createStarterState } from '@catalogue/starters';
 import { migrationBatch } from '../../src/main/posts-import/wordpress-migration';
 import type { PlannedPage, PlannedPost, PostImportPlan } from '../../src/main/posts-import/plan';
@@ -33,13 +33,13 @@ const plan = (posts: PlannedPost[], pages: PlannedPage[] = [], over: Partial<Pos
     ...over
   }) as unknown as PostImportPlan;
 
-const batchOf = (p: PostImportPlan, state = before()) =>
+const batchOf = (p: PostImportPlan, state = before(), assetIds = new Map<string, string>()) =>
   migrationBatch({
     id: 'wm_test1234',
     importedAt: '2026-12-01T10:00:00.000Z',
     plan: p,
     reviewed: p,
-    assetIds: new Map(),
+    assetIds,
     refused: [],
     before: state
   });
@@ -103,6 +103,38 @@ describe('the batch a WordPress import records (#5770)', () => {
     ]);
   });
 
+  it('keeps each search setting’s plugin and the value it was given, and none for one that named the old page itself (#5796)', () => {
+    const seo = { title: 'yoast', description: 'rank-math', canonical: 'aioseo' } as const;
+    const b = batchOf(
+      plan([
+        post({
+          seo: { title: 'Wood firing', description: 'A night at the kiln.', canonical: 'https://clay.example/firing' },
+          socialImage: 'm1',
+          migration: { seo, social: { m1: 'yoast' } }
+        }),
+        // Its canonical address was the old page's own (""), its title the author's, and its picture never came.
+        post({
+          key: 'wp:11',
+          entryId: 'e_two',
+          seo: { title: '', canonical: '' },
+          socialImage: 'm2',
+          migration: { seo, social: { m2: 'yoast' } }
+        })
+      ]),
+      before(),
+      new Map([['m1', 'img_kiln']])
+    )!;
+    expect(b.items.map((i) => i.seo)).toEqual([
+      {
+        title: { plugin: 'yoast', value: 'Wood firing' },
+        description: { plugin: 'rank-math', value: 'A night at the kiln.' },
+        canonical: { plugin: 'aioseo', value: 'https://clay.example/firing' },
+        socialImage: { plugin: 'yoast', value: 'img_kiln' }
+      },
+      {}
+    ]);
+  });
+
   it('names a featured picture whose attachment the export left out', () => {
     const b = batchOf(plan([post({ migration: { missingFeatured: '999' } })]))!;
     expect(b.items).toEqual([
@@ -113,6 +145,62 @@ describe('the batch a WordPress import records (#5770)', () => {
         missing: [{ ref: 'attachment:999', reason: 'missing' }]
       }
     ]);
+  });
+
+  it('carries on what a page already here still lacks, which updating its text does not look for (#5797)', () => {
+    const state = before();
+    const target = { kind: 'page' as const, pageId: 'p_about' };
+    const lost = {
+      shortcodes: ['gallery'],
+      missing: [
+        { ref: 'kiln.jpg', reason: 'download-failed' as const },
+        { ref: 'prices.pdf', reason: 'missing' as const, file: true as const }
+      ]
+    };
+    const recorded = (...batches: WordpressMigrationBatch[]): ProjectState => ({
+      ...state,
+      wordpressMigration: { schemaVersion: 1, batches }
+    });
+    const first = (over: object = {}, site = 'https://old.example'): WordpressMigrationBatch => ({
+      id: 'wm_first111',
+      importedAt: '2026-11-01T10:00:00.000Z',
+      site,
+      items: [{ key: 'wp:2', target, seo: {}, ...lost, ...over }],
+      urls: []
+    });
+    const updated = page({ existing: { draft: false } as PlannedPage['existing'], migration: { shortcodes: ['map'] } });
+    const items = (p: PlannedPage, s: ProjectState) => batchOf(plan([], [p]), s)!.items;
+    const bare = { key: 'wp:2', target, seo: {} };
+    // A widget's section keeps what it lacked: the update says nothing of it, nor does the one after.
+    const second = batchOf(plan([], [updated]), recorded(first()))!;
+    expect(second.items).toEqual([{ ...bare, shortcodes: ['map', 'gallery'], missing: lost.missing }]);
+    expect(items(updated, recorded(first(), { ...second, id: 'wm_second22' }))).toEqual(second.items);
+    // What its author put right stays so, each apart; and another site's page is another page.
+    expect(items(updated, recorded(first({ resolved: ['missing'] })))).toEqual([{ ...bare, shortcodes: ['map', 'gallery'] }]);
+    expect(items(updated, recorded(first({ resolved: ['shortcodes'] })))).toEqual([
+      { ...bare, shortcodes: ['map'], missing: lost.missing }
+    ]);
+    expect(items(updated, recorded(first({}, 'https://other.example')))).toEqual([{ ...bare, shortcodes: ['map'] }]);
+    // A file that came this time is no longer missing, and as many shortcodes as both imports lost are kept.
+    const linked = page({
+      existing: { draft: false } as PlannedPage['existing'],
+      sections: [[{ type: 'p', spans: [{ text: 'Prices', link: { type: 'document', target: 'm_pdf' } }] }]] as PlannedPage['sections'],
+      migration: { shortcodes: Array.from({ length: 20 }, (_, i) => `new${i}`) }
+    });
+    const brought = migrationBatch({
+      id: 'wm_test1234',
+      importedAt: '2026-12-01T10:00:00.000Z',
+      plan: plan([], [linked], { media: [{ key: 'm_pdf', ref: 'prices.pdf', file: true }] as unknown as PostImportPlan['media'] }),
+      reviewed: plan([], [linked]),
+      assetIds: new Map([['m_pdf', 'as_pdf']]),
+      refused: [],
+      // The same address was a picture it could not be shared with: the file that came is not that.
+      before: recorded(first({ missing: [...lost.missing, { ref: 'prices.pdf', reason: 'missing' }] }))
+    })!.items[0];
+    expect(brought.missing).toEqual([lost.missing[0], { ref: 'prices.pdf', reason: 'missing' }]);
+    expect(brought.shortcodes).toHaveLength(21);
+    // Made anew, it is looked through whole.
+    expect(items(page({}), recorded(first()))).toEqual([bare]);
   });
 
   it('keeps a row for each spelling the old site had, capitals included, and one for a repeat (#6120)', () => {
@@ -132,6 +220,21 @@ describe('the batch a WordPress import records (#5770)', () => {
       })
     )!;
     expect(b.urls.filter((u) => u.kind === 'tag').map((u) => u.from)).toEqual(['/tag/cafe/', '/tag/Cafe/']);
+  });
+
+  it('marks an address two items had, whose second leaves no row of its own (#5795)', () => {
+    const two = (entryId: string) =>
+      batchOf(
+        plan([
+          post({ oldPath: '/shared/', redirectFrom: '/shared/' }),
+          post({ key: 'wp:11', entryId, route: '/blog/two/', oldPath: '/shared/', lostAddress: '/shared/', lostReason: 'another had it' })
+        ])
+      )!.urls;
+    expect(two('e_two')).toHaveLength(1);
+    expect(two('e_two')[0]).toMatchObject({ from: '/shared/', target: { entryId: 'e_one' }, contested: true });
+    expect(WORDPRESS_MIGRATION_BATCH.shape.urls.safeParse(two('e_two')).success).toBe(true);
+    // The same item twice is one claim.
+    expect(two('e_one')[0].contested).toBeUndefined();
   });
 
   it('says a matched archive waits for a published post', () => {

@@ -2,12 +2,14 @@ import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree,
 import { SCHEMA_VERSION, GENERATOR_VERSION } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
+import { starterContacts } from '@shared/sample-contact';
 import { fillSiteName } from '@shared/site-name';
 import { sha256Hex } from '@shared/sha256';
 import { defaultTheme, findTheme, getTheme, NO_THEME, themeLockEntry, siteTheme } from './index';
 import { startersFor, type StarterId } from './starter-options';
 import { canonicalJson, starterSiteMark } from './starter-mark';
 import { starterPartMarks } from '@shared/starter-parts';
+import { starterEntryMarks } from '@shared/starter-entries';
 import { applyVariation, notePlacements, sampleAssetId } from '@engine/theme-content';
 import { buildKit, findKit, provisionalSamples } from '@pipeline/site-kits';
 import { canonicalRich } from './dsl';
@@ -238,9 +240,17 @@ export function createStarterState(
   s.manifest.starterSiteName = siteName;
   s.manifest.starterKit = { theme: pack.id, kit: kit.id };
   buildKit(s, pack, kit, { siteName, withSampleImages, variation });
+  // The kit's own email and phone links, which the export reviews until they lead somewhere (#6416): only those the
+  // theme writes out itself, never one made from the site's name.
+  const themeText = JSON.stringify(pack).toLowerCase();
+  const contacts = starterContacts(s, (d) => [d, encodeURIComponent(d)].some((written) => themeText.includes(written.toLowerCase())));
+  if (contacts.length) s.manifest.starterKit.contacts = contacts;
   markStarterPages(s);
   // Each part as the kit made it, so Personalize with AI knows which still hold only the kit's words (#5507).
   s.manifest.starterParts = starterPartMarks(s);
+  // And each entry, so Project health knows which the website would publish as the kit wrote them (#6443).
+  const entries = starterEntryMarks(s);
+  if (Object.keys(entries).length) s.manifest.starterEntries = entries;
   s.manifest.starterSite = starterSiteMark(s);
   return s;
 }

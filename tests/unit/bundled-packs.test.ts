@@ -86,7 +86,7 @@ const DECLARED = [
 const RELEASES = lockedReleases(DECLARED);
 const IDS = DECLARED.map((p) => p.id);
 
-/** A bundled theme as builder-themes authors it: a committed one as the app loads it, or the third, made from Foundation. */
+/** A bundled theme as studio-themes authors it: a committed one as the app loads it, or the third, made from Foundation. */
 function authored(id: string): AuthoredPack {
   const shipped = findTheme(id);
   if (shipped) return { ...metaOf(shipped, { fonts: shipped.fonts.map((f) => builtinFont(f.name)) }), components: shipped.components };
@@ -167,7 +167,7 @@ describe('a third bundled pack', () => {
     // The fixture is a pack the app does not declare.
     expect(BUNDLED_PACK_IDS).not.toContain(THIRD);
     const root = tmp();
-    // builder-themes lists its bundled themes in an order of its own: SiteOrigin Studio's declaration orders them.
+    // studio-themes lists its bundled themes in an order of its own: SiteOrigin Studio's declaration orders them.
     const themes = [authored('foundation-alt'), authored(THIRD), authored('foundation')];
     const staged = await refreshReleases(root, COMMIT, themes, stage, RELEASES);
     expect(staged.map((s) => s.pack.id)).toEqual(IDS);
@@ -206,13 +206,13 @@ describe('a third bundled pack', () => {
   }, 60_000);
 
   // Each refresh stages every release's thumbnails, those drawn in its style variations too (#4053): more than the default time.
-  it('is refused when builder-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
+  it('is refused when studio-themes does not bundle exactly the declared packs, or disagrees on a fixture, and nothing is replaced', async () => {
     const root = tmp();
     await refreshReleases(root, COMMIT, IDS.map(authored), stage, RELEASES);
     const lockBefore = readFileSync(join(root, LOCK_FILE), 'utf8');
     const missing = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), authored('foundation-alt')], stage, RELEASES);
     await expect(missing).rejects.toThrow(
-      /builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/
+      /studio-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/
     );
     const fixture = refreshReleases(
       root,
@@ -221,7 +221,7 @@ describe('a third bundled pack', () => {
       stage,
       RELEASES
     );
-    await expect(fixture).rejects.toThrow(/builder-themes' aurora must not be a development fixture/);
+    await expect(fixture).rejects.toThrow(/studio-themes' aurora must not be a development fixture/);
     const foundationManifest = join(root, 'resources', 'packs', 'foundation', PACK_MANIFEST);
     const manifestBefore = readFileSync(foundationManifest, 'utf8');
     // A release that fails after another has staged a changed release leaves the committed ones and the lock as they were.
@@ -339,7 +339,7 @@ describe('a third bundled pack', () => {
       return s;
     };
     await expect(refreshReleases(root, COMMIT, IDS.map(authored), unpublished, RELEASES)).rejects.toThrow(
-      'foundation ships, so its committed release must be the one builder-themes published, signed.'
+      'foundation ships, so its committed release must be the one studio-themes published, signed.'
     );
     const claimed = async (theme: AuthoredPack, dir: string, declared: LockedRelease['staticHtml']) => {
       const s = await stage(theme, dir, declared);

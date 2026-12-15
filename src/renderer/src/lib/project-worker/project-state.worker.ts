@@ -4,6 +4,8 @@
  * answers the questions in queries/ (mirror.ts). Each question's answer is a module of its own there, found by name
  * when the editor is built, so a surface adds its question without touching this file or any list of them.
  */
+// What the engine reads a component's script with.
+import '../script-parser';
 import { registerPacks } from '@catalogue/index';
 import { createMirror } from './mirror';
 import type { FromWorker, QueryHandler, ToWorker } from './protocol';

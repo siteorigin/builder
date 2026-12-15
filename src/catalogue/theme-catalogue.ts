@@ -12,6 +12,7 @@ import {
   type CatalogueIndex,
   type CatalogueKitDebut,
   type CatalogueOffers,
+  type CataloguePictures,
   type CatalogueReleaseProblem,
   type RevokedRelease
 } from './catalogue-index';
@@ -310,6 +311,13 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
  */
 export type CatalogueImage =
   { state: 'ready'; type: string; bytes: Uint8Array } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
+
+/**
+ * A release's previews file (#5877) as the main process hands it to the editor: every cover and full-length render of the
+ * release, checked as the index is, or why not, as for a picture (CatalogueImage). Each of its pictures is then asked for
+ * by its own digest.
+ */
+export type CataloguePreviewsAnswer = ({ state: 'ready' } & CataloguePictures) | Exclude<CatalogueImage, { state: 'ready' }>;
 
 /**
  * Whose turn a picture waits for when it has to be fetched (#5144): `open` for the design a person has open, whose

@@ -43,10 +43,12 @@ import {
   type Condition
 } from '@shared/types';
 import {
+  linkRuns,
   isRichBlock,
   richTextToPlain,
   sameRichText,
   spanRuns,
+  textPlaces,
   toRichText,
   blockId,
   type RichBlock,
@@ -61,18 +63,20 @@ import { displayWinner, rangeDisplay } from '@shared/styles';
 import { partHiddenAt, renderedVisibility } from '@shared/layers';
 import { keepWeakerHides } from '@engine/design-styles';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
-import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages, isEntryPath, type SiteEntry } from '@shared/collections';
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import {
   ENTRY_QUERY_PROPS,
   entryQuery,
+  entriesLackPages,
   feedCollection,
   feedRows,
   listedEntries,
   listsEntries,
   pinState,
+  pinnedAlone,
   placedQuery,
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
@@ -127,6 +131,7 @@ import { isScheduleSection, scheduleSection } from './schedule-section';
 import { COMPARE_PLANS, comparePlanValue } from './compare-plans';
 import { shippedButtonsOutline, shippedOutline } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
+import { shownImages } from './shown-images';
 import { SIZES, showsAt, hiddenEverywhere, mayHide } from './heading-outlines';
 export {
   SIZES as HEADING_SIZES,
@@ -340,6 +345,12 @@ export interface Visit {
    * list whose link fails it are left out where the list is filled, before any design hands the list on.
    */
   listed?: (link: unknown) => boolean;
+  /**
+   * Walk a collection's layout as filled in by an entry: words a placement binds to an entry's field are that binding,
+   * which shows as any words do, so the text given them renders and names its field. Without it they are empty, and
+   * what shows only with them is left out.
+   */
+  entryValues?: boolean;
 }
 
 /** Where the walk is: the tree being read and, inside a component, the placement that put it there. */
@@ -489,6 +500,12 @@ export function effectiveProps(
  * report against the page node (the outermost instance for anything inside a component).
  */
 
+/**
+ * Whether a property holds words, plain or rich, which an entry's field fills in. Any other (a picture, a list, a
+ * yes/no choice) may have nothing in some entries, and what shows only with one is not known to show.
+ */
+const holdsWords = (schema: PropSchema | undefined) => schema?.type === 'string' || schema?.type === 'richtext';
+
 /** Whether a property is a computed list (a list of posts). */
 const isFeed = (schema: PropSchema | undefined) => schema?.type === 'list' && !!schema.feed;
 
@@ -508,6 +525,11 @@ function lets(c: Condition, negate: boolean, scope: Scope, state: ProjectState):
     const only = isComparison(c) ? (!negate && 'eq' in c ? c.eq : negate && 'ne' in c ? c.ne : undefined) : undefined;
     const gate = only === undefined ? undefined : scope.gates?.get(ref.$state)?.find((g) => g.value === only)?.gate;
     return !gate || holds(gate, scope, state);
+  }
+  // What shows only without an entry's field (Visit.entryValues) may show: an entry may leave any but its title empty.
+  if (negate && !isComparison(c)) {
+    const v = evaluate(ref, scope);
+    if (isEntryBinding(v) && v.$entry !== 'title') return true;
   }
   return holds(c, scope, state) !== negate;
 }
@@ -724,6 +746,9 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         if (!def || frame.defs.has(def.id)) break;
         // Designs placed from a page get that page's rows handed down (`so_pages`), as the generator writes them.
         const props = effectiveProps(state, def, n, frame.scope, entry, visit.listed, archive, frame.def ? undefined : frame.tree);
+        if (visit.entryValues && !frame.def)
+          for (const [k, v] of Object.entries(n.props))
+            if (isEntryBinding(v) && Object.hasOwn(props, k) && props[k] === undefined && holdsWords(def.properties[k])) props[k] = v;
         if (def.kind === 'managed' && def.tree) {
           const trail = `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`;
           // A component inside a design reads the placement's own fields only through the bindings it is given.
@@ -1823,6 +1848,22 @@ const PICTURE_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.c
 const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = { 'logos.strip': { node: 'md-logo', field: 'logo' } };
 
 /**
+ * What fills a feed whose collection has entries ready but no pages for them, which every entry feed needs (#6499), for
+ * a finding about its section being empty; undefined when that is not why, or the collection is read from elsewhere.
+ */
+function pagesOffFix(
+  state: ProjectState,
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  entry?: { collectionId: string; entryId: string }
+): string | undefined {
+  if (isBinding(props.collection)) return undefined;
+  const collection = feedCollection(state, entryQuery(def.properties, props), entry ? { entry } : {});
+  if (!collection || !entriesLackPages(collection)) return undefined;
+  return `The entries in ${collection.settings.name} have no pages of their own, and it shows only entries that have one: turn on “A page for each entry” in Collection settings, show them in a section whose list shows a collection instead`;
+}
+
+/**
  * What brings back a feed's pinned entry that cannot show (see pinState), for a finding about its section being empty;
  * undefined when it pins none, or one that shows.
  */
@@ -1835,8 +1876,18 @@ function pinFix(
   const query = entryQuery(def.properties, props);
   const why = pinState(state, query, entry ? { entry } : {});
   if (why === 'none' || why === 'shown') return undefined;
-  const title = query.entry ? findEntry(state, query.entry)?.entry.title : undefined;
-  const pinned = title ? `Its pinned entry, “${title}”,` : 'Its pinned entry';
+  const found = query.entry ? findEntry(state, query.entry)?.entry : undefined;
+  const pinned = found?.title ? `Its pinned entry, “${found.title}”,` : 'Its pinned entry';
+  // Without entry pages no other pin can show either, nor the automatic choice; a pin that could not show with them is
+  // named as well.
+  const pagesOff = why === 'elsewhere' ? undefined : pagesOffFix(state, def, props, entry);
+  if (why === 'scheduled') {
+    const due = scheduledMoment(found?.publishAt, state.site.language);
+    if (pagesOff) return `${pinned} is scheduled for ${due}. ${pagesOff}`;
+    return entry && found && pinnedAlone(state, entry.collectionId, found.id)
+      ? `${pinned} is scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out: publish another entry`
+      : `${pinned} is scheduled for ${due}, and the first publish after that includes it: to fill the section sooner, pin another or set it back to Automatic`;
+  }
   const reason = {
     missing: 'no longer exists',
     elsewhere: 'is in another collection',
@@ -1844,6 +1895,7 @@ function pinFix(
     unlisted: 'has no page on the site',
     here: 'is the entry this page shows'
   }[why];
+  if (pagesOff) return why === 'unlisted' ? pagesOff : `${pinned} ${reason}. ${pagesOff}`;
   return `${pinned} ${reason}: ${why === 'draft' ? 'publish it, pin another' : 'pin another'} or set it back to Automatic`;
 }
 
@@ -1868,8 +1920,8 @@ function listFix(
   if (n.listSources && Object.hasOwn(n.listSources, prop))
     return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
   const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
-  const pinned = def ? pinFix(state, def, n.props, entry) : undefined;
-  if (pinned) return { what, fix: pinned };
+  const unshown = def ? (pinFix(state, def, n.props, entry) ?? pagesOffFix(state, def, n.props, entry)) : undefined;
+  if (unshown) return { what, fix: unshown };
   // Every entry it could show is one a section above it lists, which it leaves out (#5748).
   if (def && tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n) {
     const query = entryQuery(def.properties, n.props);
@@ -2443,6 +2495,8 @@ export interface RenderedContent {
   richLinks?: boolean;
   /** Words a computed list shows (a post card): changed in the entry they come from. */
   computed?: boolean;
+  /** Words shown only while the component cannot work (a form's other contact route): not words for the site's search. */
+  standby?: true;
   /**
    * The alternative text of an image (renderedContent's `alts`): `value` is its words, and this the image as stored,
    * which a change writes back whole with its new words.
@@ -2811,7 +2865,11 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
       'privacyNotice',
       'submitLabel',
       'successMessage',
-      'errorMessage'
+      'errorMessage',
+      // Another way to reach the business, shown while the form cannot send: only with words and somewhere to go.
+      ...(words(props.fallbackLabel) && resolveLink(props.fallbackLink as LinkValue | undefined, { state })
+        ? ['fallbackLabel', 'fallbackLink']
+        : [])
     ]);
   // The table's words around it. Its cells are a table value, edited in the inspector's table editor.
   if (which === 'data.table') return new Set(['eyebrow', 'heading', 'lead', 'caption']);
@@ -3116,7 +3174,8 @@ export function renderedContentKnown(
         schema: PropSchema,
         at: string,
         custom: boolean,
-        computed: boolean
+        computed: boolean,
+        standby?: boolean
       ) =>
         push({
           nodeId: reportId,
@@ -3125,6 +3184,7 @@ export function renderedContentKnown(
           ...(source ? { source: { kind: 'prop', ...source } } : { at }),
           ...(custom ? { custom: true } : {}),
           ...(computed ? { computed: true } : {}),
+          ...(standby ? { standby: true as const } : {}),
           ...(inDef ? { direct: false } : {}),
           ...(schema.type === 'richtext' ? { rich: true, richLinks: codeTakesBlocks(schema) } : {})
         });
@@ -3140,7 +3200,8 @@ export function renderedContentKnown(
         const schema = schemas[key];
         const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown }).default;
         if (custom) guard(source);
-        if (schema.type === 'string' || schema.type === 'richtext') add('text', v, source, schema, at, custom, computed);
+        if (schema.type === 'string' || schema.type === 'richtext')
+          add('text', v, source, schema, at, custom, computed, isFormContract(which) && key === 'fallbackLabel');
         if (schema.type !== 'link' || !isLinkValue(v) || !resolveLink(v, { state })) return;
         // A shipped component's own markup decides (above). Other code: a link named by a label property shows only
         // while that label has words, as the shipped header does.
@@ -3353,23 +3414,34 @@ function codeAlts(
 const soImageReadsOf = new WeakMap<ComponentDefinition, { source: string; reads: Map<string, number[]> }>();
 
 /**
- * The values a code component's markup hands to a picture (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths
- * of its properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`, read through
- * the name the `{#each items as item}` around the tag gives each item), each with where its tags start. A value handed
- * on in any form counts, a copy made decorative in some states included (the header's logo beside the site's name):
- * its words show in the others. Tags in a comment, a script or a stylesheet hand on nothing.
+ * The images a code component's markup shows (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths of its
+ * properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`), each with where
+ * the tags that may show it start. One shown under another name is followed to its property (shownImages). One shown in
+ * any form counts, a copy made decorative in some states included (the header's logo beside the site's name): its
+ * words show in the others. Tags in a comment, a script or a stylesheet show nothing.
  */
 export function soImageReads(def: ComponentDefinition): Map<string, number[]> {
   const source = def.source ?? '';
   const had = soImageReadsOf.get(def);
   if (had?.source === source) return had.reads;
+  // The markup alone, at its own offsets.
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+  const tags = [...markup.matchAll(/<SoImage\b/g)].map((m) => ({ at: m.index, exprs: soImageExprs(markup, m.index + '<SoImage'.length) }));
+  const reads = (tags.length ? shownImages(source, markup, tags) : new Map<string, number[]>()) ?? namedImages(markup);
+  soImageReadsOf.set(def, { source, reads });
+  return reads;
+}
+
+/**
+ * soImageReads for a component whose script can't be read (TypeScript): the names its tags write themselves, an item's
+ * through the `{#each items as item}` around the tag.
+ */
+function namedImages(markup: string): Map<string, number[]> {
   const reads = new Map<string, number[]>();
   const add = (path: string, at: number) => {
     const all = reads.get(path) ?? reads.set(path, []).get(path)!;
     if (!all.includes(at)) all.push(at);
   };
-  // The markup alone, at its own offsets.
-  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
   // The loops open around each tag, innermost last: the list each one goes through, and the name it gives each item.
   const loops: Array<{ list: string; item: string }> = [];
   for (const m of markup.matchAll(/\{#each\s+([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)|\{#each\b|\{\/each\s*\}|<SoImage\b/g)) {
@@ -3385,7 +3457,6 @@ export function soImageReads(def: ComponentDefinition): Map<string, number[]> {
           if (loop?.list) add(`${loop.list}.${p[2]}`, m.index);
         }
   }
-  soImageReadsOf.set(def, { source, reads });
   return reads;
 }
 
@@ -3565,7 +3636,7 @@ export function codeImageList(def: ComponentDefinition): { prop: string; field: 
 }
 
 /** The value branches of an expression: each outcome of a `cond ? a : b` (nested too), or the expression itself. */
-function outcomes(whole: string): string[] {
+export function outcomes(whole: string): string[] {
   const expr = bare(whole);
   const top = (from: number, to: number, at: (i: number, c: string) => boolean | void) => {
     let depth = 0;
@@ -4327,18 +4398,59 @@ const mentions = (code: string, name: string) => new RegExp(`(?<![\\w$])${name.r
  */
 function guardedImage(source: string, at: number, names: string[]): boolean {
   const known = namesFor(source, names);
-  // The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block.
-  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
-  const open: Array<{ block: string; conditions: string[] }> = [];
+  return blocksAround(source, at).some((b) => b.block === 'snippet' || b.conditions.some((c) => known.some((n) => mentions(c, n))));
+}
+
+/**
+ * Whether a code component's one `<SoImage>` sits under a condition only its code can settle (`{#if showPhoto}`), so
+ * nobody can say from here that its box shows. A list asked only whether it has items is settled by the item itself.
+ */
+export function imageShownByCode(def: ComponentDefinition): boolean {
+  const source = def.source ?? '';
+  const shown = soImageAttr(source);
+  // A block's tag quoted in an expression (`{"{/if}"}`) would be read as one: nothing around it is certain.
+  const markup = markupOf(source);
+  if (
+    shown &&
+    [...markup.slice(0, shown.at).matchAll(/\{/g)].some((m) => /\{[#:/]/.test(markup.slice(m.index + 1, closingBrace(markup, m.index))))
+  )
+    return true;
+  // The list itself, under its own name: one the script makes of it may hold anything.
+  const prop = codeImageList(def)?.prop;
+  const list = prop && !new RegExp(`(?:const|let|var)\\s+${prop.replace(/\$/g, '\\$')}\\s*[=:]`).test(source) ? prop : undefined;
+  // Asked in so many words whether it has any, by the site's own `has`: any other question (`images.length > 1`) is the code's own.
+  const has = /import\s*\{(?:[^}]*,)?\s*has\s*(?:,[^}]*)?\}\s*from\s*['"][^'"]*runtime\//.test(source);
+  const any = list ? [...(has ? [`has(${list})`] : []), `${list}.length`, `${list}?.length`, `${list}.length > 0`] : [];
+  const settled = (b: MarkupBlock) =>
+    b.block === 'key' ||
+    (b.block === 'each' && !b.conditions.length && !!list && b.head.replace(/^#\s*each\s+/, '').split(/\s/)[0] === list) ||
+    (b.block === 'if' && b.conditions.length === 1 && any.includes(b.conditions[0].trim()));
+  return !!shown && !blocksAround(source, shown.at).every(settled);
+}
+
+/** The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block. */
+const markupOf = (source: string) => source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+
+/** One open markup block: its opening tag's words, and an `{#if}`'s conditions. */
+interface MarkupBlock {
+  block: string;
+  head: string;
+  conditions: string[];
+}
+
+/** The markup blocks open at `at`, outermost first, with the conditions of each `{#if}` up to the branch `at` is in. */
+function blocksAround(source: string, at: number): MarkupBlock[] {
+  const markup = markupOf(source);
+  const open: MarkupBlock[] = [];
   for (const m of markup.slice(0, at).matchAll(/\{([#:/])\s*([a-z]+)/g)) {
     const end = closingBrace(markup, m.index);
     const inner = end < 0 ? markup.slice(m.index + 1, at) : markup.slice(m.index + 1, end);
-    if (m[1] === '#') open.push({ block: m[2], conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
+    if (m[1] === '#') open.push({ block: m[2], head: inner, conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
     else if (m[1] === '/') open.pop();
-    else if (m[2] === 'else' && open.length && open[open.length - 1].block === 'if')
-      open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
+    // An `{#each}`'s fallback too, which shows for a list with nothing in it.
+    else if (m[2] === 'else' && open.length) open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
   }
-  return open.some((b) => b.block === 'snippet' || b.conditions.some((c) => known.some((n) => mentions(c, n))));
+  return open;
 }
 
 /**
@@ -4347,9 +4459,10 @@ function guardedImage(source: string, at: number, names: string[]): boolean {
  * chosen (`assetId: null`); and a code placement's one image property, or each item's picture of its one list of
  * pictures, left empty where its markup shows it with no condition on it. An image a design leaves out until it has
  * one (`when` on its own value), one marked decorative, and one whose picture is gone from the library (reported as a
- * missing asset) are not listed, and neither is code placed inside a design.
+ * missing asset) are not listed, and neither is code placed inside a design. `place` is the collection whose layout a
+ * copy of a layout stands for, which the layout itself is known by.
  */
-export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledImage[] {
+export function unfilledImages(state: ProjectState, tree: NodeTree, place?: Pick<Visit, 'entry' | 'archive'>): UnfilledImage[] {
   const out: UnfilledImage[] = [];
   const seen = new Set<string>();
   const add = (nodeId: string, site: string, name: string, item: unknown, field: PlacementField | null) => {
@@ -4365,6 +4478,7 @@ export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledIma
     });
   };
   walkRendered(state, tree, {
+    ...place,
     everyState: true,
     image: (n, scope, reportId) => {
       if (!emptyImage(shownImage(state, n, scope))) return;
@@ -4915,8 +5029,13 @@ const isLinkValue = (v: unknown): v is LinkValue =>
 /** The links in a rich text value, in order. */
 function richLinks(value: unknown): RichSpan[] {
   const out: RichSpan[] = [];
-  for (const b of toRichText(value)) for (const list of spanRuns(b)) for (const sp of list) if (sp.link) out.push(sp);
+  for (const b of toRichText(value)) for (const list of spanRuns(b)) out.push(...wholeLinks(list));
   return out;
+}
+
+/** Each link among `spans`, once, with all its words: bold or italic on some of them leaves it one link. */
+function wholeLinks(spans: RichSpan[]): RichSpan[] {
+  return linkRuns(spans).flatMap(({ link, spans: run }) => (link ? [{ text: run.map((s) => s.text).join(''), link }] : []));
 }
 
 /**
@@ -4934,8 +5053,8 @@ function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId
   for (const r of Array.isArray(t.rows) ? t.rows : [])
     if (entry(r) && typeof r.id === 'string')
       for (const c of columns)
-        for (const span of cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))
-          if (span.link && isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
+        for (const span of wholeLinks(cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : [])))
+          if (isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
   return out;
 }
 
@@ -5171,6 +5290,8 @@ export interface SectionLinkIssue {
   fragment: string;
   /** The page it goes to, for a link to a section of another page. */
   pageId?: string;
+  /** The entry it goes to, for a link to a place on an entry's page (#6187). */
+  entryId?: string;
   /**
    * For a link a component's design sets, the same in every placement (#6046): that component, the one placed at
    * `nodeId` or one inside its design. The placement has no field for it, so it is changed in the design or met by
@@ -5346,11 +5467,31 @@ export function sectionLinkIssues(
       articleIds.set(key, treeIds(state, [a.article()], new Set(entryIdsOf(hidden, a.collection.settings.id)), !!hidden));
     return articleIds.get(key)!;
   };
+  // An entry's own text, on the pages that show it: its headings' IDs and its places' within a line (#6187).
+  const showsTextOf = parts ? parts.shared('entryShowsText', () => new Map<string, boolean>()) : new Map<string, boolean>();
+  const showsText = (a: (typeof articles)[number]) => {
+    const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
+    if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
+    return showsTextOf.get(key)!;
+  };
+  const textIds = parts ? parts.shared('entryTextIds', () => new Map<string, Set<string>>()) : new Map<string, Set<string>>();
+  const inTextOf = (a: (typeof articles)[number], fragment: string) => {
+    if (!textIds.has(a.entry.id)) textIds.set(a.entry.id, new Set(textPlaces(a.entry.body).map((p) => p.id)));
+    return textIds.get(a.entry.id)!.has(fragment) && showsBody(a.collection, a.article());
+  };
   // The site's own sections and the header's and footer's are on every entry's page; one only the layout has is on
   // the pages of the entries that show it.
   const lacks = (a: (typeof articles)[number], fragment: string, hidden?: boolean) =>
-    !storedIdsOf(a.collection.settings.id, hidden).has(fragment) ||
-    (!entryIdsOf(hidden, a.collection.settings.id).has(fragment) && !idsOnEntry(a, hidden).has(fragment));
+    !inTextOf(a, fragment) &&
+    (!storedIdsOf(a.collection.settings.id, hidden).has(fragment) ||
+      (!entryIdsOf(hidden, a.collection.settings.id).has(fragment) && !idsOnEntry(a, hidden).has(fragment)));
+  /** Whether a link goes to a place its entry's page lacks: one to an entry with no page shows its words alone, or is a draft's to say. */
+  let byEntry: Map<string, (typeof articles)[number]> | undefined;
+  const lackedThere = (link: LinkValue, hidden?: boolean): boolean => {
+    if (link.type !== 'entry' || !link.anchor) return false;
+    const to = (byEntry ??= new Map(articles.map((a) => [a.entry.id, a]))).get(link.target);
+    return !!to && isEntryPath(to.collection, to.entry) && lacks(to, link.anchor, hidden);
+  };
   /** The published entries whose page lacks a section with this ID. */
   const lackingIn = (fragment: string, hidden: boolean | undefined, shown: (collectionId: string) => boolean) =>
     articles.filter((a) => shown(a.collection.settings.id) && lacks(a, fragment, hidden)).map((a) => a.entry.id);
@@ -5368,7 +5509,7 @@ export function sectionLinkIssues(
           showsLinkingField(state, collectionId) ||
           (!!template?.nodes &&
             renderedLinks(state, template, false, true).some(
-              ({ link }) => (link.type === 'page' && !!link.anchor) || link.type === 'anchor'
+              ({ link }) => ((link.type === 'page' || link.type === 'entry') && !!link.anchor) || link.type === 'anchor'
             ))
       );
     }
@@ -5556,6 +5697,8 @@ export function sectionLinkIssues(
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target, hidden).has(link.anchor))
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor, pageId: link.target, ...design };
+      } else if (lackedThere(link, hidden)) {
+        issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor!, entryId: link.target, ...design };
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
@@ -5597,13 +5740,7 @@ export function sectionLinkIssues(
       out.push(issue);
     }
   for (const [issue, ids] of lackingOf) issue.entries = [...ids];
-  // An entry's text: its page has the layout's and the header and footer's sections, and none of a page's.
-  const showsTextOf = parts ? parts.shared('entryShowsText', () => new Map<string, boolean>()) : new Map<string, boolean>();
-  const showsText = (a: (typeof articles)[number]) => {
-    const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
-    if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
-    return showsTextOf.get(key)!;
-  };
+  // An entry's text: its page has its own places, the layout's and the header and footer's sections, and none of a page's.
   // The sizes a collection's layout hides its entries' text at, or may; every size where no element of it shows the text.
   const textHides = new Map<string, ReadonlySet<Size>>();
   const textHiddenAt = (collectionId: string) => {
@@ -5640,6 +5777,8 @@ export function sectionLinkIssues(
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target).has(link.anchor))
           out.push({ owner, nodeId: '', key, label, inText: true, fragment: link.anchor, pageId: link.target });
+      } else if (lackedThere(link)) {
+        out.push({ owner, nodeId: '', key, label, inText: true, fragment: link.anchor!, entryId: link.target });
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         if (lacks(a, fragment)) out.push({ owner, nodeId: '', key, label, inText: true, fragment, entries: [entry.id] });
@@ -5679,7 +5818,7 @@ const publishedEntries = (state: ProjectState) => siteEntries(state).filter((e) 
 function entryTextLinks(body: unknown): Array<{ link: LinkValue; label: string }> {
   const out: Array<{ link: LinkValue; label: string }> = [];
   const spans = (list: unknown) => {
-    for (const s of Array.isArray(list) ? (list as RichSpan[]) : []) {
+    for (const s of Array.isArray(list) ? wholeLinks(list as RichSpan[]) : []) {
       const label = typeof s?.text === 'string' ? s.text.trim() : '';
       if (label && s.link && typeof s.link.type === 'string' && typeof s.link.target === 'string') out.push({ link: s.link, label });
     }
@@ -6157,12 +6296,8 @@ function linksOfSite(state: ProjectState): SiteLink[] {
   return out;
 }
 
-/**
- * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
- * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
- * preview (/winter-stock-preview/)".
- */
-export function describeDraftLink(state: ProjectState, l: DraftLink): string {
+/** Where a draft link is: the page or Header/Footer, and the component holding it there. */
+export function draftLinkPlace(state: ProjectState, l: DraftLink): string {
   const layout = l.owner.kind === 'template' || l.owner.kind === 'archive' ? state.collections[l.owner.id] : undefined;
   const archive = l.owner.kind === 'archive';
   const tree =
@@ -6186,7 +6321,16 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
           ? `${entry.entry.title} (${entry.collection.settings.name})`
           : (state.pages[l.owner.id]?.title ?? 'A page');
   const node = tree?.nodes[l.nodeId];
-  const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
+  return node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
+}
+
+/**
+ * A draft link in words an author can find it by: where it is (the page or Header/Footer, and the component holding
+ * it), the words on it, and the draft it goes to. "Feature cards on Home: “See the winter stock” goes to Winter stock
+ * preview (/winter-stock-preview/)".
+ */
+export function describeDraftLink(state: ProjectState, l: DraftLink): string {
+  const where = draftLinkPlace(state, l);
   const draft = draftTarget(state, l);
   const to = draft ? `${draft.title} (${draft.route}${l.anchor ? `#${l.anchor}` : ''})` : 'a draft page';
   const waiting = scheduledTarget(state, l);

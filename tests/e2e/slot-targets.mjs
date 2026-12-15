@@ -9,7 +9,8 @@
 // refused there live and released there changes nothing; Escape, or letting go back on the grip, changes nothing. The
 // selected Split shows a + inside each empty slot, on that slot's own box (#657): Main's offers an Image and adds a
 // Heading to Main alone; Sidebar's, on Sidebar picked by its box, offers no Image and adds a Paragraph to Sidebar alone;
-// each is one change.
+// each is one change. A component placed as a section goes into Main by a click with Main picked by its box, and by a
+// drag onto that box; dropped beside it, it goes between the page's sections (#6417).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -416,6 +417,64 @@ step('an Image dragged over Sidebar, which takes only text, says so on Sidebar; 
   assert.equal(await dropLabel.count(), 0, 'the drag is over');
   assert.equal((await newest()).id, changes?.id, 'nothing changed');
   assert.deepEqual([await slotOf('main'), await slotOf('sidebar')], [[], []]);
+}
+
+step('a section clicked with Main picked by its box, or dragged onto that box, goes into Main; beside it, between sections (#6417)');
+{
+  const [{ definitionId: shelf }] = await apply(
+    [
+      {
+        type: 'component.upsert',
+        name: 'Shelf',
+        insertAs: 'section',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'section', children: ['words'] },
+          { kind: 'text', id: 'words', tag: 'p', text: 'On the shelf' }
+        ]
+      }
+    ],
+    'Create Shelf'
+  );
+  const tile = panel.locator('.insert-tile.project', { has: win.locator('strong', { hasText: /^Shelf$/ }) });
+  await openInsert();
+  await tile.waitFor();
+  const roots = (await home()).rootIds;
+  const inMain = async () => {
+    await eventually(async () => assert.equal((await slotOf('main')).length, 1, 'Shelf is in Main'));
+    const page = await home();
+    assert.equal(page.nodes[(await slotOf('main'))[0]].definitionId, shelf);
+    assert.deepEqual(page.rootIds, roots, 'and no new section is on the page');
+    await undo();
+    await eventually(async () => assert.deepEqual(await slotOf('main'), []));
+    await marker('main').waitFor();
+  };
+  const box = await pointAt(marker('main'), 0.5, 36);
+  await win.mouse.click(box.x, box.y);
+  await eventually(async () => assert.match(await chip(), /^Main/));
+  await openInsert();
+  await tile.click();
+  await inMain();
+
+  await pickUp(tile);
+  const at = await pointAt(marker('main'), 0.5, 36);
+  await win.mouse.move(at.x, at.y, { steps: 12 });
+  await eventually(async () => assert.match(await dropLabel.innerText(), /Shelf inside Main in Split/));
+  assert.equal(await surface('Main').count(), 1, 'Main is drawn as a place for it');
+  await win.screenshot({ path: join(SHOTS, 'slot-targets-section.png') });
+  await win.mouse.up();
+  await inMain();
+
+  await pickUp(tile);
+  const edge = await pointAt(frame.locator('section').first(), 0.5, 4);
+  await win.mouse.move(edge.x, edge.y, { steps: 12 });
+  await eventually(async () => assert.match(await dropLabel.innerText(), /^Shelf /));
+  assert.doesNotMatch(await dropLabel.innerText(), /inside/, 'off Main, it goes between sections');
+  await win.mouse.up();
+  await eventually(async () => assert.equal((await home()).rootIds.length, roots.length + 1, 'a section of its own'));
+  assert.deepEqual(await slotOf('main'), []);
+  await undo();
+  await eventually(async () => assert.deepEqual((await home()).rootIds, roots));
 }
 
 step('Preview shows no slot placeholder, and no slot address, anywhere on the page');

@@ -1,6 +1,7 @@
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { FIRST_STEPS, headingTarget, type FirstStepId } from '@shared/first-steps';
+import { isReadOnlyCollection } from '@shared/content';
 import { lockedAt } from '@engine/locks';
 import { contentModeChecker } from '@pipeline/content-mode';
 
@@ -25,7 +26,13 @@ export function shownFirstSteps(state: ProjectState, contentMode: boolean, forms
 function rewritable(state: ProjectState): boolean {
   const target = headingTarget(state);
   if (!target) return false;
-  const { pageId, nodeId, prop } = target;
+  const { pageId, nodeId, prop, entry } = target;
+  // A post's title is the post's own, whatever is locked on the page that lists it, unless a sync writes it.
+  if (entry)
+    return (
+      !isReadOnlyCollection(state.collections[entry.collectionId]) &&
+      !contentModeChecker(state)({ type: 'entry.update', ...entry, title: 'Words' })
+    );
   const page = state.pages[pageId];
   if (lockedAt(page, nodeId)) return false;
   const owner = { kind: 'page', id: pageId } as const;

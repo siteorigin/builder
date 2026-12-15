@@ -57,11 +57,12 @@ import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { placeOn, readPlaces } from './lib/page-place';
+import { readCarriedAlts } from './lib/carried-alts';
 import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
-import { canvasCommandKey, isCursorChatKey } from '@shared/shortcuts';
+import { canvasCommandKey, hasCommandModifier, isCursorChatKey } from '@shared/shortcuts';
 import { followLive, syncPresence } from './lib/live-host';
 import { followRemote, showsRemotePreview, syncRemotePresence } from './lib/remote-session';
 import { syncElementLock } from './lib/element-lock';
@@ -412,7 +413,7 @@ export function App() {
         // The post's page in Live (#5505): Save from it saves the post, the text being typed there handed back first, as
         // from text typed on the canvas. Its other keys are the page's.
         if (document.activeElement?.closest('.post-live-page')) {
-          if ((k.meta || k.ctrl) && !k.shift && !k.alt && k.key.toLowerCase() === 's' && !getState().leaving)
+          if (hasCommandModifier(k, api.platform === 'darwin') && !k.shift && !k.alt && k.key.toLowerCase() === 's' && !getState().leaving)
             editorModule()?.handleShortcut(k.key, true, false, false, !!k.repeat);
           return;
         }
@@ -437,8 +438,10 @@ export function App() {
           return;
         }
         const askAi = isAskAiKey(k);
-        if (forwardedKeyRuns(historyContext(), k.key, k.meta || k.ctrl, askAi))
-          editor?.handleShortcut(k.key, k.meta || k.ctrl, k.shift, askAi, !!k.repeat);
+        const mod = hasCommandModifier(k, api.platform === 'darwin');
+        // A chord that holds no command modifier (a Mac's Control) is the page's, never a bare key of the editor's.
+        if (!mod && (k.meta || k.ctrl)) return;
+        if (forwardedKeyRuns(historyContext(), k.key, mod, askAi)) editor?.handleShortcut(k.key, mod, k.shift, askAi, !!k.repeat);
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
@@ -664,6 +667,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
       : [],
     // Alt text checks left unfinished when the project closed are offered again (#1864).
     altReviews,
+    // So are the Inspector's checks of a description kept from the picture it replaced (#6482).
+    carriedAlts: readCarriedAlts(snap.state, local.carriedAlts),
     // An Undo belongs to the project its keep was made in.
     sampleKeep: null,
     sampleReview: null,
@@ -739,6 +744,8 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'history' ||
     // Delete pages, whose pages were chosen in one opening (#4654).
     kind === 'delete-pages' ||
+    // Make draft, asked about a page of one opening (#6500).
+    kind === 'draft-page' ||
     // Write suggested alt text, whose run is one opening's and ends with it (#4266).
     kind === 'alt-run' ||
     // Contributor links, whose links and requests are one opening's (#4344), and the Review Inbox (#4345).

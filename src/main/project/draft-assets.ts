@@ -36,7 +36,7 @@ async function allFolders(dir: string): Promise<string[]> {
 }
 
 /** Whether any part of `rel` below `root` that is there is a link: a file is never moved, compared or removed through one. */
-async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
+export async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
   let at = root;
   for (const part of rel.split('/')) {
     const st = await fs.lstat((at = join(at, part))).catch(() => null);

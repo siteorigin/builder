@@ -189,6 +189,46 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(unwrittenApacheRules(s)).toEqual([]);
   });
 
+  it('keeps the visitor’s query ahead of the section a redirect leads to, through mod_rewrite (#6496)', () => {
+    const s = run(
+      withRedirects(site(), [
+        { from: '/guide/', to: '/contact/#visits' },
+        { from: '/rates.pdf', to: '/about/#visits', temporary: true },
+        { from: '/kiln/', to: '/お知らせ/#a%20x%25' },
+        // A destination that names its own query replaces the visitor's, another site's drops it, and a plain move keeps it: mod_alias alone answers them.
+        { from: '/enquire/', to: '/contact/?ref=old#form' },
+        { from: '/catalogue/', to: 'https://shop.example.com/#print' },
+        { from: '/team/', to: '/about/' },
+        // mod_rewrite would drop a section's final & as the end of the query.
+        { from: '/ampersand/', to: '/contact/#a&' },
+        // OpenLiteSpeed would send an escape in the destination decoded.
+        { from: '/news/', to: '/contact/#a%20b' }
+      ]),
+      { type: 'site.update', baseUrl: 'https://example.com/studio.v2' }
+    );
+    const text = generateHtaccess(s)!;
+    const block = text.slice(text.indexOf("# Old addresses that lead to a section of a page, sent on with the visitor's query"));
+    expect(block.slice(block.indexOf('\n') + 1, block.indexOf('</IfModule>') + '</IfModule>'.length)).toBe(
+      [
+        '<IfModule mod_rewrite.c>',
+        '  RewriteCond %{REQUEST_URI} "^/studio[.]v2/guide/?$"',
+        '  RewriteCond %{THE_REQUEST} "!%3f" [NC]',
+        '  RewriteRule ^ "/studio.v2/contact/?%{QUERY_STRING}#visits" [R=301,NE,L]',
+        '  RewriteCond %{REQUEST_URI} "^/studio[.]v2/rates[.]pdf$"',
+        '  RewriteCond %{THE_REQUEST} "!%3f" [NC]',
+        '  RewriteRule ^ "/studio.v2/about/?%{QUERY_STRING}#visits" [R=302,NE,L]',
+        '</IfModule>'
+      ].join('\n')
+    );
+    // Ahead of the RedirectMatch rules, which mod_alias answers only when mod_rewrite hasn't: on a server without it.
+    expect(text.indexOf('RewriteCond')).toBeLessThan(text.indexOf('RedirectMatch'));
+    expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/guide/?$" "/studio.v2/contact/?#visits"\n');
+    expect(text.match(/RewriteRule \^ .*/g)).toHaveLength(2);
+    expect(text).toContain('  RedirectMatch 301 "^/studio[.]v2/kiln/?$" "/studio.v2/お知らせ/?#a%20x%25"\n');
+    // A site that keeps no such redirect gets no such block.
+    expect(generateHtaccess(site())).not.toContain('RewriteCond');
+  });
+
   it('leaves out a rule Apache would send elsewhere, and names it in the export notes and Project health', () => {
     const s = withRedirects(site(), [
       { from: '/team/', to: '/about/' },

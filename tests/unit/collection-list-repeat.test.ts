@@ -5,7 +5,7 @@
  * and none at all for an entry with none. A record's default layout shows a list field without being wired by hand.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import type { AssetRecord, GraphNode, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type { AssetRecord, GraphNode, ListFieldSchema, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -15,7 +15,8 @@ import { loopProblem } from '@engine/collection-sources';
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { materializeTemplate } from '@generator/entry-template';
-import { insertOps } from '@shared/insert-at';
+import { insertOps, specPlace } from '@shared/insert-at';
+import { insertSelection } from '@shared/insert-ops';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -290,56 +291,129 @@ describe('a repeat over an entry’s list field', () => {
     expect(JSON.stringify(c.settings.template)).toBe(before);
   });
 
-  it('is inserted from the Insert panel as a list of the entry’s rows, each showing its title cell', () => {
+  it('is inserted from the Insert panel as a headed list of the entry’s rows, like the default layout’s', () => {
     const s = studio();
     const root = s.collections.services.settings.template.rootIds[0];
-    const ops = insertOps(
-      { owner: SERVICES, parentId: root },
-      { primitive: 'stack', rows: { field: 'field.faqs', title: 'question' } },
-      'element'
-    );
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
+    const ops = insertOps({ owner: SERVICES, parentId: root }, spec, 'element', 'n_faqs');
     const after = run(s, ...ops);
     const nodes = after.collections.services.settings.template.nodes;
-    const repeat = Object.values(nodes).find(
-      (n) => n.kind === 'repeat' && !Object.hasOwn(s.collections.services.settings.template.nodes, n.id)
-    ) as RepeatNode;
+    const at = (id: string) => nodes[id] as unknown as Record<string, unknown> & { children: string[] };
+    // A block named for the list, inside the place it was asked for, shown only on an entry with rows.
+    const block = at('n_faqs');
+    expect((nodes[root] as { children: string[] }).children).toContain('n_faqs');
+    expect(block).toMatchObject({ name: 'Questions', when: { $entry: 'field.faqs' } });
+    // Its heading names the list; then a `ul` repeating the rows as `li`s.
+    const [heading, list] = block.children.map(at);
+    expect(heading).toMatchObject({ kind: 'text', tag: 'h2', text: 'Questions' });
+    expect(list).toMatchObject({ tag: 'ul' });
+    const repeat = at(list.children[0]) as unknown as RepeatNode;
     expect(repeat.list).toEqual({ $entry: 'field.faqs' });
-    expect(nodes[repeat.children[0]]).toMatchObject({ text: { $item: 'question' }, when: { $item: 'question' } });
+    const row = at(repeat.children[0]);
+    expect(row).toMatchObject({ tag: 'li', name: 'Question' });
+    // Each row: its title as its heading, then the rest of its cells (a recording only with a player to play it).
+    const cells = row.children.map(at);
+    expect(cells[0]).toMatchObject({ kind: 'text', tag: 'h3', text: { $item: 'question' }, when: { $item: 'question' } });
+    expect(cells.map((c) => c.when)).toEqual(['question', 'answer', 'level', 'free', 'photo', 'guide'].map((cell) => ({ $item: cell })));
     expect(errors(after)).toEqual([]);
-    // It goes where it was asked, in a Stack that hides on an entry with no rows.
-    const stack = Object.values(nodes).find((n) => (n as { children?: string[] }).children?.includes(repeat.id))!;
-    expect((nodes[root] as { children: string[] }).children).toContain(stack.id);
-    expect(stack).toMatchObject({ collapseEmpty: true });
+    // The next element inserted goes in every row.
+    expect(insertSelection(ops, 'n_faqs')).toBe(row.id);
     const c = after.collections.services;
     expect((materializeTemplate(after, c, c.entries.en_plaster, {}).nodes[root] as { children: string[] }).children).not.toContain(
-      stack.id
+      'n_faqs'
     );
-    expect((materializeTemplate(after, c, c.entries.en_paint, {}).nodes[root] as { children: string[] }).children).toContain(stack.id);
-    // A list of pictures alone starts with its picture.
-    const pics = run(s, {
+    expect((materializeTemplate(after, c, c.entries.en_paint, {}).nodes[root] as { children: string[] }).children).toContain('n_faqs');
+    // With the theme's player, a recording plays in it, titled with the cell's name rather than the theme's sample.
+    const played = insertOps(
+      { owner: SERVICES, parentId: root },
+      { ...spec, rows: { ...spec.rows, player: { componentId: 'block.audio', title: true, artist: true } } },
+      'element'
+    );
+    expect(played).toContainEqual(
+      expect.objectContaining({ type: 'node.insert', componentId: 'block.audio', props: { title: 'Clip', artist: '' } })
+    );
+    expect(played).toContainEqual(
+      expect.objectContaining({ type: 'node.setBinding', field: 'prop', prop: 'audio', binding: { $item: 'clip' } })
+    );
+  });
+
+  it('lays a list of single values out as plain rows, and a list of pictures as pictures', () => {
+    const s = run(studio(), {
       type: 'collection.update',
       collectionId: 'services',
       fields: {
         faqs: FAQ,
         note: { type: 'string', label: 'Note' },
+        times: { type: 'list', label: 'Times', titleField: 'value', fields: { value: { type: 'string', label: 'Value' } } },
         shots: { type: 'list', label: 'Shots', fields: { shot: { type: 'image', label: 'Shot' } } }
       }
     } as unknown as EditOperation);
-    const withPics = run(
-      pics,
-      ...insertOps(
-        { owner: SERVICES, parentId: pics.collections.services.settings.template.rootIds[0] },
-        { primitive: 'stack', rows: { field: 'field.shots', image: 'shot' } },
-        'element'
-      )
+    const fields = s.collections.services.settings.fields as Record<string, ListFieldSchema>;
+    const root = s.collections.services.settings.template.rootIds[0];
+    const rowOf = (field: string, id: string) => {
+      const after = run(
+        s,
+        ...insertOps(
+          { owner: SERVICES, parentId: root },
+          { primitive: 'stack', rows: { field: `field.${field}`, list: fields[field] } },
+          'element',
+          id
+        )
+      );
+      const nodes = after.collections.services.settings.template.nodes as Record<string, GraphNode & { children?: string[] }>;
+      const repeat = Object.values(nodes).find(
+        (n) =>
+          n.kind === 'repeat' &&
+          (n as RepeatNode).list &&
+          (n as RepeatNode & { list: { $entry?: string } }).list.$entry === `field.${field}`
+      )!;
+      expect(errors(after)).toEqual([]);
+      return (nodes[repeat.children![0]].children ?? []).map((id) => nodes[id] as unknown as Record<string, unknown>);
+    };
+    // A value alone is the row's text at body size, never a heading, even when the list names it its title.
+    expect(rowOf('times', 'n_times')).toEqual([expect.objectContaining({ kind: 'text', tag: 'p', text: { $item: 'value' } })]);
+    expect(rowOf('shots', 'n_shots')).toEqual([
+      expect.objectContaining({ kind: 'image', image: { $item: 'shot' }, when: { $item: 'shot' } })
+    ]);
+  });
+
+  it('starts a list on a layout’s top level in the page’s gutter and reading column, with only the site’s styles', () => {
+    const s = studio();
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
+    const ops = insertOps({ owner: SERVICES, parentId: null }, spec, 'element', 'n_top');
+    const after = run(s, ...ops);
+    const nodes = after.collections.services.settings.template.nodes as Record<string, GraphNode & { children?: string[] }>;
+    expect(nodes.n_top.styles?.base).toMatchObject({ paddingInline: { token: 'container.gutter' } });
+    const column = nodes[nodes.n_top.children![0]];
+    expect(column).toMatchObject({ name: 'Reading column' });
+    expect(column.styles?.base).toMatchObject({ maxWidth: { token: 'container.reading' }, marginInline: 'auto' });
+    // A theme without a style the list asks for: the list leaves that style out rather than naming it.
+    const bare = insertOps(
+      { owner: SERVICES, parentId: null },
+      { ...spec, rows: { ...spec.rows, tokens: ['space.sm'] } },
+      'element',
+      'n_bare'
     );
-    const picNodes = withPics.collections.services.settings.template.nodes;
-    const picRepeat = Object.values(picNodes).find(
-      (n) => n.kind === 'repeat' && !Object.hasOwn(pics.collections.services.settings.template.nodes, n.id)
-    ) as RepeatNode;
-    expect(picRepeat.list).toEqual({ $entry: 'field.shots' });
-    expect(picNodes[picRepeat.children[0]]).toMatchObject({ kind: 'image', image: { $item: 'shot' }, when: { $item: 'shot' } });
-    expect(errors(withPics)).toEqual([]);
+    const band = bare.find((op) => op.type === 'node.insert' && op.newNodeId === 'n_bare') as { startStyles?: { base?: object } };
+    expect(band.startStyles?.base).toEqual({ layout: 'stack' });
+  });
+
+  it('puts a second list beside the first, whatever part of the first is selected', () => {
+    const s = studio();
+    const spec = { primitive: 'stack' as const, rows: { field: 'field.faqs', list: FAQ as unknown as ListFieldSchema } };
+    const after = run(s, ...insertOps({ owner: SERVICES, parentId: null }, spec, 'element', 'n_first'));
+    const tree = after.collections.services.settings.template;
+    const nodes = tree.nodes as Record<string, GraphNode & { children?: string[] }>;
+    const index = tree.rootIds.indexOf('n_first');
+    const column = nodes.n_first.children![0];
+    const [heading, list] = nodes[column].children!;
+    const row = nodes[nodes[list].children![0]].children![0];
+    for (const parentId of ['n_first', column, list, row])
+      expect(specPlace(after, { owner: SERVICES, parentId }, spec)).toMatchObject({ parentId: null, index: index + 1 });
+    expect(specPlace(after, { owner: SERVICES, parentId: column, index: 1 }, spec)).toMatchObject({ parentId: null, index: index + 1 });
+    // Anything else still goes where it was asked.
+    expect(specPlace(after, { owner: SERVICES, parentId: row }, { primitive: 'paragraph' })).toMatchObject({ parentId: row });
+    expect(heading).toBeTruthy();
   });
 
   it('keeps the editor’s node IDs in the preview so a row’s element can be selected', () => {
@@ -390,6 +464,22 @@ describe('a record’s default layout and a list field', () => {
     const plaster = await page(files, 'plastering');
     expect(plaster).not.toContain('What does painting cost?');
     expect(plaster).not.toMatch(/<h2[^>]*>Questions<\/h2>/);
+  });
+
+  it('shows a list of single values as plain rows, not a run of headings', () => {
+    const s = run(createStarterState('business', 'Harbour Studio', false), {
+      type: 'collection.create',
+      collectionId: 'services',
+      kind: 'structured',
+      route: '/services/',
+      fields: { times: { type: 'list', label: 'Times', titleField: 'value', fields: { value: { type: 'string', label: 'Value' } } } }
+    } as unknown as EditOperation);
+    const tree = s.collections.services.settings.template;
+    const repeat = Object.values(tree.nodes).find((n) => n.kind === 'repeat') as RepeatNode;
+    const row = tree.nodes[repeat.children[0]] as { children: string[] };
+    expect(row.children.map((id) => tree.nodes[id])).toEqual([
+      expect.objectContaining({ kind: 'text', tag: 'p', text: { $item: 'value' } })
+    ]);
   });
 
   it('gains a list field’s block when one is added to a collection whose layout is still its default', () => {

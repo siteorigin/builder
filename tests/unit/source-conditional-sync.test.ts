@@ -417,6 +417,26 @@ describe('a conditional sync of a project', () => {
     expect(same).toMatchObject({ ok: true, unchanged: 2, cache: { etag: ETAG, basis: cache.basis } });
   });
 
+  it('reads the source whole to confirm that it sent no records, and lands what it sends then (#6231)', async () => {
+    const { s, deps, asked, answers } = await setup();
+    answers.push(async () => ({ records: people, images: [], validators: { etag: ETAG } }));
+    const first = await syncSource(deps, 'people');
+    const cache = (first.ok && first.cache) as SourceSyncCache;
+    answers.push(async () => ({ records: [], images: [] }));
+    const held = await syncSource({ ...deps, cache }, 'people');
+    expect(held).toMatchObject({ ok: false, code: 'no-records', withdrawal: { entries: 2 } });
+    expect(asked[1].conditional).toEqual({ etag: ETAG });
+    const allow = !held.ok ? held.withdrawal!.token : '';
+    // Back by the time it is confirmed: synced as they are, none of them taken offline.
+    answers.push(async () => ({ records: people, images: [] }));
+    expect(await syncSource({ ...deps, cache, allow }, 'people')).toMatchObject({ ok: true, unchanged: 2, unpublished: 0 });
+    answers.push(async () => ({ records: [], images: [] }));
+    expect(await syncSource({ ...deps, cache, allow }, 'people')).toMatchObject({ ok: true, unpublished: 2 });
+    expect(asked[2].conditional).toBeUndefined();
+    expect(asked[3].conditional).toBeUndefined();
+    expect(Object.values(s.state.collections.team.entries).every((e) => e.draft)).toBe(true);
+  });
+
   it('keeps no validators after a sync that left a picture out, so the next reads the source whole and tries it again (#5636)', async () => {
     const { s, deps, asked, answers } = await setup();
     answers.push(async () => ({ records: people, images: [], validators: { etag: ETAG } }));

@@ -1,7 +1,8 @@
 import type { Catalog } from '@shared/i18n/types';
 
 /**
- * The native dialogs the main process asks itself (index.ts, recovery-page.ts, controller/lifecycle.ts), in English.
+ * The native dialogs the main process asks itself (index.ts, recovery-page.ts, controller/chosen-project.ts,
+ * controller/unpacking.ts), in English.
  * A feature's own choosers say its words, and follow when that feature's copy is translated.
  */
 export default {

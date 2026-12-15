@@ -2,7 +2,7 @@
 import type { GraphNode, ProjectState } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { SHELL_PARTS, partsShown, type ShellPart } from '@shared/page-shell';
-import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
+import { collectionIndexAt, previewedEntry, publishedEntryAt } from '@shared/inspect-target';
 import { hasArchiveLayout } from '@shared/archives';
 import { normalizeRoute } from '@shared/routes';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
@@ -35,7 +35,8 @@ const fileOf = (state: ProjectState, assetId: string) => {
 
 /**
  * What a check of `key` loads and measures: a page, by its ID, a published collection entry's page, by its address
- * (#2738), or a collection's index, by its address (#2850). `route`: the address the preview serves it at; `ctx`: how
+ * (#2738), an entry's page in the preview, by the entry's ID, a draft's too (#6369), or a collection's index, by its
+ * address (#2850). `route`: the address the preview serves it at; `ctx`: how
  * the generator marks the nodes of the tree it shows (`page:<id>`; `template:<collection id>` for an entry, whose page
  * is its collection's entry layout made into that entry's, as the generator writes it; `archive:<collection id>` for an
  * index, whose own layout is its tree, or none with the ready-made cards); `parts`: the shared header and footer it shows.
@@ -53,7 +54,7 @@ export function measuredTree(state: ProjectState | undefined, key: string): Meas
     const page = state.pages[key];
     return { route: page.route, ctx: `page:${key}`, tree: page, parts: partsShown(page) };
   }
-  const found = publishedEntryAt(state, key);
+  const found = publishedEntryAt(state, key) ?? previewedEntry(state, key);
   if (!found) {
     const index = collectionIndexAt(state, key);
     if (!index) return null;

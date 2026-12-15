@@ -217,6 +217,61 @@ describe('the handover section of an exported README', () => {
     for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
   });
 
+  it('lists OpenPanel when added, without its client ID (#5761)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('OpenPanel');
+    s.site.integrations = { openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- OpenPanel: the service’s own account holds the data\n');
+    expect(text).not.toContain('3f2a9c1e');
+  });
+
+  it('lists Vemetric when added, without its token (#5763)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Vemetric');
+    s.site.integrations = { vemetric: { token: 'AbCdEf0123456789' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Vemetric: the service’s own account holds the data\n');
+    expect(text).not.toContain('AbCdEf0123456789');
+  });
+
+  it('lists Seline when added, without its token (#5762)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Seline');
+    s.site.integrations = { seline: { token: '0a1b2c3d4e5f6a7' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Seline: the service’s own account holds the data\n');
+    expect(text).not.toContain('0a1b2c3d4e5f6a7');
+  });
+
+  it('lists Clicky when added, with its cookies, without its site ID (#5764)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Clicky');
+    s.site.integrations = { clicky: { siteId: '101234567' } };
+    const line = '- Clicky: the service’s own account holds the data; it uses cookies unless visitor privacy is on in its own preferences';
+    expect(projectHandover(s, trees(s))).toContain(`${line}\n`);
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain(`${line}; it sets cookies, and loads only after a visitor agrees\n`);
+    expect(text).not.toContain('101234567');
+  });
+
+  it('lists Cabin Analytics when added (#5758)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Cabin');
+    s.site.integrations = { cabin: {} };
+    expect(projectHandover(s, trees(s))).toContain('- Cabin Analytics: the service’s own account holds the data\n');
+  });
+
+  it('lists Swetrix when added, without its project ID (#5760)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Swetrix');
+    s.site.integrations = { swetrix: { projectId: 'WvZCYTrOPzSK' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Swetrix: the service’s own account holds the data\n');
+    expect(text).not.toContain('WvZCYTrOPzSK');
+  });
+
   it('lists Ahrefs Web Analytics when added, without its key (#5757)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('Ahrefs');
@@ -371,6 +426,41 @@ describe('the handover section of an exported README', () => {
       '- TikTok Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent, for the site’s TikTok ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
     );
     expect(projectHandover(s, trees(s))).not.toContain('C4A1B2C3D4E5F6G7H8I9');
+  });
+
+  it('says the LinkedIn Insight Tag records pages and clicks, sets cookies for advertising and waits for Marketing, without its IDs (#5788)', () => {
+    const s = handoverSite();
+    s.site.integrations = { linkedinInsight: { partnerId: '1234567', conversionId: '87654321' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- LinkedIn Insight Tag:'));
+    expect(line()).toBe(
+      '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- LinkedIn Insight Tag: the service’s own account holds the data; it records the pages visitors see and what they click, and can count each form sent as a conversion, for the site’s LinkedIn ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toMatch(/1234567|87654321/);
+  });
+
+  it('says the Meta Pixel records pages and forms, sets cookies for advertising and waits for Marketing, without its ID (#5787)', () => {
+    const s = handoverSite();
+    s.site.integrations = { metaPixel: { pixelId: '1234567890123456' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- Meta Pixel:'));
+    expect(line()).toBe(
+      '- Meta Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- Meta Pixel: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Facebook and Instagram ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toContain('1234567890123456');
   });
 
   it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {

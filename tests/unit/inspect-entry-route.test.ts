@@ -11,7 +11,8 @@ import { applyOperations } from '@pipeline/apply';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
-import { publishedEntryAt } from '@shared/inspect-target';
+import { previewedEntry, publishedEntryAt } from '@shared/inspect-target';
+import { NOT_CAUGHT_UP, NO_SUCH_PAGE, inspectLayoutPage, type LayoutLoad } from '../../src/main/layout-inspection';
 import { elsewhere, measuredTree, missingImages, missingSections, staleImages } from '../../src/shared/inspect-check';
 
 const asset = (id: string, file: string): EditOperation =>
@@ -106,6 +107,84 @@ describe("a published collection entry's page", () => {
     expect(activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: ROUTE, viewport: 'phone' }) }, { state: s })).toBe(
       'Checking Hannah Wells at phone width'
     );
+  });
+
+  it('is measured for Project health by its ID, a draft included, at the address it has then (#6369)', async () => {
+    let s = site();
+    expect(previewedEntry(s, 'en_hannah')?.route).toBe(ROUTE);
+    expect(previewedEntry(s, 'en_nobody')).toBeNull();
+    expect(measuredTree(s, 'en_hannah')).toEqual(measuredTree(s, ROUTE));
+    expect(measuredTree(s, 'en_omar')).toMatchObject({ route: '/about/team/omar-reyes/', ctx: 'template:team' });
+    // The AI's check still takes no entry by its ID.
+    const ai = hostFor(s);
+    expect((await executeTool('inspect_layout', JSON.stringify({ pageId: 'en_omar', viewport: 'phone' }), ai.host, 'c1')).ok).toBe(false);
+    expect(ai.asked).toEqual([]);
+
+    const loads: LayoutLoad[] = [];
+    const inspect = (report: (l: LayoutLoad) => unknown) =>
+      inspectLayoutPage(
+        { requestId: 'r1', pageId: 'en_omar', width: 390 },
+        {
+          state: () => s,
+          preview: () => 'http://127.0.0.1:5173',
+          scheme: () => undefined,
+          pause: async () => undefined,
+          load: async (_attempt, prepare) => {
+            const l = prepare();
+            if ('answer' in l) return l.answer;
+            loads.push(l);
+            return report(l);
+          }
+        }
+      );
+    const shown = (l: LayoutLoad) => ({
+      issues: [],
+      path: new URL(l.url).pathname,
+      sections: measuredTree(s, 'en_omar')!.tree.rootIds.map((id) => `template:team|${id}`)
+    });
+    expect(await inspect(shown)).toMatchObject({ issues: [] });
+    expect(loads.map((l) => l.url)).toEqual(['http://127.0.0.1:5173/about/team/omar-reyes/']);
+    // Another entry's page is never taken for it.
+    expect(await inspect((l) => ({ ...shown(l), path: ROUTE }))).toHaveProperty('error');
+    // Moved between the two loads: what the preview serves at its new address may still be another entry's page.
+    const before = s;
+    expect(
+      await inspect((l) => {
+        if (s !== before) return shown(l);
+        s = applyOperations(s, [{ type: 'entry.update', collectionId: 'team', entryId: 'en_omar', slug: 'omar' }] as EditOperation[]).state;
+        return { ...shown(l), path: new URL(l.url).pathname };
+      })
+    ).toEqual({ error: NOT_CAUGHT_UP });
+    expect(loads.at(-1)!.url).toBe('http://127.0.0.1:5173/about/team/omar/');
+    // Moved before the first load, while it waited for the preview: measured at its new address.
+    let moved = false;
+    const waited = await inspectLayoutPage(
+      { requestId: 'r2', pageId: 'en_omar', width: 390 },
+      {
+        state: () => s,
+        preview: () => 'http://127.0.0.1:5173',
+        scheme: () => undefined,
+        pause: async () => undefined,
+        load: async (_attempt, prepare) => {
+          prepare();
+          if (!moved)
+            s = applyOperations(s, [
+              { type: 'entry.update', collectionId: 'team', entryId: 'en_omar', slug: 'omar-r' }
+            ] as EditOperation[]).state;
+          moved = true;
+          return shown(prepare() as LayoutLoad);
+        }
+      }
+    );
+    expect(waited).toMatchObject({ issues: [], path: '/about/team/omar-r/' });
+    // Deleted while it was measured: not a clean page.
+    expect(
+      await inspect((l) => {
+        const report = shown(l);
+        s = applyOperations(s, [{ type: 'entry.remove', collectionId: 'team', entryId: 'en_omar' }] as EditOperation[]).state;
+        return report;
+      })
+    ).toEqual({ error: NO_SUCH_PAGE });
   });
 
   it("takes refs to the collection's entry layout, and refuses another collection's", async () => {

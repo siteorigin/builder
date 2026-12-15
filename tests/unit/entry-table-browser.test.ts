@@ -720,6 +720,385 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('tableShown')).toBeNull();
   });
 
+  /** The sheet, its row's way in and title, and the cell with focus, where they are drawn now. */
+  const across = (entry: string) =>
+    page.evaluate((entry) => {
+      const d = (
+        globalThis as unknown as {
+          document: { querySelector(s: string): { getBoundingClientRect(): { left: number; right: number } } | null };
+        }
+      ).document;
+      const box = (s: string) => {
+        const r = d.querySelector(s)?.getBoundingClientRect();
+        return r ? { left: Math.round(r.left), right: Math.round(r.right) } : null;
+      };
+      const wrap = d.querySelector('.entry-table-wrap') as unknown as { scrollLeft: number; scrollWidth: number; clientWidth: number };
+      const active = (
+        d as unknown as { activeElement: { closest(s: string): { getBoundingClientRect(): { left: number; right: number } } | null } }
+      ).activeElement;
+      const at = active?.closest('[data-col]')?.getBoundingClientRect();
+      return {
+        scrolled: wrap.scrollLeft,
+        wider: wrap.scrollWidth > wrap.clientWidth,
+        wrap: box('.entry-table-wrap'),
+        open: box(`tr[data-entry="${entry}"] > [data-col="0"]`),
+        title: box(`tr[data-entry="${entry}"] > [data-col="1"]`),
+        focus: at ? { left: Math.round(at.left), right: Math.round(at.right) } : null
+      };
+    }, entry);
+  /** A sheet narrower than its columns, as a window of 1100 pixels leaves it. */
+  const narrow = () => page.addStyleTag({ content: '#root, #writer { width: 560px; }' });
+
+  it('keeps each row’s way in and title in view as the table scrolls across, the cell moved to beside them (#5723)', async () => {
+    await narrow();
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    const lead = await colOf('Lead');
+    await cell(ORDER[4], role).focus();
+    await page.keyboard.press('End');
+    await expect.poll(focused).toEqual({ entry: ORDER[4], col: lead, editor: false });
+    await frames();
+    const end = await across(ORDER[4]);
+    expect(end.wider).toBe(true);
+    expect(end.scrolled).toBeGreaterThan(0);
+    // The way in and the title stay at the sheet's start, side by side, wherever it is scrolled to.
+    expect(Math.abs(end.open!.left - end.wrap!.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(end.title!.left - end.open!.right)).toBeLessThanOrEqual(1);
+    // The cell moved to is drawn beside them, never under them.
+    expect(end.focus!.left).toBeGreaterThanOrEqual(end.title!.right - 1);
+    expect(end.focus!.right).toBeLessThanOrEqual(end.wrap!.right + 1);
+    // Back across: each cell moved to comes out from under the title, not behind it.
+    for (let col = lead - 1; col >= 2; col--) {
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(focused).toEqual({ entry: ORDER[4], col, editor: false });
+      await frames();
+      const at = await across(ORDER[4]);
+      expect(at.focus!.left).toBeGreaterThanOrEqual(at.title!.right - 1);
+    }
+    // The row with the cell being worked on is marked across the sheet, its title included.
+    expect(await page.locator(`tr[data-entry="${ORDER[4]}"]`).getAttribute('class')).toMatch(/\bcurrent\b/);
+    expect(await page.locator('tr.current').count()).toBe(1);
+    // Drawn so: its pinned title tinted apart from the next row's.
+    const paint = (entry: string) =>
+      cell(entry, 1).evaluate(
+        (td) =>
+          (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundImage: string } }).getComputedStyle(td).backgroundImage
+      );
+    expect(await paint(ORDER[4])).not.toBe(await paint(ORDER[5]));
+    // Under the pointer, its title keeps the tint.
+    const tinted = await paint(ORDER[4]);
+    await cell(ORDER[4], 1).hover();
+    expect(await paint(ORDER[4])).toBe(tinted);
+    // And across the rest of the row.
+    const tint = (entry: string) =>
+      cell(entry, role).evaluate(
+        (td) =>
+          (globalThis as unknown as { getComputedStyle(e: unknown): { backgroundColor: string } }).getComputedStyle(td).backgroundColor
+      );
+    await page.mouse.move(0, 0);
+    expect(await tint(ORDER[4])).not.toBe(await tint(ORDER[5]));
+    // Being changed, the row keeps its title in view too.
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toEqual({ entry: ORDER[4], col: lead - 1, editor: true });
+    await frames();
+    const editing = await across(ORDER[4]);
+    expect(editing.focus!.left).toBeGreaterThanOrEqual(editing.title!.right - 1);
+    expect(Math.abs(editing.open!.left - editing.wrap!.left)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    // Narrower than the title and a wide cell together: the cell is shown from its start, beside the title.
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await frames();
+    await cell(ORDER[4], lead).focus();
+    for (let col = lead - 1; col >= role; col--) {
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(focused).toEqual({ entry: ORDER[4], col, editor: false });
+      await frames();
+      const at = await across(ORDER[4]);
+      expect(at.focus!.left).toBeGreaterThanOrEqual(at.title!.right - 1);
+    }
+    expect((await across(ORDER[4])).focus!.right).toBeGreaterThan((await across(ORDER[4])).wrap!.right);
+  });
+
+  it('comes back from an entry opened in a cell to that cell, scrolled across as it was (#5723)', async () => {
+    await narrow();
+    // Synced: every cell is only read here, so Enter on one opens its entry.
+    await mount(team(true));
+    await toTable();
+    const lead = await colOf('Lead');
+    await cell(ORDER[6], 2).focus();
+    await page.keyboard.press('End');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead, editor: false });
+    await frames();
+    // One cell back, the sheet still scrolled to its end: an offset focusing that cell afresh would not scroll it to.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead - 1, editor: false });
+    await frames();
+    const left = await across(ORDER[6]);
+    const before = left.scrolled;
+    expect(before).toBeGreaterThan(0);
+    expect(left.focus!.right).toBeLessThan(left.wrap!.right - 50);
+    expect(left.focus!.left).toBeGreaterThanOrEqual(left.title!.right - 1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('post')).toBe(ORDER[6]);
+    await page.locator('.post-crumbs button', { hasText: 'Team' }).click();
+    await grid().waitFor();
+    await expect.poll(() => so('post')).toBeNull();
+    // On the cell it was left from, scrolled across to it, the row's title still beside it.
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead - 1, editor: false });
+    await frames();
+    const after = await across(ORDER[6]);
+    expect(after.scrolled).toBe(before);
+    expect(Math.abs(after.open!.left - after.wrap!.left)).toBeLessThanOrEqual(1);
+    expect(after.focus!.left).toBeGreaterThanOrEqual(after.title!.right - 1);
+    expect(after.focus!.right).toBeLessThanOrEqual(after.wrap!.right + 1);
+    expect(await page.locator(`tr[data-entry="${ORDER[6]}"]`).getAttribute('class')).toMatch(/\bcurrent\b/);
+    // The keyboard carries on from there.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead - 2, editor: false });
+    // The sheet narrowed while the entry is open: the cell it comes back to is brought into view beside the title.
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead - 1, editor: false });
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('post')).toBe(ORDER[6]);
+    // Still room for the cell beside the title, which shows it whole (narrower, it is shown from its start).
+    await page.addStyleTag({ content: '#root, #writer { width: 480px; }' });
+    await page.locator('.post-crumbs button', { hasText: 'Team' }).click();
+    await grid().waitFor();
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: lead - 1, editor: false });
+    await frames();
+    const narrowed = await across(ORDER[6]);
+    expect(narrowed.focus!.left).toBeGreaterThanOrEqual(narrowed.title!.right - 1);
+    expect(narrowed.focus!.right).toBeLessThanOrEqual(narrowed.wrap!.right + 1);
+  });
+
+  it('comes back to a wide cell scrolled across to read the rest of it, and pins only the way in when there is no room (#5723)', async () => {
+    // Room beside the pins for less than Role is wide.
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await mount(team(true));
+    await toTable();
+    const role = await colOf('Role');
+    await cell(ORDER[6], role).focus();
+    await frames();
+    // Scrolled across by hand to read Role's end, its start under the title.
+    const before = await page.evaluate(() => {
+      const wrap = (globalThis as unknown as { document: { querySelector(s: string): { scrollLeft: number } } }).document.querySelector(
+        '.entry-table-wrap'
+      );
+      wrap.scrollLeft += 60;
+      return wrap.scrollLeft;
+    });
+    await frames();
+    const read = await across(ORDER[6]);
+    expect(read.focus!.left).toBeLessThan(read.title!.right - 20);
+    expect(read.focus!.right).toBeGreaterThan(read.title!.right + 20);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('post')).toBe(ORDER[6]);
+    await page.locator('.post-crumbs button', { hasText: 'Team' }).click();
+    await grid().waitFor();
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: role, editor: false });
+    await frames();
+    // As it was left: the part being read still shows.
+    expect((await across(ORDER[6])).scrolled).toBe(before);
+    // Moved to by the arrows, a wide cell is shown from its start.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: role, editor: false });
+    await frames();
+    const moved = await across(ORDER[6]);
+    expect(moved.focus!.left).toBeGreaterThanOrEqual(moved.title!.right - 1);
+    // Narrower than the pins and a column together (a large zoom): the title scrolls with the rest, the way in pinned.
+    await page.addStyleTag({ content: '#root, #writer { width: 360px; }' });
+    await frames();
+    await expect.poll(() => cell(ORDER[6], 1).getAttribute('class')).not.toMatch(/entry-table-pin/);
+    expect((await page.locator('thead th[data-col="1"]').getAttribute('class')) ?? '').not.toMatch(/entry-table-pin/);
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(focused).toEqual({ entry: ORDER[6], col: 1, editor: false });
+    await page.keyboard.press('End');
+    await frames();
+    const loose = await across(ORDER[6]);
+    expect(loose.focus!.left).toBeGreaterThanOrEqual(loose.open!.right - 1);
+    expect(loose.focus!.right).toBeLessThanOrEqual(loose.wrap!.right + 1);
+  });
+
+  it('keeps a cell being changed in view as the title is pinned and let go of with the sheet’s width (#5723)', async () => {
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await mount();
+    await toTable();
+    const years = await colOf('Years');
+    await cell(ORDER[3], years).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toEqual({ entry: ORDER[3], col: years, editor: true });
+    await frames();
+    const pinned = await across(ORDER[3]);
+    expect(pinned.focus!.left).toBeGreaterThanOrEqual(pinned.title!.right - 1);
+    // Too narrow to pin the title: it scrolls with the rest, and the editor stays in view.
+    await page.addStyleTag({ content: '#root, #writer { width: 360px; }' });
+    await expect.poll(() => cell(ORDER[3], 1).getAttribute('class')).not.toMatch(/entry-table-pin/);
+    await frames();
+    const loose = await across(ORDER[3]);
+    expect(loose.focus!.left).toBeGreaterThanOrEqual(loose.open!.right - 1);
+    expect(loose.focus!.right).toBeLessThanOrEqual(loose.wrap!.right + 1);
+    // Wide enough again: the title pinned once more, never over the editor.
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await expect.poll(() => cell(ORDER[3], 1).getAttribute('class')).toMatch(/entry-table-pin/);
+    await frames();
+    const again = await across(ORDER[3]);
+    expect(again.focus!.left).toBeGreaterThanOrEqual(again.title!.right - 1);
+    expect(await focused()).toEqual({ entry: ORDER[3], col: years, editor: true });
+    await page.keyboard.press('Escape');
+  });
+
+  it('shows a wide cell from its start when the title comes to be pinned beside it (#5723)', async () => {
+    // Too narrow to pin the title, with room for Role whole.
+    await page.addStyleTag({ content: '#root, #writer { width: 400px; }' });
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    await expect.poll(() => cell(ORDER[2], 1).getAttribute('class')).not.toMatch(/entry-table-pin/);
+    await cell(ORDER[2], 2).focus();
+    for (let col = 3; col <= role; col++) await page.keyboard.press('ArrowRight');
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: role, editor: false });
+    await frames();
+    const whole = await across(ORDER[2]);
+    expect(whole.focus!.right).toBeLessThanOrEqual(whole.wrap!.right + 1);
+    // Wide enough to pin the title, Role wider than the room beside it: its start shows, never only its end.
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await expect.poll(() => cell(ORDER[2], 1).getAttribute('class')).toMatch(/entry-table-pin/);
+    await frames();
+    const pinned = await across(ORDER[2]);
+    expect(Math.abs(pinned.focus!.left - pinned.title!.right)).toBeLessThanOrEqual(1);
+    expect(pinned.focus!.left).toBeLessThan(pinned.wrap!.right);
+  });
+
+  it('opens a cell double-clicked where it shows in part clear of the title (#5723)', async () => {
+    await narrow();
+    await mount();
+    await toTable();
+    // Status's start under the title, its end showing.
+    await page.evaluate(() => {
+      (globalThis as unknown as { document: { querySelector(s: string): { scrollLeft: number } } }).document.querySelector(
+        '.entry-table-wrap'
+      ).scrollLeft = 60;
+    });
+    await frames();
+    const shown = await page.evaluate((entry) => {
+      const d = (
+        globalThis as unknown as {
+          document: { querySelector(s: string): { getBoundingClientRect(): { left: number; right: number; top: number; bottom: number } } };
+        }
+      ).document;
+      const status = d.querySelector(`tr[data-entry="${entry}"] > [data-col="2"]`).getBoundingClientRect();
+      const title = d.querySelector(`tr[data-entry="${entry}"] > [data-col="1"]`).getBoundingClientRect();
+      return { x: (title.right + status.right) / 2, y: (status.top + status.bottom) / 2, under: status.left < title.right - 20 };
+    }, ORDER[2]);
+    expect(shown.under).toBe(true);
+    await page.mouse.dblclick(shown.x, shown.y);
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: 2, editor: true });
+    await frames();
+    const open = await across(ORDER[2]);
+    expect(open.focus!.left).toBeGreaterThanOrEqual(open.title!.right - 1);
+    await page.keyboard.press('Escape');
+  });
+
+  it('brings an editor left open by a refusal clear of the title when Tab goes back into it (#5723)', async () => {
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await mount();
+    await toTable();
+    const years = await colOf('Years');
+    await cell(ORDER[2], years).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('many');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cell(ORDER[2], years).locator('[role="alert"]').count()).toBe(1);
+    // Left for the title, the editor stays open with why; the sheet scrolled until its start is under the title.
+    await cell(ORDER[2], 1).click();
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: 1, editor: false });
+    await page.evaluate(
+      ({ col, entry }) => {
+        const d = (
+          globalThis as unknown as {
+            document: { querySelector(s: string): { scrollLeft: number; getBoundingClientRect(): { left: number } } };
+          }
+        ).document;
+        const wrap = d.querySelector('.entry-table-wrap');
+        const at = d.querySelector(`tr[data-entry="${entry}"] > [data-col="${col}"]`).getBoundingClientRect().left;
+        const pin = d.querySelector(`tr[data-entry="${entry}"] > [data-col="1"]`).getBoundingClientRect();
+        wrap.scrollLeft += at - (pin as unknown as { right: number }).right + 40;
+      },
+      { col: years, entry: ORDER[2] }
+    );
+    await frames();
+    const hidden = await page.evaluate(
+      ({ col, entry }) => {
+        const d = (
+          globalThis as unknown as { document: { querySelector(s: string): { getBoundingClientRect(): { left: number; right: number } } } }
+        ).document;
+        return (
+          d.querySelector(`tr[data-entry="${entry}"] > [data-col="${col}"]`).getBoundingClientRect().left <
+          d.querySelector(`tr[data-entry="${entry}"] > [data-col="1"]`).getBoundingClientRect().right - 20
+        );
+      },
+      { col: years, entry: ORDER[2] }
+    );
+    expect(hidden).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect.poll(focused).toEqual({ entry: ORDER[2], col: years, editor: true });
+    await frames();
+    const back = await across(ORDER[2]);
+    expect(back.focus!.left).toBeGreaterThanOrEqual(back.title!.right - 1);
+    await page.keyboard.press('Escape');
+  });
+
+  it('changes a yes/no with one click on its box while its cell shows only in part (#5723)', async () => {
+    await narrow();
+    await mount();
+    await toTable();
+    const lead = await colOf('Lead');
+    const pos = await page.evaluate(() => {
+      const d = (
+        globalThis as unknown as {
+          document: { querySelector(s: string): { scrollLeft: number; scrollWidth: number; clientWidth: number } };
+        }
+      ).document;
+      const wrap = d.querySelector('.entry-table-wrap');
+      // Lead's end cut off at the sheet's edge, its box still showing.
+      wrap.scrollLeft = wrap.scrollWidth - wrap.clientWidth - 50;
+      return wrap.scrollLeft;
+    });
+    await frames();
+    const box = await cell(ORDER[1], lead).locator('input[type="checkbox"]').boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await expect.poll(() => so('value', { entryId: ORDER[1], field: 'lead' })).toBe(true);
+    expect((await across(ORDER[1])).scrolled).toBe(pos);
+  });
+
+  it('brings a wide cell out from under the title when the find’s Down moves into it (#5723)', async () => {
+    await page.addStyleTag({ content: '#root, #writer { width: 460px; }' });
+    await mount();
+    await toTable();
+    const role = await colOf('Role');
+    await cell(ORDER[0], role).focus();
+    await frames();
+    await page.evaluate(() => {
+      (globalThis as unknown as { document: { querySelector(s: string): { scrollLeft: number } } }).document.querySelector(
+        '.entry-table-wrap'
+      ).scrollLeft += 60;
+    });
+    await page.locator('input[aria-label^="Find "]').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toEqual({ entry: ORDER[0], col: role, editor: false });
+    await frames();
+    const at = await across(ORDER[0]);
+    expect(at.focus!.left).toBeGreaterThanOrEqual(at.title!.right - 1);
+  });
+
   it('shows a new entry begun in the sidebar in the table’s list, takes a jump’s drafts, and gives the sidebar back when asked (#5308)', async () => {
     await mount();
     await so('sidebarDraft', 'Kiln notes');

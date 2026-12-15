@@ -201,6 +201,32 @@ const env = { CREW_TOKEN: SECRET };
 const now = () => new Date('2026-11-26T09:00:00Z');
 
 describe('syncing a project without the app', () => {
+  it('keeps the last good entries and fails when the source sends none, until it is told that is meant (#6231)', async () => {
+    let people = [person('1', 'Ana Ruiz', 'Architect'), person('2', 'Ben Okafor', 'Engineer'), person('3', 'Cy Ito', 'Planner')];
+    const server = await api(() => people);
+    const dir = await project(server.origin, 'remove');
+    const { runner } = await inline();
+    // A first sync that finds nothing has nothing to lose.
+    const team = people;
+    people = [];
+    expect(await syncProject(dir, { env, runner, now })).toMatchObject([{ created: 0, removed: 0 }]);
+    people = team;
+    expect(await syncProject(dir, { env, runner, now })).toMatchObject([{ created: 3 }]);
+    const files = fileTimes(dir);
+    people = [];
+    const lines: string[] = [];
+    const run = (allowEmpty?: ReadonlySet<string>) => syncProject(dir, { env, runner, now, allowEmpty, log: (l) => lines.push(l) });
+    await expect(run()).rejects.toThrow(
+      '“Crew API” was not synced: it sent no records, which would delete all 3 entries of Team. The collection was left as it is. If its records are gone on purpose, run it again with --allow-empty=crew (npm run sync -- --allow-empty=crew).'
+    );
+    // Told of another source, not this one.
+    await expect(run(new Set(['zoo']))).rejects.toThrow(SyncCliError);
+    expect(fileTimes(dir)).toEqual(files);
+    expect(lines).toEqual([]);
+    expect(await run(new Set(['crew']))).toMatchObject([{ sourceId: 'crew', removed: 3 }]);
+    expect(Object.keys((await readState(dir)).collections.team.entries)).toEqual([]);
+  });
+
   it('writes the entries, their collection and their pictures, then nothing more while the source is unchanged', async () => {
     // Two addresses, the same picture: the library takes it once.
     let people = [
@@ -1263,7 +1289,8 @@ describe('an exported project with sources', () => {
   });
 
   it('syncs with npm run sync, needing nothing installed, and says so in its README', async () => {
-    const server = await api(() => [person('1', 'Ana Ruiz', 'Architect'), person('2', 'Ben Okafor', 'Engineer')]);
+    let people = [person('1', 'Ana Ruiz', 'Architect'), person('2', 'Ben Okafor', 'Engineer')];
+    const server = await api(() => people);
     const dir = await project(server.origin);
     const cli = await buildSyncCli();
     const { dest } = await exported(dir, cli);
@@ -1282,6 +1309,7 @@ describe('an exported project with sources', () => {
     expect(readme).toContain('## External sources');
     expect(readme).toContain('`CONTENTFUL_TOKEN`');
     expect(readme).toContain('`npm run sync && npm run build` builds the synced site');
+    expect(readme).toContain('`npm run sync -- --allow-empty=posts`');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(existsSync(join(dest, 'node_modules'))).toBe(false);
     // No source or build file of the export names the app by its old name (the README and the script's own messages
@@ -1293,11 +1321,11 @@ describe('an exported project with sources', () => {
     expect(notes).toContain('src/routes/+layout.js');
     expect(notes.filter((rel) => /SiteOrigin(?:\s|\/\/|\*|#)+Builder/.test(readFileSync(join(dest, rel), 'utf8')))).toEqual([]);
     const generated = fileTimes(dest, 'src');
-    const run = (vars: Record<string, string>) =>
+    const run = (vars: Record<string, string>, ...args: string[]) =>
       new Promise<{ code: number; out: string }>((done) =>
         execFile(
           process.platform === 'win32' ? 'npm.cmd' : 'npm',
-          ['run', '--silent', 'sync'],
+          ['run', '--silent', 'sync', ...(args.length ? ['--', ...args] : [])],
           { cwd: dest, env: { ...process.env, ...vars }, shell: process.platform === 'win32' },
           (e, stdout, stderr) => done({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out: `${stdout}${stderr}` })
         )
@@ -1324,6 +1352,16 @@ describe('an exported project with sources', () => {
     expect(readFileSync(join(dest, 'src/routes/team/ben-okafor/+page.svelte'), 'utf8')).toContain('Engineer');
     expect(await editedGeneratedFile(dest)).toBeNull();
     expect(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'))).toEqual(pkg);
+    // A source that sends nothing stops it, so a build chained after it never runs, until it is told that is meant (#6231).
+    people = [];
+    const empty = await run({ CREW_TOKEN: SECRET });
+    expect(empty.code).toBe(1);
+    expect(empty.out).toContain('it sent no records, which would make both published entries of Team drafts');
+    expectPublished(dest, await readState(dest));
+    expect(existsSync(join(dest, 'src/routes/team/ben-okafor/+page.svelte'))).toBe(true);
+    const meant = await run({ CREW_TOKEN: SECRET }, '--allow-empty=crew');
+    expect(meant, meant.out).toMatchObject({ code: 0 });
+    expect(meant.out).toContain('2 made drafts');
     // The real script's first line says it is the app's, so with the sources gone it is taken away.
     expect(await writeSyncScript(dest, {} as ProjectState, null)).toBe(false);
     expect(existsSync(join(dest, SYNC_SCRIPT))).toBe(false);

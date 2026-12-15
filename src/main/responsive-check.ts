@@ -1,6 +1,6 @@
 /**
- * Project health's responsive layout check (#5307, shared/responsive-check): one page of the project open, measured at
- * phone, tablet and desktop widths in the layout inspection's hidden windows, only when the author asks. One check runs
+ * Project health's responsive layout check (#5307, shared/responsive-check): one page of the project open, or one
+ * entry's page (#6369), measured at phone, tablet and desktop widths in the layout inspection's hidden windows, only when the author asks. One check runs
  * for a project at a time: a second asked for calls the first off, and so do the author (Cancel, or closing Project
  * health) and the project closing, its windows with it. Pure but for what `deps` gives, so it is tested without Electron.
  */
@@ -9,7 +9,7 @@ import { RESPONSIVE_VIEWPORTS, responsiveWidth, responsiveWidthResult, type Resp
 export interface ResponsiveCheckDeps {
   /** The opening of the project open now, ready to be measured; null while none is, or it is closing. */
   opening(): string | null;
-  /** Whether the project open now has a page `pageId`. */
+  /** Whether the project open now has a page `pageId`, or an entry of that ID with a page in the preview. */
   hasPage(pageId: string): boolean;
   /**
    * Measure the page at `width` (main's inspectLayout): the inspection's report, an error thrown when it could not be
@@ -19,7 +19,7 @@ export interface ResponsiveCheckDeps {
 }
 
 export interface ResponsiveChecks {
-  /** Check page `pageId` of the project open as `opening` at every width. */
+  /** Check page `pageId`, or the page of the entry with that ID, of the project open as `opening` at every width. */
   check(opening: unknown, pageId: unknown): Promise<ResponsiveCheckResult>;
   /** Call off the check running for the project open as `opening`, if any. */
   cancel(opening: unknown): void;

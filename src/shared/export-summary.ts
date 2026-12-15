@@ -250,7 +250,7 @@ function draftsNote(publishedOnly: boolean, entries: SiteEntry[] = [], draftPage
  * (publishedState): every draft page but the home page, and every draft, scheduled or damaged entry of every collection,
  * those without pages of their own included.
  */
-function projectDrafts(state: ProjectState): { pages: number; entries: SiteEntry[] } {
+export function projectDrafts(state: ProjectState): { pages: number; entries: SiteEntry[] } {
   // As isDraftPage (engine/published-state.ts) has it: the home page is never left out.
   const pages = Object.values(state.pages).filter((p) => p.draft === true && p.id !== state.site.homePageId).length;
   // A malformed collection holds nothing the export could leave out, as publishedState reads it.

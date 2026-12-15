@@ -421,6 +421,22 @@ describe('redesign (engine/redesign.ts)', () => {
       kind: 'image',
       createdAt: '2026-12-03T00:00:00.000Z'
     };
+    // The library comes over, so a redirect to a document in it does; one to a document that is gone does not.
+    old.assets.assets.a_fees = {
+      id: 'a_fees',
+      name: 'Fees',
+      file: 'static/assets/fees-1.pdf',
+      mime: 'application/pdf',
+      bytes: 1,
+      hash: 'f',
+      kind: 'document',
+      createdAt: '2026-12-03T00:00:00.000Z'
+    };
+    old.site.redirects = [
+      ...old.site.redirects!,
+      { from: '/fees.pdf', assetId: 'a_fees', suffix: '#page=2' },
+      { from: '/old-fees.pdf', assetId: 'a_gone' }
+    ];
 
     const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
     const carried = carryOver(fresh, old, pageIds);
@@ -428,11 +444,12 @@ describe('redesign (engine/redesign.ts)', () => {
     const newAbout = Object.values(fresh.pages).find((p) => p.route === '/about/')!;
     expect(fresh.site.redirects).toEqual([
       { from: '/old-about/', pageId: newAbout.id },
-      { from: '/elsewhere/', to: 'https://example.com/' }
+      { from: '/elsewhere/', to: 'https://example.com/' },
+      { from: '/fees.pdf', assetId: 'a_fees', suffix: '#page=2' }
     ]);
     expect(fresh.collections.work.settings.sourceId).toBe('feed');
     expect(fresh.sources?.feed.collectionId).toBe('work');
-    expect(carried.files.sort()).toEqual(['static/assets/photo-1-640.jpg', 'static/assets/photo-1.jpg']);
+    expect(carried.files.sort()).toEqual(['static/assets/fees-1.pdf', 'static/assets/photo-1-640.jpg', 'static/assets/photo-1.jpg']);
     expect(validateState(fresh).filter((d) => d.severity === 'error')).toEqual([]);
   });
 });

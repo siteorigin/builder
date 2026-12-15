@@ -201,7 +201,7 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
               Change…
             </button>
           )}
-          <Tooltip state="Every placement shows what this shows now. The property and each placement’s own value stay.">
+          <Tooltip state="Every placement shows what this shows now. The property and each placement’s own value stay, ready to show again. A property nothing in the design shows is left out of each placement’s Content.">
             <button className="insp-mini" onClick={unbind}>
               Same everywhere
             </button>
@@ -390,7 +390,7 @@ export function TagBindingControl({
     <div className="contract-bind" data-contract="tag">
       <div className="contract-bind-line">
         <span className="faint">Each placement chooses its tag, as “{label}”.</span>
-        <Tooltip state="Every placement uses the tag this default gives it now. The property stays.">
+        <Tooltip state="Every placement uses the tag this default gives it now. The property stays, and is left out of each placement’s Content while nothing in the design uses it.">
           <button className="insp-mini" onClick={unbind}>
             Same everywhere
           </button>

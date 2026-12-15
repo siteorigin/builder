@@ -5,6 +5,9 @@
  * without, a featured order that names some of each and a kit no release on offer has, an archived release offering
  * a kit the newest dropped, a withdrawn release, and a picture for every cover and render it lists, in each of its sizes.
  *
+ * Written into a folder, it is published as a library that grows is (#5877): a theme with full-length renders lists its
+ * pictures in a previews file of its own, the index only its opening covers, and the others list all of theirs in it.
+ *
  * Its dates are set from `now`, so a fixture written for a run is current for it and never expires under it, and some
  * of its designs are new at `now` and some are not. It is signed with a key made for it, under the key ID a fixture
  * launch trusts (theme-catalogue-source.ts). Its pictures are plain PNGs drawn here: a page's bands in the theme's
@@ -31,7 +34,7 @@ import type {
   CatalogueRender,
   CatalogueTheme
 } from '@catalogue/catalogue-index';
-import { signCatalogueIndex } from '../../../src/main/packs/catalogue-index';
+import { signCatalogueIndex, splitCataloguePreviews } from '../../../src/main/packs/catalogue-index';
 import { newPackKeyPair } from '../../../src/main/packs/signing';
 import { CATALOGUE_INDEX_FILE, FIXTURE_IMAGES_DIR, FIXTURE_KEY_FILE, FIXTURE_KEY_ID } from '../../../src/main/packs/theme-catalogue-source';
 import { chunk, PNG_SIG } from './photos';
@@ -479,26 +482,47 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
   return { index, pictures };
 }
 
+/**
+ * The catalogue with the pictures of every release that has full-length renders moved into a previews file (#5877), as
+ * its publisher writes it: the index, and each file by its SHA-256.
+ */
+export function splitGalleryCatalogue(index: CatalogueIndex): { index: CatalogueIndex; previews: Map<string, Buffer> } {
+  const previews = new Map<string, Buffer>();
+  const themes = index.themes.map((theme) => ({
+    ...theme,
+    releases: theme.releases.map((release) => {
+      if (!release.offers.renders) return release;
+      const split = splitCataloguePreviews(theme.id, release, (sha) => `${BASE_URL}previews/${sha}.json`);
+      previews.set(split.release.offers.previews!.sha256, Buffer.from(split.file));
+      return split.release;
+    })
+  }));
+  return { index: { ...index, themes }, previews };
+}
+
 /** The number of site kits the catalogue's newest releases offer. */
 export const GALLERY_CATALOGUE_KITS = THEMES.reduce((sum, t) => sum + t.kits.filter((k) => !k.retired).length, 0);
 
 export interface WrittenGalleryCatalogue extends GalleryCatalogue {
   /** The folder a fixture launch reads (SITEORIGIN_CATALOGUE_FIXTURE). */
   dir: string;
+  /** Each release's previews file, by SHA-256. */
+  previews: Map<string, Buffer>;
   /** The key pair it was signed with. */
   keys: { publicKey: string; privateKey: string };
 }
 
 /**
  * Write the catalogue into `dir` as a fixture launch reads it: the signed index, the public key beside it, and every
- * picture it lists in FIXTURE_IMAGES_DIR, named by its SHA-256.
+ * picture and previews file in FIXTURE_IMAGES_DIR, named by its SHA-256.
  */
 export function writeGalleryCatalogue(dir: string, now: Date = new Date()): WrittenGalleryCatalogue {
-  const catalogue = galleryCatalogue(now);
+  const { pictures, index: whole } = galleryCatalogue(now);
+  const { index, previews } = splitGalleryCatalogue(whole);
   const keys = newPackKeyPair();
   mkdirSync(join(dir, FIXTURE_IMAGES_DIR), { recursive: true });
-  writeFileSync(join(dir, CATALOGUE_INDEX_FILE), signCatalogueIndex(catalogue.index, keys.privateKey, FIXTURE_KEY_ID));
+  writeFileSync(join(dir, CATALOGUE_INDEX_FILE), signCatalogueIndex(index, keys.privateKey, FIXTURE_KEY_ID));
   writeFileSync(join(dir, FIXTURE_KEY_FILE), keys.publicKey);
-  for (const [sha, bytes] of catalogue.pictures) writeFileSync(join(dir, FIXTURE_IMAGES_DIR, sha), bytes);
-  return { ...catalogue, dir, keys };
+  for (const [sha, bytes] of [...pictures, ...previews]) writeFileSync(join(dir, FIXTURE_IMAGES_DIR, sha), bytes);
+  return { index, pictures, previews, dir, keys };
 }

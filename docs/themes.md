@@ -2,20 +2,20 @@
 
 A theme is a coherent set of starting points: its components, and the content built from them. The app ships with no
 theme. Every first-party theme SiteOrigin offers, Foundation included, is authored in the public
-[`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository, which publishes it to the signed
+[`siteorigin/studio-themes`](https://github.com/siteorigin/studio-themes) repository, which publishes it to the signed
 theme catalogue (#4976, "The theme catalogue index" below), and the app downloads it from there when someone chooses
 it ("Installed themes"). A `.sopack` file can also be installed by hand.
 
-The two repositories pin in one direction only. builder-themes pins this repository as its `builder/` submodule and
+The two repositories pin in one direction only. studio-themes pins this repository as its `studio/` submodule and
 builds, checks and signs its releases and the catalogue index with this repository's code, so a change to this repository that a theme
-needs lands here first. This repository never pins builder-themes, so neither pin waits on the other, and nothing here
-needs builder-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
+needs lands here first. This repository never pins studio-themes, so neither pin waits on the other, and nothing here
+needs studio-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
 
 The releases committed here, those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares, are for development and tests
-only, and never packaged: Foundation in `resources/packs/`, the release builder-themes published, signed, and its
+only, and never packaged: Foundation in `resources/packs/`, the release studio-themes published, signed, and its
 development fixture `foundation-alt` in `resources/packs-dev/`, built here. `npm run build:packs -- --release-dir=<dir>`
 puts them in place, `npm run build:packs` checks them, and `resources/packs.lock.json` pins them; the lock's
-`builderThemesCommit` records the builder-themes commit they were taken from, and is not a pin.
+`builderThemesCommit` records the studio-themes commit they were taken from, and is not a pin.
 
 ## What a theme ships
 
@@ -60,7 +60,7 @@ label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`
 language, and the English catalog fails the type check while any ID lacks one. The pack format refuses an ID outside
 the list, an empty list, and an ID named twice. A theme SiteOrigin Studio offers names at least one for every kit:
 `packKitProblems` in `src/main/packs/build.ts`, which `npm run build:packs` refuses a release on, and which
-builder-themes' release checks read through its `builder/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
+studio-themes' release checks read through its `studio/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
 site types and tags to New project. A kind of site is added to the list here, with its label in every language,
 before any theme names it.
 
@@ -84,7 +84,7 @@ Every theme defines the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`
 (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …), so a theme's
 component may sit on a site of any theme. How it reads CSS variables is one rule, `tokenReadProblems` in
 `src/catalogue/token-reads.ts`, held the same way by `npm run build:packs` (and its `--committed` check), by placing a
-theme's component on any site, and by builder-themes through its pinned `builder/` submodule:
+theme's component on any site, and by studio-themes through its pinned `studio/` submodule:
 
 - A core token, a variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`) and one the generated site
   sets (a button's colours, the header offset: `RUNTIME_VARS`) are read without a fallback.
@@ -123,7 +123,7 @@ words: pass what the component's props give it, never the default from its manif
 
 A theme's sections are Svelte code, so nothing in a definition shows what the code does with a property: a heading
 may be shown as words, or used as an accessible name, an ID or a test. Where a SiteOrigin Studio feature needs to know, the
-section declares it in its manifest (`component.json`, authored in builder-themes), and SiteOrigin Studio reads it in three
+section declares it in its manifest (`component.json`, authored in studio-themes), and SiteOrigin Studio reads it in three
 steps, the same for every first-party theme (a release committed here, or one installed with SiteOrigin's signature,
 #4984):
 
@@ -321,6 +321,68 @@ undoes the clip, widens it (`overflow-clip-margin`), resets it (`all`) or takes 
 picture is given styles inline, or classes the test can't read; when a rule that may reach the picture (the runtime's
 `so-img` classes included) positions it `absolute` or `fixed`; or when the part's hook is used anywhere but an
 `SoImage`'s class list, where the test can't follow it.
+
+### Make it my own
+
+Make it my own (#3478) has the AI rebuild a code section as a managed design the author can edit without Developer mode.
+It is offered on a section only when a person has read its code and found that a managed design can reproduce it. The
+section says so itself, in `rebuildReview`, so the decision is made in the theme and travels with its release (#6330):
+
+```json
+"rebuildReview": { "implementation": "5f0c…64 hex characters…" }
+```
+
+`implementation` is the SHA-256 of what was read: the code, and the contract around it (properties, parts, slots,
+options and the other declarations), without the theme, the version, the section's name or how it is listed
+(`rebuildImplementation` in `src/engine/rebuild-review.ts`). A release that leaves the section as it was keeps its review
+under a new version; the first one that changes it ends the offer until someone reads it again. A section that was read
+and can't be reproduced says why, as one line that follows its name, and the editor shows it in those words:
+
+```json
+"rebuildReview": {
+  "implementation": "5f0c…64 hex characters…",
+  "refused": "fades its photographs into each other on a timer, which a design of your own can’t do."
+}
+```
+
+A declaration counts as every other one here does, only on a definition that is exactly one a first-party release on the
+computer ships, the loaded one or one kept for the project, and it is that release's word alone (`rebuildRefusal` in
+`src/engine/theme-rebuild.ts`). A theme's name, a component ID or a declaration copied onto other code grants nothing.
+Some sections are refused whatever they declare, for what their definition says they are (`rebuildExclusion`): the shared
+header and footer, store components, forms, blocks used inside sections, lists of the site's pages or posts, and media
+players. A section with no declaration is refused as not checked.
+
+To submit a section, in studio-themes:
+
+1. **Read its code against what a managed design can do.** A design has elements, text, pictures, links, icons, lists
+   shown by a repeat, options, styles for each size and state, UI state (tabs, steps, a switch, a disclosure) and
+   Foundation's blocks for a table, a map or an embed. It has no script. Look for `onMount`, `$effect`, timers, observers,
+   measuring, scroll or pointer handlers, a search, data for search engines, and anything worked out from a list's items
+   (grouping, sorting, totals, categories). If visitors would miss any of it, the section is `refused`, with what they
+   would miss. Read every option: one that rotates pictures refuses the section, since the author may choose it.
+2. **Print its declaration** from the theme's build output, with a checkout of this repository:
+
+   ```sh
+   npm run check:rebuild -- ../studio-themes/dist/packs/<id> hero.split
+   ```
+
+   Paste the line into the section's `component.json`, adding `refused` where it applies, and build the theme again. With
+   no section named, the command lists every one: offered, refused, changed since it was reviewed, not reviewed, or never
+   offered. A shared Svelte file or a common layout is not needed: each section is read as it is.
+
+3. **Try it.** A development build is never first-party, so the editor doesn't offer it there, whatever it declares. Have
+   the pull request's reviewer read the section too, and after the release is out, make the section one's own once with
+   Developer mode off and compare the two at phone and desktop widths.
+
+The loader refuses a malformed declaration, or one on a section with `dependencies`, whose code the hash doesn't read
+(`rebuildReviewProblems`). One whose code moved on still loads, since the
+theme works, but `check:rebuild` ends with an error, `npm run pack:sopack` won't package the release, and neither
+`npm run build:packs` nor `tests/unit/committed-packs.test.ts` accepts it here. Change a reviewed section, and its
+declaration is read and printed again in the same change.
+
+Foundation 0.5.0, and the two releases committed here, were reviewed before a section could say so. Their decisions are
+listed in `src/engine/theme-rebuild.ts` for those releases alone, by digest. The next Foundation release declares its own,
+or Make it my own ends with it; those lists go once the catalogue and this checkout have it.
 
 ## Canvas handles on a section's parts
 
@@ -535,6 +597,24 @@ variable and a handle may each name, under `variants`, the options of one or mor
   component whose declaration names one all the same (a hand edit), which no placement is then offered while what
   placements saved for it is kept. Without `variants` (or with `{}`), a variable or handle belongs to every layout.
 
+## Layout controls on a project's own component
+
+A code component of the project's own declares the same variables and handles without being a theme (#6333), in Developer
+mode. The Layout tab of its code editor lists them and adds, changes and removes each, and the assistant does the same
+with two operations: `component.setPartVariable` (one variable with, optionally, the handle bound to it) and
+`component.removePartVariable`. A theme's component stays read only: its declarations come with its release.
+
+- The declarations, bounds and `variants` are held to the rules above. A save is also refused when the component's code
+  does not set and read the variable's `css`, or does not show a part the variable or its handle names, and later code
+  that stops doing so is refused while the control is declared.
+- A variable keeps its ID and its part. To move it, remove it and declare it on the other part.
+- A change that would take a value a placement set (narrower bounds, another step, the control or its part removed) is
+  refused, naming the placements, until it is sent with `clearValues: true`, which puts those values back to the default.
+  The Layout tab asks first, and the app asks before an assistant's run clears any. Undo brings the control and the
+  values back together.
+- The component's CSS does all the layout, stacking on phones included: a split draws its divider only where the two
+  parts sit side by side.
+
 ## Property rules and conditional defaults
 
 A component's property may say when a placement's Content shows its field, when it must be filled in, and, for a
@@ -679,10 +759,10 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
 
 ## The theme catalogue index
 
-The published releases are listed in one signed catalogue index (#4979), which builder-themes' Catalogue workflow writes
+The published releases are listed in one signed catalogue index (#4979), which studio-themes' Catalogue workflow writes
 and signs and the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`;
-reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its
-`builder/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
+reading, verifying and signing the file are `src/main/packs/catalogue-index.ts`, which studio-themes runs through its
+`studio/` submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing
 from it (#4987) and repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
@@ -694,7 +774,8 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
   size and SHA-256, its manifest digest (the one a project pins), its publish date, whether it is listed or archived,
   the release format, document schema and app versions it runs in, and what it offers: its site kits (with their site
   types, pages, style variation and whether they have sample pictures) and default kit, its style variations and their
-  swatches, the fonts its tokens use, and its covers. What a release offers is on the release, so an older release
+  swatches, the fonts its tokens use, and its covers: all of them, or only those a gallery opens with beside the address
+  of a file that lists every one (#5877, "Previews files" below). What a release offers is on the release, so an older release
   never advertises a kit only a newer one has. It may also carry discovery details for a gallery (#5139, below).
 - **Two keys.** The catalogue key signs the index and nothing else: `TRUSTED_CATALOGUE_KEYS` is a list apart from the
   release keys (`TRUSTED_PACK_KEYS`), and neither is read for the other's files. Each list holds only SiteOrigin's
@@ -710,9 +791,9 @@ from it (#4987) and repairing a project's missing theme (#4993) build on these; 
   clock reads more than five minutes before the index was issued, since it can't then tell whether it has expired
   (`discoveryProblem`). Either way the index is still accepted, for its revocations.
 
-### What builder-themes publishes
+### What studio-themes publishes
 
-The format takes more than builder-themes publishes today. This is what the app can count on from the production
+The format takes more than studio-themes publishes today. This is what the app can count on from the production
 catalogue at `https://themes.siteorigin.com/`:
 
 - **One address changes.** `index.json` is the only file that is ever replaced, and it is cached for 60 seconds. It is
@@ -722,12 +803,13 @@ catalogue at `https://themes.siteorigin.com/`:
   an older release falls back to the newest one that runs here (`releaseForPin`).
 - **Everything else is named by its SHA-256** and never changes, so it is cached for a year: archives at
   `releases/<id>/<version>/<sha256>.sopack`, covers at `covers/<sha256>.webp` and full-length captures at
-  `renders/<sha256>.webp`, each size of either (#5652) a file of its own. A file the index stops naming is deleted 14 days later, so an app holding a slightly older
+  `renders/<sha256>.webp`, each size of either (#5652) a file of its own, and previews files at `previews/<sha256>.json`
+  once it publishes them (#5877, below). A file the index stops naming is deleted 14 days later, so an app holding a slightly older
   index can still fetch it.
 - **A release can gain pictures and counts but never lose them.** Publishing the same release again may add counts and
   captures it lacked. It never changes the archive or the covers, and never replaces a capture already listed.
-- **Withdrawals** come only from builder-themes' reviewed `catalogue/revoked.json`, and a revocation is never dropped.
-- **Releases** are built and signed by `/release` in builder-themes, on GitHub Actions from its `develop`: each theme is
+- **Withdrawals** come only from studio-themes' reviewed `catalogue/revoked.json`, and a revocation is never dropped.
+- **Releases** are built and signed by `/release` in studio-themes, on GitHub Actions from its `develop`: each theme is
   built twice, the two builds must come out byte for byte the same, and the release key signs the result. The Catalogue
   workflow then publishes exactly what was signed, without building it again.
 
@@ -746,7 +828,7 @@ optional, and an index with none of them verifies as before:
   naming a theme in the index and a kit one of its releases offers (listed, archived, or one that doesn't run in this
   app). SiteOrigin reorders it by publishing a new index, with no new release of any theme. A picker matches it against
   the designs it shows and passes over the rest.
-- **Rating**: the theme's `rating`, a number from 0 to 10, higher first (#5566): editorial priority from builder-themes'
+- **Rating**: the theme's `rating`, a number from 0 to 10, higher first (#5566): editorial priority from studio-themes'
   `catalogue/ratings.json`, the one place the values are kept, never a review score and never shown. Any finite decimal
   in that range, kept at full precision, so 8.91 and 8.92 stay apart; it is canonical JSON like the rest of the
   payload, so `8.90` or `-0` is refused, as is a value out of range or not a number. Like `featured`, it changes with
@@ -782,7 +864,7 @@ the hottest first, then the index's order, installed or not), Newest (a kit's `k
 rated themes by rating alone, the highest first, then the index's order, with no featured designs leading and no lift
 for a new theme) and Name, with Newest offered only while some design has a date and Top picks only while some theme
 has a rating. A theme's heat (`src/catalogue/design-hot.ts`, a pure function of its rating, its `firstPublishedAt` and
-the clock, which builder-themes' web gallery can import) is its rating plus a lift of 1.5 on the day it launches,
+the clock, which studio-themes' web gallery can import) is its rating plus a lift of 1.5 on the day it launches,
 easing to nothing over 28 days: a new theme rated a little below the established ones leads them for its first weeks,
 then settles where its rating puts it. A launch date ahead of the clock counts as launching now; a theme with no date
 takes no lift. Hot is the order every surface that offers designs shares
@@ -800,6 +882,41 @@ the whole catalogue New. Welcome's Themes entry says when there are New designs 
 full-length previews are the Themes view's later issues.
 The publisher drops a kit from `kitDebuts` and `featured` when it drops the last release in the index that offers the
 kit: `signCatalogueIndex` refuses the index until it does.
+
+### Previews files
+
+Every picture of every release is far more than the first download needs: in December 2026, 14 themes' pictures took
+12 of the 16 MB an index may be (`CATALOGUE_INDEX_LIMITS`), nearly all of it for pages, styles and screens nobody had opened.
+So a release may move its list of pictures into a **previews file** of its own (#5877), and the index then lists only
+what a gallery opens with. Search, ranking, filters and choosing a kit need nothing more than the index.
+
+- **In the index**, `offers.previews` is `{ url, size, sha256 }`, as any other file is named, at most 8 MB
+  (`CATALOGUE_PREVIEWS_LIMITS`). `offers.covers` then holds the release's opening covers alone (`openingCovers`,
+  `src/catalogue/kit-covers.ts`): for each kit, the desktop cover its card shows, the same screen on a phone, and the
+  first page only that kit has, which Welcome pictures it by. The index refuses more than four covers of a kit
+  (`CATALOGUE_OPENING_COVERS_MAX`) and any `renders` beside `previews`.
+- **The file** is canonical JSON: `{ format, theme, version, digest, covers, renders? }` (`CataloguePreviews`), with
+  every cover, the opening ones among them, and every full-length render, each as the index would list it and under the
+  same rules (`CATALOGUE_PICTURE_LIMITS`, one of each page, screen and style, and every page in a style it draws).
+- **It is trusted through the index.** The file carries no signature: the signed index gives its size and SHA-256, and
+  `readCataloguePreviews` refuses anything else, a file of another theme, version or manifest digest, a picture of a
+  kit, page or style the release lacks, and one that leaves out a cover the index lists.
+- **Publishing.** `splitCataloguePreviews(theme, release, url)` (`src/main/packs/catalogue-index.ts`) takes a release
+  with all its pictures listed and gives back the release as the index should list it and the file's bytes, the same
+  ones every time. builder-themes uploads the file under its SHA-256 (`previews/<sha256>.json`) before the index that names it.
+  Deleting a file the index stopped naming must count the pictures the named previews files list as named too.
+- **A release without `previews`** lists all its pictures in the index, as builder-themes publishes them until it moves
+  to previews files. One index can hold both kinds.
+
+At 100 themes of about five kits each, with real page counts, styles and picture sizes, the index is under a quarter of
+its limit (`tests/unit/catalogue-previews.test.ts`).
+
+The editor asks for a file with `app.cataloguePreviews(sha256)`, only when someone needs more than the opening covers:
+opening a design, choosing a style the index has no cover in, resting on a card, a showcase's styles coming into view,
+the pages dialog in Settings → Themes and Site styles, the startup chat's `view_design_cover`, or saving previews for offline work.
+`useThemePictures` (`src/renderer/src/lib/catalogue-previews.ts`) asks once for each file and keeps the last few. While it loads,
+the design shows its opening covers and stays ready to install. When the file can't be had, that design says so with
+**Try again**, and every other card works as before.
 
 ### Revocation
 
@@ -875,7 +992,8 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
 The gallery's tests share one large fixture (#5139), `tests/unit/fixtures/gallery-catalogue.ts`: eight themes and 37
 site kits on offer, some with each discovery detail and some without, featured designs of both kinds and one no
 release on offer has, an archived release offering a kit the newest dropped, a withdrawn release, and a real PNG for
-every cover and render it lists, in each of its sizes. Its dates are set from the time it is written,
+every cover and render it lists, in each of its sizes. Written to a folder, the releases with full-length renders list
+their pictures in previews files and the others list theirs in the index. Its dates are set from the time it is written,
 so it is always current and some of its designs are always new, and it is signed with a key made for it. A unit test
 writes it with `writeGalleryCatalogue(dir, now)`; an end-to-end script writes it with
 `tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/gallery-catalogue.ts <dir>` and launches with
@@ -923,7 +1041,8 @@ The pickers show a release's covers (`offers.covers`) and its full-length render
 to show; the editor gets either only from the main process (#5062,
 `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
 address, and only a cover or render, in any of its sizes, that a release the catalogue offers now lists is served
-(`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
+(`ThemeCatalogue.offeredPicture`), in the index or in a previews file read since launch that the index still names
+(`ThemeCatalogue.offeredPreviews`); a digest listed at two sizes, as covers, renders or one of each, is served as
 neither. A picture is fetched when first asked for, through `safeFetch` over https, and refused unless its size and
 SHA-256 are the index's; one that isn't is discarded. Accepted pictures are kept by digest in `catalog-images/` in
 `userData`, checked again each time they are read, within 512 MB for automatic caching (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
@@ -933,6 +1052,8 @@ display, 388 MB at what pictures weigh on average. The answer is `ready` with th
 be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
 launch reads pictures from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
+Previews files are fetched, checked, kept and evicted the same way in the same folder, so one opened before is there
+offline. A release published again with other pictures names another file, and the old one is served no more.
 
 ### Downloads for offline work
 
@@ -943,6 +1064,8 @@ on reconnect. A design selected locally keeps its release while the author names
 
 **Save previews** downloads the additional pictures the gallery uses for the installed release's digest, including
 each published size. `src/catalogue/preview-files.ts` skips the pack's own first screens and counts shared files once.
+A release with a previews file has that file saved with them, read first to learn what there is to save: until it can be read,
+the size isn't known and the row says the previews couldn't be checked.
 `src/main/packs/preview-downloads.ts` records a complete set in `catalog-images/downloads.json` and keeps it outside
 the automatic cache allowance. Removing the download, replacing the theme or removing it releases the pictures
 that no other download needs. Every request still needs a current listing in the verified index. An expired index
@@ -961,10 +1084,10 @@ and `captures.json`, which names the release they show (theme, version and manif
 with its kit, page, screen, style (`variation`, absent for the kit's own), size in pixels, whether it was cut, its alt
 text, its size in bytes, its SHA-256 and its smaller `sizes` (above). A capture's cache key names its style, so one drawn in one style is never
 found for another, and the catalogue index takes a render in any of the release's styles (`variation`, up to 4,096 a
-release, as covers). builder-themes needs no tooling of its own for them: through its
-`builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
+release, as covers). studio-themes needs no tooling of its own for them: through its
+`studio/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
 writes them with `writeCaptures` beside each archive, as it writes the covers with `writeCovers`, and its catalogue
-publishes both by digest (#5139, siteorigin/builder-themes#118). This repository's own `npm run build:packs` draws neither,
+publishes both by digest (#5139, siteorigin/studio-themes#118). This repository's own `npm run build:packs` draws neither,
 since nothing it builds is published.
 
 - **Limits.** `CAPTURE_VIEWPORTS` (`src/catalogue/content.ts`) lays each page out on its cover's screen (1280 × 800 at
@@ -993,7 +1116,7 @@ since nothing it builds is published.
 
 ## Development themes
 
-Theme authors see a theme they are making in the editor by naming builder-themes' build output at launch (#3781):
+Theme authors see a theme they are making in the editor by naming studio-themes' build output at launch (#3781):
 `SITEORIGIN_DEV_PACKS` lists folders, separated as `PATH` is, each holding release folders as `resources/packs/` does
 (`dist/packs/` and `dist/packs-dev/`). CONTRIBUTING.md ("Theme releases") has the command.
 

@@ -21,7 +21,7 @@ export function firstWords(nodes: Readonly<Record<string, GraphNode>>, id: strin
   return fallback;
 }
 
-/** The key the canvas asks the page to measure a jump's container under (Canvas.tsx, syncTrack). */
+/** The key the canvas asks the page to measure a jump's container under (usePageTracking, syncTrack). */
 export const MOTION_MARK_KEY = 'scroll-motion-jump';
 
 interface Rect {

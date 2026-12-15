@@ -41,17 +41,30 @@ import {
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 import { allowLinksWithoutPrivilege } from './windows-links';
+import { SHOP_CONNECTION_PATH, isShopView, type ShopView } from '@shared/shop-view';
 import { keepLinkTargetsOnRemove } from './windows-remove';
 import type { ToolsRun } from '../main/runtime/project-tools';
 
 type Msg =
   /** `tools`: the website tools the editor named for the project (project-tools.ts). */
-  | { type: 'start'; compileCache?: string; dir: string; tools: ToolsRun; port?: number; packaged?: boolean; perf?: boolean }
+  | {
+      type: 'start';
+      compileCache?: string;
+      dir: string;
+      tools: ToolsRun;
+      port?: number;
+      packaged?: boolean;
+      perf?: boolean;
+      /** Which shop the pages show (shared/shop-view.ts), as the editor last chose for this project. */
+      shopView?: ShopView;
+    }
   /** `ticket`: the editor's number for this notification, given back with the revision's publication. */
   | { type: 'revision'; revision: number; ticket?: number }
   | { type: 'hold'; id: string }
   /** Compile the modules of the page at `route` ahead of it being opened (warmRoute). */
   | { type: 'warmRoute'; route: string }
+  /** Show the shop as `view` (shared/shop-view.ts); the editor then sends a revision to learn when the pages have it. */
+  | { type: 'shopView'; view: ShopView }
   | { type: 'release'; id: string; files: string[] }
   /** `bundlePackages`: a Node.js server's own packages go in its server code (bundle-packages.ts). */
   | { type: 'build'; dir: string; tools: ToolsRun; bundlePackages?: boolean }
@@ -73,6 +86,10 @@ type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) 
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
 /** The project folder `server` serves, as Vite names it, for warmRoute. */
 let serverDir: string | null = null;
+/** The editor's plugin of the server running, for shopView. */
+let editorPlugin: { setShopView(view: ShopView): boolean } | null = null;
+/** Which shop the pages show (shopView): kept for a server started after it is chosen. */
+let shopView: ShopView = 'samples';
 /** Told to stop: nothing more is started (warmRoute). */
 let stopping = false;
 /** The server of a start that failed, closed once the failure has been said (closeFailedStart). */
@@ -313,7 +330,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
         plugins: [
           ...timer.plugins,
           {
-            ...devPlugin(
+            ...(editorPlugin = devPlugin(
               dir,
               marks ? count : undefined,
               marks
@@ -322,8 +339,9 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
                     pageAnswered: () => mark('runtime.previewPageAnswered'),
                     moduleLoaded: () => mark('runtime.previewModuleLoaded')
                   }
-                : undefined
-            ),
+                : undefined,
+              shopView
+            )),
             configResolved: compiler?.configResolved
           },
           clientManifestPlugin(dir),
@@ -502,6 +520,7 @@ port.on(
           // trace, never the server's log. Set up before Vite loads, as its debug package writes from the moment it does.
           if (process.env.DEBUG) routeDebugOutput(process.stderr as never, (record) => post({ type: 'vite-debug', message: record }));
           marks = m.perf === true;
+          if (isShopView(m.shopView)) shopView = m.shopView;
           mark('runtime.started');
           try {
             await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false, m.compileCache);
@@ -545,7 +564,18 @@ port.on(
           held?.hold(m.id);
           post({ type: 'held', id: m.id });
         } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
-        else if (m.type === 'warmRoute') {
+        else if (m.type === 'shopView') {
+          if (!isShopView(m.view)) return;
+          shopView = m.view;
+          // The connection module is read again, as a file of a save is: through the gate when a batch is held, so the
+          // revision the editor sends next is published once the pages have it.
+          // Its bytes are unchanged, so a save that just published it must not take this report for a repeat.
+          if (editorPlugin?.setShopView(m.view) && server && serverDir) {
+            const file = join(serverDir, ...SHOP_CONNECTION_PATH.split('/'));
+            gate?.news(file);
+            (server as unknown as { watcher: { emit(event: string, path: string): boolean } }).watcher.emit('change', file);
+          }
+        } else if (m.type === 'warmRoute') {
           if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
         } else if (m.type === 'build') {
           await build(m.dir, m.tools, m.bundlePackages);

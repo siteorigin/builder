@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { parentFirstOrder } from '@shared/page-tree';
-import { redirectRecords } from '@shared/redirects';
+import { documentAddress, redirectDocument, redirectRecords } from '@shared/redirects';
 import { pageIdFor } from './context';
 import { fieldError, type FieldIssue } from './macros';
 import { applySelected } from './selection';
@@ -61,6 +61,14 @@ export const MANAGE_REDIRECTS_ARGS = z
       ),
     pageId: page('add or update: the page it sends visitors to (ID or route); it follows the page when it moves.').optional(),
     entryId: z.string().min(1).max(40).optional().describe('add or update: or a collection entry (en_…) it sends visitors to.'),
+    assetId: z
+      .string()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe(
+        'add or update: or a document in Assets it sends visitors to, such as a PDF; it follows the document when its file is replaced, and is always temporary (302).'
+      ),
     to: z
       .string()
       .min(1)
@@ -73,16 +81,16 @@ export const MANAGE_REDIRECTS_ARGS = z
       .boolean()
       .optional()
       .describe(
-        'add or update: true for a temporary redirect (302), false for a permanent one (301). Omitted, add is permanent and update keeps what it was.'
+        'add or update: true for a temporary redirect (302), false for a permanent one (301). Omitted, add is permanent and update keeps what it was. One to a document is always temporary.'
       )
   })
   .strict();
 export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
 
 export const MANAGE_REDIRECTS_DESCRIPTION =
-  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect, or a temporary one (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
+  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect, or a temporary one (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId, assetId (a document in Assets) or to. Moving a page already keeps its old address working; deleting one does not.';
 export const MANAGE_REDIRECTS_BRIEF =
-  'Redirect an old address: add or update with exactly one of pageId, entryId or to, and temporary for a 302; remove with only from.';
+  'Redirect an old address: add or update with exactly one of pageId, entryId, assetId or to, and temporary for a 302; remove with only from.';
 
 export const MANAGE_PAGES_ARGS = z
   .object({
@@ -159,7 +167,7 @@ export async function runDeletePage(args: DeletePageArgs, host: ToolHost, callId
 export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const state = host.state();
   const issues: FieldIssue[] = [];
-  const targets = (['pageId', 'entryId', 'to'] as const).filter((k) => args[k] !== undefined);
+  const targets = (['pageId', 'entryId', 'assetId', 'to'] as const).filter((k) => args[k] !== undefined);
   let op: EditOperation;
   if (args.action === 'remove') {
     for (const k of targets) issues.push({ field: k, message: 'remove takes only from' });
@@ -167,7 +175,7 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
     op = { type: 'redirect.remove', from: args.from };
   } else {
     if (targets.length !== 1)
-      issues.push({ field: targets[1] ?? 'to', message: `${args.action} names exactly one of pageId, entryId or to` });
+      issues.push({ field: targets[1] ?? 'to', message: `${args.action} names exactly one of pageId, entryId, assetId or to` });
     const pageId = args.pageId !== undefined ? pageIdFor(state, args.pageId) : undefined;
     if (pageId === null) issues.push({ field: 'pageId', message: `there is no page "${args.pageId}". Pages: ${pagesListed(host)}` });
     op = {
@@ -175,6 +183,7 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
       from: args.from,
       ...(pageId ? { pageId } : {}),
       ...(args.entryId !== undefined ? { entryId: args.entryId } : {}),
+      ...(args.assetId !== undefined ? { assetId: args.assetId } : {}),
       ...(args.to !== undefined ? { to: args.to } : {}),
       ...(args.temporary !== undefined ? { temporary: args.temporary } : {})
     };
@@ -192,8 +201,12 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
   const content = out.content as { revision?: number; error?: ToolError };
   if (!content.error || !/not an old address the site keeps/.test(content.error.message)) return out;
   // Each with where it sends visitors, so the next call can tell which one the user meant.
-  const where = (r: { pageId?: string; entryId?: string; to?: string }) =>
-    r.pageId ? (state.pages[r.pageId]?.route ?? r.pageId) : (r.to ?? r.entryId ?? '?');
+  const where = (r: { pageId?: string; entryId?: string; assetId?: string; to?: string }) =>
+    r.pageId
+      ? (state.pages[r.pageId]?.route ?? r.pageId)
+      : r.assetId
+        ? (documentAddress(redirectDocument(state, r.assetId)) ?? r.assetId)
+        : (r.to ?? r.entryId ?? '?');
   const kept = redirectRecords(state).map((r) => `${r.from} → ${where(r)}`);
   const known = kept.length ? `Old addresses it keeps: ${kept.slice(0, 30).join(', ')}${kept.length > 30 ? ', …' : ''}.` : 'It keeps none.';
   return { ...out, content: { ...content, error: { ...content.error, message: `${content.error.message} ${known}` } } };

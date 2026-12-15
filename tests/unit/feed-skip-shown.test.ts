@@ -11,7 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject, pageFile } from '@generator/index';
 import { publishedState } from '@engine/published-state';
-import { entriesShownAbove, entryQuery, entryQueryKey, placedQuery } from '@shared/entry-feed';
+import { entriesShownAbove, entryQuery, entryQueryKey, placedQuery, rowsShownAbove } from '@shared/entry-feed';
 import { placedFeedRows } from '@shared/model';
 import { propsJsonSchema } from '@agent/propschema';
 import { projectDesign } from './fixtures/packs';
@@ -63,7 +63,7 @@ function blog(): ProjectState {
   );
 }
 
-/** The theme's Posts with the choice to leave out what is shown above it, as builder-themes declares it. */
+/** The theme's Posts with the choice to leave out what is shown above it, as studio-themes declares it. */
 function withSkip(s: ProjectState): ProjectState {
   const def = Object.values(s.components).find((d) => d.componentId === 'blog.posts');
   if (!def) return s;
@@ -173,6 +173,67 @@ describe('a posts list under a Featured post (#5748)', () => {
     // One that does not ask still lists what it would.
     const plain = home(blog(), ['blog.featured', {}], ['blog.posts', { skipShown: true, count: 2 }], ['blog.posts', { count: 2 }]);
     expect(shown(plain.s, plain.ids[2])).toEqual(['New kiln', 'Glaze night']);
+  });
+
+  const hide = (s: ProjectState, nodeId: string, scope: 'base' | 'phone' | 'cq-wide' = 'base', value: boolean | null = true) =>
+    run(s, { type: 'node.setStyle', owner: page(s.site.homePageId), nodeId, scope, property: 'hidden', value } as EditOperation);
+
+  it('leaves out nothing for a lead hidden at every size, as if it were removed (#6485)', () => {
+    const { s, id, ids } = home(blog(), ['blog.featured', { entry: 'en_glaze' }], ['blog.posts', { skipShown: true, count: 2 }]);
+    expect(shown(s, ids[1])).toEqual(['New kiln', 'Open studio']);
+    const hidden = hide(s, ids[0]);
+    const removed = run(s, { type: 'node.remove', owner: page(id), nodeId: ids[0] } as EditOperation);
+    expect(entriesShownAbove(hidden, hidden.pages[id], ids[1])).toEqual([]);
+    expect(rowsShownAbove(hidden, hidden.pages[id], ids[1])).toBe(0);
+    expect(shown(hidden, ids[1])).toEqual(['New kiln', 'Glaze night']);
+    expect(shown(removed, ids[1])).toEqual(['New kiln', 'Glaze night']);
+    // The written page agrees: the hidden lead's markup still holds its story, and the list holds it again.
+    expect(times(homeSource(s), 'Glaze night')).toBe(1);
+    expect(times(homeSource(hidden), 'Glaze night')).toBe(2);
+    // Shown again, it is left out again.
+    expect(shown(hide(hidden, ids[0], 'base', null), ids[1])).toEqual(['New kiln', 'Open studio']);
+  });
+
+  it('still leaves out a lead shown at some size or container width (#6485)', () => {
+    const { s, id, ids } = home(blog(), ['blog.featured', {}], ['blog.posts', { skipShown: true }]);
+    const phone = hide(s, ids[0], 'phone');
+    expect(entriesShownAbove(phone, phone.pages[id], ids[1])).toEqual(['en_kiln']);
+    // Hidden by its design, and arranged by the placement where its container is wide, which shows it there.
+    const tree = structuredClone(s.pages[id]);
+    const lead = tree.nodes[ids[0]] as InstanceNode;
+    const def = s.components[lead.definitionId];
+    const root = { id: 'n_root', kind: 'element', tag: 'div', children: [], styles: { base: { hidden: true } } };
+    const design = { ...def, parts: { root: { nodeId: 'n_root' } }, tree: { rootIds: ['n_root'], nodes: { n_root: root } } };
+    const byDesign = { ...s, components: { ...s.components, [def.id]: design as unknown as ComponentDefinition } };
+    expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
+    lead.overrides = { root: { 'cq-wide': { padding: '1rem' } as never } };
+    expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
+    lead.overrides = { root: { 'cq-wide': { layout: { kind: 'stack' } } as never } };
+    expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual(['en_kiln']);
+    // A hide of the placement's own holds at every container width, whatever it arranges there.
+    lead.overrides.root.base = { hidden: true };
+    expect(entriesShownAbove(byDesign, tree, ids[1])).toEqual([]);
+    // Two options as strong as each other: the earlier one's container rule comes after the later one's hide.
+    const option = (styles: Record<string, unknown>) => ({
+      label: 'A',
+      default: 'a',
+      options: { a: { label: 'A', styles: { n_root: styles } } }
+    });
+    const variantAxes = { one: option({ 'cq-wide': { layout: { kind: 'stack' } } }), two: option({ base: { hidden: true } }) };
+    const byOption = { ...s, components: { ...s.components, [def.id]: { ...design, variantAxes } as unknown as ComponentDefinition } };
+    delete lead.overrides;
+    expect(entriesShownAbove(byOption, tree, ids[1])).toEqual(['en_kiln']);
+    // A hand-edited part that is no part at all is read as none.
+    const broken = { ...s, components: { ...s.components, [def.id]: { ...def, parts: { root: null } } as unknown as ComponentDefinition } };
+    expect(entriesShownAbove(broken, s.pages[id], ids[1])).toEqual(['en_kiln']);
+  });
+
+  it('leaves out nothing for a lead inside a hidden container (#6485)', () => {
+    const { s, id, ids } = home(blog(), ['blog.featured', {}], ['blog.posts', { skipShown: true }]);
+    const tree = structuredClone(s.pages[id]);
+    tree.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [ids[0]], styles: { base: { hidden: true } } } as never;
+    tree.rootIds[tree.rootIds.indexOf(ids[0])] = 'n_box';
+    expect(entriesShownAbove(s, tree, ids[1])).toEqual([]);
   });
 
   it('leaves out nothing for a section that may not show', () => {

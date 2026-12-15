@@ -22,6 +22,8 @@ import {
   oldUrlUnder,
   pastedDestination,
   redirectRecord,
+  documentAtOwnAddress,
+  redirectDocument,
   redirectSourceProblem,
   redirectTargetKey
 } from '@shared/redirects';
@@ -30,9 +32,13 @@ import { isDraftPage } from './published-state';
 
 const lower = addressKey;
 
-/** Whether the page or entry `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
+/** Whether the page, entry or document `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
 const leadsNowhere = (state: ProjectState, r: SiteRedirect): boolean =>
-  r.pageId !== undefined ? !Object.hasOwn(state.pages, r.pageId) : r.entryId !== undefined && !findEntry(state, r.entryId);
+  r.pageId !== undefined
+    ? !Object.hasOwn(state.pages, r.pageId)
+    : r.entryId !== undefined
+      ? !findEntry(state, r.entryId)
+      : r.assetId !== undefined && !redirectDocument(state, r.assetId);
 
 /** Whether the page or entry `r` leads to is at `at` itself: the commonest reason an address needs no redirect. */
 function leadsHome(state: ProjectState, r: SiteRedirect, at: string): boolean {
@@ -57,7 +63,8 @@ function placeFinder(state: ProjectState): (r: SiteRedirect, at: string) => bool
     ...keptPublishedAddresses(state).map((r) => lower(r.from))
   ]);
   return (r, at) => {
-    if (held.has(lower(at)) || libraryFileAt(state, at)) return false;
+    // Its own document's file there is no other's: the website keeps that file by this redirect (published-files.ts).
+    if (held.has(lower(at)) || (libraryFileAt(state, at) && !documentAtOwnAddress(state, { ...r, from: at }))) return false;
     const owner = archiveRouteOwner(state, at);
     if (owner?.kind !== 'collection') return true;
     const { settings } = state.collections[owner.collectionId];

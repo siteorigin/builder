@@ -8,14 +8,17 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
 import type { PresetStyles } from '@shared/style-preset';
-import { listThemes } from '@catalogue/index';
+import { dtcgThemeTokens, readDtcgTokens, withTokenOrigins } from '@shared/dtcg';
+import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { DARK, EXTENSION, FILE, LIGHT, PRIMITIVES, THEME } from './helpers/figma-variables';
 // The dialog reaches the page through the bundle alone: imported here too, so a change to it runs this file.
 import '../../src/renderer/src/panels/TokenImport.tsx?raw';
+import '../../src/renderer/src/panels/TokenImportMatches.tsx?raw';
 import '../../src/shared/figma-variables.ts?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -89,7 +92,10 @@ async function bundle(): Promise<{ script: string; styles: string; workers: Reco
 }
 
 /** A call to `project.apply`, as the page made it: one `token.applyPreset` of the reviewed styles. */
-type Call = [{ operations: { type: string; styles: PresetStyles }[]; expectedRevision?: number }, { label: string }];
+type Call = [
+  { operations: { type: string; styles: PresetStyles; update?: Record<string, string> }[]; expectedRevision?: number },
+  { label: string }
+];
 
 describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (#5375)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -292,6 +298,126 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
       .poll(() => page.evaluate<string[]>('window.__store.getState().toasts.map((t) => t.text)'))
       .toContain('dark.json is larger than 1 MB, more than a design tokens file holds.');
     expect(await page.locator('[data-token-import-dark-remove]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('asks about a token an earlier file brought, and updates the style here when chosen, in the one change (#5915)', async () => {
+    const file = (action: string, inset: string) =>
+      JSON.stringify({
+        color: { $type: 'color', action: { $value: action } },
+        spacing: { $type: 'dimension', inset: { $value: inset } }
+      });
+    const [ACTION, INSET] = ['color.custom-action', 'space.custom-inset'];
+    // The site as the first file left it, its home page's first section drawn on Action.
+    const start = createStarterState('business', 'Test Studio', false);
+    const first = readDtcgTokens(file('#cb3454', '2.25rem'), dtcgThemeTokens(getTheme(start.site.themeId).tokens, {}));
+    if ('error' in first) throw new Error(first.error);
+    const home = Object.values(start.pages)[0];
+    const delivered = applyOperations(start, [
+      { type: 'token.applyPreset', styles: withTokenOrigins(first, { kind: 'dtcg', file: 'brand-v1.json' }) },
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'page', id: home.id },
+        nodeId: home.rootIds[0],
+        property: 'background',
+        value: { token: ACTION }
+      } as EditOperation
+    ]).state;
+    const show = (state: unknown, revision: number) =>
+      page.evaluate(
+        `window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')}, revision: ${revision} } })`
+      );
+    await show(delivered, 2);
+    await page.evaluate(
+      `window.__files = ${JSON.stringify([chosen('brand-v2.json', file('#952d07', '3rem')), chosen('brand-v3.json', file('#0044cc', '3rem'))])}`
+    );
+    await open();
+    const match = (id: string) => page.locator(`[data-token-match="${id}"]`);
+    const radio = (id: string, name: RegExp) => match(id).getByRole('radio', { name });
+    // The safe choice is the one made: a separate style, the one here left as it is.
+    await match(ACTION).waitFor();
+    expect(await radio(ACTION, /separate style/).isChecked()).toBe(true);
+    expect(await page.locator('[data-preset-added="color.custom-action-2"]').count()).toBe(1);
+    const update = match(ACTION).locator('.ps-match-option').nth(1);
+    await expect.poll(() => update.innerText()).toContain(`Used in ${home.title}.`);
+    const said = await update.innerText();
+    for (const part of ['Update “Action”', '#cb3454', '#952d07', 'brand-v1.json']) expect(said).toContain(part);
+    expect(await match(ACTION).locator('legend').innerText()).toContain('color.action');
+    await expect.poll(() => match(INSET).innerText()).toContain('Not used anywhere yet.');
+
+    // A slow project worker: the review stays with the choice just made in focus, and can't be applied until its answer.
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await radio(ACTION, /Update “Action”/).check();
+      expect(await apply().isDisabled()).toBe(true);
+      await page.evaluate('new Promise((r) => setTimeout(r, 300))');
+      expect(await apply().isDisabled()).toBe(true);
+      expect(await radio(ACTION, /Update “Action”/).isChecked()).toBe(true);
+      expect(await page.evaluate("document.activeElement.getAttribute('data-token-match-update')")).toBe(ACTION);
+    } finally {
+      release();
+      workerHeld = null;
+    }
+    await page.locator(`[data-preset-change="light:${ACTION}"]`).waitFor();
+    expect(await page.locator('[data-preset-added="color.custom-action-2"]').count()).toBe(0);
+    // The rest at once, and back; then the choice for the color alone.
+    const all = page.locator('[data-token-matches-all]');
+    await all.click();
+    await page.locator(`[data-preset-change="light:${INSET}"]`).waitFor();
+    expect(await page.locator('[data-preset-headline]').innerText()).toBe('1 color and 1 size change.');
+    await expect.poll(() => all.innerText()).toBe('Update none');
+    await all.click();
+    await page.locator('[data-preset-added="space.custom-inset-2"]').waitFor();
+    await radio(ACTION, /Update “Action”/).check();
+    await page.locator(`[data-preset-change="light:${ACTION}"]`).waitFor();
+    // Changed in the project meanwhile, the choice is reviewed again against it, and kept.
+    const edited = applyOperations(delivered, [{ type: 'token.set', tokenId: ACTION, value: '#123456' }]).state;
+    await show(edited, 3);
+    await expect.poll(() => page.locator(`[data-preset-change="light:${ACTION}"]`).innerText()).toContain('#123456');
+    await expect.poll(() => apply().isEnabled()).toBe(true);
+    await apply().click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [{ operations, expectedRevision }] = await page.evaluate<Call>('window.calls[0]');
+    expect(expectedRevision).toBe(3);
+    expect(operations).toHaveLength(1);
+    expect(operations[0].update).toEqual({ [ACTION]: ACTION });
+    const applied = applyOperations(edited, operations as EditOperation[]).state;
+    expect(applied.tokens.custom.map((t) => [t.label, t.value, t.origin?.file])).toEqual([
+      ['Action', '#952d07', 'brand-v2.json'],
+      ['Inset', '2.25rem', 'brand-v1.json'],
+      ['Inset 2', '3rem', 'brand-v2.json']
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it('starts a newly chosen file with no update chosen', async () => {
+    const file = (action: string) => JSON.stringify({ color: { $type: 'color', action: { $value: action } } });
+    const ACTION = 'color.custom-action';
+    const start = createStarterState('business', 'Test Studio', false);
+    const first = readDtcgTokens(file('#cb3454'), dtcgThemeTokens(getTheme(start.site.themeId).tokens, {}));
+    if ('error' in first) throw new Error(first.error);
+    const delivered = applyOperations(start, [
+      { type: 'token.applyPreset', styles: withTokenOrigins(first, { kind: 'dtcg', file: 'brand-v1.json' }) }
+    ]).state;
+    await page.evaluate(
+      `window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, state: ${JSON.stringify(delivered).replace(/</g, '\\u003c')}, revision: 2 } })`
+    );
+    await page.evaluate(
+      `window.__files = ${JSON.stringify([chosen('v2.json', file('#952d07')), chosen('dark.json', file('#ffccdd')), chosen('v3.json', file('#0044cc'))])}`
+    );
+    await open();
+    const update = page.locator(`[data-token-match-update="${ACTION}"]`);
+    await update.check();
+    await page.locator(`[data-preset-change="light:${ACTION}"]`).waitFor();
+    // A dark file beside it keeps the choice: it is the same file's.
+    await page.locator('[data-token-import-dark]').click();
+    await page.locator(`[data-preset-change="dark:${ACTION}"]`).waitFor();
+    expect(await update.isChecked()).toBe(true);
+    await page.locator('[data-token-import-choose]').click();
+    await page.locator('[data-preset-added="color.custom-action-2"]').waitFor();
+    expect(await update.isChecked()).toBe(false);
     expect(errors).toEqual([]);
   });
 

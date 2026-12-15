@@ -5,17 +5,22 @@
  * the siteorigin command-line tool, stays removed.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, promises as fsp, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { AUTHORS_FILE } from '@shared/authors';
+import { BRIEF_FILE } from '@shared/brief';
+import { HANDOVER_FILE } from '@shared/handover-note';
+import { TASKS_FILE } from '@shared/tasks';
 import { entryDocPath } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';
 import {
   absentFiles,
   expectedDocuments,
+  historyBehind,
   isRecordedPath,
   MISSING_AT_OPEN,
   missingNote,
@@ -29,6 +34,7 @@ import type { HistoryEntry, HistoryFile } from '../../src/main/project/session-t
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -49,6 +55,7 @@ function entry(id: string, revision: number, docs: HistoryEntry['docs']): Histor
 const history = (entries: HistoryEntry[], cursor = entries.length): HistoryFile => ({ schemaVersion: 1, entries, cursor });
 const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
   revision: 10,
+  listed: 10,
   applied: [],
   cli: null,
   docs: { [PAGE]: h('a'), [POST]: h('b') },
@@ -56,8 +63,12 @@ const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
 });
 
 describe('what the project last saved', () => {
-  it('keeps pages, components, collections and entries, and nothing else', () => {
+  it('keeps pages, components, collections and entries, the brief, to-do list, welcome note and authors, and nothing else', () => {
     expect(isRecordedPath(PAGE)).toBe(true);
+    for (const note of [BRIEF_FILE, TASKS_FILE, HANDOVER_FILE, AUTHORS_FILE]) expect(isRecordedPath(note)).toBe(true);
+    expect(isRecordedPath('siteorigin/published.json')).toBe(false);
+    expect(isRecordedPath('siteorigin/assets.json')).toBe(false);
+    expect(isRecordedPath('siteorigin/tasks.json.bak')).toBe(false);
     expect(isRecordedPath('siteorigin/components/hero/component.json')).toBe(true);
     expect(isRecordedPath('siteorigin/collections/posts/collection.json')).toBe(true);
     expect(isRecordedPath(POST)).toBe(true);
@@ -163,6 +174,15 @@ describe('what the project last saved', () => {
     );
   });
 
+  it('tells a list written before the one the record was written after (#6532)', () => {
+    expect(historyBehind(record({ listed: 12 }), 11)).toBe(true);
+    // The list the record was written after, or one written since (a crash before the record caught up).
+    expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
+    expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
+    // With no record, nothing tells.
+    expect(historyBehind(null, 0)).toBe(false);
+  });
+
   it('reads only a record this app wrote', () => {
     expect(readSavedDocuments(JSON.stringify(record()))).toEqual(record());
     for (const bad of [
@@ -171,6 +191,8 @@ describe('what the project last saved', () => {
       '{',
       '[]',
       JSON.stringify({ ...record(), revision: -1 }),
+      JSON.stringify({ ...record(), listed: undefined }),
+      JSON.stringify({ ...record(), listed: 1.5 }),
       JSON.stringify({ ...record(), applied: [1] }),
       JSON.stringify({ ...record(), cli: 3 }),
       JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),
@@ -468,5 +490,347 @@ describe('opening a project whose saved posts went missing', () => {
     const s = await open(dir);
     expect(s.conflicts).toEqual([]);
     expect(entries(s)).toEqual([OTHER]);
+  });
+});
+
+describe('opening a project whose brief, to-do list, welcome note or author directory went missing (#6483)', () => {
+  const NOTES = [BRIEF_FILE, TASKS_FILE, HANDOVER_FILE, AUTHORS_FILE].sort();
+
+  /** The posts project with a brief, two tasks, a welcome note and an author a post credits, saved and closed. */
+  async function withNotes(): Promise<string> {
+    const dir = await project();
+    const s = await open(dir);
+    const steps = [
+      { type: 'brief.update', description: 'A cafe by the harbour.', notes: 'Catering for groups.' },
+      { type: 'task.add', taskId: 'task_menu1', title: 'Photograph the winter menu' },
+      { type: 'task.add', taskId: 'task_order1', title: 'Orders for 36 people K132' },
+      { type: 'handover.update', note: 'Edit the menu under Pages.' },
+      { type: 'author.create', authorId: 'au_sam1', name: 'Sam Harbour' },
+      { type: 'entry.update', collectionId: 'posts', entryId: PUBLISHED, authors: [{ authorId: 'au_sam1' }] }
+    ];
+    for (const op of steps) expect((await s.apply({ operations: [op as never] }, { label: op.type })).ok).toBe(true);
+    await close(s);
+    for (const path of NOTES) expect(existsSync(join(dir, path))).toBe(true);
+    return dir;
+  }
+  const tasks = (s: ProjectSession) => (s.state.tasks?.items ?? []).map((t) => t.title);
+
+  it('holds each as last saved, names it, and puts it back or keeps it deleted as the author chooses', async () => {
+    const dir = await withNotes();
+    const saved = new Map(NOTES.map((path) => [path, readFileSync(join(dir, path), 'utf8')]));
+    for (const path of NOTES) rmSync(join(dir, path));
+    let s = await open(dir);
+    expect(held(s).sort()).toEqual(NOTES);
+    // Held as a document with two versions to choose between: backups wait for the choice (#6419).
+    expect(s.conflicts.every((c) => c.kind === 'canonical')).toBe(true);
+    // Shown as last saved meanwhile, and counted for backups, so the last backup that has them is kept.
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.state.brief?.description).toBe('A cafe by the harbour.');
+    expect(s.state.handover?.note).toBe('Edit the menu under Pages.');
+    expect(Object.keys(s.state.authors?.authors ?? {})).toEqual(['au_sam1']);
+    expect(s.missingHeld()).toEqual(NOTES);
+    expect(s.recoveryNotes.join(' ')).toContain(
+      '4 documents SiteOrigin Studio had saved were missing from the project folder when it opened: the author directory, the project brief, the welcome note and 1 more.'
+    );
+
+    expect(await s.resolveConflict(TASKS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, TASKS_FILE), 'utf8')).toBe(saved.get(TASKS_FILE));
+    expect(await s.resolveConflict(AUTHORS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, AUTHORS_FILE), 'utf8')).toBe(saved.get(AUTHORS_FILE));
+    expect(await s.resolveConflict(BRIEF_FILE, 'keep')).toEqual({ ok: true });
+    expect(s.state.brief).toBeUndefined();
+    expect(await s.resolveConflict(HANDOVER_FILE, 'keep')).toEqual({ ok: true });
+    expect(s.state.handover).toBeUndefined();
+    expect(s.missingHeld()).toEqual([]);
+    await close(s);
+
+    // Settled both ways, nothing is held again.
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.state.brief).toBeUndefined();
+    expect(s.state.handover).toBeUndefined();
+  });
+
+  it('names one alone for the author', async () => {
+    const dir = await withNotes();
+    rmSync(join(dir, TASKS_FILE));
+    const s = await open(dir);
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(s.recoveryNotes.join(' ')).toContain(
+      'The to-do list was missing from the project folder when it opened, though SiteOrigin Studio had saved it.'
+    );
+  });
+
+  it('leaves each cleared in SiteOrigin Studio absent, however long ago the record was written', async () => {
+    const dir = await withNotes();
+    let s = await open(dir);
+    await close(s);
+    // The record as the last sweep left it: the clearing that follows is told only by History, as after a crash.
+    const before = readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8');
+    s = await open(dir);
+    const clear = [
+      { type: 'brief.update', description: '', notes: '' },
+      { type: 'task.remove', taskId: 'task_menu1' },
+      { type: 'task.remove', taskId: 'task_order1' },
+      { type: 'handover.update', note: '' },
+      { type: 'entry.update', collectionId: 'posts', entryId: PUBLISHED, authors: null },
+      { type: 'author.remove', authorId: 'au_sam1' }
+    ];
+    for (const op of clear) expect((await s.apply({ operations: [op as never] }, { label: op.type })).ok).toBe(true);
+    await close(s);
+    for (const path of NOTES) expect(existsSync(join(dir, path))).toBe(false);
+    writeFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), before);
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(s.missingHeld()).toEqual([]);
+    expect(s.state.tasks).toBeUndefined();
+    expect(s.state.brief).toBeUndefined();
+  });
+
+  it('never keeps the author directory deleted while posts still credit its authors', async () => {
+    const dir = await withNotes();
+    const saved = readFileSync(join(dir, AUTHORS_FILE), 'utf8');
+    rmSync(join(dir, AUTHORS_FILE));
+    const s = await open(dir);
+    expect(held(s)).toEqual([AUTHORS_FILE]);
+    expect(await s.resolveConflict(AUTHORS_FILE, 'keep')).toEqual({
+      ok: false,
+      message:
+        'Keeping the author directory deleted would take away authors the site still credits. Sam Harbour is still credited by “Opening hours”. Put the author directory back, then credit those to someone else before you remove the authors.'
+    });
+    expect(held(s)).toEqual([AUTHORS_FILE]);
+    expect(s.missingHeld()).toEqual([AUTHORS_FILE]);
+    expect(await s.resolveConflict(AUTHORS_FILE, 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, AUTHORS_FILE), 'utf8')).toBe(saved);
+    expect(s.missingHeld()).toEqual([]);
+  });
+
+  it('holds the to-do list still when a page that went with its place in the page order lets the rest go', async () => {
+    const dir = await withNotes();
+    let s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_menu', title: 'Menu' }] }, { label: 'Add Menu' })).ok).toBe(
+      true
+    );
+    await close(s);
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as { pageOrder: string[] };
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, pageOrder: site.pageOrder.filter((p) => p !== 'pg_menu') }));
+    rmSync(join(dir, 'siteorigin/pages/pg_menu.json'));
+    rmSync(join(dir, TASKS_FILE));
+    s = await open(dir);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.missingHeld()).toEqual([TASKS_FILE]);
+    expect(s.recoveryNotes.join(' ')).toContain('The to-do list was missing from the project folder when it opened');
+    await close(s);
+    // Left unsettled, the hold stands as saved: the page stays let go, and nothing is said of the list again.
+    s = await open(dir);
+    expect(held(s)).toEqual([TASKS_FILE]);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+    expect(tasks(s)).toEqual(['Photograph the winter menu', 'Orders for 36 people K132']);
+    expect(s.recoveryNotes.join(' ')).not.toContain('to-do list');
+  });
+
+  it('holds none in a project that never had them', async () => {
+    const dir = await project();
+    await close(await open(dir));
+    const s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.missingHeld()).toEqual([]);
+  });
+});
+
+/** The draft's text as last saved, from History's store. */
+const savedText = (dir: string) => {
+  const record = readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!;
+  return readFileSync(join(dir, '.siteorigin/history/blobs', `${record.docs[at('en_supper1')]}.json`), 'utf8');
+};
+
+/** A closed project with a draft saved beside the two published posts, its file since moved out of the folder. */
+async function draftGone(): Promise<string> {
+  const dir = await project();
+  const s = await open(dir);
+  const made = await s.apply(
+    {
+      operations: [
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_supper1',
+          title: 'Winter supper',
+          publishedAt: '2026-02-01',
+          draft: true
+        }
+      ]
+    },
+    { label: 'New post' }
+  );
+  expect(made.ok).toBe(true);
+  await close(s);
+  rmSync(join(dir, at('en_supper1')));
+  return dir;
+}
+
+/**
+ * One EIO from listing the posts' entries folder (#6469): the first listing `when` picks (by the functions on the call's
+ * stack, and whether the opening has looked for missing documents yet), every other listing as it is.
+ */
+function failOneListing(dir: string, when: (stack: string, looked: boolean) => boolean) {
+  const folder = join(dir, 'siteorigin/collections/posts/entries');
+  const readdir = fsp.readdir.bind(fsp);
+  let looked = false;
+  let failed = false;
+  vi.spyOn(fsp, 'readdir').mockImplementation(((path: string, ...rest: unknown[]) => {
+    const stack = new Error().stack ?? '';
+    if (!failed && String(path) === folder && when(stack, looked)) {
+      failed = true;
+      return Promise.reject(
+        Object.assign(new Error(`EIO: i/o error, scandir '${folder}'`), { code: 'EIO', errno: -5, syscall: 'scandir' })
+      );
+    }
+    if (String(path) === folder && stack.includes('absentFiles')) looked = true;
+    return (readdir as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fsp.readdir);
+  return () => failed;
+}
+
+describe('opening a project whose saved post went missing, with a folder read failing (#6469)', () => {
+  const recorded = (dir: string) =>
+    Object.keys(readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!.docs);
+
+  /** A clean reopen offers the draft as last saved, and putting it back restores the text saved. */
+  async function stillOffered(dir: string, saved: string) {
+    vi.restoreAllMocks();
+    const s = await open(dir);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    expect(s.missingHeld()).toEqual([at('en_supper1')]);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    expect(await s.resolveConflict(at('en_supper1'), 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, at('en_supper1')), 'utf8')).toBe(saved);
+  }
+
+  it('lists the folder again when looking for missing documents fails once, and holds the draft', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const failed = failOneListing(dir, (stack) => stack.includes('absentFiles'));
+    const s = await open(dir);
+    expect(failed()).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    // Counted as missing, so a backup keeps the last one that has it.
+    expect(s.missingHeld()).toEqual([at('en_supper1')]);
+    expect(s.recoveryNotes.join(' ')).toContain('“Winter supper” was missing from the project folder when it opened');
+    await close(s);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
+  });
+
+  it('stops opening when the folder still cannot be listed, the draft still recorded', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const folder = join(dir, 'siteorigin/collections/posts/entries');
+    const readdir = fsp.readdir.bind(fsp);
+    let tries = 0;
+    vi.spyOn(fsp, 'readdir').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (String(path) !== folder || !(new Error().stack ?? '').includes('absentFiles'))
+        return (readdir as (...a: unknown[]) => unknown)(path, ...rest);
+      tries++;
+      return Promise.reject(Object.assign(new Error(`EIO: i/o error, scandir '${folder}'`), { code: 'EIO' }));
+    }) as typeof fsp.readdir);
+    await expect(open(dir)).rejects.toMatchObject({ code: 'EIO' });
+    // Listed again once, then given up on.
+    expect(tries).toBe(2);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
+  });
+
+  it('reads the project again when a passing fault makes a post read as missing, and holds the draft', async () => {
+    const dir = await draftGone();
+    const post = join(dir, at(PUBLISHED));
+    const readFile = fsp.readFile.bind(fsp);
+    let looked = false;
+    let failed = false;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      const stack = new Error().stack ?? '';
+      if (stack.includes('absentFiles') || stack.includes('holdMissingDocuments')) looked = true;
+      if (!failed && looked && String(path) === post && stack.includes('readStoredState')) {
+        failed = true;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${post}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    const s = await open(dir);
+    expect(failed).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+    await close(s);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+  });
+
+  it('holds what History has and leaves the record as it is when the record cannot be read as the project opens', async () => {
+    // The draft has a step in History; the published post has none, so only the record says it was saved.
+    const dir = await draftGone();
+    rmSync(join(dir, at(PUBLISHED)));
+    const file = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const before = readFileSync(file, 'utf8');
+    const readFile = fsp.readFile.bind(fsp);
+    let failed = false;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (String(path) === file) {
+        failed = true;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${file}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    let s = await open(dir);
+    expect(failed).toBe(true);
+    expect(held(s)).toEqual([at('en_supper1')]);
+    await close(s);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    vi.restoreAllMocks();
+    s = await open(dir);
+    expect(held(s).sort()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+    expect(s.missingHeld()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+  });
+
+  it('keeps the copy only the record names while the record cannot be read', async () => {
+    // A post History has no step for, missing: only the record names its saved copy. (The draft gives the project a
+    // History, so the sweep collects what nothing names.)
+    const dir = await draftGone();
+    rmSync(join(dir, at(PUBLISHED)));
+    const blob = readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!.docs[at(PUBLISHED)];
+    const file = join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE);
+    const readFile = fsp.readFile.bind(fsp);
+    let faults = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (String(path) === file) {
+        faults++;
+        return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${file}'`), { code: 'EIO' }));
+      }
+      return (readFile as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsp.readFile);
+    // Unreadable as the project opens and as it is swept: what the record names is never collected.
+    await close(await open(dir));
+    expect(faults).toBeGreaterThan(1);
+    expect(existsSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`))).toBe(true);
+    vi.restoreAllMocks();
+    const s = await open(dir);
+    expect(held(s).sort()).toEqual([at('en_supper1'), at(PUBLISHED)].sort());
+    expect(entries(s)).toEqual(['en_supper1', PUBLISHED, OTHER].sort());
+  });
+
+  it('stops opening when reading the project with the draft held cannot list its folder, the draft still held', async () => {
+    const dir = await draftGone();
+    const saved = savedText(dir);
+    const failed = failOneListing(dir, (stack, looked) => looked && stack.includes('readStoredState'));
+    await expect(open(dir)).rejects.toMatchObject({ code: 'EIO' });
+    expect(failed()).toBe(true);
+    expect(recorded(dir)).toContain(at('en_supper1'));
+    expect(readFileSync(join(dir, '.siteorigin/conflicts.json'), 'utf8')).toContain(at('en_supper1'));
+    await stillOffered(dir, saved);
   });
 });

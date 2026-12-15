@@ -15,10 +15,11 @@ import type {
   SavedAltReview,
   WebCopyPlan
 } from '@shared/api';
+import { originalUnusable } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
-import { downloadLinksNow, mediaUsesPhrase } from '@shared/media-uses';
+import { linksNow, mediaUsesPhrase } from '@shared/media-uses';
 import { mediaUses } from '@pipeline/apply';
 import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
@@ -232,7 +233,7 @@ export class AssetCoordinator {
   /** The platform's HEIC decoder (sips on macOS), or null where there is none. */
   photoDecoder: PhotoDecoder | null = heicDecoder();
 
-  /** Writing alt text for new images automatically (#4269), when the app has it (index.ts): none in a test without it. */
+  /** Writing alt text for new images automatically (#4269), when the app has it (app/providers.ts): none in a test without it. */
   autoAlt: AutoAlt | null = null;
 
   /** Whether `s` is still the project open, and not closing: what automatic alt text asks before each step (#4269). */
@@ -967,16 +968,11 @@ export class AssetCoordinator {
     };
     if (!asShown(before)) return changed;
     const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
-    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
+    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone, or is damaged or
+    // another picture (#6386), is made again.
     if (
       sameEdit(settled, before.edit) &&
-      (!settled ||
-        (await Promise.resolve()
-          .then(() => fs.lstat(safeJoin(s.dir, before.file)))
-          .then(
-            (st) => st.isFile(),
-            () => false
-          )))
+      (!settled || !(await findMissingAssetFiles(s.dir, { [assetId]: { ...before, variants: [] } })).some(originalUnusable))
     )
       return { ok: true };
     // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
@@ -1273,18 +1269,19 @@ export class AssetCoordinator {
           if (op.copiesPending) this.copyPending(s);
           // What the record is called now: a name that came from the old file follows the new one (#2261).
           const named = s.state.assets.assets[assetId]?.name.trim() || name;
-          // Download links changed with the players, so the result names both (#5986).
+          // Links changed with the players, so the result names both (#5986).
           const media = what === 'video' || audio ? mediaUses(s.state, assetId) : undefined;
           if (media?.links)
             return {
               ok: true,
               message: media.players
                 ? `${mediaUsesPhrase(media)} of ${named} now use ${basename(file)}.`
-                : downloadLinksNow(media.links, named, basename(file))
+                : linksNow(media.links, named, basename(file))
             };
           if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
           if (audio) return { ok: true, message: `Every player of ${named} now plays ${basename(file)}.` };
-          if (document) return { ok: true, message: `Every link to ${named} now downloads ${basename(file)}.` };
+          // A link downloads its file or opens it (LinkValue.open), and replacing the file changes neither (#6463).
+          if (document) return { ok: true, message: `Every link to ${named} now goes to ${basename(file)}.` };
           // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
           const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
           // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still

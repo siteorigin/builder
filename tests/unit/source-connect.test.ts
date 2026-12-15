@@ -48,11 +48,15 @@ const { generateEntry } = await import('@generator/index');
 const { generateArchive } = await import('../../src/generator/archive');
 const { queriedEntries } = await import('@generator/collection-query');
 const { converterTemplate, detachOps } = await import('../../src/renderer/src/lib/sources');
+const { linksHome } = await import('@shared/source-links');
+const { validateState } = await import('@pipeline/validate');
+const { sectionLinkIssues } = await import('@generator/checks');
+const { resolveLink } = await import('@generator/resolve');
 import type { SyncHandle } from '../../src/main/sources/client';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft } from '@shared/api';
-import type { ProjectState } from '@shared/types';
+import type { LinkValue, ProjectState } from '@shared/types';
 
 vi.setConfig({ testTimeout: 30_000 });
 const SECRET = 'tok-9a8b7c6d5e4f3a2b';
@@ -840,6 +844,110 @@ describe('connecting a collection to an external source', () => {
     first = { ...post(1, 'Lisbon again', []), authors: [] };
     expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: true, updated: 1, unchanged: 1 });
     expect(entries().map((e) => e.authors)).toEqual([undefined, [{ credit: 'Ben Okafor' }]]);
+  });
+
+  it('brings a Ghost publication’s article links and footnotes home as it is detached, and names what cannot come (#6187)', async () => {
+    // 107 posts over two pages at /journal/dispatches/, linked as Ghost writes them.
+    const at = (slug: string) => `https://ghost.example/journal/dispatches/${slug}/`;
+    const slug = (n: number) => (n === 1 ? 'what-the-benches-taught-us' : n === 2 ? 'reading-room' : `story-${n}`);
+    const html = (n: number) =>
+      n === 0
+        ? [
+            `<p>See <a href="../${slug(1)}/#plans">the plans</a>, <a href="${at(slug(2))}?edition=08#meet">the meeting</a> and <a href="https://elsewhere.example/a/">a friend</a>.</p>`,
+            `<div class="kg-card kg-button-card kg-align-center"><a href="${at(slug(106))}" class="kg-btn kg-btn-accent">Read the last one</a></div>`,
+            `<p>Or <a href="https://ghost.example/journal/content/files/2026/05/plan.pdf">the file</a> and <a href="${at(slug(2))}#gone">a section it lost</a>.</p>`
+          ].join('')
+        : n === 1
+          ? '<h2 id="plans">Plans</h2><p>Drawn up.</p>'
+          : n === 2
+            ? '<h2 id="meet">Where we meet</h2><p>Here<sup id="fnref-1"><a href="#fn-1">1</a></sup>.</p><ol><li id="fn-1">A note. <a href="#fnref-1">Back</a></li></ol>'
+            : `<p>Story ${n}, after <a href="${at(slug(0))}">the first</a>.</p>`;
+    const posts = Array.from({ length: 107 }, (_, n) => ({
+      id: `g${n}`,
+      title: `Story ${n}`,
+      slug: slug(n),
+      url: at(slug(n)),
+      html: html(n),
+      authors: [{ name: 'Ana Ruiz' }],
+      published_at: '2026-05-01T09:00:00.000Z'
+    }));
+    const api = await server((url) => {
+      const page = Number(url.searchParams.get('page'));
+      return {
+        json: { posts: posts.slice((page - 1) * 100, page * 100), meta: { pagination: { page, limit: 100, pages: 2, total: 107 } } }
+      };
+    });
+    const { s, deps, save } = await setup();
+    const made = await s.apply(
+      {
+        operations: [{ type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/blog/' }] as EditOperation[]
+      },
+      { label: 'Journal' }
+    );
+    expect(made.error?.message).toBeUndefined();
+    const draft: SourceSettingsDraft = {
+      sourceId: 'ghost',
+      name: 'Ghost blog',
+      adapter: 'ghost',
+      collectionId: 'journal',
+      config: { url: api.origin, credentials: { token: { $secret: 'cda' } } }
+    };
+    expect((await save(draft)).error?.message).toBeUndefined();
+    const first = await syncSource(deps, 'ghost');
+    expect(first, JSON.stringify(first)).toMatchObject({ ok: true, created: 107 });
+    const post = (n: number) => Object.values(s.state.collections.journal.entries).find((e) => e.title === `Story ${n}`)!;
+    const links = (n: number) => [...JSON.stringify(post(n).body).matchAll(/"link":(\{[^{}]*\})/g)].map((m) => JSON.parse(m[1]) as unknown);
+    // Synced, the source is still the original: every link goes there.
+    expect(links(2)).toEqual([
+      { type: 'url', target: `${at('reading-room')}#fn-1` },
+      { type: 'url', target: `${at('reading-room')}#fnref-1` }
+    ]);
+    const synced = structuredClone(s.state.collections.journal);
+    const ids = [0, 1, 2, 106].map((n) => post(n).id);
+
+    const home = linksHome(s.state, 'journal');
+    // The first story's three, the two notes', and the 104 stories that link to the first.
+    expect(home.links).toBe(3 + 2 + 104);
+    const left = [
+      { entryId: ids[0], url: 'https://ghost.example/journal/content/files/2026/05/plan.pdf' },
+      { entryId: ids[0], url: `${at('reading-room')}#gone` }
+    ];
+    expect(home.left).toEqual(left);
+    const detached = await s.apply({ operations: detachOps(s.state, 'journal', true) }, { label: 'Detach' });
+    expect(detached.error?.message).toBeUndefined();
+    const came = [
+      { type: 'entry', target: ids[1], anchor: 'plans' },
+      { type: 'entry', target: ids[2], anchor: 'meet', query: '?edition=08' },
+      { type: 'url', target: 'https://elsewhere.example/a/' },
+      { type: 'entry', target: ids[3] },
+      ...left.map((l) => ({ type: 'url', target: l.url }))
+    ];
+    expect(links(0)).toEqual(came);
+    expect(links(2)).toEqual([
+      { type: 'anchor', target: 'fn-1' },
+      { type: 'anchor', target: 'fnref-1' }
+    ]);
+    // Project health names what still goes there, on the one story that has it.
+    const behind = validateState(s.state).filter((d) => d.code === 'ENTRY_LINKS_TO_SOURCE');
+    expect(behind.map((d) => d.owner?.id)).toEqual([ids[0]]);
+    for (const l of left) expect(behind[0].message).toContain(l.url);
+    expect(sectionLinkIssues(s.state).missing).toEqual([]);
+
+    // Undone, it is synced again as it was; done again, the links are home again.
+    const detachedState = structuredClone(s.state.collections.journal);
+    const undone = await s.undo();
+    expect(undone.error?.message).toBeUndefined();
+    expect(s.state.collections.journal).toEqual(synced);
+    expect((await s.redo()).error?.message).toBeUndefined();
+    expect(s.state.collections.journal).toEqual(detachedState);
+    // And they follow an entry whose address changes.
+    const moved = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'journal', entryId: ids[1], slug: 'benches' }] as EditOperation[] },
+      { label: 'Rename' }
+    );
+    expect(moved.error?.message).toBeUndefined();
+    expect(resolveLink(came[0] as LinkValue, { state: s.state })).toMatchObject({ href: '/blog/benches/#plans' });
+    expect(resolveLink(came[1] as LinkValue, { state: s.state })).toMatchObject({ href: '/blog/reading-room/?edition=08#meet' });
   });
 
   it('never names the records whose dropped links, put in words together, spell a secret (#1426)', () => {

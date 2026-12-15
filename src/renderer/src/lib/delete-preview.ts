@@ -149,7 +149,7 @@ export function deletionShow(
   return { descs, empty };
 }
 
-/** The canvas's way to its page's bridge (Canvas.tsx sets it while it shows a page in Edit). */
+/** The canvas's way to its page's bridge (usePreviewSinks sets it while it shows a page in Edit). */
 export interface DeletionSink {
   /** Where the page shows the element a reference names: through each placement on it of a design edited everywhere. */
   addresses(state: ProjectState, ref: ElementRef): DeletionDesc[];

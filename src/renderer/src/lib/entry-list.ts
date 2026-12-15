@@ -31,7 +31,7 @@ export const entryListSort = (collection: Collection): PostSort => (isArticleCol
 
 /**
  * The collection's entries that match `query` (their title, address, byline, excerpt, text, groupings or fields, as the
- * sidebar's find reads them), `status` and, when given, the one category or tag `grouping` (the working set, #5910).
+ * sidebar's find reads them), `status` and the terms chosen in `groupings`, all of them (the working set, #5910, #6199).
  * `collections` are the project's, for the entries a reference field names, and `directory` its author directory, for
  * the names a byline credits.
  */
@@ -41,23 +41,21 @@ export function entryListView(
   status: PostStatus,
   collections: Record<string, Collection> = {},
   directory: Pick<ProjectState, 'authors'> = {},
-  grouping?: PostGrouping,
+  groupings: readonly PostGrouping[] = [],
   // Records keep their own order, but under Scheduled the next release leads, as in a collection of articles (#6009).
   sort: PostSort = status === 'scheduled' ? 'newest' : entryListSort(collection)
 ): EntryListView {
   const finding = !!query.trim();
   const totals = postCounts(collection);
-  // What the words and the term leave, whatever the status: what each status filter counts.
-  const kept = finding || grouping ? postRows(collection, query, sort, grouping ? { grouping } : {}, collections, directory) : null;
+  const filed = groupings.length > 0;
+  // What the words and the terms leave, whatever the status: what each status filter counts.
+  const kept = finding || filed ? postRows(collection, query, sort, { groupings }, collections, directory) : null;
   const counts = kept ? rowCounts(kept) : totals;
-  const rows =
-    kept && status === 'all'
-      ? kept
-      : postRows(collection, query, sort, { status, ...(grouping ? { grouping } : {}) }, collections, directory);
+  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status, groupings }, collections, directory);
   const showStatus = totals.drafts > 0 || totals.scheduled > 0 || status !== 'all';
-  // How many the find matches in the whole collection, whatever the status and term: whether a no-match is the find's.
-  const found = !finding ? totals.all : grouping ? postRows(collection, query, sort, {}, collections, directory).length : kept!.length;
-  return { rows, counts, totals, showStatus, filtered: finding || status !== 'all' || !!grouping, found };
+  // How many the find matches in the whole collection, whatever the status and terms: whether a no-match is the find's.
+  const found = !finding ? totals.all : filed ? postRows(collection, query, sort, {}, collections, directory).length : kept!.length;
+  return { rows, counts, totals, showStatus, filtered: finding || status !== 'all' || filed, found };
 }
 
 /** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members, including 3 drafts"). */

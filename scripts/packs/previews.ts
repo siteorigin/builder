@@ -274,7 +274,7 @@ const PAGE_GLOBAL = '__soPreviewPage';
  */
 const APP: Record<string, string> = {
   '$app/paths': "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';",
-  '$app/state': `const at = () => globalThis.${PAGE_GLOBAL} ?? { route: '/', url: 'https://site.test/' }; export const page = { get route() { return { id: at().route }; }, get url() { return new URL(at().url); }, params: {}, data: {}, state: {}, status: 200, error: null, form: null }; export const navigating = { from: null, to: null, type: null };`,
+  '$app/state': `const at = () => globalThis.${PAGE_GLOBAL} ?? { route: '/', url: 'https://site.test/' }; export const page = { get route() { return { id: at().route }; }, get url() { return new URL(at().url); }, params: {}, data: {}, state: {}, status: 200, error: null, form: null }; export const navigating = { from: null, to: null, type: null }; export const updated = { current: false, check: async () => false };`,
   '$app/navigation':
     'const none = () => {}; export const afterNavigate = none; export const beforeNavigate = none; export const onNavigate = none; export const replaceState = none; export const pushState = none; export const snapshot = none; export const goto = async () => {}; export const invalidate = async () => {}; export const invalidateAll = async () => {};',
   '$app/env': "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';",

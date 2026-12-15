@@ -293,6 +293,61 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('drafts');
   });
 
+  it('tells the scheduled entries a list leaves out from its drafts, and asks Content for each by its status (#6487)', async () => {
+    const later = (s: ProjectState) =>
+      applyOperations(s, [
+        {
+          type: 'entry.create',
+          collectionId: 'team',
+          entryId: 'en_lena',
+          title: 'Lena Later',
+          draft: false,
+          publishAt: '2099-01-01T00:00:00Z'
+        } as EditOperation
+      ]).state;
+
+    // Only a scheduled one is left out: it is not called a draft, and the way there asks for Scheduled.
+    const only = project({ ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Lena' }] });
+    await show({ ...only, s: later(only.s) });
+    const left = area('Grid').locator('.cq-found-drafts');
+    await expect(left.allInnerTexts()).resolves.toEqual(['One matching scheduled team member is left out. Review it in Content']);
+    await area('Grid').getByRole('button', { name: 'Review it in Content, under Scheduled' }).click();
+    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('scheduled');
+
+    // One of each: a line and a way of its own for each, and neither is listed.
+    const both = project();
+    await show({ ...both, s: later(both.s) });
+    await expect(left.allInnerTexts()).resolves.toEqual([
+      'One matching draft is left out. Review it in Content',
+      'One matching scheduled team member is left out. Review it in Content'
+    ]);
+    await expect(area('Grid').locator('.cq-found').getByRole('status').textContent()).resolves.toContain('Shows 5 team members');
+    await area('Grid').getByRole('button', { name: 'Review it in Content, under Drafts' }).click();
+    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('drafts');
+    await show({ ...both, s: later(both.s) });
+    await area('Grid').getByRole('button', { name: 'Review it in Content, under Scheduled' }).click();
+    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('scheduled');
+  });
+
+  it('stops calling an entry scheduled once its time comes, with the card still shown (#6487)', async () => {
+    const p = project();
+    const due = applyOperations(p.s, [
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_lena',
+        title: 'Lena Later',
+        draft: false,
+        publishAt: new Date(Date.now() + 5_000).toISOString()
+      } as EditOperation
+    ]).state;
+    await show({ ...p, s: due });
+    const left = area('Grid').locator('.cq-found-drafts');
+    await expect(left.count()).resolves.toBe(2);
+    await expect.poll(() => left.count(), { timeout: 15_000 }).toBe(1);
+    await expect(area('Grid').locator('.cq-found').getByRole('status').textContent()).resolves.toContain('Shows 6 team members');
+  });
+
   it('keeps one status while the count goes to none and back, so the change is heard', async () => {
     await show(project());
     await page.evaluate('window.keepStatus()');
@@ -393,8 +448,26 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     expect(await scope(/^Drafts/)).toBe('true');
     expect((await store()).contentRequest).toBeNull();
 
+    // Its scheduled entries, asked the same way: the main list and the sidebar both go to Scheduled (#6487).
+    const waiting = applyOperations(s, [
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_lena',
+        title: 'Lena Later',
+        draft: false,
+        publishAt: '2099-01-01T00:00:00Z'
+      } as EditOperation
+    ]).state;
+    await page.evaluate(
+      `window.posts(${JSON.stringify(waiting)}, 'team', ${JSON.stringify({ opening: 'w', collectionId: 'team', kind: 'scheduled', seq: 3 })}, 3)`
+    );
+    await expect.poll(titles).toEqual(['Lena Later']);
+    expect(await scope(/^Scheduled/)).toBe('true');
+    expect((await store()).contentRequest).toBeNull();
+
     // One asked in another opening is let go, and the list keeps every entry.
-    await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'drafts', seq: 3 }, 3);
+    await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'drafts', seq: 4 }, 4);
     await expect.poll(() => store().then((x) => x.contentRequest)).toBeNull();
     await expect.poll(async () => (await titles()).length).toBe(6);
     expect(await scope(/^Any status/)).toBe('true');

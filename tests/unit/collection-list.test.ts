@@ -1055,6 +1055,33 @@ describe('the assistant and a list field', () => {
       expect(await read(h2, { field: 'faqs', offset: 99 })).toMatchObject({ total: 20, offset: 20, next: null, value: [] });
     });
 
+    it('gives a link to a section of an entry as a write takes it, and sent back it is the same link', async () => {
+      const guide = { type: 'entry', target: 'en_plaster', query: '?from=list', anchor: 'top' };
+      const s = structuredClone(
+        run(studio(), {
+          type: 'entry.update',
+          collectionId: 'services',
+          entryId: 'en_paint',
+          values: { faqs: [{ id: 'i_cost', question: 'Q', answer: 'A' }] }
+        } as EditOperation)
+      );
+      (s.collections.services.entries.en_paint.values.faqs as ListItem[])[0].guide = guide as never;
+      const { h, now } = host(s);
+      const part = (await read(h, { field: 'faqs' })) as { value: Shown[] };
+      const value = part.value[0].cells.find((c) => c.field === 'guide')!.value;
+      expect(value).toBe('entry:en_plaster?from=list#top');
+      const w = await upsert(h, 'en_plaster', [
+        {
+          cells: [
+            { field: 'question', value: 'Q' },
+            { field: 'guide', value }
+          ]
+        }
+      ]);
+      expect(w.ok, text(w)).toBe(true);
+      expect(rows(now(), 'en_plaster')[0].guide).toEqual(guide);
+    });
+
     it('cuts a long text cell short and says so, and marks a link only the editor can write', async () => {
       const long = 'x'.repeat(3000);
       let s = run(studio(), {
@@ -1064,11 +1091,11 @@ describe('the assistant and a list field', () => {
         values: { faqs: [{ id: 'i_cost', question: 'Q', answer: long }] }
       } as EditOperation);
       s = structuredClone(s);
-      // A link to a section of an entry is one no write makes.
+      // A checkout link's price and kind are nothing its address alone says, so no write makes one.
       (s.collections.services.entries.en_paint.values.faqs as ListItem[])[0].guide = {
-        type: 'entry',
-        target: 'en_plaster',
-        anchor: 'top'
+        type: 'payment',
+        target: 'https://buy.stripe.com/abc123',
+        price: 'USD 50'
       } as never;
       const { h } = host(s);
       const part = (await read(h, { field: 'faqs' })) as { value: Shown[] };

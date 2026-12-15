@@ -5,7 +5,7 @@
  * whose address cannot be kept keeps its words, and is counted so the author is told (LinkRead).
  */
 import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
-import { cleanBlocks, cleanSpans, isListStart, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
+import { cleanBlocks, cleanSpans, isListStart, isTelephone, localPlaceId, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { derivedImageId, TEXT_IMAGE, textImageAsset, unavailableTextImage, unreadableImageId, unsignedText } from './protocol';
@@ -21,6 +21,12 @@ export interface LinkRead {
   dropped: number;
   /** How many struck-through passages its HTML had, each written in words (#6241, ReadHtmlOptions.struckInWords). */
   struck?: number;
+  /**
+   * Whether the text being read is the entry's own, which keeps the IDs its HTML gave its headings, footnotes and other
+   * places (#6187), so links to them can go there once the collection is detached. A field's text keeps none: a list
+   * can show it many times on one page.
+   */
+  places?: boolean;
 }
 
 /** The longest address a relative link becomes, as the longest a source's own may be: a long page's sections are not read. */
@@ -64,8 +70,8 @@ function webAddress(t: string, base?: string): string | null {
 
 /**
  * A web address a link can keep: http(s), mail or a telephone number, never script. A relative one (`/visit/`,
- * `../calendar/`, `#quiet-hours`, `?p=12`, `//host/x`) goes where it went from `base`, the page it was shown on: an
- * entry's text gives its sections no names to jump to, so a section goes to its place on that page.
+ * `../calendar/`, `#quiet-hours`, `?p=12`, `//host/x`) goes where it went from `base`, the page it was shown on, a
+ * section included: while the source is the original, links go to it (detaching can bring them here, shared/source-links.ts).
  */
 export function externalLink(href: unknown, newTab = false, base?: string): LinkValue | null {
   if (typeof href !== 'string') return null;
@@ -258,7 +264,8 @@ export function htmlRichText(html: unknown, read: LinkRead = { dropped: 0 }): Ri
       // A sync fails on a picture it can't fetch: one in a table, never brought before, stays out so it can't.
       tablePictures: false,
       // An entry's text has no strikethrough: a withdrawn price written as ordinary text would read as current (#6241).
-      struckInWords: true
+      struckInWords: true,
+      ...(read.places ? { placeId: localPlaceId } : {})
     },
     report
   );

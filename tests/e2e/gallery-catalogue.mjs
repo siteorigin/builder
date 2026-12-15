@@ -1,7 +1,8 @@
 // The large signed theme catalogue the gallery's tests share (#5139, tests/e2e/fixtures/gallery-catalogue.ts) in a real
 // launch: named with SITEORIGIN_CATALOGUE_FIXTURE, it is read and verified with the key beside it, the editor is told
-// its themes with their discovery details (dates, featured designs, content counts and full-length renders), and a
-// cover and a render are served from the fixture's folder through the editor's own API.
+// its themes with their discovery details (dates, featured designs and content counts), a theme's other pictures are
+// listed only once its previews file is asked for (#5877), and a cover and a render are served from the fixture's folder
+// through the editor's own API.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -45,12 +46,24 @@ assert.ok(
   view.themes.some((t) => t.releases[0].offers.counts) && view.themes.some((t) => !t.releases[0].offers.counts),
   'some releases are counted, some not'
 );
-const rendered = kits.find((k) => k.release.offers.renders?.some((r) => r.kit === k.kit.id));
-assert.ok(rendered, 'some kits have full-length renders');
+assert.ok(
+  kits.every((k) => !k.release.offers.renders),
+  'the index lists no full-length render'
+);
+
+step('a theme’s previews file lists its other pictures, which are served only once it has been read');
+const detailed = view.themes.find((t) => t.releases[0].offers.previews);
+assert.ok(detailed, 'some themes list their pictures in a previews file');
+const { covers: opening, previews: file } = detailed.releases[0].offers;
+const pictures = await win.evaluate((sha) => window.builder.app.cataloguePreviews(sha), file.sha256);
+assert.equal(pictures.state, 'ready', `the previews file is read and verified: ${pictures.reason ?? ''}`);
+assert.ok(pictures.covers.length > opening.length, 'it lists more covers than the index opens with');
+assert.ok(pictures.renders.length, 'and the full-length renders');
+assert.equal((await win.evaluate((sha) => window.builder.app.cataloguePreviews(sha), 'f'.repeat(64))).state, 'failed');
 
 step('a cover and a full-length render are served from the fixture’s folder');
-const render = rendered.release.offers.renders.find((r) => r.kit === rendered.kit.id && r.viewport === 'desktop');
-const cover = rendered.release.offers.covers.find((c) => c.kit === rendered.kit.id && c.page === render.page && c.viewport === 'desktop');
+const render = pictures.renders.find((r) => r.viewport === 'desktop');
+const cover = pictures.covers.find((c) => c.kit === render.kit && c.page === render.page && c.viewport === 'desktop');
 for (const picture of [cover, render]) {
   const got = await win.evaluate(async (sha) => {
     const image = await window.builder.app.catalogueImage(sha);

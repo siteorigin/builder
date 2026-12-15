@@ -438,8 +438,9 @@ const Row = memo(function Row({
 /**
  * Assets' way in (#4266): Write suggested alt text, offered while the library has pictures without any and AI can
  * describe them here (the library's suggestion, which also fills places left blank; a place's own words stay, and Review alt text checks them); while a run is under way or waiting for review, how far it has got, with Review and Cancel.
+ * `quiet`: the offer steps aside (while images are being selected, #5984), and only a run under way or waiting shows.
  */
-export function AltRunStrip() {
+export function AltRunStrip({ quiet = false }: { quiet?: boolean } = {}) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const offered = useStore((s) => aiHandoffOffered(s) && !isRemoteShell(s) && !s.snapshot?.readOnly);
   const missing = useStore((s) => undescribedImages(s.snapshot?.state.assets.assets ?? {}).length);
@@ -471,7 +472,7 @@ export function AltRunStrip() {
       </div>
     );
   }
-  if (!offered || !missing) return null;
+  if (quiet || !offered || !missing) return null;
   return (
     <div className="alt-run-strip">
       <button className="link-btn" onClick={open}>

@@ -78,7 +78,7 @@ async function opened(dir?: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
   let restarts = 0;
-  partOf(c, 'lifecycle').startRuntime = async () => void restarts++;
+  partOf(c, 'runtime').startRuntime = async () => void restarts++;
   controllers.push(c);
   expect((await c.trustAndOpen(at)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -221,12 +221,8 @@ describe('the Endpoints panel', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const ctl = c as unknown as { dev: unknown };
-    const lifecycle = partOf<{ early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void }>(
-      c,
-      'lifecycle'
-    );
-    // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
-    lifecycle.early = null;
+    const stage = partOf<{ publishedRevision: number | null; publishedTicket: number; publishMoved(): void }>(c, 'previewStage');
+    partOf<{ early: unknown }>(c, 'earlyStarts').early = null;
     let holding = 0;
     ctl.dev = {
       url,
@@ -246,9 +242,9 @@ describe('the Endpoints panel', () => {
         // Vite takes the files a little later, and only then says the revision is published.
         setTimeout(() => {
           events.push('published');
-          lifecycle.publishedRevision = Math.max(lifecycle.publishedRevision ?? 0, revision);
-          lifecycle.publishedTicket = Math.max(lifecycle.publishedTicket, ticket);
-          lifecycle.publishMoved();
+          stage.publishedRevision = Math.max(stage.publishedRevision ?? 0, revision);
+          stage.publishedTicket = Math.max(stage.publishedTicket, ticket);
+          stage.publishMoved();
           setTimeout(() => {
             events.push('routed');
             routed = true;

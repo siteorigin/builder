@@ -362,7 +362,7 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
     }
   });
 
-  it('tells a download link from a player before a video is replaced (#5986)', async () => {
+  it('tells a link from a player before a video is replaced (#5986)', async () => {
     const state = library(video('kiln', 'Kiln'), video('tour', 'Tour'));
     const home = state.pages[state.site.homePageId];
     const add = (componentId: string, props: Record<string, unknown>) =>
@@ -375,13 +375,13 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       await page.evaluate(() => (0, eval)('window.usage = { kiln: 2 }'));
       await so(page, 'receive', linked);
       const kiln = row(page, 'kiln');
-      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1 player and 1 download link');
+      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1 player and 1 link');
       await kiln.locator('.doc-toggle').click();
       const text = () => kiln.locator('.doc-body').innerText();
-      await expect.poll(text).toContain('1 player and 1 download link use the new file.');
-      expect(await text()).toContain('Use another video in 1 player and 1 download link');
-      expect(await text()).toContain('This changes what plays and what downloads.');
-      expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Download link']));
+      await expect.poll(text).toContain('1 player and 1 link use the new file.');
+      expect(await text()).toContain('Use another video in 1 player and 1 link');
+      expect(await text()).toContain('This changes what plays and where its links go.');
+      expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Link']));
       if (process.env.ASSET_SHOT) await page.locator('.side-panel').screenshot({ path: process.env.ASSET_SHOT });
     } finally {
       await close();

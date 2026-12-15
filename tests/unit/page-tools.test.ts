@@ -343,13 +343,15 @@ describe('manage_redirects', () => {
         ok: false,
         error: { message: expect.stringMatching(message) }
       });
-    await refused({ action: 'add', from: '/old-team/' }, /add names exactly one of pageId, entryId or to/);
+    await refused({ action: 'add', from: '/old-team/' }, /add names exactly one of pageId, entryId, assetId or to/);
     await refused(
       { action: 'add', from: '/old-team/', to: '/about/', pageId: '/contact/' },
-      /add names exactly one of pageId, entryId or to/
+      /add names exactly one of pageId, entryId, assetId or to/
     );
     await refused({ action: 'update', from: '/old-home/', pageId: '/services/' }, /there is no page "\/services\/"/);
     await refused({ action: 'remove', from: '/old-home/', to: '/' }, /remove takes only from/);
+    await refused({ action: 'remove', from: '/old-home/', assetId: 'a_fees' }, /remove takes only from/);
+    await refused({ action: 'add', from: '/old-fees.pdf', assetId: 'a_gone' }, /document to send visitors to does not exist/);
     await tool(h, 'manage_redirects', { action: 'add', from: '/old-contact/', pageId: '/contact/' });
     await refused(
       { action: 'remove', from: '/never-kept/' },

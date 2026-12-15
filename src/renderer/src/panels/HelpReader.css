@@ -8,10 +8,20 @@
   .modal:has(.help-body) .modal-head {
     min-height: 56px;
   }
+  /* The page's own height is what an article measures its room to land against (100cqb, below). */
   .modal:has(.help-body) .modal-body {
     flex: 1 1 auto;
     min-height: 0;
     padding: 8px 18px 28px;
+    container-type: size;
+  }
+  /* An article's pinned title draws the rule under the header itself, once it has something under it. */
+  .modal:has(.help-article) > .modal-head {
+    box-shadow: none;
+  }
+  /* Whatever is landed on or brought into view stops below the pinned title and the fade under it (WCAG 2.4.11). */
+  .modal:has(.help-article) .modal-body {
+    scroll-padding-block-start: calc(var(--help-head, 44px) + 12px);
   }
   .modal:has(.help-body) .modal-subtitle {
     white-space: normal;
@@ -48,11 +58,17 @@
     font-size: 14px;
     line-height: 22px;
   }
-  /* A heading a reference lands on keeps clear of the dialog's header and shows where reading starts. */
+  /* A heading a reference lands on keeps clear of what is pinned above it, and its focus ring hugs its words. */
   .help-body [data-help-heading] {
+    width: fit-content;
+    max-width: 100%;
     scroll-margin-top: 12px;
     border-radius: var(--r-xs);
-    outline-offset: 4px;
+    outline-offset: 2px;
+  }
+  /* In an article the page's own scroll padding keeps that clearance, for links and buttons as much as headings. */
+  .help-article [data-help-heading] {
+    scroll-margin-top: 0;
   }
   .help-link {
     color: var(--accent-text);
@@ -68,7 +84,22 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* Back puts focus on the link that was followed. Back pressed with the pointer shows no ring, so the link keeps a quiet
+     mark of its own until focus moves: the place the reader came back to. */
+  .help-link:focus:not(:focus-visible) {
+    background: var(--active);
+    text-decoration-color: currentColor;
+  }
+  /* In running words, the mark reaches a little past the link's letters, on each of its lines when it wraps. */
+  .help-article .help-link:focus:not(:focus-visible) {
+    margin-inline: -2px;
+    padding-inline: 2px;
+    border-radius: var(--r-xs);
+    box-decoration-break: clone;
+  }
 
+  /* The topics are rows, as the search's results are: each link fills its row, a --hover fill under the pointer and an
+     inset ring for the keyboard. A guide's sections sit indented under its own row, which opens it at its start. */
   .help-topics,
   .help-topics ul {
     margin: 0;
@@ -76,39 +107,138 @@
     list-style: none;
   }
   .help-topics > li + li {
-    margin-top: 20px;
-    padding-top: 20px;
+    margin-top: 12px;
+    padding-top: 12px;
     border-top: 1px solid var(--border);
   }
+  /* A row reaches 10px past the column on each side, so its words line up with the search field's edge. */
   .help-topics .help-link {
-    display: inline-block;
-    text-decoration-color: transparent;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-inline: -10px;
+    padding: 5px 10px;
+    border-radius: var(--r-sm);
+    text-decoration: none;
   }
   .help-topics .help-link:hover {
-    text-decoration-color: currentColor;
+    background: var(--hover);
   }
+  /* The row come back to keeps its mark under the pointer. */
+  .help-topics .help-link:focus:not(:focus-visible) {
+    background: var(--active);
+  }
+  .help-topics .help-link:focus-visible {
+    outline-offset: -2px;
+  }
+  /* The cue keeps to the row's far end whichever way its own words run (an English title's row in Arabic). */
   .help-topics > li > .help-link {
+    justify-content: space-between;
+    padding-block: 7px;
     color: var(--text);
+  }
+  .help-topic-title {
+    min-width: 0;
     font-size: 16px;
     font-weight: 600;
     line-height: 24px;
   }
-  .help-topics ul {
-    margin-top: 6px;
+  /* In the link colour: it is what says the guide's own row opens it. */
+  .help-topic-cue {
+    flex: none;
+    color: var(--accent-text);
+    font-size: 12px;
+    line-height: 18px;
   }
-  .help-topics ul > li {
-    padding-block: 3px;
+  .help-topics ul {
+    margin-top: 2px;
+  }
+  .help-topics ul .help-link {
+    padding-inline-start: 24px;
   }
 
   .help-article,
-  .help-article > section,
+  .help-from-here,
+  .help-article section,
   .help-article blockquote {
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
-  .help-article > section:has(> h4) {
-    margin-top: 16px;
+  /* 24px between sections, with the 12px gap. */
+  .help-article section:has(> h4) {
+    margin-top: 12px;
+  }
+  /* A section's heading sits closer to its own words than to the section before it. */
+  .help-article h4 {
+    margin-block-end: -4px;
+  }
+  /* Opened at a section: it and what follows take at least the page's height less the pinned title, so its heading
+     can reach the top. The wrapper carries the section's gap from what comes before it. */
+  .help-from-here {
+    /* The page's content height, less the pinned title and the heading's 12px clearance, plus the 8px of top padding
+       the title covers, less the 28px of bottom padding that is room already. */
+    min-block-size: calc(100cqb - var(--help-head, 44px) - 4px);
+  }
+  .help-from-here > section:first-child {
+    margin-top: 0;
+  }
+  .help-article > .help-from-here {
+    margin-top: 12px;
+  }
+  /* The section asked for keeps a mark beside its heading, in the gutter, so the words still line up: a still dot of
+     the accent, as a selected row takes it. */
+  .help-article [data-help-asked] > h4 {
+    position: relative;
+  }
+  .help-article [data-help-asked] > h4::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -12px;
+    top: 9px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* The guide's title stays at the top of the page while the guide scrolls under it, edge to edge across the page's
+     padding, as the search does on the topics. Stuck over the words, it draws the rule under the header and lets the
+     line passing beneath it fade out, so no sliver of a half-hidden line reads as broken text. */
+  /* Its title sits as close to the guide's opening words as a section's heading does to its own (the gap less 6px). */
+  .help-guide-head {
+    position: sticky;
+    top: -8px;
+    z-index: 1;
+    margin: -8px -18px -6px;
+    container-type: scroll-state;
+  }
+  .help-guide-bar {
+    position: relative;
+    padding: 8px 18px 8px;
+    background: var(--panel);
+  }
+  .help-guide-bar::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 12px;
+    background: linear-gradient(var(--panel) 40%, transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* The rule is drawn on the bar's own last pixel, over its opaque ground, so nothing scrolling under it shows through. */
+  @container scroll-state(stuck: top) {
+    .help-guide-bar {
+      box-shadow: inset 0 -1px 0 var(--border);
+    }
+    .help-guide-bar::after {
+      opacity: 1;
+    }
+  }
+  /* While the keyboard is in the article the fade stops short, so a ring brought up under it shows whole. */
+  .help-article:has(:focus-visible) .help-guide-bar::after {
+    height: 8px;
   }
   .help-article :is(ul, ol) {
     margin: 0;
@@ -263,6 +393,13 @@
   }
   .help-results .help-link:focus-visible {
     outline: none;
+  }
+  /* Come back to by Back, a result's whole row keeps the quiet mark rather than its title alone. */
+  .help-results > li:has(.help-link:focus:not(:focus-visible)) {
+    background: var(--active);
+  }
+  .help-results .help-link:focus:not(:focus-visible) {
+    background: none;
   }
   .help-result-article {
     order: -1;

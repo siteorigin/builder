@@ -125,7 +125,8 @@ export async function readConfig(dir: string): Promise<ConfigFiles> {
   return Object.fromEntries(CONFIG_FILES.map((f, i) => [f, parts[i]])) as ConfigFiles;
 }
 
-export const hashConfig = (files: ConfigFiles): string => sha(CONFIG_FILES.map((f) => files[f] ?? '').join('\n--\n'));
+/** Each file told apart from the next, and a missing one from an empty one, whatever the files hold. */
+export const hashConfig = (files: ConfigFiles): string => sha(JSON.stringify(CONFIG_FILES.map((f) => files[f])));
 
 export async function configHash(dir: string): Promise<string> {
   return hashConfig(await readConfig(dir));

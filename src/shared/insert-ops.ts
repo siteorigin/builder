@@ -4,6 +4,7 @@ import type { ContainerPreset, InsertSpec, LayoutStarter, Primitive } from '@sha
 import { newId } from '@shared/ids';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
 import { SLIDE_WIDTHS } from '@shared/element-stubs';
+import { listCells, listItemLabel, listLabel, listStyles, type ListCellPlan } from '@shared/entry-list-recipe';
 
 /** Where an inserted node goes: into a parent's list (or one of an instance's slots), or the owner's top level. */
 export type InsertAt = { owner: OwnerRef; parentId: string | null; slot?: string; index?: number };
@@ -36,32 +37,7 @@ export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, node
       { type: 'node.rename', owner: at.owner, nodeId: id, name: slide }
     ];
   }
-  if (entryList !== undefined) {
-    // An entry's list: a Stack repeating each row of it, starting with its title cell (or its picture, for a list of
-    // pictures), shown in each row that has one, for the author to design. The Stack hides on an entry with no rows, leaving no blank band.
-    const stack = nodeId ?? newId('n');
-    const [loop, first] = [newId('n'), newId('n')];
-    const cell: EditOperation[] =
-      entryList.title !== undefined
-        ? [
-            { type: 'node.insert', newNodeId: first, owner: at.owner, parentId: loop, primitive: 'heading', text: 'Title' },
-            { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'text', binding: { $item: entryList.title } },
-            { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'when', binding: { $item: entryList.title } }
-          ]
-        : entryList.image !== undefined
-          ? [
-              { type: 'node.insert', newNodeId: first, owner: at.owner, parentId: loop, primitive: 'image' },
-              { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'image', binding: { $item: entryList.image } },
-              { type: 'node.setBinding', owner: at.owner, nodeId: first, field: 'when', binding: { $item: entryList.image } }
-            ]
-          : [];
-    return [
-      ...insertOps(at, { ...rest, primitive: 'stack' }, role, stack),
-      { type: 'node.setContent', owner: at.owner, nodeId: stack, field: 'collapseEmpty', value: true },
-      { type: 'node.insert', newNodeId: loop, owner: at.owner, parentId: stack, primitive: 'repeat', entryList: entryList.field },
-      ...cell
-    ];
-  }
+  if (entryList !== undefined) return entryListOps(at, entryList, nodeId ?? newId('n'));
   if (loopOf !== undefined) {
     // A collection list: a Stack whose loop repeats each entry, starting with its title, for the author to design.
     const stack = nodeId ?? newId('n');
@@ -100,11 +76,116 @@ export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, node
 }
 
 /**
+ * An entry's list (#2937), as the shared recipe first lays one out (shared/entry-list-recipe.ts, #6305), the record
+ * default layout's list block: the list's name as its heading over a `ul` repeating each of the entry's rows as an
+ * `li`, each row its cells (a named row's title as its heading, then its details), each read from the row and shown
+ * while the row holds it. The block shows only on an entry with rows, so an entry with none has no heading and no
+ * blank band. On a layout's top level, outside the layout's own bands, it is a band of its own with the page's gutter
+ * and a reading column inside, so it lines up with the layout's text; inside a container it takes that container's.
+ */
+function entryListOps(at: InsertAt, rows: NonNullable<InsertSpec['rows']>, block: string): EditOperation[] {
+  const { owner } = at;
+  const bound = { $entry: rows.field };
+  const label = listLabel(rows.list);
+  const LIST_STYLES = listStyles(rows.tokens ? new Set(rows.tokens) : undefined);
+  const ops: EditOperation[] = [];
+  const add = (
+    parentId: string,
+    op: Omit<Extract<EditOperation, { type: 'node.insert' }>, 'type' | 'owner' | 'parentId' | 'newNodeId'>,
+    name?: string
+  ) => {
+    const id = newId('n');
+    ops.push({ type: 'node.insert', owner, parentId, newNodeId: id, ...op });
+    if (name) ops.push({ type: 'node.rename', owner, nodeId: id, name });
+    return id;
+  };
+  const bind = (nodeId: string, field: 'text' | 'image' | 'link' | 'when', binding: unknown) =>
+    ops.push({ type: 'node.setBinding', owner, nodeId, field, binding } as EditOperation);
+  const tag = (nodeId: string, value: string) => ops.push({ type: 'node.setContent', owner, nodeId, field: 'tag', value });
+  const top = !at.parentId && owner.kind === 'template';
+  ops.push(
+    {
+      type: 'node.insert',
+      newNodeId: block,
+      owner,
+      parentId: at.parentId,
+      slot: at.slot,
+      index: at.index,
+      primitive: 'stack',
+      startStyles: top ? LIST_STYLES.band : LIST_STYLES.block
+    },
+    { type: 'node.rename', owner, nodeId: block, name: label }
+  );
+  bind(block, 'when', bound);
+  const inner = top ? add(block, { primitive: 'stack', startStyles: LIST_STYLES.column }, 'Reading column') : block;
+  add(inner, { primitive: 'heading', text: label, startStyles: LIST_STYLES.heading }, 'Heading');
+  const list = add(inner, { primitive: 'stack', startStyles: { base: { ...LIST_STYLES.list.base, gap: '0' } } }, 'List');
+  tag(list, 'ul');
+  const repeat = add(list, { primitive: 'repeat', entryList: rows.field }, 'Rows');
+  const row = add(repeat, { primitive: 'stack', startStyles: LIST_STYLES.row }, listItemLabel(rows.list));
+  tag(row, 'li');
+  for (const cell of listCells(rows.list, { audio: !!rows.player })) cellOps(cell);
+  return ops;
+
+  function cellOps({ key, label: name, role }: ListCellPlan) {
+    const item = { $item: key };
+    let id: string;
+    switch (role) {
+      case 'title':
+        id = add(row, { primitive: 'heading', text: name, startStyles: LIST_STYLES.title }, name);
+        tag(id, 'h3');
+        bind(id, 'text', item);
+        break;
+      case 'text':
+      case 'lines':
+        id = add(row, { primitive: 'paragraph', text: name, ...(role === 'lines' ? { startStyles: LIST_STYLES.lines } : {}) }, name);
+        bind(id, 'text', item);
+        break;
+      case 'rich':
+        id = add(row, { primitive: 'richtext', text: name }, name);
+        bind(id, 'text', item);
+        break;
+      case 'image':
+        id = add(row, { primitive: 'image', startStyles: LIST_STYLES.image }, name);
+        bind(id, 'image', item);
+        break;
+      case 'link':
+        id = add(row, { primitive: 'button', text: name }, name);
+        ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'appearance', value: 'secondary' });
+        bind(id, 'link', item);
+        break;
+      case 'flag':
+        id = add(row, { primitive: 'paragraph', text: name, startStyles: LIST_STYLES.flag }, name);
+        break;
+      case 'audio':
+        // The theme's audio player, playing the row's recording.
+        // Titled with the cell's name and no artist, as the record default layout places it, not the theme's sample.
+        id = add(
+          row,
+          {
+            componentId: rows.player!.componentId,
+            ...(rows.player!.packId ? { packId: rows.player!.packId } : {}),
+            props: { ...(rows.player!.title ? { title: name } : {}), ...(rows.player!.artist ? { artist: '' } : {}) }
+          },
+          name
+        );
+        ops.push({ type: 'node.setBinding', owner, nodeId: id, field: 'prop', prop: 'audio', binding: item } as EditOperation);
+        break;
+    }
+    bind(id, 'when', item);
+  }
+}
+
+/**
  * What an insert selects once it has landed: the node it inserted (named `nodeId` in `ops`), or a column layout's
  * first column (or a list's loop), so the next element inserted fills that column rather than adding a cell beside
- * the columns. A card is selected whole: what it starts holding is content, not a place to fill.
+ * the columns. An entry's list selects its row, so the next element inserted goes in every row. A card is selected
+ * whole: what it starts holding is content, not a place to fill.
  */
 export function insertSelection(ops: EditOperation[], nodeId: string): string {
+  const rows = ops.find((op) => op.type === 'node.insert' && op.primitive === 'repeat' && op.entryList !== undefined);
+  const row = rows?.type === 'node.insert' && ops.find((op) => op.type === 'node.insert' && op.parentId === rows.newNodeId);
+  if (row && row.type === 'node.insert' && row.newNodeId) return row.newNodeId;
   const first = ops.find((op) => op.type === 'node.insert' && op.parentId === nodeId);
   return (first?.type === 'node.insert' && (first.primitive === 'stack' || first.primitive === 'repeat') && first.newNodeId) || nodeId;
 }

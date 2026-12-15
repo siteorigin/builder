@@ -408,4 +408,63 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     await body.locator('[data-field="image"]').waitFor();
     expect(await body.getByRole('button', { name: ACTION }).count()).toBe(0);
   });
+
+  it('says which picture its own styles hide and at which size, and leads to that setting (#6434)', async () => {
+    const hide = (itemId: string, scope: 'phone' | 'desktop') =>
+      ({ type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', itemId, scope, property: 'hidden', value: true }) as const;
+    const hidden = applyOperations(state, [hide('g1', 'phone'), hide('g2', 'desktop')]).state;
+    const tile = (id: string) => page.locator(`[data-list="images"] #list-head-${id}`);
+    await show(placement(gallery), hidden, {}, { viewport: 390, styleScope: 'base' });
+    expect(await tile('g1').getAttribute('aria-label')).toContain('Image hidden on phone');
+    expect(await tile('g1').locator('.seq-hidden[data-here]').innerText()).toBe('Phone');
+    // Shown on the phone being previewed: its tile still names the sizes, without saying it is missing here.
+    expect(await tile('g2').getAttribute('aria-label')).toContain('Image hidden on desktop and wide screens');
+    expect(await tile('g2').locator('.seq-hidden[data-here]').count()).toBe(0);
+    expect(await tile('g3').locator('.seq-hidden').count()).toBe(0);
+    // The photographs kept in the sequence while more are chosen say so too.
+    await page.locator('[data-list="images"] .insp-pick-open').click();
+    const kept = page.locator('[data-list="images"] .insp-pick-seq span.seq-tile').first();
+    await kept.waitFor();
+    expect(await kept.getAttribute('aria-label')).toContain('Image hidden on phone');
+    await show(placement(team), hidden);
+    await show(placement(gallery), hidden, {}, { viewport: 390, styleScope: 'base' });
+    const row = await openRow('images', 'g1');
+    expect(await page.locator('#list-open-g1 .list-editor-hidden').innerText()).toContain('Image hidden on phone');
+    await row.getByRole('button', { name: 'Edit visibility', exact: true }).click();
+    await page.waitForFunction(focusedIn, 'hidden');
+    expect(await selection()).toEqual({ owner, instancePath: [gallery.id], nodeId: 'image', partId: 'image', itemPath: ['g1'] });
+    expect(await styleScope()).toBe('phone');
+    const style = page.locator('[data-section="part-style"]');
+    expect(await style.getByRole('radio', { name: 'This image', exact: true }).getAttribute('aria-checked')).toBe('true');
+    expect(
+      await style.locator('[data-prop="hidden"]').getByRole('radio', { name: 'Hidden', exact: true }).getAttribute('aria-checked')
+    ).toBe('true');
+    await sentNothing();
+    // Showing it again takes away that picture's own phone setting alone.
+    await style.locator('[data-prop="hidden"]').getByRole('radio', { name: 'Visible', exact: true }).click();
+    await page.waitForFunction(() => (globalThis as unknown as { sent: unknown[] }).sent.length > 0);
+    const ops = (await page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent)).flatMap(
+      (b) => b.operations
+    );
+    expect(ops).toEqual([expect.objectContaining({ partId: 'image', itemId: 'g1', scope: 'phone', property: 'hidden', value: null })]);
+    // Desktop's own setting opens at Desktop, though a new selection starts Desktop alone back at All sizes.
+    await show(placement(gallery), hidden, {}, { viewport: 1440, styleScope: 'base' });
+    await (await openRow('images', 'g2')).getByRole('button', { name: 'Edit visibility', exact: true }).click();
+    await page.waitForFunction(focusedIn, 'hidden');
+    expect(await styleScope()).toBe('desktop');
+    // A list of plain rows says it under the closed row's name.
+    const person = applyOperations(state, [
+      { type: 'node.setStyle', owner, nodeId: team.id, partId: 'portrait', itemId: 't2', scope: 'phone', property: 'hidden', value: true }
+    ]).state;
+    await show(placement(team), person, {}, { viewport: 1200, styleScope: 'base' });
+    const rowOf = (id: string) => page.locator(`[data-list="people"] #list-head-${id}`);
+    expect(await rowOf('t2').locator('.list-editor-hidden').innerText()).toContain('Portrait hidden on phone');
+    expect(await rowOf('t2').locator('.list-editor-hidden[data-here]').count()).toBe(0);
+    expect(await rowOf('t1').locator('.list-editor-hidden').count()).toBe(0);
+    // Where the design can't be changed, the row still says so and offers no way to change it.
+    await show(placement(gallery), hidden, { readOnly: true }, { viewport: 390, styleScope: 'base' });
+    const locked = await openRow('images', 'g1');
+    expect(await page.locator('#list-open-g1').innerText()).toContain('Image hidden on phone');
+    expect(await locked.getByRole('button', { name: 'Edit visibility' }).count()).toBe(0);
+  });
 });

@@ -65,7 +65,14 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
+import {
+  archivePathTail,
+  archiveRoute,
+  authorArchiveRoute,
+  authorArchiveTail,
+  collectionIndexRoutes,
+  redirectedAuthorSlugs
+} from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { isScheduledEntry } from '@shared/generation-day';
 import { RECORD_CARD_FACTS, chosenCardFields, hasTerm, publishedEntries } from '@shared/entry-feed';
@@ -160,7 +167,10 @@ import {
   namesakeNumbered,
   ownGrouping
 } from './source';
+import type { SourceRedirection } from './wordpress-redirections';
 import {
+  archiveFolderProblem,
+  oldArchiveFolder,
   oldEntryAddressProblem,
   oldUrlPath,
   oldUrlUnder,
@@ -195,7 +205,14 @@ import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-pa
 import { clipAtWord } from '@shared/clip-text';
 import { pluralNoun } from '@shared/content';
 import { isDefaultLayout } from '@engine/collection-layouts';
-import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import type {
+  PostImportArchiveFolder,
+  PostImportComparison,
+  PostImportDifference,
+  PostImportFrontPage,
+  PostImportSetting,
+  PostImportSettingKey
+} from '@shared/api';
 import {
   BRIEF_COMPARE_LIMIT,
   comparePage,
@@ -336,6 +353,8 @@ export interface PlannedPost {
   draftReason?: string;
   /** It was published on the old site (see SourcePost). */
   wasLive?: true;
+  /** How many comments readers left under it, none of them brought (see SourcePost). */
+  comments?: number;
   /** Its byline (#4334), as its entry is credited: absent for no one. */
   credits?: EntryAuthorCredit[];
   /** The day the source says it was last revised. */
@@ -403,6 +422,8 @@ export interface PlannedPage {
   route: string;
   /** The language it is written in, when its source declares one that isn't the one it would be in here (#5980). */
   language?: string;
+  /** How many comments readers left under it, none of them brought (see SourcePage). */
+  comments?: number;
   /** The address it had on the old site. */
   oldPath?: string;
   /** That old address, which its route is not, kept working for it. */
@@ -548,6 +569,10 @@ export interface PostImportPlan {
      * the collection has an index to take its place, or one is named.
      */
     postsPageOffer?: ParsedSource['postsPageOffer'];
+    /** The old posts page's own comments (#6284), left behind with the page: the collection's index takes its place. */
+    postsPageThread?: { title: string; comments: number; oldPath?: string };
+    /** See ParsedSource.commentsUnread. */
+    commentsUnread?: true;
     readNote?: string;
   };
   collection: {
@@ -589,8 +614,8 @@ export interface PostImportPlan {
      */
     unnoted?: string[];
     /**
-     * A few posts that bring the ticked fields (#6146), as the review shows a sample of them: those with values for the
-     * most, in the export's order.
+     * A few posts that bring the ticked fields (#6146), as the review shows a sample of them: those that between them
+     * have values for as many of them as they can (#6151), in the export's order.
      */
     sample?: CustomFieldSample[];
   };
@@ -656,9 +681,23 @@ export interface PostImportPlan {
   pageText: Record<string, unknown>;
   /**
    * The words of the gallery a page's pictures go in, left empty, the longest caption its pictures take (0: none) and
-   * the fewest pictures it shows, and whether one can open full size; null when the design has none (see pageGalleryProps).
+   * the fewest pictures it shows, whether one can open full size, and whether a gallery of one picture can be shaped to
+   * the place it has in the page (#6291); null when the design has none (see pageGalleryProps).
    */
-  pageGallery: { props: Record<string, unknown>; captions: number; min: number; opens: boolean } | null;
+  pageGallery: {
+    props: Record<string, unknown>;
+    captions: number;
+    min: number;
+    opens: boolean;
+    /** The styles the design lets a gallery of one picture take for its place in the page (see loneGalleryStyles). */
+    shapes?: LoneGalleryControls;
+  } | null;
+  /**
+   * How many of the galleries the import names (`n_wpgallery1` on) the project's pages already have: the galleries it
+   * puts on new pages are named on from there, one name each across every page, never another page's (#6291). A section's
+   * own styles are written for its name, so two pages' galleries of one name would show each other's.
+   */
+  galleriesBefore?: number;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
@@ -715,6 +754,11 @@ export interface PostImportPlan {
    * is filed under, while the collection has its terms' pages. Absent for none.
    */
   visibilityUnknown?: Array<{ taxonomy: TaxonomyId; label: string; reason: string }>;
+  /**
+   * The groupings of `archiveUnknown` whose archives' folder the author may say (#6198), and those they said it of
+   * (PostImportPreview.archiveFolders), by the WordPress taxonomy's key.
+   */
+  archiveFolders?: PostImportArchiveFolder[];
   /**
    * The folders a WordPress export's category and tag archives are guessed to be in (#6294): WordPress's own
    * (`/category/`, under the site's installation), as an export names none and no link in its posts and pages shows
@@ -810,6 +854,8 @@ export interface PostImportPlan {
    * with why it can't be. Which of them stay is known only against the project the import leaves (see checkPlan).
    */
   menus?: PlannedMenu[];
+  /** The old site's Redirection rules (#6157), as read: what each becomes here is worked out from the project the import leaves (redirections.ts). */
+  redirections?: SourceRedirection[];
   /** What stops the import. Nothing is imported while there is one. */
   problems: string[];
   /**
@@ -895,7 +941,7 @@ export { importedPageId };
  * The path a WordPress site is installed at, from its key, as a route spells it ("" at the host's root, "/news" for
  * one at /news/), or null for one no route can spell: a part that reads as two once decoded ("a%2Fb").
  */
-function homeOf(siteKey: string): string | null {
+export function homeOf(siteKey: string): string | null {
   const parts = new URL(siteKey).pathname.replace(/\/+$/, '').split('/');
   const decoded: string[] = [];
   for (const part of parts) {
@@ -1003,7 +1049,7 @@ export function pageAddress(at: string | null): string | null {
  * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own. WordPress's are read with a
  * slash at their end whatever they had (wordpress-source.ts, sitePath), which a file's has not (`/journal.html`).
  */
-function keptAddress(mount: string, path: string): string | null {
+export function keptAddress(mount: string, path: string): string | null {
   const at = onWebsite(mount, path)?.replace(/\/$/, '');
   return at === undefined ? null : isFileAddress(at) ? at : `${at}/`;
 }
@@ -1075,6 +1121,7 @@ function plannedProfiles(
     users.set(id, u);
   }
   const taken: Record<string, AuthorProfile> = { ...directory };
+  const redirected = redirectedAuthorSlugs(state);
   const out: PlannedAuthor[] = [];
   for (const [id, u] of [...users].sort(([, a], [, b]) => Number(b.fresh) - Number(a.fresh))) {
     const imported: AuthorImport = { kind: 'wordpress', site, authorId: id };
@@ -1094,7 +1141,7 @@ function plannedProfiles(
         // Kept as written.
       }
       old = old.toLowerCase();
-      const slug = old && !validateSegment(old) && !authorWithSlug(taken, old) ? old : freeAuthorSlug(taken, name);
+      const slug = old && !validateSegment(old) && !authorWithSlug(taken, old) ? old : freeAuthorSlug(taken, name, redirected);
       taken[authorId] = { id: authorId, name, slug, retired: false };
       out.push({ authorId, name, slug, imported, create: true });
     }
@@ -1471,6 +1518,25 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
 }
 
 /**
+ * The posts and pages selected plan `plan` brings or updates whose readers' comments stay on the old site (#6284), the
+ * posts first, then the pages, then the old posts page the collection's index takes the place of, which has no page here.
+ */
+export function commentThreads(
+  plan: PostImportPlan
+): Array<{ title: string; comments: number; oldPath?: string; post?: PlannedPost; page?: PlannedPage }> {
+  const of = (p: PlannedPost | PlannedPage) => {
+    const oldPath = p.oldPath ?? p.migration?.queryAddress;
+    return { title: p.title, comments: p.comments!, ...(oldPath ? { oldPath } : {}) };
+  };
+  const page = plan.source.postsPageThread;
+  return [
+    ...plan.posts.filter((p) => p.comments).map((post) => ({ ...of(post), post })),
+    ...plan.pages.filter((p) => p.comments).map((page) => ({ ...of(page), page })),
+    ...(page && (plan.posts.length || plan.pages.length) ? [page] : [])
+  ];
+}
+
+/**
  * The part of `plan` that importing with `existing` brings: every new post, and with `update` the posts already in the
  * project too (but one whose text could not be read, and those `keep` names by their entries, #5708, each left as it
  * is as skipping leaves it). Leaving them out leaves out the pictures, categories, tags and missing pictures only they
@@ -1777,6 +1843,11 @@ export function planPostImport(
      * language a collection of their own (#6313).
      */
     editions?: boolean;
+    /**
+     * The folder each of the WordPress site's own taxonomies served its terms' archives from, by its key, as the author
+     * confirmed it for one the source doesn't say it of (#6198): one that can't be it is refused, with why.
+     */
+    archiveFolders?: Readonly<Record<string, string>>;
     /**
      * A custom post type of a WordPress source whose posts go into a new collection of records made for it (#6142,
      * newCollectionFor), in place of `collectionId`: its posts come alone, without the site's pages, menus or settings.
@@ -3183,6 +3254,7 @@ export function planPostImport(
       draft,
       ...(draftReason ? { draftReason } : {}),
       ...(p.wasLive ? { wasLive: true as const } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       ...(credits.length ? { credits } : {}),
       ...(p.updatedAt && isCalendarDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),
@@ -3401,6 +3473,7 @@ export function planPostImport(
       title: title.text,
       route: pr,
       ...(language ? { language } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress, ...(lostReason ? { lostReason } : {}) } : {}),
@@ -3611,6 +3684,7 @@ export function planPostImport(
   const archiveUnknown: NonNullable<PostImportPlan['archiveUnknown']> = [];
   const visibilityUnknown: NonNullable<PostImportPlan['visibilityUnknown']> = [];
   const archiveGuessed: NonNullable<PostImportPlan['archiveGuessed']> = [];
+  const archiveFolderChoices: PostImportArchiveFolder[] = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
   let archivePageSizes: PostImportPlan['archivePageSizes'];
@@ -3621,8 +3695,9 @@ export function planPostImport(
   let feedRedirect: PostImportPlan['feedRedirect'];
   let feedKept: string | undefined;
   const archiveSeen: ArchiveSeen[] = [];
-  // The link a menu's address of an old author's archive becomes (#4339), once the authors are known.
-  let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
+  // The link a menu's address of an old author's archive becomes (#4339), or of a term's in a folder the author confirmed
+  // (#6198), once the authors and terms are known.
+  let menuArchiveLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   // The groupings whose terms get pages of their own here though nothing says the old site made them public (#6209),
   // whatever the old site's addresses were: the review counts the terms the posts it brings are filed under.
@@ -3643,13 +3718,36 @@ export function planPostImport(
     // names none: the old site's own links to its archives in the posts and pages show them (#6294), and else they are
     // WordPress's own, a guess, whose addresses are kept but never counted as the old site's (`guessed`).
     const exported = source.wordpressFolders === undefined;
+    // The folder the author says each of the site's own taxonomies served its archives from (#6198), where the source
+    // doesn't: by its grouping, checked below.
+    const asked = new Map<TaxonomyId, string>();
+    for (const g of filing)
+      if (g.own && !g.own.dates && !g.own.folder && Object.hasOwn(opts.archiveFolders ?? {}, g.own.key))
+        asked.set(g.id, oldArchiveFolder(opts.archiveFolders![g.own.key]));
     // Every post's and page's links, those already here too, which updating them may bring.
-    const linked =
-      exported && source.site ? linkedFolders(source, linksToOldSite(posts, pages, source.site, postAddresses, mount), home, mount) : {};
-    const oldFolders: WordPressFolders | null =
+    const folderProblems = new Map<TaxonomyId, string>();
+    const linkedBy = () =>
+      exported && source.site
+        ? linkedFolders(
+            source,
+            linksToOldSite(posts, pages, source.site, postAddresses, mount),
+            home,
+            mount,
+            // A link to a term where the author says its archive was shows no category's or tag's folder (#6198).
+            filing.flatMap((g) => {
+              const folder = folderProblems.has(g.id) ? '' : asked.get(g.id);
+              return folder
+                ? [{ folder, slugs: new Set(source.posts.flatMap((p) => sourceTerms(p, g.source).map((t) => lower(t.slug ?? '')))) }]
+                : [];
+            })
+          )
+        : {};
+    let linked = linkedBy();
+    const foldersBy = (): WordPressFolders | null =>
       source.wordpressFolders === undefined
         ? { ...WORDPRESS_FOLDERS, ...(linked.category ? { category: linked.category } : {}), ...(linked.tag ? { tag: linked.tag } : {}) }
         : source.wordpressFolders;
+    let oldFolders = foldersBy();
     const guessed = (tax: TaxonomyId | null): boolean =>
       exported && ((tax === 'categories' && !linked.category) || (tax === 'tags' && !linked.tag));
     // The folders the site's own taxonomies' archives were in, where the source says (#6153): never guessed.
@@ -3660,10 +3758,113 @@ export function planPostImport(
             : []
         )
       : [];
+    // And those the author confirmed (#6198), after them, whatever addresses the site has now: each under its parents too
+    // where its terms have any, as nothing says whether the addresses named them.
+    const parented = (g: PlannedGrouping) => Object.keys(g.own?.paths ?? {}).length > 0;
+    // Again after any is refused: its links show the categories' and tags' folders as any do, which another may be in.
+    for (let again = true; again;) {
+      const refused = folderProblems.size;
+      for (const g of filing) {
+        const folder = asked.get(g.id);
+        if (folder === undefined || folderProblems.has(g.id)) continue;
+        const problem = folder ? folderHolder(g, folder) : archiveFolderProblem(folder);
+        if (problem) folderProblems.set(g.id, /[.]$/.test(problem) ? problem : `${problem[0].toUpperCase()}${problem.slice(1)}.`);
+      }
+      again = folderProblems.size > refused;
+      if (again) {
+        linked = linkedBy();
+        oldFolders = foldersBy();
+      }
+    }
+    const items = new Set([...sourcePages, ...source.posts].flatMap((p) => (p.oldPath ? [lower(p.oldPath)] : [])));
+    const confirmed = filing.flatMap((g): OwnFolder[] =>
+      asked.has(g.id) && !folderProblems.has(g.id)
+        ? [{ taxonomy: g.id, folder: asked.get(g.id)!, nested: parented(g), said: { paths: g.own!.paths ?? {}, items } }]
+        : []
+    );
+    /**
+     * Why the old site can't have served grouping `g`'s archives from `folder`, or null: something else had that address,
+     * on the old site or here, or it is another archive's folder.
+     */
+    function folderHolder(g: PlannedGrouping, folder: string): string | null {
+      const old = `${home}/${folder}/`;
+      const at = keptAddress(mount, old);
+      const child = `${at ?? old}x/`;
+      const problem = redirectSourceProblem(child);
+      if (problem) return problem;
+      const k = lower(old);
+      // Another archive's folder, or one inside it whose archives' addresses name a term's parents.
+      // So is the folder of one archive's later pages (`author/sam/page`).
+      const paged = lower(`${home}/${folder.replace(/\/[^/]+\/page$/i, '')}/`);
+      const within = (other: string, nested: boolean) => {
+        const o = lower(`${home}/${other}/`);
+        return k === o || paged === o || (nested && k.startsWith(o)) || (parented(g) && o.startsWith(k));
+      };
+      for (const what of ['category', 'tag', 'author'] as const) {
+        const other = oldFolders?.[what];
+        // One only guessed for an export is another archive's while the import keeps any there.
+        const tax = what === 'category' ? 'categories' : what === 'tag' ? 'tags' : null;
+        // A tag's or author's archive is straight inside its folder.
+        const held = !!other && (within(other, what === 'category') || within(`${other}/${folder.split('/').at(-1)}`, false));
+        if (!held || (tax && guessed(tax) && !source.posts.some((p) => p[tax].length))) continue;
+        return `it is the folder of the old site’s ${what} archives`;
+      }
+      const known = ownFolders.find((f) =>
+        f.dates ? folder === f.folder || !!dateArchiveAt(folder, f.folder) : within(f.folder, f.nested)
+      );
+      if (known) return `it is the folder of the old site’s ${taxonomies[known.taxonomy].label} archives`;
+      // Two confirmed at one folder, or one inside the other's, are both refused: which is right can't be told.
+      const twin = filing.find((o) => {
+        const folder = o.id === g.id ? undefined : asked.get(o.id);
+        return !!folder && within(folder, parented(o));
+      });
+      if (twin) return `${taxonomies[twin.id].label} can’t have been there too, so give each its own folder`;
+      // A post or page the old site had at the folder's own address, or straight inside it, where a term's archive would be.
+      for (const [items, what] of [
+        [sourcePages, 'page'],
+        [source.posts, 'post'],
+        [source.postsPage ? [{ title: 'Posts page', ...source.postsPage }] : [], 'page']
+      ] as const)
+        for (const p of items) {
+          const own = p.oldPath ? lower(p.oldPath).replace(/\/?$/, '/') : '';
+          const title = `the ${what} “${clipAtWord(p.title || 'Untitled', 80).text}”`;
+          if (own === k) return `it is the old address of ${title}`;
+          if (own.startsWith(k) && !own.slice(k.length, -1).includes('/')) return `the old site had ${title} in it`;
+        }
+      if (at === null) return null;
+      // What has the address here: a page, a post, a collection, or the old address of one. A redirect made by hand has no
+      // archive in it.
+      const here = lower(at);
+      if (withPosts && archived && here === lower(route)) return `it is the address of the ${name} collection`;
+      const holder = taken.get(here);
+      if (holder && !(holder.kind === 'redirect' && !holder.pageId && !holder.entryId && !('archiveOf' in holder))) return heldBy(holder);
+      if (pageRoutes.has(here) || pageRedirects.has(here)) return 'it is the address of an imported page';
+      if (planned.has(here) || redirects.has(here)) return 'it is the address of an imported post';
+      const alias = aliases.get(here);
+      if (alias) return `it is the old address of an imported ${alias.post ? 'post' : 'page'}`;
+      // The archives here, but for this grouping's own in the collection, which may be where they were.
+      if (
+        archived &&
+        underArchiveFolder(
+          route,
+          child,
+          folders.filter((f) => f !== groupingFolder(g.id))
+        )
+      )
+        return `it is the address of the ${name} collection’s archive pages`;
+      const archive = archiveRouteOwner(state, child, collectionId);
+      return archive ? heldBy(archive) : null;
+    }
+    ownFolders.push(...confirmed);
     source.posts.forEach((sp, i) => {
       for (const g of filing) {
         const tax = g.id;
-        const paths = g.source === 'categories' ? (source.categoryPaths ?? {}) : g.own?.hierarchical ? (g.own.paths ?? {}) : {};
+        const paths =
+          g.source === 'categories'
+            ? (source.categoryPaths ?? {})
+            : g.own?.hierarchical || confirmed.some((f) => f.taxonomy === tax)
+              ? (g.own?.paths ?? {})
+              : {};
         for (const t of sourceTerms(sp, g.source)) {
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t, false) : null;
@@ -3913,7 +4114,9 @@ export function planPostImport(
         return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
-      if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
+      // So is one in a folder the author gave (#6198), whose parents nothing says its addresses named.
+      if ((!tax || confirmed.some((f) => f.taxonomy === tax)) && aliases.has(k))
+        return lose('it is the address of a post or page already here');
       if (lower(to) === k && to !== from) return lose(`some hosts read it and ${to}, where the archive is now, as one address`);
       if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
@@ -4070,21 +4273,22 @@ export function planPostImport(
           if (guessed(tax) && bySlug[tax].size) archiveGuessed.push({ taxonomy: tax, folder: `${home}/${folder}/` });
         }
       }
-      // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says;
-      // otherwise the review says their old addresses aren't known, while the collection has its terms' archives.
-      for (const { taxonomy: tax, folder, dates } of ownFolders)
-        for (const [slug, term] of bySlug[tax]) {
-          // A date archive at its date's address alone (`/2026/03/01/`), in its folder when it has one (#6288).
-          if (dates) {
-            keep(`${home}${folder ? `/${folder}` : ''}${term.path ?? slug}`, tax, term);
-            continue;
-          }
-          if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
-          keep(`${home}/${folder}${slug}`, tax, term);
-        }
-      // And each author's, which goes to their archive here, or the collection's index.
-      if (oldFolders.author && !records) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
+    // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says or the
+    // author does (#6198); otherwise the review says their old addresses aren't known, while the collection has its terms'
+    // archives.
+    for (const { taxonomy: tax, folder, dates } of ownFolders)
+      for (const [slug, term] of bySlug[tax]) {
+        // A date archive at its date's address alone (`/2026/03/01/`), in its folder when it has one (#6288).
+        if (dates) {
+          keep(`${home}${folder ? `/${folder}` : ''}${term.path ?? slug}`, tax, term);
+          continue;
+        }
+        if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
+        keep(`${home}/${folder}${slug}`, tax, term);
+      }
+    // And each author's, which goes to their archive here, or the collection's index.
+    if (oldFolders?.author && !records) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     // The site's own taxonomies whose terms' old addresses aren't known (#6153), whatever its addresses were: the
     // review says so, and why.
     for (const g of filing)
@@ -4096,6 +4300,21 @@ export function planPostImport(
             ? (g.own.unknown ?? 'the old site’s addresses don’t say where it served them')
             : `the ${name} collection has no pages for its groupings’ terms`
         });
+    // Each of them the author may say the folder of (#6198), suggesting the taxonomy's key, which WordPress uses unless told
+    // otherwise, and each they said it of.
+    for (const g of filing) {
+      const folder = asked.get(g.id);
+      if (!g.own || g.own.dates || g.own.folder || !bySlug[g.id].size || (folder === undefined && !termsOn)) continue;
+      const problem = folderProblems.get(g.id);
+      archiveFolderChoices.push({
+        taxonomy: g.own.key,
+        label: taxonomies[g.id].label,
+        root: `${home}/`,
+        folder: folder ?? g.own.key,
+        confirmed: folder !== undefined && !problem,
+        ...(problem ? { problem } : {})
+      });
+    }
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount, oldFolders, ownFolders);
@@ -4201,13 +4420,18 @@ export function planPostImport(
       local.set(url, to);
       return to;
     };
-    menuAuthorLink = (url: string) => {
+    menuArchiveLink = (url: string) => {
       let origin: string;
       try {
         origin = new URL(url).origin;
       } catch {
         return null;
       }
+      // A term's where the author says its archive was (#6198), which goes to it here.
+      const old = origin === source.site && termsOn ? oldTermAddress(url, home, mount, null, confirmed) : null;
+      const term = old && (bySlug[old.taxonomy].get(`/${old.slug}/`) ?? earlierTerm(old.address, old.taxonomy));
+      if (term)
+        return { type: 'collection', target: archivedIn(term.keys)?.id ?? collectionId, term: { taxonomy: old.taxonomy, id: term.id } };
       const slug = origin === source.site ? oldAuthorAddress(url, home, mount, oldFolders) : null;
       const writer = slug ? byAuthor.get(`/${slug}/`) : undefined;
       return writer?.authorId && authorsOn && profileSlug.has(writer.authorId)
@@ -4405,6 +4629,12 @@ export function planPostImport(
   }
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
+  // The language each post and page was in on the old site (#6312), which says which language a menu of them is in.
+  const sourceLanguages = new Map(
+    source.menus?.length
+      ? [...source.posts, ...(source.pages ?? [])].flatMap((p) => (p.language ? [[p.key, p.language] as const] : []))
+      : []
+  );
   const menus = source.menus?.length
     ? planMenus(source.menus, {
         collectionId,
@@ -4430,8 +4660,9 @@ export function planPostImport(
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
-        ...(menuAuthorLink ? { authorLink: menuAuthorLink } : {}),
+        ...(menuArchiveLink ? { archiveLink: menuArchiveLink } : {}),
         store: (key) => storePages.get(key),
+        languageOf: (key) => sourceLanguages.get(key),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
           earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};
@@ -4476,6 +4707,16 @@ export function planPostImport(
       ...(source.postTypes ? { postTypes: source.postTypes } : {}),
       // Offered only while the collection has an index to take the page's place, or while one is named, to let go of.
       ...(source.postsPageOffer && (source.postsPageOffer.chosen || postsIndexed) ? { postsPageOffer: source.postsPageOffer } : {}),
+      ...(content && source.postsPage?.thread
+        ? {
+            postsPageThread: {
+              title: source.postsPage.thread.title,
+              comments: source.postsPage.thread.comments,
+              ...(source.postsPage.oldPath ? { oldPath: source.postsPage.oldPath } : {})
+            }
+          }
+        : {}),
+      ...(source.commentsUnread ? { commentsUnread: true as const } : {}),
       ...(source.readNote ? { readNote: source.readNote } : {})
     },
     collection: {
@@ -4536,8 +4777,15 @@ export function planPostImport(
     ...(translations ? { translations } : {}),
     ...(editions ? { editions } : {}),
     pageText: textSection ?? {},
+    ...(galleriesHere(state) ? { galleriesBefore: galleriesHere(state) } : {}),
     pageGallery: gallerySection
-      ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min, opens: gallerySection.opens }
+      ? {
+          props: gallerySection.props,
+          captions: gallerySection.captions,
+          min: gallerySection.min,
+          opens: gallerySection.opens,
+          ...(gallerySection.shapes ? { shapes: gallerySection.shapes } : {})
+        }
       : null,
     media: source.media.filter((m) => used.has(m.key)),
     missing,
@@ -4547,6 +4795,7 @@ export function planPostImport(
     archiveRedirects,
     archiveRedirectsLost,
     ...(archiveUnknown.length ? { archiveUnknown } : {}),
+    ...(archiveFolderChoices.length ? { archiveFolders: archiveFolderChoices } : {}),
     ...(visibilityUnknown.length ? { visibilityUnknown } : {}),
     ...(archiveGuessed.length ? { archiveGuessed } : {}),
     ...(feedRedirect ? { feedRedirect } : {}),
@@ -4563,6 +4812,7 @@ export function planPostImport(
     archiveTermsLive,
     mount,
     ...(menus.length ? { menus } : {}),
+    ...(source.redirections?.length ? { redirections: source.redirections } : {}),
     problems,
     ...(chooseTypes ? { chooseTypes: true as const } : {}),
     updateProblems
@@ -4754,7 +5004,14 @@ function plannedPageHere(
     ...(intro ? { introNodeId: intro } : {}),
     ...(p.unread ? { unread: true as const } : {})
   };
-  const base = { key: p.key, from: p.from, pageId, route: here.route, ...(p.oldPath ? { oldPath: p.oldPath } : {}) };
+  const base = {
+    key: p.key,
+    from: p.from,
+    pageId,
+    route: here.route,
+    ...(p.comments ? { comments: p.comments } : {}),
+    ...(p.oldPath ? { oldPath: p.oldPath } : {})
+  };
   if (p.unread)
     return {
       ...base,
@@ -4992,13 +5249,15 @@ const WORDPRESS_FOLDERS: WordPressFolders = { category: 'category', tag: 'tag', 
  * folder is shown when the links name it for more terms than any other. A category the export doesn't define (one
  * exported with only its posts) may have parents the export doesn't name, so each part before its slug may be one of
  * them or the folder's: the link names every folder it may be in. A link to a post's or page's own old address names
- * none, nor does one that ends in a category's and a tag's alike. Each folder as WordPressFolders spells one.
+ * none, nor does one that ends in a category's and a tag's alike, nor one to a term of another taxonomy in the folder the
+ * author says its archives were in (`own`, #6198). Each folder as WordPressFolders spells one.
  */
 function linkedFolders(
   source: ParsedSource,
   links: readonly OldSiteLink[],
   home: string,
-  mount: string
+  mount: string,
+  own: ReadonlyArray<{ folder: string; slugs: ReadonlySet<string> }> = []
 ): { category?: string; tag?: string } {
   const key = (s: string) => s.toLowerCase();
   // Each category by what its archive's address may end in: its parents' slugs and its own, or its own alone.
@@ -5029,6 +5288,7 @@ function linkedFolders(
     if (parts.length > 2 && parts.at(-2) === 'page' && /^\d+$/.test(parts.at(-1)!)) parts.splice(-2);
     else if (parts.at(-1) === 'feed' || parts.at(-2) === 'feed') parts.splice(parts.lastIndexOf('feed'));
     if (items.has(lower(`${home}/${parts.join('/')}/`)) || parts.some((p) => !p || p === '.' || p === '..')) continue;
+    if (own.some((o) => lower(`${parts.join('/')}/`).startsWith(lower(`${o.folder}/`)) && o.slugs.has(lower(parts.at(-1)!)))) continue;
     // The longest end of it that is a term's address: what is before it is the folder.
     for (let at = 1; at < parts.length; at++) {
       const end = key(parts.slice(at).join('/'));
@@ -5105,7 +5365,8 @@ function oldAddressOf(url: string, mount: string): string | null {
  * A WordPress category or tag archive's address (`/category/soil-science/`, or `/category/farming/soil-science/` for
  * a category under another; `/tag/nitrogen/`), in the `folders` the site's settings put them in (`/thema/kuchen/`,
  * #4103), as a route, with the grouping and the term's ID there (its last part: WordPress's IDs for terms are unique in
- * their grouping), or null for any other address, and for every address of a site with plain ones. `home` is the path
+ * their grouping), or null for any other address, and for every address of a site with plain ones but those in a folder
+ * the author says its own taxonomy's archives were in (`own`, #6198). `home` is the path
  * the site is installed at ("" at the root), and `mount` the folder the website is published in: the address is the
  * old site's, as it is spelled from the host's root.
  */
@@ -5117,9 +5378,9 @@ function oldTermAddress(
   own: readonly OwnFolder[],
   only?: TaxonomyId
 ): { address: string; taxonomy: TaxonomyId; slug: string } | null {
-  const address = folders ? oldAddressOf(url, mount) : null;
+  const address = folders || own.length ? oldAddressOf(url, mount) : null;
   // Inside the site's own installation (`/news/category/soil/` for one at /news), read from there.
-  if (!folders || !address?.startsWith(`${home}/`)) return null;
+  if (!address?.startsWith(`${home}/`)) return null;
   const rest = address.slice(home.length + 1, -1);
   const under = (folder: string | null) => (folder && rest.startsWith(`${folder}/`) ? rest.slice(folder.length + 1).split('/') : null);
   // A later page of an archive (`/category/news/page/2/`) is no term of its own.
@@ -5127,16 +5388,22 @@ function oldTermAddress(
     !parts || parts.some((p) => !p) || (parts.length >= 3 && parts[parts.length - 2] === 'page' && /^\d+$/.test(parts[parts.length - 1]))
       ? null
       : parts;
+  // One the author gave (#6198), at its terms' own addresses alone, and never at one an imported post or page had.
+  for (const { taxonomy, folder, said } of only === undefined ? own : []) {
+    const at = said && !said.items.has(lower(address)) ? termParts(under(folder)) : null;
+    const slug = at?.at(-1);
+    if (slug && (at!.length === 1 || said!.paths[slug] === at!.join('/'))) return { address, taxonomy, slug };
+  }
   const builtIn = only === undefined || only === 'categories' || only === 'tags';
-  const category = !builtIn || only === 'tags' ? null : under(folders.category);
-  const tag = !builtIn || category || only === 'categories' ? null : under(folders.tag);
+  const category = !builtIn || only === 'tags' ? null : under(folders?.category ?? null);
+  const tag = !builtIn || category || only === 'categories' ? null : under(folders?.tag ?? null);
   // A tag is never under another.
   const parts = termParts(category ?? (tag?.length === 1 ? tag : null));
   if (parts) return { address, taxonomy: category ? 'categories' : 'tags', slug: parts[parts.length - 1] };
   // A term of one of the site's own taxonomies (#6153), in the folder the site served its archives from: under its
   // parents only where those addresses named them.
   for (const f of own) {
-    if (only !== undefined && only !== f.taxonomy) continue;
+    if (f.said || (only !== undefined && only !== f.taxonomy)) continue;
     if (f.dates) {
       const date = dateArchiveAt(rest, f.folder);
       if (date) return { address, taxonomy: f.taxonomy, slug: date };
@@ -5157,6 +5424,8 @@ interface OwnFolder {
   nested: boolean;
   /** The Dates grouping (#6288): its terms' addresses are their dates' (`2026/03/01`). */
   dates?: true;
+  /** The author gave it (#6198): its terms' parents (SourceTaxonomy.paths), and the imported posts' and pages' old addresses. */
+  said?: { paths: Record<string, string>; items: ReadonlySet<string> };
 }
 
 /**
@@ -5806,8 +6075,8 @@ export interface CustomFieldSample {
 const SAMPLE_POSTS = 3;
 
 /**
- * A sample of what the ticked custom fields `offers` bring (#6146): new posts of `planned` (read as `read`) with values for
- * the most of them, in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
+ * A sample of what the ticked custom fields `offers` bring (#6146): new posts of `planned` (read as `read`) that between
+ * them have values for as many of them as a few posts can (#6151), in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
  * the rest. A link names the post or page it goes to, by its title as the import brings it (`pageTitles`) or as the
  * project has it; one to the collection's index (`collection`) names the collection.
  */
@@ -5821,15 +6090,29 @@ function customFieldSample(
   collection: string
 ): CustomFieldSample[] {
   // New posts alone: one already here may be skipped, or not updated.
-  const brought = (i: number) =>
-    planned[i].existing ? 0 : offers.filter((o) => read[i].customFields && Object.hasOwn(read[i].customFields!, o.key)).length;
-  const chosen = planned
-    .map((_, i) => ({ i, n: brought(i) }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n || a.i - b.i)
-    .slice(0, SAMPLE_POSTS)
-    .map((x) => x.i)
-    .sort((a, b) => a - b);
+  const keysOf = (i: number) =>
+    planned[i].existing ? [] : offers.flatMap((o) => (read[i].customFields && Object.hasOwn(read[i].customFields!, o.key) ? [o.key] : []));
+  const has = planned.map((_, i) => keysOf(i));
+  // Each next post the one bringing the most fields none chosen so far shows, then the most fields, then the first
+  // (#6151): every ticked field a few posts can show is shown, a field only one post of a type has included.
+  const chosen: number[] = [];
+  const seen = new Set<string>();
+  while (chosen.length < SAMPLE_POSTS) {
+    let best = -1;
+    let bestNew = 0;
+    for (let i = 0; i < planned.length; i++) {
+      if (!has[i].length || chosen.includes(i)) continue;
+      const fresh = has[i].filter((k) => !seen.has(k)).length;
+      if (best < 0 || fresh > bestNew || (fresh === bestNew && has[i].length > has[best].length)) {
+        best = i;
+        bestNew = fresh;
+      }
+    }
+    if (best < 0) break;
+    chosen.push(best);
+    for (const k of has[best]) seen.add(k);
+  }
+  chosen.sort((a, b) => a - b);
   const titles = new Map(planned.map((p) => [p.entryId, p.title]));
   const shown = (v: unknown): { text: string; to?: string } => {
     if (typeof v === 'boolean') return { text: v ? 'yes' : 'no' };
@@ -6031,7 +6314,15 @@ function pageGalleryProps(
   if (min > max) return null;
   const { action, link } = images.fields;
   const actions = action?.type === 'enum' ? action.options.map((o) => o.value) : [];
+  // A gallery of one picture is shaped to its place in the page (see loneGalleryStyles) only where the design lets its
+  // grid's columns and its pictures' shape be set, as the Inspector does.
+  const parts = def ? (state.components[def.id] ?? def).parts : undefined;
+  const offers = (part: string, control: string) => !!parts?.[part]?.styleControls?.includes(control);
+  const shapes: LoneGalleryControls | null = offers('grid', 'columns')
+    ? { ...(offers('image', 'aspectRatio') ? { shape: true as const } : {}) }
+    : null;
   return {
+    ...(shapes ? { shapes } : {}),
     props: Object.fromEntries(
       ['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])
     ),
@@ -6053,8 +6344,16 @@ function pageGalleryProps(
  */
 interface WidgetPlacer {
   place: (w: SourceWidget, record: boolean) => Array<Omit<PlannedWidget, 'at'>> | null;
-  /** Updating page `here`: whether it still has the sections the import made of `w`, widget by widget in order. */
-  keep: (w: SourceWidget) => 'kept' | 'text' | 'over';
+  /**
+   * Updating page `here`: whether it still has the sections the import made of `w`, widget by widget in order, and the
+   * heading the first of them shows when it has.
+   */
+  keep: (w: SourceWidget) => { kept: 'kept' | 'text' | 'over'; heading?: string };
+  /**
+   * The most characters of the heading right above `w` the first section it fills takes as its own (#6291): a list of
+   * posts with no heading of its own, which then moves with its heading; 0 when it takes none.
+   */
+  heads: (w: SourceWidget) => number;
   /** Says in `notes` how many of their pictures were left out. */
   noted: (notes: string[]) => void;
 }
@@ -6147,20 +6446,29 @@ function widgetPlacer(
   // A page with no block-editor section had its layouts come as its text (#3874): they take none of its allowance.
   const blockSections = !!here?.rootIds.some((id) => /^n_wpgb\d+$/.test(id));
   // One past the most sections a page is given was left out then, and is again (see planPageText).
-  const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
-    if (w.blocks && !blockSections) return 'text';
+  const keep = (w: SourceWidget): { kept: 'kept' | 'text' | 'over'; heading?: string } => {
+    if (w.blocks && !blockSections) return { kept: 'text' };
     const would = place(w, false);
-    if (!would) return 'text';
+    if (!would) return { kept: 'text' };
     // As many of its sections as the page had room for then (see planPageText).
     const fit = sectionsThatFit(would, MAX_PAGE_WIDGETS - made);
-    if (!fit) return 'over';
+    if (!fit) return { kept: 'over' };
     const from = numbered[w.blocks ? 'gb' : 'so'];
     const ids = would.slice(0, fit).map((_, i) => importedWidgetNodeId(from + i, !!w.blocks));
     made += fit;
     numbered[w.blocks ? 'gb' : 'so'] += fit;
-    return here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id)) ? 'kept' : 'text';
+    if (!here || !ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id))) return { kept: 'text' };
+    const first = here.nodes[ids[0]];
+    const heading = first?.kind === 'instance' ? first.props?.heading : undefined;
+    return { kept: 'kept', ...(typeof heading === 'string' ? { heading } : {}) };
   };
-  return { place, keep, noted };
+  const heads = (w: SourceWidget): number => {
+    const first = place(w, false)?.[0];
+    if (first?.componentId !== POSTS_COMPONENT_ID || first.props.heading !== '') return 0;
+    const heading = definition(first.componentId)?.properties.heading;
+    return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : 0;
+  };
+  return { place, keep, noted, heads };
 }
 
 /** A prop no widget fills, empty: never the design's sample words, picture or link. Undefined leaves the design's own. */
@@ -6394,7 +6702,9 @@ function planPageText(
   // one gallery.
   // A run of pictures may take the heading above them as its first gallery's (#3654).
   const runs: Array<
-    { pictures: ImageBlock[]; heading?: RichBlock } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }
+    | { pictures: ImageBlock[]; heading?: RichBlock }
+    | { text: RichBlock[] }
+    | { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string }
   > = [];
   /** Where the pictures kept go when clicked, as read (#5976): none on a page already here, whose pictures stay its own. */
   const asRead = new Map<LinkValue, LinkValue>();
@@ -6480,10 +6790,12 @@ function planPageText(
         // A section the import made that the page still has is left as it is, and still parts the text, as it did
         // when the page was made, so each text section takes its own text. One it doesn't have (the widget went into
         // the text then, or the author removed it) comes as text.
-        const kept = place ? place.keep(w) : 'text';
+        const { kept, heading } = place ? place.keep(w) : { kept: 'text' as const, heading: undefined };
         if (kept === 'kept') {
           leftAsIs++;
-          runs.push({ widgets: [] });
+          // Its heading taken from the text, as when the page was made, only when the section still shows those words:
+          // a heading new to the source, or one changed there, stays in the text, never lost.
+          runs.push({ widgets: [], heads: place!.heads(w), ...(heading !== undefined ? { shows: heading } : {}) });
         } else if (kept === 'over') overAgain += w.sections.length;
         else {
           if (w.posts) unlistedHere++;
@@ -6504,7 +6816,7 @@ function planPageText(
         w.fallback.forEach(flow);
       } else {
         if (w.posts) listsOf.set(filled, w.posts);
-        runs.push({ widgets: filled });
+        runs.push({ widgets: filled, heads: place!.heads(w) });
       }
     }
   };
@@ -6551,7 +6863,12 @@ function planPageText(
     return headingMax === null ? text : withHeadingIds(read, text);
   };
   const parts = runs.map(
-    (r): { pictures: ImageBlock[]; heading?: RichBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> } =>
+    (
+      r
+    ):
+      | { pictures: ImageBlock[]; heading?: RichBlock[] }
+      | { text: RichBlock[] }
+      | { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string } =>
       'pictures' in r
         ? { pictures: r.pictures, ...(r.heading ? { heading: textOf([r.heading]) } : {}) }
         : 'widgets' in r
@@ -6559,7 +6876,9 @@ function planPageText(
               widgets: relisted(
                 r.widgets,
                 r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) }))
-              )
+              ),
+              heads: r.heads,
+              ...(r.shows !== undefined ? { shows: r.shows } : {})
             }
           : {
               text: textOf(r.text).flatMap((b) => {
@@ -6629,7 +6948,37 @@ function planPageText(
   // Past the most galleries a page is given, its pictures are left out. The text either side of pictures left out goes
   // on as one.
   // A gallery's heading is its first's (#3654), its words alone; with no gallery, it goes on in the text.
-  const laid: Array<{ text: RichBlock[] } | { galleries: RichText[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }> = [];
+  const laid: Array<{ text: RichBlock[] } | { galleries: RichText[] } | { widgets: Array<Omit<PlannedWidget, 'at'>>; took?: RichBlock }> =
+    [];
+  /**
+   * A list of posts with the section heading right above it in the text as its own (#6291): the heading heads the list,
+   * which an author moves or removes with it, rather than a text section holding the heading alone above the list. Only
+   * a heading of plain words, as a section's heading holds: one with a link, bold or italic words, or an ID other links
+   * name stays in the text. Updating, the list the import made is left as it is: the heading goes from the text only
+   * when the list still shows those words. The heading taken is kept with the list (`took`), for the text again when
+   * the page has no room for the list.
+   */
+  const headedList = (
+    before: typeof laid,
+    r: { widgets: Array<Omit<PlannedWidget, 'at'>>; heads: number; shows?: string }
+  ): { widgets: Array<Omit<PlannedWidget, 'at'>>; took?: RichBlock } => {
+    const last = before[before.length - 1];
+    const top = last && 'text' in last ? last.text[last.text.length - 1] : undefined;
+    if (!r.heads || !top || top.type !== 'h2' || !('spans' in top) || headingId(top)) return { widgets: r.widgets };
+    if (top.spans.some((s) => Object.keys(s).some((k) => k !== 'text'))) return { widgets: r.widgets };
+    const words = top.spans
+      .map((s) => s.text)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!words || words.length > r.heads) return { widgets: r.widgets };
+    if (!r.widgets.length && r.shows !== words) return { widgets: r.widgets };
+    (last as { text: RichBlock[] }).text.pop();
+    if (!(last as { text: RichBlock[] }).text.length) before.pop();
+    if (!r.widgets.length) return { widgets: r.widgets };
+    const [first, ...rest] = r.widgets;
+    return { widgets: relisted(r.widgets, [{ ...first, props: { ...first.props, heading: words } }, ...rest]), took: top };
+  };
   let placed = 0;
   let over = 0;
   let headingsShortened = 0;
@@ -6639,7 +6988,7 @@ function planPageText(
     else if (blocks.length) laid.push({ text: [...blocks] });
   };
   for (const [at, r] of parts.entries()) {
-    if ('widgets' in r) laid.push(r);
+    if ('widgets' in r) laid.push(headedList(laid, r));
     else if ('text' in r) toText(r.text);
     else {
       const fit = shares[at].slice(0, Math.max(0, MAX_PAGE_GALLERIES - placed));
@@ -6685,7 +7034,12 @@ function planPageText(
     gaps.push(gap);
     texts++;
   };
-  run: for (const r of laid) {
+  run: for (let r of laid) {
+    // A list that has no room on the page gives back the heading it took (see headedList), which goes on as text.
+    if ('widgets' in r && r.took && !sectionsThatFit(r.widgets, MAX_PAGE_WIDGETS - filled.length)) {
+      unfilled += r.widgets.length;
+      r = { text: [r.took] };
+    }
     if ('widgets' in r) {
       // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes. Its
       // spare sections can stay out for the rest to come, each named in the notes (#6254).
@@ -6885,6 +7239,74 @@ function headedSections(
   return { sections: out, gaps: outGaps, widgets: widgets.map((w) => ({ ...w, at: moved[w.at] })) };
 }
 
+/** The highest number of a gallery the import named (`n_wpgallery{n}`) on any of the project's pages, 0 with none. */
+function galleriesHere(state: ProjectState): number {
+  let most = 0;
+  for (const page of Object.values(state.pages))
+    for (const id of Object.keys(page?.nodes ?? {})) {
+      const m = /^n_wpgallery(\d+)$/.exec(id);
+      if (m) most = Math.max(most, Number(m[1]));
+    }
+  return most;
+}
+
+/**
+ * The part a page's lone picture plays where it is in the page (#6291): the `lead` that opens it under its title, a
+ * `story` picture the text under it goes on from without a new heading, or a `supporting` one that closes a part,
+ * before a new heading, a section of a block-editor or Page Builder layout, or the page's end.
+ */
+type PictureRole = 'lead' | 'story' | 'supporting';
+function pictureRole(p: Pick<PlannedPage, 'sections' | 'widgets'>, at: number): PictureRole {
+  const widgetAt = (i: number) => (p.widgets ?? []).some((w) => w.at === i);
+  if (at === 0 && !widgetAt(0)) return 'lead';
+  const next = p.sections[at + 1];
+  return next && !widgetAt(at + 1) && !isGallerySection(next) && sectionHeading(next).heading === null ? 'story' : 'supporting';
+}
+
+/** The style controls a design's gallery offers that a gallery of one picture is shaped with (see loneGalleryStyles). */
+type LoneGalleryControls = { shape?: true };
+
+type LoneGalleryStyle = {
+  partId: 'grid' | 'image';
+  scope: 'base' | 'tablet' | 'desktop';
+  property: string;
+  value: string | number;
+};
+
+/**
+ * The styles a gallery of one picture takes for its part in the page (#6291), as an author would set them in the
+ * Inspector: a grid of one picture, not one picture in a row made for three. A lead and a story picture span the page's
+ * measure as a break in its text, a wide band, the lead's a little taller. A supporting picture keeps to half the
+ * measure, so it never outweighs the lead of a page. A portrait is never cut into a band: it keeps an upright shape at
+ * every width, at half the measure from tablets up. Phones otherwise keep the design's own shape, the picture already
+ * as wide as the text. Each width's styles are its own (tablet stops where desktop starts), and only the controls the
+ * design offers are set: without its pictures' shape, a picture still takes its columns. Its section's own
+ * space is left alone: a section with styles of its own never shares its space with the one above (as the design's
+ * sections of one tone do), so any set here would only add to it.
+ */
+function loneGalleryStyles(role: PictureRole, portrait: boolean, offered: LoneGalleryControls): LoneGalleryStyle[] {
+  const columns = (scope: LoneGalleryStyle['scope'], value: number): LoneGalleryStyle => ({
+    partId: 'grid',
+    scope,
+    property: 'columns',
+    value
+  });
+  const shape = (scope: LoneGalleryStyle['scope'], value: string): LoneGalleryStyle => ({
+    partId: 'image',
+    scope,
+    property: 'aspectRatio',
+    value
+  });
+  // Half the measure from tablets up for a portrait or a supporting picture, the whole of it otherwise.
+  const half = portrait || role === 'supporting';
+  const out: LoneGalleryStyle[] = [columns('base', 1), ...(half ? [columns('tablet', 2), columns('desktop', 2)] : [])];
+  if (!offered.shape) return out;
+  if (portrait) out.push(shape('base', '4/5'));
+  else if (role === 'supporting') out.push(shape('tablet', '3/2'), shape('desktop', '16/9'));
+  else out.push(shape('tablet', '16/9'), shape('desktop', role === 'lead' ? '16/9' : '2/1'));
+  return out;
+}
+
 /** A planned text section's heading (its first block, when that is a section heading) and the text under it. */
 export function sectionHeading(section: RichText): { heading: string | null; body: RichText } {
   const [first, ...rest] = section;
@@ -6976,6 +7398,30 @@ function fitBlock(b: RichBlock): RichBlock[] {
 }
 
 /**
+ * The whole address each old address of `plan`'s site had, for a site installed in a folder (`home`): what it is on the
+ * website depends on the folder the website is published in, which the author may only set, or change, later (#5961).
+ * `oldUrl` is what its redirect carries of it, empty for a site at its host's root.
+ */
+export function oldUrlsOf(plan: Pick<PostImportPlan, 'source' | 'mount'>) {
+  const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
+  const home = (siteKey && homeOf(siteKey)) || '';
+  const inFolder = !!home;
+  const origin = inFolder ? new URL(siteKey!).origin : '';
+  const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
+  // The post's or page's own (`path`) as the old site spelled it; any other, with no folder to add, in the old site's
+  // folder as that site spelled it. Left off should it not read back as `from`, which is kept without it as any other
+  // old address is.
+  const oldUrl = (from: string, path?: string) => {
+    const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
+    if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
+    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
+    const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
+    return inFolder && reads(url) ? { oldUrl: url } : {};
+  };
+  return { home, inFolder, written, oldUrl };
+}
+
+/**
  * The plan as one batch: the new library images first (`assets`, made from the pictures found), the collection and
  * its groupings, every entry (each keeping its old address), then the text of those that link to entries of the
  * import, once they all exist, and last the old category and tag archive addresses kept working. `assetIds` maps each
@@ -7002,23 +7448,7 @@ export function planOperations(
   } = {}
 ): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
-  // Each old address of a site installed in a folder goes with the whole address it had there (#5961): what it is on the
-  // website depends on the folder the website is published in, which the author may only set, or change, later.
-  const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
-  const home = (siteKey && homeOf(siteKey)) || '';
-  const inFolder = !!home;
-  const origin = inFolder ? new URL(siteKey!).origin : '';
-  const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
-  // The post's or page's own (`path`) as the old site spelled it; any other, with no folder to add, in the old site's
-  // folder as that site spelled it. Left off should it not read back as `from`, which is kept without it as any other
-  // old address is.
-  const oldUrl = (from: string, path?: string) => {
-    const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
-    if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
-    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
-    const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
-    return inFolder && reads(url) ? { oldUrl: url } : {};
-  };
+  const { home, inFolder, written, oldUrl } = oldUrlsOf(plan);
   /**
    * An old address that only the folder the website is published in now, if any, keeps it from: kept set aside
    * (SiteRedirect.oldUrl), so it works once the website is published where it can. While no Public URL says which folder
@@ -7379,12 +7809,12 @@ export function planOperations(
   // every one is made: the review checked the sets against the posts here.
   for (const l of plan.editions?.links ?? [])
     ops.push({ type: 'entry.update', collectionId: l.collectionId, entryId: l.entryId, linkTranslationTo: l.to } as EditOperation);
-  // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230),
-  // whose names count only them.
+  // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230).
+  // A new page's galleries are named across the whole import, after those the project has (see galleriesBefore).
+  let galleries = plan.galleriesBefore ?? 0;
   for (const p of pages) {
     const owner = { kind: 'page', id: p.pageId };
     let texts = 0;
-    let galleries = 0;
     // Its Page Builder sections (#2154) where they are among them, each picture the library's, or none when it could not be added.
     const filled = { so: 0, gb: 0 };
     const widgetsAt = (at: number) => {
@@ -7439,15 +7869,25 @@ export function planOperations(
         const click = link && link.type !== 'none' ? { action: 'link', link } : was !== undefined ? lost : {};
         return [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}), ...click }];
       });
-      if (gallery && images.length && images.length >= gallery.min)
+      if (gallery && images.length && images.length >= gallery.min) {
+        const nodeId = importedGalleryNodeId(galleries++);
         ops.push({
           type: 'node.insert',
-          newNodeId: importedGalleryNodeId(galleries++),
+          newNodeId: nodeId,
           owner,
           componentId: PAGE_GALLERY_SECTION,
           props: { ...gallery.props, ...(heading !== null ? { heading } : {}), images }
         } as EditOperation);
-      else carried = heading;
+        // One picture is no grid of pictures: it takes the shape of its place in the page (#6291).
+        const lone = images.length === 1 ? assets.find((a) => a.id === images[0].image.assetId) : undefined;
+        if (gallery.shapes && images.length === 1)
+          for (const style of loneGalleryStyles(
+            pictureRole(p, at),
+            !!lone?.height && !!lone.width && lone.height > lone.width,
+            gallery.shapes
+          ))
+            ops.push({ type: 'node.setStyle', owner, nodeId, ...style } as EditOperation);
+      } else carried = heading;
     }
     widgetsAt(p.sections.length);
   }

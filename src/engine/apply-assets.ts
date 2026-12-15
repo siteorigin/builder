@@ -38,7 +38,8 @@ import {
   oneLine,
   own,
   removeUsedFontFace,
-  walkValues
+  walkValues,
+  documentRedirects
 } from './apply-helpers';
 
 export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
@@ -151,8 +152,14 @@ export function assetRemove(state: ProjectState, op: Op<'asset.remove'>, ctx: Ap
   }
   const uses = batchAssetUsages(state, ctx)[op.assetId] ?? 0;
   const times = `${uses} time${uses === 1 ? '' : 's'}`;
-  if (uses && removing!.kind === 'document')
-    fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
+  if (uses && removing!.kind === 'document') {
+    const redirects = documentRedirects(state, op.assetId).length;
+    fail(
+      redirects
+        ? `This document is linked ${times}, counting ${redirects === 1 ? 'a redirect' : `${redirects} redirects`} in Site settings. Point those somewhere else first, or give the document a new file instead.`
+        : `This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`
+    );
+  }
   // A recording or a video that is downloaded too says so, as well as where it plays (#5986).
   if (uses && (removing!.kind === 'video' || removing!.kind === 'audio')) {
     const media = mediaUses(state, op.assetId);
@@ -183,6 +190,9 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
     walkValues(state, (v) => {
       if (isDocumentLink(v) && v.target === op.assetId) v.target = op.withAssetId;
     });
+    // So does every redirect to it (#6465).
+    if (Array.isArray(state.site.redirects))
+      state.site.redirects = state.site.redirects.map((r) => (r?.assetId === op.assetId ? { ...r, assetId: op.withAssetId } : r));
     return {};
   }
   if (kind === 'video') {

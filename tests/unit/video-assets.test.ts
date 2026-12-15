@@ -793,7 +793,7 @@ describe('videos in an open project', () => {
       { label: 'Add a download', source: 'user' }
     );
     expect(linked.error).toBeUndefined();
-    expect((await c.locateAsset(id, next)).message).toBe('1 player and 1 download link of Studio Tour 2027 now use Studio Tour 2027.webm.');
+    expect((await c.locateAsset(id, next)).message).toBe('1 player and 1 link of Studio Tour 2027 now use Studio Tour 2027.webm.');
     // Not a video: refused, and nothing changes.
     expect(await c.locateAsset(id, sourceFile('photo.png', Buffer.from('x')))).toMatchObject({
       ok: false,

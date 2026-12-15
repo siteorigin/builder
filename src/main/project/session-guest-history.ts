@@ -25,9 +25,9 @@ import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { contentModeOn } from '@pipeline/content-mode';
 import { diagnosticKey } from '@pipeline/validate';
-import { CUSTOM_SOURCE_RE, DOC_DIR, collectionPathOf, collectionsFromDocs, docsToState, shareUnchanged } from './documents';
+import { CUSTOM_SOURCE_RE, DOC_DIR, MANIFEST_FILE, collectionPathOf, collectionsFromDocs, docsToState, shareUnchanged } from './documents';
 import { sha, toJson } from './fsutil';
-import { DiskConflictError, FATAL_CODES, GuardRefusal } from './session-shared';
+import { DiskConflictError, FATAL_CODES, GuardRefusal, OUTSIDE_HISTORY } from './session-shared';
 import type { SavedVersionsHost } from './session-saved-versions';
 import type { GuestAccess, HistoryEntry, HistoryFile } from './session-types';
 
@@ -123,7 +123,8 @@ const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The parts of a document a guest's step is checked and taken back by, each a path into it: every field, every element
- * of a page (and of the header and footer, which site.json holds) on its own. Null for a document that is not a JSON
+ * of a page (and of the header and footer, which site.json holds) on its own. The manifest's fields saved outside
+ * History are no step's, so none is a part. Null for a document that is not a JSON
  * object, which is checked whole.
  */
 function partsOf(path: string, doc: unknown): Map<string, { at: string[]; value: unknown }> | null {
@@ -132,6 +133,7 @@ function partsOf(path: string, doc: unknown): Map<string, { at: string[]; value:
   const put = (at: string[], value: unknown) => parts.set(JSON.stringify(at), { at, value });
   const fields = (obj: Record<string, unknown>, at: string[]) => {
     for (const [k, v] of Object.entries(obj)) {
+      if (path === MANIFEST_FILE && !at.length && (OUTSIDE_HISTORY as readonly string[]).includes(k)) continue;
       if (k === 'nodes' && isTree(obj)) for (const [id, n] of Object.entries(v as Record<string, unknown>)) put([...at, k, id], n);
       else if (path === SITE_DOC && !at.length && k === 'shell' && isRecord(v))
         for (const [part, tree] of Object.entries(v)) {

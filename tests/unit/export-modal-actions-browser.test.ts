@@ -22,6 +22,7 @@ import {
   NETLIFY_TOKEN_URL,
   VERCEL_TOKENS_URL
 } from '@shared/hosting';
+import { withBuiltin } from './helpers/builtin-form';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -911,7 +912,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       return scrolled;
     })()`);
 
-  // The smallest window the app allows (src/main/index.ts), and the common laptop size in the report.
+  // The smallest window the app allows (src/main/app/window.ts), and the common laptop size in the report.
   it.each([
     [1100, 640],
     [1440, 760]
@@ -1002,7 +1003,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     }
   });
 
-  // The app's own window when it first opens (src/main/index.ts).
+  // The app's own window when it first opens (src/main/app/window.ts).
   it('shows a site with no notes only the export choice, with its pages on the website card (#1288)', async () => {
     await open(1480, 920, { quiet: true });
     expect(await page.locator('.export-review, [data-testid="export-health-summary"], [data-testid="export-samples-kept"]').count()).toBe(
@@ -1107,8 +1108,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       const ids = ((await page.getByRole('switch', { name }).getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean);
       return (await Promise.all(ids.map((id) => page.locator(`[id="${id}"]`).textContent()))).join(' ');
     };
-    expect(await described('Content mode')).toBe(
-      'Locks this project’s design now, not only the export. Words, pictures, SEO and posts stay editable.'
+    expect(await described('Lock design')).toBe(
+      'Locks this project’s design now, not only the export: only words, pictures, SEO and posts can change.'
     );
     expect(await described('Published content only')).not.toContain('this project');
   });
@@ -5196,7 +5197,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await steps.allInnerTexts()).toEqual([
       'Check it on your phone\nShow QR code\nScan it to open the live site.',
       'Test your contact form\nOpen the Contact page\nSend one and check that it reaches you.',
-      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address.'
+      'Connect your own domain\nAdd a domain\nSo people find you at yourname.com, not Netlify’s address. If your domain shows another website now, add it here too. You’ll see what it needs, and when it works.'
     ]);
     // One button each, none of them the receipt's.
     for (let i = 0; i < 3; i++) expect(await steps.nth(i).getByRole('button').count()).toBe(1);
@@ -5248,6 +5249,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.getByRole('listitem').count()).toBe(2);
     expect(await next.innerText()).not.toContain('Test your');
+    expect(await next.innerText()).toContain('If your domain shows another website now, Netlify’s domain settings say how to move it.');
     await next.getByRole('button', { name: 'Add a domain' }).click();
     const domains = page.getByTestId('publish-domains');
     await expect.poll(() => domains.getByRole('button', { name: /Open Netlify domain settings/ }).isVisible()).toBe(true);
@@ -7454,6 +7456,143 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Nor sends the form it is in, which would ask for the missing token.
       expect(await host.getByRole('alert').count()).toBe(0);
     }
+  });
+
+  describe('a first publish’s choice between a free host and the one they have (#5745)', () => {
+    const FIRST = 'window.__binding = null; window.__connected = [];';
+    const WORKERS = `${FIRST} window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } };`;
+    const choice = () => page.getByTestId('publish-host-choice');
+    const card = (name: string) => choice().getByRole('radio', { name });
+    const FREE = 'Use a free hosting service';
+    const OWN = 'Keep your existing web host';
+    const checked = async () => [await card(FREE).getAttribute('aria-checked'), await card(OWN).getAttribute('aria-checked')];
+    const fit = () => page.getByTestId('publish-host-fit').innerText();
+    const withForm = (props: Record<string, unknown>, node = false) => {
+      const state = blank();
+      const id = installComponent(state, 'contact.form');
+      state.components[id] = { ...withBuiltin(state.components[id]), id };
+      const form = makeInstance(state.components[id], props);
+      const home = Object.values(state.pages)[0];
+      home.nodes[form.id] = form;
+      home.rootIds.push(form.id);
+      return node ? { ...state, site: { ...state.site, deployTarget: 'node' as const } } : state;
+    };
+
+    it('sets the two side by side for a static site, one press from the web host’s own controls', async () => {
+      await open({ setup: FIRST });
+      await choice().waitFor();
+      expect(await checked()).toEqual(['true', 'false']);
+      expect(await choice().innerText()).toContain('cPanel, SFTP or FTPS.');
+      expect(await choice().innerText()).toContain('Vercel’s free plan is for personal, non-commercial sites only.');
+      await expect.poll(fit).toBe('Your website is a static site, which Cloudflare serves as it is.');
+      await card(OWN).click();
+      await page.getByTestId('web-server-host').waitFor();
+      expect(await checked()).toEqual(['false', 'true']);
+      expect(await destinationSelect(page).innerText()).toBe('Web server');
+      expect(await fit()).toBe('Your website is a static site, so any web host can serve it.');
+      // The list and the cards are one choice, whichever is used.
+      await chooseDestination(page, 'Vercel');
+      await expect.poll(checked).toEqual(['true', 'false']);
+      // Home on the card already chosen keeps the service picked below.
+      await card(FREE).press('Home');
+      expect(await destinationSelect(page).innerText()).toBe('Vercel');
+      await chooseDestination(page, 'Git repository');
+      await expect.poll(checked).toEqual(['false', 'false']);
+      expect(await page.getByTestId('publish-host-fit').count()).toBe(0);
+      await card(OWN).click();
+      expect(await destinationSelect(page).innerText()).toBe('Web server');
+    });
+
+    it('says where a static site’s built-in forms run', async () => {
+      const state = withForm({ provider: 'builtin' });
+      await open({ state: { ...state, site: { ...state.site, deployTarget: 'static' } }, setup: FIRST });
+      await expect.poll(fit).toContain('Cloudflare Pages also runs its built-in forms');
+      await card(OWN).click();
+      await expect.poll(fit).toContain('Its built-in forms won’t work on your web host as a static site. Cloudflare can run them.');
+    });
+
+    it('recommends no host a form of the website can’t send from', async () => {
+      await open({ state: withForm({ provider: 'netlify', formName: 'enquiries' }), setup: FIRST });
+      await expect.poll(fit).toContain('Its Netlify Forms won’t work on Cloudflare: they only receive messages on Netlify.');
+      expect(await page.getByTestId('host-plan').innerText()).not.toContain('Recommended');
+      expect(await destinationOption(page, 'Cloudflare').locator('.option-select-detail').textContent()).not.toContain('Recommended');
+    });
+
+    it('says what a site with a server needs of each, and leaves out a web host that can’t take one', async () => {
+      const full = withForm({ provider: 'builtin' }, true);
+      await open({
+        state: full,
+        setup: `${WORKERS} window.__webServerTargets = { app: { modes: ['full'], env: false, domains: false } };`
+      });
+      await expect
+        .poll(fit)
+        .toBe('Your website needs a server, which Cloudflare runs as a Worker. That server also runs its built-in forms.');
+      await card(OWN).click();
+      await expect.poll(fit).toContain('your web host has to run Node.js apps, such as with cPanel’s Setup Node.js App.');
+      await page.context().close();
+      await open({ state: full, setup: WORKERS });
+      await choice().waitFor();
+      expect(await card(OWN).isDisabled()).toBe(true);
+      expect(await checked()).toEqual(['true', 'false']);
+    });
+
+    it.each([
+      ['leads', null, 1],
+      ['no longer leads', RECEIPT, 0]
+    ])('a published preview %s to a live publish first for a domain, by whether one was made', async (_, receipt, count) => {
+      await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(receipt)} };` });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const preview = { deployId: 'preview-1', url: 'https://preview-1--test-studio.netlify.app', publishedAt: RECEIPT.publishedAt };
+      await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, preview, previewSaved: true, warnings: [], notes: [] })})`);
+      await page.getByTestId('publish-preview-done').waitFor();
+      const pointer = page.getByTestId('publish-preview-domain');
+      expect(await pointer.allInnerTexts()).toEqual(
+        count ? ['To use your own domain, publish the website live first. You can then add the domain here.'] : []
+      );
+    });
+
+    it('waits for the site type to settle, so a static folder is never set up for a site that needs a server', async () => {
+      await open({ setup: `${FIRST} window.__routes = ['/api/search']; window.__refuseApply = true;`, developer: false });
+      await page.getByTestId('publish-mode-pending').waitFor();
+      expect(await choice().count()).toBe(0);
+      expect(await page.getByTestId('host-plan').innerText()).not.toContain('Recommended');
+    });
+
+    it('stays out of the way when the Git repository can’t be read, which isn’t having none', async () => {
+      const failed = HOSTING_BRIDGE.replace(
+        "key === 'gitRemoteStatus' ? async () => (",
+        "key === 'gitRemoteStatus' ? async () => (window.__gitAsked = true, window.__gitFails) ? { ok: false, message: 'Out of reach.' } : ("
+      );
+      expect(failed).not.toBe(HOSTING_BRIDGE);
+      await open({ bridge: failed, setup: `${FIRST} window.__gitFails = true;` });
+      await expect.poll(() => page.evaluate('window.__gitAsked')).toBe(true);
+      await page.getByTestId('host-plan').waitFor();
+      await page.waitForTimeout(200);
+      expect(await choice().count()).toBe(0);
+    });
+
+    it('stays out of the way when where the project publishes can’t be read', async () => {
+      const failed = HOSTING_BRIDGE.replace(
+        "key === 'hostingStatus' ? async () =>",
+        "key === 'hostingStatus' ? async () => window.__statusFails ? { ok: false, code: 'failed', message: 'The hosts are out of reach.' } :"
+      );
+      expect(failed).not.toBe(HOSTING_BRIDGE);
+      await open({ bridge: failed, setup: `${FIRST} window.__statusFails = true;` });
+      await expect.poll(() => page.locator('.publish-problem').innerText()).toContain('The hosts are out of reach.');
+      expect(await choice().count()).toBe(0);
+    });
+
+    it('is left out for a project with a target, or an account already connected', async () => {
+      await open();
+      await page.getByTestId('publish-target').waitFor();
+      expect(await choice().count()).toBe(0);
+      await page.context().close();
+      await open({ setup: "window.__binding = null; window.__connected = ['cloudflare'];" });
+      await page.getByTestId('publish-host').getByRole('button', { name: 'Disconnect' }).waitFor();
+      expect(await choice().count()).toBe(0);
+    });
   });
 
   // What choosing a host costs is said under its connect step: once the host is connected, it has been chosen.

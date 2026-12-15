@@ -933,6 +933,40 @@ describe('style precedence', () => {
     expect(section(out, WIDE)).toContain('minmax(0, 2fr) minmax(0, 1fr)');
   });
 
+  it('keeps what is hidden at all sizes hidden from tablet up, whatever display its custom CSS sets (#6434)', () => {
+    const s = fresh();
+    const inst = grid(s);
+    const own = { columns: 2, customCss: 'display: grid; outline-offset: 3px' };
+    const wide = (text: string) =>
+      section(text, WIDE)
+        .split('}')
+        .filter((r) => r.includes('outline-offset: 3px'));
+    inst.overrides = { grid: { base: { ...own, hidden: true } } };
+    // The rest of the custom CSS is repeated there. No display is: the base rule's hide stands, and gives way to a
+    // stronger layer's display as it does on phones.
+    expect(wide(css(s, 'site'))).toHaveLength(1);
+    expect(wide(css(s, 'site'))[0]).not.toMatch(/\bdisplay:/);
+    expect(section(css(s, 'site'), null)).toMatch(/display: grid;\s*outline-offset: 3px;\s*display: none;/);
+    // Not hidden, or hidden only up to a size that shows it again, the custom display stands.
+    inst.overrides = { grid: { base: own } };
+    expect(wide(css(s, 'site'))[0]).toContain('display: grid');
+    inst.overrides = { grid: { base: { ...own, hidden: true }, wide: { hidden: false } } };
+    expect(wide(css(s, 'site'))[0]).toContain('display: grid');
+    // Converted code's hides, gated on a marker in the base rules, are not undone either.
+    const design = defOf(s, 'styles.grid');
+    const node = design.tree!.nodes[design.parts.grid.nodeId];
+    node.styles = { base: { gridTemplate: '2fr 1fr', customCss: own.customCss, hidden: true } };
+    const source = generateStandaloneComponent(s, design);
+    const at = source.indexOf(`@media ${WIDE} {`);
+    const rule = source
+      .slice(at)
+      .split('}')
+      .find((r) => r.includes('outline-offset: 3px'));
+    expect(at).toBeGreaterThan(0);
+    expect(rule).toBeDefined();
+    expect(rule).not.toMatch(/\bdisplay:/);
+  });
+
   it('does not let a column span create extra columns on a phone', () => {
     const s = fresh();
     const inst = grid(s);

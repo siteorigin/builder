@@ -187,7 +187,7 @@ export interface BundledPack {
  * The packs committed to this repository, declared once: adding a bundled theme starts here (CONTRIBUTING.md, "Theme
  * releases"). A checkout loads them (development, the unit tests, e2e). None is packaged: no theme ships with the app
  * (#5017), and people download the shipped ones from the theme catalogue. Their releases are built from
- * siteorigin/builder-themes, whose `BUNDLED_THEMES` must name exactly these, and committed under `resources/` with
+ * siteorigin/studio-themes, whose `BUNDLED_THEMES` must name exactly these, and committed under `resources/` with
  * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). Only a release SiteOrigin signed can be installed
  * with one of these IDs.
  *

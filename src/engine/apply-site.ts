@@ -49,7 +49,7 @@ import { siteLanguageProblem, isLanguageCode, LANGUAGE_CODE_ERROR } from '@share
 import { checkSiteUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchCrawlerPolicy, blocksAiReaders, crawlerRules } from '@shared/crawler-policy';
-import { isSitePassword, shownPageMode } from '@shared/site-visibility';
+import { holdingMessageText, holdingTitleText, isSitePassword, shownPageMode } from '@shared/site-visibility';
 import { checkSearchEndpoint, checkSearchPathPrefix, SEARCH_ENDPOINT_REQUIRED } from '@shared/site-search';
 import { hasCode, headCodeProblem, codeProblemText, globalCssProblem } from '@shared/site-code';
 import { isIntegrationId, integration, integrationFieldProblem } from '@shared/integrations';
@@ -1005,12 +1005,12 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
   if (op.holdingTitle !== undefined || op.holdingMessage !== undefined) {
     const page = { ...s.holdingPage };
     if (op.holdingTitle !== undefined) {
-      const title = op.holdingTitle.replace(/\s+/g, ' ').trim();
+      const title = holdingTitleText(op.holdingTitle);
       if (title) page.title = title;
       else delete page.title;
     }
     if (op.holdingMessage !== undefined) {
-      const message = op.holdingMessage.replace(/\r\n?/g, '\n').trim();
+      const message = holdingMessageText(op.holdingMessage);
       if (message) page.message = message;
       else delete page.message;
     }

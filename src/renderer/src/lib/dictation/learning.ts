@@ -3,8 +3,8 @@
  * minute of it being written, they are offered to save the correction to their vocabulary, so dictation writes it
  * their way from then on.
  *
- * The composer (Chat.tsx) tells the learner each change to the message box's text: dictation's own writes, which it
- * watches, and the author's edits. An edit inside a watched phrase is a correction in progress; once the author has
+ * The composer (panels/chat/) tells the learner each change to the message box's text: dictation's own writes, which
+ * it watches, and the author's edits. An edit inside a watched phrase is a correction in progress; once the author has
  * stopped typing for a moment (or sends), the phrase as written and as it is now are compared word by word, and one
  * run of a few words changed into what looks like a name or a term ("sight origin" into "SiteOrigin", "jason" into
  * "JSON") is offered. A change of mind ("blue" into "red", "page" into "pages") or of punctuation alone is not.

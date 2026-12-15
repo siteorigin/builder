@@ -2379,12 +2379,31 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The highlight is a quiet accent tint, so icons, shortcuts and group labels stay readable on it. */
+  /* The highlight is a quiet accent tint, so icons, shortcuts and group labels stay readable on it. In a popup menu
+     (Radix, [data-radix-menu-content]) the highlight follows the pointer and the arrow keys alike ([data-highlighted]),
+     so :hover is left out there: a pointer resting on a row the keys have moved past never leaves a second row lit. The
+     lists that draw their own highlight (.focused: the command menu, quick insert, mentions) keep :hover. */
   .menu-item[data-highlighted],
-  .menu-item:hover:not(:disabled, [data-disabled], [aria-disabled='true']),
-  .menu-item.focused {
+  .menu-item:hover:where(:not([data-radix-menu-content] *)):not(:disabled, [data-disabled], [aria-disabled='true']),
+  .menu-item.focused,
+  .menu-sub-trigger[data-state='open'] {
     background: var(--accent-soft);
     color: var(--text);
+  }
+  /* A row that opens more rows beside it ends in a quiet chevron pointing where they open (the editor's reading way). */
+  .menu-item .menu-sub-mark {
+    margin-inline-end: -6px;
+  }
+  .menu .menu-item .menu-sub-mark svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .menu .menu-sub-trigger:is([data-highlighted], [data-state='open']) .menu-sub-mark svg {
+    color: var(--text-2);
+  }
+  .menu-sub-mark:dir(rtl) svg {
+    transform: scaleX(-1);
   }
   /* A refused action can still take keyboard focus (so it and its reason can be read), with a neutral highlight. */
   .menu .menu-item[aria-disabled='true'][data-highlighted] {
@@ -2394,13 +2413,16 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  .menu-item:is([data-highlighted], :hover, .focused) :is(.hint, .menu-desc),
-  .menu .menu-item:is([data-highlighted], :hover) .kbd {
+  .menu-item:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), .focused) :is(.hint, .menu-desc),
+  .menu .menu-item:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *))) .kbd {
     color: var(--text-2);
   }
   /* In dark --text-3 falls to 4:1 on the highlight's tint, so a muted item's name steps up with its hints. */
   :where(:root[data-appearance='dark'])
-    .menu-item.muted:is([data-highlighted], :hover, .focused):not([data-disabled], [aria-disabled='true'])
+    .menu-item.muted:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), .focused):not(
+      [data-disabled],
+      [aria-disabled='true']
+    )
     > .grow {
     color: var(--text-2);
   }
@@ -2409,12 +2431,17 @@
     color: var(--text-2);
   }
   :where(:root[data-appearance='dark'])
-    .menu-item:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true'])
+    .menu-item:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), .focused):not(
+      :disabled,
+      [data-disabled],
+      [aria-disabled='true']
+    )
     .badge:not(.accent, .plum, .green, .amber, .red) {
     color: var(--text);
   }
   .menu-item:is([data-highlighted], .focused) svg,
-  .menu-item:hover:not(:disabled, [data-disabled], [aria-disabled='true']) svg {
+  .menu-item:hover:where(:not([data-radix-menu-content] *)):not(:disabled, [data-disabled], [aria-disabled='true']) svg,
+  .menu-sub-trigger[data-state='open'] svg {
     color: var(--accent-text);
   }
   .menu-lead,
@@ -2523,7 +2550,7 @@
     color: var(--text-2);
   }
   /* Shortcuts read as quiet text, not keycaps: a keycap's border fights the highlight and the focus ring. */
-  .menu .menu-item:not([data-highlighted], :hover, [data-disabled], [aria-disabled='true']) .kbd {
+  .menu .menu-item:not([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), [data-disabled], [aria-disabled='true']) .kbd {
     color: var(--text-3);
   }
   .menu .menu-item .kbd {
@@ -2583,12 +2610,21 @@
   .menu-item.danger svg {
     color: var(--red-ink);
   }
-  .menu-item.danger:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true']) {
+  .menu-item.danger:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), .focused):not(
+      :disabled,
+      [data-disabled],
+      [aria-disabled='true']
+    ) {
     background: var(--red-soft);
     color: var(--red-ink);
   }
-  .menu-item.danger:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true']) svg,
-  .menu .menu-item.danger:is([data-highlighted], :hover):not([aria-disabled='true']) .kbd {
+  .menu-item.danger:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *)), .focused):not(
+      :disabled,
+      [data-disabled],
+      [aria-disabled='true']
+    )
+    svg,
+  .menu .menu-item.danger:is([data-highlighted], :hover:where(:not([data-radix-menu-content] *))):not([aria-disabled='true']) .kbd {
     color: var(--red-ink);
   }
   .menu-sep {

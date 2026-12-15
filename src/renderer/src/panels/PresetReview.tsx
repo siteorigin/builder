@@ -6,7 +6,7 @@
  * (PersonalStyles.tsx, #5312) and imported design tokens (TokenImport.tsx, #5371, #5914) both show it before they apply.
  */
 import { useId, type ReactNode } from 'react';
-import type { ElementDefault, TextStyleValue, TokenValue } from '@shared/types';
+import type { ElementDefault, TextStyleValue, TokenGroup, TokenValue } from '@shared/types';
 import type { PresetChange, PresetColor, PresetPlan, PresetSetting } from '@engine/style-preset';
 import { sameValue } from '@shared/same';
 import { FONT_DISPLAY_CHOICES } from '@shared/fonts';
@@ -140,9 +140,25 @@ interface FontRow {
   /** The text styles whose only change is following this font. */
   follows: string[];
 }
+/** A property of a text style that changes. */
+interface PropChange {
+  name: string;
+  before: string;
+  after: string;
+}
 interface TextRow {
   change: PresetChange;
-  props: Array<{ name: string; before: string; after: string }>;
+  props: PropChange[];
+}
+
+/** What changes of a text style, property by property; or as one value when either side is no text style's metrics. */
+function textProps(b: TokenValue | null, a: TokenValue | null): PropChange[] {
+  if (!isText(b) || !isText(a)) return [{ name: 'Value', before: exactText(b) ?? 'none', after: exactText(a) ?? 'none' }];
+  return TEXT_PROPS.filter((p) => !sameValue(b[p.key] ?? null, a[p.key] ?? null)).map((p) => ({
+    name: p.name,
+    before: String(b[p.key] ?? 'none'),
+    after: String(a[p.key] ?? 'none')
+  }));
 }
 
 function typeModel(changes: PresetChange[]) {
@@ -158,16 +174,7 @@ function typeModel(changes: PresetChange[]) {
   const texts: TextRow[] = [];
   for (const c of changes) {
     if (c.group !== 'text' || c.scheme !== 'light') continue;
-    const [b, a] = [c.before, c.after];
-    if (!isText(b) || !isText(a)) {
-      texts.push({ change: c, props: [{ name: 'Value', before: exactText(b) ?? 'none', after: exactText(a) ?? 'none' }] });
-      continue;
-    }
-    const props = TEXT_PROPS.filter((p) => !sameValue(b[p.key] ?? null, a[p.key] ?? null)).map((p) => ({
-      name: p.name,
-      before: String(b[p.key] ?? 'none'),
-      after: String(a[p.key] ?? 'none')
-    }));
+    const props = textProps(c.before, c.after);
     if (props.length === 1 && props[0].name === 'Font') {
       const [before, after] = [props[0].before, props[0].after];
       let font = fonts.find((f) => f.before === before && f.after === after);
@@ -201,6 +208,30 @@ function FontChange({ before, after }: { before: string; after: string }) {
       after={<span className={same ? 'mono' : 'ps-font'}>{same ? after : firstFamily(after) || 'Inherited font'}</span>}
     />
   );
+}
+
+/** A text style's changes, each property on its own line. */
+function PropChanges({ props }: { props: PropChange[] }) {
+  return props.map((p) => (
+    <span key={p.name} className="ps-prop">
+      <span className="ps-prop-name">{p.name}</span>
+      {p.name === 'Font' ? (
+        <FontChange before={p.before} after={p.after} />
+      ) : (
+        <Becomes before={<span className="mono">{p.before}</span>} after={<span className="mono">{p.after}</span>} />
+      )}
+    </span>
+  ));
+}
+
+/** A style's value becoming another, as the review shows its kind; or the one value, when it stays or had none. */
+export function ValueChange({ group, before, after }: { group: TokenGroup; before: TokenValue | null; after: TokenValue | null }) {
+  const one = before === null || sameValue(before, after);
+  const plain = (v: TokenValue | null) => (group === 'color' ? <Swatch v={v} /> : <span className="mono">{exactText(v) ?? 'none'}</span>);
+  if (one) return plain(after);
+  if (group === 'text') return <PropChanges props={textProps(before, after)} />;
+  if (group === 'font') return <FontChange before={exactText(before) ?? ''} after={exactText(after) ?? ''} />;
+  return <Becomes before={plain(before)} after={plain(after)} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +460,8 @@ function missingSentence(missing: Array<{ name: string; uses: string | null }>, 
  * What laying styles over the site does (engine/style-preset.ts), as a review tells it. Saved styles and imported
  * design tokens (TokenImport.tsx) both show it. `children` come first, `footnote` last. `missingDark` names the colors
  * (by the saved style's ID for them) whose source has no dark value, with why; `leftOut` is what of the source file
- * didn't come in; `palettes` says where each palette's values come from (a Figma mode's name).
+ * didn't come in; `palettes` says where each palette's values come from (a Figma mode's name); `decisions` is what the
+ * author is asked before the changes are listed (TokenImportMatches.tsx, #5915).
  */
 export function PlanReview({
   plan,
@@ -439,6 +471,7 @@ export function PlanReview({
   missingDark,
   leftOut = [],
   palettes,
+  decisions,
   footnote,
   children
 }: {
@@ -451,6 +484,7 @@ export function PlanReview({
   missingDark?: ReadonlyMap<string, string>;
   leftOut?: FileLeftOut[];
   palettes?: { main?: string; dark?: string };
+  decisions?: ReactNode;
   footnote?: ReactNode;
   children?: ReactNode;
 }) {
@@ -544,6 +578,8 @@ export function PlanReview({
 
       <LeftOut leftOut={leftOut} skipped={plan.skipped} pathOf={pathOf} testId={testId} />
 
+      {decisions}
+
       {plan.colors.length > 0 && (
         <section aria-labelledby={`${uid}-colors`}>
           <h3 id={`${uid}-colors`}>Colors</h3>
@@ -619,16 +655,7 @@ export function PlanReview({
               <li key={change.id} className="ps-row" data-preset-change={`light:${change.id}`}>
                 <span className="ps-name">{change.label}</span>
                 <span className="ps-stack">
-                  {props.map((p) => (
-                    <span key={p.name} className="ps-prop">
-                      <span className="ps-prop-name">{p.name}</span>
-                      {p.name === 'Font' ? (
-                        <FontChange before={p.before} after={p.after} />
-                      ) : (
-                        <Becomes before={<span className="mono">{p.before}</span>} after={<span className="mono">{p.after}</span>} />
-                      )}
-                    </span>
-                  ))}
+                  <PropChanges props={props} />
                 </span>
               </li>
             ))}

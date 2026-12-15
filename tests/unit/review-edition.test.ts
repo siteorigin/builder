@@ -181,7 +181,7 @@ function fakeShooter(
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -585,10 +585,8 @@ describe('capturing a review edition', () => {
     const { shoot, asked } = fakeShooter();
     c.reviewShoot = shoot;
     // Stopped as the build's tools are looked at, the last step before the build itself.
-    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(
-      partOf(c, 'lifecycle')
-    );
-    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => {
+    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'tools').toolsUnready.bind(partOf(c, 'tools'));
+    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'tools').toolsUnready = async (s) => {
       c.stopReviewCapture('late');
       return ready(s);
     };

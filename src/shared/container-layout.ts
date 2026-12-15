@@ -387,3 +387,26 @@ function switchOps(tree: NodeTree, owner: OwnerRef, node: ElementNode, to: Conta
   }
   return ops;
 }
+
+/**
+ * What else changes when a grid gets new column sizes for all sizes (#6505). A grid whose items span tracks that they
+ * fill in one row (a 7 / 5 split's twelve) keeps those spans when column sizes such as Equal halves replace its
+ * tracks, and spans wider than the new tracks push each item onto a row of its own. Where the new sizes give each item
+ * a fixed track of its own, the items' spans are cleared in the same batch, so the items sit side by side one to a
+ * track and Undo takes the whole change back. Anything else (as-many-as-fit tracks, Match site grid, more or fewer
+ * tracks than items, a grid a column action can't read) changes the column sizes alone.
+ */
+export function columnSizesOps(state: ProjectState, owner: OwnerRef, nodeId: string, value: StyleValue | null): EditOperation[] {
+  if (typeof value !== 'string') return [];
+  const at = containerAt(state, owner, nodeId);
+  if (!at) return [];
+  const model = columnModel(state, owner, at.tree, at.node);
+  if (!model?.spanSizes.length) return [];
+  const tracks = readTrackList(value, 'columns');
+  if (!tracks || tracks.autoFit || tracks.tracks.length !== model.ids.length) return [];
+  const ops: EditOperation[] = [];
+  for (const id of model.ids)
+    for (const s of ['base', 'tablet', 'desktop'] as const)
+      if (stored(styleOf(at.tree, id), s, 'columnSpan') !== undefined) ops.push(setStyle(owner, id, s, 'columnSpan', null));
+  return ops;
+}

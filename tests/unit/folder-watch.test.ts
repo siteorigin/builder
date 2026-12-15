@@ -46,7 +46,7 @@ function temp() {
 }
 
 /** A watch of `dir` that records what it reports and the errors it ends with. */
-function start(dir: string, options: { tree?: boolean } = TREE) {
+function start(dir: string, options: { tree?: boolean; shared?: boolean } = TREE) {
   const events: Array<string | null> = [];
   const errors: NodeJS.ErrnoException[] = [];
   const w = watchTree(dir, (_event, file) => void events.push(file), options);
@@ -1078,4 +1078,171 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
       }
     }
   );
+});
+
+describe('a tree told of changes by one shared watch (#6517)', { timeout: 30_000 }, () => {
+  /** fs.watch made silent, as `silentWatches`, recording each watch with the options it was made with. */
+  function sharedWatches() {
+    const made: Array<{ path: string; options: unknown; watch: SilentWatch }> = [];
+    vi.spyOn(fs, 'watch').mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
+      const watch: SilentWatch = Object.assign(new EventEmitter(), { close: vi.fn() });
+      const listener = rest.find((r) => typeof r === 'function');
+      if (listener) watch.on('change', listener as (...args: unknown[]) => void);
+      made.push({ path: String(path), options: typeof rest[0] === 'function' ? undefined : rest[0], watch });
+      return watch;
+    }) as unknown as typeof fs.watch);
+    return made;
+  }
+
+  /** A tree of `n` folders, some nested, with a file in each. */
+  function manyFolders(dir: string, n: number) {
+    for (let i = 0; i < n; i++) {
+      const folder = join(dir, `route-${i % 10}`, ...(i >= 10 ? [`child-${i}`] : []));
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, '+page.svelte'), String(i));
+    }
+  }
+
+  it('makes one platform watch for the whole tree, and closing it closes only that one', async () => {
+    // On macOS closing each folder's own watch waits while the system remakes its stream of watched paths, once for
+    // every folder: a project's generated routes held the main process for most of a minute as it closed.
+    const dir = temp();
+    manyFolders(dir, 60);
+    const made = sharedWatches();
+    const { w, errors, ready } = start(dir, { tree: true, shared: true });
+    await ready;
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ path: dir, options: { recursive: true } });
+    w.close();
+    expect(made[0].watch.close).toHaveBeenCalledTimes(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('looks at what the shared watch tells of as the folder’s own watch would', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const made = sharedWatches();
+    const { events, errors, ready } = start(dir, { tree: true, shared: true });
+    await ready;
+    const told = made[0].watch;
+    // A folder made deep in the tree, with a file already in it: told of by its path within the tree, it is watched and
+    // what it holds reported.
+    mkdirSync(join(dir, 'a', 'b', 'new'));
+    writeFileSync(join(dir, 'a', 'b', 'new', 'early.txt'), '');
+    told.emit('change', 'rename', join('a', 'b', 'new'));
+    expect(events).toContain(join('a', 'b', 'new'));
+    await vi.waitFor(() => expect(events).toContain(join('a', 'b', 'new', 'early.txt')), { timeout: 1500 });
+    // A folder removed is forgotten with what was in it: made again, it is watched afresh.
+    rmSync(join(dir, 'a'), { recursive: true });
+    told.emit('change', 'rename', 'a');
+    await settle(200);
+    mkdirSync(join(dir, 'a'));
+    writeFileSync(join(dir, 'a', 'again.txt'), '');
+    events.length = 0;
+    told.emit('change', 'rename', 'a');
+    await vi.waitFor(() => expect(events).toContain(join('a', 'again.txt')), { timeout: 1500 });
+    // Still one watch: none is made per folder.
+    expect(made).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('still reports an in-place file edit the shared watch stays silent about', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'blog'));
+    const file = join(dir, 'blog', '+page.svelte');
+    writeFileSync(file, 'before');
+    sharedWatches();
+    const { events, errors, ready } = start(dir, { tree: true, shared: true });
+    await ready;
+    writeFileSync(file, 'after the edit');
+    await vi.waitFor(() => expect(events).toContain(join('blog', '+page.svelte')), { timeout: 5000 });
+    expect(errors).toEqual([]);
+  });
+
+  it('ends with the failure of the shared watch while the folder is still there', async () => {
+    const dir = temp();
+    const made = sharedWatches();
+    const { w, errors, ready } = start(dir, { tree: true, shared: true });
+    const closed = vi.fn();
+    w.on('close', closed);
+    await ready;
+    made[0].watch.emit('error', Object.assign(new Error('EINVAL'), { code: 'EINVAL' }));
+    await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['EINVAL']));
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(made[0].watch.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells of the folder itself going, once, and ends the watch', async () => {
+    const dir = join(temp(), 'watched');
+    mkdirSync(join(dir, 'a'), { recursive: true });
+    const made = sharedWatches();
+    const { w, events, errors, ready } = start(dir, { tree: true, shared: true });
+    const closed = vi.fn();
+    w.on('close', closed);
+    await ready;
+    rmSync(dir, { recursive: true });
+    made[0].watch.emit('change', 'rename', '');
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(events.filter((e) => e === '')).toHaveLength(1);
+    expect(made[0].watch.close).toHaveBeenCalledTimes(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports a change in a folder the first read has not come to yet', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const made = sharedWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true, shared: true });
+    await read.held;
+    // Made and gone again before the read comes to its folder: only the shared watch can tell of it.
+    writeFileSync(join(dir, 'a', 'b', 'brief.txt'), '');
+    made[0].watch.emit('change', 'rename', join('a', 'b', 'brief.txt'));
+    rmSync(join(dir, 'a', 'b', 'brief.txt'));
+    // Told at once, and the folder on the way to it told of by the watched folder above it, as that folder's watch would.
+    expect(events).toEqual([join('a', 'b', 'brief.txt'), 'a']);
+    read.release();
+    await ready;
+    expect(made).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('ends with the failure of a listener told of a change in a folder not watched yet, never throwing it', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const made = sharedWatches();
+    const read = holdRead((path) => path === dir);
+    const failure = new Error('listener failed');
+    const w = watchTree(
+      dir,
+      () => {
+        throw failure;
+      },
+      { tree: true, shared: true }
+    );
+    watches.push(w);
+    const errors: unknown[] = [];
+    w.on('error', (e) => void errors.push(e));
+    await read.held;
+    expect(() => made[0].watch.emit('change', 'rename', join('a', 'b', 'brief.txt'))).not.toThrow();
+    read.release();
+    await vi.waitFor(() => expect(errors).toEqual([failure]));
+    expect(made[0].watch.close).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(process.platform === 'darwin')('reports changes in nested folders through the real shared watch', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    const { events, errors, ready } = start(dir, { tree: true, shared: true });
+    await ready;
+    // The poll's first read of a changed folder is held from now on, so only the shared watch can report.
+    const read = holdRead(() => true);
+    try {
+      await untilWatching(dir, events);
+      await reported(events, dir, join('a', 'b', 'page.json'));
+      expect(errors).toEqual([]);
+    } finally {
+      read.release();
+    }
+  });
 });

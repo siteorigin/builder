@@ -1,0 +1,120 @@
+@layer components {
+  /* ---------- Layout controls (LayoutControls.tsx) ----------
+     In the visual language of the Properties tab beside it: a raised card per control, its facts on quiet lines, and its
+     form opening inside the card under a hairline. */
+  .layout-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    container: layout-controls / inline-size;
+  }
+  .layout-blocked {
+    margin: 0;
+  }
+  .layout-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .layout-row {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+  }
+  .layout-row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-block: 8px;
+    padding-inline: 14px 8px;
+  }
+  .layout-row-text {
+    display: flex;
+    flex: 1 1 240px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .layout-row-title {
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .layout-row-facts {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .layout-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  .layout-row-head ~ .layout-form {
+    border-top: 1px solid var(--border);
+  }
+  .layout-form > fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .layout-form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .layout-form-grid.numbers {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .layout-presets {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .layout-preset {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    width: 100%;
+    max-width: 420px;
+  }
+  .layout-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+  .layout-refused {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .layout-row > .layout-refused {
+    padding: 0 14px 10px;
+  }
+  .layout-form-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  @container layout-controls (max-width: 560px) {
+    .layout-form-grid,
+    .layout-form-grid.numbers {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

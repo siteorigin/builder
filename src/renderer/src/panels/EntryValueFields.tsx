@@ -33,7 +33,7 @@ import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { listFieldProp, listFieldRows } from '@shared/list-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
 import { changeList, type ListEdit } from '../lib/list-value';
-import { getState, type PendingEdit } from '../store';
+import { getState, setState, useStore, type PendingEdit } from '../store';
 import { inSentence } from '@shared/content';
 
 /** The value an entry shows for a field: its own, else the field's default. */
@@ -179,6 +179,7 @@ function EntryValueField({
     return (
       <ListValue
         key={self}
+        self={self}
         state={state}
         name={name}
         schema={schema}
@@ -305,6 +306,7 @@ function GalleryValue({
  * of those is the list's whole new value, one undo step named for what was done. Rows are found by their own IDs.
  */
 function ListValue({
+  self,
   state,
   name,
   schema,
@@ -313,6 +315,7 @@ function ListValue({
   read,
   set
 }: {
+  self: string;
   state: ProjectState;
   name: string;
   schema: ListFieldSchema;
@@ -321,6 +324,11 @@ function ListValue({
   /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
   set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
 }) {
+  // A row asked for from elsewhere (Find's Open): the editor opens it as it hears of it, once.
+  const asked = useStore((s) => (s.openRow?.entryId === self && s.openRow.field === name ? s.openRow : undefined));
+  useEffect(() => {
+    if (asked) setState({ openRow: null });
+  }, [asked]);
   // The most it holds: the list's own, never past what a field can hold (so Add is not offered at the hard cap).
   const list = { ...listFieldProp(schema), max: Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) };
   const saved = listFieldRows(schema, value);
@@ -407,6 +415,7 @@ function ListValue({
           onList={onList}
           onTable={() => Promise.resolve(false)}
           state={state}
+          openItem={asked}
           order={locked ? { control: null, locked: 'This list is not yours to change.' } : undefined}
         />
       </AutosaveFields>
@@ -469,6 +478,9 @@ function DateValue({
   const dayField = usePartialInput(schema.time);
   const timeField = usePartialInput(schema.time);
   const [needsDay, setNeedsDay] = useState(false);
+  // The day and the time write one value, so the store takes them as one control: a time changed just after the day,
+  // before the day's save is heard of, is built on that save, never held as a change made elsewhere (#6422).
+  const [oneValue] = useState(() => ({}));
   // What was last sent, until the saved value catches up: a time changed then a date changed before the first save is
   // heard of goes with that time, not the one still shown as saved.
   const latest = useRef(shown);
@@ -498,6 +510,7 @@ function DateValue({
       type="date"
       className={`input entry-date${day ? '' : ' empty'}`}
       inputRef={dayField.input}
+      shares={oneValue}
       onDirty={dayField.redrawn}
       value={day}
       ariaLabel={schema.time ? `${schema.label}: date` : schema.label}
@@ -528,6 +541,7 @@ function DateValue({
           type="time"
           className={`input entry-date${time ? '' : ' empty'}`}
           inputRef={timeField.input}
+          shares={oneValue}
           onDirty={timeField.redrawn}
           value={time}
           ariaLabel={`${schema.label}: time`}

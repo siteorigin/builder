@@ -28,7 +28,7 @@ import { lintGutter, nextDiagnostic, setDiagnostics, type Diagnostic } from '@co
 import { javascript } from '@codemirror/lang-javascript';
 import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
-import { Check, KeyRound, Link2, PenLine, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, Image as ImageIcon, KeyRound, Link2, PenLine, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { SourceSampleResult, SourceSettingsDraft, SourceStoppedOn } from '@shared/api';
 import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { airtableSettings } from '@shared/airtable-source';
@@ -49,7 +49,7 @@ import {
 import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
-import { ChoiceField, Disclosure, Field, Modal, Spinner, SwitchRow } from '../components/ui';
+import { ChoiceField, Disclosure, Facts, Field, Modal, Spinner, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
@@ -773,24 +773,549 @@ const entryTitle = (e: unknown) => {
   const v = e && typeof e === 'object' ? (e as { title?: unknown }).title : undefined;
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 };
+const own = (x: unknown) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
 
-/** How many details this one entry leaves empty that the sample's empty-field group does not already name. */
+/**
+ * The details as a record's table groups them: the story a reader meets first, then the collection's own fields, what
+ * search engines are told, and last the entry's address, dates and ID, which a person checks least often.
+ */
+const DETAIL_GROUPS: ReadonlyArray<{ label: string; keys: readonly string[] }> = [
+  { label: 'The story', keys: ['title', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'body'] },
+  { label: 'Search engines', keys: ['seoTitle', 'description', 'canonical', 'noindex', 'nofollow'] },
+  { label: 'Address, dates and ID', keys: ['slug', 'publishedAt', 'updatedAt', 'draft', 'externalId'] }
+];
+
+/**
+ * What an empty detail means for the entry a reader meets: a gap they would notice (`warn`, counted and marked amber),
+ * or one the site fills or does without, said quietly with what happens instead. A custom field's use isn't known here,
+ * so an empty one is still a gap.
+ */
+function emptyMeaning(key: string, e: Record<string, unknown>): { warn: boolean; text: string } {
+  switch (key) {
+    case 'featuredImageAlt':
+      return imageOf(e.featuredImage).url
+        ? { warn: true, text: 'Missing, so the image has no description' }
+        : { warn: false, text: 'None, as there’s no image' };
+    case 'body':
+      return { warn: true, text: 'Missing, so the page has no text' };
+    case 'seoTitle':
+      return { warn: false, text: 'None, so the title is used' };
+    case 'description':
+      return { warn: false, text: isEmpty(e.excerpt) ? 'None, so the site’s description is used' : 'None, so the excerpt is used' };
+    case 'canonical':
+      return { warn: false, text: 'None, so the page’s own address is used' };
+    case 'slug':
+      return { warn: false, text: 'None, so one is made from the title' };
+    case 'publishedAt':
+      return { warn: false, text: 'None, so the day it’s added is used' };
+    case 'author':
+      return { warn: false, text: 'None, so no byline shows' };
+    case 'excerpt':
+      return { warn: false, text: 'None, so lists show no summary' };
+    case 'updatedAt':
+    case 'featuredImage':
+    case 'draft':
+      return { warn: false, text: 'None' };
+    default:
+      return { warn: true, text: 'Empty' };
+  }
+}
+
+/** The words in a run of rich text. */
+const runText = (run: unknown): string =>
+  Array.isArray(run) ? run.map((s) => (typeof own(s).text === 'string' ? (own(s).text as string) : '')).join('') : '';
+/** How many words an entry's formatted text holds, across its blocks. */
+const wordCount = (blocks: unknown[]): number =>
+  blocks
+    .flatMap((b) => {
+      const o = own(b);
+      return Array.isArray(o.items)
+        ? o.items.map(runText)
+        : Array.isArray(o.rows)
+          ? (o.rows as unknown[]).flat().map(runText)
+          : [runText(o.spans)];
+    })
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean).length;
+/** An entry's formatted text in a few words: its length, said once, where the text itself is shown above. */
+const textSize = (blocks: unknown[]) => {
+  const n = wordCount(blocks);
+  return `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'} in ${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'}`;
+};
+
+/** A source's date as a reader would see it, or the text it holds when it isn't one. */
+function readableDate(v: unknown): string | undefined {
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v);
+  return Number.isNaN(d.getTime())
+    ? v
+    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+/** An entry's byline in words: every name it credits, joined as a sentence would. */
+function bylineOf(e: Record<string, unknown>): string | undefined {
+  const names = (Array.isArray(e.authors) ? e.authors : [e.author]).filter((n): n is string => typeof n === 'string' && !!n.trim());
+  if (!names.length) return undefined;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * A row a path was followed from: its record, by its ID when it has one so a reordered sample still finds it, the
+ * detail's mapping key, and the list item or the picture it was on.
+ */
+interface BackTo {
+  index: number;
+  id?: string;
+  mapKey: string;
+  label: string;
+  item?: number;
+  picture?: boolean;
+  /** Followed from the summary of what the last change did, not a record: the way back goes there. */
+  changes?: boolean;
+}
+
+/** A value that may be an address: it wraps after its slashes, never inside a word. */
+function Breakable({ text }: { text: string }) {
+  if (!/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(text)) return <>{text}</>;
+  const parts = text.split('/');
+  return (
+    <span className="sd-address">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 && (
+            <>
+              /<wbr />
+            </>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** A run of rich text with its marks: bold, italic, code, and links, which are shown but go nowhere from here. */
+function Run({ spans }: { spans: unknown }) {
+  if (!Array.isArray(spans)) return null;
+  return (
+    <>
+      {spans.map((sp, i) => {
+        const o = own(sp);
+        let out: ReactNode = typeof o.text === 'string' ? o.text : '';
+        if (o.code) out = <code>{out}</code>;
+        if (o.em) out = <em>{out}</em>;
+        if (o.strong) out = <strong>{out}</strong>;
+        const target = typeof own(o.link).target === 'string' ? (own(o.link).target as string) : '';
+        // A link is a Tab stop whose tooltip (on hover and on keyboard focus) and description name where it goes.
+        if (o.link)
+          out = (
+            <Tooltip state={target ? `Links to ${target}` : 'A link'} side="top">
+              <span className="sd-story-link" tabIndex={0}>
+                {out}
+              </span>
+            </Tooltip>
+          );
+        return <Fragment key={i}>{out}</Fragment>;
+      })}
+    </>
+  );
+}
+
+const OPENING_WORDS = 60;
+const isHeading = (b: unknown) => /^h[2-4]$/.test(String(own(b).type));
+/** A run of spans cut to its first `n` words, marks kept, ending with an ellipsis. */
+function clipRun(spans: unknown, n: number): unknown[] {
+  const out: unknown[] = [];
+  let left = n;
+  for (const sp of Array.isArray(spans) ? spans : []) {
+    const o = own(sp);
+    const text = typeof o.text === 'string' ? o.text : '';
+    const words = text.split(/(\s+)/);
+    const count = words.filter((w) => w.trim()).length;
+    if (count <= left) {
+      out.push(sp);
+      left -= count;
+      continue;
+    }
+    let kept = '';
+    for (const w of words) {
+      if (w.trim()) {
+        if (!left) break;
+        left--;
+      }
+      kept += w;
+    }
+    // At a sentence's end when one leaves at least half of what was kept, else at the word.
+    const end = Math.max(kept.lastIndexOf('. '), kept.lastIndexOf('? '), kept.lastIndexOf('! '));
+    out.push({ ...o, text: end > kept.length / 2 ? kept.slice(0, end + 1) : `${kept.trimEnd()}…` });
+    break;
+  }
+  return out;
+}
+/** A block cut to about `n` words: a run of text at a word, a list after the items that fit. */
+function clipBlock(b: unknown, n: number): unknown {
+  const o = own(b);
+  if (Array.isArray(o.items)) {
+    const items: unknown[] = [];
+    let left = n;
+    for (const it of o.items) {
+      const w = runText(it).split(/\s+/).filter(Boolean).length;
+      if (w > left) {
+        if (!items.length) items.push(clipRun(it, left));
+        break;
+      }
+      items.push(it);
+      left -= w;
+    }
+    return { ...o, items };
+  }
+  return Array.isArray(o.spans) ? { ...o, spans: clipRun(o.spans, n) } : b;
+}
+/**
+ * A text's opening: whole blocks up to about sixty words, never ending on a heading. A first block (or one after a
+ * heading) longer than that is cut at a word, so one long paragraph or list can't fill the sample.
+ */
+function openingOf(blocks: unknown[]): { shown: unknown[]; whole: number; cut: boolean } {
+  const shown: unknown[] = [];
+  let words = 0;
+  for (const b of blocks) {
+    const w = wordCount([b]);
+    if (words + w <= OPENING_WORDS) {
+      shown.push(b);
+      words += w;
+      continue;
+    }
+    if (!shown.some((x) => !isHeading(x))) {
+      // A first paragraph a little long is still shown whole; only one far past the opening is cut.
+      if (words + w <= OPENING_WORDS * 1.6) {
+        shown.push(b);
+        break;
+      }
+      shown.push(clipBlock(b, Math.max(OPENING_WORDS - words, 20)));
+      return { shown, whole: shown.length - 1, cut: true };
+    }
+    break;
+  }
+  while (shown.length > 1 && isHeading(shown.at(-1))) shown.pop();
+  return { shown, whole: shown.length, cut: false };
+}
+/** A text's first words, for telling two texts of the same size apart. */
+const firstWords = (blocks: unknown[], n = 10) => {
+  const words = blocks
+    .flatMap((b) => {
+      const o = own(b);
+      return Array.isArray(o.items) ? o.items.map(runText) : [runText(o.spans)];
+    })
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  return words.length > n ? `${words.slice(0, n).join(' ')}…` : words.join(' ');
+};
+
+/**
+ * A value in a line, for a value that was and a value that is: formatted text by its size and first words, so two texts
+ * of the same size tell apart, and anything else as the table shows it.
+ */
+function Compact({ value, rows }: { value: unknown; rows?: boolean }) {
+  if (!rows && Array.isArray(value) && value.length && value.every((b) => typeof own(b).type === 'string'))
+    return (
+      <>
+        {textSize(value)}, beginning “{firstWords(value)}”
+      </>
+    );
+  return <>{shown(value, rows)}</>;
+}
+
+/**
+ * An entry's text as a reader meets it, block by block: headings, paragraphs, lists, quotes, and where a picture or a
+ * table sits. A long text shows its opening, whole paragraphs that end on readable text, and the rest is a click away;
+ * what is hidden isn't there for a screen reader either.
+ */
+function StoryText({ blocks, id }: { blocks: unknown[]; id: string }) {
+  const [all, setAll] = useState(false);
+  const text = useRef<HTMLDivElement>(null);
+  const opening = openingOf(blocks);
+  const long = opening.cut || opening.whole < blocks.length;
+  // Shown in full, reading goes on where the opening stopped: focus moves to the first block it hadn't shown, so Tab
+  // carries on through the rest of the text (its links) before the button after it.
+  const toggle = () => {
+    const opened = !all;
+    flushSync(() => setAll(opened));
+    if (opened) text.current?.querySelector<HTMLElement>('[data-continues]')?.focus({ preventScroll: false });
+  };
+  return (
+    <>
+      <div id={id} className="sd-story-text" ref={text}>
+        {(long && !all ? opening.shown : blocks)
+          .map((b, at) => {
+            const i = at;
+            const o = own(b);
+            const type = String(o.type ?? 'p');
+            if (Array.isArray(o.items)) {
+              const List = type === 'ol' ? 'ol' : 'ul';
+              return (
+                <List key={i}>
+                  {o.items.map((it, j) => (
+                    <li key={j}>
+                      <Run spans={it} />
+                    </li>
+                  ))}
+                </List>
+              );
+            }
+            if (type === 'image') {
+              const alt = typeof o.alt === 'string' && o.alt.trim() ? o.alt.trim() : '';
+              return (
+                <p key={i} className="sd-story-aside">
+                  <ImageIcon aria-hidden="true" />
+                  {alt ? `Picture: ${alt}` : 'Picture with no description'}
+                </p>
+              );
+            }
+            if (type === 'table')
+              return (
+                <p key={i} className="sd-story-aside">
+                  {`Table with ${Array.isArray(o.rows) ? o.rows.length : 0} rows`}
+                </p>
+              );
+            if (type === 'hr') return <hr key={i} />;
+            const run = <Run spans={o.spans} />;
+            if (type === 'h2' || type === 'h3' || type === 'h4')
+              return (
+                <p key={i} className="sd-story-heading">
+                  {run}
+                </p>
+              );
+            if (type === 'blockquote') return <blockquote key={i}>{run}</blockquote>;
+            if (type === 'pre') return <pre key={i}>{run}</pre>;
+            return <p key={i}>{run}</p>;
+          })
+          .map((el, i) =>
+            // The continuation: the first block the opening left out (or cut), a place to read on from.
+            all && long && i === opening.whole ? (
+              <div key={`continues-${i}`} data-continues="" tabIndex={-1} className="sd-story-continues">
+                {el}
+              </div>
+            ) : (
+              el
+            )
+          )}
+      </div>
+      {long && (
+        <button type="button" className="link-btn sd-story-more" aria-expanded={all} aria-controls={id} onClick={toggle}>
+          {all ? 'Show less of the text' : `Show all the text, ${wordCount(blocks).toLocaleString()} words`}
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The featured picture as the entry will show it, beside its description, or what is wrong with it: a picture that
+ * can't be loaded here keeps its file's name, and a missing description is said where it is seen, with its path. A
+ * description every record lacks is said quietly: the list of gaps above says it once for all of them.
+ */
+function StoryPicture({
+  url,
+  alt,
+  altPath,
+  onAlt,
+  shared
+}: {
+  url: string;
+  alt: string;
+  altPath?: string;
+  onAlt?: () => void;
+  shared?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const file = url.split(/[?#]/)[0].split('/').filter(Boolean).at(-1) ?? url;
+  return (
+    <figure className="sd-story-figure" data-map-key="featuredImageAlt">
+      {failed ? (
+        <span className="sd-story-noimg">
+          <ImageIcon aria-hidden="true" />
+          <span>{file}</span>
+        </span>
+      ) : (
+        // The description is said below it, as text: the picture itself is shown, not read out twice.
+        <img src={url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      )}
+      <figcaption>
+        {alt ? (
+          <p>
+            <span className="sd-story-label">Alt text:</span> {alt}
+          </p>
+        ) : (
+          <p className="sd-story-noalt">
+            {shared ? (
+              <span className="sd-entry-none">No alt text</span>
+            ) : (
+              <span className="badge amber">
+                <TriangleAlert aria-hidden="true" />
+                No alt text
+              </span>
+            )}
+            {altPath !== undefined &&
+              (onAlt ? (
+                <button
+                  type="button"
+                  className="sd-entry-jump"
+                  aria-label={`${altPath || 'Not read'}: change where Featured image alt text is read from`}
+                  onClick={onAlt}
+                >
+                  {altPath ? <code>{altPath}</code> : <span className="sd-entry-none">Not read</span>}
+                </button>
+              ) : altPath ? (
+                <code>{altPath}</code>
+              ) : null)}
+          </p>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** An entry as a reader meets it: its picture and description, its excerpt, and the opening of its text. */
+function StoryPreview({
+  entry,
+  id,
+  altPath,
+  onAlt,
+  hasBody,
+  shared,
+  attempt,
+  bodyPath,
+  onBody
+}: {
+  entry: Record<string, unknown>;
+  id: string;
+  altPath?: string;
+  onAlt?: () => void;
+  hasBody: boolean;
+  /** The details every record leaves empty, said once above, so quiet here. */
+  shared: { alt: boolean; body: boolean };
+  /** Which test this preview is of: a picture that failed to load is tried again at the next. */
+  attempt: number;
+  bodyPath?: string;
+  onBody?: () => void;
+}) {
+  const image = imageOf(entry.featuredImage);
+  const url = typeof image.url === 'string' && image.url.trim() ? image.url : '';
+  const alt = typeof image.alt === 'string' ? image.alt.trim() : '';
+  const excerpt = typeof entry.excerpt === 'string' ? entry.excerpt.trim() : '';
+  const body = Array.isArray(entry.body) ? entry.body : [];
+  return (
+    <div className={`sd-story${url ? ' with-picture' : ''}`}>
+      {/* A new address, or a new test of the same one, tries the picture again. */}
+      {url && <StoryPicture key={`${url} ${attempt}`} url={url} alt={alt} altPath={altPath} onAlt={onAlt} shared={shared.alt} />}
+      <div className="sd-story-words">
+        {excerpt && (
+          <p className="sd-story-excerpt">
+            <span className="sd-story-label">Excerpt:</span> {excerpt}
+          </p>
+        )}
+        {hasBody &&
+          (body.length ? (
+            <StoryText blocks={body} id={`${id}-text`} />
+          ) : (
+            <p className="sd-story-missing">
+              {shared.body ? (
+                <span className="sd-entry-none">No text</span>
+              ) : (
+                <span className="badge amber">
+                  <TriangleAlert aria-hidden="true" />
+                  No text
+                </span>
+              )}
+              {bodyPath !== undefined &&
+                (onBody ? (
+                  <button
+                    type="button"
+                    className="sd-entry-jump"
+                    aria-label={`${bodyPath || 'Not read'}: change where Text is read from`}
+                    onClick={onBody}
+                  >
+                    {bodyPath ? <code>{bodyPath}</code> : <span className="sd-entry-none">Not read</span>}
+                  </button>
+                ) : bodyPath ? (
+                  <code>{bodyPath}</code>
+                ) : null)}
+            </p>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A mapped record's head: the story it becomes, then its byline and date and its place among the records, and on the
+ * right what a reader would miss in it, said by name when it is one thing. Closed, the heads line up as a list of the
+ * sample's stories.
+ */
+function RecordHead({ index, entry, gaps, more }: { index: number; entry: Record<string, unknown>; gaps: string[]; more: boolean }) {
+  const title = entryTitle(entry);
+  const byline = bylineOf(entry);
+  const date = readableDate(entry.publishedAt);
+  return (
+    <span className="sd-rec-head">
+      <span className="sd-rec-id">
+        <span className="sd-rec-title">{title ?? `Record ${index + 1}`}</span>
+        <Facts className="sd-rec-facts">
+          {title ? `Record ${index + 1}` : ''}
+          {byline ? `By ${byline}` : ''}
+          {date ?? ''}
+        </Facts>
+      </span>
+      {gaps.length > 0 && (
+        <>
+          <span className="sr-only">, </span>
+          <span className="badge amber sd-rec-gaps">
+            <TriangleAlert aria-hidden="true" />
+            {gaps.length === 1 ? `${gaps[0]} missing` : `${gaps.length} ${more ? 'more ' : ''}details missing`}
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The details this one entry leaves empty that a reader would miss (emptyMeaning) and the sample's empty-field group
+ * does not already name, by their names. One the site fills in or does without (no canonical address) isn't counted.
+ */
 function emptiesIn(
   entry: unknown,
   paths: Record<string, string> | undefined,
-  fields: [string, unknown][],
+  fields: [string, { label: string }][],
   named: ReadonlySet<string>,
   given: ReadonlySet<string>,
   routed: boolean
-): number {
+): string[] {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   // Not being hidden from search engines is an answer, never an empty detail.
   const details = detailsOf(routed).filter(
-    (d) => !SWITCHES.has(d.key) && !named.has(`detail:${d.key}`) && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))
-  ).length;
-  return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
+    (d) =>
+      !SWITCHES.has(d.key) &&
+      !named.has(`detail:${d.key}`) &&
+      applies(d, e, paths, given) &&
+      isEmpty(d.get(e)) &&
+      emptyMeaning(d.key, e).warn
+  );
+  return [
+    ...details.map((d) => (d.key === 'featuredImageAlt' ? 'Alt text' : d.label)),
+    ...fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).map(([, f]) => f.label)
+  ];
 }
+
+/** Whether a detail is one this entry is checked for: read by a path, given by some entry, or alt text for its picture. */
+const applies = (
+  d: { key: string; from: string },
+  e: Record<string, unknown>,
+  paths: Record<string, string> | undefined,
+  given: ReadonlySet<string>
+) => !!paths?.[d.from] || given.has(d.key) || (d.key === 'featuredImageAlt' && !!imageOf(e.featuredImage).url);
 
 /** The details any of these entries has: each is then a row of every entry's table, empty where that one lacks it. */
 const givenDetails = (entries: unknown[], routed: boolean): ReadonlySet<string> => {
@@ -861,12 +1386,18 @@ function EntryTable({
   caption,
   routed,
   sampled,
-  jump
+  jump,
+  before,
+  textShown
 }: {
   routed: boolean;
   entry: unknown;
+  /** What each detail changed since the last test held, by mapping key: said under its value now. */
+  before?: Record<string, { known: boolean; value: unknown }>;
+  /** The text is shown in full beside the table (StoryPreview): its row gives its size and where it is read. */
+  textShown?: boolean;
   /** The way to the input a row is read by (by its mapping key), when the form has one and reads records as the sample did. */
-  jump?: (mapKey: string) => (() => void) | undefined;
+  jump?: (mapKey: string, label: string, item?: number) => (() => void) | undefined;
   paths?: Record<string, string>;
   given: ReadonlySet<string>;
   named: ReadonlySet<string>;
@@ -881,8 +1412,9 @@ function EntryTable({
   const terms = (e.terms && typeof e.terms === 'object' ? e.terms : {}) as Record<string, unknown>;
   const rows = [
     // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
+    // A detail the last change stopped reading stays, with what it was, so the change is seen where it was made.
     ...detailsOf(routed)
-      .filter((d) => given.has(d.key) || paths?.[d.from])
+      .filter((d) => applies(d, e, paths, given) || (before && Object.hasOwn(before, d.from)))
       .map((d) => ({
         key: d.key,
         mapKey: d.from,
@@ -906,7 +1438,7 @@ function EntryTable({
     })),
     // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
     ...groupings
-      .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
+      .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`) || (before && Object.hasOwn(before, `terms.${tax}`)))
       .map(([tax, g]) => ({
         key: `terms.${tax}`,
         mapKey: `terms.${tax}`,
@@ -918,18 +1450,36 @@ function EntryTable({
         shared: true
       }))
   ];
+  // Grouped as a reader meets them: the story, the collection's own fields, search engines, then address, dates and ID.
+  const groupOf = (key: string) =>
+    key.startsWith('values.') || key.startsWith('terms.') ? 1 : [0, 2, 3][DETAIL_GROUPS.findIndex((g) => g.keys.includes(key))];
+  const groups = ['The story', 'This collection’s fields', 'Search engines', 'Address, dates and ID']
+    .map((label, g) => ({
+      label,
+      rows: rows
+        .filter((r) => groupOf(r.key) === g)
+        .sort((a, b) => {
+          const keys = DETAIL_GROUPS.flatMap((d) => d.keys);
+          const at = (k: string) => (keys.includes(k) ? keys.indexOf(k) : keys.length);
+          return at(a.key) - at(b.key);
+        })
+    }))
+    .filter((g) => g.rows.length);
+  const span = paths ? 3 : 2;
   return (
     <table className={`sd-entry${paths ? ' read' : ''}`}>
       <caption className="sr-only">{caption}</caption>
-      {/* The columns are sized here, by the table's own layout: the value, which is what is checked, gets the most room. */}
+      {/* The columns are sized here, by the table's own layout: the value, which is what is checked, gets the most room,
+          and the path it was read from follows it. */}
       <colgroup>
         <col className="sd-col-detail" />
-        {paths && <col className="sd-col-from" />}
         <col />
+        {paths && <col className="sd-col-from" />}
       </colgroup>
       <thead>
         <tr>
           <th scope="col">Detail</th>
+          <th scope="col">Value</th>
           {paths && (
             <th scope="col">
               Read from
@@ -937,126 +1487,168 @@ function EntryTable({
               {jump && <PenLine className="sd-col-cue" aria-hidden="true" />}
             </th>
           )}
-          <th scope="col">Value</th>
         </tr>
       </thead>
-      <tbody>
-        {rows.map((r) => {
-          const text = isEmpty(r.value) ? '' : shown(r.value, 'rows' in r && r.rows === true);
-          const from = r.from ? <code>{r.from}</code> : <span className="sd-entry-none">Not read</span>;
-          // A wrong or missing value is put right where its path is typed: the path is the way there.
-          const go = jump && !('never' in r && r.never) ? jump(r.mapKey) : undefined;
-          const cells = 'cells' in r && Array.isArray(r.value) && r.value.length ? (r.cells as ListCells | undefined) : undefined;
-          return (
-            <Fragment key={r.key}>
-              <tr className={cells ? 'sd-entry-parent' : undefined}>
-                <th scope="row">{r.label}</th>
-                {paths && (
-                  <td className="sd-entry-from">
-                    {go ? (
-                      <button
-                        type="button"
-                        className="sd-entry-jump"
-                        aria-label={`${r.from ?? 'Not read'}: change where ${r.label} is read from`}
-                        onClick={go}
-                      >
-                        {from}
-                      </button>
+      {groups.map((g) => (
+        <tbody key={g.label}>
+          <tr className="sd-entry-group">
+            <th scope="rowgroup" colSpan={span}>
+              {g.label}
+            </th>
+          </tr>
+          {g.rows.map((r) => {
+            const text = isEmpty(r.value)
+              ? ''
+              : textShown && r.key === 'body' && Array.isArray(r.value)
+                ? textSize(r.value)
+                : shown(r.value, 'rows' in r && r.rows === true);
+            const from = r.from ? <code>{r.from}</code> : <span className="sd-entry-none">Not read</span>;
+            // A wrong or missing value is put right where its path is typed: the path is the way there.
+            const go = jump && !('never' in r && r.never) ? jump(r.mapKey, r.label) : undefined;
+            const cells = 'cells' in r && Array.isArray(r.value) && r.value.length ? (r.cells as ListCells | undefined) : undefined;
+            const meaning = r.key.startsWith('values.') ? { warn: true, text: 'Empty' } : emptyMeaning(r.key, e);
+            // What the last test read here, when a change of the settings since gave it another value.
+            const was = before && Object.hasOwn(before, r.mapKey) ? before[r.mapKey] : undefined;
+            const wasRows = 'rows' in r && r.rows === true;
+            return (
+              <Fragment key={r.key}>
+                <tr className={cells ? 'sd-entry-parent' : undefined} data-map-key={r.mapKey}>
+                  <th scope="row">{r.label}</th>
+                  <td className="sd-entry-value">
+                    {text && 'rows' in r && r.rows === true && Array.isArray(r.value) ? (
+                      <EntryRows value={r.value} />
+                    ) : text ? (
+                      <Breakable text={text} />
+                    ) : 'never' in r && r.never ? (
+                      <span className="sd-entry-none">Not synced</span>
+                    ) : 'all' in r && r.all ? (
+                      // Empty in all of them, and said once above them: no glyph here, so the fold heads count what is not.
+                      <span className="sd-entry-none">{sampled > 1 ? `Empty in all ${sampled}` : 'Empty'}</span>
+                    ) : 'shared' in r && r.shared ? (
+                      <span className="sd-entry-none">None</span>
+                    ) : meaning.warn ? (
+                      // Empty in this entry alone, where a reader would miss it: what its fold head counts.
+                      <span className="sd-entry-none only">
+                        <TriangleAlert aria-hidden="true" />
+                        {meaning.text}
+                      </span>
                     ) : (
-                      from
+                      // Empty, and the site does without it or fills it in: said quietly, with what happens instead.
+                      <span className="sd-entry-none">{meaning.text}</span>
+                    )}
+                    {was && (
+                      <span className="sd-entry-was">
+                        {!was.known ? (
+                          'Not in the last sample'
+                        ) : (
+                          <>
+                            Before the change:{' '}
+                            {isEmpty(was.value) ? (
+                              <span className="sd-entry-none">empty</span>
+                            ) : (
+                              <Compact value={was.value} rows={wasRows} />
+                            )}
+                          </>
+                        )}
+                      </span>
                     )}
                   </td>
-                )}
-                <td className="sd-entry-value">
-                  {text && 'rows' in r && r.rows === true && Array.isArray(r.value) ? (
-                    <EntryRows value={r.value} />
-                  ) : text ? (
-                    text
-                  ) : 'never' in r && r.never ? (
-                    <span className="sd-entry-none">Not synced</span>
-                  ) : 'all' in r && r.all ? (
-                    // Empty in all of them, and said once above them: no glyph here, so the fold heads count what is not.
-                    <span className="sd-entry-none">{sampled > 1 ? `Empty in all ${sampled}` : 'Empty'}</span>
-                  ) : 'shared' in r && r.shared ? (
-                    <span className="sd-entry-none">None</span>
-                  ) : (
-                    // Empty in this entry alone: what its fold head counts.
-                    <span className="sd-entry-none only">
-                      <TriangleAlert aria-hidden="true" />
-                      Empty
-                    </span>
+                  {paths && (
+                    <td className="sd-entry-from">
+                      {go ? (
+                        <button
+                          type="button"
+                          className="sd-entry-jump"
+                          aria-label={`${r.from ?? 'Not read'}: change where ${r.label} is read from`}
+                          onClick={go}
+                        >
+                          {from}
+                        </button>
+                      ) : (
+                        from
+                      )}
+                    </td>
                   )}
-                </td>
-              </tr>
-              {cells && (
-                // Each row of a list, cell by cell, with the path it was read by: a cell swapped or left empty is seen.
-                <tr className="sd-entry-cells">
-                  <td colSpan={paths ? 3 : 2}>
-                    <Disclosure className="sd-cells" summary={`Each ${cells.item.toLowerCase()}’s cells`}>
-                      <table className="sd-cells-table">
-                        <caption className="sr-only">{`${r.label}, ${cells.item.toLowerCase()} by ${cells.item.toLowerCase()}`}</caption>
-                        <colgroup>
-                          <col className="sd-col-detail" />
-                          {paths && <col className="sd-col-from" />}
-                          <col />
-                        </colgroup>
-                        <thead>
-                          <tr>
-                            <th scope="col">Cell</th>
-                            {paths && <th scope="col">Read from</th>}
-                            <th scope="col">Value</th>
-                          </tr>
-                        </thead>
-                        {(r.value as unknown[]).map((row, i) => {
-                          const own = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
-                          return (
-                            <tbody key={i}>
-                              <tr className="sd-cells-item">
-                                <th scope="rowgroup" colSpan={paths ? 3 : 2}>
-                                  {cells.item} {i + 1}
-                                </th>
-                              </tr>
-                              {cells.of.map(([cell, c]) => {
-                                const at = paths?.[`cells.${cells.name}.${cell}`];
-                                const where = at ? <code>{at}</code> : <span className="sd-entry-none">Not read</span>;
-                                const goCell = jump?.(`cells.${cells.name}.${cell}`);
-                                return (
-                                  <tr key={cell}>
-                                    <th scope="row">{c?.label || cell}</th>
-                                    {paths && (
-                                      <td className="sd-entry-from">
-                                        {goCell ? (
-                                          <button
-                                            type="button"
-                                            className="sd-entry-jump"
-                                            aria-label={`${at ?? 'Not read'}: change where ${r.label} › ${c?.label || cell} is read from`}
-                                            onClick={goCell}
-                                          >
-                                            {where}
-                                          </button>
-                                        ) : (
-                                          where
+                </tr>
+                {cells && (
+                  // Each row of a list, cell by cell, with the path it was read by: a cell swapped or left empty is seen.
+                  <tr className="sd-entry-cells">
+                    <td colSpan={paths ? 3 : 2}>
+                      <Disclosure className="sd-cells" summary={`Each ${cells.item.toLowerCase()}’s cells`}>
+                        <table className="sd-cells-table">
+                          <caption className="sr-only">{`${r.label}, ${cells.item.toLowerCase()} by ${cells.item.toLowerCase()}`}</caption>
+                          <colgroup>
+                            <col className="sd-col-detail" />
+                            <col />
+                            {paths && <col className="sd-col-from" />}
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th scope="col">Cell</th>
+                              <th scope="col">Value</th>
+                              {paths && <th scope="col">Read from</th>}
+                            </tr>
+                          </thead>
+                          {(r.value as unknown[]).map((row, i) => {
+                            const own = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
+                            return (
+                              <tbody key={i}>
+                                <tr className="sd-cells-item">
+                                  <th scope="rowgroup" colSpan={paths ? 3 : 2}>
+                                    {cells.item} {i + 1}
+                                  </th>
+                                </tr>
+                                {cells.of.map(([cell, c]) => {
+                                  const at = paths?.[`cells.${cells.name}.${cell}`];
+                                  const where = at ? <code>{at}</code> : <span className="sd-entry-none">Not read</span>;
+                                  const goCell = jump?.(`cells.${cells.name}.${cell}`, `${r.label} › ${c?.label || cell}`, i);
+                                  return (
+                                    <tr key={cell} data-map-key={`cells.${cells.name}.${cell}`} data-item={i}>
+                                      <th scope="row">{c?.label || cell}</th>
+                                      <td className="sd-entry-value">
+                                        {isEmpty(own[cell]) ? <span className="sd-entry-none">Empty</span> : shown(own[cell])}
+                                        {before?.[`cells.${cells.name}.${cell}#${i}`] && (
+                                          <span className="sd-entry-was">
+                                            Before the change:{' '}
+                                            {(() => {
+                                              const v = before[`cells.${cells.name}.${cell}#${i}`].value;
+                                              return isEmpty(v) || v === 'Empty' ? <span className="sd-entry-none">empty</span> : shown(v);
+                                            })()}
+                                          </span>
                                         )}
                                       </td>
-                                    )}
-                                    <td className="sd-entry-value">
-                                      {isEmpty(own[cell]) ? <span className="sd-entry-none">Empty</span> : shown(own[cell])}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          );
-                        })}
-                      </table>
-                    </Disclosure>
-                  </td>
-                </tr>
-              )}
-            </Fragment>
-          );
-        })}
-      </tbody>
+                                      {paths && (
+                                        <td className="sd-entry-from">
+                                          {goCell ? (
+                                            <button
+                                              type="button"
+                                              className="sd-entry-jump"
+                                              aria-label={`${at ?? 'Not read'}: change where ${r.label} › ${c?.label || cell} is read from`}
+                                              onClick={goCell}
+                                            >
+                                              {where}
+                                            </button>
+                                          ) : (
+                                            where
+                                          )}
+                                        </td>
+                                      )}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            );
+                          })}
+                        </table>
+                      </Disclosure>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      ))}
     </table>
   );
 }
@@ -1086,13 +1678,16 @@ function ListMapping({
   name,
   field,
   mapping,
-  onChange
+  onChange,
+  action
 }: {
   uid: string;
   name: string;
   field: ListFieldSchema;
   mapping: Record<string, string>;
   onChange: (m: Record<string, string>) => void;
+  /** The way back to the sample's row a path was followed from, beside that path's input. */
+  action?: (key: string) => ReactNode;
 }) {
   const path = mapping[`values.${name}`] ?? '';
   const cells = Object.entries(field.fields && typeof field.fields === 'object' ? field.fields : {});
@@ -1104,7 +1699,7 @@ function ListMapping({
         ? 'Say where the list of rows is.'
         : undefined;
   const input = (key: string, label: string, placeholder: string, hint?: string) => (
-    <Field key={key} label={label} controlId={`${uid}-map-${key}`} {...(hint ? { hint } : {})}>
+    <Field key={key} label={label} controlId={`${uid}-map-${key}`} action={action?.(key)} {...(hint ? { hint } : {})}>
       <input
         id={`${uid}-map-${key}`}
         className="input"
@@ -1119,6 +1714,7 @@ function ListMapping({
       <Field
         label={field.label}
         controlId={`${uid}-map-values-${name}`}
+        action={action?.(`values.${name}`)}
         {...(error
           ? { error }
           : { hint: 'The list in each record its rows are made from, such as acf.team_members. The source writes every row.' })}
@@ -1470,6 +2066,23 @@ export function SourceDialog({
   const [sample, setSample] = useState<SampleShown | null>(null);
   /** The last Test that passed: still shown, as that test's, when a later one fails before the source answers. */
   const [passed, setPassed] = useState<SampleShown | null>(null);
+  /** The passing Test before the last one, when both read records by a mapping: what a change of paths since did to them. */
+  const [prior, setPrior] = useState<SampleShown | null>(null);
+  /**
+   * Where a path's way to its input was taken from (a record, by its place, and the detail's mapping key), so the person
+   * gets back to that row: from beside the input, from the footer, and after the next Test.
+   */
+  const [back, setBack] = useState<BackTo | null>(null);
+  /** Where the next passing Test goes back to: the row a path was last followed from, kept after the way back is used. */
+  const anchorRef = useRef<BackTo | null>(null);
+  /** Each test's sample, numbered as it is first shown, so what is drawn from one (a picture) can start over at the next. */
+  const attempts = useRef({ seen: new WeakMap<object, number>(), count: 0 });
+  const attemptOf = (o: object) => {
+    const a = attempts.current;
+    let n = a.seen.get(o);
+    if (n === undefined) a.seen.set(o, (n = ++a.count));
+    return n;
+  };
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
   /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
   const [lastRaw, setLastRaw] = useState<{
@@ -1872,7 +2485,12 @@ export function SourceDialog({
       result
     };
     setSample(next);
-    if (result.ok) setPassed(next);
+    if (result.ok) {
+      // What the last pass read stays beside this one, while both read the same records by a mapping: the next sample
+      // says what the change between them did, record by record.
+      setPrior(passed?.result.ok && passed.shape === 'mapping' && next.shape === 'mapping' && passed.where === next.where ? passed : null);
+      setPassed(next);
+    }
     keepSheet('table' in result ? result.table : undefined);
     keepFeeds('feeds' in result ? result.feeds : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
@@ -1901,7 +2519,25 @@ export function SourceDialog({
       document.activeElement === document.body ||
       document.activeElement === testButton.current ||
       document.activeElement === origin;
-    if (lost)
+    // A pass whose change cost entries a value they had lands on what it did to them, however the edit was made; else a
+    // pass after a path was followed from a record's row goes back to that row, with what it reads now.
+    const returning = result.ok && form.shape === 'mapping' ? anchorRef.current : null;
+    if (result.ok && form.shape === 'mapping') anchorRef.current = null;
+    if (result.ok && form.shape === 'mapping')
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (sampleRef.current?.querySelector('.sd-changes [data-lost]')) {
+            setBack(null);
+            return showChanges();
+          }
+          if (returning) {
+            setBack(null);
+            return returning.changes ? showChanges() : returnTo({ ...returning, picture: false });
+          }
+          if (lost) sampleHead.current?.focus({ preventScroll: true });
+        })
+      );
+    else if (lost)
       requestAnimationFrame(() =>
         result.ok
           ? sampleHead.current?.focus({ preventScroll: true })
@@ -2131,6 +2767,115 @@ export function SourceDialog({
     ...emptyDetails.filter((d) => !view?.typed?.includes(d.from)).map((d) => `detail:${d.key}`)
   ]);
   const given = givenDetails(view?.result.ok ? view.result.records : [], routed);
+  /**
+   * What a change of paths between the last two passing Tests did to the entries, for each detail now read from
+   * elsewhere: each record's value then and now, matched by ID. Shown while the sample is the latest, of the settings as
+   * they are, so the change is checked across every record and not only the one it was made for.
+   */
+  const changed = (() => {
+    // Kept while the settings change again: it is what the last test showed, and the way back from a path followed out
+    // of it still has somewhere to go.
+    if (!view || view !== passed || !view.result.ok || view.shape !== 'mapping' || !prior?.result.ok) return [];
+    const now = view.paths ?? {};
+    const then = prior.paths ?? {};
+    const records = view.result.records;
+    const earlier = prior.result.records;
+    // Matched by ID; by place only when no record has one, so an entry is never shown another's value as its own.
+    const byId = [...records, ...earlier].some((r) => own(r).externalId !== undefined);
+    const termsOf = (tax: string, g: (typeof groupings)[number][1]) => (x: Record<string, unknown>) => {
+      const ids = own(x.terms)[tax];
+      return Array.isArray(ids)
+        ? ids.map((id) => (typeof id === 'string' && Object.hasOwn(g.terms, id) ? g.terms[id].label : String(id)))
+        : undefined;
+    };
+    return [
+      // A switch not read is off, as the table says it: the same answer on both sides isn't a change.
+      ...detailsOf(routed).map((d) => ({
+        key: d.from,
+        label: d.label,
+        get: SWITCHES.has(d.key) ? (x: Record<string, unknown>) => d.get(x) ?? false : d.get
+      })),
+      ...fields.map(([name, f]) => ({
+        key: `values.${name}`,
+        label: f.label,
+        list: f.type === 'list',
+        get: (x: Record<string, unknown>) => own(x.values)[name]
+      })),
+      ...groupings.map(([tax, g]) => ({ key: `terms.${tax}`, label: g.label, get: termsOf(tax, g) })),
+      // A list's cells, each across the entry's rows: a cell read from elsewhere can replace values in every entry too.
+      ...fields.flatMap(([name, f]) =>
+        f.type === 'list'
+          ? Object.entries(f.fields ?? {}).map(([cell, c]) => ({
+              key: `cells.${name}.${cell}`,
+              label: `${f.label} › ${c?.label || cell}`,
+              get: (x: Record<string, unknown>) => {
+                const rows = own(x.values)[name];
+                const cells = Array.isArray(rows) ? rows.map((r) => own(r)[cell]) : [];
+                return cells.some((v) => !isEmpty(v)) ? cells.map((v) => (isEmpty(v) ? 'Empty' : shown(v))) : undefined;
+              }
+            }))
+          : []
+      )
+    ]
+      .filter((d) => (then[d.key] ?? '') !== (now[d.key] ?? ''))
+      .map((d) => ({
+        key: d.key,
+        label: d.label,
+        list: 'list' in d && d.list === true,
+        was: then[d.key] ?? '',
+        now: now[d.key] ?? '',
+        rows: records.map((r, i) => {
+          const id = own(r).externalId;
+          const match = byId ? earlier.find((x) => id !== undefined && own(x).externalId === id) : earlier[i];
+          const before = match === undefined ? undefined : d.get(own(match));
+          const after = d.get(own(r));
+          const same = JSON.stringify(before ?? null) === JSON.stringify(after ?? null);
+          // A list cell's change is said by the row it is in: the first that differs, for the way to it.
+          const items =
+            d.key.startsWith('cells.') && match !== undefined
+              ? Array.from(
+                  { length: Math.max(Array.isArray(before) ? before.length : 0, Array.isArray(after) ? after.length : 0) },
+                  (_, k) => k
+                ).filter((k) => (Array.isArray(before) ? before[k] : undefined) !== (Array.isArray(after) ? after[k] : undefined))
+              : [];
+          return {
+            item: items[0],
+            items,
+            index: i,
+            id: typeof id === 'string' || typeof id === 'number' ? String(id) : undefined,
+            title: entryTitle(r) ?? `Record ${i + 1}`,
+            known: match !== undefined,
+            before,
+            after,
+            // What the entry had and no longer has: the change cost it a value.
+            same,
+            lost: match !== undefined && !isEmpty(before) && !same,
+            cleared: match !== undefined && !isEmpty(before) && isEmpty(after),
+            filled: match !== undefined && isEmpty(before) && !isEmpty(after)
+          };
+        })
+      }));
+  })();
+  /** How many sampled entries the last change cost a value they had, and how: said beside the pass, before Save. */
+  const losing = new Set(changed.flatMap((c) => c.rows.filter((r) => r.lost).map((r) => r.index))).size;
+  const clearing = changed.some((c) => c.rows.some((r) => r.cleared));
+  const replacing = changed.some((c) => c.rows.some((r) => r.lost && !r.cleared));
+  const losingSaid = `${losing} sampled ${losing === 1 ? 'entry has a value' : 'entries have values'} ${
+    clearing && replacing ? 'replaced or cleared' : clearing ? 'cleared' : 'replaced'
+  }`;
+  /** What each changed detail of record `i` held before the change, by mapping key, for its table to say. */
+  const beforeOf = (i: number) => {
+    // Only what changed for this entry, and whether it was in the last sample at all.
+    const was = changed.flatMap((c) => {
+      const r = c.rows[i];
+      if (!r || (r.known && r.same)) return [];
+      // A list cell's is said in each row it changed in.
+      if (r.known && c.key.startsWith('cells.'))
+        return r.items.map((k) => [`${c.key}#${k}`, { known: true, value: Array.isArray(r.before) ? r.before[k] : undefined }] as const);
+      return [[c.key, { known: r.known, value: r.before }] as const];
+    });
+    return was.length ? Object.fromEntries(was) : undefined;
+  };
   /** The entry details the mapping has a box for, in the form's order. */
   const entryBoxes = MAPPED_DETAILS.filter((d) => !d.seo && (d.key !== 'body' || collection.settings.hasBody !== false));
   /**
@@ -2171,7 +2916,7 @@ export function SourceDialog({
   // away mid-edit.
   if (defaultsOpen && !left) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
   const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
-    <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
+    <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`} action={backAction(d.key)}>
       {pathControl(`${uid}-map-${d.key}`, d.key, defaults[d.key] ?? 'Not read', defaults[d.key])}
     </Field>
   );
@@ -2248,15 +2993,85 @@ export function SourceDialog({
     set({ itemsPath: path });
     goTo(`${uid}-itemsPath`);
   };
-  /** The way to the input a mapping key is typed in, when the form has one. */
-  const jumpTo = (mapKey: string) => {
+  /**
+   * The way to the input a mapping key is typed in, when the form has one. From a record's row (`from`), the way back
+   * to that row is kept, for the input, the footer and the next Test to offer.
+   */
+  const jumpTo = (mapKey: string, from?: Omit<BackTo, 'mapKey'>) => {
     if (mapKey === 'body' && collection.settings.hasBody === false) return undefined;
     const id = mapKey.startsWith('values.')
       ? `${uid}-map-values-${mapKey.slice(7)}`
       : mapKey.startsWith('terms.')
         ? `${uid}-map-terms-${mapKey.slice(6)}`
         : `${uid}-map-${mapKey}`;
-    return () => goTo(id);
+    return () => {
+      if (from) {
+        anchorRef.current = { ...from, mapKey };
+        // Kept before focus moves, so the input's way back is there as it is reached.
+        flushSync(() => setBack({ ...from, mapKey }));
+      }
+      goTo(id);
+    };
+  };
+  /**
+   * Back to the row a path was followed from: its record found by ID (by its place only when records have none), its
+   * fold and details opened, the row centred and marked as where the person came back to until focus leaves it, and
+   * focus on its path, shown, so Tab and Enter go on from there.
+   */
+  const returnTo = (to: BackTo) => {
+    if (to.changes) return showChanges();
+    const root = sampleRef.current;
+    const record = to.id
+      ? root?.querySelector<HTMLElement>(`[data-record-id="${CSS.escape(to.id)}"]`)
+      : root?.querySelector<HTMLElement>(`[data-record="${to.index}"]`);
+    if (!record) return showSample();
+    let up: Element | null = record;
+    while ((up = up?.parentElement?.closest('details') ?? null)) (up as HTMLDetailsElement).open = true;
+    const figure = to.picture ? record.querySelector<HTMLElement>('figure[data-map-key]') : null;
+    const fromFigure = figure?.querySelector<HTMLElement>('.sd-entry-jump');
+    let target: HTMLElement | null = fromFigure ? figure : null;
+    if (!target) {
+      const details = record.querySelector<HTMLDetailsElement>('details.sd-fields');
+      if (details) details.open = true;
+      const key = `tr[data-map-key="${CSS.escape(to.mapKey)}"]`;
+      target =
+        record.querySelector<HTMLElement>(to.item !== undefined ? `${key}[data-item="${to.item}"]` : key) ??
+        record.querySelector<HTMLElement>(key);
+      // A list's cell sits in its list's own fold.
+      for (let d = target?.closest('details'); d && d !== record.closest('details'); d = d.parentElement?.closest('details')) d.open = true;
+    }
+    root?.querySelectorAll('.sd-here').forEach((el) => el.classList.remove('sd-here'));
+    const focus =
+      fromFigure ??
+      target?.querySelector<HTMLElement>('.sd-entry-jump') ??
+      record.closest('details')?.querySelector<HTMLElement>(':scope > summary');
+    (target ?? record).scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+    if (target && focus) {
+      target.classList.add('sd-here');
+      focus.addEventListener('blur', () => target?.classList.remove('sd-here'), { once: true });
+    }
+    focus?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+  };
+  const backText = (b: BackTo) => (b.changes ? 'Back to the changes' : `Back to record ${b.index + 1}`);
+  const backName = (b: BackTo) => (b.changes ? `Back to the changes to ${b.label}` : `Back to record ${b.index + 1}, ${b.label}`);
+  /** Takes the offered way back: it is used, so no longer offered. */
+  const goBack = (to: BackTo) => {
+    setBack(null);
+    returnTo(to);
+  };
+  /** The way back, said beside the input it led to: named by the record, so it reads the same wherever it is offered. */
+  const backAction = (mapKey: string) =>
+    back && back.mapKey === mapKey ? (
+      <button type="button" className="link-btn sd-back" aria-label={backName(back)} onClick={() => goBack(back)}>
+        {backText(back)}
+      </button>
+    ) : undefined;
+  /** What the last change did to the entries, above the records: scrolled to and its heading focused. */
+  const showChanges = () => {
+    const head = sampleRef.current?.querySelector<HTMLElement>('.sd-changes .sd-list-head');
+    if (!head) return showSample();
+    head.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    head.focus({ preventScroll: true });
   };
   const showScript = (line?: number) => {
     if (line) scriptHandle.current?.goTo(line);
@@ -2350,10 +3165,31 @@ export function SourceDialog({
           Test passed
         </span>
         <span>
-          {outcome(sample.result)}{' '}
-          <button type="button" className="link-btn" onClick={showSample}>
-            Show the sample
-          </button>
+          {outcome(sample.result)} {/* A change that cost entries a value they had is said where the pass is, before Save. */}
+          {losing > 0 || back ? (
+            <span className="sd-status-warn">
+              {losing > 0 && (
+                <span className="badge amber">
+                  <TriangleAlert aria-hidden="true" />
+                  {losingSaid}
+                </span>
+              )}
+              {/* A way back to the row a path was followed from comes first; else the changes the warning is about. */}
+              {back ? (
+                <button type="button" className="link-btn" aria-label={backName(back)} onClick={() => goBack(back)}>
+                  {backText(back)}
+                </button>
+              ) : (
+                <button type="button" className="link-btn" onClick={showChanges}>
+                  Review the changes
+                </button>
+              )}
+            </span>
+          ) : (
+            <button type="button" className="link-btn" onClick={showSample}>
+              Show the sample
+            </button>
+          )}
         </span>
       </span>
     ) : sample ? (
@@ -2362,9 +3198,16 @@ export function SourceDialog({
         {view?.result.ok && (
           <>
             {' '}
-            <button type="button" className="link-btn" onClick={showSample}>
-              Show the last sample
-            </button>
+            {/* Followed from a record's row, the way back goes to that row rather than the top of the sample. */}
+            {back ? (
+              <button type="button" className="link-btn" aria-label={backName(back)} onClick={() => goBack(back)}>
+                {backText(back)}
+              </button>
+            ) : (
+              <button type="button" className="link-btn" onClick={showSample}>
+                Show the last sample
+              </button>
+            )}
           </>
         )}
       </span>
@@ -2987,7 +3830,7 @@ export function SourceDialog({
               <h4 className="sd-subhead">Search settings</h4>
               <div className="sd-map" role="group" aria-label="Where each search setting is read from">
                 {MAPPED_DETAILS.filter((d) => d.seo).map((d) => (
-                  <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
+                  <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`} action={backAction(d.key)}>
                     {pathControl(`${uid}-map-${d.key}`, d.key, 'Not read')}
                   </Field>
                 ))}
@@ -3005,7 +3848,7 @@ export function SourceDialog({
                     aria-label={`Where each of ${possessive(collection.settings.name)} groupings is read from`}
                   >
                     {groupings.map(([tax, g]) => (
-                      <Field key={tax} label={g.label} controlId={`${uid}-map-terms-${tax}`}>
+                      <Field key={tax} label={g.label} controlId={`${uid}-map-terms-${tax}`} action={backAction(`terms.${tax}`)}>
                         {pathControl(`${uid}-map-terms-${tax}`, `terms.${tax}`, 'Not read')}
                       </Field>
                     ))}
@@ -3055,6 +3898,7 @@ export function SourceDialog({
                             field={f}
                             mapping={form.mapping}
                             onChange={(mapping) => set({ mapping })}
+                            action={backAction}
                           />
                         );
                       // A kind a sync never fills is said before anything is typed; a path saved for it (the field's kind
@@ -3064,6 +3908,7 @@ export function SourceDialog({
                           key={name}
                           label={f.label}
                           controlId={`${uid}-map-values-${name}`}
+                          action={backAction(`values.${name}`)}
                           {...(why ? (path.trim() ? { error: `${why} Clear it.` } : { hint: why }) : {})}
                         >
                           {why ? (
@@ -3524,33 +4369,152 @@ export function SourceDialog({
                 </ul>
               </div>
             )}
+            {changed.length > 0 && (
+              // A path changed since the last test: what that did to every record, so a fix for one story that replaces a
+              // good value in another is seen before it is saved.
+              <div className="sd-list sd-changes" role="group" aria-labelledby={`${uid}-changes`}>
+                <p className="sd-list-head" id={`${uid}-changes`} tabIndex={-1}>
+                  {losing > 0 && <TriangleAlert aria-hidden="true" />}
+                  {viewCurrent ? 'Changes since the last test' : 'Changes since the test before it'}
+                </p>
+                {changed.map((c) => {
+                  const goPath = jumpTo(c.key, { index: 0, label: c.label, changes: true });
+                  return (
+                    <table key={c.key} className="sd-change">
+                      <caption>
+                        {c.label} {viewCurrent ? 'is now read from' : 'was read from'}{' '}
+                        {goPath ? (
+                          <button
+                            type="button"
+                            className="sd-entry-jump"
+                            aria-label={`${c.now || 'Nothing'}: change where ${c.label} is read from`}
+                            onClick={goPath}
+                          >
+                            {c.now ? <code>{c.now}</code> : <span className="sd-entry-none">nothing</span>}
+                          </button>
+                        ) : c.now ? (
+                          <code>{c.now}</code>
+                        ) : (
+                          'nothing'
+                        )}
+                        {c.was ? (
+                          <>
+                            , not <code>{c.was}</code>
+                          </>
+                        ) : (
+                          ', and wasn’t read before'
+                        )}
+                      </caption>
+                      <colgroup>
+                        <col className="sd-col-detail" />
+                        <col />
+                        <col />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th scope="col">Entry</th>
+                          <th scope="col">Before</th>
+                          <th scope="col">Now</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {c.rows.map((r) => {
+                          const said = (v: unknown) =>
+                            isEmpty(v) ? <span className="sd-entry-none">Empty</span> : <Compact value={v} rows={c.list} />;
+                          const shownHere = r.index < (view.result.raw?.length ?? 0);
+                          return (
+                            <tr key={r.index} data-lost={r.lost || undefined}>
+                              <th scope="row">
+                                {shownHere ? (
+                                  // To the entry's own row for this detail, in its record below.
+                                  <button
+                                    type="button"
+                                    className="sd-change-go"
+                                    aria-label={`${r.title}: show its ${c.label} in record ${r.index + 1}`}
+                                    onClick={() => returnTo({ index: r.index, id: r.id, mapKey: c.key, label: c.label, item: r.item })}
+                                  >
+                                    {r.title}
+                                  </button>
+                                ) : (
+                                  r.title
+                                )}
+                              </th>
+                              <td>{r.known ? said(r.before) : <span className="sd-entry-none">Not in the last sample</span>}</td>
+                              <td>
+                                <span className="sd-change-now">
+                                  <span>{said(r.after)}</span>
+                                  {(r.lost || r.filled) && <span className="sr-only">, </span>}
+                                  {r.lost ? (
+                                    <span className="badge amber">
+                                      <TriangleAlert aria-hidden="true" />
+                                      {isEmpty(r.after) ? 'Cleared' : 'Replaced'}
+                                    </span>
+                                  ) : r.filled ? (
+                                    <span className="badge">Filled in</span>
+                                  ) : null}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  );
+                })}
+              </div>
+            )}
             {/* A source that sent nothing has nothing to compare: the line above says so. */}
             {!view.result.raw.length && !view.result.records.length ? null : view.shape === 'mapping' ? (
-              // Each record beside the entry it became, detail by detail, with the key each detail was read from.
+              // Each record as the story it becomes, then its every detail with the path it was read from, then the record as
+              // the mapping read it: the story first, the technical evidence a click away.
               <div className="sd-records">
                 {view.result.raw.map((raw, i) => {
                   const entry = view.result.ok ? view.result.records[i] : undefined;
-                  const name = entryTitle(entry);
+                  const e = own(entry);
+                  const rid = e.externalId;
+                  const id = typeof rid === 'string' || typeof rid === 'number' ? String(rid) : undefined;
+                  const go = repairable
+                    ? (mapKey: string, label: string, item?: number) => jumpTo(mapKey, { index: i, id, label, item })
+                    : undefined;
+                  const hasBody = collection.settings.hasBody !== false && (!!view.paths?.body || given.has('body'));
+                  const previewed = !!imageOf(e.featuredImage).url || (typeof e.excerpt === 'string' && !!e.excerpt.trim()) || hasBody;
                   return (
                     <Fold
                       key={i}
                       open={i === 0}
                       summary={
-                        <FoldHead
-                          title={`Record ${i + 1}`}
-                          name={name}
-                          empty={emptiesIn(entry, view.paths, fields, named, given, routed)}
+                        <RecordHead
+                          index={i}
+                          entry={e}
+                          gaps={emptiesIn(entry, view.paths, fields, named, given, routed)}
                           more={gaps.length > 0}
                         />
                       }
                     >
-                      <div className="sd-record">
-                        <div className="sd-record-side sd-record-raw">
-                          <p className="sd-record-head">As the source sent it</p>
-                          <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
-                        </div>
-                        <div className="sd-record-side">
-                          <p className="sd-record-head">As an entry</p>
+                      <div className="sd-record" data-record={i} data-record-id={id}>
+                        {entry !== undefined && previewed && (
+                          <StoryPreview
+                            entry={e}
+                            id={`${uid}-record-${i}`}
+                            altPath={view.paths?.featuredImageAlt ?? ''}
+                            onAlt={
+                              repairable
+                                ? jumpTo('featuredImageAlt', { index: i, id, label: 'Featured image alt text', picture: true })
+                                : undefined
+                            }
+                            shared={{ alt: named.has('detail:featuredImageAlt'), body: named.has('detail:body') }}
+                            attempt={attemptOf(view)}
+                            hasBody={hasBody}
+                            bodyPath={view.paths?.body ?? ''}
+                            onBody={repairable ? jumpTo('body', { index: i, id, label: 'Text' }) : undefined}
+                          />
+                        )}
+                        {/* With no story to preview (a collection without text, or nothing read yet), its details are it. */}
+                        <Disclosure
+                          className="sd-fields"
+                          summary="Every detail and where it’s read from"
+                          open={previewed ? undefined : true}
+                        >
                           <EntryTable
                             routed={routed}
                             entry={entry}
@@ -3560,10 +4524,15 @@ export function SourceDialog({
                             sampled={sampled}
                             fields={fields}
                             groupings={groupings}
-                            caption={`Record ${i + 1} as an entry`}
-                            {...(repairable ? { jump: jumpTo } : {})}
+                            caption={`${entryTitle(entry) ?? `Record ${i + 1}`}, every detail and where it is read from`}
+                            before={beforeOf(i)}
+                            textShown={collection.settings.hasBody !== false}
+                            {...(go ? { jump: go } : {})}
                           />
-                        </div>
+                        </Disclosure>
+                        <Disclosure className="sd-source" summary="The record as the mapping reads it">
+                          <Raw value={raw} label={`Record ${i + 1} as the mapping reads it`} />
+                        </Disclosure>
                       </div>
                     </Fold>
                   );
@@ -3611,7 +4580,7 @@ export function SourceDialog({
                               <FoldHead
                                 title={`Entry ${i + 1}`}
                                 name={entryTitle(entry)}
-                                empty={emptiesIn(entry, undefined, fields, named, given, routed)}
+                                empty={emptiesIn(entry, undefined, fields, named, given, routed).length}
                                 more={gaps.length > 0}
                               />
                             }

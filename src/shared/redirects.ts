@@ -7,7 +7,8 @@
  * disk could take for another's gets a page of its own (isFolderAddress): the host's rules, or the website's own Node.js
  * server, send the others on.
  *
- * A redirect names a page or a collection entry by ID, so it follows that one's later moves, or another address of the
+ * A redirect names a page or a collection entry by ID, so it follows that one's later moves, a document of the library
+ * by ID (`assetId`, #6465), so it follows the files that one is given later, or another address of the
  * site (`to`). Such an address can be another old address, so one redirect can lead through others (a chain), back to
  * itself (a loop), or to an address nothing has. A chain is followed to its end, so every old address sends visitors
  * straight to where they will land; a loop, and an address that leads nowhere, sends them nowhere and is left out.
@@ -19,7 +20,16 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, authorArchiveAwaiter, archiveTerms, isTermArchiveAddress, termArchiveAwaiter, type ArchivePage } from './archives';
+import {
+  archivePages,
+  authorArchiveAwaiter,
+  authorArchiveTail,
+  archiveTerms,
+  isLaterIndexPage,
+  isTermArchiveAddress,
+  termArchiveAwaiter,
+  type ArchivePage
+} from './archives';
 import { projectAuthors } from './authors';
 import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import {
@@ -48,7 +58,7 @@ export const VIA_SHOWN = 10;
 
 /**
  * An old address kept working, with the address visitors end up at and what is there: a page, a collection entry the
- * site has a page for, or (neither) a page of a collection's archive. `rule` is the redirect as the documents keep it,
+ * site has a page for, a document of the library, or (none of them) a page of a collection's archive. `rule` is the redirect as the documents keep it,
  * `via` the first old addresses a chain passes through on the way, in order (at most VIA_SHOWN), and `hops` how many it
  * passes through in all. `to` is the address without the query (`query`, "?…" or "") and section (`hash`, "#…" or "")
  * an address of the site sends visitors on with; another site's `to` is whole. `temporary` is true when the redirect,
@@ -64,7 +74,12 @@ export type LiveRedirect = {
   rule: SiteRedirect;
   via: string[];
   hops: number;
-} & ({ page: PageDoc; entry?: undefined } | { entry: SiteEntry; page?: undefined } | { page?: undefined; entry?: undefined });
+} & (
+  | { page: PageDoc; entry?: undefined; asset?: undefined }
+  | { entry: SiteEntry; page?: undefined; asset?: undefined }
+  | { asset: AssetRecord; page?: undefined; entry?: undefined }
+  | { page?: undefined; entry?: undefined; asset?: undefined }
+);
 
 /**
  * Why an old address sends visitors nowhere, or not straight there: it leads to itself (`self`), into a loop of old
@@ -294,6 +309,18 @@ export function redirectSourceProblem(from: string): string | null {
 }
 
 /**
+ * The folder an old site served a grouping's archives from, as its author writes it (#6198): a path from the old site's own
+ * address (`neighbourhood`, `/blog/area/`), its slashes at either end let go of and a browser's escapes read. Whether it
+ * can be one is archiveFolderProblem's to say.
+ */
+export const oldArchiveFolder = (written: string): string =>
+  normalizeOldAddress(`/${written.trim().replace(/^\/+|\/+$/g, '')}/`).slice(1, -1);
+
+/** Why `folder` (oldArchiveFolder) can't be one of an old site's, wherever that was installed, or null. The planner checks its whole address. */
+export const archiveFolderProblem = (folder: string): string | null =>
+  folder ? redirectSourceProblem(`/x-${folder}/x/`) : 'Write the folder alone, such as topics.';
+
+/**
  * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive
  * file systems do. An old address there would take the file's place, so none is kept at one.
  */
@@ -303,6 +330,46 @@ export function libraryFileAt(state: Partial<Pick<ProjectState, 'assets'>>, addr
   return Object.values(state.assets?.assets ?? {}).find((a) =>
     [a?.file, ...(a?.variants ?? []).map((v) => v.file)].some((f) => typeof f === 'string' && f.toLowerCase() === at)
   );
+}
+
+/** The address the website serves a library document at, or null for a file that is none (or a damaged record of one). */
+export const documentAddress = (a: AssetRecord | undefined): string | null =>
+  a?.kind === 'document' && typeof a.file === 'string' && /^static\/assets\/[^/]/.test(a.file) ? a.file.slice('static'.length) : null;
+
+/** Whether `r` is sent as temporary (302): one to a document always is, as a browser keeps where a permanent one led (#6465). */
+export const isTemporaryRedirect = (r: SiteRedirect): boolean => r.temporary === true || r.assetId !== undefined;
+
+/** The document `r` leads to, where that document's own file is at the old address now and answers there itself. */
+export function documentAtOwnAddress(state: Partial<Pick<ProjectState, 'assets'>>, r: SiteRedirect): AssetRecord | undefined {
+  const a = r.assetId === undefined ? undefined : redirectDocument(state, r.assetId);
+  return a && addressKey(documentAddress(a)!) === addressKey(r.from) ? a : undefined;
+}
+
+/** The library document `assetId` names, when a redirect can lead to it. */
+export function redirectDocument(state: Partial<Pick<ProjectState, 'assets'>>, assetId: string): AssetRecord | undefined {
+  const all = state.assets?.assets ?? {};
+  const a = Object.hasOwn(all, assetId) ? all[assetId] : undefined;
+  return documentAddress(a) === null ? undefined : a;
+}
+
+/**
+ * The library file that `to`, typed or pasted as where a redirect goes, is the address of now (#6465): its path, or a
+ * full address under the site's own public URL, with the query and section after it (`suffix`). A redirect to a document
+ * keeps the document, not this address, which its next file changes.
+ */
+export function libraryTarget(
+  state: Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'assets'>>,
+  to: string
+): { file: AssetRecord; suffix: string } | null {
+  const { path, query, hash } = splitRedirectTarget(pastedDestination(state.site, to.trim()));
+  const file = libraryFileAt(state, readablePath(path));
+  return file ? { file, suffix: query + hash } : null;
+}
+
+/** Why `suffix` cannot follow a document's address, or null: it is a query and a section, as any address may end in. */
+export function documentSuffixProblem(suffix: string): string | null {
+  const { path, query, hash } = splitRedirectTarget(suffix);
+  return path ? 'Only a query (“?”) or a section (“#”) can follow a document’s address.' : suffixProblem(query, hash);
 }
 
 /** The most parts an old address has: a collection's at its deepest (three) and a category archive's later page under it (four more). */
@@ -327,6 +394,7 @@ type Outcome =
       hops: number;
       page?: PageDoc;
       entry?: SiteEntry;
+      asset?: AssetRecord;
     }
   | { ok: false; kind: 'self' | 'invalid' }
   | { ok: false; kind: 'loop'; cycle: string[] }
@@ -346,9 +414,9 @@ function carried(rule: SiteRedirect, end: { to: string; query: string; hash: str
 /** A redirect as the documents keep it, if it names an old address and exactly one place it leads to. */
 export function redirectRecord(item: unknown): SiteRedirect | null {
   if (!item || typeof item !== 'object') return null;
-  const r = item as { from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown };
-  if (typeof r.from !== 'string') return null;
-  const targets = [r.pageId, r.entryId, r.to].filter((t) => t !== undefined);
+  const r = item as { from?: unknown; pageId?: unknown; entryId?: unknown; assetId?: unknown; suffix?: unknown; to?: unknown };
+  if (typeof r.from !== 'string' || (r.suffix !== undefined && (r.assetId === undefined || typeof r.suffix !== 'string'))) return null;
+  const targets = [r.pageId, r.entryId, r.assetId, r.to].filter((t) => t !== undefined);
   return targets.length === 1 && typeof targets[0] === 'string' ? (item as SiteRedirect) : null;
 }
 
@@ -465,9 +533,18 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // An author's archive that waits for a published post crediting them (#4339), the same way.
   let awaitedAuthor: ReturnType<typeof authorArchiveAwaiter> | undefined;
-  const termAddressOf = (collectionId: string, at: string) => {
+  const retiringAddressOf = (collectionId: string, at: string) => {
     const settings = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings : undefined;
-    return typeof settings?.route === 'string' && isTermArchiveAddress(settings.route, at, archiveFolders(settings));
+    return (
+      typeof settings?.route === 'string' &&
+      (isTermArchiveAddress(settings.route, at, archiveFolders(settings)) || isLaterIndexPage(settings.route, at))
+    );
+  };
+  // So does a hand-kept one of those leading to a later page of an author's archive; an author's own old addresses lead
+  // on through each other (#4339).
+  const laterAuthorPageOf = (collectionId: string, at: string) => {
+    const route = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings?.route : undefined;
+    return typeof route === 'string' && (authorArchiveTail(route, at)?.page ?? 1) > 1;
   };
   const awaitsArchive = (collectionId: string, at: string, from: string) =>
     !!(awaited ??= termArchiveAwaiter(state))(collectionId, at, from) ||
@@ -487,11 +564,12 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     if (archive) return { to: archive.route, title: archive.title, archive: archive.archive };
     return undefined;
   };
-  /** What has an old address in place of the redirect `r` kept there: a page or entry always, an archive page where `r` leads to an address. */
+  /** What has an old address in place of the redirect `r` kept there: a page or entry always, an archive page where `r` leads to an address or a document. */
   const holderOf = (key: string, r: SiteRedirect): AddressHolder | undefined => {
     const file = libraryFileAt(state, r.from);
     if (file) return { kind: 'file', file };
-    if (!pageAt.has(key) && !entryAt.has(key) && (r.to === undefined || !archiveAt(key))) return undefined;
+    const toPlace = r.pageId !== undefined || r.entryId !== undefined;
+    if (!pageAt.has(key) && !entryAt.has(key) && (toPlace || !archiveAt(key))) return undefined;
     const place = placeAt(key)!;
     if (place.page) return { kind: 'page', page: place.page };
     if (place.entry) return { kind: 'entry', entry: place.entry, draft: isDraftEntry(place.entry.entry) };
@@ -504,9 +582,10 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   for (const r of list) {
     const key = addressKey(r.from);
     if (redirectSourceProblem(r.from) || rules.has(key)) continue;
-    // One that leads to a page or an entry that is gone holds nothing, as it always has.
+    // One that leads to a page, an entry or a document that is gone holds nothing, as it always has.
     if (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) continue;
     if (r.entryId !== undefined && !entryById.has(r.entryId)) continue;
+    if (r.assetId !== undefined && !redirectDocument(state, r.assetId)) continue;
     const by = holderOf(key, r);
     if (by) overruled.push({ from: r.from, rule: r, by });
     else rules.set(key, r);
@@ -514,14 +593,21 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   /** Where one redirect leads by itself: somewhere, nowhere, or on to another old address (`next`). */
   const step = (key: string): Outcome | { next: string } => {
     const r = rules.get(key)!;
-    const own = { query: '', hash: '', temporary: r.temporary === true, via: [], hops: 0 };
+    const own = { query: '', hash: '', temporary: isTemporaryRedirect(r), via: [], hops: 0 };
     if (r.pageId !== undefined)
       return { ok: true, ...own, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, page: state.pages[r.pageId] };
     if (r.entryId !== undefined) {
       const entry = entryById.get(r.entryId)!;
       return { ok: true, ...own, to: entry.route, title: entry.entry.title, entry };
     }
-    const to = r.to!;
+    if (r.assetId !== undefined) {
+      const asset = redirectDocument(state, r.assetId)!;
+      const suffix = r.suffix ?? '';
+      if (documentSuffixProblem(suffix)) return { ok: false, kind: 'invalid' };
+      const { query, hash } = splitRedirectTarget(suffix);
+      return { ok: true, ...own, query, hash, to: documentAddress(asset)!, title: asset.name, asset };
+    }
+    const to = r.to;
     if (redirectTargetProblem(to)) return { ok: false, kind: 'invalid' };
     // Another site's address is the end: nothing here can lead on from it.
     if (isExternalRedirect(to)) return { ok: true, ...own, to, title: to };
@@ -537,11 +623,15 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     // Each is there only as it is spelled: "/BLOG/" is no page's address, and an old one in other capitals is another.
     const place = placeAt(at);
     if (place?.to === path) return { ok: true, ...own, ...place };
-    // A collection's own old address leading to the address of one of its terms' archive pages ends there, never on
-    // through another old address the collection keeps at it (#5734): that one is for whatever had the address
-    // before, a term renamed since. It waits for the page while the archive waits for a published post, and leads
+    // A collection's own old address leading to the address of one of its terms' archive pages, or of a later page of
+    // its index (#6384), ends there, never on through another old address the collection keeps at it (#5734): that one
+    // is for whatever had the address before, a term renamed since or a page the series gave up. It waits for the page while the archive waits for a published post, and leads
     // nowhere while the archive has no such page. A redirect of the author's own there is followed as any other.
-    if (r.archiveOf !== undefined && rules.get(at)?.archiveOf === r.archiveOf && termAddressOf(r.archiveOf, at))
+    if (
+      r.archiveOf !== undefined &&
+      rules.get(at)?.archiveOf === r.archiveOf &&
+      (retiringAddressOf(r.archiveOf, at) || (laterAuthorPageOf(r.archiveOf, at) && retiringAddressOf(r.archiveOf, key)))
+    )
       return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
     if (rules.get(at)?.from === path) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
@@ -559,8 +649,8 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
 /**
  * Every old address the website keeps working, followed to where it sends visitors, with what keeps the others from
  * working, and those something else has the address of now (`overruled`, #6014). One that is not a valid route, or that
- * leads to a page or entry that is gone, is left out without a problem (Project health names those already): a page or
- * entry always wins its route, and the first redirect kept at an address wins it. One leading to another address is
+ * leads to a page, entry or document that is gone, is left out without a problem (Project health names those already): a page or
+ * entry always wins its route, and the first redirect kept at an address wins it. One leading to another address or a document is
  * overruled at the address of a collection's archive page, which is what the website has there. Drafts are places like
  * any other here: the website leaves out the redirects that end at one (see publishedState). In the `website` view a draft page wins no route.
  */
@@ -616,7 +706,7 @@ export function resolveRedirects(
           ? end
           : end.kind === 'self'
             ? { ok: false, kind: 'loop', cycle: [hop] }
-            : { ok: false, kind: 'missing', to: next.to! };
+            : { ok: false, kind: 'missing', to: next.to ?? next.from };
       outcomes.set(key, end);
     }
     return end;
@@ -656,7 +746,7 @@ export function resolveRedirects(
       via: o.via,
       hops: o.hops
     };
-    live.push(o.page ? { ...base, page: o.page } : o.entry ? { ...base, entry: o.entry } : base);
+    live.push(o.page ? { ...base, page: o.page } : o.entry ? { ...base, entry: o.entry } : o.asset ? { ...base, asset: o.asset } : base);
   }
   return { live, problems, overruled };
 }
@@ -745,9 +835,9 @@ export function pastedDestination(site: Pick<SiteDoc, 'baseUrl'>, to: string): s
 /** One redirect on the way from an address (traceRedirect): its old address, where it sends visitors as it is kept, and how. */
 export type TraceHop = {
   from: string;
-  /** Where this redirect sends visitors: the page's or entry's address now, or the address it names, with any query or section. */
+  /** Where this redirect sends visitors: the page's, entry's or document's address now, or the address it names, with any query or section. */
   to: string;
-  /** The page's or entry's title, when it names one. */
+  /** The page's, entry's or document's title, when it names one. */
   title?: string;
   temporary: boolean;
 };
@@ -828,16 +918,18 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
   // What is there is found without its capitals or however its accents are spelled, and answers only at its own spelling.
   const held = rules.get(lower)?.from ?? placeAt(lower)?.to ?? draftAt.get(lower)?.route;
   const key = held === path ? lower : `\0${path}`;
-  const asEnd = (place: { to: string; title: string; page?: PageDoc; entry?: SiteEntry }): TraceEnd =>
-    place.page
-      ? { kind: 'page', to: place.to, title: place.title, page: place.page, draft: draftPage(place.page) }
-      : place.entry
-        ? { kind: 'entry', to: place.to, title: place.title, entry: place.entry, draft: isDraftEntry(place.entry.entry) }
-        : isExternalRedirect(place.to)
-          ? { kind: 'external', to: place.to, title: place.title }
-          : place.to === RSS_HREF
-            ? { kind: 'feed', to: place.to, title: place.title }
-            : { kind: 'archive', to: place.to, title: place.title };
+  const asEnd = (place: { to: string; title: string; page?: PageDoc; entry?: SiteEntry; asset?: AssetRecord }): TraceEnd =>
+    place.asset
+      ? { kind: 'file', to: place.to, title: place.title }
+      : place.page
+        ? { kind: 'page', to: place.to, title: place.title, page: place.page, draft: draftPage(place.page) }
+        : place.entry
+          ? { kind: 'entry', to: place.to, title: place.title, entry: place.entry, draft: isDraftEntry(place.entry.entry) }
+          : isExternalRedirect(place.to)
+            ? { kind: 'external', to: place.to, title: place.title }
+            : place.to === RSS_HREF
+              ? { kind: 'feed', to: place.to, title: place.title }
+              : { kind: 'archive', to: place.to, title: place.title };
   const trace = { path, query, hash, hops: [] as TraceHop[], temporary: false };
   if (!rules.has(key)) {
     const place = placeAt(key);
@@ -867,8 +959,13 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
         ? { to: state.pages[r.pageId].route, title: state.pages[r.pageId].title }
         : r.entryId !== undefined && 'ok' in s && s.ok && s.entry
           ? { to: s.entry.route, title: s.entry.entry.title }
-          : { to: r.to ?? '' };
-    hops.push({ from: r.from, ...named, temporary: r.temporary === true });
+          : r.assetId !== undefined
+            ? {
+                to: `${documentAddress(redirectDocument(state, r.assetId))}${r.suffix ?? ''}`,
+                title: redirectDocument(state, r.assetId)!.name
+              }
+            : { to: r.to ?? '' };
+    hops.push({ from: r.from, ...named, temporary: isTemporaryRedirect(r) });
     if ('next' in s) {
       at = s.next;
       continue;
@@ -881,11 +978,11 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
           ? { kind: 'loop', cycle: s.cycle }
           : s.kind === 'missing' || s.kind === 'pending'
             ? { kind: s.kind, to: s.to }
-            : { kind: 'invalid', to: r.to ?? '' };
+            : { kind: 'invalid', to: hops[hops.length - 1].to };
     break;
   }
   const temporary = hops.some((h) => h.temporary);
-  const lands = end.kind === 'page' || end.kind === 'entry' ? !end.draft : ['archive', 'feed', 'external'].includes(end.kind);
+  const lands = end.kind === 'page' || end.kind === 'entry' ? !end.draft : ['archive', 'feed', 'external', 'file'].includes(end.kind);
   let landing: string | undefined;
   if (lands && 'to' in end) {
     if (end.kind === 'external') landing = end.to;

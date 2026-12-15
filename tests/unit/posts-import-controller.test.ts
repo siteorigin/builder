@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PostImportPreview } from '@shared/api';
+import type { PostImportChoices, PostImportPreview } from '@shared/api';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
@@ -214,7 +214,7 @@ async function open(starter: Parameters<typeof createStarterState>[0] = 'blank')
   await (await ProjectSession.create(dir, createStarterState(starter, 'Riverside Bakery', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -1188,6 +1188,65 @@ describe('importing a WordPress database dump (#3701)', { timeout: 60_000 }, () 
     }
   );
 
+  it('brings the Redirection rules confirmed in the review, and no other (#6157)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = await exportFolder();
+    const before = brings(await reviewed(c, join(dir, 'export.xml')));
+    const file = join(dir, 'rules.sql');
+    const [page] = before.pages;
+    writeFileSync(
+      file,
+      dumpOfExport(join(dir, 'export.xml'), {
+        redirections: [
+          { url: '/old-one/', to: page.oldPath },
+          { url: '/old-two/', to: page.oldPath },
+          { url: '/old-three/', to: page.oldPath, status: 'disabled' },
+          { url: '/gone/', action: 'error', code: 410 }
+        ]
+      })
+    );
+    const first = await reviewed(c, file);
+    const offered = [
+      { id: '1', from: '/old-one/', target: page.oldPath, to: page.route, title: page.title },
+      { id: '2', from: '/old-two/', target: page.oldPath, to: page.route, title: page.title },
+      { id: '4', from: '/gone/', reason: 'It answers with an error (410).' }
+    ];
+    expect(first.redirections).toEqual(offered);
+    // A choice reads the review again from the site it kept: the rules are there still.
+    const again = await c.refreshPostImport(first.id, key(), ['post']);
+    if (!again.ok) throw new Error(again.message ?? 'no review');
+    expect(again.preview.redirections).toEqual(offered);
+    const done = await c.commitPostImport(again.preview.id, key(), false, 'skip', { redirections: ['2'] });
+    expect(done).toMatchObject({ ok: true, imported: 3, importedPages: 1 });
+    const kept = () => (c.snapshot()!.state.site.redirects ?? []).map((r) => r.from);
+    expect(kept()).toContain('/old-two/');
+    expect(kept()).not.toContain('/old-one/');
+
+    // Everything is here already: the rule left out comes on its own, as one change.
+    const later = await reviewed(c, file);
+    expect(later.redirections!.map((r) => [r.from, !!r.kept])).toEqual([
+      ['/old-one/', false],
+      ['/old-two/', true],
+      ['/gone/', false]
+    ]);
+    const alone = await c.commitPostImport(later.id, key(), false, 'skip', { redirections: ['1'] });
+    expect(alone).toMatchObject({ ok: true, imported: 0, importedPages: 0, redirects: 1 });
+    expect(kept()).toContain('/old-one/');
+    expect(c.snapshot()!.history.undoLabel).toBe('Import a redirect');
+
+    // One the review never offered stops the import, with nothing changed.
+    const revision = c.snapshot()!.revision;
+    for (const id of ['4', '99']) {
+      const last = await reviewed(c, file);
+      expect(await c.commitPostImport(last.id, key(), false, 'skip', { redirections: [id] })).toMatchObject({
+        ok: false,
+        message: 'Those redirects can’t all be kept, so nothing was imported. Choose Import… again.'
+      });
+    }
+    expect(c.snapshot()!.revision).toBe(revision);
+  });
+
   it('says when a dump is not of a WordPress site, or holds more than one', async () => {
     const c = await open();
     const dir = temp('dumps');
@@ -1685,7 +1744,14 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
     // Which plugin gave each search setting, the shortcodes removed, and the picture that could not be found, each by
     // what it became.
     expect(batch.items).toEqual([
-      { key: 'wp:12', target: entry('Winter workshop & tasting'), seo: { title: 'yoast', description: 'rank-math' } },
+      {
+        key: 'wp:12',
+        target: entry('Winter workshop & tasting'),
+        seo: {
+          title: { plugin: 'yoast', value: 'Winter bread workshop' },
+          description: { plugin: 'rank-math', value: 'Learn to bake.' }
+        }
+      },
       { key: 'wp:13', target: entry('Spring menu'), seo: {} },
       {
         key: 'wp:14',
@@ -1695,6 +1761,10 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
       },
       { key: 'wp:2', target: about, seo: {}, shortcodes: ['contact-form-7'] }
     ]);
+    expect(posts(c).find((e) => e.title === 'Winter workshop & tasting')!.seo).toMatchObject({
+      title: 'Winter bread workshop',
+      description: 'Learn to bake.'
+    });
     // Every old address it found: kept by a redirect it made, at the same address, or not at all with why.
     const author = Object.keys(state.authors!.authors)[0];
     expect(batch.urls).toEqual([
@@ -2149,6 +2219,58 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(froms).toEqual(expect.arrayContaining(['/our-work/wedding-cake/', '/our-work/birthday-cake/']));
   });
 
+  it('keeps the folder the author says a taxonomy’s archives were in through another read, checked against those offered (#6198)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        /<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g,
+        (m) => `<category domain="neighbourhood" nicename="kalk-bay"><![CDATA[Kalk Bay]]></category>${m}`
+      )
+    );
+    const first = await c.reviewContentImport(key(), { collectionId: 'work' }, { path: file });
+    if (!first.ok || first.kind !== 'posts') throw new Error(('message' in first && first.message) || 'no review');
+    const reread = async (id: string, choices?: PostImportChoices, types = ['post', 'portfolio']) => {
+      const r = await c.refreshPostImport(id, key(), types, undefined, false, [], undefined, choices);
+      if (!r.ok) throw new Error(r.message);
+      return r.preview;
+    };
+    const offered = await reread(first.preview.id);
+    const rowOf = (p: PostImportPreview) => p.archiveFolders?.find((f) => f.taxonomy === 'neighbourhood');
+    const row = { taxonomy: 'neighbourhood', label: 'Neighbourhood', root: '/', folder: 'neighbourhood' };
+    expect(rowOf(offered)).toEqual({ ...row, confirmed: false });
+    // Only a taxonomy the review offered can be given one.
+    expect(
+      await c.refreshPostImport(offered.id, key(), ['post', 'portfolio'], undefined, false, [], undefined, {
+        archiveFolders: { area: 'area' }
+      })
+    ).toEqual({ ok: false, message: 'Those folders can’t be used for those groupings.' });
+    // One refused stays with its reason, then another takes its place.
+    const refused = await reread(offered.id, { archiveFolders: { neighbourhood: 'category' } });
+    expect(rowOf(refused)).toEqual({
+      ...row,
+      folder: 'category',
+      confirmed: false,
+      problem: 'It is the folder of the old site’s category archives.'
+    });
+    const confirmed = await reread(refused.id, { archiveFolders: { neighbourhood: 'area' } });
+    expect(rowOf(confirmed)).toEqual({ ...row, folder: 'area', confirmed: true });
+    // Out of sight while its posts aren't chosen, it is kept for when they are again.
+    const hidden = await reread(confirmed.id, {}, ['post']);
+    expect(rowOf(hidden)).toBeUndefined();
+    const back = await reread(hidden.id);
+    expect(rowOf(back)).toEqual({ ...row, folder: 'area', confirmed: true });
+    // Un-ticked, it is let go of.
+    const cleared = await reread(back.id, { archiveFolders: {} });
+    expect(rowOf(cleared)).toEqual({ ...row, confirmed: false });
+    const final = await reread(cleared.id, { archiveFolders: { neighbourhood: 'area' } });
+    expect(await c.commitPostImport(final.id, key(), false)).toMatchObject({ ok: true });
+    expect((c.snapshot()!.state.site.redirects ?? []).map((x) => x.from)).toContain('/area/kalk-bay/');
+  });
+
   it('brings the custom fields ticked, checked against those the review offers, and keeps them through another read (#3879)', async () => {
     const c = await open();
     await portfolioCollection(c);
@@ -2168,7 +2290,10 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     if (!r.ok) throw new Error(r.message);
     const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
     if (!types.ok) throw new Error(types.message);
-    expect(types.preview.customFields).toEqual([{ key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false }]);
+    expect(types.preview.customFields).toEqual([
+      // With the values its posts keep, for the author to tell it by (#6151).
+      { key: 'tiers', name: 'tiers', label: 'Tiers', type: 'number', count: 2, chosen: false, values: ['2', '3'] }
+    ]);
 
     // A field the review never offered is refused, and the review stays.
     expect(await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['_edit_lock'])).toEqual({
@@ -2331,6 +2456,7 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
         count: 2,
         chosen: true,
         existing: true,
+        values: ['Two', 'Three'],
         conflict: {
           kind: 'string',
           own: 'number',

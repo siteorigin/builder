@@ -150,6 +150,9 @@
     max-width: 72ch;
     margin-block: 0;
     margin-inline: 0 auto;
+    /* A refusal that names every link in the way scrolls, and leaves the form its room (#6498). */
+    max-height: 7lh;
+    overflow-y: auto;
   }
   .modal-foot:has(> .cs-error) > .grow {
     display: none;

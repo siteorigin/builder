@@ -85,9 +85,10 @@ const doc = (slug: string, text: string) => ({ rel: `static/assets/${slug}-${sha
 /**
  * A project holding three editions no record lists: one a hand-written static page links to, one a prerendered route
  * of the author's own links to, one nothing names (kept only for the project's undo and saved versions), and one only
- * a draft names, in its page and in its authoring document.
+ * a draft names, in its page and in its authoring document. `redirect` sends the old addresses of the one nothing
+ * names and of the deleted picture on to Home.
  */
-async function projectWithOldEditions() {
+async function projectWithOldEditions({ redirect = false } = {}) {
   const archived = doc('guide', 'First edition.');
   const routed = doc('price-list', 'Old prices.');
   const retired = doc('guide', 'Draft edition.');
@@ -103,6 +104,12 @@ async function projectWithOldEditions() {
     { type: 'page.update', pageId: 'pg_winter01', draft: true }
   ]).state;
   state.site.baseUrl = 'https://books.example';
+  if (redirect)
+    state.site.redirects = [retired, pictured].map((d) => ({
+      from: d.rel.slice('static'.length),
+      pageId: state.site.homePageId,
+      custom: true as const
+    }));
   const dir = temp('project');
   await (await ProjectSession.create(dir, state)).close();
   expect(readFileSync(join(dir, 'src/routes/winter/+page.svelte'), 'utf8')).toContain(drafted.rel.split('/').pop());
@@ -118,7 +125,7 @@ async function projectWithOldEditions() {
   put('src/routes/archive/+page.svelte', `<a href="/${routed.rel.slice('static/'.length)}">Old prices</a>\n`);
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -153,5 +160,27 @@ describe('an imported file no asset record lists any more', () => {
     expect(env.built).not.toContain(at(drafted.rel));
     expect(readFileSync(join(r.path!, at(archived.rel)), 'utf8')).toBe(archived.text);
     for (const d of [archived, routed, retired, drafted, pictured]) expect(existsSync(join(dir, d.rel)), d.rel).toBe(true);
+  });
+
+  it('stays behind where a redirect takes its address, so both exports carry the redirect alone (#6466)', async () => {
+    const { c, dir, archived, retired, pictured } = await projectWithOldEditions({ redirect: true });
+    const source = join(temp('out'), 'handoff');
+    const handed = await c.exportSourceTo(source);
+    expect(handed.ok, handed.message).toBe(true);
+    for (const { rel } of [retired, pictured]) {
+      expect(readFileSync(join(source, 'static/_redirects'), 'utf8')).toContain(`${rel.slice('static'.length)} / 301`);
+      expect(existsSync(join(source, rel)), rel).toBe(false);
+    }
+    expect(readFileSync(join(source, archived.rel), 'utf8')).toBe(archived.text);
+
+    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(r.ok, r.message).toBe(true);
+    for (const { rel, text } of [retired, pictured]) {
+      const from = rel.slice('static'.length);
+      expect(readFileSync(join(r.path!, '_redirects'), 'utf8')).toContain(`${from} / 301`);
+      expect(existsSync(join(r.path!, from)), rel).toBe(false);
+      // The project keeps the old file for undo.
+      expect(readFileSync(join(dir, rel), 'utf8')).toBe(text);
+    }
   });
 });

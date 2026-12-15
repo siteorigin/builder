@@ -72,6 +72,7 @@ import {
   styleAt,
   styleKey,
   styleResets,
+  styleChangesWith,
   useDevUrl
 } from './styling';
 import { SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
@@ -721,11 +722,18 @@ export function DefinitionNodeInspector({
               onSet={savedInLane(JSON.stringify(['def', def.id, node.id]), scope, (property, value, expectedRevision, inState, opts) => {
                 // Resetting a value restores the original design's value, when there is one.
                 const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;
+                // A reset restores alone: only a value chosen brings edits with it.
+                const along = styleChangesWith(owner, node.id, scope, property, value, inState);
                 return commitOps(
-                  [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value }],
+                  [
+                    { type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value: restore ?? value },
+                    ...along.ops
+                  ],
                   styleLabel(state, property, refTo(owner, node.id), undefined, restore ?? value, inState),
-                  styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value, opts),
-                  expectedRevision
+                  along.ops.length
+                    ? undefined
+                    : styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value, opts),
+                  expectedRevision ?? along.revision
                 );
               })}
               onSetMany={(changes, doing) =>

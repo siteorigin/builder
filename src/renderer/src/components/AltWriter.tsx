@@ -1,6 +1,7 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { DescribeImageResult, DescriberChoice } from '@shared/api';
+import type { OwnerRef } from '@shared/types';
 import { newId } from '@shared/ids';
 import { useStore, api } from '../store';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
@@ -21,6 +22,8 @@ export interface PlaceItem {
   text: string;
 }
 export interface ImagePlace {
+  /** The placement in its owner's tree the fields belong to: what its design shows without a picture is read there. */
+  at?: { owner: OwnerRef; nodeId: string };
   request: (item?: PlaceItem) => PlacementRequest | null;
   /**
    * An empty description here publishes the library's suggested alt text in its place (an entry's image fields): that

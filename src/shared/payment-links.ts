@@ -2,10 +2,11 @@ import { placeholderHost } from './public-url';
 
 /**
  * Hosted payment links (#5508): a button or link that hands the visitor to a checkout page a payment provider hosts
- * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Gumroad product, or a creator's
- * Ko-fi or Buy Me a Coffee page), so a small business or a creator can take a deposit, an invoice, a tip or a single
- * sale without a store. The site holds nothing but the address: no
- * cart, no keys, no script of the provider's.
+ * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Gumroad product, a Polar Checkout
+ * Link, a Creem product's payment link, a Paddle hosted checkout, a Patreon tier's checkout, or a creator's Ko-fi or
+ * Buy Me a Coffee page), so a small business or a creator can take a deposit, an invoice, a tip, a single sale, a
+ * subscription or a membership without a store. The site holds nothing but the address: no cart, no keys, no script of
+ * the provider's.
  *
  * An address is read for what it is, never fetched. Only an https:// address on one of the providers' own checkout
  * hosts is a payment link; anything else (another scheme, another host, a lookalike) is refused, and a web address link
@@ -13,7 +14,8 @@ import { placeholderHost } from './public-url';
  * can be laid out before the real link exists, and Project health says so before the site goes out.
  */
 
-export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad' | 'kofi' | 'buymeacoffee';
+export type PaymentProvider =
+  'stripe' | 'paypal' | 'square' | 'gumroad' | 'polar' | 'paddle' | 'creem' | 'patreon' | 'kofi' | 'buymeacoffee';
 
 /** The providers' names as authors know them, in the order the editor lists them. */
 export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
@@ -21,6 +23,10 @@ export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
   paypal: 'PayPal',
   square: 'Square',
   gumroad: 'Gumroad',
+  polar: 'Polar',
+  paddle: 'Paddle',
+  creem: 'Creem',
+  patreon: 'Patreon',
   kofi: 'Ko-fi',
   buymeacoffee: 'Buy Me a Coffee'
 };
@@ -31,7 +37,8 @@ export const PAYMENT_PRICE_MAX = 40;
 /**
  * What an address is as a payment link:
  * - `ok`: a live checkout address of a provider's;
- * - `test`: a provider's test-mode checkout (a Stripe `test_` link, PayPal's sandbox), which takes no real payment;
+ * - `test`: a provider's test-mode checkout (a Stripe `test_` link, a PayPal, Polar or Paddle sandbox, Creem's `/test/`
+ *   link), which takes no real payment;
  * - `placeholder`: a stand-in for the real link, on a provider's host or an example one;
  * - `missing`: no address yet;
  * - `unsafe`: not an https:// address at all (`javascript:`, `data:`, `http:`), or one with a password, port or spaces;
@@ -91,15 +98,116 @@ const KOFI_ITEM = /^[0-9a-f]{10}$/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const itemId = (id: string, form: RegExp) => form.test(id) || STAND_IN.test(id) || TEMPLATE.test(id);
 
+// A Polar Checkout Link's secret: its prefix and 43 characters. Polar now ends one with a checksum, but links made
+// before 2025 are URL-safe base64 (`-`, `_`) with none, so only the shape is read.
+const POLAR_SECRET = /^polar_cl_[0-9A-Za-z_-]{43}$/;
+
+// A Paddle hosted checkout's ID: its prefix, 26 characters, then a key whose length Paddle doesn't give.
+const PADDLE_CHECKOUT = /^hsc_[0-9a-z]{26}_[0-9a-zA-Z]+$/;
+// The query Paddle documents for a hosted checkout, each with the prefix its ID takes, if it is one. Any other name
+// (Paddle.js's `_ptxn`, a guessed `prices[]`) isn't known to open the checkout meant, so an address with one is refused.
+const PADDLE_QUERY = new Map([
+  ['price_id', 'pri'],
+  ['transaction_id', 'txn'],
+  ['discount_id', 'dsc'],
+  ['paddle_customer_id', 'ctm'],
+  ...'discount_code user_email country_code postal_code app_user_id locale theme allowed_payment_methods show_add_tax_id variant'
+    .split(' ')
+    .map((name): [string, string] => [name, ''])
+]);
+
+/** A Paddle ID's parts after its prefix when each stands in for the real one (`pri_xxxx`, `YOUR_PRICE_ID`), else null. */
+const paddleStandIn = (id: string, prefix: string): string[] | null => {
+  const body = id.startsWith(`${prefix}_`) ? id.slice(prefix.length + 1) : id;
+  if (STAND_IN.test(body) || TEMPLATE.test(body)) return [body];
+  const parts = body.split('_');
+  return parts.every((part) => STAND_IN.test(part)) ? parts : null;
+};
+
+/** The parts of a hosted checkout's ID and query to read for a stand-in; null when they aren't as Paddle documents them. */
+function paddleIds(checkout: string, query: URLSearchParams): string[] | null {
+  const standIn = paddleStandIn(checkout, 'hsc');
+  if (!standIn && !PADDLE_CHECKOUT.test(checkout)) return null;
+  // A real-looking ID can still end in a stand-in for its key (`hsc_01jt…_xxxx`).
+  const found = standIn ?? checkout.split('_').slice(1);
+  for (const [name, value] of query) {
+    const prefix = PADDLE_QUERY.get(name);
+    if (prefix === undefined || query.getAll(name).length > 1) return null;
+    if (!prefix) continue;
+    // Several items are one `price_id`, its IDs separated by commas.
+    for (const id of name === 'price_id' ? value.split(',') : [value]) {
+      const stand = paddleStandIn(id, prefix);
+      if (!stand && !new RegExp(`^${prefix}_[0-9a-z]{26}$`).test(id)) return null;
+      found.push(...(stand ?? []));
+    }
+  }
+  return found;
+}
+
 /** Whether a root path segment is a creator's handle: none of the site's own pages, nor a file (`robots.txt`). */
 const creatorHandle = (segment: string, sitePages: Set<string>) =>
   !!segment && !sitePages.has(segment.toLowerCase()) && !/\.[a-z0-9]+$/i.test(segment);
+
+/** A provider's checkout, as an address is read: its identifying parts, and what it is known to be beside a live one. */
+type Checkout = { provider: PaymentProvider; ids: string[]; test?: boolean; standIn?: boolean };
+
+// A Creem product ID (Creem documents no length for one), and the stand-in written for it without its prefix.
+const CREEM_PRODUCT = /^prod_[A-Za-z0-9]+$/;
+const CREEM_STAND_IN = /^(?:your[-_]?)?product[-_]?id(?:[-_]here)?$/i;
+
+/**
+ * A Creem product's payment link: /payment/<product>, or /test/payment/<product> in test mode. A product page, a
+ * checkout session (checkout.creem.io/ch_…, made for one visit) and a short link (l.creem.io/<slug>, which can lead
+ * anywhere, a test checkout included) are not read as one.
+ */
+function creemCheckout(url: URL, path: string[]): Checkout | null {
+  const test = path[0]?.toLowerCase() === 'test';
+  const [page = '', id = '', ...more] = test ? path.slice(1) : path;
+  if (page.toLowerCase() !== 'payment' || !id || more.length || url.pathname.includes('//')) return null;
+  const body = id.replace(/^prod_/i, '');
+  const standIn = STAND_IN.test(body) || CREEM_STAND_IN.test(body);
+  if (!standIn && !itemId(id, CREEM_PRODUCT)) return null;
+  // The query (a discount code, a theme, metadata) is read for an unfilled template too.
+  return { provider: 'creem', ids: [id, url.search], test, standIn };
+}
+
+// The stand-ins Patreon's creator and tier IDs are written as (`TIER_ID`, `CREATOR_NAME_HERE`, `YOUR_CAMPAIGN_ID`).
+const PATREON_STAND_IN = /^(?:your[-_]?)?(?:tier|reward|campaign|creator|user)[-_]?(?:id|name)(?:[-_]here)?$/i;
+
+/**
+ * A Patreon tier's checkout: /checkout/<creator>?rid=<tier>, the older /join/<creator>/checkout?rid=<tier>, or the
+ * legacy /bePatron?u=<user>&rid=<tier> (or c=<campaign>). A creator's page, tier list (/join/<creator>, /membership)
+ * and posts enter no checkout. Tier 0 is a pledge of the visitor's own amount.
+ */
+function patreonCheckout(url: URL, path: string[]): Checkout | null {
+  const lower = path.map((s) => s.toLowerCase());
+  const legacy = path.length === 1 && lower[0] === 'bepatron';
+  const creator =
+    path.length === 2 && lower[0] === 'checkout'
+      ? path[1]
+      : path.length === 3 && lower[0] === 'join' && lower[2] === 'checkout'
+        ? path[1]
+        : '';
+  // A doubled slash, which the address would keep on the website, is no route of Patreon's.
+  if ((!legacy && !creator) || url.pathname.includes('//')) return null;
+  // Each ID once: a repeated one, or both a user and a campaign, leaves it open which is meant.
+  const account = legacy ? [...url.searchParams.getAll('u'), ...url.searchParams.getAll('c')] : [];
+  const tier = url.searchParams.getAll('rid');
+  if (tier.length !== 1 || (legacy && account.length !== 1)) return null;
+  // A creator's name or number (never a space or a slash), a user or campaign number, and a tier's.
+  const read = (id: string, form: RegExp) => itemId(id, form) || PATREON_STAND_IN.test(id);
+  if (creator && !read(creator, /^[\p{L}\p{N}_.-]+$/u)) return null;
+  if (!account.every((id) => read(id, /^[1-9]\d*$/)) || !read(tier[0], /^\d+$/)) return null;
+  const ids = [creator, ...account, ...tier];
+  // The query is read for an unfilled template too.
+  return { provider: 'patreon', ids: [...ids, url.search], standIn: ids.some((id) => PATREON_STAND_IN.test(id)) };
+}
 
 /**
  * The provider whose checkout `host` and `path` are, the identifying path segments it reads, and whether it is a test
  * checkout; null when it is no provider's checkout page.
  */
-function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids: string[]; test?: boolean } | null {
+function providerOf(url: URL, path: string[]): Checkout | null {
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
   const [first = '', second = '', third = ''] = path;
   const lower = path.map((s) => s.toLowerCase());
@@ -147,6 +255,36 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   const creator = subdomainOf(host, 'gumroad.com');
   if (creator) return lower[0] === 'l' && second ? { provider: 'gumroad', ids: [creator, second] } : null;
   if (host === 'gum.co') return first ? { provider: 'gumroad', ids: [first] } : null;
+  // Polar: a Checkout Link as its dashboard and API give it (buy.polar.sh/<secret>; the sandbox's is the API's
+  // redirect, which the live API serves too). A storefront, a product page and a checkout session (which expires,
+  // polar.sh/checkout/polar_c_…) are not one.
+  if (host === 'buy.polar.sh' || host === 'api.polar.sh' || host === 'sandbox-api.polar.sh') {
+    const redirect = path.length === 4 && first === 'v1' && second === 'checkout-links' && path[3] === 'redirect';
+    const secret = host === 'buy.polar.sh' ? (path.length === 1 ? first : '') : redirect ? third : '';
+    // Polar's routes take no doubled slash, which the address would keep on the website.
+    if (url.pathname.includes('//')) return null;
+    // The part after the prefix is read for a stand-in too (`polar_cl_xxxx`), and the query for an unfilled template.
+    const body = secret.replace(/^polar_cl_/, '');
+    if (!itemId(secret, POLAR_SECRET) && !STAND_IN.test(body)) return null;
+    return { provider: 'polar', ids: [secret, body, url.search], test: host === 'sandbox-api.polar.sh' };
+  }
+  // Paddle: a hosted checkout, on Paddle's own host (pay.paddle.io/checkout/<id>) or the seller's subdomain of it
+  // (<name>.paddle.io/pay/<id>, <name>.sandbox.paddle.io/pay/<id>). Paddle's guide spells the sandbox host
+  // sandbox.pay.paddle.io, which doesn't resolve; its changelog's sandbox-pay.paddle.io does. Either is a sandbox. A
+  // default payment link (?_ptxn=…) is the seller's own page running Paddle.js, not a checkout Paddle hosts.
+  if (host.endsWith('.paddle.io')) {
+    const sandboxHost = host === 'sandbox-pay.paddle.io' || host === 'sandbox.pay.paddle.io';
+    const own = host === 'pay.paddle.io' || sandboxHost;
+    const sandboxSeller = subdomainOf(host, 'sandbox.paddle.io');
+    const seller = own ? null : (sandboxSeller ?? subdomainOf(host, 'paddle.io'));
+    if ((!own && (!seller || seller === 'sandbox' || seller === 'www')) || url.pathname.includes('//')) return null;
+    if (path.length !== 2 || first !== (own ? 'checkout' : 'pay')) return null;
+    const ids = paddleIds(second, url.searchParams);
+    if (!ids) return null;
+    return { provider: 'paddle', ids: [...(seller ? [seller] : []), ...ids, url.search], test: sandboxHost || !!sandboxSeller };
+  }
+  if (host === 'creem.io' || host === 'www.creem.io') return creemCheckout(url, path);
+  if (host === 'patreon.com' || host === 'www.patreon.com') return patreonCheckout(url, path);
   // Ko-fi: a creator's page (the tip form), its shop, commissions and membership tabs, a shop item (/s/<id>), a
   // commission (/c/<id>) or a membership's checkout (/summary/<id>).
   if (host === 'ko-fi.com' || host === 'www.ko-fi.com') {
@@ -191,7 +329,7 @@ export function checkPaymentLink(address: unknown): PaymentLinkCheck {
   const found = providerOf(url, segmentsOf(url.pathname));
   if (!found) return { status: 'unsupported' };
   // A stand-in for the link's own identifier, or a template left unfilled anywhere in it.
-  if (found.ids.some((id) => STAND_IN.test(id) || TEMPLATE.test(id)) || TEMPLATE.test(url.pathname + url.hash))
+  if (found.standIn || found.ids.some((id) => STAND_IN.test(id) || TEMPLATE.test(id)) || TEMPLATE.test(url.pathname + url.hash))
     return { status: 'placeholder', provider: found.provider };
   return { status: found.test ? 'test' : 'ok', provider: found.provider };
 }

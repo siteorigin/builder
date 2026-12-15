@@ -185,7 +185,8 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     );
     await page.locator('[data-asset]').first().waitFor();
   };
-  const count = () => page.locator('.asset-group-foot .asset-choose-sum').textContent();
+  const count = () => page.locator('.asset-select-bar .asset-choose-sum').textContent();
+  const removeLabel = async () => (await page.getByTestId('asset-batch-remove').textContent())?.trim();
   const selectAll = () => page.getByRole('checkbox', { name: 'Select all' });
   const pressed = () =>
     page.evaluate<string[]>(
@@ -216,7 +217,7 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
       );
       await page.getByRole('button', { name: 'Select images' }).click();
       await selectAll().check();
-      await page.locator('.asset-select-note').waitFor();
+      await expect.poll(removeLabel).toBe('Remove 10 unused');
 
       // Whether an element shows whole inside the scrolling region it belongs to, and that region inside the panel.
       const shown = (selector: string, region: string) =>
@@ -254,11 +255,11 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
       }
       // What gave up its room is still there to scroll to: the last filter over the images, the group under them.
       expect(await shown('.asset-tools [aria-label="Filter images"]', '.asset-tools')).toBe(true);
-      expect(await shown('.asset-group-foot .asset-group-form input', '.asset-group-foot')).toBe(true);
+      expect(await shown('.asset-select-bar .asset-group-form input', '.asset-select-bar')).toBe(true);
       for (const button of ['first-child', 'last-child'])
-        expect(await shown(`.asset-group-actions button:${button}`, '.asset-group-foot'), button).toBe(true);
+        expect(await shown(`.asset-group-actions button:${button}`, '.asset-select-bar'), button).toBe(true);
       // Scrolled to by hand too: each region that gave up room can be scrolled, rather than only clipping.
-      for (const region of ['.asset-tools', '.asset-group-foot'])
+      for (const region of ['.asset-tools', '.asset-select-bar'])
         expect(
           await page.locator(region).evaluate((e) => {
             const box = e as unknown as { scrollHeight: number; clientHeight: number; scrollTop: number };
@@ -313,14 +314,27 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await expect.poll(pressed).toEqual([]);
     await selectAll().check();
     await expect.poll(count).toBe('4 of 4 selected');
-    // Only the images shown are selected: a search leaves the others out of the count and of every action.
+    // Only the images shown are acted on: a search leaves the others out of the count and of every action, and says so.
     await page.getByRole('searchbox', { name: 'Search images' }).fill('kit');
-    await expect.poll(count).toBe('1 of 1 selected');
-    await page.getByRole('searchbox', { name: 'Search images' }).fill('');
+    await expect.poll(count).toBe('1 of 1 shown selected');
+    await expect
+      .poll(() => page.locator('.asset-select-hidden').textContent())
+      .toBe('3 more selected images are hidden by the search and won’t change. Clear search');
+    // Clearing the one shown and picking it again leaves the three out of view selected (#5984).
+    await page.locator('[data-asset="img-kitchen"]').click();
+    await expect.poll(count).toBe('0 of 1 shown selected');
+    await page.locator('[data-asset="img-kitchen"]').click();
+    await expect.poll(count).toBe('1 of 1 shown selected');
+    // Select all while filtered: off takes out the one shown, on puts it back, and neither touches the rest.
+    await selectAll().uncheck();
+    await expect.poll(count).toBe('0 of 1 shown selected');
+    await selectAll().check();
+    await page.locator('.asset-select-hidden').getByRole('button', { name: 'Clear search' }).click();
+    await expect.poll(count).toBe('4 of 4 selected');
     // Escape leaves Select mode, and focus goes back to the toggle.
     await page.locator('[data-asset="img-kitchen"]').focus();
     await page.keyboard.press('Escape');
-    await expect.poll(() => page.locator('.asset-group-foot').count()).toBe(0);
+    await expect.poll(() => page.locator('.asset-select-bar').count()).toBe(0);
     await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Select images');
     // Enter, outside Select mode, still opens an image.
     await page.locator('[data-asset="img-kitchen"]').focus();
@@ -336,16 +350,20 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await open(photos);
     await page.getByRole('button', { name: 'Select images' }).click();
     await expect.poll(count).toBe('0 of 101 selected');
-    expect(await selectAll().isDisabled()).toBe(true);
+    // Off, but focusable, so the keyboard reaches the tooltip that says why; a press does nothing.
+    expect(await selectAll().getAttribute('aria-disabled')).toBe('true');
+    await selectAll().click({ force: true });
+    await expect.poll(count).toBe('0 of 101 selected');
     await page.getByRole('searchbox', { name: 'Search images' }).fill('photo');
     await expect.poll(count).toBe('0 of 100 selected');
     await selectAll().check();
     await expect.poll(count).toBe('100 of 100 selected');
     await page.getByRole('searchbox', { name: 'Search images' }).fill('');
     await expect.poll(count).toBe('100 of 101 selected');
-    // The 101st is refused, and says why.
+    // The 101st is refused, and says why beside the count.
     await page.locator('[data-asset="img-other"]').click();
-    await expect.poll(count).toBe('Up to 100 images can be selected at a time.');
+    await expect.poll(() => page.locator('.asset-select-cap').textContent()).toBe('Up to 100 images can be selected at a time.');
+    expect(await count()).toBe('100 of 101 selected');
     expect(await page.locator('[data-asset="img-other"]').getAttribute('aria-pressed')).toBe('false');
   });
 
@@ -428,7 +446,7 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     // Porch is never asked for.
     expect((await converts()).map((c) => c.id)).toEqual(['img-kitchen', 'img-lounge']);
     await expect.poll(pressed).toEqual(['img-garden', 'img-logo', 'img-lounge', 'img-porch']);
-    expect(await page.getByTestId('asset-batch-convert').isDisabled()).toBe(false);
+    expect(await page.getByTestId('asset-batch-convert').getAttribute('aria-disabled')).toBe(null);
   });
 
   it('stops quietly when another project opens, or the panel goes, with an image on its way', async () => {
@@ -479,7 +497,8 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await page.locator('[data-asset="img-kitchen"]').click();
     await page.locator('[data-asset="img-lounge"]').click();
     await page.locator('[data-asset="img-logo"]').click();
-    await expect.poll(() => page.locator('.asset-select-note').textContent()).toBe('1 selected image is in use, so Remove keeps it.');
+    // The button says what it removes, and its tooltip why the rest stay.
+    await expect.poll(removeLabel).toBe('Remove 2 unused');
     await page.getByTestId('asset-batch-remove').click();
     await expect.poll(async () => (await sent()).length).toBe(1);
     expect((await sent())[0].operations).toEqual([
@@ -488,7 +507,7 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     ]);
     await expect.poll(toasts).toContain('Removed 2 images. Kept 1 selected image that is in use.');
     await expect.poll(count).toBe('1 of 2 selected');
-    // Only images in use are left selected: Remove has nothing to do.
-    expect(await page.getByTestId('asset-batch-remove').isDisabled()).toBe(true);
+    // Only images in use are left selected: Remove has nothing to do, and stays focusable to say why.
+    expect(await page.getByTestId('asset-batch-remove').getAttribute('aria-disabled')).toBe('true');
   });
 });

@@ -14,7 +14,7 @@ import { viewAsRole } from '../lib/view-as';
 export function ContentModeSetting({
   hint = CONTENT_MODE_HINT,
   disabled = false,
-  label = 'Content mode',
+  label = 'Lock design',
   id
 }: {
   hint?: string;

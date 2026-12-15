@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { newFieldSchema } from '@shared/content';
+import { clipAtWord } from '@shared/clip-text';
 import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
 import {
@@ -88,6 +89,11 @@ export interface CustomFieldOffer {
    * is a link field, which its values go in as links to whatever is chosen.
    */
   ids?: FieldIds;
+  /**
+   * The first few different values its posts keep, as the export has them (#6151), for the author to recognise the field
+   * by: each post's first value, blanks left out, each cut short at a word.
+   */
+  values: string[];
 }
 
 /** What reading a custom field's values as links to the posts they name would do (#6146): see CustomFieldOffer.ids. */
@@ -559,7 +565,7 @@ export function offerCustomFields(
     taken.add(name);
     names.set(key, name);
   }
-  return [...found].map(([key, { values, posts, acf, label, repeats, ids }]) => {
+  return [...found].map(([key, { values, firsts, posts, acf, label, repeats, ids }]) => {
     const type = typeOf.get(key)!;
     const options = optionsOf.get(key);
     // ACF's own choices, which an earlier import's choice field takes the labels of even when they are more than a new
@@ -585,6 +591,7 @@ export function offerCustomFields(
       ...(conflict ? { conflict } : {}),
       // A field of one value is warned of only when a post has values it leaves out.
       ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {}),
+      values: valuesShown(lists.has(key) ? values : firsts),
       ...(offered
         ? {
             ids: {
@@ -599,6 +606,25 @@ export function offerCustomFields(
         : {})
     };
   });
+}
+
+/** The most different values a field's offer shows (#6151), and how long each may be before it is cut short at a word. */
+const VALUES_SHOWN = 3;
+const VALUE_CHARS = 60;
+const URL_CHARS = 400;
+
+/** The first few different values of `values` an offer shows (#6151): blanks left out, runs of spaces as one, each cut at a word. */
+function valuesShown(values: readonly string[]): string[] {
+  const shown: string[] = [];
+  for (const v of values) {
+    const one = v.replace(/\s+/g, ' ').trim();
+    if (!one) continue;
+    // A web address is kept whole enough for the review to show its site and the end of its path (#6151).
+    const { text } = clipAtWord(one, /^https?:\/\//i.test(one) ? URL_CHARS : VALUE_CHARS);
+    if (!shown.includes(text)) shown.push(text);
+    if (shown.length === VALUES_SHOWN) break;
+  }
+  return shown;
 }
 
 /**

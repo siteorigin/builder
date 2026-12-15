@@ -7,6 +7,7 @@ export default {
   topics: '主题',
   back: '返回',
   allTopics: '所有主题',
+  readGuide: '从头阅读',
   close: '关闭',
   loading: '正在打开帮助…',
   retry: '重试',

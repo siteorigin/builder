@@ -37,11 +37,11 @@ const ENTRY = [
     JSON.stringify(DEV) +
     ' } });',
   "const root = () => createRoot(document.getElementById('root'));",
-  'window.image = (state, assetId) => {',
+  'window.image = (state, assetId, given = {}) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } }));',
-  "  flushSync(() => root().render(h(ImageEditor, { value: { assetId, alt: '' }, onChange: (v) => { window.changed = v; }, state, title: 'Image' })));",
+  "  flushSync(() => root().render(h(ImageEditor, { value: { assetId, alt: '' }, onChange: (v) => { window.changed = v; }, state, title: 'Image', ...given })));",
   '};',
   'window.gallery = (state, schema) => {',
   "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
@@ -237,6 +237,20 @@ describe.skipIf(!browserInstalled)(
         const rowsAbove = await page.evaluate<number>(`(() => { const g = document.querySelector('${GRID}'); return g.scrollTop; })()`);
         expect(rowsAbove).toBeGreaterThan(0);
         expect(await page.locator(`${GRID} [role="option"][aria-selected="true"]`).getAttribute('tabindex')).toBe('0');
+      });
+
+      it.each([
+        ['an author', {}, 'Or drop an image file here to use it.', 1],
+        ['a copy editor', { copyOnly: true }, 'Only the host can add a new image file.', 0]
+      ])('tells %s how a new file gets in (#6516)', async (_, given, said, imports) => {
+        await page.evaluate(
+          ([s, id, g]) => (globalThis as unknown as { image(s: unknown, id: unknown, g: unknown): void }).image(s, id, g),
+          [lib.state as unknown, order()[0], given] as const
+        );
+        await page.getByRole('button', { name: 'Change…', exact: true }).click();
+        await page.locator(`${GRID} [role="option"]`).first().waitFor();
+        expect((await page.locator('.insp-image-pop-foot').textContent())?.trim()).toBe(said);
+        expect(await page.getByRole('button', { name: 'Import…' }).count()).toBe(imports);
       });
 
       it('offers the picture open in Assets first, and uses it in one choice', async () => {

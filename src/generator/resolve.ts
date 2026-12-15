@@ -190,7 +190,8 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       if (!found || !isEntryPath(found.collection, found.entry)) return null;
       href =
         entryRoute(found.collection, found.entry)! +
-        (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
+        (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '') +
+        (link.anchor ? `#${link.anchor}` : '');
       break;
     }
     case 'collection': {

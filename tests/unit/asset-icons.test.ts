@@ -434,6 +434,11 @@ describe('offering SVGs as icons', () => {
     expect(svgIconOptions(s.assets.assets, [{ assetId: 'a_mark', original: true, damaged: [] }]).map((o) => o.value)).toEqual([
       'asset:a_other'
     ]);
+    // Nor one damaged or changed since it was added (#6386): it would draw nothing, or something else.
+    for (const originalProblem of ['damaged', 'changed'] as const)
+      expect(
+        svgIconOptions(s.assets.assets, [{ assetId: 'a_mark', original: false, damaged: [], originalProblem }]).map((o) => o.value)
+      ).toEqual(['asset:a_other']);
     // Two of one name are told apart by their files.
     const twins = { ...s.assets.assets, a_twin: svg('a_twin', 'Client mark', 'client-mark-9f8e7d6c') };
     expect(svgIconOptions(twins).map((o) => o.name)).toEqual([

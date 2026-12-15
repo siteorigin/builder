@@ -61,18 +61,19 @@ type Watching = {
   attach(s: unknown, workspace: object, runtime: object): Promise<void>;
 };
 
-/** The watches of `c`: the document watches (controller/external-changes.ts) and the preview's copy's (the lifecycle's). */
+/** The watches of `c`: the document watches (controller/external-changes.ts) and the preview's copy's (controller/preview-stage.ts). */
 function watching(c: InstanceType<typeof Controller>): Watching {
-  const lifecycle = partOf<Pick<Watching, 'stageWatchers' | 'watchStageSources' | 'attach'>>(c, 'lifecycle');
+  const lifecycle = partOf<Pick<Watching, 'attach'>>(c, 'lifecycle');
+  const stage = partOf<Pick<Watching, 'stageWatchers' | 'watchStageSources'>>(c, 'previewStage');
   const external = partOf<Pick<Watching, 'watchers'>>(c, 'external');
   return {
     get watchers() {
       return external.watchers;
     },
     get stageWatchers() {
-      return lifecycle.stageWatchers;
+      return stage.stageWatchers;
     },
-    watchStageSources: (s) => lifecycle.watchStageSources(s),
+    watchStageSources: (s) => stage.watchStageSources(s),
     attach: (s, workspace, runtime) => lifecycle.attach(s, workspace, runtime)
   };
 }

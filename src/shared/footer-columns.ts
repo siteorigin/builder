@@ -7,6 +7,7 @@
  * (footerColumnHeadings in generator/checks.ts).
  */
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { propRuleState } from './prop-rules';
 import type { ComponentDefinition, InstanceNode } from './types';
 
 /** The heading of each column after the first, by the value a link's Column takes for it. */
@@ -42,4 +43,46 @@ export function footerColumnHiddenProps(
     used.add(typeof column === 'string' && later.some(([value]) => value === column) ? column : '1');
   }
   return later.filter(([value]) => !used.has(value)).map(([, key]) => key);
+}
+
+/** A group of page links the shared footer shows: the value a link's Column takes to be in it, and its name. */
+export interface FooterGroup {
+  value: string;
+  name: string;
+}
+
+/**
+ * The groups of page links the shared footer shows, in order: each of its columns that has a link, named by its
+ * heading, or by the Column option's own label while it has none (or one bound to data). A heading that another group
+ * is named too is followed by that label, so each can be told apart. Every first-party theme's footer, and a project's
+ * own that follows them, names its headings `linksHeading`, `links2Heading` and so on. Empty when the footer's links
+ * have no Column, there are none, one's Column is bound to data, or its layout shows every link in one row: a footer's
+ * One row, or a layout whose property rules hide every later heading.
+ */
+export function footerGroups(def: ComponentDefinition | undefined, node: Pick<InstanceNode, 'props' | 'variants'>): FooterGroup[] {
+  const list = def?.properties.links;
+  const column = list?.type === 'list' ? list.fields.column : undefined;
+  if (!def || list?.type !== 'list' || column?.type !== 'enum') return [];
+  const links = node.props.links ?? list.default;
+  if (!Array.isArray(links)) return [];
+  const rules = propRuleState(def, { props: node.props, variants: node.variants });
+  if (def.componentId === 'shell.footer' && rules.holds({ axis: 'layout', equals: 'minimal' }) === true) return [];
+  const used = new Set<string>();
+  for (const item of links) {
+    const value = item && typeof item === 'object' ? (item as Record<string, unknown>).column : undefined;
+    // A Column bound to data is known only where the footer renders, so which groups show is too.
+    if (value != null && typeof value !== 'string') return [];
+    used.add(column.options.some((o) => o.value === value) ? (value as string) : column.default);
+  }
+  const shown = column.options.filter((o) => used.has(o.value));
+  const headingOf = (value: string) => (value === '1' ? 'linksHeading' : `links${value}Heading`);
+  const later = column.options.map((o) => headingOf(o.value)).filter((key) => key !== 'linksHeading' && def.properties[key]);
+  if (later.length && later.every((key) => rules.visible(key) === false)) return [];
+  const groups = shown.map((o) => {
+    const own = rules.value(headingOf(o.value));
+    const heading = typeof own === 'string' ? own.trim().replace(/\s+/g, ' ') : '';
+    return { value: o.value, label: o.label, heading, name: heading || o.label };
+  });
+  const shared = (g: (typeof groups)[number]) => groups.some((o) => o !== g && o.name.toLowerCase() === g.name.toLowerCase());
+  return groups.map((g) => ({ value: g.value, name: g.heading && shared(g) ? `${g.heading} (${g.label})` : g.name }));
 }

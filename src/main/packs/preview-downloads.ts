@@ -10,6 +10,10 @@ import type { CatalogueImage } from '@catalogue/theme-catalogue';
 import type { SavedPreviews } from '@shared/downloads';
 import { atomicWrite, eachAtMost, readIfExists, sha } from '../project/fsutil';
 import { readRegularBytes } from '../regular-file';
+import { CATALOGUE_PREVIEWS_LIMITS } from './catalogue-index';
+
+/** The largest file a receipt names: a picture, or the previews file that lists them (#5877). */
+const MAX_FILE_BYTES = Math.max(CATALOGUE_PICTURE_LIMITS.bytes, CATALOGUE_PREVIEWS_LIMITS.bytes);
 
 type Receipt = { sha256: string; size: number }[];
 const digest = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
@@ -42,7 +46,7 @@ export function createPreviewDownloads({ dir, get, serially, remove, trim, log }
         if (
           digest(id) &&
           Array.isArray(files) &&
-          files.every((f) => digest(f?.sha256) && Number.isSafeInteger(f.size) && f.size > 0 && f.size <= CATALOGUE_PICTURE_LIMITS.bytes)
+          files.every((f) => digest(f?.sha256) && Number.isSafeInteger(f.size) && f.size > 0 && f.size <= MAX_FILE_BYTES)
         )
           saved.set(id, files);
       }
@@ -81,11 +85,14 @@ export function createPreviewDownloads({ dir, get, serially, remove, trim, log }
       await ready();
       return protectedFiles;
     },
-    async status(plans: ReadonlyMap<string, readonly CatalogueFile[]>): Promise<SavedPreviews[]> {
+    /** The releases saved, and those `plans` has files for: what each offers now, or null when that couldn't be read. */
+    async status(plans: ReadonlyMap<string, readonly CatalogueFile[] | null>): Promise<SavedPreviews[]> {
       await ready();
       const entries: SavedPreviews[] = [];
-      for (const [id, files] of saved) {
-        const planned = plans.get(id);
+      for (const id of new Set([...saved.keys(), ...plans.keys()])) {
+        const files = saved.get(id) ?? [];
+        const planned = plans.get(id) === undefined ? [] : plans.get(id)!;
+        if (!saved.has(id) && planned?.length === 0) continue;
         const have = new Map<string, number>();
         await eachAtMost(4, files, async (f) => {
           if (await verified(f)) have.set(f.sha256, f.size);
@@ -93,6 +100,8 @@ export function createPreviewDownloads({ dir, get, serially, remove, trim, log }
         entries.push({
           digest: id,
           bytes: [...have.values()].reduce((sum, size) => sum + size, 0),
+          saved: saved.has(id),
+          total: planned && planned.reduce((sum, f) => sum + f.size, 0),
           complete: !!planned?.length && planned.every((f) => have.get(f.sha256) === f.size)
         });
       }

@@ -16,7 +16,9 @@ import { postMeta, repeatedMeta, type MetaRows, type PostMeta } from './wordpres
 import { AIOSEO_TABLE_PREFIX } from './wordpress-seo';
 import {
   authorSlug,
+  isReaderComment,
   POLYLANG_LANGUAGES,
+  publicComments,
   wordpressSiteKey,
   type WordPressItem,
   type WordPressItemTerm,
@@ -106,11 +108,17 @@ function wxrItem(item: XmlElement): WordPressItem {
   const attachmentUrl = trimmed('wp:attachment_url');
   const mimeType = trimmed('wp:post_mime_type');
   const terms = childElements(item, 'category');
+  const status = trimmed('wp:status');
+  const password = !!trimmed('wp:post_password');
+  // Counted, and nothing else of them read (#6284).
+  const comments = childElements(item, 'wp:comment').filter((c) =>
+    isReaderComment(childText(c, 'wp:comment_approved'), childText(c, 'wp:comment_type'))
+  ).length;
   return {
     id: trimmed('wp:post_id'),
     type: trimmed('wp:post_type'),
-    status: trimmed('wp:status'),
-    password: !!trimmed('wp:post_password'),
+    status,
+    password,
     date: childText(item, 'wp:post_date'),
     dateGmt: childText(item, 'wp:post_date_gmt'),
     ...(feedDate ? { feedDate: textOf(feedDate) } : {}),
@@ -127,6 +135,7 @@ function wxrItem(item: XmlElement): WordPressItem {
     terms: terms.length ? terms.map((c) => ({ taxonomy: c.attrs.domain ?? '', slug: c.attrs.nicename ?? '', name: textOf(c) })) : NO_TERMS,
     ...(trimmed('wp:is_sticky') === '1' ? { sticky: true as const } : {}),
     ...wxrMeta(item),
+    ...publicComments({ status, password }, comments),
     ...(attachmentUrl ? { attachmentUrl } : {}),
     ...(mimeType ? { mimeType } : {})
   };

@@ -1,10 +1,18 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { EXTERNAL_SOURCE_REFUSED, type SiteDiscovery, type TrustRequest, type WebsiteStart, type WordPressStart } from '@shared/api';
+import {
+  EXTERNAL_SOURCE_REFUSED,
+  type DifferentProject,
+  type SiteDiscovery,
+  type TrustRequest,
+  type WebsiteStart,
+  type WordPressStart
+} from '@shared/api';
 import {
   Check,
   ClipboardCopy,
   Component,
+  Eye,
   FolderOpen,
   LockOpen,
   MessageCircleQuestion,
@@ -95,7 +103,7 @@ import { doneEditing } from './panels/inspector/reveal';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
-import { dismissTooltip, Tooltip } from './components/Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
@@ -136,6 +144,7 @@ import './panels/CodeWorkspace.css';
 import {
   CreateComponentModal,
   DeletePageModal,
+  DraftPageModal,
   DeletePagesModal,
   DuplicateComponentModal,
   EditDefinitionModal,
@@ -162,7 +171,13 @@ import { ImportSiteDialog } from './panels/ImportSiteDialog';
 import './panels/SourceDialog.css';
 import './panels/SanityDraftsDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
-import { DuplicateProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
+import {
+  DifferentProjectModal,
+  DuplicateProjectModal,
+  NewProjectModal,
+  SitePickerModal,
+  TrustProjectModal
+} from './components/ProjectDialogs';
 import { REDESIGN_EVENT, redesignRequestOf, type RedesignRequest } from './lib/redesign';
 import { showProjectTasks } from './lib/project-tasks';
 import {
@@ -212,7 +227,8 @@ import { watchWindowDrops } from './lib/window-drop';
 import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
-import { canvasCommandKey } from '@shared/shortcuts';
+import { canvasCommandKey, hasCommandModifier } from '@shared/shortcuts';
+import { commandHeld } from './panels/canvas/shortcut-text';
 import { canvasKeyFree, runCanvasCommand } from './lib/canvas-commands';
 import { openCursorChat } from './lib/live-cursor';
 import { cursorChatKeyFree, isCursorChatKey } from './lib/cursor-chat-keys';
@@ -234,7 +250,7 @@ import {
   showsRemote,
   viewRole
 } from './lib/remote-session';
-import { backToAuthor, viewAsRefusal, viewAsRole } from './lib/view-as';
+import { backToAuthor, viewAsLabel, viewAsRefusal, viewAsRole } from './lib/view-as';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -288,9 +304,12 @@ const showSeoView = () => void openSeoView();
  * from a field and from Component Studio's board too. Edit with AI is matched on its own binding, and F6 by its own
  * listener; Settings' Cmd/Ctrl+, is the menu's accelerator there.
  */
-export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }): boolean {
+export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }, mac: boolean): boolean {
   const key = k.key.toLowerCase();
-  return (k.meta || k.ctrl) && (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')));
+  return (
+    hasCommandModifier(k, mac) &&
+    (['k', 'e', 's', '\\', '|', '/'].includes(key) || (k.shift && (key === 'f' || key === 't' || key === 'b')))
+  );
 }
 
 function isTyping(e: KeyboardEvent) {
@@ -319,6 +338,25 @@ const textSelected = () => {
 export function stepOutOfArtboard(): void {
   const f = document.activeElement;
   if (f instanceof HTMLIFrameElement) f.closest<HTMLElement>('.variations-frame')?.focus();
+}
+
+/**
+ * Back to Author view from a View as preview (#5206), by the preview band's button or ⇧⌘B. The band goes with the
+ * preview, so focus left on its button goes on to the project's name, the menu the preview was chosen from (the App
+ * menu's mark when a narrow window lets the name go), never to nothing. Focus anywhere else stays where it is.
+ */
+function leavePreview() {
+  void backToAuthor().then(() =>
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && at.isConnected) return;
+      const drawn = (el: HTMLElement | null) => (el && el.getClientRects().length > 0 ? el : null);
+      const to =
+        drawn(document.querySelector<HTMLElement>('.toolbar button.toolbar-project')) ??
+        drawn(document.querySelector<HTMLElement>('.toolbar .toolbar-mark'));
+      if (to) quietFocus(to);
+    })
+  );
 }
 
 export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
@@ -369,7 +407,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // Back to Author view from a View as preview (#5206), from anywhere in the editor. Never over another dialog or an open
   // menu, which keeps the keyboard; with no preview the key is not the editor's.
   if (mod && shift && key.toLowerCase() === 'b' && viewAsRole(s)) {
-    if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) void backToAuthor();
+    if (!repeat && !s.modal && !openDialogs.length && !openMenus.count) leavePreview();
     return true;
   }
   // Find and replace in the site's content, as Edit → Find and Replace… opens it.
@@ -978,7 +1016,7 @@ export function Editor() {
   const contentOn = useStore((s) => contentMode(s.snapshot));
   // A project open read-only, or held by the AI, can't save the change: Unlock waits rather than asking for nothing.
   const contentHeld = useStore((s) => !!s.snapshot?.readOnly || !!s.snapshot?.aiBusy);
-  // `viewing`, above, has the band offer the way back in Unlock's place.
+  // `viewing`, above, puts the preview's own band in the lock band's place.
   const leftTabs = offeredTabs(guestRules ? remoteLeft : null, contentOn);
   const rightTabs = guestRules
     ? RIGHT_TABS.filter((t) => remoteTabs.has(t))
@@ -1138,7 +1176,8 @@ export function Editor() {
     | null
     | { kind: 'new'; redesign?: RedesignRequest; wordpress?: WordPressStart; website?: WebsiteStart }
     | { kind: 'duplicate' }
-    | ({ kind: 'trust'; replaces?: string } & TrustRequest)
+    | ({ kind: 'trust'; replaces?: string; separately?: string } & TrustRequest)
+    | { kind: 'different'; found: DifferentProject; page?: string }
     | { kind: 'sites'; sites: SiteDiscovery }
   >(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
@@ -1149,10 +1188,11 @@ export function Editor() {
   // has gone since it was listed is looked for as Welcome's Find folder… does (#217), with no error. `replaces`: that
   // missing entry, which the project found takes over. `dropped`: a folder or file dropped on the window or handed to the
   // app (#4563), answered as Welcome answers a drop: a website or WordPress site starts a new project, and a folder of
-  // them offers them to choose from.
+  // them offers them to choose from. `separately`: another project than the missing entry's, by its ID, which the author
+  // chose to open all the same (#6371).
   const openProject = (
     dir?: string,
-    opts?: { folder?: boolean; replaces?: string; recent?: boolean; page?: string; dropped?: boolean }
+    opts?: { folder?: boolean; replaces?: string; separately?: string; recent?: boolean; page?: string; dropped?: boolean }
   ) => {
     if (openingProject.current) return;
     openingProject.current = true;
@@ -1164,8 +1204,11 @@ export function Editor() {
     const askedIn = getState().snapshot?.workspaceKey;
     // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any, and still
     // shows the page a link asked for.
-    const still = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
-    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
+    const still =
+      opts?.replaces === undefined && opts?.page === undefined
+        ? undefined
+        : { replaces: opts.replaces, separately: opts.separately, page: opts.page };
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still), still);
     let findInstead: (() => void) | null = null;
     void api.projects
       .open(
@@ -1174,6 +1217,7 @@ export function Editor() {
           ? {
               folder: opts.folder,
               replaces: opts.replaces,
+              separately: opts.separately,
               recent: opts.recent,
               page: opts.page,
               ...(opts.dropped ? { dropped: true } : {})
@@ -1183,7 +1227,13 @@ export function Editor() {
       .then(
         (r) => {
           if (dir === undefined && chosenIn(r)) forgetHandedPath();
-          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
+          if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces, separately: opts?.separately });
+          // Another project than the one looked for (#6371), answered before anything was asked of this one, so it holds
+          // nothing to let go; not said over another project, or while this one is being closed.
+          else if (!r.ok && r.different) {
+            if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn)
+              setSwitching({ kind: 'different', found: r.different, page: opts?.page });
+          }
           // A website or a WordPress site dropped here starts a new project from it, as on Welcome (#3698, #4562); a
           // folder of projects and websites offers them (#4563). This project stays open until one is chosen and made.
           // Nothing was asked of this project for them (no hold to let go), and none is offered over it once it is
@@ -1259,7 +1309,7 @@ export function Editor() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = commandHeld(e);
       // An open dialog owns the keyboard; only Cmd/Ctrl+K (toggle the command menu) passes through.
       // An open dialog owns the keyboard. Cmd/Ctrl+K only toggles the command menu itself; it never
       // replaces another dialog (which could hold an unsaved draft).
@@ -1306,6 +1356,9 @@ export function Editor() {
         e.preventDefault();
         return;
       }
+      // Any other chord with Command or Control (a Mac's Control-E in a field) is no command of the editor's, and no bare
+      // key either: Control-Backspace never deletes the selection.
+      if (!mod && (e.metaKey || e.ctrlKey)) return;
       // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo
       // the project. Never a key an input method is composing with: that text is the field's.
       const history =
@@ -1316,7 +1369,7 @@ export function Editor() {
         e.keyCode !== 229 &&
         focusedSurface(e.target as HTMLElement) !== 'text';
       const askAi = isAskAiKey({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
-      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey });
+      const editorWide = editorWideKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }, api.platform === 'darwin');
       // The panel shortcuts (Cmd/Ctrl+\ and Shift+Cmd/Ctrl+\) and Edit with AI type nothing, so they work from a field too.
       // Escape in a checkbox or other button-like input (or a closed select of the SEO view or Site settings, whose open
       // list keeps the key) is no typing: it leaves the SEO view or Site settings all the same. Held down, it acts once,
@@ -1912,23 +1965,33 @@ export function Editor() {
           {studio && studied && <StudioControls def={studied} />}
         </div>
       )}
-      {contentOn && !defining && (
-        <div className="mode-band content-mode" role="region" aria-label="Content mode">
+      {viewing && !defining ? (
+        // Viewing the editor as another role (#5206, #6138): the preview's one bar, for every role, saying what it is
+        // and what it changes, beside the one way back. The project's own lock is not this bar's to turn off.
+        <div key="view-as" className="mode-band view-as" role="region" aria-label={`Viewing as ${viewAsLabel(viewing)}`}>
           <p className="mode-band-text">
-            <ShieldCheck aria-hidden="true" />
-            <strong>Content mode</strong>
-            <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
+            <Eye aria-hidden="true" />
+            <strong>Viewing as {viewAsLabel(viewing)}</strong>
+            <span>Only your view changes. Edits you make are saved to this project.</span>
           </p>
-          {viewing ? (
-            // Viewing the editor as Content mode (#5206): the project's own lock is not this band's to turn off, and the
-            // way out is the author's own editor.
-            <Tooltip shortcut="backToAuthor" state="Your own editor, with everything">
-              <button className="btn btn-sm mode-band-studio" onClick={() => void backToAuthor()}>
-                <Undo2 aria-hidden="true" />
-                Back to Author
-              </button>
-            </Tooltip>
-          ) : (
+          <Tooltip shortcut="backToAuthor" state="Return to your own editor">
+            <button className="btn btn-sm mode-band-studio" onClick={leavePreview}>
+              <Undo2 aria-hidden="true" />
+              Back to Author
+            </button>
+          </Tooltip>
+        </div>
+      ) : (
+        contentOn &&
+        !defining && (
+          // Keyed apart from the preview's band, so leaving a preview of a locked project never hands the preview's focused
+          // Back to Author on to Unlock: the button goes, and leavePreview finds focus a place.
+          <div key="content-mode" className="mode-band content-mode" role="region" aria-label="Design locked">
+            <p className="mode-band-text">
+              <ShieldCheck aria-hidden="true" />
+              <strong>Design locked</strong>
+              <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
+            </p>
             <Tooltip
               state={
                 contentHeld
@@ -1946,8 +2009,8 @@ export function Editor() {
                 Unlock design editing
               </button>
             </Tooltip>
-          )}
-        </div>
+          </div>
+        )
       )}
       <span className="sr-only" role="status">
         {modeAnnouncement}
@@ -2260,6 +2323,7 @@ export function Editor() {
         <SwitchPlacementsModal from={modal.from} to={modal.to} start={modal.start} openedIn={modal.workspaceKey} />
       )}
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} picking={modal.picked} />}
+      {modal?.kind === 'draft-page' && <DraftPageModal pageId={modal.pageId} label={modal.label} opening={modal.opening} />}
       {modal?.kind === 'delete-pages' && <DeletePagesModal pageIds={modal.pageIds} opening={modal.opening} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'add-translation' && <AddTranslationModal pageId={modal.pageId} />}
@@ -2373,7 +2437,29 @@ export function Editor() {
           }}
         />
       )}
-      {switching?.kind === 'trust' && <TrustProjectModal project={switching} onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'different' && (
+        <DifferentProjectModal
+          found={switching.found}
+          onClose={() => setSwitching(null)}
+          onLookAgain={() => {
+            const { found, page } = switching;
+            setSwitching(null);
+            openProject(undefined, { folder: true, replaces: found.looking.dir, page });
+          }}
+          onOpen={() => {
+            const { found, page } = switching;
+            setSwitching(null);
+            openProject(found.dir, { replaces: found.looking.dir, separately: found.projectId, page });
+          }}
+        />
+      )}
+      {switching?.kind === 'trust' && (
+        <TrustProjectModal
+          project={switching}
+          onReopen={(d) => openProject(d, { replaces: switching.replaces, separately: switching.separately, page: switching.page })}
+          onClose={() => setSwitching(null)}
+        />
+      )}
     </div>
   );
 }

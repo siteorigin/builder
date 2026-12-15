@@ -385,6 +385,14 @@ describe('the shipped Help skeleton', () => {
     expect(searchHelp(bundle, { text: 'saved versions', locale: 'en' }).map((h) => h.article)).toContain('history.versions');
     expect(searchHelp(bundle, { text: 'WXR', locale: 'en' }).map((h) => h.article)).toContain('importing.wordpress');
     expect(readHelpSection(bundle.content, 'history.versions', 'en')).toMatchObject({ status: 'ok' });
+    // A first manual edit's own words reach the section that answers them, first (#6520).
+    for (const [text, ref] of [
+      ['edit the text', 'editing.first-edits#edit-text'],
+      ['replace a picture', 'editing.first-edits#replace-picture'],
+      ['image', 'editing.first-edits#replace-picture'],
+      ['move a section', 'editing.first-edits#move-section']
+    ])
+      expect(searchHelp(bundle, { text, locale: 'en' })[0]?.ref, text).toBe(ref);
     // Writer's notes and the template never ship.
     const all = Object.values(filesOf(join(out, 'help'))).join('\n');
     expect(all).not.toMatch(/topic\.example|Writing a Studio Help article|Studio Help source/);

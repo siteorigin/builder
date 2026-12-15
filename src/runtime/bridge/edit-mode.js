@@ -3,10 +3,11 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, commandHeld, eventTarget, pinChain, pointedAt, sameDesc, send, textBindAt, typeableRichAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { declineHidden } from './hidden-reveal.js';
+import { toggleDisclosure } from './disclosures.js';
 import { occurrence, revealOpened } from './reveal.js';
 import { answersOf } from './forms.js';
 import { commitEdit, textAt } from './inline-text.js';
@@ -102,6 +103,15 @@ export function installEditMode() {
         send('openShopifySettings', {});
         return;
       }
+      // Its way to what visitors see without a store (#6474): the editor shows the shop that way, and selects nothing.
+      const shopView = e.target.closest && e.target.closest('[data-so-shop-view]');
+      if (shopView) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.editing) commitEdit();
+        send('shopView', { view: shopView.getAttribute('data-so-shop-view') });
+        return;
+      }
       if (bridge.mode !== 'edit') {
         const a = e.target.closest && e.target.closest('a[href]');
         if (a && a.origin !== location.origin) {
@@ -153,6 +163,9 @@ export function installEditMode() {
         // Shown for the selection without being opened (#4516): the press closes it, as it shows open, and so does a
         // press on one the inspector opened as well.
         if (declineHidden(details, 'details') && !details.open) {
+          // Closed for the inspector's reveal too, which would otherwise open it again.
+          bridge.revealDeclined.add(occurrence(details));
+          revealOpened.delete(details);
           scheduleRects();
           return;
         }
@@ -163,6 +176,10 @@ export function installEditMode() {
           bridge.revealDeclined.add(occurrence(details));
           revealOpened.delete(details);
         }
+        scheduleRects();
+      } else if (e.target.closest && toggleDisclosure(e.target)) {
+        // A menu's arrow beside a link with others under it shows and hides them too (#6457), without the site's own
+        // handler hearing the press.
         scheduleRects();
       }
       // `pointer`: a press of the mouse, a pen or a finger, which hands the keyboard back to the editor. Not Enter or Space
@@ -178,6 +195,7 @@ export function installEditMode() {
         ? { id: String(++hitCount), target: new WeakRef(target), at, click: true, focusAt: focusAt && new WeakRef(focusAt) }
         : null;
       const bind = pointer ? textBindAt(target) : null;
+      const rich = bind ? typeableRichAt(target) : null;
       send('select', {
         chain: chainFrom(target, true),
         alt: e.altKey,
@@ -185,6 +203,7 @@ export function installEditMode() {
         pointer,
         ...(at ? { hit: bridge.clickHit.id } : {}),
         ...(bind ? { bind } : {}),
+        ...(rich === null ? {} : { rich }),
         ...(fromEdit ? { fromEdit: true } : {})
       });
     },
@@ -199,7 +218,7 @@ export function installEditMode() {
       // In Comment pin mode each click has dropped its pin: nothing is edited (#4547).
       if (bridge.comment) return;
       // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
-      if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
+      if (e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
       // The embedded frame under the pointer, as a click picks it: its chain, and no text of what is behind it.
       const target = eventTarget(e);
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY) };
@@ -218,7 +237,9 @@ export function installEditMode() {
       e.preventDefault();
       // Comment pin mode has no menu for the page's elements (#4547).
       if (bridge.comment) return;
-      send('contextmenu', { chain: chainFrom(eventTarget(e), true), x: e.clientX, y: e.clientY });
+      const target = eventTarget(e);
+      const bind = textBindAt(target);
+      send('contextmenu', { chain: chainFrom(target, true), x: e.clientX, y: e.clientY, ...(bind ? { bind } : {}) });
     },
     true
   );
@@ -301,7 +322,7 @@ export function installEditMode() {
         }
         // A tap on a shop section's way to its store is let through to the click it makes (#4224): a cancelled touch
         // makes none.
-        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
+        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
         if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
       },
       { capture: true, passive: false }
@@ -311,7 +332,7 @@ export function installEditMode() {
     'keydown',
     (e) => {
       if (bridge.editing) return;
-      // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+      // Cmd+K on a Mac and Ctrl+K elsewhere open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
       // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
       // handles them in, keep them (Cmd+K adds a link there).
       const field =
@@ -319,7 +340,7 @@ export function installEditMode() {
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement ||
         (e.target instanceof HTMLElement && e.target.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
+      if (commandHeld(e) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
       if (bridge.mode !== 'edit') return;
       // Cursor chat's `/` (#4646): while the editor shares the pointer and it is on the page, a real press away from the
       // page's own fields, menus and dialogs is the editor's. The page never acts on it, and the editor is told, which
@@ -346,7 +367,7 @@ export function installEditMode() {
       // Forward editor shortcuts so they work while the preview has focus. Delete and Backspace are left to the page: they
       // are never the editor's from here (#1361), and a field the page's own code made (in a shadow root, whose key reaches
       // this listener from its host) keeps deleting what was typed in it.
-      if (e.metaKey || e.ctrlKey || e.key === 'Escape') {
+      if (commandHeld(e) || e.key === 'Escape') {
         if (!(
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement ||

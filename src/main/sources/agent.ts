@@ -59,7 +59,7 @@ export interface AgentSourceDeps {
    * Sync source `sourceId` of `project` as a change of AI run `runId` (#1964), ended with `signal`: as Sync now does,
    * but landing as one of the run's changes, and nothing once the run has ended.
    */
-  sync?(project: AgentSourceProject, sourceId: string, runId: string, signal: AbortSignal): Promise<SourceSyncResult>;
+  sync?(project: AgentSourceProject, sourceId: string, runId: string, signal: AbortSignal, allow?: string): Promise<SourceSyncResult>;
   /**
    * Settings connect_external_source tested have landed as a change of run `runId` (#1964), over `was` (null for a new
    * source): what Save in Connect external source does to the source's sync status, kept with the run.
@@ -541,7 +541,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
    * in Connect external source, or allowed when the assistant connected it): even one that signs in with nothing, so
    * an address changed outside the app is never read on the assistant's word.
    */
-  const sync = async (sourceId: string, runId: string | undefined, signal: AbortSignal): Promise<SourceSyncResult> => {
+  const sync = async (sourceId: string, runId: string | undefined, signal: AbortSignal, allow?: string): Promise<SourceSyncResult> => {
     const project = deps.project();
     if (!project) return { ok: false, message: 'No project is open.' };
     if (!deps.sync || !runId) return { ok: false, message: 'Syncing a source is not available here.' };
@@ -566,7 +566,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       if (signal.aborted) resolve({ ok: false, message: 'Canceled' });
       else signal.addEventListener('abort', () => resolve({ ok: false, message: 'Canceled' }), { once: true });
     });
-    return Promise.race([deps.sync(project, sourceId, runId, signal), stopped]);
+    return Promise.race([deps.sync(project, sourceId, runId, signal, allow), stopped]);
   };
 
   /**
@@ -605,9 +605,9 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       return linked(signal, (s) => connect(change, confirm, s)).then((r) => redacted(r, project));
     },
     approveConnect: (ticket) => approveConnect(ticket, runId),
-    sync: (sourceId) => {
+    sync: (sourceId, allow) => {
       const project = deps.project();
-      return linked(signal, (s) => sync(sourceId, runId, s)).then((r) => redacted(r, project));
+      return linked(signal, (s) => sync(sourceId, runId, s, allow)).then((r) => redacted(r, project));
     }
   });
 }

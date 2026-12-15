@@ -2,7 +2,6 @@
  * Forking a conversation, worked out from its transcript alone (#5166): which messages the fork takes, where it came
  * from, its title, and the compactions and summary it keeps, so forks from one reply replay the same conversation.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, Conversation } from '@shared/api';
 import { forkOf, forkPoint, forkTitle, readForkOptions } from '@shared/conversation-fork';
@@ -11,6 +10,7 @@ import { planReplay } from '@shared/earlier-summary';
 import { IPC } from '@shared/ipc-contract';
 import { REPLAYED_MESSAGES } from '@shared/turn-model';
 import { forkInOpening } from '../../src/main/conversation-fork';
+import { mainSource } from './helpers/main-source';
 
 const T = '2026-12-01T09:00:00.000Z';
 const ask = (id: string, text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, role: 'user', text, time: T, ...extra });
@@ -338,7 +338,7 @@ describe('the fork’s IPC', () => {
   });
 
   it('is the handler main registers for the channel', () => {
-    const src = readFileSync('src/main/index.ts', 'utf8');
+    const src = mainSource();
     expect(src).toContain('registerConversations(whenPrepared(handle, projectAssistant.prepare))');
     const start = src.indexOf(`handle('ai:forkConversation'`);
     const body = src.slice(start, src.indexOf('handle(', start + 1));

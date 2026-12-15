@@ -8,15 +8,30 @@
  * style comes in under a new ID (`-2`), every link to it in the saved style pointed there, so nothing the site already
  * uses changes. A dark palette, motion style, font loading and element defaults are applied when the saved style has them.
  *
+ * A style that came from a design tokens file keeps where in the file it came from (`TokenDef.origin`, #5915). When a
+ * revised file brings a new value for the same place, the plan names the site's style it was (`matches`), and the author
+ * may have it updated in place (`update`) rather than have the new value come in beside it: it keeps its ID, and so every
+ * use of it, and its name. Nothing else is ever matched: a style made here, or brought by anything else, has no origin.
+ *
  * Every entry goes through the very checks a single change does (engine/apply-site.ts), one at a time, and an entry they
  * refuse (a font this project lacks, a link that would loop) is undone and left out with their reason. One refused only
  * because of the order of the entries (a link that loops until a later dark colour breaks the loop) is tried again once
  * the others are in, until a round lets no more in. The whole is one operation, so one Undo takes it all back.
  */
-import type { ElementDefault, ElementDefaultTag, ProjectState, TokenDef, TokenGroup, TokenValue, TokensDoc } from '@shared/types';
+import type {
+  ElementDefault,
+  ElementDefaultTag,
+  ProjectState,
+  TextStyleValue,
+  TokenDef,
+  TokenGroup,
+  TokenOrigin,
+  TokenValue,
+  TokensDoc
+} from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
 import { ELEMENT_DEFAULT_LABELS, elementDefaults as readElementDefaults } from '@shared/element-defaults';
-import type { PresetStyles } from '@shared/style-preset';
+import { readTokenOrigin, sameOrigin, type PresetStyles } from '@shared/style-preset';
 import { TEXT_VAR_SUFFIXES, tokenVar, tokenVarNames } from '@shared/styles';
 import { hasDarkPalette, colorSchemeMode } from '@shared/color-scheme';
 import { sameValue } from '@shared/same';
@@ -70,7 +85,7 @@ export interface PresetSkip {
 export interface PresetColor {
   /** The style's ID in this project. */
   id: string;
-  /** The ID the saved style has for it, when it comes in under another (see PresetAdded's `savedAs`). */
+  /** The ID the saved style has for it, when it comes in under another (PresetAdded's `savedAs`), or updates one that has. */
   from?: string;
   label: string;
   /** One of the author's own styles, new to the site. */
@@ -91,6 +106,39 @@ export type PresetSetting =
   | { kind: 'fontDisplay'; family: string; before: string; after: string }
   | { kind: 'elementDefault'; tag: ElementDefaultTag; before?: ElementDefault; after?: ElementDefault };
 
+/**
+ * The site's styles each of a tokens file's own updates (#5915), by the ID the file's has: the author's choice for each,
+ * from those `PresetPlan.matches` names. One without a choice comes in beside them.
+ */
+export type PresetUpdates = Readonly<Record<string, string>>;
+
+/** One of the site's own styles from the same place in a tokens file as an incoming one, whose value it would change. */
+export interface PresetEarlier {
+  id: string;
+  label: string;
+  /** The name of the file it has its value from. */
+  file: string;
+  /** Its value now, and as updating it would leave it. Values are followed through links. */
+  before: TokenValue | null;
+  after: TokenValue | null;
+  /** Its dark value, when the file gives it one it doesn't have (`before` is null on a site with no dark palette). */
+  dark?: { before: TokenValue | null; after: TokenValue | null };
+}
+/** An incoming style of a tokens file that the site has from an earlier file, with another value. */
+export interface PresetMatch {
+  /** The incoming style's ID, as PresetUpdates names it. */
+  id: string;
+  label: string;
+  group: TokenGroup;
+  origin: TokenOrigin;
+  /** The site's styles from there, in the site's order: several when an earlier value came in beside the first. */
+  styles: PresetEarlier[];
+  /** The one of them it updates. Absent: none, and it comes in beside them, or is here already (`here`). */
+  to?: string;
+  /** The name of the site's own style that has the incoming value already. */
+  here?: string;
+}
+
 /** What applying a saved style does (or did) to a site's styles. */
 export interface PresetPlan {
   changes: PresetChange[];
@@ -105,6 +153,8 @@ export interface PresetPlan {
    * its ID and name there, and `savedLabel`, the saved style's name for it, when the site calls it something else.
    */
   reused: Array<{ id: string; label: string; savedLabel?: string }>;
+  /** The styles of a tokens file the site has from an earlier one with another value, and which is updated. */
+  matches: PresetMatch[];
   skipped: PresetSkip[];
   settings: PresetSetting[];
   /** Whether the site's styles are any different. */
@@ -206,13 +256,28 @@ function asKept(state: ProjectState, group: TokenGroup, v: TokenValue): TokenVal
 const sameKept = (state: ProjectState, group: TokenGroup, mine: TokenValue, v: TokenValue) =>
   sameValue(mine, v) || sameValue(mine, asKept(state, group, v));
 
+const isTextValue = (v: unknown): v is TextStyleValue => !!v && typeof v === 'object' && !isLink(v);
+
 /**
- * Where each of the saved style's own styles goes in `state`: its own ID while that is free, or the ID of a style there
- * already of the same kind and value, dark colour included when the saved style gives one (the same style, from an
- * earlier apply), or the next free `-N` of it. A free ID also writes a variable no style of the site writes. The label
- * gets a number when the site has another style by it.
+ * `v` as updating the site's `mine` with it leaves it: a text style keeps the casing and font settings it has that `v`
+ * doesn't name, since a tokens file has no way to say them (tokenSet keeps them the same way, and in this order).
  */
-function placeCustom(state: ProjectState, styles: PresetStyles) {
+function updatedValue(mine: TokenValue, v: TokenValue): TokenValue {
+  if (!isTextValue(mine) || !isTextValue(v)) return v;
+  const out = { ...v };
+  for (const k of ['transform', 'features', 'variations'] as const)
+    if (!Object.hasOwn(v, k) && mine[k] !== undefined) (out as Record<string, unknown>)[k] = mine[k];
+  return out;
+}
+
+/**
+ * Where each of the saved style's own styles goes in `state`: the style of the site's `update` has it update, else its
+ * own ID while that is free, or the ID of a style there already of the same kind and value, dark colour included when
+ * the saved style gives one (the same style, from an earlier apply), or the next free `-N` of it. A free ID also writes a
+ * variable no style of the site writes. The label gets a number when the site has another style by it. `earlier` lists
+ * the site's styles each one may update: those from the same place in a tokens file that have another value.
+ */
+function placeCustom(state: ProjectState, styles: PresetStyles, update: PresetUpdates) {
   const declared = declaredTokens(state);
   const taken = new Set(declared.map((t) => t.id));
   const takenVars = new Set(varsOf(declared).keys());
@@ -258,14 +323,35 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     // Its dark colour counts too: writing another over the site's own would change every dark use of it.
     const theirs =
       state.tokens.darkOverrides && Object.hasOwn(state.tokens.darkOverrides, cand) ? state.tokens.darkOverrides[cand] : undefined;
+    const value = remapValue(t.value, here, groups);
     return (
-      sameKept(state, t.group, mine.value, remapValue(t.value, here, groups)) &&
+      sameKept(state, t.group, mine.value, sameOrigin(mine.origin, t.origin) ? updatedValue(mine.value, value) : value) &&
       (raw === undefined || sameValue(theirs, remapValue(raw, here, groups)))
     );
   };
+  /** The site's own styles from the same place in a tokens file as `t`. */
+  const sources = new Map(
+    styles.custom.map((t) => [
+      t.id,
+      t.origin && !unfit.has(t.id) ? state.tokens.custom.filter((c) => c.group === t.group && sameOrigin(c.origin, t.origin)) : []
+    ])
+  );
+  // The author's choices come first, so no other style is found to be the one chosen: each names one of the site's styles
+  // from the same place, with another value, that no choice before it took. Any other choice is passed over, and its
+  // style goes in as one without a choice does (`matches` says which were kept).
+  const updated = new Set<string>();
+  for (const t of styles.custom) {
+    const to = Object.hasOwn(update, t.id) ? update[t.id] : undefined;
+    if (to === undefined || claimed.has(to) || !sources.get(t.id)!.some((c) => c.id === to)) continue;
+    // One that reads others of the saved style's own can't be shown to be the same until they have their places.
+    if (!reads(t).length && same(t, to, new Map())) continue;
+    ids.set(t.id, to);
+    updated.add(t.id);
+    claimed.add(to);
+  }
   // The site has them already, under the same IDs (an earlier apply): those that are the same as they are, reading only
   // others that are, stay. This holds for styles that read each other in a loop too.
-  const kept = new Set(styles.custom.filter((t) => same(t, t.id, new Map())).map((t) => t.id));
+  const kept = new Set(styles.custom.filter((t) => !updated.has(t.id) && !claimed.has(t.id) && same(t, t.id, new Map())).map((t) => t.id));
   for (let dropped = true; dropped;) {
     dropped = false;
     for (const t of styles.custom) if (kept.has(t.id) && reads(t).some((r) => !kept.has(r))) dropped = kept.delete(t.id);
@@ -276,9 +362,17 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
     claimed.add(id);
   }
   for (const t of linkOrder(styles.custom, darks)) {
-    if (kept.has(t.id) || unfit.has(t.id)) continue;
+    if (kept.has(t.id) || updated.has(t.id) || unfit.has(t.id)) continue;
     // One that reads another of the saved style's own with no place yet (a loop) can't be shown to be the same.
     const open = reads(t).some((r) => !ids.has(r));
+    // The same value from the same place in an earlier file is the same style, whatever ID it has here.
+    const twin = open ? undefined : sources.get(t.id)!.find((c) => !claimed.has(c.id) && same(t, c.id, ids));
+    if (twin) {
+      ids.set(t.id, twin.id);
+      reused.add(t.id);
+      claimed.add(twin.id);
+      continue;
+    }
     for (let i = 1; i < 1000; i++) {
       const cand = i === 1 ? t.id : `${t.id}-${i}`;
       if (claimed.has(cand)) continue;
@@ -303,7 +397,13 @@ function placeCustom(state: ProjectState, styles: PresetStyles) {
       break;
     }
   }
-  return { ids, reused, label, groups, unfit };
+  const earlier = new Map(
+    [...sources].map(([id, from]) => {
+      const t = styles.custom.find((x) => x.id === id)!;
+      return [id, new Set(from.filter((c) => !same(t, c.id, ids)).map((c) => c.id))] as const;
+    })
+  );
+  return { ids, reused, updated, earlier, label, groups, unfit };
 }
 
 /** Each style's value in `state`, links followed (a text style's font too), for showing what a change does. */
@@ -362,13 +462,13 @@ const wholeText = (v: TokenValue): TokenValue =>
  * Lay saved styles over `state`'s, in place (see the module's comment), and say what changed. The caller's batch is
  * what makes it one step: an error that is not a refusal of one entry is thrown on.
  */
-export function applyStylePreset(state: ProjectState, styles: PresetStyles): PresetPlan {
+export function applyStylePreset(state: ProjectState, styles: PresetStyles, update: PresetUpdates = {}): PresetPlan {
   const beforeTokens = structuredClone(state.tokens);
   const beforeLight = resolvedValues(state, 'light');
   const beforeDark = hasDarkPalette(state.tokens) ? resolvedValues(state, 'dark') : null;
   const theme = siteTheme(state);
   const themeTokens = new Map(theme.tokens.map((t) => [t.id, t]));
-  const { ids, reused, label: newLabel, groups, unfit } = placeCustom(state, styles);
+  const { ids, reused, updated, earlier, label: newLabel, groups, unfit } = placeCustom(state, styles, update);
   const remap = <T>(v: T): T => remapValue(v, ids, groups);
   const ownIds = new Set(styles.custom.map((t) => t.id));
   const ownLabel = new Map(styles.custom.map((t) => [t.id, t.label]));
@@ -376,6 +476,13 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   const savedVars = varsOf([...styles.custom, ...Object.entries(styles.themeTokens).map(([id, t]) => ({ id, group: t.group }))]);
   const skipped: PresetSkip[] = [];
   const literalFirst = <T extends { link: boolean }>(xs: T[]) => [...xs.filter((x) => !x.link), ...xs.filter((x) => x.link)];
+  /** Why each entry last tried was refused, by its key. */
+  const refusal = new Map<string, string>();
+  /** Whether the saved style's own `from` has its value here: one it updates is here either way, but not as refused. */
+  const isIn = (from: string) => {
+    const to = ids.get(from);
+    return !!to && state.tokens.custom.some((t) => t.id === to) && !refusal.has(`custom:${from}`);
+  };
 
   /**
    * Every style `raw` (a value as saved) links to or reads is here, of the kind it had: one of the saved style's own
@@ -386,8 +493,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     for (const ref of refsOf(raw, savedVars)) {
       if (ref === self) continue;
       if (ownIds.has(ref)) {
-        const to = ids.get(ref);
-        if (!to || !state.tokens.custom.some((t) => t.id === to)) refuse(`It uses "${ownLabel.get(ref) ?? ref}", which was left out.`);
+        if (!isIn(ref)) refuse(`It uses "${ownLabel.get(ref) ?? ref}", which was left out.`);
         continue;
       }
       const saved = styles.themeTokens[ref];
@@ -415,13 +521,20 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       label: t.label,
       run: () => {
         checkRefs(t.value, t.id);
+        if (updated.has(t.id)) {
+          // Updated in place: its ID stays, and so everything that uses it, and the name the author knows it by.
+          tokenSet(state, { type: 'token.set', tokenId: id, value });
+          state.tokens.custom.find((c) => c.id === id)!.origin = t.origin;
+          return;
+        }
         if (state.tokens.custom.length >= MAX_CUSTOM) refuse(`A project can have at most ${MAX_CUSTOM} of your own site styles.`);
         state.tokens.custom.push({
           id,
           label: newLabel.get(t.id) ?? t.label,
           group: t.group,
           value,
-          ...(t.description ? { description: t.description } : {})
+          ...(t.description ? { description: t.description } : {}),
+          ...(t.origin ? { origin: t.origin } : {})
         });
         tokenSet(state, { type: 'token.set', tokenId: id, value });
       }
@@ -506,7 +619,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       darkIds.set(`dark:${from}`, id);
       const own = () => {
         checkRefs(raw);
-        if (custom && !state.tokens.custom.some((t) => t.id === id)) refuse(`"${label}" was left out.`);
+        if (custom && !isIn(from)) refuse(`"${label}" was left out.`);
       };
       rest.push({
         key: `dark:${from}`,
@@ -554,7 +667,6 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     });
 
   // Each entry on its own, undone when refused; the refused tried again while a round lets any in.
-  const refusal = new Map<string, string>();
   const landed = new Set<string>();
   const attempt = (fn: () => void): string | null => {
     const before = structuredClone(state.tokens);
@@ -709,7 +821,10 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     ];
     for (const id of set) if (!given.has(id) && afterLight.has(id)) colorIds.add(id);
   }
-  const savedAs = new Map(added.flatMap((a) => (a.savedAs ? [[a.id, a.savedAs] as const] : [])));
+  const savedAs = new Map([
+    ...added.flatMap((a) => (a.savedAs ? [[a.id, a.savedAs] as const] : [])),
+    ...[...updated].flatMap((from) => (ids.get(from) === from ? [] : [[ids.get(from)!, from] as const]))
+  ]);
   const colors: PresetColor[] = [];
   for (const [id, after] of afterLight) {
     if (!colorIds.has(id)) continue;
@@ -748,10 +863,50 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     const after = state.tokens.elementDefaults?.[tag];
     if (!sameValue(before, after)) settings.push({ kind: 'elementDefault', tag, before, after });
   }
+  // The site's styles from the same places in an earlier file, as they were and as updating each would leave it.
+  const follow = (v: TokenValue, values: typeof afterLight): TokenValue | null => {
+    if (isLink(v)) return values.get(v.token)?.value ?? null;
+    if (isTextValue(v) && isLink(v.family)) return { ...v, family: (values.get(v.family.token)?.value ?? '') as string };
+    return v;
+  };
+  const matches: PresetMatch[] = [];
+  for (const t of styles.custom) {
+    const from = beforeTokens.custom.filter((c) => earlier.get(t.id)!.has(c.id));
+    const origin = readTokenOrigin(t.origin);
+    if (!from.length || !origin) continue;
+    const to = ids.get(t.id);
+    const raw = mode && Object.hasOwn(styles.darkOverrides ?? {}, t.id) ? styles.darkOverrides![t.id] : undefined;
+    matches.push({
+      id: t.id,
+      label: t.label,
+      group: t.group,
+      origin,
+      styles: from.map((c) => {
+        const own = beforeTokens.darkOverrides;
+        const was = own && Object.hasOwn(own, c.id) ? own[c.id] : undefined;
+        const dark = raw === undefined ? undefined : remap(raw);
+        return {
+          id: c.id,
+          label: c.label,
+          file: readTokenOrigin(c.origin)!.file,
+          before: beforeLight.get(c.id)?.value ?? null,
+          after: follow(asKept(state, t.group, updatedValue(c.value, remap(t.value))), afterLight),
+          ...(dark !== undefined && !sameValue(was, dark)
+            ? {
+                dark: { before: beforeDark?.get(c.id)?.value ?? null, after: follow(dark, afterDark ?? afterLight) }
+              }
+            : {})
+        };
+      }),
+      ...(updated.has(t.id) ? { to } : {}),
+      ...(reused.has(t.id) ? { here: state.tokens.custom.find((c) => c.id === to)?.label ?? t.label } : {})
+    });
+  }
   return {
     changes,
     colors,
     added,
+    matches,
     reused: styles.custom
       .filter((t) => reused.has(t.id))
       .map((t) => {
@@ -768,9 +923,9 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
 }
 
 /** What applying saved styles to `state` would do, worked out on a copy of its styles: `state` is left as it is. */
-export function previewStylePreset(state: ProjectState, styles: PresetStyles): PresetPlan {
+export function previewStylePreset(state: ProjectState, styles: PresetStyles, update: PresetUpdates = {}): PresetPlan {
   const work = { ...state, tokens: structuredClone(state.tokens) } as ProjectState;
-  return applyStylePreset(work, styles);
+  return applyStylePreset(work, styles, update);
 }
 
 /** A site's styles as a saved style keeps them (see shared/style-preset.ts). */

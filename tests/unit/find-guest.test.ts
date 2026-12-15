@@ -65,6 +65,30 @@ const heldIfPublished = (m: ContentMatch) =>
     : expect([m.blocked, m.hostOnly], m.field.entry!.entryId).toEqual([HOST_PUBLISHED_ENTRY, true]);
 
 describe('a collaborator’s Find and replace (#2189)', () => {
+  it('replaces a draft’s list rows for a collaborator, and leaves them to the host for a copy editor (#6407)', () => {
+    const s = applyOperations(withEntries(), [
+      {
+        type: 'collection.create',
+        collectionId: 'services',
+        name: 'Services',
+        fields: { card: { type: 'list', label: 'Card', fields: { value: { type: 'string', label: 'Value' } } } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'services',
+        entryId: 'en_leaks',
+        title: 'Leaks',
+        values: { card: [{ id: 'i_call', value: 'Call Harbour' }] }
+      }
+    ] as Parameters<typeof applyOperations>[1]).state;
+    const [m] = guestMatches(s, findContent(s, 'call harbour'), 'collaborator', null);
+    expect(m.blocked).toBeUndefined();
+    const ops = defaultBatch(s, [m], 'Call us');
+    expect(checkEditBatch('collaborator', { operations: ops }).ok).toBe(true);
+    const grant: CopyOnlyGrant = { props: copyEditableProps(s), paused: false };
+    expect(guestMatches(s, findContent(s, 'call harbour'), 'copy-editor', grant)[0].hostOnly).toBe(true);
+  });
+
   it('holds the site’s details, and replaces the rest, entries’ words too (#2187), in a batch the host accepts', () => {
     const s = withEntries();
     const found = findContent(s, 'Acme');

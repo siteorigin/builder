@@ -28,7 +28,7 @@ export const BOARD_SESSION_PREFIX = `${MEASURING_SESSION_PREFIX}board-`;
 
 /**
  * `scheme`: on a site with a dark palette, the palette the page shows. The frame's own color scheme is what the page's
- * prefers-color-scheme reads, as on the canvas (Canvas.tsx), whatever this computer's setting.
+ * prefers-color-scheme reads, as on the canvas (PageFrames.tsx), whatever this computer's setting.
  */
 export function measuringFrameStyle(width: number, scheme?: PaletteScheme): Record<string, string> {
   return {

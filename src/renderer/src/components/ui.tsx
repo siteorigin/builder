@@ -27,7 +27,7 @@ import {
 import { ContentLanguageContext, type ContentLanguage } from '../lib/content-language';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
-import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
 import {
   aiActivity,
   api,
@@ -450,6 +450,9 @@ export interface MenuItem {
   action?: string;
   separator?: boolean;
   heading?: string;
+  /** Rows that open beside this one (View as's roles): the row shows its name, and its current value in `label` or `hint`,
+   *  with a mark pointing where they open; they are drawn and chosen as the menu's own rows are. */
+  submenu?: MenuItem[];
   /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere.
    *  With `description`, the item's label wraps too: for a label that is a path whose end matters (a problems list). */
   wrap?: boolean;
@@ -614,19 +617,20 @@ export function Menu({
       }, 0);
     };
   }, [trigger]);
-  const keys = (() => {
+  /** Each row's key in one list of rows (the menu's own, or a submenu's). */
+  const keysOf = (list: MenuItem[]) => {
     const seen = new Map<string, number>();
-    return items.map((it) => {
+    return list.map((it) => {
       const base = it.id ?? (it.separator ? 'sep' : it.heading ? `h:${it.heading}` : `r:${it.label ?? ''}`);
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);
       return n ? `${base}#${n}` : base;
     });
-  })();
-  const keyOf = (_it: MenuItem, i: number) => keys[i];
-  // Element ids are by position (a key may hold spaces, which an id list would split); both ends move together.
-  const infoId = (_it: MenuItem, i: number) => `${idBase}-i${i}`;
-  const headId = (_it: MenuItem, i: number) => `${idBase}-h${i}`;
+  };
+  // Element ids are by position (a key may hold spaces, which an id list would split); both ends move together. A
+  // submenu's rows take a scope of their own, so its ids never collide with the menu's.
+  const infoId = (scope: string, i: number) => `${idBase}${scope}-i${i}`;
+  const headId = (scope: string, i: number) => `${idBase}${scope}-h${i}`;
   // The menu's description is its facts, each after the heading of its group (once), so "Needed by …" is heard as
   // what it is under "Not placed anywhere".
   const described = (() => {
@@ -634,10 +638,10 @@ export function Menu({
     let head: string | null = null;
     items.forEach((it, i) => {
       if (it.separator) head = null;
-      else if (it.heading) head = headId(it, i);
+      else if (it.heading) head = headId('', i);
       else if (it.info) {
         if (head) (ids.push(head), (head = null));
-        ids.push(infoId(it, i));
+        ids.push(infoId('', i));
       }
     });
     return ids.join(' ');
@@ -654,108 +658,141 @@ export function Menu({
     menuReturn.target = opener.current;
     it.onSelect?.();
   };
-  const body = items.map((it, i) =>
-    it.separator ? (
-      <DropdownMenu.Separator key={keyOf(it, i)} className="menu-sep" />
-    ) : it.heading ? (
-      <DropdownMenu.Label key={keyOf(it, i)} id={headId(it, i)} className={`menu-label${it.wrap ? ' wrap' : ''}`}>
-        {it.heading}
-        <span className="sr-only">.</span>
-      </DropdownMenu.Label>
-    ) : it.info ? (
-      // Not a menu item: nothing to choose, so the arrows and type-ahead pass it by. Its words reach a screen reader
-      // through the menu's description (below), as the facts of the menu rather than as a dimmed command, and stay
-      // readable as text for a reader that does not speak a menu's description.
-      <div key={keyOf(it, i)} id={infoId(it, i)} className="menu-info">
-        {lead && <span className="menu-lead" />}
-        <span className="menu-info-text">
-          <span className="grow">{it.label}</span>
-          {it.hint && (
-            <span className="hint">
-              <span className="sr-only">, </span>
-              {it.hint}
-            </span>
-          )}
-        </span>
-        <span className="sr-only">.</span>
-      </div>
-    ) : (
-      (() => {
-        const toggle = it.checked !== undefined && !!it.toggle;
-        const radio = it.checked !== undefined && !toggle;
-        const indicator = (
-          <DropdownMenu.ItemIndicator className="check">
-            <Check />
-          </DropdownMenu.ItemIndicator>
-        );
-        // An unavailable item stays in the arrow-key order (APG menu: disabled items are focusable, so the
-        // author can find what exists), but choosing it does nothing and leaves the menu open.
-        const props = {
-          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ` described${it.wrap ? ' wrap' : ''}` : ''}`,
-          'aria-disabled': it.disabled || undefined,
-          'data-external-link': it.external || undefined,
-          'aria-label': it.ariaLabel,
-          'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined,
-          textValue: it.label,
-          onSelect: (e: Event) => (it.disabled ? e.preventDefault() : choose(it))
-        };
-        const key = keyOf(it, i);
-        const inner = (
-          <>
-            {lead && <span className="menu-lead">{it.icon ?? (radio || toggle ? indicator : null)}</span>}
-            {it.description ? (
-              <span className="grow menu-text">
-                <span>
-                  {it.label}
-                  {it.marked && <span className="menu-dot" aria-hidden="true" />}
-                  {it.badge && <span className="badge menu-badge">{it.badge}</span>}
-                </span>
-                {/* A described row's shortcut sits on its label's line, so the line under them runs the row's width. */}
-                {it.shortcut && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
-                <span className="menu-desc" id={`${idBase}-d${i}`}>
-                  {it.description}
-                </span>
-              </span>
-            ) : (
-              <span className="grow">
-                {it.labelLanguage ? (
-                  <bdi className="directed-title" lang={it.labelLanguage.lang} dir={it.labelLanguage.dir}>
-                    {it.label}
-                  </bdi>
-                ) : (
-                  it.label
-                )}
-                {it.marked && <span className="menu-dot" aria-hidden="true" />}
-              </span>
-            )}
-            {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
+  /** One list of rows, the menu's own (scope '') or a submenu's, in their groups. */
+  const rows = (list: MenuItem[], scope: string): ReactNode[] => {
+    const keys = keysOf(list);
+    // One leading slot holds an item's icon or its check, so every label starts in the same column.
+    const listLead = list.some((it) => it.checked !== undefined || (it.icon && !it.info));
+    const body = list.map((it, i) =>
+      it.separator ? (
+        <DropdownMenu.Separator key={keys[i]} className="menu-sep" />
+      ) : it.heading ? (
+        <DropdownMenu.Label key={keys[i]} id={headId(scope, i)} className={`menu-label${it.wrap ? ' wrap' : ''}`}>
+          {it.heading}
+          <span className="sr-only">.</span>
+        </DropdownMenu.Label>
+      ) : it.info ? (
+        // Not a menu item: nothing to choose, so the arrows and type-ahead pass it by. Its words reach a screen reader
+        // through the menu's description (below), as the facts of the menu rather than as a dimmed command, and stay
+        // readable as text for a reader that does not speak a menu's description.
+        <div key={keys[i]} id={infoId(scope, i)} className="menu-info">
+          {listLead && <span className="menu-lead" />}
+          <span className="menu-info-text">
+            <span className="grow">{it.label}</span>
             {it.hint && (
-              <span className="hint" dir={it.hintDir}>
-                {it.hintDir ? ltrPath(it.hint) : it.hint}
+              <span className="hint">
+                <span className="sr-only">, </span>
+                {it.hint}
               </span>
             )}
-            {it.action && <span className="menu-action">{it.action}</span>}
-            {/* Written the Mac way (⌘D, ⌫) and named as this platform names the keys. */}
-            {it.shortcut && !it.description && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
-            {(radio || toggle) && it.icon && <span className="menu-trail">{indicator}</span>}
-          </>
-        );
-        return toggle ? (
-          <DropdownMenu.CheckboxItem key={key} checked={!!it.checked} {...props}>
-            {inner}
-          </DropdownMenu.CheckboxItem>
-        ) : radio ? (
-          <DropdownMenu.RadioItem key={key} value={String(i)} {...props}>
-            {inner}
-          </DropdownMenu.RadioItem>
-        ) : (
-          <DropdownMenu.Item key={key} {...props}>
-            {inner}
-          </DropdownMenu.Item>
-        );
-      })()
-    )
-  );
+          </span>
+          <span className="sr-only">.</span>
+        </div>
+      ) : it.submenu ? (
+        // A row that opens more rows beside it (APG menu: a menuitem with aria-haspopup, opened by the pointer, Enter, Space
+        // or the arrow that points the way the editor reads, and closed by the other arrow), its rows drawn as the menu's.
+        <DropdownMenu.Sub key={keys[i]}>
+          <DropdownMenu.SubTrigger className="menu-item menu-sub-trigger" textValue={it.label} aria-label={it.ariaLabel}>
+            {listLead && <span className="menu-lead">{it.icon}</span>}
+            <span className="grow">{it.label}</span>
+            {it.hint && <span className="hint">{it.hint}</span>}
+            <span className="menu-trail menu-sub-mark" aria-hidden="true">
+              <ChevronRight />
+            </span>
+          </DropdownMenu.SubTrigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.SubContent
+              className={`menu${it.submenu.some((r) => r.checked !== undefined || (r.icon && !r.info)) ? ' has-lead' : ''}`}
+              data-menu-owner={portalOwner}
+              aria-label={it.ariaLabel ?? it.label}
+              sideOffset={2}
+              alignOffset={-5}
+              collisionPadding={8}
+              loop
+            >
+              {rows(it.submenu, `${scope}s${i}`)}
+            </DropdownMenu.SubContent>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Sub>
+      ) : (
+        (() => {
+          const toggle = it.checked !== undefined && !!it.toggle;
+          const radio = it.checked !== undefined && !toggle;
+          const indicator = (
+            <DropdownMenu.ItemIndicator className="check">
+              <Check />
+            </DropdownMenu.ItemIndicator>
+          );
+          // An unavailable item stays in the arrow-key order (APG menu: disabled items are focusable, so the
+          // author can find what exists), but choosing it does nothing and leaves the menu open.
+          const props = {
+            className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ` described${it.wrap ? ' wrap' : ''}` : ''}`,
+            'aria-disabled': it.disabled || undefined,
+            'data-external-link': it.external || undefined,
+            'aria-label': it.ariaLabel,
+            'aria-describedby': it.ariaLabel && it.description ? `${idBase}${scope}-d${i}` : undefined,
+            textValue: it.label,
+            onSelect: (e: Event) => (it.disabled ? e.preventDefault() : choose(it))
+          };
+          const key = keys[i];
+          const inner = (
+            <>
+              {listLead && <span className="menu-lead">{it.icon ?? (radio || toggle ? indicator : null)}</span>}
+              {it.description ? (
+                <span className="grow menu-text">
+                  <span>
+                    {it.label}
+                    {it.marked && <span className="menu-dot" aria-hidden="true" />}
+                    {it.badge && <span className="badge menu-badge">{it.badge}</span>}
+                  </span>
+                  {/* A described row's shortcut sits on its label's line, so the line under them runs the row's width. */}
+                  {it.shortcut && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
+                  <span className="menu-desc" id={`${idBase}${scope}-d${i}`}>
+                    {it.description}
+                  </span>
+                </span>
+              ) : (
+                <span className="grow">
+                  {it.labelLanguage ? (
+                    <bdi className="directed-title" lang={it.labelLanguage.lang} dir={it.labelLanguage.dir}>
+                      {it.label}
+                    </bdi>
+                  ) : (
+                    it.label
+                  )}
+                  {it.marked && <span className="menu-dot" aria-hidden="true" />}
+                </span>
+              )}
+              {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
+              {it.hint && (
+                <span className="hint" dir={it.hintDir}>
+                  {it.hintDir ? ltrPath(it.hint) : it.hint}
+                </span>
+              )}
+              {it.action && <span className="menu-action">{it.action}</span>}
+              {/* Written the Mac way (⌘D, ⌫) and named as this platform names the keys. */}
+              {it.shortcut && !it.description && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
+              {(radio || toggle) && it.icon && <span className="menu-trail">{indicator}</span>}
+            </>
+          );
+          return toggle ? (
+            <DropdownMenu.CheckboxItem key={key} checked={!!it.checked} {...props}>
+              {inner}
+            </DropdownMenu.CheckboxItem>
+          ) : radio ? (
+            <DropdownMenu.RadioItem key={key} value={String(i)} {...props}>
+              {inner}
+            </DropdownMenu.RadioItem>
+          ) : (
+            <DropdownMenu.Item key={key} {...props}>
+              {inner}
+            </DropdownMenu.Item>
+          );
+        })()
+      )
+    );
+    return headedGroups(list, body, keys, (i) => headId(scope, i));
+  };
   // A sidebar menu is wider than the room beside its button: it shifts out over the canvas, never over the rail.
   const sidebar = trigger?.closest('.side-panel')?.getBoundingClientRect();
   return (
@@ -810,7 +847,7 @@ export function Menu({
             closeRef.current();
           }}
         >
-          {headedGroups(items, body, keys, (i) => headId(items[i], i))}
+          {rows(items, '')}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

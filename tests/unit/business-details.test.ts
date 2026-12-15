@@ -8,7 +8,11 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { generateLayout, generatePage } from '@generator/routes';
 import {
+  clearedHoursIn,
+  clearedHoursNote,
+  clearingHoursNote,
   detailPlaces,
   fillBusinessDetails,
   placeNote,
@@ -395,6 +399,99 @@ describe('the site’s business details on its pages', () => {
     s = apply(s, identity({ kind: 'Organization' }));
     expect(s.site.identity?.openingHours).toBeUndefined();
     expect(details(s)[3][0]).toBe(FLORIST_HOURS);
+  });
+
+  describe('clearing the last of the opening hours (#6528)', () => {
+    const NOTE = 'By appointment only. Email before coming to the studio.';
+    const WEEKDAYS = 'Monday to Friday, 9am – 5pm';
+    const noted = () => apply(business(), identity({ kind: 'LocalBusiness', hoursNote: NOTE }));
+    const hoursRow = (s: ProjectState) => details(s)[3][0];
+    const setHoursRow = (s: ProjectState, value: string) =>
+      apply(s, {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contactPage(s).id },
+        nodeId: contactSection(s).id,
+        prop: 'items',
+        value: rows(contactSection(s), 'items').map((r, i) => (i === 3 ? { ...r, value } : r))
+      } as EditOperation);
+
+    it('says which page keeps the old words, before and after, and how to have it follow again', () => {
+      const s0 = noted();
+      expect(clearingHoursNote(s0, 'hoursNote')).toBe(
+        `“Contact” will go on saying “${NOTE}” and stop following Site details. To change it too, press Escape to keep the note, enter the opening hours, then clear the note.`
+      );
+      expect(clearingHoursNote(s0, 'openingHours')).toBeUndefined();
+
+      let s = apply(s0, identity({ hoursNote: null }));
+      const cleared = clearedHoursIn(s0, s)!;
+      expect(cleared.hours).toBe(NOTE);
+      // Undone, nothing is left behind.
+      expect(clearedHoursNote(s0, cleared)).toBeUndefined();
+      expect(clearedHoursNote(s, cleared)).toBe(
+        `“Contact” still says “${NOTE}” and no longer follows Site details. Enter the new hours here and change that text to match them, and it follows again.`
+      );
+
+      s = apply(s, identity({ openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(hoursRow(s)).toBe(NOTE);
+      expect(clearedHoursNote(s, cleared)).toBe(
+        `“Contact” still says “${NOTE}” and no longer follows Site details. Change that text to “${WEEKDAYS}” there, and it follows again.`
+      );
+      s = setHoursRow(s, WEEKDAYS);
+      expect(clearedHoursNote(s, cleared)).toBeUndefined();
+      expect(hoursRow(apply(s, identity({ openingHours: ['Tu-Sa 10:00-16:00'] })))).toBe('Tuesday to Saturday, 10am – 4pm');
+    });
+
+    it('says nothing when the hours given first are followed, or part of them stays', () => {
+      const both = apply(noted(), identity({ openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(clearingHoursNote(both, 'hoursNote')).toBeUndefined();
+      expect(clearingHoursNote(both, 'openingHours')).toBeUndefined();
+      const s = apply(both, identity({ hoursNote: null }));
+      expect(hoursRow(s)).toBe(WEEKDAYS);
+      expect(clearedHoursIn(both, s)).toBeNull();
+      expect(clearedHoursIn(both, apply(both, identity({ openingHours: [] })))).toBeNull();
+    });
+
+    it('warns of a schedule with no note the same way', () => {
+      expect(clearingHoursNote(apply(business(), identity(FLORIST)), 'openingHours')).toBe(
+        `“Contact” will go on saying “${FLORIST_HOURS}” and stop following Site details. To change it too, press Escape to keep these hours, then type the new ones over them or add an hours note before clearing them.`
+      );
+    });
+
+    it('leaves out a text of the page’s own, and the sample, which the next hours replace', () => {
+      // Written on the page before the site came to say the same: the page's own.
+      const own = apply(setHoursRow(apply(business(), identity(FLORIST)), NOTE), identity({ openingHours: [], hoursNote: NOTE }));
+      expect(hoursRow(own)).toBe(NOTE);
+      expect(clearingHoursNote(own, 'hoursNote')).toBeUndefined();
+      expect(clearedHoursIn(own, apply(own, identity({ hoursNote: null })))).toBeNull();
+
+      // Another field given the same words after the clear never followed them: only the row that did is named.
+      const s0 = noted();
+      const cleared = clearedHoursIn(s0, apply(s0, identity({ hoursNote: null })))!;
+      expect(cleared.places).toHaveLength(1);
+      const moved = apply(setHoursRow(apply(s0, identity({ hoursNote: null })), 'Ask at the desk'), {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contactPage(s0).id },
+        nodeId: contactSection(s0).id,
+        prop: 'actionLabel',
+        value: NOTE
+      } as EditOperation);
+      expect(detailPlaces(moved, undefined, { openingHours: NOTE }).filter((p) => p.shows === 'site')).toHaveLength(1);
+      expect(clearedHoursNote(moved, cleared)).toBeUndefined();
+
+      const sample = apply(business(), identity({ kind: 'LocalBusiness', openingHours: ['Mo-Fr 09:00-17:00'] }));
+      expect(hoursRow(sample)).toBe(SAMPLE_CONTACT.hours);
+      expect(clearingHoursNote(sample, 'openingHours')).toBeUndefined();
+      const next = apply(sample, identity({ openingHours: [] }), identity({ hoursNote: NOTE }));
+      expect(hoursRow(next)).toBe(NOTE);
+    });
+
+    it('counts choosing another kind of publisher, which clears the hours', () => {
+      const s0 = apply(business(), identity(FLORIST));
+      const s = apply(s0, identity({ kind: 'Organization' }));
+      expect(clearedHoursNote(s, clearedHoursIn(s0, s)!)).toBe(
+        `“Contact” still says “${FLORIST_HOURS}” and no longer follows Site details. Edit the text there if it is out of date.`
+      );
+    });
   });
 
   it('keeps a value of the author’s own that the site’s detail comes to match, until the author edits it', () => {
@@ -916,6 +1013,42 @@ describe('the site’s business details on its pages', () => {
         .map((i) => i.value)
         .slice(0, 3)
     ).toEqual(['orders@fernfield.co.za', '+1 555 0134', SAMPLE_CONTACT.address]);
+  });
+});
+
+describe('the links a visitor gets from each way of giving an email address (#6362)', () => {
+  it('changes one contact method alone, or every sample through Site details, which leaves that method its own', () => {
+    const start = business();
+    const section = contactSection(start);
+    const method = rows(section, 'items').find((i) => i.value === SAMPLE_CONTACT.email)!;
+    /** Where the selected method, the section's button and the footer's email row each send a visitor. */
+    const visitor = (s: ProjectState) => {
+      const sent = (source: string, prop: string) => JSON.parse(new RegExp(`\\b${prop}=\\{(.*)\\}$`, 'm').exec(source)![1]);
+      const page = generatePage(s, contactPage(s), {});
+      const inFooter = sent(generateLayout(s, {}), 'contact') as { link?: { href: string } }[];
+      return {
+        method: (sent(page, 'items') as { id: string; link: { href: string } }[]).find((i) => i.id === method.id)!.link.href,
+        button: sent(page, 'actionLink').href as string,
+        footer: inFooter.find((i) => i.link?.href.startsWith('mailto:'))!.link!.href
+      };
+    };
+    // The Value alone, as typed: its link follows it.
+    const local = apply(start, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: contactPage(start).id },
+      nodeId: section.id,
+      prop: 'items',
+      itemId: method.id,
+      field: 'value',
+      value: 'visits@kloof.test'
+    });
+    const sample = `mailto:${SAMPLE_CONTACT.email}`;
+    expect(visitor(local)).toEqual({ method: 'mailto:visits@kloof.test', button: sample, footer: sample });
+
+    const wide = 'mailto:hello@kloof.test';
+    const given = identity({ email: 'hello@kloof.test' });
+    expect(visitor(apply(start, given))).toEqual({ method: wide, button: wide, footer: wide });
+    expect(visitor(apply(local, given))).toEqual({ method: 'mailto:visits@kloof.test', button: wide, footer: wide });
   });
 });
 

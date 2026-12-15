@@ -13,7 +13,7 @@ import { authoredRels, LINK_EVENT_ATTR } from './paste.js';
 let linkChecks = 0;
 /**
  * The anchors that make up one link: words with different marks are saved as one link each, shown as neighbouring
- * anchors to the same place with only spaces between them. Changing or removing the link takes all of them.
+ * anchors to the same place, touching. Changing or removing the link takes all of them.
  */
 function linkRun(anchor) {
   // Which marks an anchor's words carry: one link over words with the same marks is a single anchor, so two
@@ -44,8 +44,8 @@ function linkRun(anchor) {
     marks(n) !== marks(beside);
   const next = (n, dir) => {
     let m = dir < 0 ? n.previousSibling : n.nextSibling;
-    // The page's own markers (comments) and spaces sit between the parts of one link.
-    while (m && (m.nodeType === 8 || (m.nodeType === 3 && !m.nodeValue.trim()))) m = dir < 0 ? m.previousSibling : m.nextSibling;
+    // The page's own markers (comments) sit between the parts of one link; a space outside them parts two links.
+    while (m && (m.nodeType === 8 || (m.nodeType === 3 && !m.nodeValue))) m = dir < 0 ? m.previousSibling : m.nextSibling;
     return same(m, n) ? m : null;
   };
   let first = anchor;

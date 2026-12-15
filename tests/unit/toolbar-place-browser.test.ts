@@ -575,14 +575,14 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       'Rename project…',
       'Version history…',
       'Save version…',
-      'Lock design (Content mode)',
-      'Author',
-      'Content mode',
-      'Copy editor',
+      'View as: Author',
+      'Lock design…',
       'Close project'
     ]);
-    // It opens on Home with its house (#3313), not on the name its trigger shows: its one heading is View as's (#5206).
-    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('View as')]);
+    // It opens on Home with its house (#3313), not on the name its trigger shows, and every row is one line with no
+    // heading (#6138): View as's roles open beside their row.
+    expect(await page.locator('[role="menu"] .menu-label').count()).toBe(0);
+    expect(await page.locator('[role="menu"] .menu-desc').count()).toBe(0);
     expect(await page.locator('[role="menu"] [role^="menuitem"]').first().locator('.lucide-house').count()).toBe(1);
     await closeMenu();
     expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
@@ -836,17 +836,12 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       'Rename project…',
       'Version history…',
       'Save version…',
-      'Lock design (Content mode)',
-      'Author',
-      'Content mode',
-      'Copy editor',
+      'View as: Author',
+      'Lock design…',
       'Close project'
     ]);
     // Under the project's name, so they don't read as the app's.
-    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([
-      expect.stringContaining('Test Studio'),
-      expect.stringContaining('View as')
-    ]);
+    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
     const first = page.locator('[role="menu"] .menu-label + [role="menuitem"]');
     expect(await first.innerText()).toBe('Home');
     // Heard with the project's name too, as the arrow keys pass the heading over.
@@ -908,18 +903,26 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await dot().count()).toBe(0);
   });
 
-  it('locks the design from the Project menu, saying what that means, and shows it locked (#2897)', async () => {
-    const lock = () => page.locator('[role="menu"] [role="menuitemcheckbox"]', { hasText: 'Lock design (Content mode)' });
+  it('leads from Lock design… to the lock in Project settings, and says Locked when it is on (#2897, #6138)', async () => {
+    const lock = () => page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Lock design…' });
+    const where = () =>
+      page.evaluate(() => {
+        const st = (
+          globalThis as unknown as { __store: { getState: () => { leftTab: string; siteSettingsGroup: string } } }
+        ).__store.getState();
+        return [st.leftTab, st.siteSettingsGroup];
+      });
     await openMenu(projectMenu());
-    expect(await lock().getAttribute('aria-checked')).toBe('false');
-    expect(await lock().innerText()).toContain('Saves this restriction with the project. Words, pictures, SEO and posts stay editable.');
+    // A command, not a switch: choosing it changes nothing but where the author is.
+    expect(await page.locator('[role="menu"] [role="menuitemcheckbox"]').count()).toBe(0);
+    expect(await lock().locator('.hint').count()).toBe(0);
     await page.evaluate('window.calls.length = 0');
     await lock().click();
-    await expect
-      .poll(() => page.evaluate("window.calls.filter(([p]) => p === 'project.setEditingMode').map(([, ...a]) => a)"))
-      .toEqual([['w1', 'content']]);
-    // Locked, it shows checked: choosing it again asks before unlocking (setContentMode).
+    await expect.poll(where).toEqual(['site', 'project']);
+    expect(await page.evaluate("window.calls.filter(([p]) => p === 'project.setEditingMode').length")).toBe(0);
+    // Locked, the row says so, and is heard saying so.
     await set({
+      leftTab: 'pages',
       snapshot: {
         state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } },
         revision: 2,
@@ -929,23 +932,27 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       }
     });
     await openMenu(projectMenu());
-    expect(await lock().getAttribute('aria-checked')).toBe('true');
+    expect(await lock().locator('.hint').innerText()).toBe('Locked');
+    expect(await lock().getAttribute('aria-label')).toBe('Lock design…, locked');
     await closeMenu();
-    // A read-only project can't save it: the row waits, saying why.
-    await set({
-      snapshot: {
-        state,
-        revision: 3,
-        workspaceKey: 'w1',
-        conflicts: [],
-        history: { canUndo: false, canRedo: false },
-        readOnly: { reason: 'Opened read-only.' }
-      }
-    });
-    await openMenu(projectMenu());
-    expect(await lock().getAttribute('aria-disabled')).toBe('true');
-    expect(await lock().innerText()).toContain('Read-only');
   });
+
+  it('opens View as’s roles beside its row, one line each, with the role shown checked (#5206, #6138)', async () => {
+    await openMenu(projectMenu());
+    const row = page.locator('[role="menu"] [role="menuitem"][aria-haspopup="menu"]', { hasText: 'View as' });
+    expect(await row.innerText()).toContain('View as: Author');
+    await row.focus();
+    await page.keyboard.press('ArrowRight');
+    const roles = page.locator('[role="menu"][aria-label="View as: Author"] [role="menuitemradio"]');
+    await roles.first().waitFor();
+    expect((await roles.allInnerTexts()).map((t) => t.trim())).toEqual(['Author', 'Client', 'Copy editor']);
+    expect(
+      await page.locator('[role="menu"][aria-label="View as: Author"] [role="menuitemradio"][aria-checked="true"]').innerText()
+    ).toContain('Author');
+    expect(await page.locator('[role="menu"][aria-label="View as: Author"] .menu-desc').count()).toBe(0);
+    await page.keyboard.press('Escape');
+  });
+
   it('opens the Pages list and its Add page form from Add page…, and leaves it out in Content mode', async () => {
     await page.evaluate("window.__asked = 0; window.addEventListener('builder-add-page', () => window.__asked++)");
     await set({ leftTab: 'layers' });
@@ -1037,10 +1044,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
         'Rename project…',
         'Version history…',
         'Save version…',
-        'Lock design (Content mode)',
-        'Author',
-        'Content mode',
-        'Copy editor',
+        'View as: Author',
+        'Lock design…',
         'Close project'
       ]);
   });

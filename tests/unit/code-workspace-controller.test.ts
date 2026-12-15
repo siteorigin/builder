@@ -11,6 +11,7 @@ import type { ProjectCheckRun } from '@shared/code-workspace';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
 import { IPC } from '@shared/ipc-contract';
 import { partOf } from './controller-parts';
+import { mainSource } from './helpers/main-source';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
 // The project's setup trusted and its website tools set up, unless a test says otherwise: what a test run waits on.
@@ -169,8 +170,7 @@ describe('the code workspace in the controller', () => {
 
   it('asks code intelligence nothing while the website tools are set up, and gives no answer begun before they were (#4627)', async () => {
     const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
-    const lifecycle = (c as unknown as { lifecycle: { toolsWork: { running: number; begun: number }; changingTools(): () => void } })
-      .lifecycle;
+    const tools = (c as unknown as { tools: { toolsWork: { running: number; begun: number }; changingTools(): () => void } }).tools;
     const ok: CodeIntelReply = { ok: true, answer: { kind: 'diagnostics', diagnostics: [] } };
     let during: (() => void) | null = null;
     let stops = 0;
@@ -185,16 +185,16 @@ describe('the code workspace in the controller', () => {
     };
     const q: CodeIntelQuery = { kind: 'diagnostics', file: 'src/lib/util.ts' };
     // Being set up: what code intelligence was answering is stopped, and nothing is asked.
-    const done = lifecycle.changingTools();
+    const done = tools.changingTools();
     expect(stops).toBe(1);
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     expect(asked).toHaveLength(0);
     // Done: asked, with the setup it follows, so the worker builds again after each.
     done();
     expect(await c.codeIntel(opening, q)).toEqual(ok);
-    expect(asked.at(-1)!.project).toEqual({ dir, tools: lifecycle.toolsWork.begun });
+    expect(asked.at(-1)!.project).toEqual({ dir, tools: tools.toolsWork.begun });
     // Begun (and done) again while the question was being answered: what was read meanwhile is not given.
-    during = () => lifecycle.changingTools()();
+    during = () => tools.changingTools()();
     expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
     during = null;
     // The order is when the editor asked, counted before anything is checked.
@@ -491,7 +491,7 @@ describe('the code workspace in the controller', () => {
 describe('the code workspace’s IPC for new, renamed and deleted files (#1873)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const main = readFileSync('src/main/index.ts', 'utf8');
+  const main = mainSource();
   it.each([
     ['createCodeFile', 'controller.createCodeFile(opening, path)'],
     ['renameCodeFile', 'controller.renameCodeFile(opening, from, to, expectedHash)'],

@@ -58,6 +58,9 @@ const inventoryOf = (state: ThemeCatalogueView['state'], installed: readonly The
 
 const call = (inventory: DesignInventory, name: string, args: unknown) => runStartupDesignTool(name, JSON.stringify(args), inventory);
 
+// Fewer than three designs are recommended only with why (#5340): most cases here recommend one or two.
+const FEWER = 'No more fit.';
+
 function ok(outcome: ReturnType<typeof runStartupDesignTool>): any {
   if (!outcome.ok) throw new Error(`Expected success, got ${outcome.content.error.message}`);
   // The model reads it as JSON: whatever it holds has to survive that.
@@ -599,7 +602,7 @@ describe('search_designs and the catalogue’s ratings (#5566)', () => {
       JSON.stringify([
         ok(call(inventory, 'search_designs', { theme: 'tidal', limit: 12 })),
         ok(call(inventory, 'read_design', { themeId: 'tidal', kitId: 'tours' })),
-        ok(call(inventory, 'recommend_designs', { designs: [{ themeId: 'tidal', kitId: 'tours', rationale: 'Trips.' }] }))
+        ok(call(inventory, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'tidal', kitId: 'tours', rationale: 'Trips.' }] }))
       ]);
     expect(told(rated)).toBe(told(plain));
   });
@@ -666,7 +669,7 @@ describe('the catalogue out of reach', () => {
       'installed'
     ]);
     const [design] = ok(
-      call(stale, 'recommend_designs', { designs: [{ themeId: 'quill', kitId: 'magazine', rationale: 'Long reads.' }] })
+      call(stale, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'quill', kitId: 'magazine', rationale: 'Long reads.' }] })
     ).recommendations;
     expect(design).toMatchObject({ themeId: 'quill', availability: 'saved-only', version: '1.4.0' });
   });
@@ -681,7 +684,7 @@ describe('the catalogue out of reach', () => {
       expect(r.catalogue).toMatchObject({ state, canDownload: false });
       expect(r.catalogue.note).toMatch(/installed themes/);
       const refusal = failed(
-        call(inventory, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
+        call(inventory, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
       );
       expect(refusal.message).toMatch(/No theme "harbor" is on offer\. .*installed themes.* Themes on offer: foundation\./);
     }
@@ -702,6 +705,7 @@ describe('recommend_designs', () => {
     const harbor = index.themes.find((t) => t.id === 'harbor')!.releases[0];
     const r = ok(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'foundation', kitId: 'journal', rationale: 'A blog first, as the author asked.', suggestedSiteName: 'Paper Lanterns' },
           { themeId: 'harbor', kitId: 'restaurant', variation: 'night', rationale: 'A menu page, in a dark style.' }
@@ -739,6 +743,7 @@ describe('recommend_designs', () => {
   it('takes IDs in another case or by name, and a blank optional field as left out', () => {
     const r = ok(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [{ themeId: 'Harbor', kitId: 'Clinic', variation: 'NIGHT', rationale: ' Appointments first. ', suggestedSiteName: null }]
       })
     );
@@ -748,12 +753,16 @@ describe('recommend_designs', () => {
     ]);
     expect(r.recommendations[0]).not.toHaveProperty('suggestedSiteName');
     const blank = ok(
-      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'clinic', variation: '', rationale: 'Rooms.' }] })
+      call(fresh, 'recommend_designs', {
+        fewer: FEWER,
+        designs: [{ themeId: 'harbor', kitId: 'clinic', variation: '', rationale: 'Rooms.' }]
+      })
     );
     expect(blank.recommendations[0]).not.toHaveProperty('variation');
     // A kit by its name: Atlas's Software is `saas`.
     expect(
-      ok(call(fresh, 'recommend_designs', { designs: [{ themeId: 'atlas', kitId: 'Software', rationale: 'Pricing.' }] })).recommendations[0]
+      ok(call(fresh, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'atlas', kitId: 'Software', rationale: 'Pricing.' }] }))
+        .recommendations[0]
     ).toMatchObject({
       kitId: 'saas',
       kitName: 'Software'
@@ -776,7 +785,7 @@ describe('recommend_designs', () => {
     };
     const inventory = designInventory(catalogueView('fresh', [mixed]), [mixed]);
     const pick = (kitId: string) =>
-      call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId, rationale: 'Fits.' }] });
+      call(inventory, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'foundation', kitId, rationale: 'Fits.' }] });
     expect(ok(pick('BAKERY')).recommendations[0].kitId).toBe('bakery');
     expect(ok(pick('cafe')).recommendations[0].kitId).toBe('cafe');
     const shared = failed(pick('shop'));
@@ -786,19 +795,45 @@ describe('recommend_designs', () => {
     expect(shared.message).toContain('Kits with that name: shop-a, shop-b, shop-c.');
     // Styles the same way: by a name of their own, and by ID before another's name.
     const styled = (variation: string) =>
-      ok(call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'cafe', variation, rationale: 'Fits.' }] }))
-        .recommendations[0];
+      ok(
+        call(inventory, 'recommend_designs', {
+          fewer: FEWER,
+          designs: [{ themeId: 'foundation', kitId: 'cafe', variation, rationale: 'Fits.' }]
+        })
+      ).recommendations[0];
     expect(styled('ocean blue')).toMatchObject({ variation: 'sea', variationName: 'Ocean Blue' });
     expect(styled('DUSK')).toMatchObject({ variation: 'dusk', variationName: 'Evening' });
     expect(
       failed(
-        call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'cafe', variation: 'mist', rationale: 'Fits.' }] })
+        call(inventory, 'recommend_designs', {
+          fewer: FEWER,
+          designs: [{ themeId: 'foundation', kitId: 'cafe', variation: 'mist', rationale: 'Fits.' }]
+        })
       ).details.problems
     ).toEqual([{ path: ['designs', 0, 'variation'], reason: 'ambiguous-name', validIds: ['mist-a', 'mist-b'] }]);
   });
 
-  it('returns three designs, each its own, two of one kit in different styles among them', () => {
+  it('returns three designs, each its own kit, in the order given', () => {
     const r = ok(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'restaurant', variation: 'night', rationale: 'A menu, after dark.' },
+          { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+          { themeId: 'lumen', kitId: 'coffee', rationale: 'Beans.' }
+        ]
+      })
+    );
+    expect(r.recommendations.map((d: any) => [d.kitId, d.variation ?? null])).toEqual([
+      ['restaurant', 'night'],
+      ['bakery', null],
+      ['coffee', null]
+    ]);
+    expect(r.recommendations.map((d: any) => d.rationale)).toEqual(['A menu, after dark.', 'Bread.', 'Beans.']);
+    expect(r.catalogue).toEqual({ state: 'fresh', canDownload: true });
+  });
+
+  it('refuses a kit twice, in another style too: another style of the same pages is not another design', () => {
+    const e = failed(
       call(fresh, 'recommend_designs', {
         designs: [
           { themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' },
@@ -807,24 +842,23 @@ describe('recommend_designs', () => {
         ]
       })
     );
-    expect(r.recommendations.map((d: any) => [d.kitId, d.variation ?? null])).toEqual([
-      ['restaurant', null],
-      ['restaurant', 'night'],
-      ['coffee', null]
-    ]);
-    expect(r.recommendations.map((d: any) => d.rationale)).toEqual(['A menu.', 'A menu, after dark.', 'Beans.']);
-    expect(r.catalogue).toEqual({ state: 'fresh', canDownload: true });
+    expect(e.details.problems).toEqual([{ path: ['designs', 1], reason: 'duplicate' }]);
+    expect(e.message).toMatch(/^designs\[1\]: The same kit as designs\[0\]/);
   });
 
   it('takes the kit’s own style named as the kit’s own style', () => {
     // Harbor's Bakery is made in Night.
     const r = ok(
-      call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', variation: 'NIGHT', rationale: 'Bread.' }] })
+      call(fresh, 'recommend_designs', {
+        fewer: FEWER,
+        designs: [{ themeId: 'harbor', kitId: 'bakery', variation: 'NIGHT', rationale: 'Bread.' }]
+      })
     );
     expect(r.recommendations[0]).not.toHaveProperty('variation');
     expect(r.recommendations[0]).not.toHaveProperty('variationName');
     const twice = failed(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
           { themeId: 'harbor', kitId: 'bakery', variation: 'night', rationale: 'Bread again.' }
@@ -837,6 +871,7 @@ describe('recommend_designs', () => {
   it('refuses a theme, kit or style that isn’t on offer, each by its path, with what is', () => {
     const e = failed(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'aurora', kitId: 'cafe', rationale: 'Made up.' },
           { themeId: 'meadow', kitId: 'bistro', rationale: 'Made up.' },
@@ -858,6 +893,7 @@ describe('recommend_designs', () => {
     // A list of what is on offer is written out once, however many problems share it.
     const repeated = failed(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'quill', kitId: 'zine', rationale: 'Made up.' },
           { themeId: 'quill', kitId: 'blog', rationale: 'Made up.' }
@@ -876,14 +912,17 @@ describe('recommend_designs', () => {
 
   it('refuses a featured design no release on offer has any more, naming it as no longer offered', () => {
     // Harbor's Gallery is featured, but only its archived 1.3.0 has it.
-    const e = failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Featured.' }] }));
+    const e = failed(
+      call(fresh, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Featured.' }] })
+    );
     expect(e.details.problems).toEqual([expect.objectContaining({ path: ['designs', 0, 'kitId'], reason: 'retired-kit' })]);
     expect(e.message).toMatch(/Harbor 1\.4\.0 no longer offers the "gallery" kit, though the theme catalog still features it\./);
   });
 
-  it('recommends all or nothing, between one and three designs', () => {
+  it('recommends all or nothing, three or four designs, and fewer only saying why', () => {
     const e = failed(
       call(fresh, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
           { themeId: 'harbor', kitId: 'gallery', rationale: 'Featured.' }
@@ -891,21 +930,53 @@ describe('recommend_designs', () => {
       })
     );
     expect(e.code).toBe('VALIDATION_FAILED');
-    const four = Array.from({ length: 4 }, () => ({ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }));
-    expect(failed(call(fresh, 'recommend_designs', { designs: four }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
-    expect(failed(call(fresh, 'recommend_designs', { designs: [] }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    const five = Array.from({ length: 5 }, () => ({ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }));
+    expect(failed(call(fresh, 'recommend_designs', { fewer: FEWER, designs: five }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    const four = ok(
+      call(fresh, 'recommend_designs', {
+        designs: [
+          { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+          { themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' },
+          { themeId: 'lumen', kitId: 'coffee', rationale: 'Beans.' },
+          { themeId: 'quill', kitId: 'magazine', rationale: 'Long reads.' }
+        ]
+      })
+    );
+    expect(four.recommendations.map((d: any) => d.kitId)).toEqual(['bakery', 'restaurant', 'coffee', 'magazine']);
+    // Fewer than three while more designs are on offer is refused, to search wider or say why no more fit.
+    const two = [
+      { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
+      { themeId: 'lumen', kitId: 'coffee', rationale: 'Beans.' }
+    ];
+    const short = failed(call(fresh, 'recommend_designs', { designs: two }));
+    expect(short).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+    expect(short.details.problems).toEqual([{ path: ['designs'], reason: 'too-few' }]);
+    expect(short.message).toMatch(/Search wider/);
+    expect(ok(call(fresh, 'recommend_designs', { designs: two, fewer: 'Only two are bakeries or cafés.' })).recommendations).toHaveLength(
+      2
+    );
+    // A blank reason is one not given.
+    expect(failed(call(fresh, 'recommend_designs', { designs: two, fewer: '  ' })).details.problems).toEqual([
+      { path: ['designs'], reason: 'too-few' }
+    ]);
+    expect(failed(call(fresh, 'recommend_designs', { fewer: FEWER, designs: [] }))).toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect(
-      failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: '  ' }] })).message
+      failed(call(fresh, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: '  ' }] })).message
     ).toMatch(/^designs\[0\]\.rationale:/);
     expect(
-      failed(call(fresh, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread. '.repeat(41) }] }))
+      failed(
+        call(fresh, 'recommend_designs', {
+          fewer: FEWER,
+          designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread. '.repeat(41) }]
+        })
+      )
     ).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/^designs\[0\]\.rationale:/) });
   });
 
   // #5341: what the author said about the site goes with the project made from a design, so it is said once.
   describe('the site brief', () => {
     const bakery = [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }];
-    const outcome = (brief: unknown) => call(fresh, 'recommend_designs', { designs: bakery, brief });
+    const outcome = (brief: unknown) => call(fresh, 'recommend_designs', { fewer: FEWER, designs: bakery, brief });
 
     it('is given beside the recommendations, its spacing evened out, and never in what the model reads back', () => {
       const r = outcome({ purpose: '  A family   bakery in Leith ', audience: 'Neighbours', visitorGoal: 'Order a birthday cake' });
@@ -949,7 +1020,7 @@ describe('recommend_designs', () => {
     it('is asked for in the prompt and the tool definition', () => {
       expect(STARTUP_SYSTEM_PROMPT).toMatch(/brief/);
       const def = startupDesignToolDefinitions().find((d) => d.name === 'recommend_designs')!;
-      expect(Object.keys((def.parameters as { properties: object }).properties)).toEqual(['designs', 'brief']);
+      expect(Object.keys((def.parameters as { properties: object }).properties)).toEqual(['designs', 'fewer', 'brief']);
     });
   });
 });
@@ -975,6 +1046,7 @@ describe('the designs on offer, as the gallery offers them', () => {
     expect(ok(call(withOld, 'read_design', { themeId: 'harbor', kitId: 'cafe' })).design).toMatchObject({ version: '1.0.0' });
     const refusal = failed(
       call(withOld, 'recommend_designs', {
+        fewer: FEWER,
         designs: [
           { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' },
           { themeId: 'harbor', kitId: 'cafe', variation: 'night', rationale: 'Coffee.' }
@@ -986,18 +1058,22 @@ describe('the designs on offer, as the gallery offers them', () => {
     // The installed release has its own style, and never had Restaurant, which the catalogue features of 1.4.0.
     expect(
       ok(
-        call(withOld, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'cafe', variation: 'terracotta', rationale: 'Warm.' }] })
+        call(withOld, 'recommend_designs', {
+          fewer: FEWER,
+          designs: [{ themeId: 'harbor', kitId: 'cafe', variation: 'terracotta', rationale: 'Warm.' }]
+        })
       ).recommendations[0]
     ).toMatchObject({ variation: 'terracotta', availability: 'installed', version: '1.0.0', digest: 'e'.repeat(64) });
     expect(
-      failed(call(withOld, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' }] })).details
-        .problems[0].reason
+      failed(
+        call(withOld, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'restaurant', rationale: 'A menu.' }] })
+      ).details.problems[0].reason
     ).toBe('unknown-kit');
 
     // Removed, it is the catalogue's again: Bakery downloads from 1.4.0, and Gallery is still no longer offered.
     const without = designInventory(catalogueView('fresh', [foundation]), [foundation]);
     const [bakery] = ok(
-      call(without, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
+      call(without, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }] })
     ).recommendations;
     expect(bakery).toMatchObject({
       availability: 'download',
@@ -1005,8 +1081,8 @@ describe('the designs on offer, as the gallery offers them', () => {
       digest: index.themes.find((t) => t.id === 'harbor')!.releases[0].digest
     });
     expect(
-      failed(call(without, 'recommend_designs', { designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Art.' }] })).details
-        .problems[0].reason
+      failed(call(without, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'harbor', kitId: 'gallery', rationale: 'Art.' }] }))
+        .details.problems[0].reason
     ).toBe('retired-kit');
   });
 
@@ -1036,8 +1112,9 @@ describe('the designs on offer, as the gallery offers them', () => {
       'journal'
     ]);
     expect(
-      failed(call(inventory, 'recommend_designs', { designs: [{ themeId: 'foundation', kitId: 'studio', rationale: 'Work.' }] })).details
-        .problems[0].reason
+      failed(
+        call(inventory, 'recommend_designs', { fewer: FEWER, designs: [{ themeId: 'foundation', kitId: 'studio', rationale: 'Work.' }] })
+      ).details.problems[0].reason
     ).toBe('unknown-kit');
   });
 
@@ -1079,7 +1156,7 @@ describe('the tools and the prompt', () => {
     expect((tools[1].parameters as any).required).toEqual(['themeId', 'kitId']);
     const recommend = tools[2].parameters as any;
     expect(recommend.required).toEqual(['designs']);
-    expect(recommend.properties.designs).toMatchObject({ minItems: 1, maxItems: 3 });
+    expect(recommend.properties.designs).toMatchObject({ minItems: 1, maxItems: 4 });
     expect(recommend.properties.designs.items.required).toEqual(['themeId', 'kitId', 'rationale']);
     expect((tools[0].parameters as any).properties.siteType.enum).toEqual([
       'business',

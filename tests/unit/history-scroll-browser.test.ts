@@ -85,7 +85,9 @@ window.startRouter = () => {
     // Another onNavigate callback threw: SvelteKit stops, and the navigation never settles.
     if (ok === 'strand') return;
     draw();
-    restore(scroll);
+    // A page that turned SvelteKit's scroll handling off (disableScrollHandling) is left where it is.
+    if (window.scrollHandlingOff) window.restores.push({ to: scroll.y, at: Math.round(scrollY), behavior: 'off' });
+    else restore(scroll);
     fulfil();
   });
   addEventListener('pagehide', () => (positions[index] = { x: scrollX, y: scrollY }));
@@ -266,6 +268,100 @@ describe.skipIf(!browserInstalled)('Back and Forward on a smoothly scrolling sit
     expect(await frames()).toEqual([2500, 2500, 2500, 2500]);
     expect(await scrollBehavior()).toBe('smooth');
     expect(await inlineStyle()).toBe('');
+  });
+
+  it('puts the page back where the visitor left it on Back once content that loads after it has grown the page', async () => {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    // The page comes back short, as a list whose expanded results load after the page is put in place (#6431), its
+    // root a fixed height as some themes have it.
+    await page.evaluate(`document.documentElement.style.height = document.body.style.height = '100%'`);
+    await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = '100px'`);
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+    expect((await restores())[0]).toMatchObject({ to: 2500, at: 0 });
+    await page.evaluate(`new Promise((r) => setTimeout(r, 100))`);
+    await page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = ''`);
+    await expect.poll(scrollY).toBe(2500);
+    expect(await frames()).toEqual([2500, 2500, 2500, 2500]);
+    // The wait is over: the page growing again leaves it where the visitor is.
+    await scrollTo(300);
+    await page.evaluate(`document.getElementById('page').append(Object.assign(document.createElement('div'), { className: 'tall' }))`);
+    expect(await frames()).toEqual([300, 300, 300, 300]);
+  });
+
+  /** Back to the other page, which comes back short and is put in place, where it stops at its end. */
+  async function backShort(before = '') {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate(`${before}; for (const tall of document.querySelectorAll('.tall')) tall.style.height = '100px'`);
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+  }
+  const grow = () => page.evaluate(`for (const tall of document.querySelectorAll('.tall')) tall.style.height = ''`);
+
+  it.each([
+    ['scrolls it with the wheel', () => page.mouse.wheel(0, -50)],
+    ['moves through it with Tab', () => page.keyboard.press('Tab')]
+  ])('leaves the page where the visitor has it once the visitor %s', async (_how, move) => {
+    await backShort();
+    await page.mouse.move(100, 100);
+    await move();
+    await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+    const at = await scrollY();
+    await grow();
+    expect(await frames()).toEqual([at, at, at, at]);
+  });
+
+  it('stops waiting for the position at the next Back or Forward', async () => {
+    await backShort();
+    await page.evaluate('window.release = null; history.forward()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('window.release(false)');
+    await grow();
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('stops waiting for the position when a link leads to a section of the page', async () => {
+    await backShort();
+    // The browser's own popstate, which SvelteKit keeps no position for; the page is too short to move.
+    await page.evaluate("document.getElementById('to-section').click()");
+    await page.waitForFunction('location.hash === "#hours"');
+    const at = await scrollY();
+    await grow();
+    expect(await frames()).toEqual([at, at, at, at]);
+  });
+
+  it('leaves a page whose scroll handling was turned off where it is, though it ends there', async () => {
+    await backShort('window.scrollHandlingOff = true');
+    expect((await restores())[0]).toEqual({ to: 2500, at: 0, behavior: 'off' });
+    await grow();
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('leaves the page where the site itself scrolls it once SvelteKit has put it back', async () => {
+    // Asked for right after the router's restore, before the navigation has settled.
+    await backShort(
+      `window.restores.push = function (one) { Array.prototype.push.call(this, one); scrollTo({ top: 0, behavior: 'instant' }); }`
+    );
+    await grow();
+    expect(await frames()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('leaves a page that reached the position as it is when it grows later', async () => {
+    await scrollTo(2500);
+    await page.evaluate("document.getElementById('to-other').click()");
+    await page.evaluate('history.back()');
+    await page.waitForFunction('typeof window.release === "function"');
+    await page.evaluate('window.release(true)');
+    await page.waitForFunction('window.restores.length > 0');
+    await scrollTo(1000);
+    await page.evaluate(`document.getElementById('page').append(Object.assign(document.createElement('div'), { className: 'tall' }))`);
+    expect(await frames()).toEqual([1000, 1000, 1000, 1000]);
   });
 
   it.each([

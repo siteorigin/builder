@@ -660,12 +660,12 @@ describe('the Posts list', () => {
     expect(ids({ status: 'all' })).toEqual(['en_autumn', 'en_spring', 'en_winter']);
     expect(ids({ status: 'published' })).toEqual(['en_spring']);
     expect(ids({ status: 'drafts' })).toEqual(['en_autumn', 'en_winter']);
-    expect(ids({ grouping: cat('craft') })).toEqual(['en_autumn', 'en_spring']);
-    expect(ids({ grouping: cat('news') })).toEqual(['en_spring']);
-    expect(ids({ grouping: cat('craft'), status: 'drafts' })).toEqual(['en_autumn']);
-    expect(ids({ grouping: cat('craft') }, 'spring')).toEqual(['en_spring']);
-    expect(ids({ grouping: cat('news') }, 'autumn')).toEqual([]);
-    expect(ids({ grouping: cat('gone') })).toEqual([]);
+    expect(ids({ groupings: [cat('craft')] })).toEqual(['en_autumn', 'en_spring']);
+    expect(ids({ groupings: [cat('news')] })).toEqual(['en_spring']);
+    expect(ids({ groupings: [cat('craft')], status: 'drafts' })).toEqual(['en_autumn']);
+    expect(ids({ groupings: [cat('craft')] }, 'spring')).toEqual(['en_spring']);
+    expect(ids({ groupings: [cat('news')] }, 'autumn')).toEqual([]);
+    expect(ids({ groupings: [cat('gone')] })).toEqual([]);
     expect(postCounts(c)).toEqual({ all: 3, published: 1, scheduled: 0, drafts: 2 });
   });
 
@@ -837,10 +837,12 @@ describe('the Posts list', () => {
       'en_bowls'
     ]);
     // Narrowed to a term of the collection's own grouping, together with its words.
-    expect(postRows(c, '', 'newest', { grouping: { taxonomyId: 'level', termId: 'advanced' } }).map((r) => r.id)).toEqual(['en_vases']);
-    expect(postRows(c, 'ws-', 'newest', { grouping: { taxonomyId: 'level', termId: 'beginner' } }).map((r) => r.id)).toEqual(['en_bowls']);
+    expect(postRows(c, '', 'newest', { groupings: [{ taxonomyId: 'level', termId: 'advanced' }] }).map((r) => r.id)).toEqual(['en_vases']);
+    expect(postRows(c, 'ws-', 'newest', { groupings: [{ taxonomyId: 'level', termId: 'beginner' }] }).map((r) => r.id)).toEqual([
+      'en_bowls'
+    ]);
     // The same term ID in another grouping is another term.
-    expect(postRows(c, '', 'newest', { grouping: { taxonomyId: 'tags', termId: 'advanced' } }).map((r) => r.id)).toEqual([]);
+    expect(postRows(c, '', 'newest', { groupings: [{ taxonomyId: 'tags', termId: 'advanced' }] }).map((r) => r.id)).toEqual([]);
   });
 
   it('creates the blog with the first post, and puts later ones in the collection shown', () => {

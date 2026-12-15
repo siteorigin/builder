@@ -797,12 +797,17 @@ describe('the Business starter’s copy and photos', () => {
       samples(s, 'SAMPLE_STARTER_COPY').some((d) => placeOf(d)?.kind === 'pageSeo' && (placeOf(d) as { pageId: string }).pageId === about)
     ).toBe(true);
     expect(samples(s).some((d) => /“Alder Studio designs homes/.test(d.message))).toBe(true);
-    // A sentence written with the site's new name is the author's own, and "Contact anything." is never the starter's
-    // "Contact Alder Studio.".
+    // The same section copy with the old name found and replaced by the new one is still the starter's (#6375).
+    const replaced: ProjectState = {
+      ...(JSON.parse(JSON.stringify(s).split('Alder Studio').join('Birch & Co')) as ProjectState),
+      manifest: s.manifest
+    };
+    expect(samples(replaced).some((d) => /“Birch & Co designs homes/.test(d.message))).toBe(true);
+    // Words of the author's own are theirs, and "Contact anything." is never the starter's "Contact Alder Studio.".
     const contact = s.site.pageOrder[2];
     s = run(
       s,
-      { type: 'page.update', pageId: about, description: 'Meet the team behind Birch & Co.' },
+      { type: 'page.update', pageId: about, description: 'The people who make our spaces.' },
       { type: 'page.update', pageId: contact, description: 'Contact us today.' }
     );
     const pages = samples(s, 'SAMPLE_STARTER_COPY').flatMap((d) =>
@@ -819,6 +824,32 @@ describe('the Business starter’s copy and photos', () => {
         })
       )
     ).toEqual([]);
+  });
+
+  it('names the starter’s copy rewritten with the site’s new name, as the handed-over project does (#6375)', () => {
+    // A rebrand: the site renamed, and every other mention of the old name found and replaced, the starter's search
+    // descriptions included, with the rest of each sentence left as the starter wrote it.
+    const made = run(createStarterState('studio', 'Kloof House', false), { type: 'site.update', name: 'Fold & Field Interiors' });
+    const renamed: ProjectState = {
+      ...(JSON.parse(JSON.stringify(made).split('Kloof House').join('Fold & Field Interiors')) as ProjectState),
+      manifest: made.manifest
+    };
+    expect(renamed.manifest.starterSiteName).toBe('Kloof House');
+    const work = renamed.site.pageOrder.find((id) => renamed.pages[id].title === 'Work')!;
+    expect(renamed.pages[work].seo.description).toBe('Selected projects by Fold & Field Interiors.');
+    const described = samples(renamed, 'SAMPLE_STARTER_COPY').flatMap((d) =>
+      placeOf(d)?.kind === 'pageSeo' ? [renamed.pages[(placeOf(d) as { pageId: string }).pageId].title] : []
+    );
+    expect(described.sort()).toEqual(['About', 'Contact', 'Process', 'Work']);
+    expect(samples(renamed, 'SAMPLE_STARTER_COPY').some((d) => placeOf(d)?.kind === 'site')).toBe(true);
+    const named = (s: ProjectState) =>
+      samples(s)
+        .map((d) => d.message)
+        .sort();
+    // The export names the starter after the site once nothing handed over says the old name (#2755): the same
+    // sample content is left on either side of the handover.
+    const handed = { ...renamed, manifest: { ...renamed.manifest, starterSiteName: 'Fold & Field Interiors' } };
+    expect(named(renamed)).toEqual(named(handed));
   });
 
   it('never names a sample contact detail, which the export reviews, however it is written', () => {

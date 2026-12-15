@@ -253,11 +253,11 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     // Saved as its own step, then taken back and brought back again.
     await expect.poll(saved).toContain('three four');
     // The writer's Undo and Redo are the keys (the app header's buttons run the same).
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(count).toBe('2 words, 1 min read');
     expect(await page.locator('#writer .post-body').textContent()).toBe('One two');
     expect(await saved()).not.toContain('three');
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press('Meta+Shift+z');
     await expect.poll(count).toBe('4 words, 1 min read');
     // A paste of several paragraphs, on a line of its own.
     await caretAtEnd();
@@ -326,9 +326,9 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.keyboard.press('Backspace');
     await expect.poll(prompt).toBe(PROMPT);
     await expect.poll(saved).toBe('[]');
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(prompt).toBe('');
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press('Meta+Shift+z');
     await expect.poll(prompt).toBe(PROMPT);
     await page.keyboard.type('Again');
     await expect.poll(prompt).toBe('');
@@ -419,12 +419,12 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
       '<blockquote>A five-gallon pot</blockquote><p>Read our soil guide.</p>'
     );
     // Undo takes back the words typed after it, then puts the quote's line back.
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(saved).toBe(JSON.stringify(quote));
-    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Meta+z');
     await expect.poll(saved).toContain('A five-gallon pot\\n');
     // And Redo takes it off again.
-    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press('Meta+Shift+z');
     await expect.poll(saved).toBe(JSON.stringify(quote));
     // Words of the quote made italic, from the key, light it.
     await page.evaluate(`{
@@ -435,7 +435,7 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     }`);
-    await page.keyboard.press('ControlOrMeta+i');
+    await page.keyboard.press('Meta+i');
     await expect.poll(async () => JSON.parse(await saved())[0].spans).toContainEqual({ text: 'five', em: true });
     await expect.poll(() => italic.getAttribute('aria-pressed')).toBe('true');
     // The toolbar's button takes it off again.

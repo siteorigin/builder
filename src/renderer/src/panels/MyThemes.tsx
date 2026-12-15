@@ -18,6 +18,7 @@ import { useOffline } from '../lib/connection';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
 import { catalogueInstalls } from '../lib/catalogue-install-runs';
 import { installedReleaseOffers, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { useCataloguePreviews, withPreviews } from '../lib/catalogue-previews';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import {
   catalogueNotice,
@@ -91,8 +92,10 @@ function ThemeRow({
 }) {
   const kit = theme.siteKits?.find((k) => k.id === theme.defaults?.siteKit) ?? theme.siteKits?.[0];
   // Its default kit's Home as the catalogue pictures its release (#4990), each of the kit's pages a click away.
-  const covers = defaultKitCovers(theme, offers);
   const [inspecting, setInspecting] = useState(false);
+  // Its other pages are listed apart from the catalogue's index (#5877), and read once they are looked at.
+  const previews = useCataloguePreviews(offers?.previews?.sha256, inspecting);
+  const covers = defaultKitCovers(theme, withPreviews(offers, previews));
   // The catalogue's pictures can go while the pages are open (it expired, or lists a release without them): the dialog
   // closes with them, rather than opening again by itself once they are back.
   const pictured = !!covers;
@@ -227,6 +230,7 @@ function ThemeRow({
           name={covers.kit.name}
           subtitle={`A site kit of the ${theme.name} theme`}
           pages={covers.pages}
+          previews={previews}
           variation={installedVariation(theme, covers.kit.variation)}
           onClose={() => setInspecting(false)}
         />

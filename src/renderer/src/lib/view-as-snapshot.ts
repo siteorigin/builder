@@ -124,6 +124,7 @@ function copyEditorSnapshot(raw: ProjectSnapshot, view: ViewAs): ProjectSnapshot
     // The host's alone, as a guest's snapshot leaves them out (remoteSnapshot): its files' conflicts and recovery, where
     // its pictures are used, and what it published and exported, and the versions it saved.
     recoveryNotes: [],
+    repairFolders: undefined,
     conflicts: [],
     assetUsage: {},
     missingAssets: [],

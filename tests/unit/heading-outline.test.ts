@@ -25,7 +25,20 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, levelField, pageOutline, selectionPlace, warningPreset } from '@shared/outline';
+import {
+  atSetting,
+  groupAdvice,
+  groupItems,
+  groupRule,
+  headingLevelOps,
+  headingTarget,
+  headingWords,
+  levelField,
+  pageOutline,
+  selectionGroup,
+  selectionPlace,
+  warningPreset
+} from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -900,6 +913,116 @@ describe('a release section’s item titles under its heading (#2884)', () => {
       props: { heading: 'Shapes', headingLevel: 'h1', steps: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
     });
     expect(rows(s, pageId)).toEqual([[1, 'Shapes']]);
+  });
+});
+
+describe('a section setting that chooses several headings’ levels together (#6256)', () => {
+  const cards = [
+    { id: 'piano', title: 'Piano lessons', description: 'Mondays.' },
+    { id: 'guitar', title: 'Guitar club', description: 'Thursdays.' },
+    { id: 'singing', title: 'Singing circle', description: 'Sundays.' }
+  ];
+  /** An About page titled "About" with a Services grid after it, as the issue's page has. */
+  const withGrid = (props: Record<string, unknown>) => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { items: cards, ...props } }
+    ]).state;
+    return { s: r, pageId: about.id, grid: r.pages[about.id].rootIds[1] };
+  };
+
+  it('groups an untitled section’s card titles under its Heading level, and leads a flagged one there', () => {
+    const { s, pageId, grid } = withGrid({ heading: '', headingLevel: 'h2' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    expect(Object.keys(outline.groups)).toHaveLength(1);
+    expect(g).toMatchObject({ nodeId: grid, prop: 'headingLevel', level: 2, noun: 'card title' });
+    expect(g.own).toBeUndefined();
+    const titles = outline.rows.filter((r) => r.heading.levelFromSection);
+    expect(titles.map((r) => r.heading.text)).toEqual(['Piano lessons', 'Guitar club', 'Singing circle']);
+    expect(g.items).toEqual(titles.map((r) => r.key));
+    expect(titles.every((r) => r.group === g.key && r.sharedLevel)).toBe(true);
+    const piano = titles[0];
+    // The skip is fixed at the section, never with a one-click change to one title.
+    expect(piano.skip).toBeDefined();
+    expect(piano.fix).toBeUndefined();
+    expect(levelField(s, piano.heading)).toEqual({
+      owner: { kind: 'page', id: pageId },
+      nodeId: grid,
+      prop: 'headingLevel',
+      label: 'Heading level'
+    });
+    expect(groupAdvice(outline, g)).toMatchObject({ row: { key: piano.key }, level: 1, items: 2 });
+    expect(groupItems(g)).toBe('all 3 card titles');
+    expect(groupRule(g)).toBe('With no heading of its own, only its card titles show, one level below the level chosen here.');
+  });
+
+  it('advises the level that settles it, and nothing once it is settled', () => {
+    const { s, pageId, grid } = withGrid({ heading: '', headingLevel: 'h2' });
+    const settled = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: grid, prop: 'headingLevel', value: 'h1' }
+    ]).state;
+    const outline = pageOutline(settled, pageId);
+    const [g] = Object.values(outline.groups);
+    expect(g.level).toBe(1);
+    expect(groupAdvice(outline, g)).toBeNull();
+    expect(outline.rows.filter((r) => r.heading.levelFromSection).map((r) => r.heading.level)).toEqual([2, 2, 2]);
+  });
+
+  it('counts a titled section’s own heading in its group, with no silent fix when it is a second title', () => {
+    const { s, pageId } = withGrid({ heading: 'Choose an instrument', headingLevel: 'h1' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    const own = outline.rows.find((r) => r.key === g.own)!;
+    expect(own.heading.text).toBe('Choose an instrument');
+    expect(own.group).toBe(g.key);
+    expect(own.extraTitle).toBe(true);
+    // Lowering it moves every card title too, so it is never a one-click fix on its row.
+    expect(own.fix).toBeUndefined();
+    expect(groupAdvice(outline, g)).toMatchObject({ row: { key: own.key }, level: 2, items: 3 });
+    expect(groupRule(g)).toBe('Its card titles sit one level below its heading.');
+  });
+
+  it('says where the levels stop: Heading 6 for the titles at Heading 5, and for both at Heading 6', () => {
+    const at5 = withGrid({ heading: 'Choose an instrument', headingLevel: 'h5' });
+    const [five] = Object.values(pageOutline(at5.s, at5.pageId).groups);
+    expect(groupRule(five)).toBe('Its card titles are Heading 6, the lowest level, so choosing Heading 6 here leaves them there.');
+    const at6 = withGrid({ heading: 'Choose an instrument', headingLevel: 'h6' });
+    const [six] = Object.values(pageOutline(at6.s, at6.pageId).groups);
+    expect(groupRule(six)).toBe('Heading 6 is the lowest level, so its card titles are Heading 6 too.');
+  });
+
+  it('speaks of one card title as one', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'features.grid',
+        props: { heading: '', headingLevel: 'h1', items: [cards[0]] }
+      }
+    ]).state;
+    const [g] = Object.values(pageOutline(r, about.id).groups);
+    expect(groupItems(g)).toBe('its card title');
+    expect(groupRule(g)).toBe('With no heading of its own, only its card title shows, one level below the level chosen here.');
+  });
+
+  it('knows the section from its placement, a card title in it, or neither', () => {
+    const { s, pageId, grid } = withGrid({ heading: 'Choose an instrument', headingLevel: 'h2' });
+    const outline = pageOutline(s, pageId);
+    const [g] = Object.values(outline.groups);
+    const section = { owner: { kind: 'page' as const, id: pageId }, instancePath: [], nodeId: grid };
+    const guitar = outline.rows.find((r) => r.heading.text === 'Guitar club')!;
+    const title = headingTarget(s, guitar.heading);
+    expect(selectionGroup(outline, section)).toBe(g);
+    expect(atSetting(g, section)).toBe(true);
+    expect(selectionGroup(outline, title)).toBe(g);
+    expect(atSetting(g, title)).toBe(false);
+    expect(selectionGroup(outline, { owner: { kind: 'page', id: pageId }, instancePath: [], nodeId: 'n_title' })).toBeNull();
   });
 });
 
@@ -2245,6 +2368,110 @@ describe('collection layouts (#2305)', () => {
     expect(headingWarnings(s)).toEqual([]);
   });
 
+  /** The team's entry layout made of placed sections alone, given the entry's fields. */
+  function placed(...sections: Array<{ componentId: string; props: Record<string, unknown> }>) {
+    const { s, layout } = team();
+    layout.rootIds = [];
+    layout.nodes = {};
+    const r = applyOperations(
+      s,
+      sections.map(({ componentId }) => ({ type: 'node.insert' as const, owner: template, componentId, props: {} }))
+    ).state;
+    const { rootIds: ids, nodes } = r.collections.team.settings.template!;
+    sections.forEach((x, i) => Object.assign((nodes[ids[i]] as InstanceNode).props, x.props));
+    return { s: r, ids, nodes };
+  }
+  const TITLE = { $entry: 'title' };
+  const listed = (s: ProjectState) => pageOutline(s, template).rows.map((r) => [r.heading.level, r.heading.text, r.heading.field]);
+
+  it('lists the entry title a placed section shows as its Heading 1, by its field (#6445)', () => {
+    const { s, ids } = placed({ componentId: 'intro.page', props: { heading: TITLE, headingLevel: 'h1' } });
+    const outline = pageOutline(s, template);
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+    expect(headingWords(outline.rows[0].heading)).toBe('Entry’s title');
+    expect(outline.rows[0].title).toBe(true);
+    expect(outline.review).toMatchObject({ missingTitle: false, extraTitles: false, skips: [] });
+    // Its level is the placement's choice, and selecting it selects the section's heading.
+    expect(outline.rows[0].heading).toMatchObject({ nodeId: ids[0], levelSource: { kind: 'prop', prop: 'headingLevel' } });
+    expect(headingTarget(s, outline.rows[0].heading)).toMatchObject({ owner: template, instancePath: [ids[0]], partId: 'heading' });
+    // An entry fills it in: neither a missing title nor an empty heading.
+    expect(validateState(s).filter((d) => /HEADING/.test(d.code))).toEqual([]);
+    // The issue's gallery, whose pictures the entry gives too.
+    const pictures = { $entry: 'field.pictures' };
+    expect(listed(placed({ componentId: 'media.gallery', props: { heading: TITLE, headingLevel: 'h1', images: pictures } }).s)).toEqual([
+      [1, '', 'Title']
+    ]);
+    // Without any entry to sample, it is listed all the same.
+    s.collections.team.entries = {};
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+  });
+
+  it('leaves out a placed section’s heading that has no words or is hidden (#6445)', () => {
+    const { s, ids, nodes } = placed({ componentId: 'intro.page', props: { heading: '', headingLevel: 'h1' } });
+    expect(listed(s)).toEqual([]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+    const intro = nodes[ids[0]] as InstanceNode;
+    intro.props.heading = TITLE as never;
+    expect(listed(s)).toEqual([[1, '', 'Title']]);
+    intro.overrides = { heading: { base: { hidden: true } } };
+    expect(listed(s)).toEqual([]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
+  it('reads the entry’s fields given to a menu or schedule, whose code shows its heading, and one inside another design (#6445)', () => {
+    for (const componentId of ['pricing.menu', 'content.schedule']) {
+      const { s, ids, nodes } = placed({ componentId, props: { heading: { $entry: 'field.role' }, headingLevel: 'h1' } });
+      expect(listed(s)[0]).toEqual([1, '', 'Role']);
+      (nodes[ids[0]] as InstanceNode).overrides = { heading: { base: { hidden: true } } };
+      expect(listed(s).filter(([, , field]) => field)).toEqual([]);
+    }
+
+    const around = placed();
+    const inner = designOf(around.s, INTRO);
+    const outer = projectDef(around.s, 'test.around', { name: P.str('Name', '') }, [
+      { id: 'root', kind: 'element', tag: 'div', children: ['n_in'] } as GraphNode,
+      {
+        id: 'n_in',
+        kind: 'instance',
+        definitionId: inner.id,
+        props: { heading: { $prop: 'name' }, headingLevel: 'h1' }
+      } as unknown as GraphNode
+    ]);
+    around.nodes.n_out = { id: 'n_out', kind: 'instance', definitionId: outer.id, props: { name: TITLE } } as unknown as GraphNode;
+    around.ids.push('n_out');
+    expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    // Inside a frame that shows only with a picture, which an entry may lack, it is not known to show.
+    outer.properties.photo = P.image('Photo');
+    outer.tree!.nodes.root.when = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'featuredImage' } as never;
+    expect(listed(around.s)).toEqual([]);
+    // Inside one shown only without words the entry may lack, it may show; without the title, which each has, it never does.
+    outer.properties.photo = P.str('Summary', '');
+    delete outer.tree!.nodes.root.when;
+    outer.tree!.nodes.root.unless = { $prop: 'photo' };
+    (around.nodes.n_out as InstanceNode).props.photo = { $entry: 'excerpt' } as never;
+    expect(listed(around.s)).toEqual([[1, '', 'Title']]);
+    (around.nodes.n_out as InstanceNode).props.photo = TITLE as never;
+    expect(listed(around.s)).toEqual([]);
+  });
+
+  it('judges no level across the entry’s own text given to a placed section (#6445)', () => {
+    const { s, ids, nodes } = placed({ componentId: 'intro.page', props: { heading: TITLE, headingLevel: 'h1' } });
+    const text = designOf(s, TEXT);
+    nodes.n_text = {
+      id: 'n_text',
+      kind: 'instance',
+      definitionId: text.id,
+      props: { heading: '', body: { $entry: 'body' } }
+    } as unknown as GraphNode;
+    nodes.n_after = heading('n_after', 'h3', 'More from the team');
+    ids.push('n_text', 'n_after');
+    expect(headingWarnings(s)).toEqual([]);
+    // With words of its own there, the step is judged.
+    (nodes.n_text as InstanceNode).props.body = [{ type: 'p', spans: [{ text: 'Words' }] }] as never;
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_after']]);
+  });
+
   it('warns when an entry layout has no Heading 1, two of them, or skips a level, and leads to the heading', () => {
     const missing = team();
     (missing.layout.nodes[missing.title] as TextNode).tag = 'h2';
@@ -2587,5 +2814,82 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
       expect(rows(s, pageId)).toEqual([]);
       expect(headingWarnings(s)).toEqual([]);
     });
+  });
+});
+
+describe('another theme’s code section with a heading level the outline cannot read (#6444)', () => {
+  /**
+   * A contact form of another theme: Foundation's under another pack, with its own markup, so nothing here can read
+   * which level its code renders its heading at, whatever level its placement chooses.
+   */
+  function otherForm(props: Record<string, unknown>, componentId = 'contact.form', around: Array<Partial<TextNode> & { id: string }> = []) {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    withHeadings(s, contact.id, around);
+    const foundation = getTheme('foundation').components.find((c) => c.componentId === componentId)!;
+    const id = `other.${componentId}`;
+    s.components[id] = {
+      ...structuredClone(foundation),
+      id,
+      source: `${String(foundation.source)}\n<!-- the other theme's own markup -->`,
+      provenance: { ...foundation.provenance!, pack: 'other' }
+    };
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        definitionId: id,
+        index: around.length ? 1 : undefined,
+        props: { heading: 'Tea first, then the camera', ...props }
+      }
+    ]);
+    return { s: r.state, pageId: contact.id };
+  }
+
+  it('lists no guessed level and asks for no extra title where the form chooses Heading 1', () => {
+    const { s, pageId } = otherForm({ headingLevel: 'h1' });
+    expect(rows(s, pageId)).toEqual([]);
+    const outline = pageOutline(s, pageId);
+    expect(outline.uninspected).toBe(true);
+    expect(outline.review.missingTitle).toBe(false);
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('keeps no guessed level at any other level either', () => {
+    for (const headingLevel of ['h2', 'h3']) {
+      const { s, pageId } = otherForm({ headingLevel });
+      expect(rows(s, pageId)).toEqual([]);
+      expect(pageOutline(s, pageId)).toMatchObject({ uninspected: true, review: { missingTitle: false } });
+    }
+  });
+
+  it('finds no skipped level across it', () => {
+    // The page's title, the form (whose own Heading 2 is not read here), then a Heading 3 below it.
+    const { s, pageId } = otherForm({ headingLevel: 'h2' }, 'contact.form', [
+      { id: 'n_title', tag: 'h1', text: 'Contact' },
+      { id: 'n_after', tag: 'h3', text: 'Where to find us' }
+    ]);
+    expect(rows(s, pageId)).toEqual([
+      [1, 'Contact'],
+      [3, 'Where to find us']
+    ]);
+    expect(pageOutline(s, pageId).review.skips).toEqual([]);
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
+  it('keeps the exact level of Foundation’s own form', () => {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    withHeadings(s, contact.id, []);
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: contact.id },
+        componentId: 'contact.form',
+        props: { heading: 'Tea first, then the camera', headingLevel: 'h3' }
+      }
+    ]).state;
+    expect(rows(r, contact.id)).toEqual([[3, 'Tea first, then the camera']]);
+    expect(pageOutline(r, contact.id)).toMatchObject({ uninspected: false, review: { missingTitle: true } });
   });
 });

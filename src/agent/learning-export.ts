@@ -348,7 +348,7 @@ type Line = { no: number; record: Rec };
 type Rec = Record<string, unknown> & { type: string; conversationId: string };
 
 const OK_OUTCOMES = new Set(['completed', 'no-changes']);
-/** The final checks' build line when the run passed it (orchestrator.ts buildChecks). */
+/** The final checks' build line when the run passed it (orchestrator-checks.ts buildChecks). */
 const BUILT_CLEAN = 'All components build without errors.';
 const BUILT_NO_NEW = 'No new build errors.';
 /** The app's own messages that send the model back, as their fixed words begin. */

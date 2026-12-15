@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import {
+  emptyWithdrawal,
   INCOMPLETE,
   knownHashes,
   planIsEmpty,
@@ -84,6 +85,60 @@ function sync(s: ProjectState, records: NormalizedRecord[], at = AT, assets = ne
   }).state;
   return { plan, next };
 }
+
+describe('a sync that finds no records (#6231)', () => {
+  /** What a sync of `records` into `s` would withdraw for want of any. */
+  const held = (s: ProjectState, records: NormalizedRecord[], gone?: string) =>
+    emptyWithdrawal(planSourceSync(s, s.sources!.people, records, LATER), s, s.sources!.people, records, gone);
+  const four = [rec('1'), rec('2'), rec('3'), rec('4', { draft: true })];
+
+  it('says what would go, as the source’s removal setting has it', () => {
+    const drafted = sync(project(), four).next;
+    // The entry already a draft stays one: only the published ones would go.
+    expect(held(drafted, [])).toEqual({
+      token: expect.stringMatching(/^[0-9a-f]{64}$/),
+      removal: 'unpublish',
+      entries: 3,
+      published: 3,
+      titles: ['Person 1', 'Person 2', 'Person 3']
+    });
+    // Deleted, a draft goes with the rest.
+    expect(held(sync(project('remove'), four).next, [])).toMatchObject({ removal: 'remove', entries: 4, published: 3 });
+    // Scheduled for later, an entry would go, and is not on the website yet.
+    const scheduled = sync(project(), [rec('1')]).next;
+    Object.values(scheduled.collections[scheduled.sources!.people.collectionId].entries)[0].publishAt = '2999-01-01T00:00:00.000Z';
+    expect(held(scheduled, [])).toMatchObject({ entries: 1, published: 0 });
+    // Even when drafts are all there is: deleted, they are gone for good.
+    expect(held(sync(project('remove'), [four[3]]).next, [])).toMatchObject({ removal: 'remove', entries: 1, published: 0 });
+  });
+
+  it('asks nothing of a first sync, of entries kept or already drafts, or while the source sends any record at all', () => {
+    expect(held(project(), [])).toBeNull();
+    expect(held(sync(project('keep'), four).next, [])).toBeNull();
+    const all = sync(project(), four).next;
+    expect(held(sync(all, [], LATER).next, [])).toBeNull();
+    expect(held(all, [rec('4', { draft: true })])).toBeNull();
+  });
+
+  it('names one withdrawal alone: other entries, or other settings, are another', () => {
+    const s = sync(project(), four).next;
+    const token = held(s, [])!.token;
+    expect(held(structuredClone(s), [])!.token).toBe(token);
+    // As many entries, not the same ones.
+    expect(held(sync(s, [rec('1'), rec('2'), rec('5')], LATER).next, [])).toMatchObject({ entries: 3 });
+    expect(held(sync(s, [rec('1'), rec('2'), rec('5')], LATER).next, [])!.token).not.toBe(token);
+    const elsewhere = structuredClone(s);
+    elsewhere.sources!.people.config = { url: 'https://elsewhere.example/people' };
+    expect(held(elsewhere, [])!.token).not.toBe(token);
+  });
+
+  it('expects the one record the author took down themselves to go, and no other', () => {
+    const one = sync(project(), [rec('1')]).next;
+    expect(held(one, [], '1')).toBeNull();
+    expect(held(one, [], '2')).toMatchObject({ entries: 1 });
+    expect(held(sync(project(), four).next, [], '1')).toMatchObject({ entries: 3 });
+  });
+});
 
 describe('planning a sync', () => {
   it('creates an entry for each new record, attaching the collection, with an ID the same record always gets', () => {

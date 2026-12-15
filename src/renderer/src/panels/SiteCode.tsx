@@ -418,7 +418,7 @@ function IntegrationLinks({ integration: { id, name, fields, links, setup } }: {
           className="link-btn site-integration-link"
           onClick={() => void api.app.openExternal(links.setting)}
         >
-          Where to find the {settingName(fields[0])}
+          {fields.length ? `Where to find the ${settingName(fields[0])}` : 'Installation guide'}
           <span className="sr-only"> on the {name} website</span>
           <ExternalLink size={12} aria-hidden />
         </button>
@@ -448,8 +448,16 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   matomo: 'MA',
   ahrefs: 'AH',
   datafast: 'DF',
+  cabin: 'CB',
+  openpanel: 'OP',
+  swetrix: 'SW',
+  vemetric: 'VM',
+  seline: 'SE',
+  clicky: 'CK',
   pinterestTag: 'PT',
-  tiktokPixel: 'TT'
+  tiktokPixel: 'TT',
+  linkedinInsight: 'LI',
+  metaPixel: 'ME'
 };
 
 /**
@@ -638,7 +646,11 @@ export function IntegrationFields({
     const row = listRef.current?.querySelector<HTMLElement>(`[data-integration="${id}"]`);
     row?.scrollIntoView({ block: 'nearest' });
     // An Add form starts in its first field, focused without a scroll of its own, which would centre the field instead.
-    if (adding === id) row?.querySelector<HTMLElement>('.site-integration-add input.input')?.focus({ preventScroll: true });
+    // A service with no setting has no box to type in: its Add button takes focus.
+    if (adding === id)
+      row
+        ?.querySelector<HTMLElement>('.site-integration-add input.input, .site-integration-add button[type="submit"]')
+        ?.focus({ preventScroll: true });
   }, [open, adding]);
   /** Focus the first setting of a service, or of its Add form, that says what is wrong with it. */
   const focusProblem = (within: string) =>
@@ -716,7 +728,7 @@ export function IntegrationFields({
             ? waitsHint(waitingFor(site, turnstile, widgets, bookings, comments))
             : 'Turn on to ask each visitor before analytics, advertising, embedded widgets, booking calendars and comments load.'
         }
-        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. With an advertising service set up, visitors accept Analytics and Marketing separately: advertising waits for Marketing, and everything else for Analytics, an advertising script in your head code included. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
+        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. With an advertising service set up, visitors accept Analytics and Marketing separately: advertising waits for Marketing, comments that can carry ads for both, and everything else for Analytics, an advertising script in your head code included. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integration-tools">

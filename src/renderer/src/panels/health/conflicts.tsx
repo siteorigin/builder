@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, CircleAlert, FolderOpen, TriangleAlert } from 'luci
 import type { CloudCopy, ConflictChoice, FileText as FileContent, ProjectSnapshot, SavedCopy } from '@shared/api';
 import { api, getState, toast } from '../../store';
 import type { ProjectState } from '@shared/types';
-import { cloudCopySubject } from '../../lib/cloud-copies';
+import { cloudCopySubject, DOCUMENT_NAMES } from '../../lib/cloud-copies';
 import {
   alignedParts,
   alignedRows,
@@ -33,16 +33,6 @@ import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { instancesOf } from '@engine/tree';
 import { plural } from './status';
 import { capitalise, Disclosure, HealthRow } from './parts';
-
-/** The project's own documents, by the names the app uses for them. */
-const DOCUMENT_NAMES: Record<string, string> = {
-  'siteorigin/site.json': 'Site settings',
-  'siteorigin/tokens.json': 'Site styles',
-  'siteorigin/assets.json': 'Asset library',
-  'siteorigin/theme-lock.json': 'Theme record',
-  'siteorigin/brief.json': 'Project brief',
-  'siteorigin/tasks.json': 'Project tasks'
-};
 
 /** What a conflicted file holds, in the words the user knows it by. The path is shown beside it. */
 export function conflictSubject(state: ProjectState, path: string): string {
@@ -1092,7 +1082,12 @@ export function CloudCopyRow({
     const where = r.movedTo ? ` The copy was moved to ${r.movedTo}.` : '';
     const kept = r.saved ? ' The version it replaced is under Saved copies.' : '';
     onSettled(
-      r.message ?? (choice === 'copy' ? `Kept the copy of the ${subject}.${where}${kept}` : `Kept the ${subject} as it was.${where}`),
+      r.message ??
+        (choice === 'copy'
+          ? `Kept the copy of the ${subject}.${where}${kept}`
+          : c.originalMissing
+            ? `Left the copy out of the project.${where}`
+            : `Kept the original of the ${subject}.${where}`),
       !!r.saved
     );
   };

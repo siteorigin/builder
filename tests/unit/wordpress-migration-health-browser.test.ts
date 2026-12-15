@@ -22,14 +22,16 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
+  `import { SeoView } from ${renderer('panels/SeoView')};`,
   `import { RedirectsFields } from ${renderer('panels/RedirectsManager')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] }, ...window.__snap });',
-  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); const settings = useStore((s) => s.workspace === "site"); return [settings && h(SiteSettingsView, { key: "s", shown: true }), h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
+  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); const settings = useStore((s) => s.workspace === "site"); const seo = useStore((s) => s.workspace === "seo"); return [seo && h("div", { key: "v", className: "seo-view-holder", style: { position: "relative", height: "800px" } }, h(SeoView, { shown: true })), settings && h(SiteSettingsView, { key: "s", shown: true }), h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
   'window.__health = () => flushSync(() => useStore.setState({ modal: { kind: "health" } }));',
+  'window.__at = () => { const s = useStore.getState(); return { modal: s.modal, pageId: s.pageId, selection: s.selection, post: s.post }; };',
   'window.__guest = () => { window.__snap = { workspaceKey: remoteOpening("j1") }; flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: "admitted", joinId: "j1", role: "collaborator" }, snapshot: snapshot(2) })); };',
   'window.__edit = (project, revision) => { window.__project = project; flushSync(() => useStore.setState({ snapshot: snapshot(revision) })); };'
 ].join('\n');
@@ -216,6 +218,82 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     expect(await card().count()).toBe(0);
   });
 
+  it('says what of its SEO came across, is generated or is missing, and opens each gap in the SEO view at its field (#5796)', async () => {
+    const brought = run(
+      plain,
+      { type: 'site.update', baseUrl: 'https://riverside.example.com' },
+      { type: 'page.update', pageId: 'pg_pricing01', seoTitle: 'What a class costs' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false, excerpt: 'A slow loaf.' },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0004',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [
+            {
+              key: 'wp:1',
+              target: { kind: 'page', pageId: 'pg_pricing01' },
+              seo: { title: { plugin: 'yoast', value: 'What a class costs' } }
+            },
+            { key: 'wp:2', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_levain' }, seo: {} }
+          ],
+          urls: []
+        }
+      } as EditOperation
+    );
+    const seo = () => card().getByTestId('migration-seo');
+    const row = (key: string) => seo().locator(`[data-item="migration-seo:${key}"]`);
+    const states = () => seo().getByRole('radio').allTextContents();
+    await open(brought);
+    await link().click();
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+    expect(await seo().locator('.health-note').first().textContent()).toBe(
+      '3 settings need attention, on 2 of 2 imported pages and posts.'
+    );
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe(
+      'It has no search description of its own, so it shows the site’s. It has no sharing image.'
+    );
+    expect(await row('entry:posts:en_levain').locator('.health-hint').textContent()).toBe('It has no sharing image.');
+    if (process.env.SHOT) await seo().scrollIntoViewIfNeeded();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-seo.png` });
+    await seo().getByRole('radio', { name: 'Preserved' }).click();
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe('Search title from Yoast SEO.');
+    await seo().getByRole('radio', { name: 'Generated' }).click();
+    expect(await row('page:pg_pricing01').locator('.health-hint').textContent()).toBe(
+      'Canonical URL, which is its own address on this website.'
+    );
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-seo-generated.png` });
+
+    // A gap filled is counted at once, with the dialog open.
+    await seo().getByRole('radio', { name: 'Needs attention' }).click();
+    const filled = run(brought, { type: 'page.update', pageId: 'pg_pricing01', description: 'Prices for every class.' });
+    await page.evaluate(`window.__edit(${json(filled)}, 2)`);
+    await expect.poll(states).toEqual(['Needs attention 2', 'Preserved 1', 'Generated 4']);
+    await page.evaluate(`window.__edit(${json(brought)}, 3)`);
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+
+    await row('page:pg_pricing01').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="page:pg_pricing01"] #seo-view-description:focus').count()).toBe(1);
+    expect(await card().count()).toBe(0);
+    await page.evaluate('window.__health()');
+    await expect.poll(states).toEqual(['Needs attention 3', 'Preserved 1', 'Generated 4']);
+    await row('entry:posts:en_levain').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect
+      .poll(() => page.locator('[data-seo-doc="entry:posts:en_levain"] [data-seo-field="socialImage"] button:focus').count())
+      .toBe(1);
+    // Read-only, with the picture's buttons locked, at its field; and from another list, at the setting it lists.
+    await page.evaluate('window.__snap = { readOnly: { reason: "Open elsewhere." } }');
+    await page.evaluate(`window.__edit(${json(brought)}, 4)`);
+    await page.evaluate('window.__health()');
+    await row('entry:posts:en_levain').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="entry:posts:en_levain"] [data-seo-field="socialImage"]:focus').count()).toBe(1);
+    await page.evaluate('window.__health()');
+    await seo().getByRole('radio', { name: 'Generated' }).click();
+    await row('page:pg_pricing01').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="page:pg_pricing01"] #seo-view-canonical:focus').count()).toBe(1);
+  });
+
   it('says which page an address was imported for when another one answers it now, and still counts it as working (#6100)', async () => {
     const taken = run(
       plain,
@@ -258,6 +336,174 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await expect
       .poll(() => card().locator('.health-row').textContent())
       .toContain('It was imported for Inscriptions, a page that is no longer in the project.');
+  });
+
+  describe('redirects for what is unmapped (#5795)', () => {
+    const toPricing = (from: string, extra: object = {}) => ({
+      kind: 'page',
+      from,
+      status: 'unmapped',
+      target: { kind: 'page', pageId: 'pg_pricing01' },
+      ...extra
+    });
+    const unmapped = (...urls: object[]) =>
+      run(plain, {
+        type: 'wordpressMigration.record',
+        batch: { id: 'wm_test0004', importedAt: '2026-12-01T10:00:00.000Z', items: [], urls }
+      } as EditOperation);
+    const rowAt = (from: string) => card().locator(`.health-row[data-item="migration-url:${from}"]`);
+    const add = (from: string): EditOperation => ({ type: 'redirect.add', from, pageId: 'pg_pricing01' });
+    const project = unmapped(toPricing('/one/'), toPricing('/two/'), toPricing('/shared/', { contested: true }), toPricing('/three/'));
+
+    it('adds one, or all that are known, each in one change with its Undo', async () => {
+      await open(project);
+      await link().click();
+      expect(await rowAt('/one/').textContent()).toContain('It was imported for Pricing, now at /pricing/.');
+      expect(await rowAt('/shared/').getByRole('button').allTextContents()).toEqual(['Resolve in Redirects']);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-add.png` });
+      await rowAt('/one/').getByRole('button', { name: 'Add 301 redirect' }).click();
+      await expect
+        .poll(() => page.evaluate('window.__applied[0]'))
+        .toEqual([{ operations: [add('/one/')], expectedRevision: 1 }, 'Add redirect']);
+      const one = run(project, add('/one/'));
+      await page.evaluate(`window.__edit(${json(one)}, 2)`);
+      expect(await choices()).toEqual(['Unmapped 3', 'Redirected 1', 'Matched 1:1 0']);
+      // Focus goes on from the row that took its place.
+      await expect.poll(() => rowAt('/two/').locator('button:focus').count()).toBe(1);
+
+      await card().getByRole('button', { name: 'Add 2 redirects' }).click();
+      await expect
+        .poll(() => page.evaluate('window.__applied[1]'))
+        .toEqual([{ operations: [add('/two/'), add('/three/')], expectedRevision: 2 }, 'Add redirects for WordPress URLs']);
+      await page.evaluate(`window.__edit(${json(run(one, add('/two/'), add('/three/')))}, 3)`);
+      expect(await choices()).toEqual(['Unmapped 1', 'Redirected 3', 'Matched 1:1 0']);
+      await expect.poll(() => page.locator('.health-receipt').textContent()).toContain('Added 2 permanent redirects.');
+      await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+      await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e2', 'w1']]);
+    });
+
+    it('takes any other to Redirects, at a new one from it or the one kept, keeping what was being typed there', async () => {
+      const kept = run(project, { type: 'redirect.add', from: '/three/', to: '/nowhere/' });
+      await open(kept);
+      const form = page.locator('.site-settings-view .so-redirect-form');
+      const health = () => page.evaluate('window.__health()');
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => form.locator('input:focus').first().inputValue()).toBe('/shared/');
+      expect(await card().count()).toBe(0);
+      expect(await form.locator('select').inputValue()).toBe('');
+      // Typed over and asked for again from elsewhere: the author's own is kept, to resume.
+      await form.locator('input').first().fill('/mine/');
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => form.locator('input').first().inputValue()).toBe('/shared/');
+      // Again, with nothing typed in that one: the author's own is still there.
+      await health();
+      await rowAt('/shared/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => card().count()).toBe(0);
+      await expect.poll(() => form.locator('input:focus').first().inputValue()).toBe('/shared/');
+      await form.getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('.site-settings-view').getByRole('button', { name: 'Resume new redirect' }).click();
+      expect(await form.locator('input').first().inputValue()).toBe('/mine/');
+      await health();
+      await rowAt('/three/').getByRole('button', { name: 'Resolve in Redirects' }).click();
+      await expect.poll(() => page.locator('.site-settings-view [data-from="/three/"] .so-redirect-edit:focus').count()).toBe(1);
+      expect(await page.evaluate('window.__applied')).toEqual([]);
+    });
+
+    it('offers neither in a read-only project', async () => {
+      await open(project, { readOnly: { reason: 'Open elsewhere.' } });
+      await link().click();
+      expect(await card().locator('.health-row').getByRole('button').count()).toBe(0);
+      expect(await card().getByRole('button', { name: /^Add/ }).count()).toBe(0);
+    });
+  });
+
+  it('lists what the import could not bring, marks it resolved, and leads to where it is put right (#5797)', async () => {
+    const pics = ['a', 'b', 'c', 'd', 'e'].map((n) => ({ ref: `https://old.example/${n}.jpg`, reason: 'download-failed' }));
+    const resolve = (key: string, what: 'shortcodes' | 'missing') =>
+      ({ type: 'wordpressMigration.resolve', batchId: 'wm_test0004', key, what, resolved: true }) as EditOperation;
+    const lacking = run(
+      plain,
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0004',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [
+            { key: 'wp:1', target: { kind: 'page', pageId: 'pg_pricing01' }, seo: {}, shortcodes: ['contact-form-7', 'gallery'] },
+            { key: 'wp:2', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_levain' }, seo: {}, missing: pics }
+          ],
+          urls: [{ kind: 'page', from: '/pricing/', status: 'matched' }]
+        }
+      } as EditOperation
+    );
+    await open(lacking);
+    await link().click();
+    const cleanup = () => page.getByTestId('migration-cleanup');
+    const lists = () => cleanup().getByRole('radio').allTextContents();
+    const rows = () => cleanup().locator('.health-row');
+    expect(await lists()).toEqual(['To do 2', 'Resolved 0']);
+    expect(await card().getAttribute('class')).toContain('warn');
+    // Every address works, and the two things to put right are what the summary counts.
+    await expect.poll(() => page.locator('.health-jumps').textContent()).toMatch(/WordPress migration\s*2/);
+    expect(await rows().nth(0).textContent()).toContain('Lost the shortcodes [contact-form-7], [gallery].');
+    expect(await rows().nth(1).textContent()).toContain('5 pictures are missing.');
+    expect(await rows().nth(1).locator('.migration-missing li').count()).toBe(3);
+    await rows().nth(1).getByText('Show 2 more').click();
+    await expect.poll(() => rows().nth(1).locator('.migration-missing li').count()).toBe(5);
+    if (process.env.SHOT) await cleanup().screenshot({ path: `${process.env.SHOT}/cleanup.png` });
+
+    await rows().nth(0).getByRole('button', { name: 'Mark resolved' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied'))
+      .toEqual([[{ operations: [resolve('wp:1', 'shortcodes')] }, 'Resolve the shortcodes of Pricing']]);
+    const one = run(lacking, resolve('wp:1', 'shortcodes'));
+    await page.evaluate(`window.__edit(${json(one)}, 2)`);
+    expect(await lists()).toEqual(['To do 1', 'Resolved 1']);
+    // Focus carries on from the item that took its place.
+    await expect.poll(() => rows().nth(0).locator('button:focus').count()).toBe(1);
+    await cleanup().getByRole('radio', { name: 'Resolved' }).click();
+    await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    // Undone, it is shown in the list it left, and focus goes back to the item that returned.
+    await page.evaluate(`window.__edit(${json(lacking)}, 3)`);
+    await expect.poll(() => rows().filter({ hasText: 'Pricing' }).locator('button:focus').count()).toBe(1);
+
+    await page.evaluate(`window.__edit(${json(run(one, resolve('wp:2', 'missing')))}, 4)`);
+    expect(await lists()).toEqual(['To do 0', 'Resolved 2']);
+    // The scorecard stays a warning while the search settings it brought still need attention (#6661); the list itself has nothing left.
+    expect(await cleanup().textContent()).toContain('Nothing is left to do.');
+    await cleanup().getByRole('radio', { name: 'Resolved' }).click();
+    expect(await rows().getByRole('button', { name: 'Reopen' }).count()).toBe(2);
+
+    await rows().nth(0).getByRole('button', { name: 'Reopen' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied.at(-1)[0].operations'))
+      .toEqual([{ ...resolve('wp:1', 'shortcodes'), resolved: false }]);
+
+    const at = () => page.evaluate('window.__at()');
+    await rows().nth(0).getByRole('button', { name: 'Open page' }).click();
+    await expect.poll(at).toMatchObject({ modal: null, pageId: 'pg_pricing01', selection: null });
+    await page.evaluate('window.__health()');
+    await cleanup().getByRole('radio', { name: 'Resolved' }).click();
+    await rows().nth(1).getByRole('button', { name: 'Open entry' }).click();
+    await expect.poll(at).toMatchObject({ modal: null, post: { collectionId: 'posts', entryId: 'en_levain' } });
+
+    // Read-only, it is read and opened, not marked.
+    await page.context().close();
+    await open(lacking, { readOnly: { reason: 'Open elsewhere.' } });
+    await link().click();
+    expect(await rows().getByRole('button', { name: /^Open/ }).count()).toBe(2);
+    expect(await rows().getByRole('button', { name: 'Mark resolved' }).count()).toBe(0);
+    // An import that brought everything has no such list.
+    await page.context().close();
+    await open();
+    await link().click();
+    await card().waitFor();
+    expect(await cleanup().count()).toBe(0);
   });
 
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {

@@ -1,5 +1,5 @@
 /**
- * The theme catalogue in the main process (#4985): it fetches the signed catalogue index builder-themes publishes,
+ * The theme catalogue in the main process (#4985): it fetches the signed catalogue index studio-themes publishes,
  * checks it with the index's verifier (catalogue-index.ts), keeps the last one it accepted with the history the next
  * check is held to (theme-catalogue-cache.ts), and tells the editor which themes it could install or update now
  * (catalogue/theme-catalogue.ts).
@@ -19,6 +19,7 @@ import {
   catalogueRelease,
   discoveryProblem,
   listedReleases,
+  pictureFiles,
   releaseForPin,
   type AppCompatibility,
   type CatalogueFile,
@@ -118,6 +119,12 @@ export interface ThemeCatalogue {
    * with different sizes. Never waits for the network.
    */
   offeredPicture(sha256: string): Promise<CatalogueFile | null>;
+  /**
+   * The release the catalogue offers now whose previews file (#5877, `offers.previews`) has SHA-256 `sha256`, with the ID
+   * of its theme, or null when none names that file: withdrawn, or published again with other pictures. Never waits for
+   * the network.
+   */
+  offeredPreviews(sha256: string): Promise<PreviewsRelease | null>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
   installedChanged(): void;
   /**
@@ -133,6 +140,12 @@ export interface ThemeCatalogue {
   resume(): void;
   /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
   dispose(): void;
+}
+
+/** A release whose pictures are in a previews file, and the theme it is of. */
+export interface PreviewsRelease {
+  theme: string;
+  release: CatalogueRelease;
 }
 
 /** The release the catalogue may install, or why not: catalogueRelease's answer, or `no-catalog` when there is no index. */
@@ -172,12 +185,23 @@ export function offeredPictures(index: CatalogueIndex, app: AppCompatibility): R
   const found = new Map<string, CatalogueFile | null>();
   for (const { releases } of listedReleases(index, app))
     for (const release of releases)
-      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])].flatMap((p) => [p, ...(p.sizes ?? [])])) {
-        if (!found.has(picture.sha256)) found.set(picture.sha256, { url: picture.url, size: picture.size, sha256: picture.sha256 });
+      for (const picture of pictureFiles(release.offers)) {
+        if (!found.has(picture.sha256)) found.set(picture.sha256, picture);
         // One picture is one size: an index that says otherwise says nothing it can be checked against.
         else if (found.get(picture.sha256)?.size !== picture.size) found.set(picture.sha256, null);
       }
   return found;
+}
+
+/** The releases `index` offers an app like `app` whose pictures are in a previews file (#5877), by that file's digest. */
+function previewsReleases(index: CatalogueIndex, app: AppCompatibility): ReadonlyMap<string, PreviewsRelease> {
+  return new Map(
+    listedReleases(index, app).flatMap(({ theme, releases }) =>
+      releases.flatMap((release) =>
+        release.offers.previews ? [[release.offers.previews.sha256, { theme: theme.id, release }] as const] : []
+      )
+    )
+  );
 }
 
 /** A test's fixture: the signed index and the public key beside it, each read only within its limit. */
@@ -234,6 +258,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
 
   /** Each index's offered pictures by digest, made once the first picture of it is asked for (offeredPictures). */
   const covers = new WeakMap<CatalogueIndex, ReadonlyMap<string, CatalogueFile | null>>();
+  /** Each index's previews files by digest, made once the first is asked for (previewsReleases). */
+  const previews = new WeakMap<CatalogueIndex, ReadonlyMap<string, PreviewsRelease>>();
 
   /** Why there is no index to show, or null when there is one. */
   const missing = (): string | null =>
@@ -511,6 +537,17 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     return check();
   }
 
+  /**
+   * The index pictures may be shown from now, once the saved copy has been read, or null. Whether it may be used is the
+   * only part that moves with the clock: what it offers is worked out once per index.
+   */
+  async function usable(): Promise<CatalogueIndex | null> {
+    await load();
+    if (unavailable || !shown) return null;
+    const { index } = shown.verified;
+    return discoveryProblem(index, now()) ? null : index;
+  }
+
   async function settled(): Promise<void> {
     while (running || saving) await (running ?? saving);
   }
@@ -541,13 +578,17 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     check,
     checkIfDue,
     async offeredPicture(sha256) {
-      await load();
-      if (unavailable || !shown) return null;
-      const { index } = shown.verified;
-      // Whether the index may be used now is the only part that moves with the clock; the covers it offers are not.
-      if (discoveryProblem(index, now())) return null;
+      const index = await usable();
+      if (!index) return null;
       let found = covers.get(index);
       if (!found) covers.set(index, (found = offeredPictures(index, app)));
+      return found.get(sha256) ?? null;
+    },
+    async offeredPreviews(sha256) {
+      const index = await usable();
+      if (!index) return null;
+      let found = previews.get(index);
+      if (!found) previews.set(index, (found = previewsReleases(index, app)));
       return found.get(sha256) ?? null;
     },
     installedChanged: () => emit(),

@@ -2,21 +2,37 @@
  * The WordPress migration scorecard (#5783), in Project health while the project has a WordPress import's record its
  * author has not dismissed: how many of the addresses the import found are served at the same address, sent on by a
  * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
- * leads or why it leads nowhere. Dismissing it puts it away, nothing else, with an Undo in the dialog's footer; a later
- * import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
+ * leads or why it leads nowhere. An unmapped one whose page or post is on the website elsewhere gets its redirect from
+ * here, alone or with all the others (#5795, generator/migration-redirects); any other is settled in Redirects, opened at
+ * it. Then how the search settings it brought stand (./MigrationCoverage), and what the import could not bring of its
+ * posts and pages (MigrationCleanup, #5797). Dismissing it puts it away, nothing else, with an Undo in the dialog's
+ * footer; a later import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
  */
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import type { MigrationUrlKind } from '@shared/wordpress-migration';
+import type { MigrationCleanupRow, MigrationUrlKind } from '@shared/wordpress-migration';
+import type { EditOperation } from '@shared/ops';
 import { isExternalRedirect } from '@shared/redirects';
+import { siteMount } from '@shared/public-url';
 import { holdingMode } from '@shared/site-visibility';
-import { migrationParity, type ExpectedItem, type MigrationParity, type ParityOutcome, type ParityRow } from '@generator/migration-parity';
+import {
+  importedItem,
+  migrationParity,
+  type ExpectedItem,
+  type MigrationParity,
+  type ParityOutcome,
+  type ParityRow
+} from '@generator/migration-parity';
+import { migrationRedirects, migrationRedirectWay, type MigrationRedirectHeld } from '@generator/migration-redirects';
 import { api, commitOps, getState, trackHistory, useStore } from '../../store';
 import { viewRole } from '../../lib/remote-session';
 import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { Segmented } from '../../components/ui';
+import type { MigrationSeo } from '../../lib/migration-seo';
+import { MigrationCleanup, type CleanupLeaving } from './MigrationCleanup';
+import { MigrationCoverage } from './MigrationCoverage';
 import { HealthRow, ShowMore, useRowBatches } from './parts';
 
 /** The scorecard of `state`, worked out once for it and for which scheduled entries are on the website, or null with none to show. */
@@ -34,40 +50,86 @@ const KIND_NAMES: Record<MigrationUrlKind, string> = {
   tag: 'Tag',
   term: 'Term',
   author: 'Author',
-  feed: 'Feed'
+  feed: 'Feed',
+  redirection: 'Redirection rule'
 };
 
+/** What a change did, with its Undo, said in the dialog's footer. */
+type Said = (text: string, undo?: () => void) => void;
+
 /**
- * Put the scorecard away. Its Undo takes back that one History step, as an unused style's removal does: “Undoing…”
- * while it runs, then what came of it.
+ * Make a change of the scorecard's and say what it did, or answer false when it was refused (commitOps says why). Its
+ * Undo takes back that one History step, as an unused style's removal does: “Undoing…” while it runs, then `undone`.
  */
-async function dismiss(said: (text: string, undo?: () => void) => void) {
-  const r = await commitOps([{ type: 'wordpressMigration.manage', action: 'dismiss' }], 'Dismiss WordPress migration scorecard');
-  if (!r?.ok) return;
+async function change(said: Said, ops: EditOperation[], label: string, done: string, undone: string, revision?: number): Promise<boolean> {
+  const r = await commitOps(ops, label, undefined, revision);
+  if (!r?.ok) return false;
   const { entryId, workspaceKey } = r;
-  if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return;
+  if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return true;
   const undo = entryId
     ? async () => {
         said('Undoing…');
         const res = await trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).catch(() => null);
         if (getState().snapshot?.workspaceKey !== workspaceKey) return;
-        said(res?.ok ? 'The WordPress migration scorecard is back.' : (res?.error?.message ?? 'That change could not be undone.'));
+        said(res?.ok ? undone : (res?.error?.message ?? 'That change could not be undone.'));
       }
     : undefined;
-  said('WordPress migration scorecard dismissed. Your content and redirects are unchanged.', undo && (() => void undo()));
+  said(done, undo && (() => void undo()));
+  return true;
+}
+
+/** Put the scorecard away. */
+const dismiss = (said: Said) =>
+  change(
+    said,
+    [{ type: 'wordpressMigration.manage', action: 'dismiss' }],
+    'Dismiss WordPress migration scorecard',
+    'WordPress migration scorecard dismissed. Your content and redirects are unchanged.',
+    'The WordPress migration scorecard is back.'
+  );
+
+/** Open Redirects at what settles `from` by hand: the redirect kept for it, a new one from it, or else its list. */
+function settleInRedirects(from: string) {
+  const state = getState().snapshot?.state;
+  if (!state) return;
+  const { kept, add } = migrationRedirectWay(state, from);
+  openSiteSettings(null, {
+    section: 'site-redirects',
+    control:
+      kept !== undefined
+        ? `[data-from="${CSS.escape(kept)}"] :is(.so-redirect-edit, .so-redirect-form [tabindex="0"])`
+        : add !== undefined
+          ? '.so-redirect-form.is-new input'
+          : ['#site-redirects-add:not(:disabled)', '#site-redirects-test'],
+    ...(add !== undefined ? { add } : {})
+  });
 }
 
 export function WordpressMigration({
   parity,
+  seo,
+  seoUpdating,
+  cleanup,
   readOnly,
   focusOnOpen,
-  said
+  said,
+  settling,
+  leaving
 }: {
   parity: MigrationParity;
+  /** How the search settings it brought stand: null with none to show, undefined until they are worked out. */
+  seo: MigrationSeo | null | undefined;
+  seoUpdating: boolean;
+  /** What the imports could not bring, done and to do (useMigrationCleanup). */
+  cleanup: MigrationCleanupRow[];
   readOnly: boolean;
   focusOnOpen: boolean;
   /** What dismissing it did, with its Undo, said in the dialog's footer. */
-  said: (text: string, undo?: () => void) => void;
+  said: Said;
+  /** The row whose button goes with the change being made, by its place in the list, for focus to go on from; null when it stays. */
+  settling: (at: number | null) => void;
+  /** Where focus goes on from when a cleanup item is marked, or back to when its Undo returns it. */
+  leaving: CleanupLeaving;
 }) {
   const id = useId();
   const section = useRef<HTMLElement>(null);
@@ -86,10 +148,40 @@ export function WordpressMigration({
   const shown = chosen ?? (counts.unmapped ? 'unmapped' : counts.redirected ? 'redirected' : 'matched');
   const list = useMemo(() => rows.filter((r) => r.outcome === shown), [rows, shown]);
   const limit = batches.limit(shown);
+  const snapshot = useStore((s) => s.snapshot);
+  const state = snapshot?.state;
+  // What can be added from here, with Redirects to undo or change it in: as the project is, which `parity` was read from.
+  const acts = redirects && !readOnly;
+  const plan = useMemo(() => (state && acts ? migrationRedirects(state, parity) : null), [state, acts, parity]);
+  const known = plan?.ops.size ?? 0;
+  const mount = state ? siteMount(state.site) : '';
+  const add = async (ops: EditOperation[], at: number, done: string) => {
+    if (busy || !ops.length) return;
+    const pressed = document.activeElement;
+    setBusy(true);
+    settling(at);
+    const many = ops.length > 1;
+    try {
+      // Against the project the list was worked out from: one changed since is looked at again, never added to unseen.
+      const ok = await change(
+        said,
+        ops,
+        many ? 'Add redirects for WordPress URLs' : 'Add redirect',
+        done,
+        many ? 'Those redirects are gone, so their URLs are unmapped again.' : 'That redirect is gone, so its URL is unmapped again.',
+        snapshot?.revision
+      );
+      // Refused, or the author has moved on while it saved: focus stays where it is.
+      const now = document.activeElement;
+      if (!ok || (now && now !== pressed && now !== document.body && !now.closest('.health-summary'))) settling(null);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section
       ref={section}
-      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced ? 'warn' : 'quiet'}`}
+      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced || seo?.counts.attention || cleanup.some((r) => !r.resolved) ? 'warn' : 'quiet'}`}
       aria-labelledby={`${id}-head`}
       data-group="wordpress-migration"
     >
@@ -164,13 +256,44 @@ export function WordpressMigration({
               </button>
             )}
           </div>
+          {shown === 'unmapped' && known > 0 && (
+            <div className="migration-known">
+              <p className="health-note">
+                {known === 1
+                  ? 'One of them was a page or post that is on the website at another address now. A permanent redirect (301) sends its visitors there.'
+                  : `${known.toLocaleString('en')} of them were pages or posts that are on the website at other addresses now. Permanent redirects (301) send their visitors there.`}
+              </p>
+              {known > 1 && (
+                <button
+                  className="btn btn-sm btn-primary"
+                  aria-disabled={busy || undefined}
+                  onClick={() => void add([...plan!.ops.values()], 0, `Added ${known.toLocaleString('en')} permanent redirects.`)}
+                >
+                  Add {known.toLocaleString('en')} redirects
+                </button>
+              )}
+            </div>
+          )}
           {list.length === 0 ? (
             <p className="health-note">{EMPTY[shown]}</p>
           ) : (
             <ul className="health-list" aria-label={OUTCOME_NAMES[shown]}>
-              {list.slice(0, limit).map((r) => (
-                <UrlRow key={r.from} row={r} details={details} readOnly={readOnly} />
-              ))}
+              {list.slice(0, limit).map((r, i) => {
+                const op = plan?.ops.get(r.from);
+                return (
+                  <UrlRow
+                    key={r.from}
+                    row={r}
+                    details={details}
+                    readOnly={readOnly}
+                    imported={state && r.reason === 'none' ? importedItem(state, mount, r.url) : undefined}
+                    held={plan?.held.get(r.from)}
+                    busy={busy}
+                    onAdd={op && (() => void add([op], i, `Added a permanent redirect from ${r.from}.`))}
+                    onSettle={acts ? () => settleInRedirects(r.from) : undefined}
+                  />
+                );
+              })}
               {list.length > limit && (
                 <ShowMore
                   label="Show more URLs"
@@ -183,6 +306,8 @@ export function WordpressMigration({
           )}
         </>
       )}
+      {seo !== null && <MigrationCoverage coverage={seo ?? null} updating={seoUpdating} />}
+      <MigrationCleanup rows={cleanup} readOnly={readOnly} said={said} leaving={leaving} />
     </section>
   );
 }
@@ -194,7 +319,31 @@ const EMPTY: Record<ParityOutcome, string> = {
 };
 
 /** One address: what it was, with where it leads, or why it leads nowhere. */
-function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolean; readOnly: boolean }) {
+function UrlRow({
+  row: r,
+  details,
+  readOnly,
+  imported,
+  held,
+  busy,
+  onAdd,
+  onSettle
+}: {
+  row: ParityRow;
+  details: boolean;
+  readOnly: boolean;
+  /** For one with nothing at its address: the page or post it was imported for, as the project has it now. */
+  imported?: ExpectedItem;
+  /** Why that item's redirect is not offered, though it is on the website. */
+  held?: MigrationRedirectHeld;
+  busy: boolean;
+  /** Add its redirect, when where it goes is known. */
+  onAdd?: () => void;
+  /** Settle it by hand in Redirects, where that is offered. */
+  onSettle?: () => void;
+}) {
+  // A redirect to the feed is right already, and waits for the feed.
+  const settles = r.outcome === 'unmapped' && r.reason !== 'feed-url' && r.reason !== 'feed-entries';
   return (
     <HealthRow
       tone={r.outcome === 'unmapped' || r.expected ? 'warn' : 'quiet'}
@@ -209,11 +358,21 @@ function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolea
       }
       item={`migration-url:${r.from}`}
       actions={
-        r.reason === 'feed-url' &&
-        details && (
+        r.reason === 'feed-url' && details ? (
           <button className="btn btn-sm" onClick={() => openSiteSettings('baseUrl')}>
             {readOnly ? 'Go to Public URL' : 'Set Public URL'}
           </button>
+        ) : onAdd ? (
+          <button className="btn btn-sm" aria-disabled={busy || undefined} onClick={onAdd}>
+            Add 301 redirect
+          </button>
+        ) : (
+          settles &&
+          onSettle && (
+            <button className="btn btn-sm" onClick={onSettle}>
+              Resolve in Redirects
+            </button>
+          )
         )
       }
     >
@@ -238,6 +397,19 @@ function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolea
       )}
       <span className="health-hint">{detail(r)}</span>
       {r.expected && <span className="health-hint">{expectedHint(r.expected)}</span>}
+      {held === 'contested' ? (
+        <span className="health-hint">
+          More than one imported item had this URL, or one that differs only after a “?”. Choose where it goes in Redirects.
+        </span>
+      ) : (
+        imported && <span className="health-hint">{expectedHint(imported)}</span>
+      )}
+      {held === 'led-to' && (
+        <span className="health-hint">
+          Another redirect already leads to this URL, so adding one here would make a chain. In Redirects, send both straight to where they
+          should end.
+        </span>
+      )}
       {r.via && (
         <span className="health-hint">
           Your redirect gets there through {r.via.hops === 1 ? 'another old address' : `${r.via.hops} other old addresses`}, starting with{' '}

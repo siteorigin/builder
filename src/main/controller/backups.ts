@@ -19,10 +19,12 @@ import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBacku
 import {
   asWritten,
   backupKey,
+  BackupRecordsUnreadable,
   clearStaging,
   backupName,
   filesIn,
   lastWith,
+  markUnpacked,
   pruneBackups,
   writeBackup,
   type BackupFile,
@@ -30,6 +32,7 @@ import {
   type BackupStore
 } from '../project/backup-archive';
 import { isWithin } from '../project/backup-status';
+import type { Prepared } from '../unzip';
 
 /** What a backup reads of the open project (ProjectSession has all of it). */
 export interface BackupSession {
@@ -104,6 +107,13 @@ export type BackupResult = { ok: true; warning?: string } | { ok: false; message
 const CALLED_OFF = 'The backup was called off: the project closed, or its backups were changed.';
 
 /**
+ * Why no backup was made of a project whose folder was put in another's place while it was copied (#6449): the copy
+ * may be of that one, an older copy of this project among them, and is never counted with its backups and pruned for.
+ */
+export const BACKUP_FOLDER_REPLACED =
+  'This project’s folder was moved or replaced during the backup, so this project wasn’t backed up. The backups already made are kept as they are.';
+
+/**
  * Why no backup is made while a file has two versions to choose between (#6419): a ZIP holds only the one in the
  * folder, and the backups pruned for it may be the only ones left with the other.
  */
@@ -114,6 +124,16 @@ const REOPENED = 'The project was closed or opened again. Try again.';
 /** Why the backup owed for what was saved couldn't be put on record (#6453). */
 const UNRECORDED = (why: string | undefined) =>
   `SiteOrigin Studio couldn’t record that the changes saved since the last backup still need one${why ? ` (${why})` : ''}, so they could be left out of backups if it quits before the next one is made. Recording it is tried again every minute, or choose Back up now.`;
+/** Why a project found in another folder isn't backed up yet: its record couldn't be moved there (#6467). */
+const UNMOVED = (why: string | undefined) =>
+  `This project’s automatic backups were set up in the folder it was in before, and SiteOrigin Studio couldn’t move them to this one${why ? ` (${why})` : ''}, so it isn’t backed up automatically until they are.`;
+
+/** What a failed change of the records is said with: why they couldn't be read, or the error's code alone. */
+function whyFailed(e: unknown): string | undefined {
+  if (e instanceof BackupRecordsUnreadable) return e.why;
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
 
 interface Opening {
   session: BackupSession;
@@ -122,10 +142,11 @@ interface Opening {
   record: BackupRecord | null;
   copies: OffMachineCopy[];
   folder: { provider: string | null; sameDisk: boolean | null };
-  /** How many of the backups recorded in the folder are there, as last looked at. */
-  present: number;
-  /** The names of those, and their folder, as last looked at: what the newest lacks is said of them (lastWith). */
-  found: { folder: string; names: string[] } | null;
+  /**
+   * The names of the backups recorded in the folder that weren't there as they were written, as last looked at, and that
+   * folder: one recorded since was just checked there, so it is never said to be missing.
+   */
+  gone: { folder: string; names: string[] } | null;
   /** Saved or published since the last backup began, so one is owed (BackupRecord.pending holds it until one is recorded). */
   pending: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -157,6 +178,11 @@ export class ProjectBackups {
    * a closed project's session is never kept for it.
    */
   private closed: { session: WeakRef<BackupSession>; key: string } | null = null;
+  /**
+   * Records that couldn't be moved to a project's new folder (moved), by the opening that found it there: moved by it
+   * once they can be, never by a later opening of that folder, which may hold another copy (#6467).
+   */
+  private unmoved = new WeakMap<BackupSession, string>();
 
   constructor(private readonly deps: BackupDeps) {
     // What backups the app quit during left in its own staging folder, cleared before any backup starts.
@@ -180,8 +206,7 @@ export class ProjectBackups {
       record: null,
       copies: [],
       folder: { provider: null, sameDisk: null },
-      present: 0,
-      found: null,
+      gone: null,
       pending: false,
       timer: null,
       recheck: null,
@@ -202,10 +227,16 @@ export class ProjectBackups {
   /**
    * The project `projectId` was found in its folder `to`, moved from `from` (#6364): its backups, kept by the folder they
    * were set up in, are its own there, and go on as they were. Moved before it is followed there; a record of the new
-   * folder's own stays as it is: whether it was moved.
+   * folder's own stays as it is: whether it was moved. One that throws (the records couldn't be read or written) is
+   * moved by `opening`, the session found there, once they can be, and said in it until then (#6467).
    */
-  moved(projectId: string, from: string, to: string): Promise<boolean> {
-    return this.deps.store.move(backupKey(projectId, from), backupKey(projectId, to));
+  async moved(projectId: string, from: string, to: string, opening?: BackupSession): Promise<boolean> {
+    try {
+      return await this.deps.store.move(backupKey(projectId, from), backupKey(projectId, to));
+    } catch (e) {
+      if (opening) this.unmoved.set(opening, backupKey(projectId, from));
+      throw e;
+    }
   }
 
   /** The project `s` is closing (or closed): no backup is planned for it, and one being made is called off. */
@@ -308,19 +339,26 @@ export class ProjectBackups {
   }
 
   /**
-   * A folder was just made at `dir` for a project unpacked from a ZIP file (#6439): a copy of its own, though it has the
-   * ID of a project that was in a folder by that path before (moved or deleted since). That project's record goes (its
-   * backup folder, schedule, owed backup and the list of backups it made), so this copy starts with no backups and
-   * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
-   * Returns what puts them back, for an unpacking that leaves no copy in the folder after all (#6472): the project
-   * they belong to may come back to it.
+   * A folder was just made at `dir` for a project being unpacked from a ZIP file in `staged` (#6439): a copy of its own,
+   * though it has the ID of a project that was in a folder by that path before (moved or deleted since). That project's
+   * record is set aside (its backup folder, schedule, owed backup and the list of backups it made), so this copy starts
+   * with no backups and never counts or removes those: they stay in their folder as they are. Throws when the records
+   * can't be written. Returns what drops them once the copy has landed there, or puts them back should it not (#6472):
+   * the project they belong to may come back to it. The copy is marked with its claim, so an app run that stops before
+   * either is written leaves the next one to tell from the folder (#6533).
    */
-  async forgetFolder(dir: string): Promise<() => Promise<void>> {
+  async forgetFolder(dir: string, staged: string): Promise<Prepared> {
     // Said as the app's own record, never as the folder chosen (an error's code would be read as that folder's).
-    const removed = await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
+    const token = await this.deps.store.setAside(dir).catch((e: unknown) => {
       throw new Error(`SiteOrigin Studio couldn’t update its record of automatic backups. ${e instanceof Error ? e.message : String(e)}`);
     });
-    return () => this.deps.store.restore(removed).catch(() => undefined);
+    const undo = token ? () => this.deps.store.putBack(token).catch(() => undefined) : async () => undefined;
+    // The copy's own folder, written as its other files are: a full disk is said as that folder's.
+    await markUnpacked(staged, token).catch(async (e: unknown) => {
+      await undo();
+      throw e;
+    });
+    return token ? { undo, landed: () => this.deps.store.landed(token, dir).catch(() => undefined) } : {};
   }
 
   /** The website was published: as a save, a backup follows once it is due. */
@@ -330,12 +368,15 @@ export class ProjectBackups {
 
   /**
    * Opening `s` finished a save a crash cut short (#6355): a backup is owed, on record at once, so it stays owed though
-   * this opening is never followed (another project kept open instead) and the journal that showed it is gone.
+   * this opening is never followed (another project kept open instead) and the journal that showed it is gone. Whether
+   * it is on record (#6494): not with no record kept by this folder (none set up, or one a moved folder's couldn't be
+   * given). Throws when the record couldn't be written.
    */
-  async owed(s: BackupSession): Promise<void> {
-    if (s.readOnly) return;
+  async owed(s: BackupSession): Promise<boolean> {
+    if (s.readOnly) return false;
     const key = backupKey(s.state.manifest.projectId, s.dir);
-    await this.deps.store.update(key, (r) => (r && !r.pending ? { ...r, pending: true } : r)).catch(() => undefined);
+    const r = await this.deps.store.update(key, (r) => (r && !r.pending ? { ...r, pending: true } : r));
+    return r?.pending === true;
   }
 
   /** What the snapshot says of the project's copies off this computer, while `s` is the project followed. */
@@ -344,8 +385,11 @@ export class ProjectBackups {
     if (o?.session !== s) return undefined;
     const r = o.record;
     const files = r ? filesIn(r, r.folder) : [];
-    // Only those found in this folder, and still recorded there.
-    const lacking = r ? lackingIn(files, new Set(o.found?.folder === r.folder ? o.found.names : [])) : null;
+    // What there is to recover from (#6354): the last one written may have been moved or removed since.
+    const gone = new Set(o.gone && o.gone.folder === r?.folder ? o.gone.names : []);
+    const there = files.filter((f) => !gone.has(f.name));
+    const newest = there.at(-1);
+    const lacking = lackingIn(there);
     const automatic: AutomaticBackup | null =
       r && r.folder !== null
         ? {
@@ -356,15 +400,18 @@ export class ProjectBackups {
             provider: o.folder.provider,
             sameDisk: o.folder.sameDisk,
             lastAt: r.lastAt,
-            lastFile: files.length ? files[files.length - 1]!.name : null,
-            count: Math.min(o.present, files.length),
+            newestAt: newest?.at ?? null,
+            newestFile: newest?.name ?? null,
+            newerMissing: !!newest && newest.at !== r.lastAt,
+            count: there.length,
             failure: r.failure,
             pruneProblem: r.pruneProblem,
-            lacking: lacking?.lacking ?? 0,
+            lacking: lacking.lacking,
             ...(o.waiting && !o.running ? { waiting: o.waiting } : {}),
             ...(o.unrecorded ? { unrecorded: o.unrecorded } : {}),
-            lastWith: lacking?.lastWith ?? [],
-            unheld: lacking?.unheld ?? 0,
+            lastWith: lacking.lastWith,
+            unheld: lacking.unheld,
+            ...(lacking.unsure.length ? { unsure: lacking.unsure } : {}),
             running: !!o.running
           }
         : null;
@@ -523,12 +570,28 @@ export class ProjectBackups {
   }
 
   /**
-   * Look at the backup folder (how many of the backups recorded there are, and which drive it is on), then take the
+   * Look at the backup folder (which of the backups recorded there are gone, and which drive it is on), then take the
    * record as it is by then. Only the newest look's findings are kept, so one that started before a backup was made, or
    * the folder changed, never puts back what it found. Whether this look's were kept.
    */
   private async look(o: Opening): Promise<boolean> {
     const mine = ++o.looks;
+    // The record of the folder it was found moved from, moved first (#6467): said, in place of a read's problem, until it is.
+    let unmoved: string | null = null;
+    const moveFrom = o.session.readOnly ? undefined : this.unmoved.get(o.session);
+    if (moveFrom !== undefined)
+      await this.deps.store.move(moveFrom, o.key).then(
+        async (done) => {
+          // Moved, or this folder has a record of its own: nothing left to move. None read (the file missing a while) moves later.
+          if ((done || (await this.deps.store.get(o.key).catch(() => null))) && this.unmoved.get(o.session) === moveFrom)
+            this.unmoved.delete(o.session);
+          // Owed in this opening before its record was here (a save it finished): put on record with it.
+          if (done && o.pending && this.current === o) this.keepOwed(o);
+        },
+        (e: unknown) => {
+          unmoved = UNMOVED(whyFailed(e));
+        }
+      );
     // Records that can't be read now leave the one known as it was, and the reason is said until they can (#6462).
     let unreadable: string | null = null;
     const read = (known: BackupRecord | null) =>
@@ -544,24 +607,20 @@ export class ProjectBackups {
       );
     const first = await read(o.record);
     const folder = first?.folder ?? null;
-    const [present, facts] =
+    const [gone, facts] =
       first && folder !== null
         ? await Promise.all([
-            countPresent(first, folder),
+            goneFrom(first, folder),
             this.deps.folderFacts(folder, o.session.dir).catch(() => ({ provider: null, sameDisk: null }))
           ])
-        : [
-            { n: 0, present: [] },
-            { provider: null, sameDisk: null }
-          ];
+        : [[], { provider: null, sameDisk: null }];
     const record = await read(first);
     if (this.current !== o || o.looks !== mine) return false;
     o.record = record;
-    o.unreadable = unreadable;
+    o.unreadable = unmoved ?? unreadable;
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
-      o.present = present.n;
-      o.found = folder !== null ? { folder, names: present.present } : null;
+      o.gone = folder !== null ? { folder, names: gone } : null;
       o.folder = facts;
     }
     return true;
@@ -585,8 +644,7 @@ export class ProjectBackups {
     const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
     if (this.current !== o) return;
     const was = {
-      present: o.present,
-      found: o.found?.names.join('\n'),
+      gone: o.gone?.names.join('\n'),
       record: o.record,
       unreadable: o.unreadable,
       copies: JSON.stringify(o.copies),
@@ -598,8 +656,7 @@ export class ProjectBackups {
     const moved =
       was.copies !== JSON.stringify(o.copies) ||
       (looked &&
-        (was.present !== o.present ||
-          was.found !== o.found?.names.join('\n') ||
+        (was.gone !== o.gone?.names.join('\n') ||
           was.record !== o.record ||
           was.unreadable !== o.unreadable ||
           was.provider !== o.folder.provider ||
@@ -670,7 +727,10 @@ export class ProjectBackups {
             missing = [...missing, ...(this.deps.missing?.(o.session) ?? [])];
           }
         });
-        return missing.length ? { ...made, lacking: [...new Set([...(made.lacking ?? []), ...missing])].sort() } : made;
+        // Of those, the ones the copy is without: one put back in time for it is in the backup (BackupFile.held).
+        const held = new Set(made.held);
+        const without = missing.filter((p) => !held.has(p));
+        return without.length ? { ...made, lacking: [...new Set([...(made.lacking ?? []), ...without])].sort() } : made;
       } catch (e) {
         if (!(e instanceof BackupRaced) || attempt >= tries || signal.aborted || this.deps.waitReason(o.session)) throw e;
       }
@@ -756,13 +816,23 @@ export class ProjectBackups {
         // As many as are to be kept when each goes: a number raised meanwhile is kept to.
         const keep = () => Math.max(added.keep, this.current === o && o.record?.folder === folder ? o.record.keep : 0);
         const pruned = await pruneBackups(folder, added.files, keep, abort.signal);
-        const gone = added.files.filter((f) => f.folder === folder && !pruned.files.includes(f));
+        const same = (a: BackupFile, b: BackupFile) => a.folder === b.folder && a.name === b.name;
+        const gone = added.files.filter((f) => f.folder === folder && !pruned.files.some((p) => same(p, f)));
+        // Read to check them as they were kept (#6433): what that found is recorded, so it is said without reading them.
+        const told = pruned.files.filter((p) => !added.files.includes(p));
         // Only what this pruning removed comes off the list, whatever was recorded or removed meanwhile.
         await this.deps.store.update(o.key, (x) =>
           x
             ? {
                 ...x,
-                files: x.files.filter((f) => !gone.some((g) => g.folder === f.folder && g.name === f.name)),
+                files: x.files
+                  .filter((f) => !gone.some((g) => same(g, f)))
+                  .map((f) => {
+                    const t = told.find((p) => same(p, f) && p.sha256 === f.sha256);
+                    if (!t) return f;
+                    const { unchecked: _, ...rest } = f;
+                    return t.unchecked ? { ...rest, unchecked: true } : rest;
+                  }),
                 pruneProblem: x.folder === folder ? pruned.problem : x.pruneProblem
               }
             : x
@@ -774,8 +844,8 @@ export class ProjectBackups {
         const now = await this.deps.store.get(o.key).catch(() => null);
         const files = now ? filesIn(now, folder) : [];
         const at = files.findIndex((f) => f.name === file.name);
-        const found = new Set(now ? (await countPresent(now, folder)).present : []);
-        lacking = lackingIn(at < 0 ? [...files, file] : files.slice(0, at + 1), found);
+        const gone = new Set(now ? await goneFrom(now, folder) : []);
+        lacking = lackingIn([...(at < 0 ? files : files.slice(0, at)).filter((f) => !gone.has(f.name)), file]);
       }
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
@@ -824,18 +894,19 @@ export class ProjectBackups {
     // The folder looked at again: a drive gone since, or another one in its place, isn't counted as before.
     await this.look(o);
     if (this.current !== o) return result;
-    if (result.ok && lacking?.lacking) result = { ok: true, warning: lackingNote(lacking.lacking, lacking.lastWith, lacking.unheld) };
+    if (result.ok && lacking?.lacking)
+      result = { ok: true, warning: lackingNote(lacking.lacking, lacking.lastWith, lacking.unheld, lacking.unsure) };
     this.schedule(o);
     this.deps.broadcast();
     return result;
   }
 }
 
-/** How many of the backups recorded in `folder` are there now, as they were written (asWritten), and their names. */
-async function countPresent(r: BackupRecord, folder: string): Promise<{ n: number; present: string[] }> {
-  const present: string[] = [];
-  for (const f of filesIn(r, folder)) if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) present.push(f.name);
-  return { n: present.length, present };
+/** The names of the backups recorded in `folder` that aren't there now as they were written (asWritten). */
+async function goneFrom(r: BackupRecord, folder: string): Promise<string[]> {
+  const gone: string[] = [];
+  for (const f of filesIn(r, folder)) if (!asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) gone.push(f.name);
+  return gone;
 }
 
 /**
@@ -845,13 +916,23 @@ async function countPresent(r: BackupRecord, folder: string): Promise<{ n: numbe
 const owing = (o: Opening) => (r: BackupRecord | null) => (r && !r.pending && (o.pending || o.recording) ? { ...r, pending: true } : r);
 
 /**
- * How many files the site uses the last of `files` (a folder's backups, oldest first) was made without, and of those
- * before it that are there (`found`), the newest made with each of them (lastWith), and how many none was made with.
+ * How many files the site uses the last of `files` (the backups a folder still holds, oldest first) was made without,
+ * and of those before it, the newest made with each of them (lastWith), how many none was made with, and which of those
+ * named couldn't be read to check them when they were kept for the files (`unsure`, #6433).
  */
-function lackingIn(files: readonly BackupFile[], found: ReadonlySet<string>): { lacking: number; lastWith: string[]; unheld: number } {
+function lackingIn(files: readonly BackupFile[]): {
+  lacking: number;
+  lastWith: string[];
+  unheld: number;
+  unsure: string[];
+} {
   const newest = files.at(-1);
-  if (!newest?.lacking?.length) return { lacking: 0, lastWith: [], unheld: 0 };
-  const older = files.slice(0, -1).filter((f) => found.has(f.name));
-  const { holders, unheld } = lastWith([newest, ...older.reverse()]);
-  return { lacking: newest.lacking.length, lastWith: holders.map((f) => f.name), unheld };
+  if (!newest?.lacking?.length) return { lacking: 0, lastWith: [], unheld: 0, unsure: [] };
+  const { holders, unheld } = lastWith([...files].reverse());
+  return {
+    lacking: newest.lacking.length,
+    lastWith: holders.map((f) => f.name),
+    unheld,
+    unsure: holders.filter((f) => f.unchecked).map((f) => f.name)
+  };
 }

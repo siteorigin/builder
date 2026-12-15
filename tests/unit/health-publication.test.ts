@@ -16,7 +16,7 @@ import { draftLinksStop } from '../../src/main/export';
 import { destinationForDiagnostic, diagnosticTarget } from '../../src/renderer/src/lib/destinations';
 import { healthNotes } from '@shared/export-summary';
 import { sampleContactMatches } from '@shared/find-content';
-import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKindOf } from '../../src/renderer/src/lib/sample-review';
+import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKeyOf } from '../../src/renderer/src/lib/sample-review';
 import { P, item, prop } from '@catalogue/dsl';
 import { projectDesign, type DesignSpec } from './fixtures/packs';
 import { SPLIT_HERO, TEAM } from './fixtures/image-drop-designs';
@@ -149,7 +149,7 @@ describe('images the published website shows as empty placeholder boxes', () => 
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((d) => d.severity === 'warning')).toBe(true);
     expect(found.map((d) => d.message)).toContain(
-      `${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`
+      `${empty.pages[empty.site.homePageId].title}: Split hero shows an image with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.`
     );
     // Each leads to its placement on the page.
     const hero = found.find((d) => d.message.includes('Split hero'))!;
@@ -258,10 +258,54 @@ describe('images the published website shows as empty placeholder boxes', () => 
     const found = of(t, 'IMAGE_UNFILLED');
     expect(found).toHaveLength(3);
     expect(found[0].message).toBe(
-      'Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.'
+      'Home: Team shown shows “Portrait” for “Hannah Wells” with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove that person from the list.'
     );
     expect(new Set(found.map((d) => d.site)).size).toBe(3);
     void P;
+    const content = { ...t, manifest: { ...t.manifest, editingMode: 'content' as const } };
+    expect(of(content, 'IMAGE_UNFILLED')).toHaveLength(3);
+    for (const d of of(content, 'IMAGE_UNFILLED')) expect(d.message).not.toContain('from the list');
+    // At the fewest the list may hold, no item can go: only a picture fills the box.
+    for (const limit of [{ min: 3 }, { required: true }]) {
+      const least = structuredClone(t);
+      Object.assign(least.components[shown].properties.people, limit);
+      const node = least.pages[home.id].nodes.n_team as InstanceNode;
+      if ('required' in limit) node.props.people = (node.props.people as unknown[]).slice(0, 1);
+      for (const d of of(least, 'IMAGE_UNFILLED'))
+        expect(d.message).toMatch(/Choose a picture for it\. It is part of the component’s design/);
+      expect(of(least, 'IMAGE_UNFILLED').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('offer removing an image only where it is an element of its own (#6359)', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(
+      s,
+      { type: 'node.insert', newNodeId: 'n_image', owner, parentId: null, primitive: 'image' },
+      { type: 'node.insert', newNodeId: 'n_hero', owner, parentId: null, componentId: 'hero.split' }
+    );
+    const advice = Object.fromEntries(
+      of(t, 'IMAGE_UNFILLED').map((d) => [d.nodeId, d.message.slice(d.message.indexOf('Choose a picture'))])
+    );
+    expect(advice).toEqual({
+      n_image: 'Choose a picture for it, or remove it.',
+      n_hero: 'Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.'
+    });
+    // Content mode keeps every element, and a lock keeps the picture too until it is taken off.
+    const content = { ...t, manifest: { ...t.manifest, editingMode: 'content' as const } };
+    expect(of(content, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(/Choose a picture for it\.$/);
+    const locked = run(t, { type: 'node.setLocked', owner, nodeId: 'n_image', locked: true });
+    expect(of(locked, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(
+      /It is locked: unlock it, then choose a picture for it\.$/
+    );
+    // In Content mode nothing is unlocked until design editing is.
+    const both = { ...locked, manifest: content.manifest };
+    expect(of(both, 'IMAGE_UNFILLED').find((d) => d.nodeId === 'n_image')!.message).toMatch(
+      /It is locked: unlock design editing, then unlock it, then choose a picture for it\.$/
+    );
+    // The advice holds: the image of its own can be deleted.
+    expect(of(run(t, { type: 'node.remove', owner, nodeId: 'n_image' }), 'IMAGE_UNFILLED').map((d) => d.nodeId)).toEqual(['n_hero']);
   });
 });
 
@@ -446,7 +490,7 @@ describe('the starter’s sample contact details in Project health', () => {
     const s = withIdentity();
     const groups = sampleContactMatches(s);
     const warned = sampleDiagnostics(groups, []);
-    expect(warned.map((d) => [d.severity, d.code, sampleKindOf(d)])).toEqual([
+    expect(warned.map((d) => [d.severity, d.code, sampleKeyOf(d)])).toEqual([
       ['warning', 'SAMPLE_CONTACT', 'email'],
       ['warning', 'SAMPLE_CONTACT', 'phone'],
       ['warning', 'SAMPLE_CONTACT', 'address']
@@ -454,8 +498,8 @@ describe('the starter’s sample contact details in Project health', () => {
     expect(warned[0].message).toMatch(
       /^Sample email address: hello@example\.com came with the starter and is still on the website \(.+, and in Site settings, under Published by\)/
     );
-    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.email]).map(sampleKindOf)).toEqual(['phone', 'address']);
-    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]).map(sampleKindOf)).toEqual(['email']);
+    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.email]).map(sampleKeyOf)).toEqual(['phone', 'address']);
+    expect(sampleDiagnostics(groups, [SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]).map(sampleKeyOf)).toEqual(['email']);
   });
 
   it('leaves a project the scan cannot read with none listed, rather than taking the editor down', () => {

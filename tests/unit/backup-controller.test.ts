@@ -6,9 +6,12 @@
 import { EventEmitter } from 'node:events';
 import {
   copyFileSync,
+  cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  promises,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -17,7 +20,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 class FakeWorker extends EventEmitter {
@@ -40,17 +43,35 @@ const env = vi.hoisted(() => ({
   userData: '',
   chosen: null as string | null,
   duringCopy: null as null | (() => Promise<void>),
+  beforeCopy: null as null | (() => Promise<void>),
   copies: 0,
-  // What the final move of an unpacked project does instead of moving it, when set.
-  move: null as null | (() => Promise<void>)
+  // What the final move of an unpacked project does instead of moving it, when set: given the move itself.
+  move: null as null | ((move: () => Promise<void>) => Promise<void>),
+  // The records of automatic backups can't be written: a full disk.
+  recordsFull: false
 }));
-// The project's files copied as Duplicate project copies them, with a hook to change the project meanwhile.
+vi.mock('../../src/main/project/fsutil', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/project/fsutil')>();
+  return {
+    ...real,
+    atomicWrite: async (...args: Parameters<typeof real.atomicWrite>) => {
+      if (env.recordsFull && basename(args[0]) === 'project-backups.json')
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      return real.atomicWrite(...args);
+    }
+  };
+});
+// The project's files copied as Duplicate project copies them, with hooks to change the project meanwhile.
 vi.mock('../../src/main/export', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/export')>();
   return {
     ...real,
     copyProjectSource: async (...args: Parameters<typeof real.copyProjectSource>) => {
       env.copies++;
+      // Changed as the copy starts, before its first look at the folder.
+      const first = env.beforeCopy;
+      env.beforeCopy = null;
+      await first?.();
       const copied = await real.copyProjectSource(...args);
       // Changed once the files are copied: the copy holds the project as it was.
       const hook = env.duringCopy;
@@ -59,7 +80,7 @@ vi.mock('../../src/main/export', async (importOriginal) => {
       return copied;
     },
     replaceEmptyFolder: async (...args: Parameters<typeof real.replaceEmptyFolder>) =>
-      env.move ? env.move() : real.replaceEmptyFolder(...args)
+      env.move ? env.move(() => real.replaceEmptyFolder(...args)) : real.replaceEmptyFolder(...args)
   };
 });
 vi.mock('electron', () => ({
@@ -94,6 +115,8 @@ beforeEach(() => {
   env.chosen = null;
   env.duringCopy = null;
   env.move = null;
+  env.beforeCopy = null;
+  env.recordsFull = false;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -185,7 +208,7 @@ describe('automatic backups of the open project', () => {
     const zips = readdirSync(folder);
     expect(zips).toHaveLength(1);
     expect(zips[0]).toMatch(/^storefront-backup-.*\.zip$/);
-    expect(status.automatic!.lastFile).toBe(zips[0]);
+    expect(status.automatic!.newestFile).toBe(zips[0]);
 
     const read = await readProjectZip(join(folder, zips[0]!));
     expect(read.kind).toBe('project');
@@ -243,6 +266,82 @@ describe('automatic backups of the open project', () => {
     await backupKnown(recovered);
     for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
     expect(record().pending).toBe(true);
+  });
+
+  it('owe a backup for a save finished as the project opened, though the app stopped before that opening went on (#6494)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    env.chosen = temp('backups');
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    expect(record().pending).toBe(false);
+
+    // A save the app stopped during, before its file was replaced.
+    const sitePath = join(project, 'siteorigin/site.json');
+    const before = readFileSync(sitePath, 'utf8');
+    const after = toJson({ ...JSON.parse(before), name: 'Recovered Storefront' });
+    mkdirSync(join(project, '.siteorigin/history/blobs'), { recursive: true });
+    writeFileSync(join(project, '.siteorigin/history/blobs', `${sha(after)}.json`), after);
+    writeFileSync(
+      join(project, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [{ path: 'siteorigin/site.json', blob: sha(after), before: sha(before) }],
+        deletes: []
+      })
+    );
+
+    // The note that a backup is owed is on disk before the journal goes: an opening whose removal of it fails has both.
+    const rm = promises.rm.bind(promises);
+    const spy = vi.spyOn(promises, 'rm').mockImplementation(async (path, opts) => {
+      if (String(path).endsWith('journal.json')) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+      return rm(path, opts);
+    });
+    try {
+      await expect(ProjectSession.open(project, 'cut-short')).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readdirSync(join(project, '.siteorigin'))).toEqual(expect.arrayContaining(['journal.json', 'backup-owed.json']));
+
+    // Opened again, and the app stopped once the save was finished and its journal gone, before the opening went any
+    // further: nothing of the app's own heard of it.
+    const cut = await ProjectSession.open(project, 'cut-short');
+    expect(cut.finishedSaveOnOpen).toBe(true);
+    await cut.close();
+    expect(readdirSync(join(project, '.siteorigin'))).not.toContain('journal.json');
+    expect(readdirSync(join(project, '.siteorigin'))).toContain('backup-owed.json');
+    expect(JSON.parse(readFileSync(sitePath, 'utf8')).name).toBe('Recovered Storefront');
+    expect(record().pending).toBe(false);
+
+    // Opened again with nothing more saved: the save it finished is still owed a backup.
+    const reopened = controller();
+    expect((await reopened.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(reopened);
+    for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(record().pending).toBe(true);
+    // On record: the note in the project has gone.
+    expect(readdirSync(join(project, '.siteorigin'))).not.toContain('backup-owed.json');
+    await reopened.close();
+    controllers.splice(controllers.indexOf(reopened), 1);
+
+    // Owed once: a backup made since, the opening after owes none.
+    const backedUp = controller();
+    expect((await backedUp.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(backedUp);
+    expect(await backedUp.backUpNow(backedUp.openingKey!)).toEqual({ ok: true });
+    await backedUp.close();
+    controllers.splice(controllers.indexOf(backedUp), 1);
+    expect(record().pending).toBe(false);
+    const unchanged = controller();
+    expect((await unchanged.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(unchanged);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(record().pending).toBe(false);
   });
 
   it('make no backup while a file is in conflict, so the last one made is kept until the owner chooses (#6419)', async () => {
@@ -325,6 +424,34 @@ describe('automatic backups of the open project', () => {
     expect(await c.settlePartialSave(opening)).toEqual({ ok: true });
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
     expect(await c.backUpNow(opening)).toEqual({ ok: true });
+  });
+
+  it('wait while an interrupted AI change’s record reads back cut short, keeping the last backup made before it (#6529)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+
+    // The record of how to undo an AI request, read back with only its first bytes: never taken for no request.
+    const marker = join(project, '.siteorigin/sessions/active-run.json');
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, '{"id":"run_cut","paths":{"siteorigin/site.json":{"before":"');
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    expect(c.snapshot()!.saveFailure).toMatchObject({ kind: 'unfinished' });
+    expect(await c.backUpNow(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/save did not finish/) });
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(existsSync(marker)).toBe(true);
   });
 
   it('say a failure when the folder is gone, and editing goes on', async () => {
@@ -501,6 +628,251 @@ describe('automatic backups of the open project', () => {
     expect((await second.trustAndOpen(project)).ok).toBe(true);
     const status = await backupKnown(second);
     expect(status.automatic).toMatchObject({ folder, intervalHours: 1, keep: 2 });
+    expect(record().pending).toBe(true);
+  });
+
+  /** A project backed up hourly keeping two, a ZIP file of it, an edit owed a backup, then closed and set aside. */
+  async function scheduledAside() {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    const opening = first.openingKey!;
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await first.setBackupSchedule(opening, 1, 2)).toEqual({ ok: true });
+    expect(await first.backUpNow(opening)).toEqual({ ok: true });
+    const zip = join(temp('zip'), 'storefront.zip');
+    copyFileSync(join(folder, readdirSync(folder)[0]!), zip);
+    const edited = await first.apply(
+      { operations: [{ type: 'brief.update', description: 'The shop', notes: 'May updates 663' }] },
+      { label: 'Edit brief', opening }
+    );
+    expect(edited.ok).toBe(true);
+    expect(await first.flush()).toBe(true);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    const file = join(env.userData, 'project-backups.json');
+    const kept = JSON.parse(readFileSync(file, 'utf8')).projects;
+    expect(record().pending).toBe(true);
+    renameSync(project, `${project}-aside`);
+    return { project, folder, zip, file, kept };
+  }
+
+  /** The app quits (or stops) and starts again: the next run reads only what is on disk. */
+  async function restart(c: InstanceType<typeof Controller>) {
+    await c.close();
+    controllers.splice(controllers.indexOf(c), 1);
+    return controller();
+  }
+
+  it('keep the backups of a project away from its folder when the app stops before a ZIP file unpacked there lands (#6533)', async () => {
+    const { project, folder, zip, file, kept } = await scheduledAside();
+    const parent = dirname(project);
+    const stops: Record<string, (move: () => Promise<void>) => { left: () => void; quit?: () => void }> = {
+      // Stopped as the copy is about to move into place: the records and the private folder as they are then.
+      'stopped just before the move': () => {
+        const onDisk = readFileSync(file);
+        const open = readdirSync(parent).find((n) => n.startsWith('.siteorigin-open-'))!;
+        // Set aside on disk, under the claim the copy is marked with.
+        const claims = Object.keys(JSON.parse(onDisk.toString()).claims);
+        expect(claims).toHaveLength(1);
+        expect(readdirSync(join(parent, open, '.siteorigin'))).toEqual([`unpacked-${claims[0]}`]);
+        const held = join(temp('held'), open);
+        cpSync(join(parent, open), held, { recursive: true });
+        return {
+          left: () => {
+            writeFileSync(file, onDisk);
+            cpSync(held, join(parent, open), { recursive: true });
+          }
+        };
+      },
+      // The move fails for a full disk, and so does putting the records back: then the app quits as usual.
+      'stopped normally once the move and the put-back both failed': () => {
+        env.recordsFull = true;
+        return {
+          left: () => undefined,
+          quit: () => {
+            env.recordsFull = false;
+          }
+        };
+      }
+    };
+    let c = controller();
+    for (const [what, stop] of Object.entries(stops)) {
+      let after: ReturnType<typeof stop> | null = null;
+      env.chosen = parent;
+      env.move = async (move) => {
+        after = stop(move);
+        throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+      };
+      expect((await c.open(zip)).ok, what).toBe(false);
+      env.move = null;
+      try {
+        await c.close();
+        controllers.splice(controllers.indexOf(c), 1);
+      } finally {
+        after!.quit?.();
+      }
+      after!.left();
+      c = controller();
+      // No copy in place: the reservation set aside, and the project put back where it was.
+      expect(
+        readdirSync(parent).filter((n) => !n.startsWith('.siteorigin-open-')),
+        what
+      ).toEqual(['storefront-aside']);
+      renameSync(`${project}-aside`, project);
+      expect((await c.trustAndOpen(project)).ok, what).toBe(true);
+      expect((await backupKnown(c)).automatic, what).toMatchObject({ folder, intervalHours: 1, keep: 2 });
+      // Still owed after another restart: the edit made before the ZIP file was opened is backed up.
+      c = await restart(c);
+      expect(JSON.parse(readFileSync(file, 'utf8')).projects, what).toEqual(kept);
+      expect(record().pending, what).toBe(true);
+      renameSync(project, `${project}-aside`);
+    }
+  });
+
+  it('never hand the backups of a project to a copy a ZIP file put in its folder just before the app stopped (#6533)', async () => {
+    const { project, folder, zip, file } = await scheduledAside();
+    const backups = readdirSync(folder);
+    let onDisk: Buffer | null = null;
+    const held = join(temp('held'), 'local');
+    const c = controller();
+    env.chosen = dirname(project);
+    // Moved into place, and stopped before anything else is written: the records, and the copy, as they are then.
+    env.move = async (move) => {
+      await move();
+      onDisk = readFileSync(file);
+      cpSync(join(project, '.siteorigin'), held, { recursive: true });
+    };
+    expect((await c.open(zip)).needsTrust?.dir).toBe(project);
+    env.move = null;
+    // The claim then on disk is the one the copy is marked with.
+    const claims = Object.keys(JSON.parse(onDisk!.toString()).claims);
+    expect(claims).toHaveLength(1);
+    expect(readdirSync(held)).toEqual([`unpacked-${claims[0]}`]);
+    const next = await restart(c);
+    writeFileSync(file, onDisk!);
+    rmSync(join(project, '.siteorigin'), { recursive: true, force: true });
+    cpSync(held, join(project, '.siteorigin'), { recursive: true });
+    expect((await next.trustAndOpen(project)).ok).toBe(true);
+    expect((await backupKnown(next)).automatic).toBeNull();
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ projects: {} });
+    expect(existsSync(join(project, '.siteorigin', `unpacked-${claims[0]}`))).toBe(false);
+    expect(readdirSync(folder)).toEqual(backups);
+  });
+
+  it.each([
+    { what: 'another project', when: 'as the copy begins', other: true, lock: false, back: false, hook: 'beforeCopy' },
+    // Its files replaced around this app's lock (#6368), which still reads as this session's own.
+    {
+      what: 'another project, with this one’s lock,',
+      when: 'as the copy begins',
+      other: true,
+      lock: true,
+      back: false,
+      hook: 'beforeCopy'
+    },
+    { what: 'another project', when: 'once its files are copied', other: true, lock: false, back: false, hook: 'duringCopy' },
+    // Moved out again, and this one back, before the copy is looked at: only the copy says.
+    { what: 'another project', when: 'only while its files are copied', other: true, lock: false, back: true, hook: 'beforeCopy' },
+    // A copy of this project itself, under its ID and with its lock, as one restored from a copy taken while it was open
+    // is: only the folder says.
+    {
+      what: 'an older copy of this one, with its lock,',
+      when: 'as the copy begins',
+      other: false,
+      lock: true,
+      back: false,
+      hook: 'beforeCopy'
+    }
+  ] as const)('never back up $what put in the folder $when, nor prune for it (#6449)', async ({ other: another, lock, back, hook }) => {
+    const project = await makeProject();
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await c.chooseBackupFolder(opening)).toEqual({ ok: true });
+    // Keeping one: a backup counted for this project would remove the only good one.
+    expect(await c.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    const brief = (notes: string) =>
+      c.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes }] }, { label: 'Edit brief', opening });
+    expect((await brief('Client A 371')).ok).toBe(true);
+    expect(await c.flush()).toBe(true);
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+    const bytes = readFileSync(join(folder, kept[0]!));
+    const lastAt = record().lastAt;
+    expect((await brief('Client A 372')).ok).toBe(true);
+    expect(await c.flush()).toBe(true);
+    await quiet(project);
+
+    // A different project under the same name beside it, made before the backup is asked for, with every file this
+    // one has (none of them written since the copy began) and, unless its files were replaced around it, none of this
+    // app's own: what a sync or a move puts in its place.
+    const other = join(dirname(project), 'storefront-other');
+    cpSync(project, other, { recursive: true, filter: (p) => lock || p !== join(project, '.siteorigin') });
+    const manifest = JSON.parse(readFileSync(join(other, 'siteorigin.project.json'), 'utf8'));
+    const otherId = another ? `${manifest.projectId}-other` : manifest.projectId;
+    writeFileSync(join(other, 'siteorigin.project.json'), toJson({ ...manifest, projectId: otherId }));
+    const otherBrief = JSON.parse(readFileSync(join(other, 'siteorigin', 'brief.json'), 'utf8'));
+    writeFileSync(join(other, 'siteorigin', 'brief.json'), toJson({ ...otherBrief, notes: 'Client B 903' }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    // The project moved away and the other put where it was. No edit is made, and no file of it is written.
+    env[hook] = async () => {
+      renameSync(project, `${project}-moved`);
+      renameSync(other, project);
+    };
+    if (back)
+      env.duringCopy = async () => {
+        renameSync(project, other);
+        renameSync(`${project}-moved`, project);
+      };
+    const r = await c.backUpNow(opening);
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(
+        another
+          ? /^A different project, also called “Storefront”,.*so this project wasn’t backed up/
+          : /^This project’s folder was moved or replaced/
+      )
+    });
+    // The last good backup is the one still there, as it was, and a backup is still owed.
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(readFileSync(join(folder, kept[0]!)).equals(bytes)).toBe(true);
+    expect(record()).toMatchObject({ pending: true, lastAt });
+    expect(c.snapshot()!.backup!.automatic!.failure?.message).toMatch(/wasn’t backed up/);
+    // The other project is as it was, and this one's latest work is where it is now.
+    const [own, others] = back ? [project, other] : [`${project}-moved`, project];
+    expect(JSON.parse(readFileSync(join(others, 'siteorigin.project.json'), 'utf8')).projectId).toBe(otherId);
+    expect(JSON.parse(readFileSync(join(others, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client B 903');
+    expect(JSON.parse(readFileSync(join(own, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client A 372');
+  });
+
+  it('never back up a project found taken over while its files were copied, nor prune for it (#6449)', async () => {
+    const project = await makeProject();
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await c.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await c.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    // Found by the lock's heartbeat as the files are copied: another app edits the folder now.
+    const session = c.session!;
+    env.duringCopy = async () => {
+      session.readOnly = { reason: 'Another copy of SiteOrigin Studio took over this project.', canUnlock: true };
+    };
+    expect(await c.backUpNow(opening)).toEqual({ ok: false, message: 'Another copy of SiteOrigin Studio took over this project.' });
+    expect(readdirSync(folder)).toEqual(kept);
     expect(record().pending).toBe(true);
   });
 });

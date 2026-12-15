@@ -1,4 +1,4 @@
-import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { ProjectState } from '@shared/types';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { SHOP_FILES } from '../commerce-files.generated';
 import { SHOP_SAMPLES, siteShopSamples } from './samples';
@@ -79,12 +79,5 @@ export function onArrive(fn) {
 `;
 }
 
-/** A module path that names one of the runtime's files, however the path leads to it. */
-const NAMES_SHOP = /['"`][^'"`\n]*\/(?:shop\.svelte\.js|Shop[A-Z][A-Za-z]*\.svelte)['"`]/;
-
-/** Whether a code component is a shop component: its code names the shop runtime. */
-export const showsShop = (def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && NAMES_SHOP.test(def.source);
-
-/** Whether the site has a shop component (see showsShop). */
-export const usesShop = (state: ProjectState): boolean => Object.values(state.components).some(showsShop);
+/** Whether a code component, or the site, has a shop component: shared with the editor (shared/shop-view.ts). */
+export { showsShop, usesShop } from '@shared/shop-view';

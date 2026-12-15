@@ -1,5 +1,5 @@
 /**
- * Where a frame inside the editor may go (src/main/index.ts): only to the preview the canvas shows. With no project
+ * Where a frame inside the editor may go (src/main/app/window.ts): only to the preview the canvas shows. With no project
  * of this computer's open, that is the host's preview in a live session this app is a guest in (#766), for as long as
  * the guest is in it: a canvas would otherwise stay blank, every navigation to the guest's loopback server refused.
  */

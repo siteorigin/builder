@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type MutableRefObject,
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
-import { applyOps, useStore } from '../store';
+import { applyOps, setState, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
@@ -24,7 +24,7 @@ import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
-import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
+import { clearedHoursIn, clearedHoursNote, clearingHoursNote, publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
@@ -257,6 +257,24 @@ const PROFILES_INFO =
 const PROFILES_PLACEHOLDER = 'https://www.instagram.com/…';
 
 /**
+ * Remembers the opening hours each change of the project clears, for Site details to name the pages left saying them
+ * (#6528): read from the project before and after, so saves that queue behind one another each count, a refused one
+ * doesn't, and what is shown meanwhile makes no difference.
+ */
+useStore.subscribe((s, was) => {
+  const now = s.snapshot;
+  const before = was.snapshot;
+  if (!now || !before || now === before || now.workspaceKey !== before.workspaceKey) return;
+  if (now.state.site === before.state.site) return;
+  const found = clearedHoursIn(before.state, now.state);
+  if (!found) return;
+  const { workspaceKey } = now;
+  const earlier = s.clearedHours?.workspaceKey === workspaceKey ? s.clearedHours.cleared : [];
+  const places = [...new Set([...(earlier.find((c) => c.hours === found.hours)?.places ?? []), ...found.places])];
+  setState({ clearedHours: { workspaceKey, cleared: [...earlier.filter((c) => c.hours !== found.hours), { ...found, places }] } });
+});
+
+/**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
@@ -282,6 +300,21 @@ function IdentityFields({
   // Where the sections, links and footer show each contact detail, which change with it (#1368).
   const shown = publisherDetailNotes(state);
   const shownAt = (detail: BusinessDetail) => shown[detail];
+  // An hours field emptied and not saved yet, and the hours cleared earlier that pages still say (#6528).
+  const [noPeriods, setNoPeriods] = useState(false);
+  const [noNote, setNoNote] = useState(false);
+  const hearPeriods = useCallback((text: string) => setNoPeriods(!text.trim()), []);
+  const hearNote = useCallback((dirty: boolean, text: string) => setNoNote(dirty && !text.trim()), []);
+  const warning = (note: string | undefined) =>
+    note && (
+      <span key={note} className="field-warning" role="status">
+        {note}
+      </span>
+    );
+  const clearingPeriods = noPeriods && warning(clearingHoursNote(state, 'openingHours'));
+  const clearingNote = noNote && warning(clearingHoursNote(state, 'hoursNote'));
+  const cleared = useStore((s) => (s.clearedHours?.workspaceKey === workspaceKey ? s.clearedHours : null));
+  const leftBehind = (cleared?.cleared ?? []).map((c) => warning(clearedHoursNote(state, c))).filter(Boolean);
   return (
     <section className="ssv-card" aria-labelledby={`${uid}-identity`}>
       <h3 className="ssv-card-title" id={`${uid}-identity`}>
@@ -299,9 +332,14 @@ function IdentityFields({
             identity.geo ||
             identity.businessType)
             ? 'Another kind clears address parts, service areas, hours, prices and map position'
-            : kind === 'Person' || kind === 'LocalBusiness'
+            : kind === 'LocalBusiness'
               ? undefined
-              : LOCAL_BUSINESS_ADDS
+              : (leftBehind.length > 0 || kind !== 'Person') && (
+                  <>
+                    {kind !== 'Person' && LOCAL_BUSINESS_ADDS}
+                    {leftBehind}
+                  </>
+                )
         }
         info={PUBLISHED_BY_INFO}
       >
@@ -449,7 +487,13 @@ function IdentityFields({
             key={key('hours')}
             id="site-identity-hours"
             label="Opening hours"
-            hint="One period per line"
+            hint={
+              <>
+                One period per line
+                {clearingPeriods}
+              </>
+            }
+            onText={hearPeriods}
             info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')]
               .filter(Boolean)
               .join(' ')}
@@ -463,6 +507,14 @@ function IdentityFields({
           />
           <Field
             label="Hours note"
+            hint={
+              clearingNote || leftBehind.length ? (
+                <>
+                  {clearingNote}
+                  {leftBehind}
+                </>
+              ) : undefined
+            }
             info={[
               'Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.',
               shownAt('openingHours')
@@ -476,6 +528,7 @@ function IdentityFields({
               value={textOf(identity.hoursNote)}
               limit={IDENTITY_LIMITS.hoursNote}
               quietCount
+              onDirty={hearNote}
               onCommit={(v) => onPatch({ hoursNote: v.trim() || null })}
             />
           </Field>

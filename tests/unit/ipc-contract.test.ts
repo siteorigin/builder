@@ -13,6 +13,7 @@ import { checkIpcArgs, IPC, IpcPayloadError, isIpcChannel, type IpcChannel } fro
 import { createBridge } from '../../src/preload/bridge';
 import { createHandle, whenPrepared } from '../../src/main/ipc-handle';
 import { createPacksGate } from '../../src/main/packs/gate';
+import { registeredHandlers } from './helpers/main-source';
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
@@ -66,21 +67,12 @@ function boundary({ authorized = true, verified = true } = {}) {
   };
 }
 
-/** Every `handle('channel', …)` call in the main process's entry, in order. */
-function registered(): string[] {
-  const file = 'src/main/index.ts';
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const out: string[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'handle') {
-      const [channel] = node.arguments;
-      out.push(channel && ts.isStringLiteral(channel) ? channel.text : `<not a literal: ${channel?.getText(source)}>`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return out;
-}
+/** The channel of every `handle('channel', …)` call the main process makes as it starts, in order. */
+const registered = (): string[] =>
+  registeredHandlers().map(({ call, source }) => {
+    const [channel] = call.arguments;
+    return channel && ts.isStringLiteral(channel) ? channel.text : `<not a literal: ${channel?.getText(source)}>`;
+  });
 
 describe('the IPC contract', () => {
   it('names every channel the main process registers, each registered once, and no other', () => {
@@ -139,6 +131,17 @@ describe('the IPC contract', () => {
     expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { removeStarterContent: 'yes' }])).toThrow(
       IpcPayloadError
     );
+    // The old site's redirects confirmed (#6157): a list of their rules' IDs, and nothing else.
+    expect(checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { redirections: ['4'] }])[4]).toEqual({
+      redirections: ['4']
+    });
+    expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { redirections: [4] }])).toThrow(IpcPayloadError);
+    // A menu for one language's own header or footer (#6312) names the language.
+    const french = { menus: { header: '1', languages: [{ language: 'fr-FR', header: '2' }] } };
+    expect(checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', french])[4]).toEqual(french);
+    expect(() =>
+      checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { menus: { languages: [{ header: '2' }] } }])
+    ).toThrow(IpcPayloadError);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(

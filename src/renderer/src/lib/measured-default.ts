@@ -5,7 +5,7 @@
  * computed value is the value the row would set are measured: a width or height computes to the box's used size, not
  * the rule that sizes it, so those keep saying where their look comes from.
  */
-import { parseColor, toHex6 } from '@shared/color';
+import { parseColor, toHex6, type Rgba } from '@shared/color';
 import type { StylePropDef } from '@shared/styles';
 import type { ResponsiveStyles } from '@shared/types';
 
@@ -18,11 +18,18 @@ export const MEASURED_DEFAULTS: Readonly<Record<string, string>> = {
   letterSpacing: 'letter-spacing',
   textTransform: 'text-transform',
   textAlign: 'text-align',
-  color: 'color'
+  color: 'color',
+  background: 'background-color'
 };
 
-/** The CSS properties one measurement asks for, with the element's writing direction, which says where Left is. */
-export const MEASURED_NAMES = [...new Set([...Object.values(MEASURED_DEFAULTS), 'direction'])];
+/** What the page paints over the background colour: a fill is only its colour where this is `none`. */
+const FILL_IMAGE = 'background-image';
+
+/**
+ * The CSS properties one measurement asks for, with the element's writing direction, which says where Left is. The page
+ * answers at most 12 (bridge/computed.js).
+ */
+export const MEASURED_NAMES = [...new Set([...Object.values(MEASURED_DEFAULTS), FILL_IMAGE, 'direction'])];
 
 /** The properties a text style sets, which a text style chosen here or under the row computes into instead. */
 export const TEXT_STYLE_SETS = new Set(['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textTransform']);
@@ -31,9 +38,12 @@ export const TEXT_STYLE_SETS = new Set(['fontFamily', 'fontSize', 'fontWeight', 
 export const setsStyle = (rules: ReadonlyArray<ResponsiveStyles | undefined>, id: string) =>
   rules.some((r) => Object.values(r ?? {}).some((at) => at?.[id] !== undefined));
 
-/** Whether `rules` set a measured property (or a text style, which sets type), so a reading of the page includes them. */
+/**
+ * Whether `rules` set measured type or a text colour (or a text style, which sets type), so a reading of the page includes
+ * them. A fill of their own is left out: it says nothing of the type (see `over` in StyleControls for the fill's row).
+ */
 export const setsMeasured = (rules: ResponsiveStyles | undefined) =>
-  !!rules && [...Object.keys(MEASURED_DEFAULTS), 'textStyle'].some((id) => setsStyle([rules], id));
+  !!rules && [...Object.keys(MEASURED_DEFAULTS), 'textStyle'].some((id) => id !== 'background' && setsStyle([rules], id));
 
 /**
  * Whether a reading the canvas answered while showing revision `shown` is of the project at `wanted`: one answered by
@@ -41,11 +51,34 @@ export const setsMeasured = (rules: ResponsiveStyles | undefined) =>
  */
 export const readingShows = (shown: number | null, wanted: number | null) => shown === null || wanted === null || shown >= wanted;
 
+/**
+ * A reading without its fill. A button changes its fill under the pointer, which rests on the one just clicked, so a
+ * reading taken there says the hovered look and never stands for the one at rest.
+ */
+export function withoutFill(values: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).filter(([name]) => name !== MEASURED_DEFAULTS.background && name !== FILL_IMAGE));
+}
+
 /** A pixel length as a person reads it: 32px, 38.4px, never 38.400001px. */
 const px = (v: string) => {
   const m = /^(-?\d*\.?\d+)px$/.exec(v);
   return m ? `${Number(Number(m[1]).toFixed(2))}px` : v;
 };
+
+/** A colour as a browser computes it, where a mixed one is written `color(srgb 0.1 0.2 0.3 / 0.5)`. */
+function computedColor(value: string): Rgba | null {
+  const m = /^color\(srgb ([-+\d.e]+) ([-+\d.e]+) ([-+\d.e]+)(?: \/ ([-+\d.e]+))?\)$/.exec(value);
+  if (!m) return parseColor(value);
+  const [r, g, b, a] = [m[1], m[2], m[3], m[4] ?? '1'].map((n) => Math.min(1, Math.max(0, Number(n))));
+  return [r, g, b, a].every(Number.isFinite) ? { r: r * 255, g: g * 255, b: b * 255, a } : null;
+}
+
+/** A computed colour as its hex, with its opacity where it has one. */
+function colorText(value: string): string | undefined {
+  const c = computedColor(value);
+  if (!c) return undefined;
+  return c.a < 1 ? `${toHex6(c)} at ${Math.round(c.a * 100)}%` : toHex6(c);
+}
 
 /**
  * The computed value of `def`'s CSS property as the row's placeholder names it, or undefined where it says nothing a
@@ -62,11 +95,7 @@ export function measuredText(def: StylePropDef, computed: string | undefined): s
       .replace(/^["']|["']$/g, '');
     return first || undefined;
   }
-  if (def.id === 'color') {
-    const c = parseColor(v);
-    if (!c) return undefined;
-    return c.a < 1 ? `${toHex6(c)} at ${Math.round(c.a * 100)}%` : toHex6(c);
-  }
+  if (def.id === 'color' || def.id === 'background') return colorText(v);
   // The browser writes a logical alignment as it was set (start) or as the side it lands on (left): both are named as
   // the row's own choices are.
   const value = def.id === 'textAlign' ? (({ left: 'start', right: 'end' } as Record<string, string>)[v] ?? v) : v;
@@ -83,8 +112,30 @@ export interface Measured {
   color?: string;
 }
 
-/** `measuredText` with the colour a swatch paints beside it, for the colour row. */
-export function measured(def: StylePropDef, computed: string | undefined): Measured | undefined {
+/**
+ * An element's fill: its solid colour, Transparent where it paints none, and where a picture or a gradient covers the
+ * colour, which of them does and any colour under it. Undefined where either half was not read, so a colour is never
+ * called the fill while something unknown may cover it.
+ */
+function measuredFill(values: Record<string, string>): Measured | undefined {
+  const color = values[MEASURED_DEFAULTS.background]?.trim();
+  const image = values[FILL_IMAGE]?.trim();
+  if (!color || !image) return undefined;
+  const solid = computedColor(color);
+  if (!solid) return undefined;
+  // A picture's address may hold any words, a gradient's included.
+  const layers = image.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '');
+  if (/^none(\s*,\s*none)*$/.test(layers)) return solid.a === 0 ? { text: 'Transparent' } : { text: colorText(color)!, color };
+  const gradient = /gradient\(/i.test(layers);
+  const picture = /\b(?:url|image|image-set|cross-fade|element|paint)\(/i.test(layers);
+  const cover = picture ? (gradient ? 'Image and gradient' : 'Image') : 'Gradient';
+  return { text: solid.a === 0 ? cover : `${cover} over ${colorText(color)}` };
+}
+
+/** What `values`, one reading of the page, say of `def`, with the colour a swatch paints beside it for a colour. */
+export function measured(def: StylePropDef, values: Record<string, string>): Measured | undefined {
+  if (def.id === 'background') return measuredFill(values);
+  const computed = values[MEASURED_DEFAULTS[def.id]];
   const text = measuredText(def, computed);
   if (!text) return undefined;
   return def.id === 'color' && computed ? { text, color: computed.trim() } : { text };
@@ -117,11 +168,13 @@ export function measuredDefault(
   def: StylePropDef,
   opts: { at: string; current: string; sample: MeasuredSample | null; theirs: boolean; baseline: Map<string, Measured> }
 ): Measured | undefined {
-  const css = MEASURED_DEFAULTS[def.id];
-  if (!css) return undefined;
+  if (!MEASURED_DEFAULTS[def.id]) return undefined;
   if (def.id === 'textAlign' && opts.sample?.values.direction === 'rtl') return undefined;
   const key = `${opts.at}|${def.id}`;
-  const now = opts.theirs && opts.sample?.key === opts.current ? measured(def, opts.sample.values[css]) : undefined;
+  const fresh = opts.theirs && opts.sample?.key === opts.current;
+  const now = fresh ? measured(def, opts.sample!.values) : undefined;
+  // A fill the page can no longer name (covered by something unread, or under the pointer) is not the one kept before.
+  if (fresh && !now && def.id === 'background') opts.baseline.delete(key);
   if (now) opts.baseline.set(key, now);
   return now ?? opts.baseline.get(key);
 }

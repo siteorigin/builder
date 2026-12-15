@@ -21,11 +21,23 @@ export interface PendingTextEdit {
   restored?: boolean;
   /** The page has begun it (textEditStarted). */
   started?: boolean;
+  /** How it was begun, where that teaches the author how text is typed into (lib/first-heading, #6366). */
+  how?: 'begun-for-them' | 'asked';
   /**
    * What to do instead should the page find nothing to edit before it begins (Get started's heading, #4994), with the
    * page's reason (`keyboard`: the author took the keyboard elsewhere on the page meanwhile).
    */
   fallback?: (reason?: string) => void;
+}
+
+/** Text a press on the page only selected, for its toolbar to say how to type in it (lib/first-heading, #6366). */
+export interface TypeHint {
+  /** The opening it was pressed in (workspaceKey), and what the press selected. */
+  opening: string;
+  selected: ElementRef;
+  /** The text pressed: its element, or the marked text of a code placement. */
+  ref: ElementRef;
+  bind?: BridgeDesc;
 }
 
 /** True while an inline text edit is open in the preview; shortcuts must not act on the selection then. */

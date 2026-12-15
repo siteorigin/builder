@@ -186,6 +186,88 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__modal')).toBeNull();
   });
 
+  describe('the old site’s redirects (#6157)', () => {
+    const RULES: PostImportPreview['redirections'] = [
+      { id: '1', from: '/line-up/', target: '/programme/', to: '/programme/', title: 'Programme' },
+      { id: '2', from: '/reserve/', target: 'https://quay.example/book/', to: '/book/', title: 'Book', temporary: true },
+      {
+        id: '3',
+        from: '/pots-and-poems/',
+        target: '/event/late-reading/',
+        to: '/blog/late-reading/',
+        title: 'Late reading',
+        pending: true
+      },
+      { id: '4', from: '/tickets/', target: '/book/', to: '/book/', title: 'Book', kept: true },
+      { id: '5', from: '/gone/', reason: 'It answers with an error (410).' },
+      { id: '6', from: '/access/', target: '/book/', reason: 'The page “Access” has this address.' }
+    ];
+    const section = () => page.getByTestId('post-import-redirections');
+    const boxes = () => section().getByTestId('post-import-redirection');
+    const shot = async (name: string) => {
+      const dir = process.env.SITEORIGIN_SHOTS;
+      if (dir) await page.screenshot({ path: resolve(dir, `${name}.png`) });
+    };
+
+    it('shows where each leads here, and confirms those left ticked', async () => {
+      await open(preview([post('Winter')], { redirections: RULES, update: undefined }), 'post-import-redirections');
+      expect((await section().locator('label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
+        '/line-up/ goes to “Programme” at /programme/',
+        '/reserve/ goes to “Book” at /book/ Temporary',
+        '/pots-and-poems/ goes to “Late reading” at /blog/late-reading/ once that is published (on the old site, /event/late-reading/)'
+      ]);
+      expect(await section().getByTestId('post-import-redirections-kept').textContent()).toBe(
+        '1 redirect of the old site already works on this website.'
+      );
+      expect(await section().getByTestId('post-import-redirections-manual').locator('li').allTextContents()).toEqual([
+        '/gone/: It answers with an error (410).',
+        '/access/ went to /book/. The page “Access” has this address.'
+      ]);
+      await section().scrollIntoViewIfNeeded();
+      await shot('6157-review');
+      await boxes().nth(1).uncheck();
+      expect(await page.getByRole('button', { name: /2 of 3 ticked to keep, 1 already here, 2 to check by hand/ }).count()).toBe(1);
+      await page.getByTestId('post-import-confirm').click();
+      const [call] = (await page.evaluate('window.__calls')) as unknown[][];
+      expect(call).toEqual(['commit', 'r1', 'w1', false, 'skip', { redirections: ['1', '3'] }]);
+    });
+
+    it('brings them on their own when every post is already here', async () => {
+      await open(preview([post('Winter', { existing: true })], { redirections: RULES }), 'post-import-redirections');
+      expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Keep 3 redirects');
+      await shot('6157-alone');
+      for (const i of [0, 1, 2]) await boxes().nth(i).uncheck();
+      // None ticked, there is nothing to import: the list stays, to tick one again.
+      expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+      await boxes().nth(0).check();
+      expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Keep 1 redirect');
+      await page.evaluate('window.__result = { ok: true, imported: 0, importedPages: 0, redirects: 1, entryId: "h1", revision: 2 }');
+      await page.getByTestId('post-import-confirm').click();
+      await page.getByRole('heading', { name: 'Added 1 redirect from the old site' }).waitFor();
+      expect(await page.getByRole('button', { name: 'Undo import' }).count()).toBe(1);
+      expect(await page.getByTestId('post-import-addresses-done').textContent()).toBe('Visitors to each go on to where it leads here.');
+      await shot('6157-done');
+    });
+
+    it('folds a long list to check by hand, and ticks or unticks every other at once', async () => {
+      const many = Array.from({ length: 8 }, (_, i) => ({
+        id: `m${i}`,
+        from: `^/old-${i}/(.*)`,
+        reason: 'It matches a pattern, not one address.'
+      }));
+      const offered = Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, from: `/a-${i}/`, to: '/book/', title: 'Book' }));
+      await open(preview([post('Winter')], { redirections: [...offered, ...many], update: undefined }), 'post-import-redirections');
+      const fold = section().getByTestId('post-import-redirections-check');
+      expect(await fold.locator('summary').textContent()).toBe('8 redirects to check by hand');
+      expect(await fold.getAttribute('open')).toBeNull();
+      await section().getByTestId('post-import-redirections-all').click();
+      expect(await section().locator('input:checked').count()).toBe(0);
+      await section().getByTestId('post-import-redirections-all').click();
+      expect(await section().locator('input:checked').count()).toBe(6);
+      await shot('6157-long');
+    });
+  });
+
   it('issue 3646: says only the drafts that were live on the old site were published there', async () => {
     const drafts = [
       post('Locked', { draft: true, draftReason: 'it was password-protected', wasLive: true }),
@@ -1209,6 +1291,53 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6198: says which folder a grouping’s archives were in, shows why one is refused, and reads the review again', async () => {
+    const row = { taxonomy: 'neighbourhood', label: 'Neighbourhoods', root: '/', folder: 'neighbourhood', confirmed: false };
+    const unknown = [{ label: 'Neighbourhoods', terms: 2, reason: 'the export doesn’t say where the old site served them' }];
+    const lost = { archiveRedirects: { kept: 0, pending: 0, lost: [], unknown } };
+    await open(preview([post('Guide')], { ...lost, archiveFolders: [row] }), 'post-import-archive-folders');
+    expect(await page.getByTestId('post-import-archives-unknown').textContent()).toBe(
+      'The old addresses of 2 terms in Neighbourhoods can’t keep working: the export doesn’t say where the old site served them. Say which folder they were in, or add a redirect in Site settings, under Redirects, for each one you know.'
+    );
+    const tick = page.getByRole('checkbox', { name: 'Neighbourhoods were at' });
+    const folder = page.getByRole('textbox', { name: 'Folder Neighbourhoods were in on the old site' });
+    // Suggested, never used until ticked: importing without it is allowed.
+    expect([await tick.isChecked(), await folder.inputValue()]).toEqual([false, 'neighbourhood']);
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(1);
+    await tick.check();
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByText('Update the review to use the archive folders as ticked.').count()).toBe(1);
+    // One no old address could be in can't be sent.
+    await folder.fill('');
+    expect(await page.getByText('Write the folder alone, such as topics.').count()).toBe(1);
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
+    await folder.fill('/about/');
+    const problem = 'It is the address of the page “About”.';
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Guide')], { ...lost, id: 'r2', archiveFolders: [{ ...row, folder: 'about', problem }] }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByText(problem).waitFor();
+    expect([await tick.isChecked(), await folder.getAttribute('aria-invalid')]).toEqual([true, 'true']);
+    // Refused, it is not used, and the import can go ahead without it or with another.
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(1);
+    await folder.fill('area');
+    expect(await page.getByText(problem).count()).toBe(0);
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Guide')], { id: 'r3', archiveRedirects: { kept: 2, pending: 0, lost: [] }, archiveFolders: [{ ...row, folder: 'area', confirmed: true }] }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    expect(await page.getByTestId('post-import-archive-folders').textContent()).toContain(
+      'Their terms’ old addresses use the folders ticked.'
+    );
+    expect(await page.getByTestId('post-import-archives-unknown').count()).toBe(0);
+    expect(await page.evaluate('window.__calls.map((c) => [c[0], c[1], c[8]])')).toEqual([
+      ['refresh', 'r1', { archiveFolders: { neighbourhood: 'about' } }],
+      ['refresh', 'r2', { archiveFolders: { neighbourhood: 'area' } }]
+    ]);
+  });
+
   it('issue 6294: counts an export’s archive addresses in guessed folders as unverified, apart from those that keep working', async () => {
     const unverified = [
       { grouping: 'categories' as const, folder: '/category/', addresses: 4 },
@@ -1255,7 +1384,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
 
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
     const fields = [
-      { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },
+      { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false, values: ['120', '80'] },
       {
         key: 'venue_url',
         name: 'venueUrl',
@@ -1263,18 +1392,21 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
         type: 'link' as const,
         count: 1,
         chosen: false,
-        existing: true as const
+        existing: true as const,
+        values: ['https://hall.example/']
       }
     ];
     await open(preview([post('Open day'), post('Night walk')], { customFields: fields }), 'post-import-fields');
-    expect(await page.getByTestId('post-import-fields').textContent()).toBe(
-      ' Capacity Number in 2 posts Venue website Link in 1 post, fills its field'
-    );
+    // A row a field: its name, the values its posts keep, its kind and how many posts have it (#6151).
+    const rows = page.getByTestId('post-import-fields').locator('label');
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).innerText()).toMatch(/^Capacity\s+120\s*,?\s*80\s+Number\s*,?\s*in 2 posts$/);
+    expect(await rows.nth(1).innerText()).toMatch(/^Venue website\s+https:\/\/hall\.example\/\s+Link, fills its field\s*,?\s*in 1 post$/);
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
     // Ticked, the review is read again before anything imports.
     await page.getByRole('checkbox', { name: 'Capacity' }).check();
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
-    expect(await page.getByText('Update the review to bring the custom fields as ticked.').count()).toBe(1);
+    expect(await page.getByText('Update the review to include your chosen custom fields.').count()).toBe(1);
     await page.evaluate(
       `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Open day'), post('Night walk')], { id: 'r2', customFields: fields.map((f) => ({ ...f, chosen: f.key === 'capacity' })) }) })}`
     );
@@ -1300,6 +1432,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       count: 1,
       chosen: true,
       existing: true as const,
+      values: ['20270115'],
       conflict: {
         kind: 'date' as const,
         own: 'number' as const,
@@ -1322,6 +1455,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       count: 1,
       chosen: true,
       existing: true as const,
+      values: ['2'],
       conflict: {
         kind: 'boolean' as const,
         own: 'number' as const,
@@ -1366,7 +1500,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       { timeout: 5000 }
     );
     expect(await page.getByRole('radio', { name: 'Change Move in to a date' }).isChecked()).toBe(true);
-    expect(await page.getByTestId('post-import-fields').textContent()).toContain('Available from Date in 1 post, fills its field');
+    expect(await page.getByTestId('post-import-fields').locator('label[data-field-key=move_in]').innerText()).toMatch(
+      /^Available from\s+20270115\s+Date, fills its field\s*,?\s*in 1 post$/
+    );
     // The posts already here left as they are, the field change is still something to import.
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Change the field');
     expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(false);
@@ -1387,6 +1523,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       type: chosen ? ('link' as const) : ('number' as const),
       count: 3,
       chosen: true,
+      values: ['57', '12', '99'],
       ids: { chosen, found: 2, unfound: 1, types: ['agent'], examples: ['99'] }
     });
     const sample = (chosen: boolean) => [
@@ -1420,7 +1557,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Kept as numbers until the author chooses, and the sample says so.
     expect(await page.getByRole('radio', { name: 'Keep Agent as numbers' }).isChecked()).toBe(true);
     const shown = page.getByTestId('post-import-field-sample');
-    expect(await shown.textContent()).toContain('Harbour flatAgent57');
+    // A column a post and a row a field (#6151).
+    expect(await shown.locator('thead th').allTextContents()).toEqual(['Harbour flat', 'Old barn']);
+    expect(await shown.locator('tbody th').allTextContents()).toEqual(['Agent']);
+    expect(await shown.locator('td[data-field-key=agent]').allTextContents()).toEqual(['57', '99']);
     await page.evaluate(
       `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(listings, { id: 'r2', customFields: [agent(true)], customFieldSample: sample(true) }) })}`
     );

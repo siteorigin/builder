@@ -5,7 +5,7 @@
  */
 import { useRef, useState } from 'react';
 import { Eye, FileDown, FileUp, LayoutTemplate, Link2, Plug, Settings2, Tags } from 'lucide-react';
-import { commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
+import { commitOps, confirmRemembering, getState, setState, toast, undoAction, useStore } from '../store';
 import { viewRole } from '../lib/remote-session';
 import { dialogOpener, type MenuItem } from '../components/ui';
 import { openImport } from './ImportDialog';
@@ -16,11 +16,11 @@ import { openContributors } from './ContributorsDialog';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { importOffer } from '@pipeline/content-import';
-import { groupKeyOf, setScopeGroup, useContentScope } from '../lib/content-scope';
 import { importHint } from '../lib/entry-list';
 import { openConnect, pendingConnectFor } from '../lib/connect-pending';
 import { openSaved } from '../lib/new-entry';
-import { detachOps, sourceOfCollection } from '../lib/sources';
+import { linksHome } from '@shared/source-links';
+import { detachLinks, detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { collectionDesignOffered, openLayout } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
@@ -52,7 +52,6 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
   /** The collection whose source is syncing now, however the sync was asked for. */
   const sourceSyncing = useStore((s) => s.sourceSyncing);
   const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
-  const { group } = useContentScope();
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<{ collectionId: string; at?: 'fields'; opener: HTMLElement } | null>(null);
   /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
@@ -113,7 +112,8 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
     const c = now && Object.hasOwn(now.collections, collectionId) ? now.collections[collectionId] : undefined;
     const source = now && sourceOfCollection(now, collectionId);
     if (!was || !now || !c || (!source && c.settings.sourceId === undefined)) return;
-    const ok = await confirmDialog({
+    const homeward = detachLinks(linksHome(now, collectionId));
+    const { ok, remember: bringLinks } = await confirmRemembering({
       title: 'Detach to local collection?',
       body: source
         ? `Its entries stay as they are and become ones you edit here. “${source.name}” and its settings are removed, so changes made in the source no longer reach them.`
@@ -122,7 +122,9 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       tone: 'caution',
       icon: 'unlock',
       subject: c.settings.name,
-      details: [{ kind: 'undo', text: 'You can undo it.' }]
+      details: [...(homeward.left ? [{ kind: 'risk' as const, text: homeward.left }] : []), { kind: 'undo', text: 'You can undo it.' }],
+      remember: homeward.bring,
+      rememberTicked: true
     });
     if (!ok) return;
     // Only what was asked about: the same project, and the same source.
@@ -134,8 +136,11 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       cNow?.settings.sourceId !== c.settings.sourceId
     )
       return toast('The collection’s source changed meanwhile. Look at it again before detaching it.', 'error');
+    // Nor other links than the question said: another source's sync may have brought or taken what they go to.
+    if (JSON.stringify(detachLinks(linksHome(fresh.state, collectionId))) !== JSON.stringify(homeward))
+      return toast('What the collection’s links go to changed meanwhile. Detach it again to see which would change.', 'error');
     const r = await commitOps(
-      detachOps(fresh.state, collectionId),
+      detachOps(fresh.state, collectionId, bringLinks),
       source ? `Detach ${c.settings.name} from “${source.name}”` : `Detach ${c.settings.name}`,
       undefined,
       fresh.revision
@@ -347,13 +352,7 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
       {schema && (
         <CollectionSchemaDialog collectionId={schema.collectionId} at={schema.at} opener={schema.opener} onClose={() => setSchema(null)} />
       )}
-      {managing && collection && (
-        <TermsManager
-          collectionId={collection.settings.id}
-          onClose={() => setManaging(false)}
-          onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setScopeGroup(groupKeyOf(tax, to))}
-        />
-      )}
+      {managing && collection && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} />}
     </>
   );
 

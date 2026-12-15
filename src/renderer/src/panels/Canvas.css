@@ -148,7 +148,7 @@
     font-variant-numeric: tabular-nums;
   }
   /* The size styled alone, where the strip has no room for it beside the selection's toolbar: on the pasteboard beside
-     the page, at the strip's height, 12px out from the page's corner (Canvas.tsx, SCOPE_BESIDE_GAP). Placed by the
+     the page, at the strip's height, 12px out from the page's corner (stripLayout.ts, SCOPE_BESIDE_GAP). Placed by the
      sides of the canvas the frame is measured against, so physical. */
   .frame-width-label:is(.beside-right, .beside-left) {
     inset-inline: auto;
@@ -316,6 +316,13 @@
     outline: 1.5px dashed var(--select);
     outline-offset: -2.5px;
   }
+  /* The headings a section's Heading level sets together (#6256), while that setting is in view: the related items'
+     dashed ring of the selection colour, over a white keyline so it holds on any page, lighter than a selection. */
+  .ov-level-scope {
+    box-shadow: inset 0 0 0 1px #fff;
+    outline: 1.5px dashed var(--select);
+    outline-offset: -2.5px;
+  }
   /* The part of the selected placement its Style → Part edits (#4179): a dashed ring of the selection colour over a
      white band, on a faint tint, every element of the part marked. Drawn over the selection's ring, so a part as large
      as the placement (its container) still reads apart from it: the dashes break the solid ring with white. */
@@ -329,7 +336,7 @@
   }
   /* Text being edited on the page: a heavier band of the selection colour, so "typing here" reads apart from
      "selected" on any page. Drawn inside the box, like the selection, in a box exactly as wide as the ring around the
-     words being typed (Canvas.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
+     words being typed (chromeBasis.tsx): it covers neither them nor the caret, and reaches no further onto the text beside,
      such as an eyebrow right above a heading (#3768). */
   .ov-selected.editing {
     box-shadow:
@@ -872,7 +879,7 @@
      alone, `pinned`); outside a short element or a leaf it stands on the top edge, or hangs from the bottom one.
      It is a light tag, a pale tint of the editor's blue (plum while defining) with ink in the outline's own deep shade,
      because a solid fill is the selection's. The deep edge holds 3:1 on a pale or mid-grey page, the pale face on a
-     dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (Canvas.tsx), and a
+     dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (HoverName.tsx), and a
      name too long for it ends in an ellipsis. */
   .ov-label {
     position: absolute;
@@ -1568,6 +1575,16 @@
   .ov-chip .name .dot {
     margin: 0 -1px;
   }
+  /* How to type in the text just pressed (#6366): the one instruction in the chip, on a pale tag of its own so it is
+     seen from the text, and shorter than the buttons beside it, which it is not one of. */
+  .ov-chip .name .type-hint {
+    padding-inline: 6px;
+    border-radius: var(--r-xs);
+    background: var(--chip-ink);
+    color: var(--select);
+    font-weight: 600;
+    line-height: 18px;
+  }
   /* The parent link keeps a 24px target at narrow widths: the part's name gives way first. */
   .ov-chip .name .of.link {
     flex: 0 1 auto;
@@ -1679,6 +1696,20 @@
   /* Editing text: the chip names the edit and its way out, and keeps its colour and place. */
   .ov-chip.editing .chip-text {
     margin-inline-start: 4px;
+  }
+  /* Where the edit shows, for shared text (#6361): the element's name gives way before it does. */
+  .ov-chip.editing .name .label {
+    flex-shrink: 100;
+  }
+  .ov-chip .name .of.scope {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ov-chip .name .of.scope svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
   }
   /* Previous and Next item around "2 of 3", read as one control. It never shrinks: the name beside it gives way first. */
   .ov-chip .chip-step {
@@ -1880,7 +1911,7 @@
      its floor: the Previewing bar, the AI's notice, a page problem, Form practice (the most lasting at the floor, and
      the panel beside the page it describes). Each bar takes its own height and a bar that wraps lifts the ones above
      it, 10px apart, never more than the canvas less 12px each side. The canvas measures the column's top once
-     (Canvas.tsx, foot): the page ends 8px above it in Edit and in Preview, the state card keeps clear of it, and the
+     (useCanvasFoot.ts): the page ends 8px above it in Edit and in Preview, the state card keeps clear of it, and the
      window's notices stand above it (lib/canvas-foot.ts). The column takes the pointer only on its bars. In the DOM the
      bars keep their tab order (Previewing bar, problem, practice, AI); `order` stacks them. */
   .canvas-foot {
@@ -2584,6 +2615,24 @@
   .ov-drop-reason span {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  /* A section aimed inside that takes nothing new (#6365): the drop still lands, at the line outside it, so its edge and
+     its reason are a quiet slate, never the refusal's red. */
+  .ov-drop-closed {
+    box-shadow: inset 0 0 0 3px #fff;
+    outline: 1px dashed var(--drop-idle);
+    outline-offset: -2px;
+  }
+  /* Its tag stands clear of the drop line's end marker, which can sit on the same edge. */
+  .ov-drop-reason.closed {
+    margin-top: 4px;
+    background: var(--drop-idle);
+  }
+  .ov-drop-reason.closed.above {
+    margin-top: -4px;
+  }
+  .ov-drop-reason.closed.inside {
+    margin-top: 16px;
   }
   /* Refused, the strip and the ghost turn the refusal's red, and their glyph becomes the refusal's mark. */
   .ov-moving.refused,

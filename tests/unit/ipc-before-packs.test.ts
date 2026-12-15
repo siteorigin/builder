@@ -1,5 +1,5 @@
 /**
- * The editor's requests that the main process answers while the theme packs are still being verified (src/main/index.ts
+ * The editor's requests that the main process answers while the theme packs are still being verified (src/main/app/ipc/,
  * `handle(..., { anytime: true })`). Everything else waits for verification, since nothing may reach a pack before it is
  * verified. Welcome's own requests are among those that do not wait (#958): it shows, with its recent projects, while
  * the packs are verified, and none of them reaches a pack: the newest project's card reads the picture kept of its first
@@ -12,33 +12,24 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { registeredHandlers } from './helpers/main-source';
 
-const FILE = 'src/main/index.ts';
-const source = ts.createSourceFile(FILE, readFileSync(FILE, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+const parsed = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 
 /** Every channel registered with `handle`, and whether it answers before the packs are verified. */
 function channels(): Map<string, boolean> {
   const out = new Map<string, boolean>();
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'handle' &&
-      node.arguments.length >= 2 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      const opts = node.arguments[2];
-      const anytime =
-        !!opts &&
-        ts.isObjectLiteralExpression(opts) &&
-        opts.properties.some(
-          (p) => ts.isPropertyAssignment(p) && p.name.getText(source) === 'anytime' && p.initializer.kind === ts.SyntaxKind.TrueKeyword
-        );
-      out.set(node.arguments[0].text, anytime);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  for (const { call, source } of registeredHandlers()) {
+    if (call.arguments.length < 2 || !ts.isStringLiteral(call.arguments[0])) continue;
+    const opts = call.arguments[2];
+    const anytime =
+      !!opts &&
+      ts.isObjectLiteralExpression(opts) &&
+      opts.properties.some(
+        (p) => ts.isPropertyAssignment(p) && p.name.getText(source) === 'anytime' && p.initializer.kind === ts.SyntaxKind.TrueKeyword
+      );
+    out.set(call.arguments[0].text, anytime);
+  }
   return out;
 }
 
@@ -75,15 +66,16 @@ describe('requests answered before the theme packs are verified', () => {
   });
 
   it('verifies the packs on the task threads, set before the packs gate is made (#4289)', () => {
+    const source = parsed('src/main/app/themes.ts');
     const top = source.statements.map((s) => s.getText(source).replace(/\s+/g, ' '));
     const threads = top.indexOf('usePackThreads({ run: runThreadTask, trim: trimThreadPool });');
-    const gate = top.findIndex((s) => s.startsWith('const packs = createPacksGate('));
+    const gate = top.findIndex((s) => s.startsWith('export const packs = createPacksGate('));
     expect(threads).toBeGreaterThanOrEqual(0);
     expect(gate).toBeGreaterThan(threads);
   });
 
   it('keeps the editor’s compiled script between launches', () => {
-    expect(source.text).toMatch(
+    expect(readFileSync('src/main/app/launch.ts', 'utf8')).toMatch(
       /registerSchemesAsPrivileged\(\[\s*\{\s*scheme: 'app',\s*privileges: \{[^}]*\bcodeCache: true\b[^}]*\}\s*\}\s*\]\)/
     );
   });

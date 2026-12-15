@@ -14,6 +14,7 @@ import type {
   ImageValue,
   InstanceNode,
   LinkValue,
+  ListFieldSchema,
   ListItem,
   NodeTree,
   OwnerRef,
@@ -23,6 +24,7 @@ import type {
   RichSpan,
   RichText
 } from '@shared/types';
+import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import {
@@ -36,14 +38,33 @@ import {
 import { describedImage, pictureImage, renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@pipeline/apply';
 import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
-import { normalizeImage, normalizeLink } from '@engine/values';
-import { childLists, displayName, itemLinkPairs } from '@engine/tree';
+import { normalizeImage, normalizeLink, normalizeScalar } from '@engine/values';
+import { childLists, displayName, itemLinkPairs, propLinkPairs } from '@engine/tree';
 import { partIdFor } from '@shared/model';
+import { labelKeyFor } from '@shared/component-props';
 import { fold, foldedRanges } from '@shared/fold';
 import { columnTitle, readTable, rowTitle } from '@shared/table-editor';
-import { pageShowing, pagesShowing } from '@shared/page-shell';
-import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
-import { dialString } from '@shared/contact-links';
+import { isShellPart, pageShowing, pagesShowing, shellCollections } from '@shared/page-shell';
+import { shellLanguages } from '@shared/shell-languages';
+import {
+  SAMPLE_CONTACT,
+  SAMPLE_CONTACT_VALUES,
+  SAMPLE_PATTERNS,
+  copiedRecipients,
+  dialsSample,
+  linkRecipients,
+  type SampleContactKind
+} from '@shared/sample-contact';
+import {
+  contactInLink,
+  contactKey,
+  dialString,
+  followText,
+  numbersInText,
+  sameContact,
+  type Contact,
+  type NumberSpan
+} from '@shared/contact-links';
 import { publishedState } from '@engine/published-state';
 import {
   collectionHasBody,
@@ -57,9 +78,19 @@ import {
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
-import { listFieldRows } from '@shared/list-field';
+import { listItemImage, listRowTitle } from '@shared/fields';
+import { isCellValue, listCellText, listFieldProp, listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
-import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
+import {
+  HOLDING_MESSAGE_MAX,
+  HOLDING_TITLE_MAX,
+  holdingMessageText,
+  holdingTitleText,
+  ownHoldingText,
+  shownPageMode
+} from '@shared/site-visibility';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
+import { ADDRESS_PARTS, patchIdentity, sitePublisher, type AddressPart, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
 import { eachStateDay, generationDay } from '@shared/generation-day';
 
@@ -81,10 +112,11 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
 
 /**
  * A setting that holds words visitors or search engines read outside the page itself, and the edit that changes it:
- * the site's name and default description, or a page's search title and description. A post's are entry fields.
+ * the site's name and default description, the title and message of the page shown in the site's place, or a page's
+ * search title and description. A post's are entry fields.
  */
 export type ContentSetting =
-  | { kind: 'site'; field: 'name' | 'description' }
+  | { kind: 'site'; field: 'name' | 'description' | 'holdingTitle' | 'holdingMessage' }
   | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' | 'socialTitle' | 'socialDescription' }
   /** A detail of the site's publisher (Site details, Published by). */
   | { kind: 'identity'; field: IdentityTextField }
@@ -100,10 +132,11 @@ const AUTHOR_TEXT: Array<[AuthorTextField, string]> = [
 ];
 
 /**
- * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
- * service areas and opening periods, one per line. The rest are addresses, images and positions.
+ * The publisher's details Find reads as text: its name and contact details, a local business's postal address in parts
+ * (#6372), hours note and price range, each one line, and its service areas and opening periods, one per line. The rest
+ * are addresses, images and positions.
  */
-export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | 'hoursNote' | IdentityListField;
+export type IdentityTextField = 'name' | 'address' | AddressPart | 'telephone' | 'email' | 'hoursNote' | 'priceRange' | IdentityListField;
 
 /** The publisher's details kept as lists of lines: a local business's service areas and opening periods. */
 type IdentityListField = 'areaServed' | 'openingHours';
@@ -111,6 +144,11 @@ const IDENTITY_LISTS: Array<[IdentityListField, string]> = [
   ['areaServed', 'Service area'],
   ['openingHours', 'Opening hours']
 ];
+const BUSINESS_TEXT: Array<['hoursNote' | 'priceRange', string]> = [
+  ['hoursNote', 'Hours note'],
+  ['priceRange', 'Price range']
+];
+const isAddressPart = (field: IdentityTextField) => (ADDRESS_PARTS as readonly string[]).includes(field);
 const isIdentityList = (field: IdentityTextField): field is IdentityListField => field === 'areaServed' || field === 'openingHours';
 
 /**
@@ -154,8 +192,10 @@ export interface ContentField {
   direct: boolean;
   /** The page's title, or Header / Footer. */
   where: string;
-  /** For the shared header and footer: how many pages show it. */
+  /** For the shared header and footer: how many pages show it (0 when only collection pages do). */
   sharedPages?: number;
+  /** For the shared header and footer: the names of the collections whose pages show it too. */
+  sharedCollections?: string[];
   /** The section on the page (or the header or footer itself) it belongs to. */
   section: string;
   /** The field, as the inspector names it: "Heading", "Contact links › Email › Destination". */
@@ -170,6 +210,8 @@ export interface ContentField {
     entryId: string;
     field: EntryField;
     /** For `field: 'value'`: the custom field's name. */ valueName?: string;
+    /** For a list field (#6407): the row the value is in, by its ID, and the row's cell. `value` is that cell's alone. */
+    row?: { id: string; cell: string };
     draft: boolean;
     synced: boolean;
     problem?: string;
@@ -178,6 +220,8 @@ export interface ContentField {
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
+  /** Why none of its words can be replaced: a site setting Content mode protects. */
+  held?: string;
   /**
    * The alternative text of an image (#4140), which `value` holds as words: `image` is the image as stored, written
    * back whole with its new words; for a picture in an entry's text, `picture` counts it among the text's pictures
@@ -226,6 +270,8 @@ export interface ContentMatch {
   hostOnly?: boolean;
   /** For a match in an entry's text: where its words are in the writer, to select there (see entryTextAt). */
   writer?: EntryTextAt;
+  /** A call link's own new number (see callLinksLeft), put there in place of the words the batch replaces with. */
+  to?: string;
 }
 
 /**
@@ -304,6 +350,12 @@ function listItems(inst: InstanceNode, prop: string, schemaDefault: unknown): Li
   return (Array.isArray(v) ? v : Array.isArray(schemaDefault) ? schemaDefault : []) as ListItem[];
 }
 
+/** A list item's title on one line, a long one cut at a word and said to be cut. */
+function cutTitle(title: string): string {
+  const line = oneLine(title.trim());
+  return line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
+}
+
 /** The field's name as the inspector shows it, and the rich text kind its plain lines take. */
 function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { label: string; plainAs?: RichListType } {
   const node = own(tree.nodes, c.nodeId);
@@ -343,9 +395,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const items = listItems(node, s.prop, schema.default);
   const i = items.findIndex((x) => x?.id === s.itemId);
   const titled = i >= 0 ? items[i][schema.titleField ?? 'label'] : undefined;
-  // A long item title is cut at a word, and says it was cut.
-  const line = typeof titled === 'string' ? oneLine(titled.trim()) : '';
-  const title = !line ? `${schema.itemLabel} ${i + 1}` : line.length > 40 ? `${line.slice(0, 40).replace(/\s+\S*$/, '')}…` : line;
+  const title = (typeof titled === 'string' && cutTitle(titled)) || `${schema.itemLabel} ${i + 1}`;
   const field = s.field ? own(schema.fields, s.field) : undefined;
   return {
     label: `${schema.label} › ${title} › ${field?.label ?? s.field}`,
@@ -444,20 +494,62 @@ function siteFields(state: ProjectState): ContentField[] {
         { kind: 'site', field }
       )
     );
-  return [...site, ...identityFields(state, owner)];
+  return heldSettings(state, [...site, ...holdingFields(state, owner), ...identityFields(state, owner)]);
 }
 
-/** The publisher's details as Site details names them, in its order. */
-const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField>, string]> = [
+/** The site's settings are held in Content mode, which refuses the whole replacement that changes one. */
+const heldSettings = (state: ProjectState, fields: ContentField[]): ContentField[] =>
+  contentModeOn(state) ? fields.map((f) => ({ ...f, held: CONTENT_MODE_UNLOCK })) : fields;
+
+/**
+ * The author's own title and message of the holding page (Coming soon, Maintenance) or lock page (Password protected),
+ * while the site shows it (#6501). A Public site shows neither, and the defaults are not stored words to change.
+ */
+function holdingFields(state: ProjectState, owner: SiteOwner): ContentField[] {
+  const mode = shownPageMode(state.site);
+  if (!mode) return [];
+  const page = mode === 'password' ? 'Lock page' : 'Holding page';
+  const own = ownHoldingText(state.site);
+  const fields: Array<['holdingTitle' | 'holdingMessage', string, string]> = [
+    ['holdingTitle', own.title, `${page} title`],
+    ['holdingMessage', own.message, `${page} message`]
+  ];
+  return fields
+    .filter(([, value]) => value.trim())
+    .map(([field, value, label]) =>
+      settingField(
+        ['site', 'site', field],
+        owner,
+        'site',
+        value,
+        'Site details',
+        'Site visibility',
+        label,
+        { kind: 'site', field },
+        { kind: 'site', field: 'visibility' }
+      )
+    );
+}
+
+/**
+ * The publisher's details as Site details names them, in its order. The address's parts are read for a local business
+ * only, which alone publishes them: each is found and replaced on its own, apart from the address line the site shows.
+ */
+const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField | 'hoursNote' | 'priceRange'>, string]> = [
   ['name', 'Name'],
   ['address', 'Address'],
+  ['streetAddress', 'Street address'],
+  ['addressLocality', 'City or locality'],
+  ['addressRegion', 'Region'],
+  ['postalCode', 'Postal code'],
+  ['addressCountry', 'Country'],
   ['telephone', 'Telephone'],
   ['email', 'Email']
 ];
 
 /**
- * The publisher's name and contact details, and a local business's service areas, opening periods and hours note, as stored: a
- * file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
+ * The publisher's name and contact details, and a local business's address parts, service areas, opening periods, hours
+ * note and price range, as stored: a file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
  * own), so a period removed or merged is reviewed as a change of the hours, not of the next period. Lists another
  * kind of publisher keeps are not published, so not found.
  */
@@ -479,20 +571,23 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
       destination
     );
   const out: ContentField[] = [];
+  const local = identity.kind === 'LocalBusiness';
   for (const [name, label] of IDENTITY_TEXT) {
+    if (!local && isAddressPart(name)) continue;
     const value = identity[name];
     if (typeof value === 'string' && value.trim()) out.push(field(name, value, label));
   }
   // One line written by hand as text, not a list, is published as the list of it.
   for (const [name, label] of IDENTITY_LISTS) {
     const stored = identity[name];
-    const lines: unknown[] =
-      identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
+    const lines: unknown[] = !local ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
     if (lines.some((v) => typeof v === 'string' && v.trim())) out.push(field(name, lines, label));
   }
-  // The note said with the hours, which another kind of publisher does not publish either.
-  if (identity.kind === 'LocalBusiness' && typeof identity.hoursNote === 'string' && identity.hoursNote.trim())
-    out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
+  // The note said with the hours and the price range, which another kind of publisher does not publish either.
+  for (const [name, label] of BUSINESS_TEXT) {
+    const value = identity[name];
+    if (local && typeof value === 'string' && value.trim()) out.push(field(name, value, label));
+  }
   return out;
 }
 
@@ -604,6 +699,8 @@ interface FieldTree {
   where: string;
   /** For the shared header and footer, how many pages show it. */
   shared?: number;
+  /** For the shared header and footer, the collections whose pages show it (every collection page shows both). */
+  collections?: string[];
 }
 
 /** The fields the pages and the shared header and footer show, in reading order; `seo` adds each page's search settings. */
@@ -612,12 +709,26 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   const pages = state.site.pageOrder.filter((id) => own(state.pages, id));
   const headerPages = pagesShowing(state, 'header').length;
   const footerPages = pagesShowing(state, 'footer').length;
+  // A collection's entry, index and archive pages show both shared parts, whichever pages hide them (#6351).
+  const collections = shellCollections(state, 'footer').map((c) => c.name);
   const trees: FieldTree[] = [];
-  if (headerPages)
-    trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
+  if (headerPages || collections.length)
+    trees.push({
+      owner: { kind: 'shell', id: 'header' },
+      tree: state.site.shell.header,
+      where: 'Header',
+      shared: headerPages,
+      collections
+    });
   for (const id of pages) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], where: state.pages[id].title });
-  if (footerPages)
-    trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
+  if (footerPages || collections.length)
+    trees.push({
+      owner: { kind: 'shell', id: 'footer' },
+      tree: state.site.shell.footer,
+      where: 'Footer',
+      shared: footerPages,
+      collections
+    });
   // Each collection's shared layouts: every entry's page, and the index and category archives the website has for it.
   // The sample-contact audit leaves them out: it reads what published pages show, and these show only with published entries.
   for (const id of layouts ? Object.keys(state.collections ?? {}).sort() : []) {
@@ -642,13 +753,20 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
  */
 function treeFields(
   state: ProjectState,
-  { owner, tree, where, shared }: FieldTree,
+  { owner, tree, where, shared, collections }: FieldTree,
   seo: boolean,
   alts: boolean | 'all' = true
 ): ContentField[] {
   const out: ContentField[] = [];
   const sectionOf = sectionsOf(tree);
+  // A language's own version of a shared part shows on that language's collection pages alone (shared/shell-languages.ts).
+  const byLanguage = collections?.length && isShellPart(owner.id) && shellLanguages(tree).length > 0 ? owner.id : null;
+  const collectionsOf = (nodeId: string) =>
+    byLanguage ? shellCollections(state, byLanguage, sectionOf(nodeId)).map((c) => c.name) : collections;
   for (const c of renderedContent(state, tree, { alts })) {
+    const shownBy = shared !== undefined ? collectionsOf(c.nodeId) : undefined;
+    // A version of its own that no page shows and no collection's pages pick is on no page of the website.
+    if (shared === 0 && shownBy && !shownBy.length) continue;
     const root = own(tree.nodes, sectionOf(c.nodeId));
     const { label, plainAs } = fieldLabel(state, tree, c);
     const s = c.source;
@@ -681,7 +799,8 @@ function treeFields(
       ...(c.itemPath ? { itemPath: c.itemPath } : {}),
       direct: !!c.direct,
       where,
-      ...(shared ? { sharedPages: shared } : {}),
+      ...(shared !== undefined ? { sharedPages: shared } : {}),
+      ...(shownBy?.length ? { sharedCollections: shownBy } : {}),
       section: root ? displayName(state, root) : where,
       label: c.alt ? `${label} › Alt text` : label,
       ...(c.alt ? { alt: { image: c.alt, ...(c.decorative ? { decorative: true as const } : {}) } } : {}),
@@ -860,7 +979,6 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
                 { problem: schema.type === 'gallery' ? GALLERY_PHOTO_HELD : LIST_PICTURE_HELD }
               );
           }
-          continue;
         }
         // A picture field's alt text: its own words, else the library's suggestion for the picture, as published.
         if (schema?.type === 'image') {
@@ -873,44 +991,78 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
             });
           continue;
         }
-        if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) continue;
-        // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
         const stored = own(e.values ?? {}, name);
-        const value: unknown = stored === undefined ? schema.default : stored;
-        const isLinkField = schema.type === 'link';
-        const rich = schema.type === 'richtext';
-        if (
-          isLinkField
-            ? !isLink(value)
-            : rich
-              ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
-              : typeof value !== 'string' || !value.trim()
-        )
+        /** One value that holds words or goes somewhere: a field's own, or a cell's of one of its rows. */
+        const put = (
+          schema: { type: string; plainAs?: RichListType } | undefined,
+          value: unknown,
+          label: string,
+          row?: { id: string; cell: string },
+          listHeld?: { problem: string } | null
+        ) => {
+          if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) return;
+          const isLinkField = schema.type === 'link';
+          const rich = schema.type === 'richtext';
+          if (
+            isLinkField
+              ? !isLink(value)
+              : rich
+                ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim())
+                : typeof value !== 'string' || !value.trim()
+          )
+            return;
+          const held: { problem: string; unreadable?: boolean } | null | undefined = (rich ? textProblem(state, value) : null) ?? listHeld;
+          out.push({
+            key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name, ...(row ? [row.id, row.cell] : [])]),
+            owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
+            nodeId: e.id,
+            kind: isLinkField ? 'link' : 'text',
+            value,
+            rich,
+            richLinks: rich,
+            ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
+            direct: false,
+            where,
+            section: c.settings.name,
+            label,
+            entry: {
+              collectionId: c.settings.id,
+              entryId: e.id,
+              field: 'value',
+              valueName: name,
+              ...(row ? { row } : {}),
+              draft: e.draft !== false,
+              synced,
+              ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
+            }
+          });
+        };
+        // A list's rows (#6407), each cell on its own, in the order the writer shows them.
+        if (schema?.type === 'list') {
+          const rows = listFieldRows(schema, stored);
+          const listHeld = rows.length ? listProblem(state, schema, stored, rows) : null;
+          const list = listFieldProp(schema);
+          rows.forEach((item, i) => {
+            // Named as the writer heads the row.
+            const title = cutTitle(listRowTitle(list, item, i, listItemImage(list, item, state.assets.assets)?.name));
+            for (const [cell, cs] of Object.entries(schema.fields ?? {})) {
+              // A row's text shows no section heading, picture or damaged block: written back, one a hand edit left there would go.
+              const raw = item[cell];
+              const shown = cs?.type === 'richtext' ? listCellText(raw) : raw;
+              const partly = Array.isArray(raw) && Array.isArray(shown) && shown.length !== raw.length;
+              put(
+                cs,
+                shown,
+                `${schema.label || name} › ${title} › ${cs?.label || cell}`,
+                { id: item.id, cell },
+                listHeld ?? (partly ? LIST_HELD : null)
+              );
+            }
+          });
           continue;
-        const held = rich ? textProblem(state, value) : null;
-        out.push({
-          key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name]),
-          owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
-          nodeId: e.id,
-          kind: isLinkField ? 'link' : 'text',
-          value,
-          rich,
-          richLinks: rich,
-          ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
-          direct: false,
-          where: (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry',
-          section: c.settings.name,
-          label: schema.label || name,
-          entry: {
-            collectionId: c.settings.id,
-            entryId: e.id,
-            field: 'value',
-            valueName: name,
-            draft: e.draft !== false,
-            synced,
-            ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {})
-          }
-        });
+        }
+        // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
+        put(schema, stored === undefined ? schema?.default : stored, schema?.label || name);
       }
       // The featured image's alt text: the entry's own words, else the library's suggestion, as published.
       const featured = imageOf(featuredPicture(state, e));
@@ -961,6 +1113,40 @@ function textProblem(state: ProjectState, body: unknown): { problem: string; unr
     return { problem: `${plainError(e)} Change it in the writer.` };
   }
   return null;
+}
+
+const LIST_HELD = { problem: 'Replacing here would change more of this list than the match. Change it in the writer.' };
+
+/**
+ * Why a list field's rows are found but never written back from here (#6407): a change to one cell stores the whole
+ * list again, so a list holding something its readers pass over (a row without an ID, a damaged cell) would be refused,
+ * or come back with more changed than the match. `rows` are the rows as they read now.
+ */
+function listProblem(state: ProjectState, schema: ListFieldSchema, stored: unknown, rows: ListItem[]): { problem: string } | null {
+  const was = stored as Array<Record<string, unknown>>;
+  const most = Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS);
+  try {
+    if (
+      rows.length === was.length &&
+      rows.length >= (schema.min ?? 0) &&
+      rows.length <= most &&
+      was.every((row) => Object.keys(row).every((k) => k === 'id' || Object.hasOwn(schema.fields, k))) &&
+      // Each cell as the edit stores it: of its own kind, and no different for being stored again.
+      rows.every((row, i) =>
+        Object.entries(schema.fields).every(([k, cell]) => {
+          const held = own(was[i], k);
+          if (held !== undefined && !isCellValue(cell, held)) return false;
+          // A picture marked neither decorative nor not (a hand edit) is refused with the list, though it reads as a picture.
+          if (cell.type === 'image' && !['undefined', 'boolean'].includes(typeof (row[k] as ImageValue).decorative)) return false;
+          return JSON.stringify(normalizeScalar(cell, row[k], state, cell.label, held)) === JSON.stringify(row[k]);
+        })
+      )
+    )
+      return null;
+  } catch {
+    // Refused as it is, whichever cell is changed.
+  }
+  return LIST_HELD;
 }
 
 /**
@@ -1333,7 +1519,7 @@ function partBlocked(part: Part, start: number, end: number): string | undefined
 }
 
 function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
-  if (f.setting) return undefined;
+  if (f.setting) return f.held;
   if (f.entry?.synced)
     return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
@@ -1460,41 +1646,79 @@ function joinedReason(kind: SampleContactKind, text: string, start: number, end:
     : undefined;
 }
 
-/** Whether a number dials the sample: its digits, as a telephone link sends them, with or without the leading +. */
-const dialsSample = (t: string) => {
-  const dial = t.replace(/[^+\d]/g, '');
-  return dial === SAMPLE_CONTACT.phoneDial || dial === SAMPLE_CONTACT.phoneDial.replace(/^\+/, '');
+/**
+ * A contact detail the export reviews: one of the catalogue's samples (SAMPLE_CONTACT_VALUES), found in words and
+ * links, or one the site's kit linked to (ProjectManifest.starterKit.contacts, #6416), found only in the email and
+ * phone links that still send to it, since words alike may well be the business's own.
+ */
+export interface SampleDetail {
+  kind: SampleContactKind;
+  value: string;
+  label: string;
+  /** What names the detail among the others: its kind for a catalogue sample, its kind and value for a kit's. */
+  key: string;
+  /** The kit's own: found only in links, and never in Site settings. */
+  starter?: true;
+}
+
+/** The kit's own contact details still to look for: each address in lower case, each number by what it dials. */
+const starterDetails = (state: ProjectState): SampleDetail[] => {
+  const contacts = state.manifest.starterKit?.contacts;
+  if (!Array.isArray(contacts)) return [];
+  const out: SampleDetail[] = [];
+  for (const c of contacts) {
+    if ((c?.kind !== 'email' && c?.kind !== 'phone') || typeof c.value !== 'string' || !c.value.trim()) continue;
+    const value = c.kind === 'email' ? c.value.trim().toLowerCase() : c.value.trim();
+    const key = `${c.kind}:${c.kind === 'email' ? value : dialString(value)}`;
+    if (out.some((d) => d.key === key)) continue;
+    out.push({
+      kind: c.kind,
+      value,
+      label: c.kind === 'email' ? 'Starter email address' : 'Starter phone number',
+      key,
+      starter: true
+    });
+  }
+  return out;
 };
 
+/** Every detail the review looks for in this project: the catalogue's samples, then the kit's own links. */
+export const sampleDetails = (state: ProjectState): SampleDetail[] => [
+  ...SAMPLE_CONTACT_VALUES.map((v) => ({ ...v, key: v.kind })),
+  ...starterDetails(state)
+];
+
 /**
- * Where each sample detail is in a destination: each recipient of an email link that is the sample address (the
+ * Where a sample detail is in a destination: each recipient of an email link that is the sample address (the
  * other recipients, the subject and the rest stay as they are), or a telephone link that dials the sample number, as
  * a whole.
  */
-function sampleInLink(kind: SampleContactKind, type: 'email' | 'tel', target: string): Array<[number, number, string?]> {
+function sampleInLink(detail: SampleDetail, type: 'email' | 'tel', target: string): Array<[number, number, string?]> {
+  const { kind } = detail;
   if (kind === 'email' && type === 'email') {
+    const address = detail.starter ? detail.value : SAMPLE_CONTACT.email;
     const out: Array<[number, number, string?]> = [];
-    const to = target.split('?')[0];
+    const recipients = linkRecipients(target);
     // A link to several recipients (as a pasted mailto: names them) is changed in the inspector, which can keep it.
-    const held = to.includes(',') ? 'This link has other recipients too. Change it in the inspector.' : undefined;
-    for (const m of to.matchAll(/[^,]+/g)) {
-      const lead = m[0].length - m[0].trimStart().length;
-      const address = m[0].trim();
-      if (address.toLowerCase() === SAMPLE_CONTACT.email) out.push([(m.index ?? 0) + lead, (m.index ?? 0) + lead + address.length, held]);
-    }
+    const held = target.split('?')[0].includes(',') ? 'This link has other recipients too. Change it in the inspector.' : undefined;
+    for (const r of recipients) if (r.address.toLowerCase() === address) out.push([r.start, r.end, held]);
     // Copied in (?cc=…, ?bcc=…), it is still sent to: reviewed, and changed in the inspector.
+    const to = target.split('?')[0];
     let query = target.slice(to.length);
     try {
       query = decodeURIComponent(query);
     } catch {
       // Left as written.
     }
-    if (new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query))
-      out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
+    const copied = detail.starter ? copiedRecipients(target).includes(address) : new RegExp(SAMPLE_PATTERNS.email.source, 'iu').test(query);
+    if (copied) out.push([to.length, target.length, 'This link copies the sample address in too. Change it in the inspector.']);
     return out;
   }
-  // Read as the site dials it, so a bracketed trunk zero ("+1 (0)555 0134") still dials the sample.
-  return kind === 'phone' && type === 'tel' && dialsSample(dialString(target)) ? [[0, target.length]] : [];
+  if (kind !== 'phone' || type !== 'tel') return [];
+  // Read as the site dials it, so a bracketed trunk zero ("+1 (0)555 0134") still dials the sample. The kit's own
+  // number is the very one it dials, so another business's number that only looks like it is never named (#6416).
+  const dial = dialString(target);
+  return (detail.starter ? !!dial && dial === dialString(detail.value) : dialsSample(dial)) ? [[0, target.length]] : [];
 }
 
 /** The kind of contact a destination reaches, when it reaches one: only email and phone links send anything. */
@@ -1508,6 +1732,13 @@ export interface SampleContactGroup {
   /** The detail as the review names it. */
   value: string;
   label: string;
+  /**
+   * What names it among the others, for the review's choices and Find: its kind for one of the catalogue's samples, its
+   * kind and value (`email:hello@harbourplumbing.example`) for one the site's kit linked to.
+   */
+  key: string;
+  /** One the site's kit linked to (#6416): found only in its links, and never in Site settings. */
+  starter?: true;
   /** Every text and destination the published website shows it in. */
   matches: ContentMatch[];
   /**
@@ -1551,7 +1782,8 @@ function identityHolds(state: ProjectState, kind: SampleContactKind): boolean {
 /**
  * The catalogue's sample contact details the published website still shows (see @shared/sample-contact), one group
  * for each that it does: in words visitors read, in the email and phone links they use, and as the publisher's
- * email, telephone or address in Site settings. Drafts are left out, as the website leaves them out, and the shared
+ * email, telephone or address in Site settings. Then the email and phone links the site's kit wrote itself, one group
+ * for each address or number that a link still sends to (#6416). Drafts are left out, as the website leaves them out, and the shared
  * header and footer count when a published page shows them. The matches are ordinary find results, so Find and
  * Replace changes a group in one step and the inspector opens each one. With `scan`, the scan of the state before
  * (SampleScan), only what changed since is read again.
@@ -1568,14 +1800,21 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
   const kept = scan && prev && scan.day === day && sameSurroundings(prev, state) ? scan.trees : new WeakMap<NodeTree, ContentMatch[][]>();
   if (scan) Object.assign(scan, { state: new WeakRef(state), day, trees: kept });
   // The pages and shared parts only, where the starters put their sample details; entries are left to Find.
+  const details = sampleDetails(live);
   const found = fieldTrees(live, false).map((t) => {
     let matches = kept.get(t.tree);
-    if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach)));
+    if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach, details)));
     return matches;
   });
+  // The holding page's words too: in a holding mode they are all that visitors see.
+  found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' })), details));
   const groups: SampleContactGroup[] = [];
-  SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
+  details.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
+    if (sample.starter) {
+      if (matches.length) groups.push({ ...sample, matches });
+      return;
+    }
     const identity = identityHolds(live, sample.kind);
     const field = IDENTITY_FIELD[sample.kind];
     // As the website reads it: a value it can't use is none.
@@ -1588,8 +1827,8 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
 
 /**
  * A sample scan carried from one project state to the next (sampleContactMatches): the state it last read, and the
- * matches it found in each tree (pages and shared parts), one list for each sample detail in SAMPLE_CONTACT_VALUES'
- * order. What a tree shows depends on the tree itself and on what its fields read around it: the site, its components,
+ * matches it found in each tree (pages and shared parts), one list for each sample detail in sampleDetails'
+ * order (the kit's contacts are the manifest's, so a change to them reads every tree again). What a tree shows depends on the tree itself and on what its fields read around it: the site, its components,
  * collections and assets, and the other pages' settings (an address, a title, a draft), never another page's content.
  * So in a state whose surroundings are those of the last one (sameSurroundings), worked out for the same day, a tree
  * that is the very object read then shows the very matches it did; a change to anything else, or another day, reads
@@ -1629,8 +1868,13 @@ export function sameSurroundings(prev: ProjectState, next: ProjectState): boolea
   );
 }
 
-/** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
-function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
+/** The sample details one tree of the published state shows, one list for each of `details`, in its order. */
+function treeSampleMatches(
+  live: ProjectState,
+  t: FieldTree,
+  reach: { header: number; footer: number },
+  details: readonly SampleDetail[]
+): ContentMatch[][] {
   const fields = treeFields(live, t, false, false).map((f) =>
     f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer')
       ? { ...f, sharedPages: reach[f.owner.id] }
@@ -1638,17 +1882,22 @@ function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: nu
   );
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
+  return fieldSampleMatches(live, fields, details);
+}
+
+function fieldSampleMatches(live: ProjectState, fields: ContentField[], details: readonly SampleDetail[]): ContentMatch[][] {
   const parts = fields.map((f) => partsOf(live, f));
-  return SAMPLE_CONTACT_VALUES.map((sample) => {
+  return details.map((sample) => {
     const matches: ContentMatch[] = [];
     fields.forEach((f, i) => {
       for (const part of parts[i]) {
         if (part.kind === 'link') {
           const type = linkKind(f, part);
-          for (const [start, end, held] of type ? sampleInLink(sample.kind, type, part.text) : [])
+          for (const [start, end, held] of type ? sampleInLink(sample, type, part.text) : [])
             matches.push(matchAt(f, part, start, end, held));
           continue;
         }
+        if (sample.starter) continue;
         for (const m of part.text.matchAll(SAMPLE_PATTERNS[sample.kind])) {
           const start = m.index ?? 0;
           const end = start + m[0].length;
@@ -1725,10 +1974,10 @@ export function planAltText(state: ProjectState, f: ContentField, words: string)
   return { operations: [v.op], changes: [{ field: f, kind: 'text', before: part.text, after: next }], skipped: 0, replaced: [m.id] };
 }
 
-/** Replaces the ranges (right to left, so earlier offsets hold) in a string. */
-function spliceText(text: string, ranges: Array<{ start: number; end: number }>, replacement: string): string {
+/** Replaces the ranges (right to left, so earlier offsets hold) in a string, each with its own new words when it has them. */
+function spliceText(text: string, ranges: Array<{ start: number; end: number; to?: string }>, replacement: string): string {
   let out = text;
-  for (const r of [...ranges].sort((a, b) => b.start - a.start)) out = out.slice(0, r.start) + replacement + out.slice(r.end);
+  for (const r of [...ranges].sort((a, b) => b.start - a.start)) out = out.slice(0, r.start) + (r.to ?? replacement) + out.slice(r.end);
   return out;
 }
 
@@ -1782,7 +2031,7 @@ function replaceIn(
   for (const m of matches) {
     const part = parts.get(m.part);
     // A match that already reads as the replacement changes nothing, and must not take another span's formatting.
-    if (!part || part.text.slice(m.start, m.end) === replacement) continue;
+    if (!part || part.text.slice(m.start, m.end) === (m.to ?? replacement)) continue;
     const inPart = byPart.get(m.part);
     if (inPart) inPart.push(m);
     else byPart.set(m.part, [m]);
@@ -1983,11 +2232,13 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       /** Its credits as Find read them (entryCredits), with the names written out replaced. */
       credits?: unknown[];
       values?: Record<string, unknown>;
+      /** The cells changed in its list fields' rows (#6407), by the field's name. */
+      cells?: Map<string, Array<{ id: string; cell: string; value: unknown }>>;
       /** The alt text of pictures in its text, by their number there (from 1). */
       pictures?: Map<number, string>;
     }
   >();
-  const siteEdit: { name?: string; description?: string } = {};
+  const siteEdit: { name?: string; description?: string; holdingTitle?: string; holdingMessage?: string } = {};
   const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
     Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string; socialTitle?: string; socialDescription?: string }>();
@@ -2039,7 +2290,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const { collectionId, entryId, field } = f.entry!;
       const k = JSON.stringify([collectionId, entryId]);
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
-      if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: value };
+      const { valueName, row } = f.entry!;
+      if (field === 'value' && row) {
+        const cells = (edit.cells ??= new Map()).get(valueName!) ?? [];
+        cells.push({ ...row, value });
+        edit.cells.set(valueName!, cells);
+      } else if (field === 'value') edit.values = { ...edit.values, [valueName!]: value };
       else if (field === 'body') edit.value.body = next.value as RichText;
       else if (field === 'author') edit.credits = next.value as unknown[];
       else if (field === 'pictureAlt') (edit.pictures ??= new Map()).set(f.alt!.picture!, next.value as string);
@@ -2097,7 +2353,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   };
   // The site first: renaming it carries the new name into the header and footer that show it, and a header given the
   // new name before the rename would be taken for a label of the author's own, which no later rename changes.
-  const site: { name?: string; description?: string } = {};
+  const site: typeof siteEdit = {};
   if (siteEdit.name !== undefined) {
     const name = siteNameText(siteEdit.name);
     if (!name)
@@ -2116,6 +2372,20 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       return { operations: [], changes: [], error: tooLong('the site’s default description', TEXT_LIMITS.siteDescription), skipped };
     // Spaces alone are no description: pages without their own then have none, as the review says.
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
+  }
+  // The holding page's words, as the site stores them: emptied, the mode's default shows again.
+  const holding = [
+    ['holdingTitle', 'title', holdingTitleText, HOLDING_TITLE_MAX],
+    ['holdingMessage', 'message', holdingMessageText, HOLDING_MESSAGE_MAX]
+  ] as const;
+  for (const [field, part, stored, max] of holding) {
+    const typed = siteEdit[field];
+    if (typed === undefined) continue;
+    const words = stored(typed);
+    const page = shownPageMode(state.site) === 'password' ? 'lock page' : 'holding page';
+    if (words.length > max) return { operations: [], changes: [], error: tooLong(`the ${page} ${part}`, max), skipped };
+    if (words !== state.site.holdingPage?.[part]) site[field] = words;
+    else unplanned(JSON.stringify(['site', 'site', field]));
   }
   // The publisher's details, checked as Published by checks them (by the edit itself, below).
   const { openingHours: hours, areaServed: areas, ...texts } = identityEdit;
@@ -2141,7 +2411,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   // The header and footer follow the site's name and description, and the sections showing a detail follow it. A
   // name or description that reads as a detail changing with it (old or new) would be carried on as the other, and
   // stop following its own: refused, to be replaced one at a time.
-  if (Object.keys(identity).length && Object.keys(site).length && asStored.ok) {
+  const renames = site.name !== undefined || site.description !== undefined;
+  if (Object.keys(identity).length && renames && asStored.ok) {
     const was = detailTexts(state.site);
     const now = detailTexts({ ...state.site, identity: asStored.value });
     const texts = [state.site.name, site.name, state.site.description, site.description].filter(
@@ -2365,6 +2636,17 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     // Its custom fields, as each field's value is stored.
     if (e.values) edit.values = e.values;
+    // A list's rows are stored together: every row as it is, in its place, with the changed cells alone replaced.
+    for (const [field, cells] of e.cells ?? []) {
+      const was: unknown = own(entry?.values ?? {}, field);
+      const rows = (Array.isArray(was) ? structuredClone(was) : []) as ListItem[];
+      for (const c of cells) {
+        const row = rows.find((r) => r?.id === c.id);
+        if (!row) return { operations: [], changes: [], error: `A row of ${name} with a match in it is gone. Search again.`, skipped };
+        row[c.cell] = c.value;
+      }
+      edit.values = { ...edit.values, [field]: rows };
+    }
     const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = {
       title: 'title',
       author: 'authors',
@@ -2411,12 +2693,15 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (b && JSON.stringify(b.field.value) === JSON.stringify(c.field.value)) return [];
     // A setting left empty is still there: the site shows its default in its place.
     // The site's own description is that default: pages without one of their own then have none.
-    const cleared =
-      c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author'
-        ? 'Empty'
-        : c.field.setting || (c.field.entry && /^(seo|social)/.test(c.field.entry.field))
-          ? 'Empty: the default shows'
-          : 'Not shown';
+    const plain =
+      c.field.setting?.kind === 'site'
+        ? c.field.setting.field === 'name' || c.field.setting.field === 'description'
+        : c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author';
+    const cleared = plain
+      ? 'Empty'
+      : c.field.setting || (c.field.entry && /^(seo|social)/.test(c.field.entry.field))
+        ? 'Empty: the default shows'
+        : 'Not shown';
     // A byline left with no name written out still reads as the directory's authors it credits, or credits no one.
     const byline = () => {
       const e = c.field.entry!;
@@ -2450,6 +2735,216 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   return { operations, changes: reviewed, skipped, replaced, ...(notice ? { notice } : {}) };
 }
 
+// ---------------------------------------------------------------------------
+// Call links a replaced number leaves behind
+// ---------------------------------------------------------------------------
+
+/** A phone number the chosen matches change in words, and the numbers the same words show afterwards. */
+interface ReplacedNumber {
+  field: ContentField;
+  part: string;
+  start: number;
+  end: number;
+  /** As written, with plain hyphens, so it reads as the number alone does. */
+  was: string;
+  contact: Contact;
+  now: NumberSpan[];
+}
+
+const plainDashes = (t: string) => t.replace(/[\u2012\u2013\uff0d]/g, '-');
+
+/** A short number (116117), which contactInText leaves as words: five or six digits, the same one only when dialled the same. */
+const shortNumber = (t: string): Contact | null => {
+  const digits = dialString(t);
+  return /^\d{5,6}$/.test(digits) ? { kind: 'tel', digits } : null;
+};
+const numberOf = (n: NumberSpan): Contact | null => n.contact ?? shortNumber(n.text);
+const dialled = (link: LinkValue): Contact | null => contactInLink(link) ?? shortNumber(link.target);
+
+/** The phone numbers in words that the batch changes. */
+function replacedNumbers(state: ProjectState, chosen: ContentMatch[], replacement: string): ReplacedNumber[] {
+  const runs = new Map<string, ContentMatch[]>();
+  for (const m of chosen) {
+    if (m.kind !== 'text') continue;
+    const k = partKey(m);
+    const run = runs.get(k);
+    if (run) run.push(m);
+    else runs.set(k, [m]);
+  }
+  const out: ReplacedNumber[] = [];
+  for (const ms of runs.values()) {
+    const { field, part } = ms[0];
+    const text = partsOf(state, field).find((p) => p.path === part)?.text ?? '';
+    const next = spliceText(text, ms, replacement);
+    // Read in the whole of the new words, as digits beside the match may now be part of its number; short ones only alone.
+    const all = numbersInText(next, 5);
+    for (const n of numbersInText(text, 5)) {
+      const contact = numberOf(n);
+      const over = ms.filter((m) => m.start < n.end && m.end > n.start);
+      if (!contact || !over.length) continue;
+      const moved = (at: number) => ms.filter((m) => m.end <= at).reduce((d, m) => d + replacement.length - (m.end - m.start), at);
+      const start = moved(Math.min(n.start, ...over.map((m) => m.start)));
+      const end = moved(Math.max(n.end, ...over.map((m) => m.end)));
+      const here = all.filter((x) => x.start < end && x.end > start);
+      out.push({ field, part, start: n.start, end: n.end, was: plainDashes(n.text), contact, now: here });
+    }
+  }
+  return out;
+}
+
+/** Names the part of a field a match is in. */
+export const partKey = (m: Pick<ContentMatch, 'field' | 'part'>) => `${m.field.key}|${m.part}`;
+
+/** What a destination belongs with: the element, or the list item of it, whose words are its label. An entry's field, or a setting, stands alone. */
+function labelledWith(f: ContentField): string {
+  if (f.entry || f.setting) return f.key;
+  const s = f.source?.kind === 'prop' && f.source.field !== undefined ? f.source : undefined;
+  return JSON.stringify([f.owner.kind, f.owner.id, f.nodeId, s ? [s.prop, s.itemId ?? null] : null]);
+}
+
+/**
+ * The words that label a destination: in rich text the linked ones (`run`, in their paragraph or list item), a
+ * placement's link the words its design shows on it, or the label named for it (labelKeyFor). `its` is false where
+ * neither says, and the words are only those beside it, `beside`.
+ */
+function labelsOf(
+  state: ProjectState,
+  f: ContentField,
+  part: Part,
+  beside: Array<{ field: ContentField; part: Part }>
+): { labels: Array<{ key: string; path: string; text: string }>; its: boolean; run?: { start: number; end: number } } {
+  if (part.spans && part.span !== undefined) {
+    const at = (i: number) => part.spans!.slice(0, i).reduce((n, sp) => n + sp.text.length, 0);
+    return {
+      labels: [{ key: f.key, path: part.path.split('@')[0], text: part.spans.map((sp) => sp.text).join('') }],
+      its: true,
+      run: { start: at(part.span), end: at(part.spanEnd ?? part.span + 1) }
+    };
+  }
+  const words = (list: typeof beside) => list.map((w) => ({ key: w.field.key, path: w.part.path, text: w.part.text }));
+  const s = f.source;
+  if (s?.kind !== 'prop') return { labels: words(beside), its: s?.kind === 'node' };
+  const node = f.owner.kind === 'entry' || f.owner.kind === 'site' ? undefined : treeOf(state, f.owner)?.nodes[f.nodeId];
+  const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+  const name = s.field ?? s.prop;
+  const pairs = !def
+    ? []
+    : s.itemId
+      ? itemLinkPairs(def, s.prop, true)
+      : propLinkPairs(def, { ...(s.field !== undefined ? { object: s.prop } : {}), every: true });
+  const names = new Set(pairs.filter((p) => p.link === name).map((p) => p.text));
+  if (!names.size) names.add(labelKeyFor(name));
+  const named = beside.filter((w) => w.field.source?.kind === 'prop' && names.has(w.field.source.field ?? w.field.source.prop));
+  return { labels: words(named.length ? named : beside), its: named.length > 0 };
+}
+
+/**
+ * The call links that would still dial a phone number after `plan` (planReplace's, for the same chosen matches) changes
+ * it in words (#6411): each the whole of a destination, held like any other match where it can't be changed here, with
+ * `to`, the number it would dial instead, when the new words show one. Planned with the chosen matches, it changes too.
+ *
+ * Links in `found` (by partKey) are left out: the search lists those itself. So is a link whose own label keeps the old
+ * number, as the author left that label as it is, and one whose number only may be the one replaced: a number written
+ * without its area code ends many others, so it counts only for what its own labels' links dial.
+ */
+export function callLinksLeft(
+  state: ProjectState,
+  chosen: ContentMatch[],
+  replacement: string,
+  plan: ReplacePlan,
+  found: ReadonlySet<string> = new Set()
+): ContentMatch[] {
+  if (plan.error || !plan.operations.length) return [];
+  const made = new Set(plan.replaced);
+  const replaced = replacedNumbers(
+    state,
+    chosen.filter((m) => made.has(m.id)),
+    replacement
+  );
+  if (!replaced.length) return [];
+  const fields = contentFields(state).filter((f) => !f.computed);
+  const words = new Map<string, Array<{ field: ContentField; part: Part }>>();
+  const links: Array<{ field: ContentField; part: Part; link: LinkValue; opens: Contact; from: ReplacedNumber[]; own: ReplacedNumber[] }> =
+    [];
+  for (const field of fields) {
+    for (const part of partsOf(state, field)) {
+      if (part.kind === 'text') {
+        const k = labelledWith(field);
+        const list = words.get(k);
+        if (list) list.push({ field, part });
+        else words.set(k, [{ field, part }]);
+        continue;
+      }
+      const link = part.span !== undefined ? part.spans?.[part.span]?.link : field.value;
+      const opens = isLink(link) && link.type === 'tel' ? dialled(link) : null;
+      const from = opens ? replaced.filter((r) => sameContact(r.contact, opens)) : [];
+      if (opens && from.length) links.push({ field, part, link: link as LinkValue, opens, from, own: [] });
+    }
+  }
+  if (!links.length) return [];
+  const after = new Map(contentFields(applyOperations(state, plan.operations).state).map((f) => [f.key, f]));
+  const left = links.filter((l) => {
+    const { labels, its, run } = labelsOf(state, l.field, l.part, words.get(labelledWith(l.field)) ?? []);
+    const inRun = (n: { start: number; end: number }) => !run || (n.start < run.end && n.end > run.start);
+    const changed = l.from.filter((r) => inRun(r) && labels.some((w) => w.key === r.field.key && w.path === r.part));
+    // Linked words as they are now, less the numbers changed; any other label as the batch leaves it.
+    const text = (w: (typeof labels)[number]) => {
+      const f = run ? undefined : after.get(w.key);
+      return f ? (partsOf(state, f).find((p) => p.path === w.path)?.text ?? '') : w.text;
+    };
+    const keeps = labels.some((w) =>
+      numbersInText(text(w), 5).some((n) => {
+        const c = inRun(n) ? numberOf(n) : null;
+        return !!c && sameContact(c, l.opens) && !(run && changed.some((r) => r.start === n.start));
+      })
+    );
+    if (its) l.own = changed;
+    return !keeps || (!its && changed.length > 0);
+  });
+  // Whether a replaced number is the one a link dials, and not one that only ends the same way.
+  const sure = (l: (typeof links)[number], r: ReplacedNumber) =>
+    l.own.includes(r) ||
+    contactKey(r.contact) === contactKey(l.opens) ||
+    links.some((o) => o.own.includes(r) && contactKey(o.opens) === contactKey(l.opens)) ||
+    (/^[+0]|\d{10}/.test(dialString(r.was)) && links.every((o) => !o.from.includes(r) || sameContact(o.opens, l.opens)));
+  // Asked of the field as the batch leaves it: rich text may have tidied its spans, so any link of the field counts.
+  const dials = (f: ContentField, target: string) =>
+    partsOf(state, f).some((p) => {
+      const link = p.kind !== 'link' ? undefined : p.span !== undefined ? p.spans?.[p.span]?.link : f.value;
+      return isLink(link) && link.type === 'tel' && dialString(link.target) === dialString(target);
+    });
+  const taken = new Set(chosen.filter((m) => m.kind === 'link').map(partKey));
+  return left.flatMap((l): ContentMatch[] => {
+    const m = matchAt(l.field, l.part, 0, l.part.text.length);
+    const now = after.get(l.field.key);
+    if (found.has(partKey(m)) || taken.has(partKey(m)) || !now || !dials(now, l.link.target)) return [];
+    const from = l.own.length ? l.own : l.from.filter((r) => sure(l, r));
+    if (!from.length) return [];
+    const targets = new Set<string | undefined>();
+    for (const r of from) {
+      // The new words still show the number it dials: written another way, or beside others.
+      const numbers = r.now.map(numberOf);
+      if (numbers.some((c) => c && sameContact(c, l.opens))) return [];
+      const [to] = numbers;
+      if (numbers.length !== 1 || !to) {
+        targets.add(undefined);
+        continue;
+      }
+      // followText reads no short number: one is dialled as written.
+      if (shortNumber(r.was) || shortNumber(r.now[0].text)) {
+        targets.add(to.kind === 'tel' ? to.digits : undefined);
+        continue;
+      }
+      const next = followText(r.was, plainDashes(r.now[0].text), l.link);
+      // The same number with an extension: the link is right as it is.
+      if (!next) return [];
+      targets.add(next.target);
+    }
+    const [to] = targets;
+    return [targets.size === 1 && to !== undefined ? { ...m, to } : m];
+  });
+}
+
 /** The most a site name holds (see site.update in @shared/ops). */
 const SITE_NAME_MAX = 80;
 
@@ -2477,8 +2972,13 @@ function renameNotice(state: ProjectState, after: ProjectState): string | undefi
 // ---------------------------------------------------------------------------
 
 export interface ContentTarget {
-  /** The page to show: the field's own, or for the header and footer one that shows them. */
-  pageId: string;
+  /**
+   * The page to show: the field's own, or for the header and footer one that shows them. Null for a shared part only
+   * a collection's pages show (#6351): it opens in that collection's layout, `layout`, instead.
+   */
+  pageId: string | null;
+  /** The collection whose layout shows a shared part no page shows, to open it on: its index's, for one with no entries. */
+  layout?: { collectionId: string; archive?: true };
   selection: ElementRef;
   /** The inspector's Content section for that selection, opened so the field is there to focus. */
   section: 'prim-content' | 'part-content' | 'content';
@@ -2503,13 +3003,19 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
         ? field.owner.id
         : undefined
       : pageShowing(state, field.owner.id, currentPageId, field.nodeId);
+  // A shared part only a collection's pages show opens on its layout: one with entries first, as the layout shows one.
+  const collections = pageId || field.owner.kind !== 'shell' ? [] : shellCollections(state, field.owner.id, field.nodeId);
+  const onLayout = collections.find((c) => c.entries > 0) ?? collections[0];
   const tree = treeOf(state, field.owner);
   const node: GraphNode | undefined = tree && own(tree.nodes, field.nodeId);
-  if (!pageId || !node) return null;
+  if ((!pageId && !onLayout) || !node) return null;
+  const at = pageId
+    ? { pageId }
+    : { pageId: null, layout: { collectionId: onLayout!.id, ...(onLayout!.entries ? {} : { archive: true as const }) } };
   const s = field.source;
   const selection: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
   if (s?.kind === 'node' || node.kind !== 'instance')
-    return { pageId, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
+    return { ...at, selection, section: 'prim-content', ...(s?.kind === 'node' ? { focus: s.field } : {}) };
   // A part of a section placed here shows its own content in the inspector (for the one list item it was found in).
   const def = own(state.components, node.definitionId);
   if (field.direct && field.defNodeId && def?.tree && own(def.tree.nodes, field.defNodeId)) {
@@ -2519,20 +3025,20 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
     if (field.itemPath?.length) part.itemPath = field.itemPath;
     // The part shows a list item's field by the field's name, a property by its own.
     const focus = s?.kind === 'prop' ? (s.itemId ? s.field : s.prop) : undefined;
-    return { pageId, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
+    return { ...at, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
   }
-  if (!s) return { pageId, selection, section: 'content' };
+  if (!s) return { ...at, selection, section: 'content' };
   // A table's cells and column names are in its table field: the cell's row opens at the cell, a column's name is focused.
   if (s.kind === 'tableColumn' || s.kind === 'tableCell')
     return {
-      pageId,
+      ...at,
       selection,
       section: 'content',
       focus: s.prop,
       table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) }
     };
-  if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
-  return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
+  if (!s.itemId) return { ...at, selection, section: 'content', focus: s.prop };
+  return { ...at, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }
 
 /** Where a match in an entry's text opens in the writer: its words, selected (see writerAt). None for any other match. */
@@ -2550,6 +3056,7 @@ export function entryTarget(
   entryId: string;
   field: Exclude<EntryField, 'value' | 'pictureAlt'>;
   valueName?: string;
+  /** In a list field: the row and the cell to open. */ row?: { id: string; cell: string };
   picture?: number;
 } | null {
   const e = field.entry;
@@ -2562,6 +3069,7 @@ export function entryTarget(
         entryId: e.entryId,
         field: e.field === 'value' || e.field === 'pictureAlt' ? 'body' : e.field,
         ...(e.valueName ? { valueName: e.valueName } : {}),
+        ...(e.row ? { row: e.row } : {}),
         ...(e.field === 'pictureAlt' && field.alt?.picture ? { picture: field.alt.picture } : {})
       }
     : null;

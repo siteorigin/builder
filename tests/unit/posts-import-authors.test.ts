@@ -283,6 +283,17 @@ describe('WordPress authors as profiles (#4339)', () => {
     expect(sentTo(after)['/blog/author/jane/']).toBeUndefined();
   });
 
+  it('names a new profile past an old address that already sends visitors to an author (#6513)', async () => {
+    const s = applyOperations(site(), [
+      { type: 'author.create', authorId: 'au_local1', name: 'Jane Local', slug: 'jane' } as EditOperation,
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      { type: 'redirect.add', from: '/blog/author/jane-doe/', to: '/blog/', archiveOf: 'posts' } as EditOperation
+    ]).state;
+    const file = exportOf('https://old.example', AUTHORS.slice(0, 1), [post(1, 'First', 'jane')]);
+    const plan = planPostImport(s, await read(s, file), '2026-12-08');
+    expect(plan.authors!.find((a) => a.create)!.slug).toBe('jane-doe-2');
+  });
+
   it('leaves an old author address the archive of an author the import makes has', async () => {
     const s = applyOperations(site(), [
       { type: 'author.create', authorId: 'au_local1', name: 'Ann Local', slug: 'ann' } as EditOperation

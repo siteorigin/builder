@@ -3,15 +3,20 @@ import { flushSync } from 'react-dom';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import { REDIRECT_PATH_MAX, type EditOperation } from '@shared/ops';
 import { isDraftEntry, isScheduledEntry, siteEntries, type SiteEntry } from '@shared/collections';
+import { documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { scheduledMoment } from '../lib/posts';
 import {
   holderName,
   destinationPath,
   destinationProblem,
+  documentAddress,
   isParkedRedirect,
+  isTemporaryRedirect,
+  libraryTarget,
   loopText,
   oldAddressNamed,
   parkedReason,
+  redirectDocument,
   redirectRecords,
   redirectTargetKey,
   redirectTargetProblem,
@@ -34,13 +39,15 @@ import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
 import { claimRefusals, commitOps, setState, toast, undoAction, useStore } from '../store';
 import { viewRole } from '../lib/remote-session';
 import { hasMigrationScorecard } from '@generator/migration-parity';
-import { OPEN_SECTION_EVENT } from '../lib/open-section';
+import { OPEN_SECTION_EVENT, type SectionAdd } from '../lib/open-section';
 import { eachStateDay } from '@generator/collection-query';
 
 /** The website's redirects, resolved once for each project state on each day. */
 const resolvedOn = eachStateDay<ReturnType<typeof resolveRedirects>>();
 
-type Kind = 'page' | 'post' | 'path';
+type Kind = 'page' | 'post' | 'document' | 'path';
+/** What each kind of destination chosen from a list is called. */
+const KIND_NOUN = { page: 'page', post: 'entry', document: 'document' } as const;
 /** The form adding a redirect (`from` null) or changing where one goes. */
 interface Draft {
   from: string | null;
@@ -48,13 +55,18 @@ interface Draft {
   kind: Kind;
   pageId: string;
   entryId: string;
+  assetId: string;
   to: string;
+  /** The document `to` begins with the address of, and that address: its file may be replaced while the form is put by. */
+  file?: { id: string; at: string };
   temporary: boolean;
   revision?: number;
   /** The redirect as it was when the form opened: one changed or removed since is never written over. */
   was?: string;
   /** Which opening of the form this is: a save that ends after another form opened leaves that one alone. */
   opened: number;
+  /** The old address a new one was started from elsewhere (startFrom): nothing of the author's until they change it. */
+  given?: string;
 }
 type Finding = { site?: string; message: string; severity: string; code?: string };
 
@@ -70,7 +82,7 @@ const NEW = '\0new';
 const WINDOW_FROM = 150;
 
 /**
- * Where a redirect sends visitors: a page's or entry's title with its address, or the address typed, with whether it
+ * Where a redirect sends visitors: a page's, entry's or document's title with its address, or the address typed, with whether it
  * ends at a draft the website leaves out, followed to its end (`live`), so an address, or a chain, that reaches a draft
  * says so too.
  */
@@ -96,15 +108,48 @@ function destination(
       ? { title: entry.entry.title, path: entry.route, draft, ...(at !== undefined ? { scheduled: at } : {}) }
       : { gone: 'An entry that no longer exists', draft: false };
   }
+  if (r.assetId !== undefined) {
+    const file = redirectDocument(state, r.assetId);
+    return file
+      ? { title: documentName(file), path: documentAddress(file) + (r.suffix ?? ''), draft }
+      : { gone: 'A document that is no longer in Assets', draft: false };
+  }
   return { path: r.to ?? '', draft, ...(at !== undefined ? { scheduled: at } : {}) };
 }
 
-/** An address as a sentence names it: in the addresses' type, after the title of the page or entry there, if one is. */
+/** What a redirect leads to, when that is chosen from a list. */
+const nounOf = (r: SiteRedirect) => KIND_NOUN[r.pageId !== undefined ? 'page' : r.assetId !== undefined ? 'document' : 'post'];
+
+/** Why `to` can't be where a redirect goes, or null: the address of a library file is the save's to judge. */
+const typedProblem = (state: ProjectState, to: string) => (libraryTarget(state, to) ? null : redirectTargetProblem(to));
+
+/** An address in Assets with the first slash a save gives it. */
+const slashed = (to: string) => (/^assets\//i.test(to) ? `/${to}` : to);
+
+/** Whether `to` is still the address of the document `file`, whatever query or section follows it. */
+const isOf = (file: Draft['file'], to: string) =>
+  !!file && to.trim().startsWith(file.at) && /^($|[?#])/.test(to.trim().slice(file.at.length));
+
+/** The document the address `to` is of, as a draft keeps it. */
+function fileIn(state: ProjectState, to: string): Draft['file'] {
+  const t = libraryTarget(state, slashed(to.trim()));
+  return t && documentAddress(t.file) ? { id: t.file.id, at: to.trim().slice(0, to.trim().length - t.suffix.length) } : undefined;
+}
+
+/** `d` with its document's address as it is now, where that is still what its address begins with. */
+function withFileNow(state: ProjectState, d: Draft): Draft {
+  const now = d.file && documentAddress(redirectDocument(state, d.file.id));
+  if (!now || !isOf(d.file, d.to)) return d;
+  return { ...d, to: now + d.to.trim().slice(d.file!.at.length), file: { id: d.file!.id, at: now } };
+}
+
+/** An address as a sentence names it: in the addresses' type, after the title of the page, entry or document there, if one is. */
 function Address({ state, path }: { state: ProjectState; path: string }) {
   const key = path.toLowerCase();
   const title =
     Object.values(state.pages).find((p) => p.route.toLowerCase() === key)?.title ??
-    siteEntries(state).find((e) => e.route.toLowerCase() === key)?.entry.title;
+    siteEntries(state).find((e) => e.route.toLowerCase() === key)?.entry.title ??
+    libraryTarget(state, path)?.file.name;
   return title !== undefined ? (
     <>
       {title} (<code>{path}</code>)
@@ -273,11 +318,15 @@ export function RedirectsFields({
     kindsRef.current?.closest('.so-redirect')?.scrollIntoView({ block: 'nearest' });
     kindsRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
   }, [editing]);
+  // A new redirect asked for from an old address (the WordPress migration scorecard, #5795): which request was the last
+  // started, and how one starts.
+  const addRequest = useRef(0);
+  const startFrom = useRef<(typed: string) => void>(() => {});
   // Project health, Chat and the command menu open this section at a row (lib/site-settings.ts): the whole list shows
   // first, so a row the find box or the filter hides can be reached.
   useEffect(() => {
     const reveal = (e: Event) => {
-      const detail = (e as CustomEvent<{ id?: string; focus?: string }>).detail;
+      const detail = (e as CustomEvent<{ id?: string; focus?: string; add?: SectionAdd }>).detail;
       if (detail?.id !== 'site-redirects') return;
       ranks.current.clear();
       // The row it asks for is put in the page, wherever a long list is scrolled: one named by its old address (as
@@ -293,6 +342,11 @@ export function RedirectsFields({
         setFlaggedOnly(false);
         setHeld(new Set());
         setAskedRow(named ?? (/has-error|has-warning/.test(detail.focus ?? '') ? (flaggedFirst.current ?? null) : null));
+        // Asked again for each frame until its form shows: started once, so nothing typed in it since is lost.
+        if (detail.add && detail.add.request !== addRequest.current) {
+          addRequest.current = detail.add.request;
+          startFrom.current(detail.add.value);
+        }
       });
     };
     window.addEventListener(OPEN_SECTION_EVENT, reveal);
@@ -327,6 +381,8 @@ export function RedirectsFields({
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   // Worked out once per project state: a list of hundreds reads them per row.
   const posts = useMemo(() => siteEntries(state), [state]);
+  const documents = useMemo(() => libraryDocuments(state).filter((d) => documentAddress(d) !== null), [state]);
+  const documentNames = useMemo(() => documentLabels(documents), [documents]);
   const entryById = useMemo(() => new Map(posts.map((p) => [p.entry.id, p])), [posts]);
   // The entries by collection: under a heading each once more than one collection has some.
   const groups = useMemo(() => {
@@ -346,10 +402,12 @@ export function RedirectsFields({
   const findings = (from: string) => findingsBySite.get(`redirect:${from}`) ?? [];
   // A finding about the whole list (more rules than a host reads), said above it.
   const general = problems.filter((d) => d.site === 'redirect:');
-  // A redirect to a page or entry that is gone is left out too: Project health says so without naming its row, so the
+  // A redirect to a page, entry or document that is gone is left out too: Project health says so without naming its row, so the
   // row says it here, as an error.
   const goneOf = (r: SiteRedirect) =>
-    (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) || (r.entryId !== undefined && !entryById.has(r.entryId));
+    (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) ||
+    (r.entryId !== undefined && !entryById.has(r.entryId)) ||
+    (r.assetId !== undefined && !redirectDocument(state, r.assetId));
   const severityOf = (r: SiteRedirect) => {
     const found = findings(r.from);
     return goneOf(r) || found.some((d) => d.severity === 'error') ? 'error' : found.length ? 'warning' : null;
@@ -435,10 +493,9 @@ export function RedirectsFields({
       )?.focus()
     );
   const keyOf = (d: Draft) => d.from ?? NEW;
-  /** Close the form; what was typed in it is let go (Cancel, a save). */
+  /** Close the form; what was typed in it is let go (Cancel, a save). One kept beside it stays (startFrom). */
   const close = () => {
     const from = draft?.from ?? null;
-    if (draft) kept.current.delete(keyOf(draft));
     setDraft(null);
     setError({});
     setSaid('');
@@ -453,41 +510,42 @@ export function RedirectsFields({
     if (
       draft &&
       (draft.from !== null ||
-        draft.typed.trim() ||
+        draft.typed.trim() !== (draft.given ?? '') ||
         draft.pageId ||
         draft.entryId ||
+        draft.assetId ||
         draft.to.trim() ||
         draft.temporary ||
         draft.kind !== 'page')
     )
       kept.current.set(keyOf(draft), draft);
     const was = r ? JSON.stringify(r) : undefined;
-    const back = kept.current.get(r?.from ?? NEW);
+    const left = kept.current.get(r?.from ?? NEW);
+    const back = left && withFileNow(state, left);
     kept.current.delete(r?.from ?? NEW);
     // Kept only while the redirect is as it was: one changed or removed meanwhile opens as it is now.
     if (back && back.was === was && !typed) {
-      const bad = back.kind === 'path' && back.to.trim() ? redirectTargetProblem(back.to.trim()) : null;
-      const gone = r && goneOf(r) && back.kind !== 'path' && (back.kind === 'page' ? back.pageId === r.pageId : back.entryId === r.entryId);
-      setError(
-        bad
-          ? { to: bad }
-          : gone
-            ? { target: `The ${back.kind === 'post' ? 'entry' : 'page'} it sent visitors to no longer exists. Choose another.` }
-            : {}
-      );
-      setDraft({ ...back, opened: ++openings.current });
+      const bad = back.kind === 'path' && back.to.trim() ? typedProblem(state, back.to.trim()) : null;
+      const gone =
+        r &&
+        goneOf(r) &&
+        ((back.kind === 'page' && back.pageId === r.pageId) ||
+          (back.kind === 'post' && back.entryId === r.entryId) ||
+          (back.kind === 'document' && back.assetId === r.assetId));
+      setError(bad ? { to: bad } : gone ? { target: `The ${nounOf(r)} it sent visitors to no longer exists. Choose another.` } : {});
+      setDraft({ ...back, revision, opened: ++openings.current });
       return;
     }
-    const kind: Kind = !r ? 'page' : r.pageId !== undefined ? 'page' : r.entryId !== undefined ? 'post' : 'path';
-    // A redirect that sends visitors to an address the site can't have, or to a page or entry that is gone, opens
+    // A document with a query or section after its address opens as that address, where both can be read and changed: the
+    // save finds the document in it again.
+    const file = r?.assetId !== undefined && r.suffix ? redirectDocument(state, r.assetId) : undefined;
+    const kind: Kind =
+      !r || r.pageId !== undefined ? 'page' : r.entryId !== undefined ? 'post' : r.assetId !== undefined && !file ? 'document' : 'path';
+    // A redirect that sends visitors to an address the site can't have, or to a page, entry or document that is gone, opens
     // saying so at the field that fixes it.
-    const bad = r?.to !== undefined ? redirectTargetProblem(r.to) : null;
+    const bad = r?.to !== undefined ? typedProblem(state, r.to) : null;
     setError(
-      bad
-        ? { to: bad }
-        : r && goneOf(r)
-          ? { target: `The ${kind === 'post' ? 'entry' : 'page'} it sent visitors to no longer exists. Choose another.` }
-          : {}
+      bad ? { to: bad } : r && goneOf(r) ? { target: `The ${nounOf(r)} it sent visitors to no longer exists. Choose another.` } : {}
     );
     // A new one starts on no page and no entry: the author chooses where it goes, never Home by default.
     setDraft({
@@ -496,18 +554,35 @@ export function RedirectsFields({
       kind,
       pageId: r?.pageId ?? '',
       entryId: r?.entryId ?? '',
-      to: r?.to ?? '',
+      assetId: r?.assetId ?? '',
+      to: file ? documentAddress(file) + r!.suffix! : (r?.to ?? ''),
+      ...(file ? { file: { id: file.id, at: documentAddress(file)! } } : {}),
       temporary: r?.temporary === true,
       revision,
       was,
       opened: ++openings.current
     });
   };
+  startFrom.current = (typed) => {
+    if (locked) return;
+    // A new redirect the author was in the middle of is kept, for Resume new redirect, but not one only given its address.
+    const own = (d: Draft | null | undefined) =>
+      d?.from === null && (d.typed.trim() !== (d.given ?? '') || d.kind !== 'page' || d.pageId || d.entryId || d.to.trim() || d.temporary)
+        ? d
+        : undefined;
+    const mine = own(draft) ?? own(kept.current.get(NEW));
+    // Asked for the one it already is: it is picked up where it was.
+    const same = !!mine && normalizeOldAddress(mine.typed) === normalizeOldAddress(typed);
+    if (same && mine === draft) return;
+    open(null, typed);
+    setDraft((d) => d && { ...d, ...(same ? mine : { given: typed }), opened: d.opened });
+    if (mine && !same) kept.current.set(NEW, mine);
+  };
   /** Refuse the form, each field with what is wrong at it, and take the author to the first. */
   const refuse = (found: Errors, kind: Kind) => {
     setError(found);
     const field = found.from ? 'from' : found.to ? 'to' : 'target';
-    const id = field === 'from' ? `${uid}-from` : field === 'to' ? `${uid}-path` : kind === 'post' ? `${uid}-post` : `${uid}-page`;
+    const id = field === 'from' ? `${uid}-from` : field === 'to' ? `${uid}-path` : `${uid}-${kind}`;
     // Focus already on that field moves nowhere, so nothing would be read: the status line says it then, and says how
     // many fields need a change when there is more than one.
     const n = Object.keys(found).length;
@@ -534,7 +609,7 @@ export function RedirectsFields({
     if (!draft) return;
     // An address pasted whole (from the old site, or this one's) is taken for its path, as the field shows it on paste.
     const typed = pathOf(draft.typed.trim());
-    const to = draft.to.trim();
+    const to = withFileNow(state, draft).to.trim();
     const found: Errors = {};
     // Sent as typed, for a refusal to say what can't be in it; compared as the site would keep it.
     const from = draft.from ?? (typed.startsWith('/') ? typed : `/${typed}`);
@@ -567,11 +642,13 @@ export function RedirectsFields({
     // An empty address is never taken for Home.
     if (draft.kind === 'path' && !to)
       found.to = 'Type the address it sends visitors to, such as /blog/, / for Home, or https://shop.example.com/.';
-    // A page or post not chosen, or gone, is never saved as the destination: the form asks for one.
+    // A page, post or document not chosen, or gone, is never saved as the destination: the form asks for one.
     if (draft.kind === 'page' && !pages.some((p) => p.id === draft.pageId))
       found.target = draft.pageId ? 'Choose the page it sends visitors to now.' : 'Choose the page it sends visitors to.';
     if (draft.kind === 'post' && !posts.some((p) => p.entry.id === draft.entryId))
       found.target = draft.entryId ? 'Choose the entry it sends visitors to now.' : 'Choose the entry it sends visitors to.';
+    if (draft.kind === 'document' && !documents.some((d) => d.id === draft.assetId))
+      found.target = draft.assetId ? 'Choose the document it sends visitors to now.' : 'Choose the document it sends visitors to.';
     if (Object.keys(found).length) return refuse(found, draft.kind);
     // A query or section alone is not taken for Home's: it is refused, asking for the address it follows.
     const target =
@@ -579,7 +656,9 @@ export function RedirectsFields({
         ? { pageId: draft.pageId }
         : draft.kind === 'post'
           ? { entryId: draft.entryId }
-          : { to: /^[/?#]/.test(to) || /^[a-z][a-z0-9+.-]*:/i.test(to) ? to : `/${to}` };
+          : draft.kind === 'document'
+            ? { assetId: draft.assetId }
+            : { to: /^[/?#]/.test(to) || /^[a-z][a-z0-9+.-]*:/i.test(to) ? to : `/${to}` };
     const op: EditOperation =
       draft.from === null
         ? { type: 'redirect.add', from, ...target, ...(draft.temporary ? { temporary: true } : {}) }
@@ -665,8 +744,12 @@ export function RedirectsFields({
         return t ? normalizeOldAddress(t.startsWith('/') ? t : `/${t}`) : null;
       })())
     : null;
+  // The document whose address is typed there: it is what the redirect keeps, said under the field.
+  const typedFile = typedTo ? libraryTarget(state, slashed(typedTo))?.file : undefined;
+  const typedDocument = typedFile && documentAddress(typedFile) !== null ? typedFile : undefined;
+  const toDocument = draft?.kind === 'document' || !!typedDocument;
   const leftOut = useMemo(() => {
-    if (!typedTo || /^[a-z][a-z0-9+.-]*:/i.test(typedTo)) return null;
+    if (!typedTo || typedFile || /^[a-z][a-z0-9+.-]*:/i.test(typedTo)) return null;
     const { path, query: q, hash } = splitRedirectTarget(/^[/?#]/.test(typedTo) ? typedTo : `/${typedTo}`);
     const from = typedFrom ?? '/so-redirect-being-added/';
     // As it will be kept (redirectTarget).
@@ -684,7 +767,7 @@ export function RedirectsFields({
     }
     const p = probe.problems.find((x) => x.from === from);
     return p?.kind === 'missing' ? { kind: 'missing' as const, to: p.to } : p?.kind === 'loop' ? { kind: 'loop' as const } : null;
-  }, [state, typedTo, typedFrom]);
+  }, [state, typedTo, typedFrom, typedFile]);
   // The warning appears while focus is in the field, so the status line says it too.
   const leftOutKey = leftOut ? (leftOut.kind === 'missing' ? leftOut.to : 'loop') : '';
   useEffect(() => {
@@ -771,6 +854,12 @@ export function RedirectsFields({
                 disabled: !posts.length,
                 title: posts.length ? undefined : 'The site has no posts or other entries yet.'
               },
+              {
+                value: 'document',
+                label: 'A document',
+                disabled: !documents.length && draft.kind !== 'document',
+                title: documents.length ? undefined : 'Assets has no documents yet, such as a PDF.'
+              },
               { value: 'path', label: 'An address' }
             ]}
           />
@@ -848,27 +937,50 @@ export function RedirectsFields({
           </select>
         </Field>
       )}
+      {draft.kind === 'document' && (
+        <Field label="Document" info="It follows the document when its file is replaced in Assets." error={error.target}>
+          <select
+            id={`${uid}-document`}
+            className="select"
+            value={draft.assetId}
+            onChange={(e) => (clear('target'), setDraft({ ...draft, assetId: e.target.value }))}
+          >
+            {!documents.some((d) => d.id === draft.assetId) && (
+              <option value={draft.assetId} disabled>
+                {draft.assetId ? 'The document it sent visitors to is gone: choose another' : 'Choose a document'}
+              </option>
+            )}
+            {documents.map((d) => (
+              <option key={d.id} value={d.id}>
+                {documentNames.get(d.id)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {draft.kind === 'path' && (
         <Field
           label="Address"
           info="An address of this site, which may end in a query or a section (/pricing/?term=annual, /docs/#sign-in), or another site’s full https:// address."
           error={error.to}
           hint={
-            leftOut && (
-              <span className={`so-redirect-left-out is-${leftOut.kind === 'loop' ? 'error' : 'warning'}`}>
-                {leftOut.kind === 'loop' ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-                <span>
-                  {leftOut.kind === 'missing' ? (
-                    <>
-                      The site has nothing at <code>{leftOut.to}</code> yet, so the website will leave this redirect out until something is
-                      there.
-                    </>
-                  ) : (
-                    'That address leads back round to this one, so the website will leave the redirect out.'
-                  )}
-                </span>
-              </span>
-            )
+            typedDocument
+              ? `${documentName(typedDocument)} in Assets has this address. The redirect follows the document when its file is replaced.`
+              : leftOut && (
+                  <span className={`so-redirect-left-out is-${leftOut.kind === 'loop' ? 'error' : 'warning'}`}>
+                    {leftOut.kind === 'loop' ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+                    <span>
+                      {leftOut.kind === 'missing' ? (
+                        <>
+                          The site has nothing at <code>{leftOut.to}</code> yet, so the website will leave this redirect out until something
+                          is there.
+                        </>
+                      ) : (
+                        'That address leads back round to this one, so the website will leave the redirect out.'
+                      )}
+                    </span>
+                  </span>
+                )
           }
         >
           <input
@@ -877,7 +989,14 @@ export function RedirectsFields({
             value={draft.to}
             placeholder="/blog/ or https://shop.example.com/"
             spellCheck={false}
-            onChange={(e) => (clear('to'), setDraft({ ...draft, to: e.target.value }))}
+            onChange={(e) => (
+              clear('to'),
+              setDraft({
+                ...draft,
+                to: e.target.value,
+                file: isOf(draft.file, e.target.value) ? draft.file : fileIn(state, e.target.value)
+              })
+            )}
           />
         </Field>
       )}
@@ -890,17 +1009,19 @@ export function RedirectsFields({
           full
           labelledBy={`${uid}-status`}
           describedBy={`${uid}-status-hint`}
-          value={draft.temporary ? '302' : '301'}
+          value={draft.temporary || toDocument ? '302' : '301'}
           onChange={(v) => setDraft({ ...draft, temporary: v === '302' })}
           options={[
-            { value: '301', label: 'Permanent (301)' },
+            { value: '301', label: 'Permanent (301)', disabled: toDocument },
             { value: '302', label: 'Temporary (302)' }
           ]}
         />
         <p className="field-hint so-redirect-type-hint" id={`${uid}-status-hint`}>
-          {draft.temporary
-            ? 'For a short while, such as a promotion: search engines may keep the old address listed. It stays until you change or remove it.'
-            : 'For a lasting move: search engines come to list the new address in place of the old one.'}
+          {toDocument
+            ? 'Always temporary for a document, so visitors get its new file once it is replaced.'
+            : draft.temporary
+              ? 'For a short while, such as a promotion: search engines may keep the old address listed. It stays until you change or remove it.'
+              : 'For a lasting move: search engines come to list the new address in place of the old one.'}
         </p>
       </div>
       <div className="so-redirect-actions">
@@ -971,7 +1092,7 @@ export function RedirectsFields({
   /** One redirect's row: where it sends visitors, whether it ships, who added it, what needs attention, and its form. */
   const rowOf = (r: SiteRedirect) => {
     const where = destination(state, entryById, r, live.get(r.from));
-    const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
+    const forNow = isTemporaryRedirect(r) || live.get(r.from)?.temporary;
     const heir = draftAt.get(addressKey(r.from));
     const taken = overruled.get(addressKey(r.from));
     const takenText = taken && !goneOf(r) ? overruledText(state, taken) : null;
@@ -986,7 +1107,7 @@ export function RedirectsFields({
             {
               severity: 'error',
               code: 'REDIRECT_TARGET',
-              message: `The ${r.pageId !== undefined ? 'page' : 'entry'} it sent visitors to no longer exists, so the website leaves this out. Choose another one with Edit.`
+              message: `The ${nounOf(r)} it sent visitors to no longer exists, so the website leaves this out. Choose another one with Edit.`
             }
           ]
         : []),
@@ -1069,10 +1190,10 @@ export function RedirectsFields({
           <div className="so-redirect-meta">
             {r.oldUrl !== undefined ? 'Imported' : r.custom ? 'Added by you' : 'Recorded when it moved'}
             {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
-            {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
-            {r.temporary || throughTemporary ? ' ' : ''}
-            {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
-            {throughTemporary ? ' through a temporary one' : ''}
+            {forNow ? <span className="sr-only">,</span> : ', '}
+            {forNow ? ' ' : ''}
+            {forNow ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
+            {forNow && !isTemporaryRedirect(r) ? ' through a temporary one' : ''}
             {taken ? ' when in use' : ''}
           </div>
           {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}

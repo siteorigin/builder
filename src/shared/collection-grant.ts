@@ -85,7 +85,7 @@ export interface SchemaRemoval {
 const NEVER_SENT = ['redirectFrom', 'entryId'] as const;
 
 /** Settings the collection tool never sends: a sync is detached, and a layout is edited, only by the author or in the layout itself. */
-const NEVER_SET = ['sourceId', 'archiveTemplate'] as const;
+const NEVER_SET = ['sourceId', 'bringLinksHome', 'archiveTemplate'] as const;
 
 /** How a synced collection's refusal is said, wherever it is met. */
 export const syncedRefusal = (name: string) =>

@@ -1,5 +1,6 @@
 import {
   appliesLanded,
+  draftCount,
   leavingEnded,
   refusedTarget,
   retainRefused,
@@ -119,6 +120,37 @@ export function endEditingHold() {
 }
 
 const LEAVE_QUESTION = 'Leave without your last change?';
+/** Asked instead when the text is in a save reopening finishes, with nothing typed after it to lose (#6489). */
+const LEAVE_UNFINISHED = 'Leave before your change is saved?';
+
+/**
+ * Writers whose unsaved text is in a save that stopped with its journal on disk (#6489), which reopening the project
+ * finishes: each says that journal's revision, and whether anything was typed after the text it holds. Null when none.
+ */
+type Journaled = () => { revision: number; later: boolean } | null;
+const journaledDrafts = new Set<Journaled>();
+export function provideJournaledDraft(read: Journaled): () => void {
+  journaledDrafts.add(read);
+  return () => void journaledDrafts.delete(read);
+}
+
+/**
+ * What leaving does with text whose save stopped with its journal on disk (#6489), as main finds that save now: `kept`
+ * when reopening would still finish any of it (with `later` when other unsaved text goes: typed after it, or in another
+ * field), else the revisions of the journals leaving without it lets go of, which no reopening finishes once they have gone.
+ */
+async function journaledFate(opening: string): Promise<{ kept: boolean; later: boolean; discard: number[] }> {
+  const found = [...journaledDrafts].flatMap((read) => read() ?? []);
+  const discard: number[] = [];
+  let kept = false;
+  for (const revision of new Set(found.map((j) => j.revision))) {
+    const r = await api.project.unfinishedSave(opening, revision, false).catch(() => null);
+    // One that cannot be checked is said as reopening would find it: still there, and finished.
+    if (!r?.ok || r.fate === 'kept') kept = true;
+    else if (r.fate === 'discardable') discard.push(revision);
+  }
+  return { kept, later: found.some((j) => j.later) || draftCount() > found.length, discard };
+}
 
 /** Bumped when the project closes: a leave still settling for it no longer holds input or asks anything. */
 let closedCount = 0;
@@ -128,7 +160,7 @@ export function projectClosed() {
   endEditingHold();
   forgetKeptDrafts();
   // A question about the project that just went away has nothing left to decide.
-  for (const q of [...pendingConfirms()]) if (q.title === LEAVE_QUESTION) q.resolve(null);
+  for (const q of [...pendingConfirms()]) if (q.title === LEAVE_QUESTION || q.title === LEAVE_UNFINISHED) q.resolve(null);
 }
 
 /** Text kept for being too long belongs to the opening it was typed in: once that has gone (leaving it was agreed,
@@ -221,21 +253,72 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
     return false;
   }
   asking();
-  const choice = await confirmDialog({
-    title: LEAVE_QUESTION,
-    body: problems.join(' '),
-    details: [
-      { kind: 'keep', text: 'Everything else you changed is saved.' },
-      { kind: 'final', text: 'Leaving now discards that text for good.' }
-    ],
-    confirmLabel: 'Leave without it',
-    cancelLabel: 'Keep editing',
-    tone: 'caution',
-    icon: 'leave'
-  });
+  // Text in a save that stopped with its journal on disk comes back when the project is reopened, unless leaving lets go
+  // of that save, which it does only when none of it reached the files (#6489).
+  const opening = getState().snapshot?.workspaceKey ?? '';
+  const journaled = journaledDrafts.size ? await journaledFate(opening) : { kept: false, later: false, discard: [] };
   if (!current()) {
     finish();
     return false;
+  }
+  const choice = await confirmDialog(
+    journaled.kept
+      ? {
+          title: journaled.later ? LEAVE_QUESTION : LEAVE_UNFINISHED,
+          body: problems.join(' '),
+          details: [
+            { kind: 'keep', text: 'Everything else you changed is saved.' },
+            {
+              kind: 'note',
+              text: 'Part of that text is in the save that did not finish. Reopening the project finishes that save, so that text stays in your site.'
+            },
+            ...(journaled.later ? [{ kind: 'final' as const, text: 'Anything else that is not saved is discarded for good.' }] : [])
+          ],
+          confirmLabel: journaled.later ? 'Leave without it' : 'Leave',
+          cancelLabel: 'Keep editing',
+          tone: journaled.later ? 'caution' : 'neutral',
+          icon: 'leave'
+        }
+      : {
+          title: LEAVE_QUESTION,
+          body: problems.join(' '),
+          details: [
+            { kind: 'keep', text: 'Everything else you changed is saved.' },
+            { kind: 'final', text: 'Leaving now discards that text for good.' }
+          ],
+          confirmLabel: 'Leave without it',
+          cancelLabel: 'Keep editing',
+          tone: 'caution',
+          icon: 'leave'
+        }
+  );
+  if (!current()) {
+    finish();
+    return false;
+  }
+  if (choice === true && !journaled.kept && journaled.discard.length) {
+    // The save that stopped goes first, so reopening never finishes it. One found changed since stays, and the project
+    // stays open with the text, to be asked about again.
+    let refusal: string | null = null;
+    for (const revision of journaled.discard) {
+      const r = await api.project
+        .unfinishedSave(opening, revision, true)
+        .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+      if (!r.ok) refusal = r.message;
+      else if (r.fate === 'kept')
+        refusal = 'Part of that text has reached your files since, so reopening the project would finish saving it.';
+      if (refusal) break;
+    }
+    if (!current()) {
+      finish();
+      return false;
+    }
+    if (refusal) {
+      endEditingHold();
+      finish();
+      toast(`The project is still open, with your text: ${refusal.replace(/\.$/, '')}.`, 'error');
+      return false;
+    }
   }
   if (choice === true) {
     // Discarded for good, as the question says: text typed on the canvas and kept through a crash goes with it.

@@ -39,6 +39,7 @@ import { requiredGap, requiredKindFits } from '@shared/required';
 import { entryFieldLabel, isEntryDateField, isShownOnly } from '@shared/entry-fields';
 import { archiveDatesOf } from '@shared/archive-sort';
 import { hasArchivePages } from '@shared/collections';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
@@ -48,8 +49,8 @@ import { applyOps, toast, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { ChoiceField, DisclosureMark, DraftInput, Field, RequiredMark, Section, Segmented, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
-import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
-import { entryAt, sectionSources } from '../lib/entry-source';
+import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection } from '../lib/collection-jumps';
+import { jumpSection, sectionSources, shownEntryAt } from '../lib/entry-source';
 import { SORT_DIRECTION_WORDS, type SortWordsKind } from '../lib/sort-words';
 import { entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import './PropEditors.css';
@@ -823,8 +824,8 @@ function FilterEditor({
 
 /**
  * What a query finds here, at most `max`, at the head of its controls: how many, of how many it matches when a limit
- * holds it back, the titles of the first few, and how many drafts it leaves out. Where the editor offers the way to
- * Content (#3018), each title opens its entry and the drafts left out can be reviewed there; `jumps` (the collection
+ * holds it back, the titles of the first few, and how many drafts and scheduled entries it leaves out. Where the editor
+ * offers the way to Content (#3018), each title opens its entry and those left out can be reviewed there; `jumps` (the collection
  * and its Add) close it. The count is said as a status when the query changes; the links sit outside it, so nothing is
  * said twice. Finding none, it says why, the cause the author would fix first: a field the query reads that the
  * collection no longer has, a limit of 0, a collection with no entries, then the filters.
@@ -860,6 +861,8 @@ function FoundEntries({
   );
   const collection = queryCollectionOf(state, owner, query);
   const offered = useStore(contentJumpsOffered) && !!collection;
+  // Drawn again as a scheduled entry's time comes, so what is said left out, and why, stays so (#6487).
+  useScheduleTick();
   const place = owner.kind === 'template' || owner.kind === 'archive' ? { entry: { collectionId: owner.id, entryId: sample ?? '' } } : {};
   const all = queryEntries(state, query, place);
   const found = max === undefined ? all : all.slice(0, max);
@@ -868,7 +871,12 @@ function FoundEntries({
     query.limit === undefined && found.length === all.length
       ? found.length
       : queryEntries(state, { ...query, limit: undefined }, place).length;
-  const drafts = collection ? queryEntries(state, query, place, { drafts: true }).length : 0;
+  // What it matches but the website leaves out: drafts, and entries waiting for their time (#6487), each under its own
+  // status in Content.
+  const leftOut = collection ? queryEntries(state, query, place, { drafts: true }) : [];
+  // Read from the entry itself: one left out that is no draft is waiting, whatever the clock has done since.
+  const drafts = leftOut.filter((e) => e.draft !== false).length;
+  const scheduled = leftOut.length - drafts;
   // None found only because the entry whose page it is on is left out.
   const onlySelf =
     !found.length && !!query.excludeCurrent && queryEntries(state, { ...query, excludeCurrent: undefined }, place).length > 0;
@@ -959,22 +967,31 @@ function FoundEntries({
             {more > 0 && <li className="cq-found-more">and {more} more</li>}
           </ul>
         )}
-        {drafts > 0 && (
-          <p className="cq-found-drafts">
-            {drafts === 1 ? 'One matching draft is left out.' : `${drafts} matching drafts are left out.`}
-            {offered && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="link-btn"
-                  onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'drafts')}
-                >
-                  Review {drafts === 1 ? 'it' : 'them'} in Content
-                </button>
-              </>
-            )}
-          </p>
+        {(
+          [
+            { status: 'drafts', label: 'Drafts', n: drafts, one: 'draft', many: 'drafts' },
+            { status: 'scheduled', label: 'Scheduled', n: scheduled, one: `scheduled ${noun}`, many: `scheduled ${pluralNoun(noun)}` }
+          ] as const
+        ).map(
+          ({ status, label, n, one, many }) =>
+            n > 0 && (
+              <p key={status} className="cq-found-drafts">
+                {n === 1 ? `One matching ${one} is left out.` : `${n} matching ${many} are left out.`}
+                {offered && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      aria-label={`Review ${n === 1 ? 'it' : 'them'} in Content, under ${label}`}
+                      onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, status)}
+                    >
+                      Review {n === 1 ? 'it' : 'them'} in Content
+                    </button>
+                  </>
+                )}
+              </p>
+            )
         )}
         {jumps}
       </div>
@@ -1542,7 +1559,7 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
 export function EntrySourceNote({ state, selection }: { state: ProjectState; selection: ElementRef }) {
   const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
   const offered = useStore(contentJumpsOffered);
-  const at = entryAt(state, selection, sample);
+  const at = shownEntryAt(state, selection, sample);
   if (!at) return null;
   const { name } = at.collection.settings;
   const title = entryTitle(at);
@@ -1559,7 +1576,7 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
         <button
           type="button"
           className="btn btn-sm insp-inline-btn"
-          onClick={() => void openEntryFrom(at, { section: sectionOf(state, selection), item: selection })}
+          onClick={() => void openEntryFrom(at, { section: jumpSection(state, selection), item: selection })}
         >
           {synced ? 'View' : 'Edit'} {title}
         </button>

@@ -15,6 +15,7 @@ npm run perf:compare -- before.json after.json --markdown   # the tables a pull 
 npm run perf:static                             # built output sizes and the main entry's packages, beside the baseline
 npm run perf:prompt                             # what each turn of an AI run sends, and what a provider's cache serves
 npm run perf:git                                # a version saved in the bundled Git's repository: time, memory, growth
+npm run perf:help                               # searching Studio Help: cold and warm time, memory held and released, offline
 npm run perf:bridge                             # the preview bridge's DOM walks, style reads and messages, offline
 npm run perf:render                             # React commits and render time per editor panel, offline
 npx tsx --tsconfig tsconfig.node.json scripts/perf/sequence.ts   # native WAAPI against Anime.js v4 on one sequence (below)
@@ -1428,6 +1429,63 @@ exits 2. `--json` prints the whole run, every sample and the message types, in p
 `npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
 page sizes, each a comma-separated list. `tests/unit/perf-bridge-browser.test.ts` runs every scenario on a small page, so a
 change that leaves the benchmark measuring nothing fails there.
+
+## Help search
+
+`npm run perf:help` (`help.ts`, `help-bench.ts`, `help-child.ts`) measures what searching Studio Help costs and shows
+that nothing of it stays once it is idle (#5813). It needs `npm run build` and no network, project or AI provider. It
+runs the app's own Help service (`src/main/help/service.ts`) over the built task thread and the built Help files, in
+fresh processes of Electron's binary run as Node, so V8 and Node are the app's. The default run takes about two minutes.
+
+```sh
+npm run perf:help                           # the Help this build ships
+npm run perf:help -- --articles 100         # and the same with 100 synthetic articles added, compiled into .tmp/
+npm run perf:help -- --trials 1 --cycles 30 --idle 500   # a long run of loads and idle exits
+```
+
+`--trials` (default 5) is the number of processes, `--cycles` (8) how many more times each loads search after the first
+idle exit, `--warm` (50) its warm searches, `--idle` (2000 ms) the idle time in place of the app's three minutes, and
+`--out` the JSON file (default `.tmp/perf/help-<time>.json`). Neither output holds a question, an article or a path. The
+three minutes themselves are tested on fake time, through the same cleanup (`tests/unit/help-service.test.ts`).
+
+**What fails a run** (exit 1) is what must hold on any machine: listing and reading start no thread; callers at once
+share one; a thread reads each Help file once, and the main isolate none that only search needs; an idle thread ends, and
+the next search loads once and finds the same sections; a search with the index missing, or whose thread is lost, is
+answered as unavailable and the next one works; and a process with an idle or loading thread ends by itself. After the
+last cycle the main isolate's heap snapshot must hold none of the tokenizer's word pieces, the index's labels or a search
+file's unparsed text. The first two are looked for in the loaded thread's snapshot too, so a check that stops seeing
+them fails. Those checks run in a process of their own, apart from the timed ones. Two sizes are limits too, each far
+above the noise: over the cycles the main isolate may not grow by what one loaded thread holds, nor keep array buffers
+the size of the smallest semantic file. No time and no other memory figure fails a run.
+
+**Reading the memory.** The live figures are what V8 counts after a collection, for the main isolate and for the
+thread's. The system's figures also hold what allocators keep to use again after the thread has gone, so they stay
+above the start. What matters is that they stop rising. On macOS read the physical footprint, not RSS ("Memory", above).
+
+Measured on 2026-12-15 on an M4 Max (14 cores, 36 GB, macOS, busy with other work), Electron 45.6.1, with
+`npm run perf:help -- --articles 100`. Medians of 5 trials, with the lowest and highest:
+
+| Measure                                                     | Target      | 3 articles, 16 sections (shipped) | 103 articles, 616 sections |
+| ----------------------------------------------------------- | ----------- | --------------------------------- | -------------------------- |
+| Help files in the package                                   | under 10 MB | 0.75 MB                           | 3.91 MB                    |
+| Cold search, first of the process                           | 200 ms      | 98 ms (92 to 112)                 | 168 ms (165 to 262)        |
+| Cold search, after an idle exit                             | 200 ms      | 71 ms (67 to 115)                 | 151 ms (132 to 597)        |
+| Warm search                                                 | 30 ms       | 0.12 ms (0.03 to 1.05)            | 0.41 ms (0.05 to 3.04)     |
+| Main event loop's longest hold-up in a cold search          |             | 1.1 ms (0.4 to 1.7)               | 0.9 ms (0.7 to 5.2)        |
+| Live in the loaded thread                                   |             | 8.1 MiB                           | 11.3 MiB                   |
+| Live in the main isolate, first idle exit against the start |             | +0.4 MiB                          | +0.5 MiB                   |
+| The same, over 8 more loads                                 |             | +0.2 MiB                          | +0.2 MiB                   |
+| Highest RSS sampled around the first cold search, against the start |             | +43.5 MiB                         | +72.3 MiB                  |
+| Footprint with the thread loaded, against the start         |             | +26 MiB                           | +54 MiB                    |
+| Footprint after the first idle exit, against the start      |             | +17 MiB                           | +33 MiB                    |
+| Footprint after 8 more loads, against the start             |             | +16 MiB                           | +26 MiB                    |
+
+The main isolate's small growth levels off: in one run of 30 loads it came to 0.2 MiB, with under 1 KiB over the last five.
+The slow cold searches in the larger Help (597 ms at worst) came while other work held the machine's cores.
+
+`tests/e2e/help-search.mjs` checks the rest in the launched app: launching, listing and reading start no search thread,
+the editor and the main process keep running through a cold search, and quitting ends the app with a search thread idle
+or loading.
 
 ## Editor panel renders
 

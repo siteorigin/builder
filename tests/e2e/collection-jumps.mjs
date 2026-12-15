@@ -164,6 +164,87 @@ await chooser.getByRole('button', { name: 'Cancel' }).click();
 await chooser.waitFor({ state: 'detached' });
 assert.deepEqual(Object.keys((await snapshot()).state.collections).sort(), ['news', 'team'], 'Cancel creates nothing');
 
+step('a post feed whose collection has no entry pages opens that collection, whose setting fills it again (#6499)');
+const feedId = (
+  await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'blog.posts', props: { collection: 'team' } }], 'Posts')
+).results[0].nodeId;
+// Content last showed News, which is not the collection the feed needs.
+await win.locator('.posts-panel [data-collection="news"]').click();
+await win.getByTestId('collection-options-news').waitFor();
+await win.locator('.rail [data-rail="pages"]').click();
+await win.locator('.pages-list').getByText('Home', { exact: true }).first().click();
+const feedSection = frame.locator(`[data-so-node="${feedId}"]`).first();
+const feedHeading = feedSection.locator('h2').first();
+await feedHeading.scrollIntoViewIfNeeded();
+await clickPreview(win, feedHeading);
+const unfilled = inspector.locator('.computed-empty');
+await eventually(async () => assert.match(await unfilled.innerText(), /The entries in Team have no pages of their own/));
+await unfilled.getByRole('button', { name: 'Open Team', exact: true }).click();
+const teamOptions = win.getByTestId('collection-options-team');
+await teamOptions.waitFor();
+await eventually(async () =>
+  assert.equal(await teamOptions.evaluate((el) => el === document.activeElement), true, 'focus is on the options that hold its settings')
+);
+await win.keyboard.press('Enter');
+await win.getByRole('menuitem', { name: /^Collection settings/ }).waitFor();
+await win.keyboard.press('Escape');
+assert.doesNotMatch(await feedSection.textContent(), /Marcus Li/, 'the feed shows no one without pages');
+await apply(
+  [{ type: 'collection.update', collectionId: 'team', route: '/team/', pages: { detail: true, archive: false } }],
+  'Turn on entry pages'
+);
+await eventually(async () => assert.match(await feedSection.textContent(), /Marcus Li/, 'with pages, the feed fills again'));
+await apply([{ type: 'node.remove', owner: home, nodeId: feedId }], 'Remove the posts');
+await win.locator('.posts-panel').getByRole('button', { name: 'Browse collections' }).click();
+
+step('a title picked in a post feed leads to each entry the section lists, and Back to the title');
+await apply(
+  [
+    { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' },
+    ...[
+      ['en_clay', 'Clay house', '2026-01-01'],
+      ['en_kiln', 'Hand-Thrown', '2026-02-01'],
+      ['en_reed', 'Reed roof', '2026-03-01']
+    ].map(([entryId, title, publishedAt]) => ({
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId,
+      title,
+      publishedAt,
+      draft: false
+    })),
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: null,
+      componentId: 'blog.posts',
+      props: { heading: 'Recent work', collection: 'projects', count: 2 }
+    }
+  ],
+  'Recent work'
+);
+await win.locator('.rail [data-rail="layers"]').click();
+const kiln = frame.locator('.posts__title', { hasText: 'Hand-Thrown' }).first();
+await eventually(async () => assert.equal(await frame.locator('.posts__title').count(), 2, 'the feed shows two projects'), 30000);
+await kiln.scrollIntoViewIfNeeded();
+await clickPreview(win, kiln, { clickCount: 2 });
+const projectRows = inspector.locator('.computed-row:visible');
+await eventually(async () => assert.match(await inspector.innerText(), /This section shows entries from Projects/));
+const titlePart = await inspected.innerText();
+assert.deepEqual(await projectRows.locator('.computed-row-title').allInnerTexts(), ['Reed roof', 'Hand-Thrown'], 'the two it lists');
+await clickPreview(win, kiln, { button: 'right' });
+await win.getByRole('menuitem', { name: 'Edit an entry in Projects…' }).click();
+const kilnItem = win.getByRole('menuitem', { name: /Hand-Thrown/ });
+await kilnItem.waitFor();
+assert.equal(await win.getByRole('menuitem', { name: /Clay house/ }).count(), 0, 'never one past its limit');
+await kilnItem.click();
+await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Hand-Thrown', 'its writer opens'));
+await writer.getByRole('button', { name: 'Back to Home' }).click();
+await eventually(async () => assert.equal(await inspected.innerText(), titlePart, 'the same part is selected again'));
+await eventually(async () => assert.equal(await projectRows.count(), 2));
+await projectRows.filter({ hasText: 'Reed roof' }).click();
+await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Reed roof'));
+
 step('Content mode lets the author view the index without offering design actions the project would refuse');
 await apply(
   [{ type: 'collection.create', collectionId: 'clients', name: 'Clients', kind: 'structured', pages: { detail: false, archive: false } }],
@@ -173,6 +254,8 @@ const locked = await win.evaluate((key) => window.builder.project.setEditingMode
 assert.equal(locked.ok, true);
 await win.getByRole('button', { name: 'Unlock design editing', exact: true }).first().waitFor();
 const content = win.locator('.posts-panel');
+// The list is on the project just opened.
+await content.getByRole('button', { name: 'Browse collections' }).click();
 await content.locator('[data-collection="news"]').waitFor();
 assert.equal(await content.getByRole('button', { name: 'Add a collection' }).count(), 0);
 await content.locator('[data-collection="clients"]').click();

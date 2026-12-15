@@ -52,6 +52,7 @@ import {
   styleAt,
   styleKey,
   styleResets,
+  styleChangesWith,
   useDevUrl
 } from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
@@ -488,14 +489,16 @@ export function PrimitiveInspector({
                 : undefined
             }
             hoverPresets={presetsAt(state, owner, node, node.styles)}
-            onSet={savedWithPreview({ owner, nodeId: node.id }, scope, (property, value, expectedRevision, inState, opts) =>
-              commitOps(
-                [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }],
+            onSet={savedWithPreview({ owner, nodeId: node.id }, scope, (property, value, expectedRevision, inState, opts) => {
+              // A split's spans cleared with its new column sizes are a step of their own, never merged with the one before.
+              const along = styleChangesWith(owner, node.id, scope, property, value, inState);
+              return commitOps(
+                [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }, ...along.ops],
                 styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`, value, opts),
-                expectedRevision
-              )
-            )}
+                along.ops.length ? undefined : styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`, value, opts),
+                expectedRevision ?? along.revision
+              );
+            })}
             onSetMany={(changes, doing) =>
               commitOps(
                 changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: node.id, scope, ...change })),

@@ -1,4 +1,4 @@
-/** Settings and Chat say the same thing about what the assistant is given of an image (#1144). */
+/** Settings and the Chat guide say the same thing about what the assistant is given of an image (#1144). */
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ vi.stubGlobal('document', { body: {}, addEventListener: () => {}, removeEventLis
 vi.stubGlobal('window', { builder: { platform: 'darwin' }, addEventListener: () => {}, removeEventListener: () => {} });
 
 // @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
-const { Chat } = await import('../../src/renderer/src/panels/Chat');
+const { ChatGuideDialog } = await import('../../src/renderer/src/panels/chat/ChatGuide');
 // @ts-expect-error TS6142: the Node type-check project sets no --jsx; Vitest compiles the component itself.
 const { SettingsModal } = await import('../../src/renderer/src/panels/SettingsModal');
 
@@ -69,31 +69,11 @@ describe('AI image privacy notice', () => {
     expect(html).toContain(`${TEXT_FILES} ${WORDING}`);
   });
 
-  it('says the same in Chat', () => {
+  it('says the same in the Chat guide, where Attach files asks it (#6137)', () => {
     const state = createStarterState('business', 'Site', false);
-    const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
-    store.state = {
-      snapshot,
-      remote: { phase: 'idle', ended: null },
-      siteHeld: [],
-      conversationsOpening: [],
-      pageId: state.site.homePageId,
-      selection: null,
-      settings: settings('openai', 'http://127.0.0.1:9/v1', false),
-      providers: [],
-      conversation: null,
-      chatDrafts: {},
-      chatImages: {},
-      chatMode: 'edit',
-      runStatus: 'idle',
-      activeRunId: null,
-      viewport: 1280,
-      chatContextEnabled: { page: true, selection: true, scope: null }
-    };
-    const html = renderToStaticMarkup(createElement(Chat));
-    // Where the page goes is the line itself; what is sent of files and images is folded under it, in Settings' words,
-    // one fact a line: each line's lead in bold, then what happens to it.
-    expect(html).toContain('Page text and structure go to the provider you choose.');
+    store.state = { snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1 } };
+    const html = renderToStaticMarkup(createElement(ChatGuideDialog, { topic: 'context', onClose: () => {} }));
+    // In Settings' words, one fact a line: each line's lead in bold, then what happens to it.
     const listed = [...html.matchAll(/<li><strong>([^<]*)<\/strong> ([^<]*)<\/li>/g)].map((m) => `${m[1]} ${m[2]}`);
     expect(listed.join(' ')).toBe(`${TEXT_FILES} ${WORDING}`);
   });

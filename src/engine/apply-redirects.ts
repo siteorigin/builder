@@ -1,7 +1,7 @@
 /** Redirect operations (`redirect.*`). */
-import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
+import type { AssetRecord, Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { addressKey, normalizeOldAddress } from '@shared/routes';
+import { addressKey, isFileAddress, normalizeOldAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, isEntryPath, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
@@ -15,8 +15,11 @@ import {
   destinationPath,
   destinationProblem,
   oldUrlOnSite,
-  isParkedRedirect,
   libraryFileAt,
+  libraryTarget,
+  documentAddress,
+  documentSuffixProblem,
+  redirectDocument,
   oldAddressNamed,
   redirectRecord,
   redirectTargetKey,
@@ -29,7 +32,7 @@ import {
   archivePages,
   authorArchiveAwaiter,
   authorArchiveTail,
-  isTermArchiveAddress,
+  isRetiringArchiveAddress,
   termArchiveAwaiter,
   termArchiveTail
 } from '@shared/archives';
@@ -65,15 +68,21 @@ const typedOldPath = (input: string): string => normalizeOldAddress(typedSitePat
 const inOtherSpelling = (from: string, taken: string): string =>
   from === taken ? '' : ` Some hosts read ${from} and ${taken} as one address, so the website can’t keep both.`;
 
-/** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
+/** Why a redirect can't lead to a library file that is no document. */
+const notDocument = (a: AssetRecord): string =>
+  `“${a.name}” is not a document. A redirect can lead to a document in Assets, such as a PDF, not to ${a.kind === 'document' ? 'one whose file is damaged' : 'another kind of file there'}.`;
+
+/** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry, document or address. */
 function redirectTarget(
   state: ProjectState,
   op: Op<'redirect.add'> | Op<'redirect.update'>,
   from: string
-): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
-  const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
+): Pick<SiteRedirect, 'pageId' | 'entryId' | 'assetId' | 'suffix' | 'to'> {
+  const given = [op.pageId, op.entryId, op.assetId, op.to].filter((v) => v !== undefined);
   if (given.length !== 1)
-    fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
+    fail(
+      'Choose where the old address sends visitors: a page, a post, a document, or an address (of the site, or another site’s https:// address).'
+    );
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
@@ -89,7 +98,21 @@ function redirectTarget(
       );
     return { entryId: op.entryId };
   }
+  if (op.assetId !== undefined) {
+    const named = own(state.assets.assets, op.assetId) ?? fail('The document to send visitors to does not exist.');
+    if (!redirectDocument(state, op.assetId)) fail(notDocument(named));
+    return { assetId: op.assetId };
+  }
   const typed = op.to!.trim();
+  // The address a document of the library has now, typed or pasted whole (#6465): kept as the document, so the redirect
+  // follows the file that replaces this one.
+  const library = libraryTarget(state, typed);
+  if (library) {
+    if (documentAddress(library.file) === null) fail(notDocument(library.file));
+    const bad = documentSuffixProblem(library.suffix);
+    if (bad) fail(`${typed}: ${bad}`);
+    return { assetId: library.file.id, ...(library.suffix ? { suffix: library.suffix } : {}) };
+  }
   if (isExternalRedirect(typed)) {
     const bad = externalRedirectProblem(typed);
     if (bad) fail(`${typed}: ${bad}`);
@@ -107,6 +130,8 @@ function redirectTarget(
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed))
     fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const { path, query, hash } = splitRedirectTarget(typed);
+  if (/^\/assets\//i.test(path) && isFileAddress(path))
+    fail(`Nothing in Assets has the address ${path} now. Choose the document itself, or use the address it has now.`);
   // The site's feed is a file, kept as it is spelled rather than as a page's folder (#3660).
   const route =
     path.toLowerCase() === RSS_HREF ? RSS_HREF : destinationPath(state.site.redirects, typedSitePath(path, 'Where it goes'), from);
@@ -224,7 +249,7 @@ function refuseAuthorPage(state: ProjectState, c: Collection, from: string, to: 
 /**
  * The collection whose archive folders hold `from` (it must be `collectionId`), when no archive page is there and none
  * waits for a published post (a term's or an author's with only drafts): an address the archive has given up, such as
- * a renamed or removed term's (#5734).
+ * a renamed or removed term's (#5734), or a later page of the index or an author's once it lists more a page (#6384).
  */
 function vacantArchiveAddress(
   state: ProjectState,
@@ -233,9 +258,11 @@ function vacantArchiveAddress(
 ): { collectionId: string; label: string; index: string } | undefined {
   const owner = archiveRouteOwner(state, from);
   if (owner?.kind !== 'collection' || owner.collectionId !== collectionId) return undefined;
-  // Only a term's archive address: the index's later pages and an author's are the archive's alone.
+  // Only a term's archive address, or a later page of the index or an author's (#6384): the index's own address and an
+  // author's first page are the archive's alone.
   const c = state.collections[collectionId];
-  if (typeof c.settings.route !== 'string' || !isTermArchiveAddress(c.settings.route, from, archiveFolders(c.settings))) return undefined;
+  if (typeof c.settings.route !== 'string' || !isRetiringArchiveAddress(c.settings.route, from, archiveFolders(c.settings)))
+    return undefined;
   const key = addressKey(from);
   if (archivePages(state).some((p) => addressKey(p.route) === key)) return undefined;
   if (termArchiveAwaiter(state)(collectionId, key, from) || authorArchiveAwaiter(state)(collectionId, key)) return undefined;
@@ -280,7 +307,7 @@ function redirectAside(state: ProjectState, op: Op<'redirect.add'>, oldUrl: stri
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
   }
-  const temporary = op.temporary ? { temporary: true as const } : {};
+  const temporary = op.temporary || target.assetId !== undefined ? { temporary: true as const } : {};
   const archiveOf = op.archiveOf !== undefined ? { archiveOf: op.archiveOf } : {};
   appendRedirect(state, { from: oldUrl, custom: true, ...target, ...temporary, ...archiveOf, oldUrl } as SiteRedirect);
   return { from: oldUrl, ...target, ...temporary };
@@ -344,15 +371,18 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
   // it ends a chain there and is no loop.
   let archiveOf: { archiveOf: string } | undefined;
-  if (vacant) archiveOf = { archiveOf: vacant.collectionId };
-  else if (op.archiveOf !== undefined) {
+  if (vacant) {
+    // An author's later page leads out of the author folder, or to an author's first page, as any address there does.
+    if (authorAlias && target.to !== undefined) refuseAuthorPage(state, state.collections[vacant.collectionId], from, target.to);
+    archiveOf = { archiveOf: vacant.collectionId };
+  } else if (op.archiveOf !== undefined) {
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
     if (authorAlias) refuseAuthorPage(state, c, from, target.to);
     archiveOf = { archiveOf: c.settings.id };
   }
-  const temporary = op.temporary ? { temporary: true as const } : {};
+  const temporary = op.temporary || target.assetId !== undefined ? { temporary: true as const } : {};
   // The whole address an imported site had it at (#5961), which `from` is on the website as it is published now.
   if (op.oldUrl !== undefined && oldUrlOnSite(state.site, op.oldUrl)?.toLowerCase() !== from.toLowerCase())
     fail(`${from} is not what ${op.oldUrl} is on the website.`);
@@ -396,6 +426,9 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   const i = kept ? state.site.redirects!.length - 1 : namedRedirect(state, op.from);
   const was = state.site.redirects![i];
   const target = redirectTarget(state, op, was.from);
+  // Two records can share a file: one whose address is typed as it was stays with its own document.
+  const address = (id: string | undefined) => (id === undefined ? null : documentAddress(redirectDocument(state, id)));
+  if (op.to !== undefined && target.assetId !== undefined && address(was.assetId) === address(target.assetId)) target.assetId = was.assetId;
   // An imported address inside its collection's archive folders still belongs to that archive.
   const owner = was.archiveOf === undefined ? undefined : archiveRouteOwner(state, was.from);
   const ownFolder = owner?.kind === 'collection' && owner.collectionId === was.archiveOf;
@@ -405,16 +438,16 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
-  // A term's old address there sent somewhere new leads to an archive page that is there or waits for a published
-  // post, as a new one must (#5734).
+  // A term's old address there, or a later page of the index or an author's, sent somewhere new leads to an archive
+  // page that is there or waits for a published post, as a new one must (#5734, #6384).
   const prefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
-  const termAddress =
+  const retiring =
     ownFolder &&
     typeof prefix === 'string' &&
-    isTermArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings));
+    isRetiringArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings));
   if (
     ownFolder &&
-    termAddress &&
+    retiring &&
     (was.to === undefined || redirectTargetKey(target.to!) !== redirectTargetKey(was.to)) &&
     !leadsToArchiveOf(state, owner.collectionId, was.from, target.to)
   )
@@ -423,14 +456,15 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
     refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
-  // One set aside is in no folder now: it stays the collection's while it leads to that collection's archive.
-  const asideIn = isParkedRedirect(was) && was.archiveOf !== undefined ? own(state.collections, was.archiveOf) : undefined;
+  // One set aside, or left outside the collection's folders by a move (#6384), stays the collection's while it leads to
+  // that collection's archive, so a move back takes it along.
+  const asideIn = was.archiveOf !== undefined ? own(state.collections, was.archiveOf) : undefined;
   const ownAside = !!asideIn && target.to !== undefined && isArchiveAddressOf(asideIn, splitRedirectTarget(target.to).path);
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder || ownAside)
       ? { archiveOf: was.archiveOf }
       : {};
-  const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
+  const temporary = (op.temporary ?? was.temporary) || target.assetId !== undefined ? { temporary: true as const } : {};
   // One a term's rename kept stays its grouping's while it leads into that grouping's archive (#5734).
   const keptPrefix =
     archiveOf.archiveOf !== undefined && Object.hasOwn(state.collections, archiveOf.archiveOf)

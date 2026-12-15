@@ -93,6 +93,21 @@ describe('listing every image’s alt text', () => {
     expect(altGroups(altRows(s)).flatMap((g) => g.rows).length).toBe(altRows(s).length);
   });
 
+  it('lists a hero’s picture its script shows under another name, and flags it without words (#6521)', () => {
+    const s = starter();
+    const hero = heroOf(s);
+    const def = s.components[hero.definitionId];
+    def.source = def
+      .source!.replace('</script>', '\tconst opening = $derived(so_eager && has(image2) ? image2 : image);\n</script>')
+      .replace(/(<SoImage\s+)(?:\{image\}|image=\{image\})/, '$1image={opening}');
+    expect(def.source).toContain('image={opening}');
+    expect(brief(heroRow(s, hero.id))).toEqual(['Home', 'Image', 'described', HERO]);
+    hero.props.image = { ...(hero.props.image as ImageValue), alt: '' };
+    expect(altGroups(altRows(s), true).map((g) => [g.where, g.rows.map((r) => [r.label, r.held])])).toEqual([
+      ['Home', [['Image', undefined]]]
+    ]);
+  });
+
   it('lists the shared header’s logo once for every page, decorative beside the site’s name', () => {
     const s = starter();
     const header = Object.values(s.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;

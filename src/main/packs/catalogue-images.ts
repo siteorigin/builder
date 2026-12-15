@@ -12,6 +12,10 @@
  * never behind the gallery cards asked for before it. Kept copies are read as they are asked for, each without waiting
  * on another, and which to let go of is counted in memory, so neither grows with the number kept.
  *
+ * A release with many pictures lists them in a previews file of its own (#5877, `previews`), which the index names by
+ * address, size and SHA-256 as it does a picture: it is fetched, kept, let go of and withdrawn exactly as one, then read
+ * (readCataloguePreviews), and its pictures are served for as long as the index names that very file.
+ *
  * Where pictures come from follows the index (theme-catalogue-source.ts): a remote catalogue's from its server, a
  * test's fixture's from the fixture's `images` folder, without the network or the cache, and none for a launch with
  * no catalogue. So an automated launch fetches nothing.
@@ -21,10 +25,12 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CATALOGUE_PICTURE_LIMITS, type CatalogueFile } from '@catalogue/catalogue-index';
-import type { CatalogueImage, CatalogueImagePriority } from '@catalogue/theme-catalogue';
+import { CATALOGUE_PICTURE_LIMITS, pictureFiles, type CatalogueFile } from '@catalogue/catalogue-index';
+import type { CatalogueImage, CatalogueImagePriority, CataloguePreviewsAnswer } from '@catalogue/theme-catalogue';
 import { atomicWrite } from '../project/fsutil';
 import { sniff, type SafeFetch, type SafeFetchErrorCode, type Sniffed } from '../safe-fetch';
+import { CATALOGUE_PREVIEWS_LIMITS, readCataloguePreviews } from './catalogue-index';
+import type { PreviewsRelease } from './theme-catalogue';
 import { FIXTURE_IMAGES_DIR, type ThemeCatalogueSource } from './theme-catalogue-source';
 import { createPreviewDownloads } from './preview-downloads';
 
@@ -52,6 +58,8 @@ export const CATALOGUE_IMAGES_SIZED_FOR = (150 * (4 * 16 + 57) + 50 * 9 * (109 +
 export const CATALOGUE_IMAGE_MAX_BYTES = CATALOGUE_PICTURE_LIMITS.bytes;
 /** How long one picture's fetch may take, once it has its turn. */
 export const CATALOGUE_IMAGE_TIMEOUT_MS = 30_000;
+/** How long the fetch of a release's previews file may take, once it has its turn: one may be twice a picture's size. */
+export const CATALOGUE_PREVIEWS_TIMEOUT_MS = 60_000;
 /**
  * Pictures fetched at once: a picker opening on a cold cache asks for dozens, and the rest wait here for a turn, so
  * none spends its deadline waiting behind the others, and covers never fill the app's shared download slots. One queue
@@ -77,6 +85,8 @@ export interface CatalogueImagesOptions {
   source: ThemeCatalogueSource;
   /** The picture the catalogue offers now with this digest, as its index lists it (ThemeCatalogue.offeredPicture). */
   offered: (sha256: string) => Promise<CatalogueFile | null>;
+  /** The release the catalogue offers now whose previews file has this digest (ThemeCatalogue.offeredPreviews). */
+  offeredPreviews: (sha256: string) => Promise<PreviewsRelease | null>;
   fetch: SafeFetch;
   /** Still serve verified local files when the computer has no network connection. */
   offline?: () => boolean;
@@ -97,6 +107,11 @@ export interface CatalogueImages {
    * its turn moves it up.
    */
   get(sha256: string, priority?: CatalogueImagePriority): Promise<CatalogueImage>;
+  /**
+   * Every picture of the release whose previews file has SHA-256 `sha256` (#5877), from the file fetched ahead of the
+   * gallery's pictures or kept. Until it has been read, `get` serves none of them but those the index itself lists.
+   */
+  previews(sha256: string, signal?: AbortSignal): Promise<CataloguePreviewsAnswer>;
   /** Stop every fetch under way, and keep nothing more: the app is quitting. */
   dispose(): void;
 }
@@ -110,20 +125,26 @@ interface Waiter {
   granted: boolean;
 }
 
-const failed = (reason: string): CatalogueImage => ({ state: 'failed', reason });
+/** A file the catalogue offers now: a picture, or a release's previews file. */
+type Offered = CatalogueFile & { previews?: true };
+
+const failed = (reason: string) => ({ state: 'failed' as const, reason });
 const NOT_OFFERED = failed('The theme catalog does not offer this picture.');
+const PREVIEWS_NOT_OFFERED = failed('The theme catalog has changed, and no longer lists these previews.');
+/** What a file is called in a reason a person reads. */
+const called = (file: Offered) => (file.previews ? 'The list of previews' : 'The picture');
 
 const digestOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/** The picture as handed over, when `bytes` are exactly `file` and a kind of picture taken; else null. */
-function checked(bytes: Buffer, file: CatalogueFile): CatalogueImage | null {
+/** The file as handed over, when `bytes` are exactly `file` and, for a picture, a kind of picture taken; else null. */
+function checked(bytes: Buffer, file: Offered): CatalogueImage | null {
   if (bytes.length !== file.size || digestOf(bytes) !== file.sha256) return null;
-  const type = IMAGE_TYPES[sniff(bytes)];
+  const type = file.previews ? 'application/json' : IMAGE_TYPES[sniff(bytes)];
   return type ? { state: 'ready', type, bytes: new Uint8Array(bytes) } : null;
 }
 
 export function createCatalogueImages(options: CatalogueImagesOptions): CatalogueImages {
-  const { source, offered, dir } = options;
+  const { source, dir, offeredPreviews } = options;
   const maxBytes = options.maxBytes ?? CATALOGUE_IMAGES_MAX_BYTES;
   const maxImageBytes = options.maxImageBytes ?? CATALOGUE_IMAGE_MAX_BYTES;
   const now = options.now ?? (() => new Date());
@@ -156,6 +177,28 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
    */
   const beforeListed = new Map<string, 'read' | 'gone'>();
   let disposed = false;
+  /** The pictures of each previews file read, each in every size, by the file's digest and then their own. */
+  const detailed = new Map<string, ReadonlyMap<string, CatalogueFile>>();
+
+  /**
+   * The file with SHA-256 `sha256` the catalogue offers now: a picture the index lists, a release's previews file, or a
+   * picture of one that has been read, for as long as the index names that very file: a release withdrawn since, or
+   * published again with other pictures, serves none of the old ones. Null for one two of them list at different sizes.
+   */
+  async function offered(sha256: string): Promise<Offered | null> {
+    const listed = await options.offered(sha256);
+    if (listed) return listed;
+    const file = (await offeredPreviews(sha256))?.release.offers.previews;
+    if (file) return { ...file, previews: true };
+    let found: CatalogueFile | null = null;
+    for (const [named, files] of detailed) {
+      const picture = files.get(sha256);
+      if (!picture || !(await offeredPreviews(named))) continue;
+      if (found && found.size !== picture.size) return null;
+      found ??= picture;
+    }
+    return found;
+  }
 
   function serially<T>(task: () => Promise<T>): Promise<T> {
     const run = queue.then(task, task);
@@ -195,7 +238,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
   }
 
   /** The kept copy of `file`, marked as just used; one that is not exactly it is let go of. Waits on nothing else. */
-  async function readKept(file: CatalogueFile): Promise<CatalogueImage | null> {
+  async function readKept(file: Offered): Promise<CatalogueImage | null> {
     const path = kept(file.sha256);
     let bytes: Buffer;
     try {
@@ -346,7 +389,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     waiting.open.push(waiter);
   }
 
-  async function fetchRemote(asked: CatalogueFile, signal: AbortSignal): Promise<CatalogueImage> {
+  async function fetchRemote(asked: Offered, signal: AbortSignal): Promise<CatalogueImage> {
     if (signal.aborted) return failed('Canceled.');
     const done = await turn(asked.sha256);
     let r: Awaited<ReturnType<SafeFetch>>;
@@ -361,14 +404,14 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       file = current;
       r = await options.fetch(file.url, {
         maxBytes: file.size,
-        timeoutMs: CATALOGUE_IMAGE_TIMEOUT_MS,
+        timeoutMs: file.previews ? CATALOGUE_PREVIEWS_TIMEOUT_MS : CATALOGUE_IMAGE_TIMEOUT_MS,
         signal,
         httpsOnly: true,
         // At the address the signed index lists only: a redirect would send the request, and who is asking, to a
         // server the index never named, even though what came back would still be checked.
         redirects: 'refuse',
-        expect: ACCEPTED,
-        accept: 'image/avif,image/webp,image/png,image/jpeg'
+        expect: file.previews ? ['text'] : ACCEPTED,
+        accept: file.previews ? 'application/json' : 'image/avif,image/webp,image/png,image/jpeg'
       });
     } finally {
       done();
@@ -376,12 +419,12 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     if (signal.aborted) return failed('Canceled.');
     if (!r.ok) {
       if (OFFLINE.has(r.code)) return { state: 'offline', reason: `The theme catalog could not be reached. ${r.message}` };
-      return failed(`The picture could not be fetched. ${r.message}`);
+      return failed(`${called(file)} could not be fetched. ${r.message}`);
     }
-    if (r.status !== 200 || !r.bytes) return failed(`The picture could not be fetched. Its server answered ${r.status}.`);
+    if (r.status !== 200 || !r.bytes) return failed(`${called(file)} could not be fetched. Its server answered ${r.status}.`);
     const image = checked(r.bytes, file);
     // Never kept: the next ask fetches it again.
-    if (!image) return failed('The picture the theme catalog sent is not the one its index lists, so it was discarded.');
+    if (!image) return failed(`${called(file)} the theme catalog sent is not the one its index lists, so it was discarded.`);
     // Withdrawn while it was fetched (a newer index revoked its release): not kept.
     const still = await offered(file.sha256);
     if (!still || still.size !== file.size) return NOT_OFFERED;
@@ -394,21 +437,24 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     return signal.aborted ? failed('Canceled.') : image;
   }
 
-  async function readFixture(fixtureDir: string, file: CatalogueFile): Promise<CatalogueImage> {
+  async function readFixture(fixtureDir: string, file: Offered): Promise<CatalogueImage> {
     const path = join(fixtureDir, FIXTURE_IMAGES_DIR, file.sha256);
     try {
       if ((await stat(path)).size !== file.size) return failed('The fixture’s picture is not the one its index lists.');
       return checked(await readFile(path), file) ?? failed('The fixture’s picture is not the one its index lists.');
     } catch {
-      return { state: 'offline', reason: 'The theme catalog fixture has no copy of this picture.' };
+      return {
+        state: 'offline',
+        reason: `The theme catalog fixture has no copy of this ${file.previews ? 'list of previews' : 'picture'}.`
+      };
     }
   }
 
   async function answer(sha256: string, signal: AbortSignal): Promise<CatalogueImage> {
     const file = await offered(sha256);
     if (!file) return NOT_OFFERED;
-    if (file.size > maxImageBytes)
-      return failed(`The picture is larger than ${Math.round(maxImageBytes / 1024 / 1024)} MB, so it was not fetched.`);
+    const most = file.previews ? CATALOGUE_PREVIEWS_LIMITS.bytes : maxImageBytes;
+    if (file.size > most) return failed(`${called(file)} is larger than ${Math.round(most / 1024 / 1024)} MB, so it was not fetched.`);
     if (source.kind === 'fixture') return readFixture(source.dir, file);
     if (source.kind !== 'remote') return NOT_OFFERED;
     const image = (await readKept(file)) ?? (await fetchRemote(file, signal));
@@ -427,6 +473,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       const cancel = () => {
         if (--request.readers === 0 && pending.get(sha256) === request) {
           pending.delete(sha256);
+          opened.delete(sha256);
           const waiter = waiters.get(sha256);
           if (waiter) {
             const line = waiting[waiter.open ? 'open' : 'gallery'];
@@ -446,7 +493,8 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     });
   }
 
-  async function get(sha256: string, priority: CatalogueImagePriority = 'gallery', signal?: AbortSignal): Promise<CatalogueImage> {
+  /** The file with SHA-256 `sha256`, a picture or a previews file alike. */
+  async function load(sha256: string, priority: CatalogueImagePriority = 'gallery', signal?: AbortSignal): Promise<CatalogueImage> {
     if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return failed('That is not a picture’s digest.');
     if (disposed || signal?.aborted) return failed('Canceled.');
     if (source.kind === 'off') return failed(source.reason);
@@ -473,12 +521,35 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     return waitFor(sha256, request, signal);
   }
 
+  async function get(sha256: string, priority?: CatalogueImagePriority): Promise<CatalogueImage> {
+    const image = await load(sha256, priority);
+    return image.state === 'ready' && !image.type.startsWith('image/') ? NOT_OFFERED : image;
+  }
+
+  async function previews(sha256: string, signal?: AbortSignal): Promise<CataloguePreviewsAnswer> {
+    const file = await load(sha256, 'open', signal);
+    // Asked again now: the index may have changed as the file was handed over.
+    const named = typeof sha256 === 'string' ? await offeredPreviews(sha256) : null;
+    if (!named) return disposed || signal?.aborted ? failed('Canceled.') : PREVIEWS_NOT_OFFERED;
+    if (file.state !== 'ready') return file;
+    const read = readCataloguePreviews(file.bytes, named.theme, named.release);
+    if (!read.ok) {
+      log(`The previews of ${named.theme} ${named.release.version} were refused: ${read.reason}`);
+      return failed(read.reason);
+    }
+    const { covers, renders } = read.previews;
+    // The index names this one now, so one it doesn't name has been replaced or withdrawn.
+    for (const held of detailed.keys()) if (!(await offeredPreviews(held))) detailed.delete(held);
+    detailed.set(sha256, new Map(pictureFiles(read.previews).map((f) => [f.sha256, f])));
+    return { state: 'ready', covers, ...(renders ? { renders } : {}) };
+  }
+
   const downloads = createPreviewDownloads({
     dir,
     serially,
     log,
     trim: evict,
-    get: (sha256, signal) => get(sha256, 'gallery', signal),
+    get: (sha256, signal) => load(sha256, 'gallery', signal),
     remove: async (sha256) => {
       await rm(kept(sha256), { force: true });
       forget(sha256);
@@ -487,6 +558,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
   return {
     downloads,
     get,
+    previews,
     dispose() {
       disposed = true;
       waiters.clear();

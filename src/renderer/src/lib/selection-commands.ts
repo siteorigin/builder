@@ -35,7 +35,7 @@ export function selectionRefusal(s: State, command: SelectionCommand): string | 
   if (componentPreviewShown(s)) return 'Not while previewing a component';
   if (s.definitionMode?.studio?.board) return 'Not on the board';
   if (snap.readOnly) return 'Read-only';
-  if (contentMode(snap)) return 'Locked in Content mode';
+  if (contentMode(snap)) return 'Design locked';
   const selection = s.selection;
   // A slot picked in Layers or by its empty box leaves nothing selected (store slotTarget).
   if (!selection) return s.slotTarget ? 'A slot is selected' : 'Nothing selected';

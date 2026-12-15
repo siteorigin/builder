@@ -11,7 +11,8 @@
  * the author's own that a change of the site's detail makes equal to it (a "press" address the site's email then
  * becomes): the placement keeps it through later changes (`InstanceNode.keepsText`, as `detail:`, the detail and its
  * field) until the author edits that field. Clearing a detail changes nothing on the pages: each place keeps what it
- * shows, as its own from then on.
+ * shows, as its own from then on. Site details says so of the opening hours, whose schedule and note are often changed
+ * one after the other (clearingHoursNote, clearedHoursNote).
  *
  * Only placements' fields follow: their properties, objects and list items, where the theme's sections and the
  * project's designs show contact details. A primitive text or button holds only what the author typed into it. A
@@ -31,7 +32,7 @@ import type {
   SiteDoc
 } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { openingHoursText, sitePublisher } from '@shared/site-identity';
+import { openingHoursText, patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { dialString, numberAt } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
@@ -878,9 +879,15 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
   commit({ writes: fill(all.filter((s) => !tooLong.has(s.detail))), keeps: [] });
 }
 
-/** Every place that shows one of the site's details or its sample (only in `only`, when it is given), in the trees' order. */
-export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node: GraphNode }): DetailPlace[] {
-  const site = detailTexts(state.site);
+/**
+ * Every place that shows one of the site's details or its sample (only in `only`, when it is given), in the trees'
+ * order. `site` looks for other values than the site's own now, such as hours it no longer has.
+ */
+export function detailPlaces(
+  state: ProjectState,
+  only?: { owner: OwnerRef; node: GraphNode },
+  site: Texts = detailTexts(state.site)
+): DetailPlace[] {
   const out: DetailPlace[] = [];
   const routing = formDestinationLookup(state);
   // Each design's pairing, read once for the whole change.
@@ -941,13 +948,16 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
   return out;
 }
 
-/** "the footer and “Contact”": where places are, the shared parts first, then the rest by title. */
-function whereList(places: readonly DetailPlace[]): string {
+/**
+ * "the footer and “Contact”": where places are, the shared parts first, then the rest by title. More than `most`
+ * titles are only counted.
+ */
+function whereList(places: readonly DetailPlace[], most = 3): string {
   const shared = [...new Set(places.filter((p) => p.owner.kind === 'shell').map((p) => `the ${p.where.toLowerCase()}`))];
   const others = new Map<string, string>();
   for (const p of places) if (p.owner.kind !== 'shell') others.set(`${p.owner.kind}:${p.owner.id}`, p.where);
   const titles = [...others.values()];
-  const parts = [...shared, ...(titles.length > 3 ? [`${titles.length} more places`] : titles.map((t) => `“${t}”`))];
+  const parts = [...shared, ...(titles.length > most ? [`${titles.length} more places`] : titles.map((t) => `“${t}”`))];
   return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
@@ -970,12 +980,84 @@ export function publisherDetailNotes(state: ProjectState): Partial<Record<Busine
     else if (samples.length) lines.push(`Replaces the sample ${DETAIL_NAMES[detail]} in ${whereList(samples)}.`);
     if (following.length && samples.length) lines.push(`The sample is still in ${whereList(samples)}.`);
     if (kept.length)
-      lines.push(
-        `${capitalized(whereList(kept))} ${new Set(kept.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1 ? 'keeps its' : 'keep their'} own, which stays when it changes.`
-      );
+      lines.push(`${capitalized(whereList(kept))} ${onePlace(kept) ? 'keeps its' : 'keep their'} own, which stays when it changes.`);
     if (lines.length) out[detail] = lines.join(' ');
   }
   return out;
+}
+
+/**
+ * The opening hours the site would no longer have once `patch` is saved, as its pages show them: null when it has none
+ * now, or still has some after it (a schedule left when the note goes, or a note when the schedule does).
+ */
+function hoursCleared(site: SiteDoc, patch: IdentityPatch): string | null {
+  const hours = detailTexts(site).openingHours;
+  if (!hours) return null;
+  const next = patchIdentity(site.identity, patch, () => true);
+  return next.ok && !detailTexts({ ...site, identity: next.value }).openingHours ? hours : null;
+}
+
+/**
+ * The places that show `hours` because they follow Site details, which clearing them there leaves as they are. A value
+ * of the author's own is not one, nor is the sample, which the next hours replace wherever it shows.
+ */
+function hoursPlaces(state: ProjectState, hours: string): DetailPlace[] {
+  if (says('openingHours', hours, SAMPLES.openingHours)) return [];
+  return detailPlaces(state, undefined, { openingHours: hours }).filter(
+    (p) => p.detail === 'openingHours' && p.shows === 'site' && !p.kept
+  );
+}
+
+const onePlace = (places: readonly DetailPlace[]) => new Set(places.map((p) => `${p.owner.kind}:${p.owner.id}`)).size === 1;
+
+/**
+ * What emptying a field of Site details is about to do to the pages that follow the opening hours (#6528), said before
+ * it is saved: the places that would keep the old words for good, and how to have them follow the new ones instead.
+ * Undefined when the site keeps hours of some kind, or nothing follows them.
+ */
+export function clearingHoursNote(state: ProjectState, field: 'openingHours' | 'hoursNote'): string | undefined {
+  const hours = hoursCleared(state.site, { [field]: null });
+  const places = hours ? hoursPlaces(state, hours) : [];
+  if (!places.length) return undefined;
+  const instead =
+    field === 'hoursNote'
+      ? 'press Escape to keep the note, enter the opening hours, then clear the note'
+      : 'press Escape to keep these hours, then type the new ones over them or add an hours note before clearing them';
+  return `${capitalized(whereList(places, Infinity))} will go on saying “${hours}” and stop following Site details. To change ${onePlace(places) ? 'it' : 'them'} too, ${instead}.`;
+}
+
+/** Opening hours cleared from Site details, as the pages showed them, and the places that followed them until then. */
+export interface ClearedHours {
+  hours: string;
+  places: string[];
+}
+
+const placeKey = (p: DetailPlace) => JSON.stringify([p.owner.kind, p.owner.id, p.node.id, p.prop, p.itemId, p.field]);
+
+/** The opening hours a change from `before` to `after` cleared, with the places left saying them; null when it cleared none. */
+export function clearedHoursIn(before: ProjectState, after: ProjectState): ClearedHours | null {
+  const hours = detailTexts(before.site).openingHours;
+  if (!hours || detailTexts(after.site).openingHours) return null;
+  const places = hoursPlaces(before, hours).map(placeKey);
+  return places.length ? { hours, places } : null;
+}
+
+/**
+ * What is left of opening hours cleared from Site details earlier (#6528): the places that followed them and still say
+ * them, and how to have each follow Site details again. Undefined once none does, or the site has those hours again.
+ */
+export function clearedHoursNote(state: ProjectState, { hours, places: followed }: ClearedHours): string | undefined {
+  const now = detailTexts(state.site).openingHours;
+  if (now && says('openingHours', now, hours)) return undefined;
+  const places = hoursPlaces(state, hours).filter((p) => followed.includes(placeKey(p)));
+  if (!places.length) return undefined;
+  const one = onePlace(places);
+  const again = one ? 'it follows again' : 'they follow again';
+  const still = `${capitalized(whereList(places, Infinity))} still ${one ? 'says' : 'say'} “${hours}” and no longer ${one ? 'follows' : 'follow'} Site details.`;
+  if (now) return `${still} Change that text to “${now}” there, and ${again}.`;
+  return publishesLocalBusiness(state.site)
+    ? `${still} Enter the new hours here and change that text to match them, and ${again}.`
+    : `${still} Edit the text there if it is out of date.`;
 }
 
 /** Whether the site's publisher is a local business, the only kind whose Site details has an Opening hours field. */

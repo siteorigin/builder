@@ -112,3 +112,44 @@ export const GRID_REBUILD = {
     { id: 'card', nodeId: 'card', label: 'Card', styleControls: ['background', 'border', 'radius', 'shadow'] }
   ]
 };
+
+/**
+ * Broadsheet's split hero (reviewed-sections/broadsheet), rebuilt with the change asked for, the picture first: the
+ * release's words and picture, one column on a phone and two equal ones from desktop, the standfirst in italics.
+ */
+export const SPLIT_REBUILD = {
+  name: 'Split hero, picture first',
+  description: 'A picture beside a lead story: a kicker, a headline, an italic standfirst and up to two buttons.',
+  category: 'hero',
+  insertAs: 'section',
+  properties: [
+    { type: 'string', name: 'eyebrow', label: 'Kicker', default: '' },
+    { type: 'string', name: 'heading', label: 'Headline', default: 'What the river keeps: a year on the lower Wye with the people who mend its banks' },
+    { type: 'enum', name: 'headingLevel', label: 'Heading level', options: HEADING_LEVELS, default: 'h1' },
+    { type: 'string', name: 'lead', label: 'Standfirst', multiline: true, default: 'Ruth Ainsley spent four seasons with the volunteers who rebuild the banks by hand, and found a town rebuilding itself.' },
+    { type: 'string', name: 'primaryLabel', label: 'Primary button label', default: '' },
+    { type: 'link', name: 'primaryLink', label: 'Primary button link', default: '' },
+    { type: 'string', name: 'secondaryLabel', label: 'Secondary button label', default: '' },
+    { type: 'link', name: 'secondaryLink', label: 'Secondary button link', default: '' },
+    { type: 'image', name: 'image', label: 'Picture', default: { assetId: null, alt: '' } },
+    { type: 'string', name: 'caption', label: 'Caption', default: '' }
+  ],
+  nodes: [
+    { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: [...SHELL, { property: 'background', value: t('color.background') }, { property: 'color', value: t('color.text') }] },
+    { kind: 'element', id: 'inner', children: ['figure', 'copy'], styles: [{ property: 'layout', value: 'grid' }, { property: 'columns', value: 2 }, { property: 'columns', value: 1, scope: 'tablet' }, { property: 'columns', value: 1, scope: 'phone' }, { property: 'gap', value: t('space.2xl') }, { property: 'align', value: 'center' }, { property: 'width', value: 'fill' }, { property: 'maxWidth', value: t('container.content') }, { property: 'marginInline', value: 'auto' }] },
+    { kind: 'element', id: 'figure', tag: 'figure', children: ['picture', 'caption'], styles: [{ property: 'layout', value: 'stack' }, { property: 'gap', value: t('space.sm') }] },
+    { kind: 'image', id: 'picture', image: { $prop: 'image' }, styles: [{ property: 'width', value: 'fill' }, { property: 'aspectRatio', value: '1 / 1' }, { property: 'objectFit', value: 'cover' }] },
+    { kind: 'text', id: 'caption', tag: 'figcaption', text: { $prop: 'caption' }, when: { $prop: 'caption' } },
+    { kind: 'element', id: 'copy', children: ['eyebrow', 'heading', 'lead', 'actions'], styles: [{ property: 'layout', value: 'stack' }, { property: 'gap', value: t('space.md') }] },
+    { kind: 'text', id: 'eyebrow', tag: 'p', text: { $prop: 'eyebrow' }, when: { $prop: 'eyebrow' } },
+    { kind: 'text', id: 'heading', tag: { $prop: 'headingLevel' }, text: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h1') }] },
+    { kind: 'text', id: 'lead', tag: 'p', text: { $prop: 'lead' }, when: { $prop: 'lead' }, styles: [{ property: 'textStyle', value: t('text.lead') }, { property: 'fontStyle', value: 'italic' }] },
+    { kind: 'element', id: 'actions', children: ['primary', 'secondary'], styles: [{ property: 'layout', value: 'row' }, { property: 'gap', value: t('space.sm') }, { property: 'layout', value: 'stack', scope: 'phone' }] },
+    { kind: 'link', id: 'primary', link: { $prop: 'primaryLink' }, label: { $prop: 'primaryLabel' }, appearance: 'primary', when: { $prop: 'primaryLabel' } },
+    { kind: 'link', id: 'secondary', link: { $prop: 'secondaryLink' }, label: { $prop: 'secondaryLabel' }, appearance: 'secondary', when: { $prop: 'secondaryLabel' } }
+  ],
+  parts: [
+    { id: 'heading', nodeId: 'heading', label: 'Headline', styleControls: ['textStyle', 'color'] },
+    { id: 'picture', nodeId: 'picture', label: 'Picture' }
+  ]
+};

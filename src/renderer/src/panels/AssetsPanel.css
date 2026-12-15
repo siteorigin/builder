@@ -294,9 +294,41 @@
   .asset-group-problem {
     grid-column: 1 / -1;
     margin: 0;
+  }
+  /* Widened, the images selected are put in a group on one line: the name as wide as a group's name reads, then Add and
+     Take out beside it (#5984), never a field the width of the window. */
+  .asset-select-bar.above .asset-group-form.batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .asset-select-bar.above .asset-group-form.batch .input {
+    flex: 0 1 240px;
+  }
+  /* Add holds the width of its longest words, so Take out never moves under the pointer as Add's count changes. */
+  .asset-select-bar.above .asset-group-form.batch [type='submit'] {
+    min-width: 148px;
+    justify-content: center;
+  }
+  .asset-select-bar.above .asset-group-form.batch .asset-group-problem {
+    flex-basis: 100%;
+  }
+  .asset-group-in {
+    grid-column: 1 / -1;
+    display: inline-flex;
+    justify-self: start;
+    align-items: center;
+    gap: 4px;
     font-size: 12px;
-    line-height: 16px;
-    color: var(--red);
+    line-height: 18px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .asset-group-in svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text);
   }
   .asset-group-chips {
     display: flex;
@@ -391,6 +423,24 @@
   .asset-grid.list .asset-picked {
     top: 2px;
     inset-inline-start: 2px;
+  }
+  /* Selecting, a row's box takes a column of its own before the picture, so a small photo is never covered (#5984). */
+  .asset-grid.list .asset-row.selectable {
+    padding-inline-start: 32px;
+  }
+  .asset-grid.list .asset-row.selectable .asset-picked {
+    top: calc(50% - 10px);
+    inset-inline-start: 7px;
+  }
+  /* Beside the picture, not over it, a box needs no halo: an empty one keeps its edge alone (1.4.11). */
+  .asset-grid.list .asset-row.selectable .asset-picked:not(.off) {
+    box-shadow: none;
+  }
+  .asset-grid.list .asset-row.selectable .asset-picked.off {
+    box-shadow: inset 0 0 0 1.5px var(--border-control);
+  }
+  .asset-grid.list .asset-row.selectable:hover .asset-picked.off {
+    box-shadow: inset 0 0 0 1.5px var(--text-2);
   }
   .asset-row-text {
     display: flex;
@@ -609,6 +659,71 @@
     height: 13px;
     stroke-width: 2.5;
   }
+  /* Selecting, an image not picked yet shows the box a click fills: the raised face with the control edge, so it holds
+     on any photograph. */
+  .asset-picked.off {
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1.5px var(--border-control),
+      0 0 0 2px color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  .asset-tile.selectable:hover .asset-picked.off {
+    box-shadow:
+      inset 0 0 0 1.5px var(--text-2),
+      0 0 0 2px color-mix(in srgb, var(--raised) 60%, transparent);
+  }
+  /* In the group being built (#5984): a folder with a check on the picture's bottom-left corner, the size chip's face, so
+     the set already in it reads from the images themselves; in List, the words at the row's end. */
+  .asset-member {
+    position: absolute;
+    top: calc(100cqw - 25px);
+    inset-inline-start: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding-inline: 4px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .asset-member svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .asset-tile:not(.asset-row) .asset-member > span {
+    display: none;
+  }
+  /* In a List row, the words on the name's line, as the neutral badge a status is (primitives.css .badge): not the
+     raised face and edge of a button. */
+  .asset-grid.list .asset-member {
+    position: static;
+    flex: none;
+    height: 16px;
+    padding-inline: 4px 6px;
+    background: var(--active);
+    box-shadow: none;
+    color: var(--text-2);
+  }
+  .asset-grid.list .asset-member svg {
+    width: 12px;
+    height: 12px;
+  }
+  .asset-row-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .asset-row-line > .asset-row-name {
+    flex: 0 1 auto;
+  }
   /* The name and, unseen in the same cell, its semibold self: a tile takes as many lines as its name needs picked or
      current, so marking a tile never moves the tiles after it (as a segmented label reserves its bold width). */
   .asset-name {
@@ -683,10 +798,15 @@
     .asset-size:not(.asset-gone) {
       padding: 0 6px;
     }
-    /* The picked check owns the top-left corner: a picked tile's size chip moves to the picture's bottom-right one (the
-       picture is square and as wide as the tile). A damaged tile is never picked, so the red chip stays put. */
-    .asset-tile.picked .asset-size:not(.asset-gone) {
+    /* The picked check, or the empty box while selecting, owns the top-left corner: the size chip moves to the picture's
+       bottom-right one (the picture is square and as wide as the tile). A damaged tile is never picked and shows no box,
+       so the red chip stays put. */
+    .asset-tile:is(.picked, .selectable) .asset-size:not(.asset-gone) {
       top: calc(100cqw - 23px);
+    }
+    /* Beside the group's mark on the same edge, the chip keeps to its own side of the picture. */
+    .asset-tile:has(.asset-member) .asset-size:not(.asset-gone) {
+      max-width: calc(100% - 36px);
     }
     .asset-thumb-gone:has(.asset-thumb-repair) svg {
       display: none;
@@ -2678,12 +2798,113 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  /* Select all and the count of what is selected (#4636), on one line. */
-  .asset-select-head {
+  /* The selection bar (#4636, #5984): Select all, what is selected and what is out of view, and Done, on one line; then
+     the group the images are put in, and the file actions apart from it. Widened it sits over the images, a band of the
+     panel under the bar of filters; in the sidebar it is the foot under them. */
+  .asset-select-bar {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-direction: column;
+    gap: 8px;
+  }
+  /* A band of its own over the images, on the rail's tint: selecting is a mode the filters above are not part of. */
+  .asset-select-bar.above {
+    flex: none;
+    padding: 10px 14px;
+    border-block: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .asset-select-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'all count done';
+    align-items: start;
+    gap: 4px 12px;
     min-width: 0;
+  }
+  .asset-select-head > .asset-select-all {
+    grid-area: all;
+    min-height: 26px;
+  }
+  .asset-select-head > .asset-select-done {
+    grid-area: done;
+  }
+  .asset-select-count {
+    grid-area: count;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding-top: 4px;
+  }
+  /* In the sidebar, Select all and Done share the first line, and what is selected takes the column's width under it. */
+  .asset-select-bar:not(.above) .asset-select-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'all done' 'count count';
+  }
+  .asset-select-bar:not(.above) .asset-select-count {
+    padding-top: 0;
+  }
+  .asset-select-bar .asset-choose-sum {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .asset-select-hidden {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  /* The ghost button's words line up with the edge the actions under it end at. */
+  .asset-select-done {
+    margin-inline-end: -8px;
+  }
+  .asset-select-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .asset-select-actions > .asset-group-form {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* The group's form grows to fill the line, so the file actions end it when they fit and start the next line when not. */
+  .asset-select-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  /* In the sidebar each part takes the column's width: the name over its buttons, the file actions under them; the
+     buttons show their counts and verbs ("Add 3", "Take 5 out") and say the rest to a screen reader. */
+  .asset-select-bar:not(.above) {
+    gap: 6px;
+  }
+  .asset-select-bar:not(.above) .asset-select-actions {
+    gap: 6px;
+  }
+  .asset-select-bar:not(.above) .asset-select-actions > .asset-group-form {
+    flex-basis: 100%;
+    row-gap: 6px;
+  }
+  .asset-select-bar:not(.above) .asset-select-files {
+    margin-inline-start: 0;
+  }
+  /* "Take 5 out" already counts the images in the group, and their pictures carry its mark: the column keeps its height for
+     the images instead of a legend. */
+  .asset-select-bar:not(.above) .asset-group-in {
+    display: none;
+  }
+  .asset-select-bar.asset-choose-foot {
+    padding-inline: 12px;
+  }
+  .asset-select-bar:not(.above) .asset-group-tail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .asset-select-all {
     display: inline-flex;
@@ -2695,18 +2916,8 @@
     color: var(--text);
   }
   .asset-select-all.disabled {
-    color: var(--text-3);
+    color: var(--disabled-ink);
     cursor: default;
-  }
-  .asset-select-head .asset-choose-sum {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .asset-select-note {
-    margin: 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-2);
   }
   /* Why some tiles below can't be picked, said once on screen rather than only in each tile's tooltip. */
   .asset-blocked-note {
@@ -2877,8 +3088,10 @@
     align-items: center;
     gap: 6px 16px;
   }
+  /* Never narrower than a search's words and its three buttons: the filters beside it wrap first. */
   .side-panel.assets-wide .asset-search-row {
-    flex: 1 1 200px;
+    flex: 1 1 260px;
+    min-width: 260px;
     max-width: 300px;
   }
   .side-panel.assets-wide .asset-order {
@@ -2886,6 +3099,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 14px;
+  }
+  /* In the images' bar, each labelled pair is a part of the band itself, so Sort and Format share Search's line when the
+     Inspector leaves the panel too narrow for every filter on one (#5984). */
+  .side-panel.assets-wide .asset-tools > .asset-order {
+    display: contents;
   }
   .side-panel.assets-wide .asset-order-item {
     display: inline-flex;

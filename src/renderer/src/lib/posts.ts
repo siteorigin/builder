@@ -171,14 +171,14 @@ export function postStatusOf(e: Pick<EntryDoc, 'draft' | 'publishAt'>, now = Dat
   return e.draft !== false ? 'drafts' : isScheduledEntry(e, now) ? 'scheduled' : 'published';
 }
 
-/** What the list narrows to besides its words: posts on the website or drafts, and posts filed under one term of a grouping. */
+/** What the list narrows to besides its words: posts on the website or drafts, and posts filed under terms of its groupings. */
 export interface PostFilter {
   status?: PostStatus;
-  /** A term of one of the collection's groupings (categories, tags or its own); absent for every post. */
-  grouping?: PostGrouping;
+  /** Terms of the collection's groupings (categories, tags or its own), a post filed under every one; none for every post. */
+  groupings?: readonly PostGrouping[];
 }
 
-/** One term of one grouping, as the list's grouping filter chooses it. */
+/** One term of one grouping, as the list's grouping filters choose it. */
 export interface PostGrouping {
   taxonomyId: string;
   termId: string;
@@ -328,10 +328,10 @@ export function filedUnder(e: EntryDoc, g: PostGrouping): boolean {
   return Array.isArray(ids) && ids.includes(g.termId);
 }
 
-/** Whether a post is one the filter keeps: of the chosen status, and filed under the chosen term. */
+/** Whether a post is one the filter keeps: of the chosen status, and filed under every chosen term. */
 function kept(e: EntryDoc, filter: PostFilter, now: number): boolean {
   if (filter.status && filter.status !== 'all' && postStatusOf(e, now) !== filter.status) return false;
-  return !filter.grouping || filedUnder(e, filter.grouping);
+  return (filter.groupings ?? []).every((g) => filedUnder(e, g));
 }
 
 /**

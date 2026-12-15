@@ -34,7 +34,8 @@ import {
   MIN_SECRET_LENGTH,
   projectWriteSecretNames,
   secretEnvName,
-  sourceReadSecretNames
+  sourceReadSecretNames,
+  withdrawalMessage
 } from '@shared/sources';
 import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
@@ -52,7 +53,7 @@ import {
   type TermNames
 } from './protocol';
 import { openSpool, type Spool } from './spool';
-import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
+import { emptyWithdrawal, knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
 import { pngTextValues } from '../project/photo-metadata';
 import type { SourceTable } from '@shared/csv-source';
@@ -98,6 +99,10 @@ export interface SyncDeps {
   cache?: SourceSyncCache;
   /** Called as the source is about to be asked (#4558): a sync refused before then never asked it anything. */
   asked?: () => void;
+  /** The withdrawal the author allowed (#6231), by its token: a sync that finds no records makes that one and no other. */
+  allow?: string;
+  /** The record the author just withdrew at the source from here (#4651): its entry alone going is no surprise (#6231). */
+  gone?: string;
   signal?: AbortSignal;
   now?: () => Date;
 }
@@ -797,7 +802,8 @@ async function syncWithSpool(
   // Asked whether anything changed only while the project holds what the last sync made of the source.
   const basis = syncBasis(state, source, secrets);
   const cache = deps.cache?.basis === basis ? deps.cache : undefined;
-  const conditional = cache ? validators(cache) : undefined;
+  // Read whole to confirm a withdrawal (#6231): “not modified” would not say whether the records are back.
+  const conditional = cache && !deps.allow ? validators(cache) : undefined;
   let result;
   try {
     // An AI run's sync (#1964) fetches only pictures the records name, never an address a converter made up.
@@ -878,6 +884,16 @@ async function syncWithSpool(
   const refused = syncPreflight(state, source, result.records, now.toISOString(), values, missing);
   if (refused === SECRET_IN_RECORDS) return leaked;
   if (refused) return { ok: false, code: 'invalid', message: `“${source.name}” was not synced: ${redactSecrets(refused, values)}` };
+  // No record at all, where there were some (#6231): a changed filter or a fault at the source reads the same as
+  // records withdrawn on purpose, so its entries stay until the author allows exactly this.
+  const withdrawal = emptyWithdrawal(plan, state, source, result.records, deps.gone);
+  if (withdrawal && withdrawal.token !== deps.allow)
+    return {
+      ok: false,
+      code: 'no-records',
+      message: withdrawalMessage(source.name, withdrawal, state.collections[plan.collectionId].settings.name),
+      withdrawal
+    };
   const grant: SourceSyncGrant = { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance };
   const label = `Sync “${source.name}”`;
   // Each picture by its identity, with its place in the spool.

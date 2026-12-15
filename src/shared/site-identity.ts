@@ -272,7 +272,8 @@ function minutesOf(t: ClockTime, half: 'am' | 'pm' | undefined, end: boolean): n
 /**
  * The hours of a period on a 24-hour clock ("09:00-17:00"), from hours as people write them: "9am-5pm",
  * "9:30am to 5:30pm", "10-2pm", "9am-5", "09:00-17:00", "noon to 6pm". An hour written alone, with no minutes and no
- * am or pm ("9-5"), takes its half of the day from the other end; with neither end saying one, it is no answer.
+ * am or pm ("9-5"), takes its half of the day from the other end; with neither end saying one, it is no answer. Nor
+ * is a range with minutes that either clock reads and that would only fit overnight on a 24-hour one ("9-5:30").
  */
 function periodHours(text: string): string | null {
   const m = TIMES.exec(text);
@@ -317,6 +318,9 @@ function periodHours(text: string): string | null {
     b = minutesOf(to, to.half, true);
   }
   if (a === null || b === null) return null;
+  // "9-5:30" closes before it opens on a 24-hour clock, so ask which was meant. Hours written exactly as a period keeps
+  // them are taken as overnight ("11am-10am" is kept as "11:00-10:00" and read again from there).
+  if (either(from) && either(to) && b <= a && !/^\d\d:\d\d-\d\d:\d\d$/.test(text)) return null;
   const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
   return `${hhmm(a)}-${hhmm(b)}`;
 }

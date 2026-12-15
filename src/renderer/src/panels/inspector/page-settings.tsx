@@ -25,7 +25,7 @@ import type { SeoSubject } from '@shared/seo';
 import { useTypedSeo, subjectKey, useDocumentPreview, SeoInlineActions } from '../SeoPreview';
 import { PageSearchFields } from '../PageSearchFields';
 import { PageAddressField } from '../../components/PageAddressField';
-import { type PageUpd, pageUpdater, pageAlive } from '../../lib/page-settings';
+import { type PageUpd, pageUpdater, pageAlive, requestDraft } from '../../lib/page-settings';
 import { followsPageOrder } from '@engine/header-order';
 import { Header, LEVEL, Scope, Section } from './chrome';
 import { focusName } from './reveal';
@@ -338,7 +338,7 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
           <SwitchRow
             id="page-draft"
             checked={draft}
-            onChange={(v) => upd({ draft: v }, v ? 'Keep page as draft' : 'Publish page')}
+            onChange={(v) => (v ? requestDraft(page.id, `Keep page as draft (${page.title})`) : upd({ draft: false }, 'Publish page'))}
             label="Keep as draft"
             hint={draft ? 'Left out of the export' : undefined}
           />

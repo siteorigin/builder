@@ -1628,11 +1628,12 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.locator('.composer .send-btn').count()).toBe(0);
       await page.getByRole('button', { name: 'New conversation', exact: true }).click();
       await page.waitForFunction("so.shown() === 'c_new'");
-      await page.getByRole('button', { name: 'Write a draft first' }).click();
-      expect(await box.inputValue()).toBe('');
-      await box.fill('An entirely new message');
+      // The new chat starts at the setup, with no box of its own (#6137). The other chat's draft is kept, and the
+      // conversation bar stays so it can be reached.
+      await page.getByRole('heading', { name: 'Set up the AI assistant', exact: true }).waitFor();
+      expect(await box.count()).toBe(0);
+      expect(await page.locator('.chat-head').count()).toBe(1);
       expect(await page.evaluate("so.draft('c_r')")).toBe('Keep this revised request');
-      expect(await page.evaluate("so.draft('c_new')")).toBe('An entirely new message');
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
     });

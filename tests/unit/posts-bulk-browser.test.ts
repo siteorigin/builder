@@ -55,7 +55,9 @@ const ENTRY = [
   // Another edit landing while the dialog is open, as a save or the assistant's would.
   '  apply: (operations) => window.edit({ operations }),',
   '  batches: () => window.batches,',
-  '  setPost: (post) => useStore.setState({ post })',
+  '  setPost: (post) => useStore.setState({ post }),',
+  // The main list shows the entries, so this sidebar shows the working set’s scopes.
+  "  showScopes: () => useStore.setState({ entryListShown: 'w' })",
   '};'
 ].join('\n');
 
@@ -472,7 +474,7 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     expect((await so<string[]>('toasts')).join(' ')).not.toContain('nothing was filed');
   });
 
-  it('narrows the list to a tag, offering each grouping’s terms under its name, and finds posts by their text (#2224)', async () => {
+  it('narrows the list to a tag from its grouping’s own menu, and finds posts by their text (#2224)', async () => {
     // A sixth post: Find shows once a list has six.
     const s = run(
       blog(),
@@ -481,17 +483,7 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     );
     s.collections.posts.entries.en_three.terms = { tags: ['kilns'] };
     await mount(s);
-    const filter = page.getByRole('combobox', { name: 'Filter by categories and tags' });
-    expect(
-      await filter
-        .locator('optgroup')
-        .evaluateAll((els) =>
-          els.map((e) => [(e as unknown as { label: string }).label, (e as unknown as { textContent: string }).textContent])
-        )
-    ).toEqual([
-      ['Categories', 'News'],
-      ['Tags', 'Kilns']
-    ]);
+    const filter = page.getByRole('combobox', { name: 'Filter by tags' });
     await filter.selectOption({ label: 'Kilns' });
     await expect
       .poll(() =>
@@ -500,7 +492,7 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
           .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))
       )
       .toEqual(['en_three']);
-    await filter.selectOption({ label: 'All categories and tags' });
+    await filter.selectOption({ label: 'All tags' });
     // A post found by its own text says so, with the words around them.
     await page.getByLabel('Find a post by its words, groupings or fields').fill('see five');
     await expect
@@ -512,5 +504,58 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
       .toEqual(['en_four']);
     expect(await row('Four').getAttribute('aria-description')).toContain('Text: See five');
     expect(await row('Four').locator('.post-found').textContent()).toBe('See five');
+  });
+
+  /** Three posts: Kalk Bay with a garden, Kalk Bay with a garage, Muizenberg with a garden. */
+  function homes(): ProjectState {
+    const term = (taxonomyId: string, termId: string, label: string) =>
+      ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label, termId }) as const;
+    const s = run(
+      blog(),
+      term('categories', 'kalk-bay', 'Kalk Bay'),
+      term('categories', 'muizenberg', 'Muizenberg'),
+      term('tags', 'garden', 'Garden'),
+      term('tags', 'garage', 'Garage')
+    );
+    s.collections.posts.entries.en_one.terms = { categories: ['kalk-bay'], tags: ['garden'] };
+    s.collections.posts.entries.en_two.terms = { categories: ['kalk-bay'], tags: ['garage'] };
+    s.collections.posts.entries.en_three.terms = { categories: ['muizenberg'], tags: ['garden'] };
+    return s;
+  }
+  const listed = () =>
+    page
+      .locator('[role="option"]')
+      .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
+
+  it('narrows by a term of each grouping at once from the list’s menus, and clears one alone (#6199)', async () => {
+    await mount(homes());
+    const area = page.getByRole('combobox', { name: 'Filter by categories' });
+    const amenity = page.getByRole('combobox', { name: 'Filter by tags' });
+    await area.selectOption({ label: 'Kalk Bay' });
+    await amenity.selectOption({ label: 'Garden' });
+    await expect.poll(listed).toEqual(['en_one']);
+    await area.selectOption({ label: 'All categories' });
+    await expect.poll(listed).toEqual(['en_one', 'en_three']);
+    expect(await amenity.inputValue()).toBe('tags/garden');
+  });
+
+  it('keeps a choice in each grouping’s own scopes, each counting what it would show (#6199)', async () => {
+    await mount(homes());
+    await so('showScopes');
+    const scope = (grouping: string, name: RegExp) => page.getByRole('radiogroup', { name: grouping }).getByRole('radio', { name });
+    const count = async (grouping: string, name: RegExp) => (await scope(grouping, name).textContent())?.trim();
+    await scope('Categories', /^Kalk Bay/).click();
+    await scope('Tags', /^Garden/).click();
+    expect(await scope('Categories', /^Kalk Bay/).getAttribute('aria-checked')).toBe('true');
+    expect(await scope('Tags', /^Garden/).getAttribute('aria-checked')).toBe('true');
+    // Among the gardens, one is in Muizenberg; among Kalk Bay’s, one has a garage.
+    expect(await count('Categories', /^Muizenberg/)).toBe('Muizenberg 1');
+    expect(await count('Tags', /^Garage/)).toBe('Garage 1');
+    // Another term of a grouping replaces its one choice.
+    await scope('Categories', /^Muizenberg/).click();
+    expect(await scope('Categories', /^Kalk Bay/).getAttribute('aria-checked')).toBe('false');
+    await scope('Categories', /^Any category/).click();
+    expect(await scope('Tags', /^Garden/).getAttribute('aria-checked')).toBe('true');
+    expect(await count('Categories', /^Any category/)).toBe('Any category 2');
   });
 });

@@ -8,7 +8,7 @@
 import { inkBounds } from './ink-bounds.js';
 import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath, shownAddress } from './bridge/navigation.js';
-import { MOVE_HIDDEN, send } from './bridge/dom.js';
+import { layersPassStyle, MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
 import { scheduleRects } from './bridge/rects.js';
 import { installKeepInView } from './bridge/keep-in-view.js';
@@ -126,9 +126,6 @@ const style = document.createElement('style');
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
   'html[data-so-editing] a, html[data-so-editing] summary, html[data-so-editing] button { cursor: default; } html[data-so-editing] [contenteditable] { cursor: text; }' +
-  // A link a theme stretches over its card (`so-stretched-link`, a whole-card tap for touch) takes no click in Edit
-  // beyond its own box, so the card's picture and text stay pickable on a touch-screen computer too.
-  ' html[data-so-editing] .so-stretched-link::before, html[data-so-editing] .so-stretched-link::after { pointer-events: none; }' +
   // A frame embedded in the page (a video, a map, another site's embed) is a document of its own, which would take the
   // pointer from the bridge: in Edit it takes none, so a hover outlines its component and a click selects it. Preview
   // hands it back, so the author can play the video or move the map.
@@ -217,6 +214,7 @@ style.textContent =
 // style the page's root was given: neither scrollbar takes room from the page.
 if (editorFrame) style.textContent += ' html:not(#so-editor), body:not(#so-editor) { scrollbar-width: none !important; }';
 document.head.appendChild(style);
+document.head.appendChild(layersPassStyle());
 document.documentElement.toggleAttribute('data-so-editing', true);
 const previewAtStart = previewState();
 // An isolated component preview opened on its own, with no editor frame around it: the editor photographs it for

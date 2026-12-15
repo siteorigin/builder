@@ -9,7 +9,7 @@ import { tooLongMessage } from '@shared/text-limits';
 import { isBinding, refKey, sameRef } from '@shared/types';
 import { typedText } from '@shared/typed-text';
 import { childLists, findParent } from '@engine/tree';
-import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
+import { copiesWrong, originalUnusable, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { MAX_MENTIONS } from '@shared/chat-mentions';
 import { isShellPart, pageShowing } from '@shared/page-shell';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
@@ -1414,6 +1414,7 @@ export function assetDropRefusal(assetId: string, snap: ProjectSnapshot | null =
   if (asset?.kind !== 'image') return 'That image is no longer in Assets.';
   const gone = snap.missingAssets?.find((m) => m.assetId === assetId);
   if (gone?.original) return 'Locate the file to place this image.';
+  if (gone?.originalProblem) return `Its original file is ${gone.originalProblem}. Fix it in Assets to place this image.`;
   if (gone) return `Make the ${copiesWrong(gone)} ${gone.variants.length === 1 ? 'copy' : 'copies'} again to place this image.`;
   return null;
 }
@@ -1586,7 +1587,13 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
     for (let tries = 0; snap && opening && snap.workspaceKey === opening && getState().snapshot?.workspaceKey === opening; tries++) {
       const asset = Object.hasOwn(snap.state.assets.assets, assetId) ? snap.state.assets.assets[assetId] : undefined;
       if (asset?.kind !== 'image') return refuse('That image is no longer in Assets.');
-      if (snap.missingAssets?.some((m) => m.assetId === assetId && m.original)) return refuse('Locate the file to place this image.');
+      const gone = snap.missingAssets?.find((m) => m.assetId === assetId);
+      if (originalUnusable(gone))
+        return refuse(
+          gone!.original
+            ? 'Locate the file to place this image.'
+            : `Its original file is ${gone!.originalProblem}. Fix it in Assets to place this image.`
+        );
       const p = imagePlacement(snap);
       if (!p.at) return refuse(p.reason);
       // The page, the selection or what is around it changed: the panel now shows where it would go.
@@ -2051,6 +2058,55 @@ export function chromeCodeText(
 }
 
 /**
+ * The marked text a press of the pointer on the page landed on as it selected the code placement (or part) around it
+ * (#6360): a click on a later card's words that selects the whole section has Edit text begin on those words, as a
+ * double-click there would, and not on the section's heading. Held, with the selection the press made, until the
+ * selection changes or the next press on the page: a section selected any other way (Layers, say) still begins on its
+ * heading (#4948).
+ */
+let textHit: { key: string; desc: BridgeDesc & { bind: string }; release: () => void } | null = null;
+
+/**
+ * Hold `desc`, the marked text a press on the page landed on, for the selection it made (see textHit); null, or text
+ * no code placement marked, lets go. Let go of too when the same section is picked again elsewhere (in Layers, say),
+ * which shows it with a selection of its own: showing the one there is again (at another width) keeps it.
+ */
+export function holdTextHit(desc: BridgeDesc | null): void {
+  textHit?.release();
+  textHit = null;
+  const sel = getState().selection;
+  if (!desc || typeof desc.bind !== 'string' || !desc.bind || !sel) return;
+  const key = refKey(sel);
+  const held = {
+    key,
+    desc: { ctx: desc.ctx, node: desc.node, items: desc.items, bind: desc.bind },
+    release: () => unsubscribe()
+  };
+  const unsubscribe = useStore.subscribe((s, prev) => {
+    const again = s.showSelection !== prev.showSelection && s.selection !== prev.selection;
+    if (textHit === held && (again || !s.selection || refKey(s.selection) !== key)) {
+      unsubscribe();
+      textHit = null;
+    }
+  });
+  textHit = held;
+}
+
+/**
+ * The marked text a press on the page landed on as it selected `ref` (see textHit), while `ref` is still the selection
+ * and those words can be typed over on the canvas now: what Edit text begins on, before the selection's first text.
+ */
+export function heldCodeText(ref: ElementRef | null): { desc: BridgeDesc; code: CodeTextTarget } | null {
+  const s = getState();
+  if (!textHit || !ref || !s.snapshot || s.definitionMode || !s.selection) return null;
+  if (refKey(ref) !== textHit.key || refKey(s.selection) !== textHit.key) return null;
+  const code = codeTextTarget(s.snapshot.state, textHit.desc);
+  // Words of another placement, in a slot of the one selected, are not the selection's own.
+  if (!canInlineEditCode(code) || code.nodeId !== (ref.instancePath[0] ?? ref.nodeId)) return null;
+  return { desc: textHit.desc, code };
+}
+
+/**
  * Text and button labels can be edited on the canvas when they are the page's own, or a placement's content. A live
  * session's copy editor edits only the words of a page's own text elements there (#1318), and none while editing is
  * paused.
@@ -2093,10 +2149,10 @@ function designHeld(what: string): boolean {
   return true;
 }
 
-export function openLayout(collectionId: string, entryId?: string) {
-  if (designHeld('A collection’s layout is part of the site’s design.')) return;
+export function openLayout(collectionId: string, entryId?: string): boolean {
+  if (designHeld('A collection’s layout is part of the site’s design.')) return false;
   const st = getState().snapshot?.state;
-  if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
+  if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return false;
   const samples = sampleEntries(st, collectionId);
   const entry = entryId && samples.some((e) => e.id === entryId) ? entryId : (samples[0]?.id ?? null);
   setState({
@@ -2109,6 +2165,7 @@ export function openLayout(collectionId: string, entryId?: string) {
     // Opened again over Design Variations, it is brought forward all the same (#5404).
     designVariations: null
   });
+  return true;
 }
 
 /**
@@ -3876,9 +3933,12 @@ export async function closeOpenEntry() {
     contentCollection: open.collectionId,
     contentIndex: false
   });
-  // Its row, or where the list is entered when a find or filter hides it; its row's way in, in the Table view; its row in
-  // the main list, where the sidebar shows the working set's scopes beside it rather than the entries (#5910).
+  // Its row, or where the list is entered when a find or filter hides it; its row's tab stop in the Table view (its way
+  // in, or the cell it was opened from: #5723); its row in the main list, where the sidebar shows the working set's
+  // scopes beside it rather than the entries (#5910).
   focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, [
+    `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] [tabindex="0"]`,
+    // A row that is not the table's tab stop (the table shown afresh): its way in.
     `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] .entry-table-open button`,
     `.entry-list [data-entry="${CSS.escape(open.entryId)}"]`,
     '.entry-list [role="option"][tabindex="0"]',

@@ -23,7 +23,15 @@ import { ProjectSession } from '../project/session';
 import { importImageBytes, importPackageImage } from '../project/assets';
 import { MAX_RECORD_PICTURE_BYTES, RECORD_PICTURE_DEADLINE_MS, stageRecordPictures } from '../record-pictures';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner } from '../sources/process';
-import { holdsSecret, sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from '../sources/sync';
+import {
+  holdsSecret,
+  sampleSource,
+  sourceDraftState,
+  syncSource,
+  type SourceSampleResult,
+  type SourceSyncResult,
+  type SyncDeps
+} from '../sources/sync';
 import { writingFingerprint } from '../sources/approvals';
 import { DraftRunError } from '../sources/client';
 import { changesDocument, draftFailureMessage, uploadFailureMessage } from '../sources/draft-editing';
@@ -684,12 +692,14 @@ export class SourceCoordinator {
     };
     /**
      * The collection synced after Publish or Unpublish (or one that may have been made), so the website follows: only
-     * while the source is still the one the change was made with.
+     * while the source is still the one the change was made with. `down`: the document is known to be unpublished.
      */
-    const follow = async (): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
+    const follow = async (down: boolean): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
       if (!current()) return undefined;
       // A sync that throws is still only the sync's failure: the change was made either way.
-      const r = await this.syncBound(sourceId, opening, binding).catch(() => null);
+      // The one document the author just took down is expected to go (#6231); every other entry is not.
+      const gone = down && request.kind === 'unpublish' ? { gone: request.id } : {};
+      const r = await this.syncBound(sourceId, opening, { binding, ...gone }).catch(() => null);
       if (!r) return { ok: false, message: 'The collection could not be synced. Sync it from its menu.' };
       return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, guarded) };
     };
@@ -777,7 +787,7 @@ export class SourceCoordinator {
           };
           if (!syncs) return clean(done, { ...done, document: null });
           // Published or unpublished in Sanity: the collection follows it now, whether or not the dialog is still open.
-          const synced = await follow();
+          const synced = await follow(true);
           const out = synced ? { ...done, synced } : done;
           return clean(out, { ...out, document: null });
         }
@@ -801,7 +811,7 @@ export class SourceCoordinator {
       const lost = code === 'unknown' || code === 'timeout' || code === 'crashed';
       if (writes && (code === 'conflict' || lost) && 'id' in request) {
         const document = await reread(request.id);
-        const synced = syncs && lost ? await follow() : undefined;
+        const synced = syncs && lost ? await follow(document?.published === null) : undefined;
         const out = { ok: false as const, code, message, ...(synced ? { synced } : {}) };
         return clean({ ...out, document }, { ...out, document: null });
       }
@@ -903,9 +913,9 @@ export class SourceCoordinator {
    * worker, signed in with the secrets the source names, and land as one change against the revision the sync began
    * from, or nothing does.
    */
-  async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
+  async syncSource(sourceId: string, opening: string, run?: LandingRun, allow?: string): Promise<SourceSyncResult> {
     // An AI run's sync is the run's to make, as often as it asks.
-    if (run) return shownResult(await this.syncBound(sourceId, opening, undefined, run));
+    if (run) return shownResult(await this.syncBound(sourceId, opening, { run, allow }));
     // The editor's (#4558): one at a time for a source, and not again until a cooldown since the last one that asked the
     // source has passed, so a run of clicks never hammers it.
     const key = `${opening}\n${sourceId}`;
@@ -914,13 +924,17 @@ export class SourceCoordinator {
     const until = this.syncCooldowns.get(key);
     const name = this.context.session?.state.sources?.[sourceId]?.name ?? 'The source';
     if (this.syncsAsked.has(key)) return { ok: false, code: 'cooldown', message: `“${name}” is syncing now.` };
-    if (until !== undefined)
+    // The author's answer to the sync just held (#6231) is that sync going on: it waits for no cooldown, once.
+    const answered = allow !== undefined && this.heldSync?.key === key && this.heldSync.token === allow;
+    if (until !== undefined && !answered)
       return { ok: false, code: 'cooldown', cooldownUntil: until, message: syncCooldownMessage(name, (until - now) / 1000) };
     this.syncsAsked.add(key);
+    this.heldSync = null;
     const asked = { source: false };
     let r: SourceSyncResult;
     try {
-      r = await this.syncBound(sourceId, opening, undefined, undefined, () => (asked.source = true));
+      r = await this.syncBound(sourceId, opening, { asked: () => (asked.source = true), ...(answered ? { allow } : {}) });
+      if (!r.ok && r.withdrawal) this.heldSync = { key, token: r.withdrawal.token };
     } finally {
       // Counted from when the sync ended, however it ended (a thrown error too), once it asked the source.
       this.syncsAsked.delete(key);
@@ -936,19 +950,21 @@ export class SourceCoordinator {
   /** When each source may next be synced from the editor (#4558), by its opening and ID, in milliseconds since the epoch. */
   private syncCooldowns = new Map<string, number>();
 
+  /** The editor's last sync, held for the author to allow what it would withdraw (#6231), by opening and source. */
+  private heldSync: { key: string; token: string } | null = null;
+
   /** The editor's syncs under way, by opening and source (#4558): a second click while one is waiting is refused, never queued. */
   private syncsAsked = new Set<string>();
 
   /**
    * Sync source `sourceId` as syncSource does, only while it is still `binding` when its turn comes and as it lands:
-   * after a Sanity draft was published or unpublished with those settings (#4651), never settings saved since.
+   * after a Sanity draft was published or unpublished with those settings (#4651), never settings saved since. `allow`,
+   * `gone` and `asked` are the sync's own (SyncDeps).
    */
   private async syncBound(
     sourceId: string,
     opening: string,
-    binding: SourceDoc | undefined,
-    run?: LandingRun,
-    asked?: () => void
+    { binding, run, ...rest }: { binding?: SourceDoc; run?: LandingRun } & Pick<SyncDeps, 'allow' | 'gone' | 'asked'>
   ): Promise<SourceSyncResult> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
@@ -992,7 +1008,7 @@ export class SourceCoordinator {
             spoolRoot: sourceSpoolRoot(),
             ...(run ? { runId: run.id } : {}),
             ...(cache ? { cache } : {}),
-            ...(asked ? { asked } : {})
+            ...rest
           },
           sourceId
         );
@@ -1198,9 +1214,9 @@ export class SourceCoordinator {
       else void this.syncStatusAfterSave(s, sourceId, was);
     },
     // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
-    sync: (project, sourceId, runId, signal) =>
+    sync: (project, sourceId, runId, signal, allow) =>
       this.context.session === project && this.peers.lifecycle.workspaceKey
-        ? this.syncSource(sourceId, this.peers.lifecycle.workspaceKey, { id: runId, signal })
+        ? this.syncSource(sourceId, this.peers.lifecycle.workspaceKey, { id: runId, signal }, allow)
         : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' })
   });
 

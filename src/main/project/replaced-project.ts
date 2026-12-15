@@ -30,6 +30,29 @@ export function replacedInfo(other: string, own: string): ReadOnlyInfo {
   };
 }
 
+/**
+ * Why a backup wasn't made (#6449): a different project was put in the folder while its files were copied, so the copy
+ * may be of that one. It is never kept as this project's backup, nor counted with its backups and pruned for.
+ */
+export function replacedBackupMessage(other: string, own: string): string {
+  return `${otherNamed(other, own)} was put in this project’s folder during the backup, so this project wasn’t backed up. The backups already made are kept as they are.`;
+}
+
+/**
+ * Why Duplicate project made no copy (#6454): a different project was put in the folder while its files were copied,
+ * so the copy may hold that one's work under the new name. Neither project is changed.
+ */
+export function replacedDuplicateMessage(other: string, own: string): string {
+  return `${otherNamed(other, own)} was put in this project’s folder while it was copied, so no copy was made. Both projects are as they were: open this project from where it was moved to, then duplicate it again.`;
+}
+
+/**
+ * Why Duplicate project made no copy when the folder itself was moved or replaced while its files were copied (#6454),
+ * by an older copy of this project among others: the copy may not be of the project open here.
+ */
+export const DUPLICATE_FOLDER_REPLACED =
+  'This project’s folder was moved or replaced while it was copied, so no copy was made. Open this project from where it is now, then duplicate it again.';
+
 /** What a reopening (Unlock, or once a missing theme is installed) says when a different project is in the folder (#6368). */
 export function replacedReopenMessage(other: string, own: string): string {
   return `${otherNamed(other, own)} is now in this project’s folder, so nothing was reopened in its place: that would edit the other project. Open this project from where it was moved to, or open the other project to edit that one instead.`;

@@ -5,7 +5,21 @@
 import type { CloudCopy } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 
+/** The project's own documents, by the names the app uses for them. */
+export const DOCUMENT_NAMES: Record<string, string> = {
+  'siteorigin/site.json': 'Site settings',
+  'siteorigin/tokens.json': 'Site styles',
+  'siteorigin/assets.json': 'Asset library',
+  'siteorigin/theme-lock.json': 'Theme record',
+  'siteorigin/brief.json': 'Project brief',
+  'siteorigin/tasks.json': 'Project tasks',
+  'siteorigin/handover.json': 'Welcome note',
+  'siteorigin/authors.json': 'Author directory'
+};
+
 export function cloudCopySubject(state: ProjectState, copy: CloudCopy): string {
+  // Named alike with its original gone, which the row says: the project has only one of each.
+  if (copy.kind === 'document') return Object.hasOwn(DOCUMENT_NAMES, copy.original) ? DOCUMENT_NAMES[copy.original] : 'Project document';
   if (copy.originalMissing)
     return `${{ page: 'Page', entry: 'Collection entry', component: 'Component', collection: 'Collection' }[copy.kind]} no longer in the project`;
   const id = copy.original.replace(/\.json$/, '').slice(copy.original.lastIndexOf('/') + 1);

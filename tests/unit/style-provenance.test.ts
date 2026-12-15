@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ResponsiveStyles, StyleScope, StyleState } from '@shared/types';
 import type { StyleLayer } from '@shared/styles';
-import { quietTrace, styleProvenance, type ProvenanceEntry } from '../../src/renderer/src/lib/style-provenance';
+import { quietTrace, rivalShown, styleProvenance, type ProvenanceEntry } from '../../src/renderer/src/lib/style-provenance';
 import { lossText, provenanceItems } from '../../src/renderer/src/panels/StyleProvenance';
 
 const OWN = Number.MAX_SAFE_INTEGER;
@@ -444,6 +444,30 @@ describe('styleProvenance, rules that take part together', () => {
     const own = { base: { opacity: 0.5 }, 'base:groupHover': { opacity: 1 } } as ResponsiveStyles;
     const entries = trace('opacity', [{ styles: own, strength: OWN }], { state: 'groupHover' });
     expect(lossText(entries[1].loss!, entries[1], WORDS)).toBe('Overridden by the group hover rule');
+  });
+});
+
+describe('rivalShown (#6506)', () => {
+  const read = (styles: ResponsiveStyles, preview: 'phone' | 'desktop' = 'desktop') =>
+    rivalShown(
+      styleProvenance({ prop: 'columns', layers: [{ styles, strength: 1 }], ownLayer: 0, scope: 'base', state: null, preview }),
+      'columns'
+    );
+  const both: ResponsiveStyles = { base: { columns: 1, gridTemplate: '1fr 1fr' } };
+
+  it('names Column sizes for All sizes from tablet up, and nothing where the count shows', () => {
+    expect(read(both)).toBe('gridTemplate');
+    expect(read(both, 'phone')).toBeUndefined();
+    expect(read({ base: { columns: 1 } })).toBeUndefined();
+  });
+  it('names it where a design also keeps its own count for the size, which those column sizes leave out', () => {
+    expect(read({ ...both, desktop: { columns: 2 } })).toBe('gridTemplate');
+  });
+  it('says nothing where Extra CSS sets the tracks after the column sizes', () => {
+    const tracks = 'grid-template-columns: 1fr';
+    expect(read({ base: { ...both.base, customCss: tracks } })).toBeUndefined();
+    expect(read({ ...both, desktop: { customCss: tracks } })).toBeUndefined();
+    expect(read({ base: { ...both.base, customCss: 'column-gap: 0' } })).toBe('gridTemplate');
   });
 });
 

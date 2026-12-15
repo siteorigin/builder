@@ -21,6 +21,20 @@ import type { ShopifyCoordinator } from './shopify';
 import type { SnapshotFeed } from './snapshots';
 import type { PinnedNotes } from './notes';
 import type { ProjectLifecycle } from './lifecycle';
+import type { ProjectCreation } from './creation';
+import type { ProjectOpening } from './opening';
+import type { ProjectUnpacking } from './unpacking';
+import type { DamagedProjects } from './damaged';
+import type { SaveConflicts } from './conflicts';
+import type { ProjectDuplication } from './duplication';
+import type { PreviewRuntime } from './preview-runtime';
+import type { EarlyPreviews } from './early-previews';
+import type { PreviewStage } from './preview-stage';
+import type { PagePictures } from './page-pictures';
+import type { PagePreviews } from './page-previews';
+import type { ToolSetup } from './website-tools';
+import type { PackageChanges } from './package-changes';
+import type { PackageLookups } from './package-lookups';
 import type { ExternalChanges } from './external-changes';
 import type { EditingCoordinator } from './editing';
 import type { AssetCoordinator } from './assets';
@@ -76,7 +90,7 @@ export interface ControllerContext {
   checkAssetFiles(s: ProjectSession): Promise<void>;
   /** Why project `s`'s source content cannot be copied into an export, or null. */
   sourcesCopyProblem(s: ProjectSession): Promise<string | null>;
-  /** The preview server of the open project, or null: set only by the lifecycle, as it starts and stops one. */
+  /** The preview server of the open project, or null: set only by PreviewRuntime, as it starts and stops one. */
   dev: DevServer | null;
   /** The app is quitting: no project replaces the one being closed for it. */
   readonly quitting: boolean;
@@ -148,6 +162,20 @@ export interface Coordinators {
   snapshots: SnapshotFeed;
   notes: PinnedNotes;
   lifecycle: ProjectLifecycle;
+  creation: ProjectCreation;
+  opener: ProjectOpening;
+  unpacker: ProjectUnpacking;
+  damaged: DamagedProjects;
+  conflicts: SaveConflicts;
+  duplication: ProjectDuplication;
+  runtime: PreviewRuntime;
+  earlyStarts: EarlyPreviews;
+  previewStage: PreviewStage;
+  pictures: PagePictures;
+  pagePreviews: PagePreviews;
+  tools: ToolSetup;
+  packages: PackageChanges;
+  packageLookups: PackageLookups;
   external: ExternalChanges;
   editing: EditingCoordinator;
   assets: AssetCoordinator;

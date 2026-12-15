@@ -9,6 +9,8 @@ import {
   siteSectionShown
 } from './site-settings';
 import type { SampleIdentityField } from '@shared/find-content';
+import type { SeoSubject } from '@shared/seo';
+import type { WordpressSeoField } from '@shared/wordpress-migration';
 import type { ElementDefaultTag, ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import {
   getState,
@@ -24,7 +26,7 @@ import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
 import { ITEM_REACH_EVENT, itemReachKey, reachByItem } from './item-reach';
 import { isBinding } from '@shared/types';
-import { pageShowing } from '@shared/page-shell';
+import { pageShowing, shellCollections } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
 import { collectionKind, siteEntries } from '@shared/collections';
 import {
@@ -32,6 +34,7 @@ import {
   openComponentStudio,
   openLayout,
   openPost,
+  openSeoView,
   openSiteStyles,
   selectPage,
   setMode,
@@ -41,6 +44,7 @@ import { formDestinationField } from './destinations';
 import { treeFor } from '@shared/model';
 import { showAsset, showLibrary } from './place';
 import { showProjectTasks } from './project-tasks';
+import { seoDocument, seoSubjectKey } from './seo-view';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 
@@ -63,6 +67,32 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   // no changed version listed, the first still waiting to be checked against this page.
   translationReview: '[data-review-state="pending"], #page-translation-up-to-date, [data-waiting-review]'
 };
+
+/** The control each search setting of a page or post is reached by in the SEO view, whose fields both have alike. */
+const SEO_VIEW_FIELDS: Record<WordpressSeoField, string> = {
+  title: '#seo-view-title',
+  description: '#seo-view-description',
+  socialImage: '[data-seo-field="socialImage"] .insp-image-acts button:not(:disabled)',
+  canonical: '#seo-view-canonical',
+  socialTitle: '[data-seo-field="socialTitle"] textarea',
+  socialDescription: '[data-seo-field="socialDescription"] textarea'
+};
+
+/**
+ * Open the SEO view on a page or post at one of its settings (#5796), from a dialog: it closes, and the setting takes
+ * focus once it shows, or the picture's own field while its buttons are locked. One gone since is said, and the dialog stays.
+ */
+export function openInSeoView(subject: SeoSubject, field: WordpressSeoField): boolean {
+  const from = document.activeElement;
+  if (seoDocument(getState().snapshot?.state, subject)) claimDialogFocus();
+  if (!openSeoView(subject)) return false;
+  const shown = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(seoSubjectKey(subject))}"]`;
+  focusWhenShown(
+    [`${shown} ${SEO_VIEW_FIELDS[field]}`, ...(field === 'socialImage' ? [`${shown} [data-seo-field="socialImage"]`] : [])],
+    from
+  );
+  return true;
+}
 
 /** The page Inspector section each page setting is in. */
 const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string>> = {
@@ -349,12 +379,15 @@ export async function openEntryField(
   text?: PostTextAt,
   valueName?: string,
   /** An image's alt text (#4140): a picture field's description, or picture `picture` of the text opened at its own. */
-  alt?: boolean
+  alt?: boolean,
+  /** In a list field (#6407): the row to open, by its ID, and the cell to focus in it. */
+  row?: { id: string; cell: string }
 ): Promise<boolean> {
+  const typed = ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])';
   // A custom field is found by its own marker (see EntryValueFields).
   const writer = valueName
     ? // A decorative picture's words are hidden: its Decorative switch, after them, is where it is described again.
-      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : ':is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])'}`
+      `[data-entry-value="${CSS.escape(valueName)}"] ${alt ? ':is(textarea.insp-alt, [role="switch"])' : typed}`
     : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
       ? POST_FIELDS[field]
       : undefined;
@@ -370,13 +403,15 @@ export async function openEntryField(
   // in the Inspector (#5309), which is shown for them.
   const collection = getState().snapshot?.state.collections[collectionId];
   const inInspector = valueName ? !!collection && collectionKind(collection.settings) !== 'structured' : field !== 'title';
-  if (ok && writer && getState().post?.entryId === entryId)
-    revealInWriter(
-      writer,
-      valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined,
-      () => getState().post?.entryId === entryId,
-      inInspector
-    );
+  const still = () => getState().post?.entryId === entryId;
+  const held = valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined;
+  if (ok && held && row && still()) {
+    // A row's cells show only while it is open: its list opens it (read-only too, where its head can't be pressed).
+    setState({ openRow: { seq: Date.now(), entryId, field: valueName!, itemId: row.id } });
+    const cell = `${held} #list-item-${CSS.escape(row.id)} [data-field="${CSS.escape(row.cell)}"]`;
+    // One with no text to type in (a link to the site's feed, say) takes focus at its first control.
+    revealInWriter(`${cell} ${typed}`, `${cell} :is(select, button)`, still, inInspector);
+  } else if (ok && writer && still()) revealInWriter(writer, held, still, inInspector);
   return ok;
 }
 
@@ -430,7 +465,9 @@ function showElement(
   } else {
     // A page showing the shared part, else a post's page, else a collection's index.
     const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
-    const entry = pageId ? undefined : siteEntries(state)[0];
+    // One in a collection that shows this node: a language's own version shows on that language's collections alone.
+    const shown = new Set(pageId ? [] : shellCollections(state, owner.id, nodeId).map((c) => c.id));
+    const entry = siteEntries(state).find((e) => shown.has(e.collection.settings.id));
     if (pageId) selectPage(pageId, ref);
     else if (entry) openLayout(entry.collection.settings.id, entry.entry.id);
     else if (!openCollectionShell(state)) return (void toast(`No page shows the shared ${owner.id} right now.`, 'info'), false);
@@ -546,6 +583,25 @@ export function requestItemReach(key: string) {
 }
 
 /**
+ * Select a placement as a whole, from one of its parts, and land on its Layout choice in Design (#6363).
+ */
+export function showPlacementLayout(ref: ElementRef) {
+  const workspace = getState().snapshot?.workspaceKey;
+  setState({ selection: ref, styleState: null, styleStatePart: null });
+  const still = () => {
+    const now = getState();
+    return now.snapshot?.workspaceKey === workspace && sameSelection(now.selection, ref);
+  };
+  revealWhenShown(
+    'design',
+    // A code component's plain menu, or a design's own, which previews its options.
+    '[data-section="design"] :is(select[data-axis="layout"], [data-testid="variant-layout"] button[role="combobox"])',
+    still,
+    () => focusInspector(0, still)
+  );
+}
+
+/**
  * Select one item's part of a placement on its own (the picture of one Gallery row), with that part's Style set to
  * this item alone and at rest (at `scope`, when given), and land on one of its Style rows once its Inspector shows
  * it: a row's picture going to its own Image focus (#4094). Only the Inspector moves; nothing happens once the
@@ -556,7 +612,9 @@ export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [str
   const placement = ref.instancePath[ref.instancePath.length - 1];
   // The part's Inspector opens on this item alone ("This image"), as if it had been chosen there.
   requestItemReach(itemReachKey(ref.owner, placement, ref.itemPath[0]));
-  setState({ selection: ref, styleState: null, styleStatePart: null, ...(scope ? { styleScope: scope } : {}) });
+  setState({ selection: ref, styleState: null, styleStatePart: null });
+  // After the selection: a new one starts Desktop alone back at All sizes (see the store).
+  if (scope) setState({ styleScope: scope });
   const still = () => {
     const now = getState();
     return (
@@ -641,6 +699,8 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
       .map((s) => document.querySelector<HTMLElement>(s))
       .find((e) => !!e && e.getClientRects().length > 0);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
+    // A field whose controls are all locked is no control itself.
+    if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1;
     el.focus();
   };
   requestAnimationFrame(step);

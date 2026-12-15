@@ -6,6 +6,7 @@ import { listStart } from '../../shared/list-starts';
 import { pastedMarkdownHtml } from '../../shared/markdown-html';
 import { pastedLines } from '../../shared/typed-text';
 import { bridge, RICH_COPY_NODES } from './state.js';
+import { commandHeld } from './dom.js';
 
 /**
  * Paste. Into rich text, formatting copied from elsewhere comes in as far as the text can hold it: paragraphs,
@@ -71,7 +72,7 @@ let matchingStyle = false;
  */
 export function matchStyleKey(e) {
   // The key the browser binds is V by its key code, whatever the layout writes with it (a Cyrillic М).
-  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || (e.keyCode !== 86 && e.key.toLowerCase() !== 'v')) return;
+  if (!commandHeld(e) || !e.shiftKey || e.altKey || (e.keyCode !== 86 && e.key.toLowerCase() !== 'v')) return;
   matchingStyle = true;
   setTimeout(() => (matchingStyle = false));
 }

@@ -19,6 +19,7 @@ import { validateState } from '@pipeline/validate';
 import { isRequiredRefusal } from '@shared/required';
 import { ProjectSession } from '../../src/main/project/session';
 import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
+import { showProps } from './helpers/shown-props';
 
 /** What the test uses of the renderer store, loaded by path: it reads `window`, outside the Node type-check project. */
 interface StoreModule {
@@ -126,6 +127,7 @@ function pricing() {
     { type: 'component.setPropSchema', definitionId, prop: 'plans', schema: plans },
     { type: 'component.setPropSchema', definitionId, prop: 'action', schema: action }
   ]).state;
+  s = showProps(s, definitionId);
   const put = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, definitionId }]);
   const nodeId = put.results[0].nodeId as string;
   s = put.state;

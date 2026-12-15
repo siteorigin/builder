@@ -529,6 +529,23 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     ]);
   });
 
+  it('adds Cabin, which has no setting, with a link to its installation guide (#5758)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Cabin Analytics' }).click();
+    const form = page.locator('#integration-cabin-add');
+    expect(await form.locator('input').count()).toBe(0);
+    // With nothing to type in, focus goes to the button that adds it.
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Cabin Analytics');
+    expect(await form.getByRole('button', { name: /^Installation guide/ }).count()).toBe(1);
+    await form.getByRole('button', { name: 'Add Cabin Analytics' }).click();
+    expect(await patches()).toEqual([{ integrations: { cabin: {} } }]);
+    await mount('integrations', site({ integrations: { cabin: {} } }));
+    expect(await page.locator('#integration-cabin-summary').textContent()).toBe('Set up, No cookies');
+    await settingsOf('Cabin Analytics');
+    await page.getByRole('button', { name: 'Remove Cabin Analytics' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { cabin: null } });
+  });
+
   it('adds Simple Analytics with nothing typed, and keeps it added when its hostname is cleared (#3609)', async () => {
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Simple Analytics' }).click();
@@ -647,14 +664,22 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'GoatCounter',
     'Ahrefs Web Analytics',
     'DataFast',
+    'Cabin Analytics',
+    'OpenPanel',
+    'Swetrix',
+    'Vemetric',
+    'Seline',
     'Microsoft Clarity',
     'PostHog',
+    'Clicky',
     'Google Analytics',
     'Google Ads',
+    'Meta Pixel',
     'Pinterest Tag',
-    'TikTok Pixel'
+    'TikTok Pixel',
+    'LinkedIn Insight Tag'
   ];
-  const COOKIELESS = ALL.slice(0, 11);
+  const COOKIELESS = ALL.slice(0, 16);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -704,11 +729,14 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       ...COOKIELESS.filter((n) => n !== 'Umami'),
       'Microsoft Clarity',
       'PostHog',
+      'Clicky',
       'Google Ads',
+      'Meta Pixel',
       'Pinterest Tag',
-      'TikTok Pixel'
+      'TikTok Pixel',
+      'LinkedIn Insight Tag'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 15']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 23']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -721,24 +749,42 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await finds('GA', ['Google Analytics']);
     await finds('google', ['Google Analytics', 'Google Ads']);
     await finds('adwords', ['Google Ads']);
-    await finds('self-hosted', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter']);
-    await finds('open source', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'PostHog']);
-    await finds('EU', ['Plausible Analytics', 'Fathom Analytics', 'Simple Analytics', 'Pirsch', 'PostHog']);
+    await finds('facebook', ['Meta Pixel']);
+    await finds('self-hosted', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'OpenPanel', 'Swetrix']);
+    await finds('open source', [
+      'Plausible Analytics',
+      'Umami',
+      'Matomo',
+      'Rybbit',
+      'GoatCounter',
+      'OpenPanel',
+      'Swetrix',
+      'Vemetric',
+      'PostHog'
+    ]);
+    await finds('EU', ['Plausible Analytics', 'Fathom Analytics', 'Simple Analytics', 'Pirsch', 'OpenPanel', 'Vemetric', 'PostHog']);
     await finds('cookieless', COOKIELESS);
     await finds('piwik', ['Matomo']);
     await finds('', ALL);
     await page.getByRole('radio', { name: 'Advertising' }).click();
-    expect(await listed()).toEqual(['Google Analytics', 'Google Ads', 'Pinterest Tag', 'TikTok Pixel']);
+    expect(await listed()).toEqual([
+      'Google Analytics',
+      'Google Ads',
+      'Meta Pixel',
+      'Pinterest Tag',
+      'TikTok Pixel',
+      'LinkedIn Insight Tag'
+    ]);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 4 of 17']);
+    expect(await regions()).toEqual(['Available to add 6 of 25']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();
     expect(await listed()).toEqual(ALL);
     expect(await searchBox().inputValue()).toBe('');
     expect(await page.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true');
-    await finds('heatmap', ['Microsoft Clarity', 'PostHog']);
+    await finds('heatmap', ['Microsoft Clarity', 'PostHog', 'Clicky']);
   });
 
   it('is reached by Tab, clears on Escape, and moves through the filters with the arrow keys', async () => {
@@ -856,7 +902,15 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Remove Umami' }).focus();
     await page.keyboard.press('Enter');
     await update(site());
-    expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Google Ads', 'Pinterest Tag', 'TikTok Pixel']);
+    expect(await listed()).toEqual([
+      'Umami',
+      'Google Analytics',
+      'Google Ads',
+      'Meta Pixel',
+      'Pinterest Tag',
+      'TikTok Pixel',
+      'LinkedIn Insight Tag'
+    ]);
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
   });
 

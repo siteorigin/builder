@@ -229,7 +229,7 @@ describe('recent exports', () => {
     const view = editorView();
     c.send = (channel: string, payload?: unknown) => void sent.push([channel, view(channel, payload)]);
     // The preview runtime is not under test here.
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     cleanups.push(() => c.close());
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

@@ -74,7 +74,7 @@ import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-id
 import { isCarouselTrack } from '@engine/card-links';
 import { EngineError, RESERVED_ANCHORS, enclosingRepeatProp, fail, getTree, instancesOf } from './tree';
 import { clone, installComponent, makeInstance, themeDefinition } from './install';
-import { placesOriginal, rebuildRefusal } from '@shared/theme-rebuild';
+import { placesOriginal, rebuildRefusal } from './theme-rebuild';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields } from '@shared/form-contract';
 import { iconProblem, normalizeImage, normalizeLink, normalizePlacedProp, normalizeRichText } from './values';

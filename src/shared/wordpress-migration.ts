@@ -1,26 +1,34 @@
 /**
  * What each WordPress import committed into the project left as evidence of the move (#5770): the old site's addresses
  * it found and how each was kept (at the same address, by a redirect, or not at all, with why), and for each post and
- * page it brought, which SEO plugin gave each search setting it brought, the shortcodes it removed and the pictures and
+ * page it brought, which SEO plugin gave each search setting it brought and its value, the shortcodes it removed and the pictures and
  * files that could not come. Kept in a document of its own (siteorigin/wordpress-migration.json), absent for a project
  * no WordPress import went into, one batch per import, appended by the import's own transaction (so undoing the import
- * takes its batch away) and never rewritten: a later import of the same site adds its own beside the earlier ones. It
- * records what the import did, so a post moved or removed later leaves its row as it was; what still holds is worked
- * out against the project as it is. It is the project's, never the website's: no website, publication or live
- * session's guest is handed it.
+ * takes its batch away): a later import of the same site adds its own beside the earlier ones, and nothing rewrites one
+ * but the author marking what an item lost as put right (`resolved`, #5797). It records what the import did, so a post
+ * moved or removed later leaves its row as it was; what still holds is worked out against the project as it is. It is
+ * the project's, never the website's: no website, publication or live session's guest is handed it.
  */
 import { z } from 'zod';
 import type { ProjectState } from './types';
 import { SCHEMA_VERSION } from './types';
 import { isWordpressSiteKey } from './authors';
-import { isArchiveGrouping } from './collections';
+import { findEntry, isArchiveGrouping } from './collections';
 import { newId } from './ids';
+import { CANONICAL_URL_MAX } from './seo';
 
 /** Where the inventory is kept, relative to the project folder. */
 export const WORDPRESS_MIGRATION_FILE = 'siteorigin/wordpress-migration.json';
 
-/** The operations that change it: an import records its batch; the author dismisses, restores or clears it. */
-export const WORDPRESS_MIGRATION_OPERATIONS = ['wordpressMigration.record', 'wordpressMigration.manage'] as const;
+/**
+ * The operations that change it: an import records its batch; the author dismisses, restores or clears it, and marks
+ * what an item lost as resolved or not.
+ */
+export const WORDPRESS_MIGRATION_OPERATIONS = [
+  'wordpressMigration.record',
+  'wordpressMigration.manage',
+  'wordpressMigration.resolve'
+] as const;
 export const isWordpressMigrationOp = (op: { type: string }): boolean =>
   (WORDPRESS_MIGRATION_OPERATIONS as readonly string[]).includes(op.type);
 
@@ -30,14 +38,24 @@ export type WordpressSeoPlugin = (typeof WORDPRESS_SEO_PLUGINS)[number];
 
 /** The search settings an inventory says the source of, each by the plugin it came from. */
 export const WORDPRESS_SEO_FIELDS = ['title', 'description', 'socialTitle', 'socialDescription', 'canonical', 'socialImage'] as const;
-export type WordpressSeoSources = Partial<Record<(typeof WORDPRESS_SEO_FIELDS)[number], WordpressSeoPlugin>>;
+export type WordpressSeoField = (typeof WORDPRESS_SEO_FIELDS)[number];
+export type WordpressSeoSources = Partial<Record<WordpressSeoField, WordpressSeoPlugin>>;
+
+/**
+ * A search setting as an import wrote it (#5796): the plugin it came from, and the value the project was given (a sharing
+ * image's is its library ID), so one the author has rewritten since is told from one that is still WordPress's.
+ */
+export interface WordpressSeoEvidence {
+  plugin: WordpressSeoPlugin;
+  value: string;
+}
 
 /** The most posts and pages one batch names: what a review brings, its new and updated items counted apart, and more. */
 export const MAX_MIGRATION_ITEMS = 2400;
 /** The most old addresses one batch names. */
 export const MAX_MIGRATION_URLS = 50000;
-/** The most shortcodes named for one item: as many as a post's reader keeps (shared/html-reader). */
-export const MAX_MIGRATION_SHORTCODES = 20;
+/** The most shortcodes named for one item: the 20 its text's reader keeps, with its widgets' and an earlier import's. */
+export const MAX_MIGRATION_SHORTCODES = 60;
 /** The most pictures and files named as missing for one item. */
 export const MAX_MIGRATION_MISSING = 2000;
 /** The longest reason an address row gives for not being kept. */
@@ -55,17 +73,29 @@ export type MigrationItemTarget = { kind: 'entry'; collectionId: string; entryId
  */
 export type MigrationMediaReason = 'not-found' | 'download-failed' | 'refused' | 'missing';
 
+/**
+ * What an import could not bring of an item, each left to the author to put right and marked resolved apart (#5797): its
+ * shortcodes, or its pictures and files.
+ */
+export const MIGRATION_CLEANUPS = ['shortcodes', 'missing'] as const;
+export type MigrationCleanup = (typeof MIGRATION_CLEANUPS)[number];
+
 /** A post or page an import brought, and the evidence of how it came. */
 export interface WordpressMigrationItem {
   /** The source's key for it (`wp:42`), unique in its batch. */
   key: string;
   target: MigrationItemTarget;
-  /** Each search setting the import gave it, by the plugin it came from: {} when it brought none. */
-  seo: WordpressSeoSources;
+  /**
+   * Each search setting the import gave it, with the plugin it came from and what it was: {} when it brought none. A
+   * canonical address that named the old page's own is none: the page gives its own new address.
+   */
+  seo: Partial<Record<WordpressSeoField, WordpressSeoEvidence>>;
   /** The shortcodes removed from its text, by name. */
   shortcodes?: string[];
   /** The pictures and files it shows or links to that did not come, each as the source named it. */
   missing?: Array<{ ref: string; reason: MigrationMediaReason; file?: true }>;
+  /** Which of those two the author has put right, or let go of. */
+  resolved?: MigrationCleanup[];
   /**
    * Its old address is not known (#6154): a custom type's whose base the site gave no evidence of and the author did not
    * confirm, so the inventory names no address for it, and none can be said to work.
@@ -75,9 +105,9 @@ export interface WordpressMigrationItem {
 
 /**
  * The kinds of the old site's addresses an inventory names: a `term` is the archive of a term of one of the site's own
- * taxonomies (#6153), neither a category nor a tag.
+ * taxonomies (#6153), neither a category nor a tag, and a `redirection` one its Redirection plugin sent on (#6157).
  */
-export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'term', 'author', 'feed'] as const;
+export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'term', 'author', 'feed', 'redirection'] as const;
 export type MigrationUrlKind = (typeof MIGRATION_URL_KINDS)[number];
 
 /**
@@ -111,6 +141,11 @@ export interface WordpressMigrationUrl {
    * longer has it (#6100).
    */
   title?: string;
+  /**
+   * Another item of the import had this very address too (#5795), so the one named by `target` is only the first found:
+   * which of them visitors want is the author's to say.
+   */
+  contested?: true;
 }
 
 /** One import's evidence. */
@@ -138,7 +173,8 @@ export interface WordpressMigrationDoc {
 export const newMigrationBatchId = (): string => newId('wm');
 
 const ID = z.string().min(1).max(200);
-const PLUGIN = z.enum(WORDPRESS_SEO_PLUGINS);
+/** The longest value kept is a canonical address's. */
+const SEO_EVIDENCE = z.object({ plugin: z.enum(WORDPRESS_SEO_PLUGINS), value: z.string().min(1).max(CANONICAL_URL_MAX) }).strict();
 const ITEM_TARGET = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('entry'), collectionId: ID, entryId: ID }).strict(),
   z.object({ kind: z.literal('page'), pageId: ID }).strict()
@@ -168,12 +204,12 @@ export const WORDPRESS_MIGRATION_ITEM = z
     target: ITEM_TARGET,
     seo: z
       .object({
-        title: PLUGIN.optional(),
-        description: PLUGIN.optional(),
-        socialTitle: PLUGIN.optional(),
-        socialDescription: PLUGIN.optional(),
-        canonical: PLUGIN.optional(),
-        socialImage: PLUGIN.optional()
+        title: SEO_EVIDENCE.optional(),
+        description: SEO_EVIDENCE.optional(),
+        socialTitle: SEO_EVIDENCE.optional(),
+        socialDescription: SEO_EVIDENCE.optional(),
+        canonical: SEO_EVIDENCE.optional(),
+        socialImage: SEO_EVIDENCE.optional()
       })
       .strict(),
     shortcodes: z.array(z.string().min(1).max(80)).min(1).max(MAX_MIGRATION_SHORTCODES).optional(),
@@ -190,9 +226,12 @@ export const WORDPRESS_MIGRATION_ITEM = z
       .min(1)
       .max(MAX_MIGRATION_MISSING)
       .optional(),
+    resolved: z.array(z.enum(MIGRATION_CLEANUPS)).min(1).max(MIGRATION_CLEANUPS.length).optional(),
     unverifiedAddress: z.literal(true).optional()
   })
-  .strict();
+  .strict()
+  .refine((i) => new Set(i.resolved).size === (i.resolved?.length ?? 0), 'What is resolved is named once.')
+  .refine((i) => !i.resolved?.some((what) => !i[what]), 'Only what an import could not bring is resolved.');
 
 /** One address of a batch. */
 export const WORDPRESS_MIGRATION_URL = z
@@ -204,7 +243,8 @@ export const WORDPRESS_MIGRATION_URL = z
     to: z.string().min(1).max(4096).optional(),
     pending: z.literal(true).optional(),
     reason: z.string().min(1).max(MAX_MIGRATION_REASON).optional(),
-    title: z.string().min(1).max(MAX_MIGRATION_TITLE).optional()
+    title: z.string().min(1).max(MAX_MIGRATION_TITLE).optional(),
+    contested: z.literal(true).optional()
   })
   .strict()
   .refine((u) => u.status !== 'unmapped' || !u.pending, 'An address that is not kept waits for nothing.')
@@ -265,4 +305,72 @@ export function wordpressMigrationDocProblem(doc: unknown): string | null {
 export function withMigrationBatch(state: ProjectState, batch: WordpressMigrationBatch): void {
   const was = state.wordpressMigration;
   state.wordpressMigration = { schemaVersion: was?.schemaVersion ?? SCHEMA_VERSION, batches: [...(was?.batches ?? []), batch] };
+}
+
+/**
+ * Each post and page the inventory names, as the latest import to bring it left it: an update puts the source's text
+ * over the one here, so what an earlier import of the same item could not bring is the later one's to say (an import
+ * carries on what it leaves as it was: main/posts-import/wordpress-migration). The same item is the same key of the
+ * same site: two sites' front pages can both have gone into Home. An entry is only ever the one item, whose key can be its
+ * place in an export that gives its posts no IDs. In the order the imports first brought them.
+ */
+export function latestMigrationItems(
+  doc: WordpressMigrationDoc | undefined
+): Map<string, { batchId: string; item: WordpressMigrationItem }> {
+  const latest = new Map<string, { batchId: string; item: WordpressMigrationItem }>();
+  for (const batch of doc?.batches ?? [])
+    for (const item of batch.items) latest.set(migrationItemId(batch.site, item), { batchId: batch.id, item });
+  return latest;
+}
+
+/** What tells one imported item from another across imports (latestMigrationItems). */
+export const migrationItemId = (site: string | undefined, { key, target }: Pick<WordpressMigrationItem, 'key' | 'target'>): string =>
+  JSON.stringify(target.kind === 'page' ? [site ?? '', key, target.pageId] : [target.entryId]);
+
+/** One thing to put right of an imported post or page: its shortcodes, or its pictures and files (#5797). */
+export interface MigrationCleanupRow {
+  /** The batch and item it is of, as `wordpressMigration.resolve` names them. */
+  batchId: string;
+  key: string;
+  what: MigrationCleanup;
+  /** The page or entry as the project has it now, in the collection it is in now. */
+  target: MigrationItemTarget;
+  title: string;
+  shortcodes: string[];
+  missing: NonNullable<WordpressMigrationItem['missing']>;
+  resolved: boolean;
+}
+
+/**
+ * What the WordPress imports could not bring and the author is to put right, for each post and page still in the
+ * project: empty for an import that brought everything, and for a project with none.
+ */
+export function migrationCleanup(state: Pick<ProjectState, 'wordpressMigration' | 'pages' | 'collections'>): MigrationCleanupRow[] {
+  const rows: MigrationCleanupRow[] = [];
+  for (const { batchId, item } of latestMigrationItems(state.wordpressMigration).values()) {
+    if (!item.shortcodes && !item.missing) continue;
+    const at = targetNow(state, item.target);
+    if (!at) continue;
+    for (const what of MIGRATION_CLEANUPS)
+      if (item[what])
+        rows.push({
+          batchId,
+          key: item.key,
+          what,
+          ...at,
+          shortcodes: what === 'shortcodes' ? item.shortcodes! : [],
+          missing: what === 'missing' ? item.missing! : [],
+          resolved: !!item.resolved?.includes(what)
+        });
+  }
+  return rows;
+}
+
+function targetNow(
+  state: Pick<ProjectState, 'pages' | 'collections'>,
+  target: MigrationItemTarget
+): Pick<MigrationCleanupRow, 'target' | 'title'> | null {
+  if (target.kind === 'page') return Object.hasOwn(state.pages, target.pageId) ? { target, title: state.pages[target.pageId].title } : null;
+  const found = findEntry(state, target.entryId);
+  return found ? { target: { ...target, collectionId: found.collection.settings.id }, title: found.entry.title } : null;
 }

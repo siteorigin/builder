@@ -263,7 +263,10 @@ describe('WordPress menus planned into the project (#3706)', () => {
     const state = fresh();
     const plan = planPostImport(state, await source(state), '2026-12-06', { check: false });
     const [main] = checkPlan(state, plan);
-    const ops = [...planOperations(selectPlan(plan, 'skip'), new Map()), ...menuOperations(state, { header: main.rows.header })];
+    const ops = [
+      ...planOperations(selectPlan(plan, 'skip'), new Map()),
+      ...menuOperations(state, [{ part: 'header', rows: main.rows.header! }])
+    ];
     const after = applyOperations(state, ops).state;
     expect((headerMenu(after)!.node.props.links as Array<{ label: string }>).map((l) => l.label)).toEqual([
       'Home',

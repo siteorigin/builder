@@ -29,7 +29,8 @@ const PHOTO =
 const HARNESS = [
   '<script>',
   "\timport Action from '../lib/siteorigin/runtime/Action.svelte';",
-  `\tconst photos = ${JSON.stringify([
+  // A test may set its own photos on the window before the harness starts.
+  `\tconst photos = window.harnessPhotos ?? ${JSON.stringify([
     { src: '/images/first.jpg', alt: 'The kitchen', caption: FIRST },
     { src: '/images/second.jpg', alt: 'The hallway', caption: SECOND }
   ])};`,
@@ -110,7 +111,11 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
   });
 
   /** The two photos on a phone, with console warnings and errors, and uncaught errors, collected. */
-  async function open(fontSize = 16, viewport = { width: 320, height: 568 }): Promise<{ page: Page; problems: string[] }> {
+  async function open(
+    fontSize = 16,
+    viewport = { width: 320, height: 568 },
+    photos?: { src: string; alt: string; caption: string }[]
+  ): Promise<{ page: Page; problems: string[] }> {
     const page = await browser.newPage();
     // The browser's own default text size, as a visitor sets it in Chromium's settings.
     if (fontSize !== 16) await (await page.context().newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fontSize } });
@@ -132,6 +137,7 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
     await page.goto(`${ORIGIN}/`);
     await page.addScriptTag({ url: '/app.js', type: 'module' });
     await page.waitForFunction('typeof window.startHarness === "function"');
+    if (photos) await page.evaluate(`window.harnessPhotos = ${JSON.stringify(photos)}`);
     await page.evaluate('window.startHarness()');
     await page.waitForSelector('a.so-action--image');
     return { page, problems };
@@ -230,7 +236,10 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
       await expect.poll(async () => (await captionOf(page)).top).toBeGreaterThan(0);
       // A tall window fits the whole caption: no extra stop.
       await page.setViewportSize({ width: 1200, height: 3000 });
-      await expect.poll(tab).toBe(null);
+      await expect.poll(tab).toBe('-1');
+      await page.locator('.so-viewer__close').focus();
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`document.activeElement?.classList.contains('so-viewer__step')`)).toBe(true);
       expect(problems).toEqual([]);
     } finally {
       await page.close();
@@ -269,6 +278,62 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
       await page.close();
     }
   });
+  /** A caption to read on a phone, then two that fit. */
+  const MIXED = [
+    { src: '/images/first.jpg', alt: 'The kitchen', caption: FIRST },
+    { src: '/images/second.jpg', alt: 'The hallway', caption: 'Second photo.' },
+    { src: '/images/third.jpg', alt: 'The attic', caption: 'Third photo.' }
+  ];
+  /** Opens the first photo and reads its caption to the end from the keyboard. */
+  const readFirstByKeyboard = async (page: Page) => {
+    await page.locator('a.so-action--image').first().focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('dialog.so-viewer[open]');
+    await expect.poll(() => page.locator('.so-viewer__caption').getAttribute('tabindex')).toBe('0');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('End');
+    await expect.poll(async () => (await captionOf(page)).top).toBeGreaterThan(0);
+  };
+  const focused = (page: Page) => page.evaluate(`document.activeElement?.className ?? ''`) as Promise<string>;
+
+  it('keeps focus and the arrow keys when the next photo’s caption needs no scrolling (#6497)', async () => {
+    const { page, problems } = await open(16, undefined, MIXED);
+    try {
+      await readFirstByKeyboard(page);
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => page.locator('.so-viewer__caption').getAttribute('tabindex')).not.toBe('0');
+      expect(await focused(page)).toContain('so-viewer__caption');
+      expect(await page.locator('.so-viewer__caption').getAttribute('tabindex')).toBe('-1');
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(async () => (await captionOf(page)).start).toBe('Third photo.');
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(async () => (await captionOf(page)).start).toBe('Second photo.');
+      expect(await focused(page)).toContain('so-viewer__caption');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps focus and the arrow keys when a wider window fits the caption being read (#6497)', async () => {
+    const { page, problems } = await open(16, undefined, MIXED);
+    try {
+      await readFirstByKeyboard(page);
+      await page.setViewportSize({ width: 1200, height: 3000 });
+      await expect.poll(() => page.locator('.so-viewer__caption').getAttribute('tabindex')).not.toBe('0');
+      expect(await focused(page)).toContain('so-viewer__caption');
+      expect(await page.locator('.so-viewer__caption').getAttribute('tabindex')).toBe('-1');
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(async () => (await captionOf(page)).start).toBe('Second photo.');
+      expect(await focused(page)).toContain('so-viewer__caption');
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(async () => (await captionOf(page)).start).toBe('First photo. ');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   /** Where the open viewer's parts sit, and how far it can pan sideways. */
   const layoutOf = (page: Page) =>
     page.evaluate(`(() => {

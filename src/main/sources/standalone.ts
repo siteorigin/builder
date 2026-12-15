@@ -37,6 +37,7 @@ import {
   MIN_SECRET_LENGTH,
   secretEnvName,
   sourceReadSecretNames,
+  withdrawalMessage,
   writeSecretName
 } from '@shared/sources';
 import { newId } from '@shared/ids';
@@ -60,7 +61,7 @@ import {
   sourceRequest,
   syncPreflight
 } from './sync';
-import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from './reconcile';
+import { emptyWithdrawal, knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations } from './reconcile';
 import { redactSecrets } from './redact';
 import { formatRefusal } from '@shared/format';
 import type { SyncImage, SyncReply, SyncRequest } from './protocol';
@@ -447,9 +448,14 @@ async function libraryImage(
   return { record, ...(there ? {} : { file: { rel: file, data: buf } }) };
 }
 
+/** How a run of `npm run sync` is told a source may be empty (#6231): `--allow-empty=<source ID>`, once for each. */
+const ALLOW_EMPTY_FLAG = '--allow-empty=';
+
 export interface SyncCliOptions {
   env: Readonly<Record<string, string | undefined>>;
   runner: SyncRunner;
+  /** The sources that may send no records and have every entry they brought withdrawn (#6231), by ID. */
+  allowEmpty?: ReadonlySet<string>;
   now?: () => Date;
   log?: (line: string) => void;
 }
@@ -545,6 +551,13 @@ async function syncSources(
     const refused = syncPreflight(state, source, result.records, now, values, missing);
     if (refused) throw say(refused === SECRET_IN_RECORDS ? `${SECRET_IN_RECORDS}.` : refused);
     const plan = planSourceSync(state, source, result.records, now, missing);
+    // Nobody is there to ask (#6231), so the last good sync's entries stay, and the run fails rather than let a build
+    // go out without them.
+    const withdrawal = opts.allowEmpty?.has(source.id) ? null : emptyWithdrawal(plan, state, source, result.records);
+    if (withdrawal)
+      throw new SyncCliError(
+        `${withdrawalMessage(source.name, withdrawal, state.collections[plan.collectionId].settings.name)} If its records are gone on purpose, run it again with ${ALLOW_EMPTY_FLAG}${source.id} (npm run sync -- ${ALLOW_EMPTY_FLAG}${source.id}).`
+      );
     // Said on every sync until the source's text is put right, whether or not it changed anything.
     const { droppedLinks } = droppedLinksOf(result, values);
     if (droppedLinks) log(`${source.name}: ${droppedLinksText(droppedLinks)}`);
@@ -1105,10 +1118,12 @@ export async function readSyncTheme(dir: string): Promise<ThemePack | undefined>
 }
 
 /**
- * `node scripts/sync-sources.mjs [project folder]`, or `node scripts/sync-sources.mjs --due [publication folder]` to
+ * `node scripts/sync-sources.mjs [project folder] [--allow-empty=<source ID>]`, or `node scripts/sync-sources.mjs --due [publication folder]` to
  * publish the scheduled entries whose time has come (#5510, publishDue).
  */
-export async function cli(argv: readonly string[], script: string): Promise<number> {
+export async function cli(args: readonly string[], script: string): Promise<number> {
+  const argv = args.filter((a) => !a.startsWith(ALLOW_EMPTY_FLAG));
+  const allowEmpty = new Set(args.filter((a) => a.startsWith(ALLOW_EMPTY_FLAG)).map((a) => a.slice(ALLOW_EMPTY_FLAG.length)));
   const due = argv[0] === DUE_FLAG;
   const dir = resolve((due ? argv[1] : argv[0]) ?? process.cwd());
   try {
@@ -1126,7 +1141,7 @@ export async function cli(argv: readonly string[], script: string): Promise<numb
   }
   try {
     if (due) await publishDue(dir, { log: (line) => console.log(line) });
-    else await syncProject(dir, { env: process.env, runner: childRunner(script), log: (line) => console.log(line) });
+    else await syncProject(dir, { env: process.env, runner: childRunner(script), allowEmpty, log: (line) => console.log(line) });
     return 0;
   } catch (e) {
     console.error(

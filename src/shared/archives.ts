@@ -33,7 +33,7 @@ import {
 } from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries, datedArchiveEntries } from './archive-sort';
-import { validateRoute, validateSegment } from './routes';
+import { addressKey, validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
 import { builtInVisitorText, visitorTextFor, type VisitorText } from './visitor-text';
@@ -123,6 +123,26 @@ export function authorArchiveTail(prefix: string, route: string): { slug: string
 }
 
 /**
+ * The slugs a kept old address still names as an author's archive in one of the site's collections
+ * (`author/ana/`, or a later page of it): a link someone has to whoever had it. A new author given no address is
+ * never given one of these (freeAuthorSlug, #6513); one asked for by name is.
+ */
+export function redirectedAuthorSlugs(state: Pick<ProjectState, 'site' | 'collections'>): Set<string> {
+  const slugs = new Set<string>();
+  const prefixes = Object.values(state.collections).flatMap((c) =>
+    typeof c?.settings.route === 'string' ? [addressKey(c.settings.route)] : []
+  );
+  for (const r of state.site.redirects ?? []) {
+    if (typeof r?.from !== 'string') continue;
+    for (const prefix of prefixes) {
+      const at = authorArchiveTail(prefix, addressKey(r.from));
+      if (at) slugs.add(at.slug);
+    }
+  }
+  return slugs;
+}
+
+/**
  * The term ID and page number an address of a term's archive in grouping `taxonomy` under `prefix` names
  * (`tag/reading/page/2/`), or null for any other (#5734). Only a later page as an archive numbers one.
  */
@@ -145,6 +165,34 @@ export function isTermArchiveAddress(prefix: string, route: string, folders: rea
   if (tail === null) return false;
   const folder = /^([a-z0-9-]+)\//.exec(tail.toLowerCase())?.[1];
   return folder !== undefined && folder !== 'page' && folder !== AUTHOR_ARCHIVE_FOLDER;
+}
+
+/**
+ * Whether `route` is a later page (from 2, as the archive numbers one) of the index or of an author's archive of a
+ * collection at `prefix`: one a series gives up when the collection lists more entries a page, and has again when it
+ * lists fewer (#6384).
+ */
+export function isLaterArchivePage(prefix: string, route: string): boolean {
+  return isLaterIndexPage(prefix, route) || (authorArchiveTail(prefix, route)?.page ?? 1) > 1;
+}
+
+/** Whether `route` is a later page (from 2, as the archive numbers one) of the index of a collection at `prefix`. */
+export function isLaterIndexPage(prefix: string, route: string): boolean {
+  return (
+    route.toLowerCase().startsWith(prefix.toLowerCase()) &&
+    /^page\/(?:[2-9]|[1-9]\d{1,8})\/$/.test(route.slice(prefix.length).toLowerCase())
+  );
+}
+
+/**
+ * Whether `route` is an address of a collection at `prefix` with these archive `folders` that its archive may give up
+ * and an owner may keep working by hand while no archive page is there: a term's archive page, or a later page of the
+ * index or an author's archive (#5734, #6384).
+ */
+export function isRetiringArchiveAddress(prefix: string, route: string, folders: readonly string[]): boolean {
+  return (
+    isTermArchiveAddress(prefix, route, folders) || (archivePathTail(prefix, route, folders) !== null && isLaterArchivePage(prefix, route))
+  );
 }
 
 /**

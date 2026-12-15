@@ -129,7 +129,7 @@ async function site(opts: { url?: string; name?: string } = {}) {
   const c = new Controller(() => null);
   const sent: unknown[] = [];
   c.send = (channel: string, payload?: unknown) => void sent.push([channel, payload]);
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   c.pageCheck = async () => ({ status: 'working' });
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
@@ -820,7 +820,7 @@ describe('publishing to the author’s own web server', () => {
     await at.c.close();
     const c = new Controller(() => null);
     c.send = () => undefined;
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     c.pageCheck = async () => ({ status: 'working' });
     controllers.push(c);
     expect((await c.trustAndOpen(copy)).ok).toBe(true);

@@ -18,6 +18,7 @@ import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const ORIGIN = 'https://site.test';
 /** Two frames, or a tenth of a second where a headless engine holds frames back. */
@@ -48,7 +49,7 @@ function exportedSite(showSearch: boolean, search: 'page' | 'footer' | 'none' = 
 
 const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
-  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), data: {} };',
+  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), data: {} }; ' + IDLE_STATE,
   '\0$app/navigation':
     'export function afterNavigate() {} export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}'
 };

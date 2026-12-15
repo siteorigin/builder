@@ -144,14 +144,15 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
   const all = new Map([
     ...files,
     ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
-    // Replacing the page's address changes it and counts itself (#1895).
+    // Replacing the page's address changes it a moment later, as SvelteKit does once it has found the address's route,
+    // and counts itself (#1895); what hears each navigation is kept for a test to tell of a link.
     [
       'app/navigation.js',
-      'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'
+      'export const beforeNavigate = () => {}; export const afterNavigate = (fn) => (window.navigated ??= []).push(fn); export const onNavigate = () => {}; export const replaceState = async (url) => { await new Promise((done) => setTimeout(done, 20)); history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'
     ],
     ['app/state.js', APP_STATE]
   ]);
-  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
+  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -202,11 +203,18 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
   let css: string;
   const built = new Map<string, { ssr: { head: string; body: string }; chunks: Map<string, string> }>();
   let homeRoute: string;
+  /** What the address calls each of Home's listings. */
+  let names: { team: string; loop: string };
 
   beforeAll(async () => {
     const s = site();
     const files = generateProject(publishedState(s));
     homeRoute = pageFile(s.pages[s.site.homePageId]);
+    const nodes = Object.values(s.pages[s.site.homePageId].nodes);
+    names = {
+      team: `${nodes.find((n) => n.kind === 'instance' && n.listSources?.people)!.id}-people`,
+      loop: nodes.find((n) => n.kind === 'repeat')!.id
+    };
     const scoped = [
       homeRoute,
       INDEX,
@@ -229,7 +237,7 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
   });
 
   /** A page, hydrated; `requests` is every file it asked for. */
-  async function open(route: string): Promise<{ page: Page; problems: string[]; requests: string[] }> {
+  async function open(route: string, search = ''): Promise<{ page: Page; problems: string[]; requests: string[] }> {
     const { ssr, chunks } = built.get(route)!;
     const page = await browser.newPage();
     const problems: string[] = [];
@@ -249,7 +257,7 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       return route.fulfill({ status: 404, body: '' });
     });
     await page.setViewportSize({ width: 1100, height: 900 });
-    await page.goto(`${ORIGIN}/`);
+    await page.goto(`${ORIGIN}/${search}`);
     await expect.poll(() => page.locator('.so-browse fieldset').first().isDisabled()).toBe(false);
     return { page, problems, requests };
   }
@@ -275,6 +283,7 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect(people()).resolves.toEqual([]);
       await expect(loop()).resolves.toEqual(['Dune House', 'Café Corner', 'Orchard Farm']);
       await expect(dearest.getByRole('status').innerText()).resolves.toBe('');
+      await expect.poll(() => new URL(page.url()).search).toBe(`?browse-${names.team}.q=orchard`);
       // The other listing filters and sorts its own three, leaving the team's search as it is.
       await dearest.getByRole('combobox', { name: 'Garden' }).selectOption({ label: 'Yes' });
       await expect.poll(() => loop()).toEqual(['Dune House', 'Orchard Farm']);
@@ -289,9 +298,12 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect(dearest.getByRole('group', { name: 'Region' }).getByRole('checkbox').count()).resolves.toBe(2);
       await team.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Highest first' });
       await expect.poll(() => people()).toEqual(['Dune House', 'Café Corner', 'Cliff Cottage']);
-      // A page may hold several listings, so none puts its view in the page's address, as an index does (#1895).
-      expect(page.url()).toBe(`${ORIGIN}/`);
-      expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      // The address holds each listing's view under its own name (#6490).
+      await expect
+        .poll(() => new URL(page.url()).search)
+        .toBe(
+          `?browse-${names.loop}.field.garden=yes&browse-${names.loop}.sort=field.price%3Aasc&browse-${names.team}.sort=field.price%3Adesc`
+        );
       // Each shows every match at once, and nothing else was ever fetched: the entries came with the page.
       expect(await page.getByRole('button', { name: 'Show more' }).count()).toBe(0);
       expect(requests.filter((r) => r.endsWith('.js') && r !== '/app.js')).toEqual([]);
@@ -299,6 +311,96 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       expect(problems).toEqual([]);
     } finally {
       await page.close();
+    }
+  });
+
+  it('shares what a visitor chose in each listing of a page with whoever opens its address (#6490)', async () => {
+    // What each listing shows: the elements its controls are placed above.
+    const rows = (page: Page) =>
+      page.evaluate(
+        `['.team__name', 'h2'].map((s, n) => [...document.querySelectorAll('.so-browse')[n].parentElement.nextElementSibling.querySelectorAll(s)].map((e) => e.textContent.trim()))`
+      );
+    const written = [
+      ['Café Corner', 'Cliff Cottage', 'Dune House'],
+      ['Dune House', 'Café Corner', 'Orchard Farm']
+    ];
+    const search = (page: Page) => new URL(page.url()).search;
+    const sender = await open(homeRoute, '?ref=neighbourhood#homes');
+    let reader: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      await expect(rows(sender.page)).resolves.toEqual(written);
+      const entries = await sender.page.evaluate('history.length');
+      const forms = sender.page.getByRole('search', { name: 'Browse Homes' });
+      const box = forms.nth(0).getByRole('searchbox', { name: 'Search' });
+      await box.fill('c');
+      await box.press('Enter');
+      // At once in the other: neither's change of the address undoes the other's.
+      await forms.nth(1).getByRole('combobox', { name: 'Garden' }).selectOption({ label: 'Yes' });
+      const garden = `browse-${names.loop}.field.garden=yes`;
+      await expect
+        .poll(() => search(sender.page).split('&').sort())
+        .toEqual([garden, `browse-${names.team}.q=c`, '?ref=neighbourhood'].sort());
+      const price = forms.nth(1).getByRole('group', { name: 'Price' });
+      await price.getByRole('spinbutton', { name: 'Minimum' }).fill('500000');
+      await forms.nth(0).getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Highest first' });
+      await expect.poll(() => search(sender.page)).toContain(`browse-${names.loop}.field.price.min=500000`);
+      await expect.poll(() => search(sender.page)).toContain(`browse-${names.team}.sort=field.price%3Adesc`);
+      const chosen = [
+        ['Dune House', 'Café Corner', 'Cliff Cottage'],
+        ['Dune House', 'Orchard Farm']
+      ];
+      await expect.poll(() => rows(sender.page)).toEqual(chosen);
+      expect(new URL(sender.page.url()).hash).toBe('#homes');
+      expect(await sender.page.evaluate('history.length')).toBe(entries);
+
+      // In a browser of their own: the same controls, entries and order in each, and nothing of the address changed.
+      const shared = search(sender.page);
+      reader = await open(homeRoute, shared);
+      await expect.poll(() => rows(reader!.page)).toEqual(chosen);
+      const theirs = reader.page.getByRole('search', { name: 'Browse Homes' });
+      expect(await theirs.nth(0).getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('c');
+      expect(await theirs.nth(1).getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('');
+      expect(await theirs.nth(1).getByRole('combobox', { name: 'Garden' }).locator('option:checked').innerText()).toBe('Yes');
+      expect(search(reader.page)).toBe(shared);
+      expect(await reader.page.evaluate('window.addressWrites ?? 0')).toBe(0);
+
+      // A link to a part of the page names no view: each listing keeps its own, and the address goes on naming both.
+      const follow = (to: string, type: string) =>
+        reader!.page.evaluate(
+          `history.pushState(null, '', ${JSON.stringify(to)}); window.navigated.forEach((fn) => fn({ type: ${JSON.stringify(type)}, shallow: false }))`
+        );
+      await follow('/?ref=menu#contact', 'link');
+      await expect.poll(() => search(reader!.page).split('&').sort()).toEqual(shared.replace('neighbourhood', 'menu').split('&').sort());
+      await expect(rows(reader.page)).resolves.toEqual(chosen);
+      expect(new URL(reader.page.url()).hash).toBe('#contact');
+      // One that names a view of one of them shows it there, the other staying; Back follows the address alone.
+      await follow(`/?browse-${names.team}.q=dune`, 'link');
+      await expect.poll(() => rows(reader!.page)).toEqual([['Dune House'], chosen[1]]);
+      await expect.poll(() => search(reader!.page)).toContain(garden);
+      await follow('/', 'popstate');
+      await expect.poll(() => rows(reader!.page)).toEqual(written);
+
+      // Back to an address left before it named the view: what the history entry kept is put back, the same a list of
+      // the header or footer still showed, and the address names it.
+      await theirs.nth(0).getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Highest first' });
+      await expect.poll(() => search(reader!.page)).toBe(`?browse-${names.team}.sort=field.price%3Adesc`);
+      await reader.page.evaluate(
+        `{ const kept = window.browseHistory.capture(); history.replaceState(null, '', '/'); window.navigated.forEach((fn) => fn({ type: 'popstate', shallow: false })); window.browseHistory.restore(kept); }`
+      );
+      await expect.poll(() => search(reader!.page)).toBe(`?browse-${names.team}.sort=field.price%3Adesc`);
+      await expect(rows(reader.page)).resolves.toEqual([chosen[0], written[1]]);
+
+      // Clearing one leaves the other's part of the address, and the rest of it, as they were.
+      await forms.nth(0).getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => search(sender.page)).toBe(`?ref=neighbourhood&${garden}&browse-${names.loop}.field.price.min=500000`);
+      await forms.nth(1).getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => search(sender.page)).toBe('?ref=neighbourhood');
+      await expect.poll(() => rows(sender.page)).toEqual(written);
+      expect(sender.problems).toEqual([]);
+      expect(reader.problems).toEqual([]);
+    } finally {
+      await sender.page.close();
+      await reader?.page.close();
     }
   });
 
@@ -379,6 +481,11 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House']);
       // The index's address names the view, as the ready-made cards' does (#1895).
       await expect.poll(() => new URL(page.url()).search).toBe('?browse.terms.region=north');
+      // Printed, the line stays with the heading while the band holding the button is left out (#6526).
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.getByText('3 of 4 matches shown').isVisible()).toBe(true);
+      expect(await page.locator('.so-browse__more-band').isVisible()).toBe(false);
+      await page.emulateMedia({ media: 'screen' });
       await page.getByRole('button', { name: 'Show more' }).click();
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House', 'Cliff Cottage']);
       await expect(page.evaluate('document.activeElement.textContent')).resolves.toBe('Cliff Cottage');

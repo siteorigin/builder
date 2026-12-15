@@ -9,6 +9,8 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import type { EditOperation } from '@shared/ops';
 import type { LinkValue } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -197,5 +199,39 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await option.click();
     await expect.poll(writes).toEqual([{ type: 'page', target: draft }]);
     expect(await button.getAttribute('aria-label')).toBe(`Profile page: ${title}, Draft, ${route}`);
+  });
+
+  it('offers the sections of an entry and of its page’s layout, keeps the query, and says when one is gone (#6187)', async () => {
+    const post = (entryId: string, title: string, body: unknown) => ({
+      type: 'entry.create',
+      collectionId: 'news',
+      entryId,
+      title,
+      draft: false,
+      body
+    });
+    const state = applyOperations(createStarterState('blank', 'Studio', false), [
+      { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+      post('en_first', 'First', [
+        { type: 'h2', id: 'plans', spans: [{ text: 'Plans' }] },
+        { type: 'p', spans: [{ text: 'Said ' }, { text: 'a note', id: 'fn-1' }] }
+      ]),
+      post('en_second', 'Second', [])
+    ] as EditOperation[]).state;
+    Object.values(state.collections.news.settings.template!.nodes)[0].anchor = 'contact';
+    const saved: LinkValue = { type: 'entry', target: 'en_first', anchor: 'gone', query: '?x=1' };
+    await open(saved, undefined, state);
+    const section = page.getByRole('combobox', { name: 'Profile section of the entry' });
+    expect(await section.locator('option').allInnerTexts()).toEqual(['Top of page', '#gone (not found)', 'Plans', 'a note', '#contact']);
+    expect(await page.locator('.field-error').innerText()).toContain('“#gone” isn’t in the text of “First”');
+    await section.selectOption('contact');
+    await expect.poll(writes).toEqual([{ ...saved, anchor: 'contact' }]);
+    expect(await page.locator('.field-error').count()).toBe(0);
+    await section.selectOption('');
+    await expect.poll(async () => (await writes()).at(-1)).toEqual({ type: 'entry', target: 'en_first', query: '?x=1' });
+    await section.selectOption('fn-1');
+    // Another entry is another page: the section and the query were the old one's.
+    await page.getByRole('combobox', { name: 'Profile entry' }).selectOption('en_second');
+    await expect.poll(async () => (await writes()).at(-1)).toEqual({ type: 'entry', target: 'en_second' });
   });
 });

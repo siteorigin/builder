@@ -1,3 +1,6 @@
+import type { NodeTree, ProjectState, StarterContact } from './types';
+import { dialString } from './contact-links';
+
 /**
  * The contact details the catalogue's sections start with (Contact details, the shared footer). They are fictional:
  * a website that still shows them sends visitors' enquiries nowhere, so the export reviews them before publishing.
@@ -48,4 +51,84 @@ export const SAMPLE_PATTERNS: Record<SampleContactKind, RegExp> = {
  */
 export function holdsSampleContact(text: string): boolean {
   return Object.values(SAMPLE_PATTERNS).some((re) => new RegExp(re.source, re.flags.replace('g', '')).test(text));
+}
+
+/** Whether a number dials the catalogue's sample: its digits, as a telephone link sends them, with or without the leading +. */
+export const dialsSample = (t: string): boolean => {
+  const dial = t.replace(/[^+\d]/g, '');
+  return dial === SAMPLE_CONTACT.phoneDial || dial === SAMPLE_CONTACT.phoneDial.replace(/^\+/, '');
+};
+
+/** The recipients an email link's destination sends to before its query (`a@x.com,b@y.com?subject=…`), as written. */
+export function linkRecipients(target: string): Array<{ address: string; start: number; end: number }> {
+  const to = target.split('?')[0];
+  const out: Array<{ address: string; start: number; end: number }> = [];
+  for (const m of to.matchAll(/[^,]+/g)) {
+    const lead = m[0].length - m[0].trimStart().length;
+    const address = m[0].trim();
+    if (address) out.push({ address, start: (m.index ?? 0) + lead, end: (m.index ?? 0) + lead + address.length });
+  }
+  return out;
+}
+
+/** The addresses an email link's query copies in (`?cc=…&bcc=…`), in lower case. */
+export function copiedRecipients(target: string): string[] {
+  const q = target.indexOf('?');
+  if (q < 0) return [];
+  const out: string[] = [];
+  for (const pair of target.slice(q + 1).split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq < 0 || !/^(cc|bcc|to)$/i.test(pair.slice(0, eq))) continue;
+    let v = pair.slice(eq + 1);
+    try {
+      v = decodeURIComponent(v);
+    } catch {
+      // Left as written.
+    }
+    for (const a of v.split(',')) if (a.trim()) out.push(a.trim().toLowerCase());
+  }
+  return out;
+}
+
+/** Every email and telephone link destination in a value, however deep (a list item's, a rich text span's). */
+function eachContactLink(v: unknown, found: (type: 'email' | 'tel', target: string) => void): void {
+  if (Array.isArray(v)) {
+    for (const x of v) eachContactLink(x, found);
+    return;
+  }
+  if (!v || typeof v !== 'object') return;
+  const o = v as Record<string, unknown>;
+  if ((o.type === 'email' || o.type === 'tel') && typeof o.target === 'string') found(o.type, o.target);
+  for (const x of Object.values(o)) if (x && typeof x === 'object') eachContactLink(x, found);
+}
+
+/**
+ * The email and phone links a site kit wrote into a new site's pages and its shared header and footer (#6416), besides
+ * the catalogue's own samples, which are reviewed by themselves: each address once in lower case (a recipient copied in
+ * too), each number once by what it dials, as its first link writes it. Read from the site as the kit made it, before
+ * anyone changes it. `written` says whether the theme spells a destination out itself: one a placeholder made from the
+ * site's name ("hello@{siteName}.com") may be the business's own mailbox, so it is left out.
+ */
+export function starterContacts(state: ProjectState, written: (destination: string) => boolean = () => true): StarterContact[] {
+  const out: StarterContact[] = [];
+  const seen = new Set<string>();
+  const add = (c: StarterContact, key: string) => {
+    if (seen.has(key) || !written(c.value)) return;
+    seen.add(key);
+    out.push(c);
+  };
+  const trees: NodeTree[] = [...Object.values(state.pages), state.site.shell.header, state.site.shell.footer];
+  for (const t of trees)
+    // The whole node: a section's properties, and an element's own link and text.
+    for (const node of Object.values(t?.nodes ?? {}))
+      eachContactLink(node, (type, target) => {
+        if (type === 'email') {
+          for (const value of [...linkRecipients(target).map((r) => r.address.toLowerCase()), ...copiedRecipients(target)])
+            if (value.includes('@') && value !== SAMPLE_CONTACT.email) add({ kind: 'email', value }, `email:${value}`);
+          return;
+        }
+        const dial = dialString(target);
+        if (dial.replace(/\D/g, '').length >= 3 && !dialsSample(dial)) add({ kind: 'phone', value: target.trim() }, `phone:${dial}`);
+      });
+  return out;
 }

@@ -12,6 +12,7 @@ import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
 import { ENTRY_TEXT_LIMITS, TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
+import { isArticleAddress } from '@shared/source-links';
 import { creditKey, creditTextProblem, MAX_ENTRY_AUTHORS } from '@shared/authors';
 import type { Validators } from './transport';
 import { createHash } from 'node:crypto';
@@ -66,6 +67,11 @@ export interface NormalizedRecord {
   /** Custom field values by field name; an image field's is a SourceImageRef, and a list field's its rows (ListItem), each picture cell's a SourceImageRef. */
   values?: Record<string, unknown>;
   body?: RichText;
+  /**
+   * The web address of its own page on the source's site, which the source's links to it go to (see EntrySource.address,
+   * #6187). Absent: it has none, or none that can be kept.
+   */
+  address?: string;
 }
 
 /** A record's search settings, as an entry keeps them: its search title, description and canonical address, and noindex. */
@@ -960,6 +966,7 @@ export function recordProblem(r: unknown, fields: FieldKinds = {}): string | nul
   if (o.values !== undefined && (!o.values || typeof o.values !== 'object' || Array.isArray(o.values)))
     return 'a record has field values that are damaged';
   if (o.body !== undefined && !Array.isArray(o.body)) return 'a record has text that is damaged';
+  if (o.address !== undefined && !isArticleAddress(o.address)) return 'a record’s address is not a whole web address';
   // A picture in a record's text is one the source has, at its address: never the project's own library image.
   const ownPicture = (blocks: unknown) =>
     Array.isArray(blocks) &&
@@ -1006,6 +1013,7 @@ const RECORD_KEYS = new Set([
   'updatedAt',
   'draft',
   'authors',
+  'address',
   'excerpt',
   'featuredImage',
   'terms',

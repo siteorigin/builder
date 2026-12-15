@@ -79,7 +79,8 @@ import {
   generateProject,
   redirectFile
 } from '@generator/index';
-import { siteEntries, isDraftEntry, scheduleClock } from '@shared/collections';
+import { siteEntries, isDraftEntry, scheduleClock, type SiteEntry } from '@shared/collections';
+import { projectDrafts, withheldEntries } from '@shared/export-summary';
 import { scheduleNow } from '@shared/generation-day';
 import { liveRedirects } from '@shared/redirects';
 import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
@@ -202,6 +203,8 @@ import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-po
 import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
+import { CODE_MARKERS_FILE } from './project/held-code-markers';
+import { SAMPLE_REVIEWS_FILE } from './project/held-sample-reviews';
 import { ownServerHook } from './project/server-hook';
 import {
   BUILD_FAILED_UNPLACED,
@@ -209,7 +212,8 @@ import {
   type ExportCheckedPage,
   type ExportLayoutTarget,
   type ExportNotesChoice,
-  type MissingAssetFiles
+  type MissingAssetFiles,
+  originalUnusable
 } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
@@ -376,7 +380,9 @@ const BRIEF_COPY_RE =
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
-  return BRIEF_COPY_RE.test(relative(root, p).split(sep).join('/'));
+  const rel = relative(root, p).split(sep).join('/');
+  // A cloud drive's conflict copy named for a computer (`brief-MOUNTAIN-PC.json`, #6446) is one too, told by a capital.
+  return BRIEF_COPY_RE.test(rel) || /[A-Z]/.test(/^siteorigin\/brief-([a-z0-9][a-z0-9-]*)\.json$/i.exec(rel)?.[1] ?? '');
 }
 
 /**
@@ -546,6 +552,8 @@ export function sourcePathKept(root: string, p: string): boolean {
   if (excludedTop(top) || excludedTop(conflictCopyOf(top)) || excludedTop(bracketedCopyOf(top)) || /\.tmp$/.test(p)) return false;
   // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
   if (rel.toLowerCase() === HANDOVER_MARKER) return false;
+  // So is the sample content its author reviewed (#6374), until an opening takes it in.
+  if (rel.split(sep).join('/').toLowerCase() === SAMPLE_REVIEWS_FILE) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
   if (rel.split(sep).some((part) => [part, conflictCopyOf(part)].some((name) => name?.toLowerCase() === '.wrangler'))) return false;
@@ -608,8 +616,15 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  * An export (#1391) passes `authoring: false`, once its drafts are left out of the generated files: there only what the
  * published site is built from names a file (the source, public files, project files and the sources' settings), never
  * the authoring documents, which carry the drafts, so a file only a draft names stays behind as it did before.
+ *
+ * There a file whose address a redirect takes (#6466) never stays, whatever names it: the redirect answers in its
+ * place, and its own rules name it. `live` is the website the copy is built as, the published site by default.
  */
-export async function leaveOutRetiredAssets(copy: string, state: ProjectState, opts: { authoring?: boolean } = {}): Promise<string[]> {
+export async function leaveOutRetiredAssets(
+  copy: string,
+  state: ProjectState,
+  opts: { authoring?: boolean; live?: ProjectState } = {}
+): Promise<string[]> {
   const library = libraryAssetFiles(state);
   // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied; the copies made
   // of it before it was edited are no one's, so it keeps none of them (its eight hash characters keep nothing).
@@ -660,7 +675,12 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
   )
     return [];
   try {
-    return await leaveOutRetired(copy, dir, listed, shared, opts.authoring ?? true);
+    const authoring = opts.authoring ?? true;
+    // Found as the export's check for a file at an old address finds one, then without case, as the folder may be spelled.
+    const redirected = new Set<string>();
+    for (const { from } of authoring ? [] : liveRedirects(opts.live ?? publishedState(state)))
+      if (fileAtAddress([join(copy, 'static')], from)) redirected.add(`static${from}`.toLowerCase());
+    return await leaveOutRetired(copy, dir, listed, shared, redirected, authoring);
   } finally {
     // Left open only to its owner, if at all: what the pass found, or why it failed, is what matters.
     if (closed) await fs.chmod(dir, mode).catch(() => undefined);
@@ -668,10 +688,35 @@ export async function leaveOutRetiredAssets(copy: string, state: ProjectState, o
 }
 
 /**
- * leaveOutRetiredAssets, once the copy's static/assets/ can be read: `listed` and `shared` are its library's files and
- * their hash characters, and `authoring` whether the authoring documents count.
+ * The project file as the retired-asset scan reads it (#6461): without the marks of what its starter made (its pages,
+ * parts and whole site, and the hash of each sample picture it gave), which are hashes, never files, and would keep
+ * a removed sample photo for the eight characters its name shares with its own hash. The rest of the file still counts;
+ * one that can't be read as a project file is read as it is, so it keeps whatever it names.
  */
-async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, shared: Set<string>, authoring: boolean): Promise<string[]> {
+function withoutStarterMarks(text: string): string {
+  try {
+    const doc = JSON.parse(text) as unknown;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return text;
+    const { starterPages: _pages, starterParts: _parts, starterSite: _site, ...rest } = doc as Record<string, unknown>;
+    return JSON.stringify(rest);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * leaveOutRetiredAssets, once the copy's static/assets/ can be read: `listed` and `shared` are its library's files and
+ * their hash characters, `redirected` the files (lowercased) whose addresses the website sends on, and `authoring` whether the authoring
+ * documents count.
+ */
+async function leaveOutRetired(
+  copy: string,
+  dir: string,
+  listed: Set<string>,
+  shared: Set<string>,
+  redirected: ReadonlySet<string>,
+  authoring: boolean
+): Promise<string[]> {
   const media = new Map<string, string>();
   const documents = new Set<string>();
   for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
@@ -689,15 +734,17 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
   const found = new Set<string>();
   const named = new NameMatcher([...documents].map((rel) => basename(rel)));
   const candidates = [...media.keys(), ...documents];
-  const kept = (rel: string) => (media.has(rel) ? found.has(media.get(rel)!) : named.whole(basename(rel)));
+  const kept = (rel: string) =>
+    !redirected.has(rel.toLowerCase()) && (media.has(rel) ? found.has(media.get(rel)!) : named.whole(basename(rel)));
   // What the copy carries, read as text: the files the website build reads, stylesheets and transforms it may be built
   // from, and files with no extension (`_redirects`).
   const searched = (name: string) => TEXT_FILE.test(name) || /\.(s[ac]ss|less|styl|xslt?)$/i.test(name) || !/.\.[^.]+$/.test(name);
   let unreadable = false;
   let done = false;
   const look = async (rel: string) => {
-    const text = await fs.readFile(join(copy, rel), 'utf8').catch(() => null);
-    if (text === null) return void (unreadable = true);
+    const raw = await fs.readFile(join(copy, rel), 'utf8').catch(() => null);
+    if (raw === null) return void (unreadable = true);
+    const text = rel === 'siteorigin.project.json' ? withoutStarterMarks(raw) : raw;
     for (const t of tokens) if (!found.has(t) && text.includes(t)) found.add(t);
     named.scan(text);
     done = candidates.every(kept);
@@ -1196,7 +1243,10 @@ export function heldDraftAssetsNote(state: ProjectState, files: readonly string[
   if (!files.length) return null;
   const byFile = assetsByFile(state);
   const names = [...new Set(files.map((f) => byFile.get(f)?.name ?? basename(f)))].sort((a, b) => a.localeCompare(b));
-  return `Files only drafts use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
+  const { pages, entries } = projectDrafts(state);
+  const { drafts, scheduled } = withheldEntries(entries);
+  const users = !scheduled.length ? 'drafts' : pages || drafts.length ? 'drafts and scheduled entries' : 'scheduled entries';
+  return `Files only ${users} use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
 }
 
 export interface MissingInExport {
@@ -1213,17 +1263,20 @@ export interface MissingInExport {
  * fallback typeface, so the export stops first and names it.
  */
 export async function missingWebsiteAssets(project: string, state: ProjectState): Promise<MissingInExport[]> {
-  const missing = await findMissingAssetFiles(project, state.assets.assets);
+  const missing = (await findMissingAssetFiles(project, state.assets.assets)).filter((m) => state.assets.assets[m.assetId]);
   if (!missing.length) return [];
   // A missing file the site names would fail the build. A missing original matters too when the site names only a
   // JPEG or PNG copy of it, since that copy's credits come from the original (a WebP or AVIF copy carries its own); a
-  // missing copy the site does not name does not.
+  // missing copy the site does not name does not. An original that is there but damaged or changed (#6386) matters
+  // when the site names any of the image's files: the author settles which picture it is before the site goes out.
   const credited = (f: unknown): f is string => typeof f === 'string' && /\.(jpg|png)$/.test(f);
   const asked = (m: MissingAssetFiles) => {
     const asset = state.assets.assets[m.assetId];
     return {
-      direct: [...(m.original ? [asset.file] : []), ...m.variants],
-      copies: m.original ? (asset.variants ?? []).map((v) => v.file as unknown).filter(credited) : []
+      direct: [...(originalUnusable(m) ? [asset.file] : []), ...m.variants],
+      copies: (asset.variants ?? [])
+        .map((v) => v.file as unknown)
+        .filter((f): f is string => (m.originalProblem ? typeof f === 'string' : m.original && credited(f)))
     };
   };
   // Searched for exactly the names the answers below ask about, so a damaged record elsewhere in the library is no name.
@@ -1241,11 +1294,12 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
   const photos = publishedGalleryFiles(state);
   return missing.map((m) => {
     const { direct, copies } = asked(m);
-    const named = (f: string) => found.whole(basename(f));
+    // What is there but wrong is looked for as pruneWebsiteAssets looks for what ships.
+    const named = (f: string) => (m.originalProblem ? found.file(basename(f)) : found.whole(basename(f)));
     return {
       asset: state.assets.assets[m.assetId],
       missing: m,
-      used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file))
+      used: direct.some(named) || copies.some(named) || (originalUnusable(m) && photos.has(state.assets.assets[m.assetId].file))
     };
   });
 }
@@ -1261,7 +1315,7 @@ export function missingUnusedWarnings(missing: MissingInExport[]): string[] {
 }
 
 /** "it" for one missing file, "them" for more. */
-const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length > 1 ? 'them' : 'it');
+const them = (m: MissingAssetFiles) => ((originalUnusable(m) ? 1 : 0) + m.variants.length > 1 ? 'them' : 'it');
 
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
@@ -1279,15 +1333,21 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
   const nameOf = libraryName;
   const warnings = used.map(({ asset, missing }) => {
     const absent = [...(missing.original ? [asset.file] : []), ...missing.variants.filter((v) => !missing.damaged.includes(v))];
+    const damaged = [...(missing.originalProblem === 'damaged' ? [asset.file] : []), ...missing.damaged];
     const said = [
       ...(absent.length ? [`${absent.join(', ')} not found`] : []),
-      ...(missing.damaged.length ? [`${missing.damaged.join(', ')} damaged`] : [])
+      ...(damaged.length ? [`${damaged.join(', ')} damaged`] : []),
+      ...(missing.originalProblem === 'changed' ? [`${asset.file} not the picture it was added as`] : [])
     ];
     return `${nameOf(asset)}: ${said.join('; ')}.`;
   });
   if (used.length === 1) {
     const { asset, missing } = used[0];
-    const fix = missing.original ? 'Locate the file in Assets' : 'Make the copies again in Assets';
+    const fix = missing.original
+      ? 'Locate the file in Assets'
+      : missing.originalProblem
+        ? 'Locate the original or choose another picture in Assets'
+        : 'Make the copies again in Assets';
     return {
       message: `${nameOf(asset)} ${fileTrouble(asset, missing)} in the project folder, and the website uses ${them(missing)}. ${fix}, then export again.`,
       warnings
@@ -1295,25 +1355,32 @@ export function missingAssetsStop(used: MissingInExport[]): { message: string; w
   }
   const names = used.map((u) => nameOf(u.asset));
   const what = kindsOf(used.map((u) => u.asset));
-  const damaged = used.some((u) => u.missing.damaged.length);
+  const damaged = used.some((u) => u.missing.damaged.length || u.missing.originalProblem === 'damaged');
+  const changed = used.some((u) => u.missing.originalProblem === 'changed');
+  const wrong = damaged && changed ? 'or have damaged or changed ' : damaged ? 'or have damaged ' : changed ? 'or have changed ' : '';
   return {
-    message: `${used.length} ${what} the website uses are missing ${damaged ? 'or have damaged ' : ''}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`,
+    message: `${used.length} ${what} the website uses are missing ${wrong}files in the project folder: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}. Fix them in Assets, then export again.`,
     warnings
   };
 }
 
 /**
  * The export notes for an editable project that leaves out library files missing from the project folder, or carries
- * a damaged copy as it is (a build of the project would publish it).
+ * a damaged copy, or a damaged or changed original, as it is (a build of the project would publish it).
  */
 export function missingSourceWarnings(state: ProjectState, missing: MissingAssetFiles[]): string[] {
   return missing.map((m) => {
     const a = state.assets.assets[m.assetId];
-    if (!m.damaged.length)
+    if (!m.damaged.length && !m.originalProblem)
       return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project does not have ${them(m)} either. Fix it in Assets and export again.`;
     const one = m.damaged.length === 1;
     const absent = m.original || m.variants.length > m.damaged.length;
-    return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project ${absent ? 'is missing the same files and ' : ''}has the damaged ${one ? 'copy as it is' : 'copies as they are'}. ${m.original ? 'Fix it' : 'Make the copies again'} in Assets and export again.`;
+    const carried = m.originalProblem
+      ? m.damaged.length
+        ? 'those files as they are'
+        : 'that file as it is'
+      : `the damaged ${one ? 'copy as it is' : 'copies as they are'}`;
+    return `${libraryName(a)} ${fileTrouble(a, m)} in the project folder, so the exported project ${absent ? 'is missing the same files and ' : ''}has ${carried}. ${originalUnusable(m) ? 'Fix it' : 'Make the copies again'} in Assets and export again.`;
   });
 }
 
@@ -2263,11 +2330,13 @@ export async function leaveOutOwnPages(dir: string, website: ProjectState): Prom
  * its WebMCP tool. Each is cleaned as the copy holds it, after leaveOutDrafts, so what the generator added (link
  * relationships, the form's tool) stays. A generated file is then listed in generated-manifest.json as it is cleaned,
  * so the copy reopens without conflicts and SiteOrigin Studio writes the markers back from the canonical documents;
- * a project component's own source is its canonical code, so the copy keeps no markers there. The editable project
- * keeps all of them.
+ * a project component's own source is its canonical code, so an editable export holds it with its markers beside the
+ * documents (holdCodeMarkers), for the copy's first opening to put back. The editable project keeps all of them.
  */
 export async function stripCodeMarkers(dir: string, state: ProjectState): Promise<void> {
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } | null = null;
+  // One an earlier export left in the project is of that export's code; a website build carries none.
+  await fs.rm(join(dir, CODE_MARKERS_FILE), { recursive: true, force: true });
   const forms = webMcpOn(state.site);
   for (const def of Object.values(state.components)) {
     if (def.kind !== 'code') continue;
@@ -2391,30 +2460,35 @@ export function fileAtAddress(roots: readonly string[], address: string): string
 export function withheldStaticFiles(
   dir: string,
   state: ProjectState
-): Array<{ file: string; route: string; draft: string; markdown?: true }> {
+): Array<{ file: string; route: string; draft: string; scheduled?: true; markdown?: true }> {
   const live = publishedState(state);
   if (live === state) return [];
-  const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
-  for (const { route, draft } of withheldRoutes(state, live)) {
+  const out: Array<{ file: string; route: string; draft: string; scheduled?: true; markdown?: true }> = [];
+  for (const { route, draft, scheduled } of withheldRoutes(state, live)) {
+    const named = scheduled ? { draft, scheduled } : { draft };
     // An old address with no page of its own is matched as it is spelled: a page's at another spelling is not its file.
     const files = isFolderAddress(route)
       ? [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`].filter((file) => isPlainFile(join(dir, file)))
       : filesAtAddress(join(dir, 'static'), route).map((file) => relative(dir, file).split(sep).join('/'));
-    for (const file of files) out.push({ file, route, draft });
+    for (const file of files) out.push({ file, route, ...named });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
     if (isPlainFile(join(dir, copy)) && (isFolderAddress(route) || spelledExactly(dir, join(dir, copy))))
-      out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
+      out.push({ file: copy, route: markdownMirrorRoute(route), ...named, markdown: true });
   }
   return out;
 }
 
 /**
  * The addresses the website keeps back, each with the draft it would show: every draft page's and draft entry's own,
- * and each old address that leads to one. `live` is the published state of `state`. `answered` marks one the website's
+ * and each old address that leads to one. `live` is the published state of `state`. `scheduled` marks one that shows an
+ * entry scheduled for later rather than a draft. `answered` marks one the website's
  * own page answers at instead (route/index.html): a collection's archive page, or an old address kept working there.
  */
-export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{ route: string; draft: string; answered?: true }> {
+export function withheldRoutes(
+  state: ProjectState,
+  live: ProjectState
+): Array<{ route: string; draft: string; scheduled?: true; answered?: true }> {
   if (live === state) return [];
   const kept = new Set(liveRedirects(live).map((r) => r.from.toLowerCase()));
   const keptPages = redirectPages(live).map((r) => r.from.toLowerCase());
@@ -2423,16 +2497,18 @@ export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{
   // archive's, so only another file at that address (a copy of the draft as route.html) would publish the draft.
   // So does the page of an old address kept at a draft page's address, sending visitors on until it is published (#1363).
   const answered = new Set([...archivePages(live).map((p) => p.route.toLowerCase()), ...keptPages]);
-  const routes: Array<{ route: string; draft: string }> = [
+  // An entry left out though it is out of drafts is waiting for its time.
+  const waiting = (e: SiteEntry | undefined) => (e?.entry.draft === false ? { scheduled: true as const } : {});
+  const routes: Array<{ route: string; draft: string; scheduled?: true }> = [
     ...Object.values(state.pages)
       .filter((p) => !Object.hasOwn(live.pages, p.id))
       .map((p) => ({ route: p.route, draft: p.title })),
     ...siteEntries(state)
       .filter((e) => !shown.has(e.route.toLowerCase()))
-      .map((e) => ({ route: e.route, draft: e.entry.title })),
+      .map((e) => ({ route: e.route, draft: e.entry.title, ...waiting(e) })),
     ...liveRedirects(state)
       .filter((r) => !kept.has(r.from.toLowerCase()))
-      .map((r) => ({ route: r.from, draft: r.title }))
+      .map((r) => ({ route: r.from, draft: r.title, ...waiting(r.entry) }))
   ];
   return routes.map((r) => (answered.has(r.route.toLowerCase()) ? { ...r, answered: true as const } : r));
 }
@@ -2469,27 +2545,41 @@ export async function answeredAddressFile(
   return null;
 }
 
-/** Notes for an editable project with drafts: they are kept to edit, and its own build leaves them out. */
+/**
+ * Notes for an editable project with drafts or scheduled entries: they are kept to edit, and its own build leaves them
+ * out. Each is named as what it is (#6504).
+ */
 export function draftSourceNotes(state: ProjectState): string[] {
-  const { drafts, draftLinks } = publicationPlan(state);
-  // Draft collection entries are kept the same way.
-  const names = [
-    ...drafts.map((p) => p.title),
-    ...siteEntries(state)
-      .filter((e) => isDraftEntry(e.entry))
-      .map((e) => e.entry.title)
+  const { drafts, draftEntries, draftLinks } = publicationPlan(state);
+  const entries = withheldEntries(draftEntries);
+  const named = (one: string, many: string, titles: string[]) =>
+    titles.length ? [`${titles.length === 1 ? one : many} ${listNames(titles)}`] : [];
+  // Draft collection entries are kept as draft pages are.
+  const draftNames = [...drafts.map((p) => p.title), ...entries.drafts.map((e) => e.entry.title)];
+  const groups = [
+    ...named('the draft', 'the drafts', draftNames),
+    ...named(
+      'the scheduled entry',
+      'the scheduled entries',
+      entries.scheduled.map((e) => e.entry.title)
+    )
   ];
-  if (!names.length) return [];
+  if (!groups.length) return [];
+  const kept = groups.join(' and ');
   const notes = [
-    `${names.length === 1 ? `The draft ${names[0]} is` : `The drafts ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`} kept in the project to edit in SiteOrigin Studio, and left out of its website build.`
+    `${kept[0].toUpperCase()}${kept.slice(1)} ${draftNames.length + entries.scheduled.length === 1 ? 'is' : 'are'} kept in the project to edit in SiteOrigin Studio, and left out of its website build.`
   ];
-  if (draftLinks.length)
+  if (draftLinks.length) {
+    const waiting = withheldTargets(state, draftLinks);
     notes.push(
-      withheldTargets(state, draftLinks).scheduled
-        ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, publish the drafts, or export again after the scheduled times, before building it:`
-        : `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`,
+      !waiting.scheduled
+        ? `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`
+        : waiting.drafts
+          ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, or publish the drafts and export again after the scheduled times, before building it:`
+          : `These links on published pages go to scheduled entries, which the exported project's own build leaves out. Change them, or export again after the scheduled times, before building it:`,
       ...draftLinks.map((l) => describeDraftLink(state, l))
     );
+  }
   return notes;
 }
 
@@ -2598,7 +2688,9 @@ export async function projectInventory(
       : { hash: sha(await readExportFile(abs)), stamp: null, trusted: false };
   const files: Array<{ top: string; f: string }> = [];
   for (const top of ['src', 'static', 'siteorigin'])
-    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort()) files.push({ top, f });
+    for (const f of (await listFiles(join(dir, top))).filter((n) => !n.endsWith('.tmp')).sort())
+      // Never copied (sourcePathKept), and removed by an opening once it is taken in: no change to the project.
+      if (`${top}/${f.split(sep).join('/')}` !== SAMPLE_REVIEWS_FILE) files.push({ top, f });
   // A few files at a time, so the disk's waits overlap (one at a time when each is read whole); the fingerprint is put
   // together in the same order as ever.
   const found = await inBatches(files, ({ top, f }) => hashOf(join(dir, top, f)), opts.cache ? 16 : 1);
@@ -3272,6 +3364,8 @@ This project has collection entries the website leaves out for now: drafts, or e
 const SOURCES_SECTION = `## External sources
 
 This project's collections are synced from external sources (their settings are in \`siteorigin/sources/\`). \`npm run sync\` syncs them without SiteOrigin Studio, as Sync now does in it, into the entries in \`siteorigin/collections/\` and the images in \`static/assets/\`: run it in CI, or when a source tells you it has changed. It reads each secret a source's settings name from an environment variable of the same name in capitals, with hyphens as underscores (\`\${secret:contentful-token}\` is \`CONTENTFUL_TOKEN\`), and writes no secret anywhere. A sync writes every file or none. Run one sync at a time in a folder.
+
+A source that sends no records, when the sync would make its entries drafts or delete them, stops it with nothing written and an exit code of 1: a changed filter or a fault at the source looks the same as records taken down on purpose, so the entries stay as the last good sync left them. When it is meant, name the source's folder in \`siteorigin/sources/\`: \`npm run sync -- --allow-empty=posts\`.
 
 A sync also writes again the website's files those entries change, as SiteOrigin Studio would: their pages, the collections' index and archive pages, and, where the site has them, \`static/sitemap.xml\`, \`static/rss.xml\`, \`static/llms.txt\`, \`static/llms-full.txt\` and the Markdown copies of pages, so \`npm run sync && npm run build\` builds the synced site. A file SiteOrigin Studio generated that was changed outside it stops the sync with nothing written, when the sync would replace or remove it; a file of your own where a generated file goes is kept, and the sync says so. New pictures go into pages at their full size until the project is next opened in SiteOrigin Studio, which makes smaller copies of those it can.
 

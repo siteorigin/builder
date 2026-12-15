@@ -1,7 +1,7 @@
 /**
  * Where a variation's run reaches its draft and that draft's preview (#5176, RunHost): the draft is compiled as it is
  * now, and each page measured is prepared from the draft alone as an isolated page on the one preview server
- * (ProjectLifecycle.prepareDraftPage), measured there against the draft (InspectTarget), never the canvas or the open
+ * (PagePreviews.prepareDraftPage), measured there against the draft (InspectTarget), never the canvas or the open
  * project. A page is prepared once for each state of the draft it is measured at, the widths measured together sharing
  * it, and its files go as soon as the draft moves on and nothing measures it any more, or as the run lets go of the
  * draft. Nothing else the live canvas's host offers is offered: no preview controls, component frames, libraries,

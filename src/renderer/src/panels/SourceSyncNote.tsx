@@ -1,6 +1,6 @@
 import { AlertTriangle, Plug } from 'lucide-react';
 import type { SourceSyncStatus } from '@shared/api';
-import { entriesWithoutPicturesText, SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
+import { entriesWithoutPicturesText, SOURCE_SYNC_FAILURES, sourceSyncEnded, sourceSyncFailureCode } from '@shared/sources';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { syncCountsText } from '../lib/sources';
@@ -28,7 +28,7 @@ export function SourceStaleBadge({ status, attached }: { status: SourceSyncStatu
   const failure = status?.lastFailure;
   if (!attached || !failure) return null;
   const success = status?.lastSuccessAt;
-  const state = `${success ? `Last synced on ${syncTimeText(success)}.` : 'Its entries are from an earlier sync.'} The sync on ${syncTimeText(failure.at)} failed. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}`;
+  const state = `${success ? `Last synced on ${syncTimeText(success)}.` : 'Its entries are from an earlier sync.'} The sync on ${syncTimeText(failure.at)} ${sourceSyncEnded(failure.code)}. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}`;
   return (
     <Tooltip state={state}>
       <span className="badge amber source-stale" tabIndex={0} data-testid="source-stale-badge">
@@ -109,8 +109,8 @@ export function SourceSyncNote({
       <div className="posts-source-note is-failed" data-testid="source-sync-failed">
         <AlertTriangle aria-hidden="true" />
         <span className="posts-source-text">
-          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <SyncTime at={failure.at} />.{' '}
-          {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
+          {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} {sourceSyncEnded(failure.code)} on{' '}
+          <SyncTime at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
           {success ? (
             <>
               The last sync that succeeded was on <SyncTime at={success} />

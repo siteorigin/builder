@@ -135,6 +135,8 @@ const component = z
     shownWhen: z.record(z.string().max(130), z.unknown()).optional(),
     paint: z.record(z.string(), z.unknown()).optional(),
     clippedPictures: z.array(z.string().max(60)).max(20).optional(),
+    // Its shape is the loader's to check (engine/rebuild-review.ts rebuildReviewProblems), with what a person can act on.
+    rebuildReview: z.unknown().optional(),
     // Each one's shape is the loader's to check (shared/part-variables.ts handlesProblems), with the parts it names.
     handles: z.array(z.unknown()).max(8).optional(),
     provenance: z.object({ pack: z.string(), packVersion: z.string(), componentId: z.string() }).loose(),

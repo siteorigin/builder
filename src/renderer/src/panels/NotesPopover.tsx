@@ -55,6 +55,7 @@ import {
 } from '../lib/notes';
 import { noteHandoff } from '@shared/noteHandoff';
 import { isImeComposing } from '../lib/ime';
+import { commandHeld } from './canvas/shortcut-text';
 import { caretToField, ProjectTasks, type TaskDraft } from './ProjectTasks';
 
 const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -688,7 +689,7 @@ function NotesPopover({
         // Route project Undo/Redo from non-text controls inside the host popover (where openMenus suppresses Editor's
         // global listener), including when Undo unmounts a row and focus settles on the popover itself.
         if (!remote && !openDialogs.length && !document.querySelector(ownedMenu)) {
-          const mod = e.metaKey || e.ctrlKey;
+          const mod = commandHeld(e);
           const key = e.key.toLowerCase();
           if (mod && !e.altKey && (key === 'z' || key === 'y') && focusedSurface(e.target as HTMLElement) !== 'text') {
             e.preventDefault();

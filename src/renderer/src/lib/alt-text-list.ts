@@ -2,6 +2,7 @@
 // the page, shared part, layout or entry it is in, in Find's reading order. Plain functions, tested without a renderer.
 import { contentFields, fieldHeld, placeKey, type ContentField } from '@shared/find-content';
 import { treeFor } from '@shared/model';
+import { shellReachWords } from '@shared/page-shell';
 import type { ProjectState } from '@shared/types';
 
 /** One image's alt text as the list shows it. */
@@ -42,7 +43,7 @@ function reach(f: ContentField): string {
   if (f.owner.kind === 'template') return 'Every entry’s page';
   if (f.owner.kind === 'archive') return 'Index and category pages';
   if (f.sharedPages === undefined) return 'This page only';
-  return `Shared ${f.owner.id} on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
+  return `Shared ${f.owner.id} on ${shellReachWords(f.sharedPages, f.sharedCollections)}`;
 }
 
 /** Whether an image is fixed in a theme component's design: the placement showing it is of one. */

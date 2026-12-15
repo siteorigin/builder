@@ -6,19 +6,27 @@ import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, previewSize, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
 import {
+  groupItems,
   headingLevelOps,
   headingTarget,
   headingWords,
   isSelectedHeading,
+  atSetting,
+  groupAdvice,
   levelField,
   pageOutline,
+  selectionGroup,
   selectionPlace,
   warningPreset,
+  type LevelGroup,
   type OutlineOwner,
+  type PageOutline,
   type OutlinePlace,
   type OutlineRow
 } from '@shared/outline';
 import { inspectUnlessAi } from '../lib/right-rail';
+import { goToLevel, groupTargets, showLevelScope } from '../lib/level-scope';
+import { usePanelHidden } from '../lib/hideable';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { Tooltip, quietFocus } from '../components/Tooltip';
 
@@ -54,8 +62,41 @@ const wanted = (r: OutlineRow) => r.skip?.suggest ?? 2;
 /** Whether a placement's level field offers the level that settles a flagged heading. */
 const offered = (r: OutlineRow) => !r.heading.levels || r.heading.levels.includes(wanted(r));
 
+/**
+ * What a section's Heading level sets (#6256), said on each heading it sets: its own heading, when it shows one, and
+ * one level below it, its items' titles.
+ */
+function groupReach(g: LevelGroup, r?: OutlineRow): string {
+  return g.own
+    ? `${g.name}’s Heading level sets ${r?.key === g.own ? 'this heading' : 'its heading'} and ${groupItems(g)} together.`
+    : `${g.name}’s Heading level sets ${groupItems(g)}${g.items.length > 1 ? ' together' : ''}.`;
+}
+
+/** For a flagged heading a section's Heading level sets: the level to choose there, and what its items become. */
+function groupFix(g: LevelGroup, outline: PageOutline, r?: OutlineRow, stepShown = true): string {
+  const advice = groupAdvice(outline, g);
+  if (!advice) return '';
+  // "There" is the step just above; without it (its section is the selection already), the section by name.
+  const where = stepShown ? 'there' : `in ${g.name}`;
+  const own = r?.key === g.own ? 'this heading' : 'its heading';
+  return advice.row.key === g.own
+    ? `Choose Heading ${advice.level} ${where} to make ${own} Heading ${advice.level} and ${groupItems(g)} Heading ${advice.items}.`
+    : `Choose Heading ${advice.level} ${where} to make ${groupItems(g)} Heading ${advice.items}.`;
+}
+
+/**
+ * Put focus back on a heading's row, once the selection that Back restores has drawn: false when the outline isn't in
+ * view to take it.
+ */
+function focusRow(key: string): boolean {
+  const row = document.querySelector<HTMLElement>(rowSelector(key));
+  if (!row || !row.offsetParent) return false;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(rowSelector(key))?.focus());
+  return true;
+}
+
 /** The next step for a flagged heading that has no one-click fix here. */
-function flagHint(r: OutlineRow, titled = false): string | null {
+function flagHint(r: OutlineRow, titled = false, g?: LevelGroup, outline?: PageOutline, stepShown = true): string | null {
   const h = r.heading;
   if (r.fix || !(r.extraTitle || r.skip)) return null;
   // An index's pages have their own Heading 1 already: each copy of this one is another.
@@ -77,6 +118,9 @@ function flagHint(r: OutlineRow, titled = false): string | null {
       ? `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above it, then make it Heading 3.`
       : `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above this one instead.`;
   }
+  // A section's Heading level that sets its heading and its items' titles together: what to choose there, and what
+  // else it moves.
+  if (g && outline) return groupFix(g, outline, r, stepShown) || groupReach(g, r);
   // An item's title follows its section's level, which has no row here while the section's heading is empty.
   if (h.levelFromSection && !h.levelSource)
     return `Its level is one below its section’s heading: set the section’s Heading level to Heading ${Math.max(n - 1, 1)} in the Inspector.`;
@@ -88,7 +132,7 @@ function flagHint(r: OutlineRow, titled = false): string | null {
 }
 
 /** Why a flagged Heading 1 keeps its level, `only` being the sizes a lower one would leave without a title, and what to do instead. */
-function keepHint(r: OutlineRow, only: Size[]): string {
+export function keepHint(r: OutlineRow, only: Size[]): string {
   const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
   // Where it is another title: which of the two should title the page there is the author's to check, not hide blind.
   const both = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
@@ -159,6 +203,7 @@ export function OutlinePanel({
 }) {
   const snap = useStore((s) => s.snapshot);
   const selection = useStore((s) => s.selection);
+  const mode = useStore((s) => s.mode);
   const state = snap?.state;
   const layoutKind = layout?.kind;
   const layoutId = layout?.id;
@@ -180,6 +225,24 @@ export function OutlinePanel({
   // Held (read-only, or the AI changing the site), nothing here can be fixed: why is said once on its own note, and no
   // warning promises a fix.
   const hold = useProjectBlock('change heading levels');
+  const hidden = usePanelHidden();
+  // The section setting in view here (#6256): its headings are marked on the page while it is. Set during render below,
+  // once the chosen row is known, and shown by the effect after it.
+  const scopeRef = useRef<{ key: string; refs: ElementRef[] } | null>(null);
+  const shownScope = useRef<{ key: string; off: () => void } | null>(null);
+  useEffect(() => {
+    const want = scopeRef.current;
+    if ((shownScope.current?.key ?? '') === (want?.key ?? '')) return;
+    shownScope.current?.off();
+    shownScope.current = want ? { key: want.key, off: showLevelScope('outline', want.refs) } : null;
+  });
+  useEffect(
+    () => () => {
+      shownScope.current?.off();
+      shownScope.current = null;
+    },
+    []
+  );
   // The selection's row comes into view as the outline opens and as the selection moves, as in Layers; focus stays
   // where it is. A row picked in the list is left where it is.
   useEffect(() => {
@@ -200,6 +263,7 @@ export function OutlinePanel({
     // A section's first heading opens the view, so the rest of its headings follow it down.
     item.scrollIntoView({ block: row.getAttribute('aria-current') === 'location' ? 'start' : 'nearest' });
   });
+  scopeRef.current = null;
   if (!snap || !state || !outline) return null;
   const collectionName = layoutId ? state.collections[layoutId].settings.name : '';
   const subject = layoutId ? `${collectionName} ${layoutKind === 'archive' ? 'index layout' : 'layout'}` : state.pages[pageId].title;
@@ -243,6 +307,21 @@ export function OutlinePanel({
     const field = levelField(state, r.heading);
     if (!field) return;
     showWarning(r);
+    // A heading a section's Heading level sets with others (#6256): the section, with the way back to this heading.
+    const g = r.group ? outline.groups[r.group] : undefined;
+    if (g) {
+      // The section is the selection now, and the outline says so as it does for any selection; this heading is where
+      // Back returns to, with focus on its row again. Its step is gone once the section is the selection, and focus with
+      // it, so the row is no longer the one focus is on either.
+      setPicked(null);
+      setFocused(null);
+      goToLevel(g, {
+        ref: headingTarget(state, r.heading),
+        words: headingWords(r.heading),
+        restore: () => focusRow(r.key)
+      });
+      return;
+    }
     // The placement whose field it is: the Inspector opens a field only on the placement selected.
     const target: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
     setPicked({ key: r.key, selection: target });
@@ -304,6 +383,17 @@ export function OutlinePanel({
   const place = !current && selection ? selectionPlace(state, of, rows, selection) : null;
   // The one row that takes Tab: the one focus is on, else the selection's, else the first.
   const stop = (focused && rows.some((r) => r.key === focused) ? focused : null) ?? current?.key ?? place?.key ?? rows[0]?.key;
+  // The section setting that chooses the chosen heading's level with others' (#6256): the heading focus is on, else the
+  // selected one, else the section (or a part of it) selected on the page. Its headings are marked together here and
+  // on the page, so what a change of it reaches is seen before it is made.
+  const focusedRow = focused ? rows.find((r) => r.key === focused) : undefined;
+  const activeGroup =
+    (focusedRow?.group ? outline.groups[focusedRow.group] : undefined) ??
+    (current?.group ? outline.groups[current.group] : undefined) ??
+    (current ? null : selectionGroup(outline, selection));
+  const scopeKeys = activeGroup ? [...(activeGroup.own ? [activeGroup.own] : []), ...activeGroup.items] : [];
+  const scopeRefs = activeGroup && !hidden && mode !== 'preview' ? groupTargets(state, outline, activeGroup) : [];
+  scopeRef.current = scopeRefs.length ? { key: JSON.stringify(scopeRefs), refs: scopeRefs } : null;
 
   const onListKey = (e: React.KeyboardEvent<HTMLOListElement>) => {
     const t = e.target as HTMLElement;
@@ -452,12 +542,15 @@ export function OutlinePanel({
       {rows.length === 0 ? (
         <div className="outline-empty">
           <p>
-            <strong>No headings yet.</strong>{' '}
-            {review.titled
-              ? 'Start each section with a Heading 2.'
-              : layoutId
-                ? 'Start with one Heading 1 as each page’s title (the entry’s title, say), then a Heading 2 for each section.'
-                : 'Start with one Heading 1 as the page’s title, then a Heading 2 for each section.'}
+            {/* Code whose headings are not read may show the title (#6444), as the note above says: no Heading 1 is asked for on a guess. */}
+            <strong>{outline.uninspected && !review.titled ? 'No headings listed.' : 'No headings yet.'}</strong>{' '}
+            {outline.uninspected && !review.titled
+              ? null
+              : review.titled
+                ? 'Start each section with a Heading 2.'
+                : layoutId
+                  ? 'Start with one Heading 1 as each page’s title (the entry’s title, say), then a Heading 2 for each section.'
+                  : 'Start with one Heading 1 as the page’s title, then a Heading 2 for each section.'}
           </p>
           {!held && (
             <button className="btn btn-sm" onClick={openInsertSearch}>
@@ -481,8 +574,26 @@ export function OutlinePanel({
                   ? 'Page content'
                   : null;
             const words = headingWords(h);
-            // A held project says why once, above the list, rather than offering edits on every row.
-            const hint = held ? null : flagHint(r, !!review.titled);
+            // The section setting that chooses this heading's level with others' (#6256), and whether it is the one in
+            // view: its headings are then marked together, with a rule beside them.
+            const g = r.group ? outline.groups[r.group] : undefined;
+            const scoped = !!g && g === activeGroup;
+            const scopeAt = scoped ? scopeKeys.indexOf(r.key) : -1;
+            const scopeEdge =
+              scopeAt < 0
+                ? undefined
+                : scopeKeys.length === 1
+                  ? 'only'
+                  : scopeAt === 0
+                    ? 'start'
+                    : scopeAt === scopeKeys.length - 1
+                      ? 'end'
+                      : 'mid';
+            // A held project says why once, above the list, rather than offering edits on every row. A heading a
+            // section's Heading level sets with others says so when chosen, flagged or not.
+            const hint = held
+              ? null
+              : (flagHint(r, !!review.titled, g, outline, !g || !atSetting(g, selection)) ?? (g && !flag ? groupReach(g, r) : null));
             const shellName = h.owner.kind === 'shell' ? WHERE[h.owner.id] : null;
             const mainNote = r.title && titled ? 'Main heading' : null;
             const tab = r.key === stop ? 0 : -1;
@@ -493,10 +604,12 @@ export function OutlinePanel({
             const lookId = r.fix && h.rich ? `${uid}-look-${i}` : undefined;
             // The fix is a stop only while focus is on its heading, so Shift+Tab into the list reaches the heading first.
             const fixTab = focused === r.key ? 0 : -1;
-            const inspect = !held && editable(state, r);
             // What to do where no one-click fix exists is read on the heading chosen (selected, or focus on it), so a
             // resting outline stays a list of headings; the row is always described by it.
             const open = isCurrent || focused === r.key;
+            // A flagged heading's way to its level field shows at rest; a grouped heading's only once chosen, and not
+            // while its section is the selection, with its Heading level already in the Inspector.
+            const inspect = !held && (g ? open && !atSetting(g, selection) && !!levelField(state, h) : editable(state, r));
             const showNext = !held && (!!r.fix || inspect || (!!hint && open));
             return (
               <li
@@ -511,7 +624,7 @@ export function OutlinePanel({
                     {group}
                   </span>
                 )}
-                <div className="outline-item">
+                <div className="outline-item" data-scope={scopeEdge}>
                   {/* The full words, which a long heading's row clamps, in its tooltip. */}
                   <Tooltip side="right" label={words} clipped>
                     <button
@@ -521,7 +634,7 @@ export function OutlinePanel({
                       data-level={h.level}
                       tabIndex={tab}
                       aria-current={isCurrent ? 'true' : here ? 'location' : undefined}
-                      aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}${here ? `. ${here.name}` : ''}`}
+                      aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}${g ? `. Level set by ${g.name}’s Heading level` : ''}${here ? `. ${here.name}` : ''}`}
                       aria-describedby={hintId}
                       onFocus={() => setFocused(r.key)}
                       onClick={() => select(r, true)}
@@ -580,11 +693,11 @@ export function OutlinePanel({
                           <button
                             className="btn btn-sm"
                             tabIndex={fixTab}
-                            aria-label={`Open in Inspector: ${words}`}
+                            aria-label={g ? undefined : `Open in Inspector: ${words}`}
                             aria-describedby={hint ? hintId : undefined}
                             onClick={() => editLevel(r)}
                           >
-                            Open in Inspector
+                            {g ? `${r.extraTitle && r.onlyTitleAt ? 'View' : 'Change'} in ${g.name}` : 'Open in Inspector'}
                           </button>
                         </Tooltip>
                       )}

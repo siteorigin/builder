@@ -50,10 +50,17 @@ export function LinkCountControls({
   const datafast = services.includes(integration('datafast').name)
     ? ' DataFast names its goal in lowercase with underscores, so Book a call is book_a_call.'
     : '';
+  const cabin = services.includes(integration('cabin').name)
+    ? ' Cabin Analytics records events only on a Cabin plan that includes them.'
+    : '';
+  // It logs a click that leaves the site, or a download, as an action of its own beside the goal.
+  const clicky = services.includes(integration('clicky').name)
+    ? ' Clicky records it as a goal, beside its own entry for a link to another site or a download.'
+    : '';
   const hint = !value
     ? undefined
     : services.length
-      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}${ahrefs}${datafast}`
+      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}${ahrefs}${datafast}${cabin}${clicky}`
       : `Recorded once the site has ${listed(EVENT_SERVICES).replace(/ and (?=[^,]*$)/, ' or ')}: add one in Site settings › Integrations.`;
   return (
     <div className="link-count">

@@ -104,7 +104,7 @@ await win.locator('#editor-dock').waitFor();
 assert.equal(await selectedTab(), 'inspect', 'the right panel opens on the Inspector');
 // A new project shows the Inspector alone. Opening the AI switches the right side to it.
 await aiToggle.click();
-await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
+await win.locator('#editor-ai').getByText('Set up the AI assistant').first().waitFor();
 assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes the right panel’s place in the default window');
 await aiToggle.click();
 await win.locator('#editor-ai').waitFor({ state: 'hidden' });

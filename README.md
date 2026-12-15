@@ -48,8 +48,8 @@
 Run SiteOrigin Studio from source. You need Git and [Node.js](https://nodejs.org/) 24.15 or newer in the 24 line (22.22.2+ and 26+ also work):
 
 ```sh
-git clone https://github.com/siteorigin/builder.git
-cd builder
+git clone https://github.com/siteorigin/studio.git
+cd studio
 npm ci
 npm run dev
 ```
@@ -57,9 +57,9 @@ npm run dev
 Choose **New project**, pick a starter (**Business**, **Studio**, **Journal** or **Blank site**) and click anything to change it. Coming from WordPress? Choose **Start from a WordPress site** instead. When you're ready, **Publish** puts the site online. The AI assistant is optional: connect a provider or a local model in **App settings › AI assistant**.
 
 > [!NOTE]
-> SiteOrigin Studio is pre-1.0. It builds and publishes complete sites today, but the project format still changes between versions, and a project made now may need recreating in a later one. Sites you've published or exported are plain SvelteKit and aren't affected. Installers for macOS, Windows and Linux, with automatic updates, arrive with the first release: choose **Watch › Custom › Releases** at the top of this page, or check [Releases](https://github.com/siteorigin/builder/releases), to hear when.
+> SiteOrigin Studio is pre-1.0. It builds and publishes complete sites today, but the project format still changes between versions, and a project made now may need recreating in a later one. Sites you've published or exported are plain SvelteKit and aren't affected. Installers for macOS, Windows and Linux, with automatic updates, arrive with the first release: choose **Watch › Custom › Releases** at the top of this page, or check [Releases](https://github.com/siteorigin/studio/releases), to hear when.
 
-Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/builder/issues/new).
+Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/studio/issues/new).
 
 ### Working offline
 
@@ -184,7 +184,7 @@ Click **Share**, start a live session and send the invite link. It's made for wa
 | **Motion**           | Entrances, headings revealed word by word, gentle parallax and cross-fades between pages, all respecting reduced motion.                 |
 | **Images and fonts** | AVIF and WebP copies on import, crop and rotate, replace everywhere, a font library, and your own fonts converted to WOFF2.              |
 | **Languages**        | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`.                              |
-| **Analytics**        | Seventeen services, from Plausible and Fathom to Google Analytics and the TikTok Pixel, with an optional consent banner.                 |
+| **Analytics**        | Twenty-five services, from Plausible and Fathom to Google Analytics and the Meta Pixel, with an optional consent banner.                 |
 | **Site settings**    | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
 | **Client review**    | Chosen pages captured at desktop and phone widths into one HTML file a client can open without SiteOrigin Studio.                        |
 | **Everyday tools**   | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI.          |

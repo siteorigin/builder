@@ -26,7 +26,7 @@ import type {
   ListFieldCellSchema,
   ProjectState
 } from '@shared/types';
-import type { RichBlock, RichSpan, RichText } from '@shared/richtext';
+import { blockId, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { collectionHasBody, hasDetailPages, isDraftEntry, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { projectAuthors } from '@shared/authors';
 import { validateOperation, type EditOperation, type Op } from '@shared/ops';
@@ -162,6 +162,7 @@ function runOut(run: unknown): Out<unknown[]> {
       ...(s.strong ? { strong: true } : {}),
       ...(s.em ? { em: true } : {}),
       ...(s.code ? { code: true } : {}),
+      ...(s.id ? { id: s.id } : {}),
       ...(link ? { link } : {})
     });
   }
@@ -189,7 +190,7 @@ function richOut(blocks: unknown): Out<EditorialRichText> {
       case 'pre': {
         const spans = runOut(b.spans);
         if (spans === LOST) return LOST;
-        out.push({ type: b.type, spans, ...(b.lang !== undefined ? { lang: b.lang } : {}) });
+        out.push({ type: b.type, spans, ...(b.lang !== undefined ? { lang: b.lang } : {}), ...(blockId(b) ? { id: blockId(b) } : {}) });
         break;
       }
       case 'ul':
@@ -235,13 +236,14 @@ function richOut(blocks: unknown): Out<EditorialRichText> {
 /** Where a picture of a proposal is in the library: its own asset, or the one its attachment was promoted to. */
 export type AssetOf = (source: ImageSource) => string;
 
-type EditorialSpan = { text: string; strong?: boolean; em?: boolean; code?: boolean; link?: EditorialLink };
+type EditorialSpan = { text: string; strong?: boolean; em?: boolean; code?: boolean; id?: string; link?: EditorialLink };
 const runIn = (run: readonly EditorialSpan[]): RichSpan[] =>
   run.map((s) => ({
     text: s.text,
     ...(s.strong ? { strong: true } : {}),
     ...(s.em ? { em: true } : {}),
     ...(s.code ? { code: true } : {}),
+    ...(s.id ? { id: s.id } : {}),
     ...(s.link ? { link: linkIn(s.link) } : {})
   }));
 
@@ -270,7 +272,12 @@ function richIn(blocks: EditorialRichText, assetOf: AssetOf): RichText {
           ...(b.caption !== undefined ? { caption: b.caption } : {})
         };
       default:
-        return { type: b.type, spans: runIn(b.spans), ...(b.lang !== undefined ? { lang: b.lang } : {}) };
+        return {
+          type: b.type,
+          spans: runIn(b.spans),
+          ...(b.lang !== undefined ? { lang: b.lang } : {}),
+          ...(b.id ? { id: b.id } : {})
+        };
     }
   });
 }

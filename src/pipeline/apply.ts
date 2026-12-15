@@ -39,6 +39,8 @@ import {
 } from '@engine/tree';
 import { refuseLocked, lockedViews, refuseLockedDrift, lockableOwner } from '@engine/locks';
 import { ordersPages } from '@shared/operation-policy';
+import { findEntry } from '@shared/collections';
+import { carriedStarterEntries, isStarterEntry, starterEntryMark } from '@shared/starter-entries';
 import { placedItemIndex, installedDefinition } from '@engine/install';
 import { refuseTopLevelGrowth, requireValue } from '@engine/values';
 import { itemStateProblems } from '@engine/schema';
@@ -63,6 +65,7 @@ import {
   removeState,
   directDependencies
 } from '@engine/definitions';
+import { removePartVariable, setPartVariable } from '@engine/layout-controls';
 import { themeRefresh } from '@engine/theme-updates';
 import { detachInstance } from './detach';
 import { containerToSlot } from './container-to-slot';
@@ -171,6 +174,7 @@ export {
   isDocumentLink,
   assetUsages,
   mediaUses,
+  documentRedirects,
   mediaUseCounts,
   pageLinkReferences
 } from '@engine/apply-helpers';
@@ -434,8 +438,22 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return tokenReplace(state, op.tokenId, op.withTokenId);
     case 'token.applyPreset': {
       const styles = readPresetStyles(op.styles) ?? fail('Those site styles are damaged, so nothing was applied.');
-      const plan = applyStylePreset(state, styles);
-      return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
+      const update = op.update ?? {};
+      const plan = applyStylePreset(state, styles, update);
+      // A style the author chose to update is never added beside it instead: the review showed it updated.
+      for (const [id, to] of Object.entries(update))
+        if (!plan.matches.some((m) => m.id === id && m.to === to))
+          fail(
+            `"${styles.custom.find((t) => t.id === id)?.label ?? id}" can't update "${to}": only a style an earlier file brought from the same place in it, with another value, can be updated. Nothing was applied.`
+          );
+      return {
+        added: plan.added.map((a) => a.id),
+        skipped: plan.skipped.length,
+        // One whose new value the site can't take is left as it was, and counted with the skipped.
+        ...(Object.keys(update).length
+          ? { updated: plan.matches.flatMap((m) => (m.to && !plan.skipped.some((x) => x.id === m.id && !x.scheme) ? [m.to] : [])) }
+          : {})
+      };
     }
     case 'token.applyColorScheme': {
       if (!isSavedStyleId(op.schemeId)) fail('That color scheme is not one from your library, so nothing was applied.');
@@ -487,6 +505,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return authorOp(state, op);
     case 'wordpressMigration.record':
     case 'wordpressMigration.manage':
+    case 'wordpressMigration.resolve':
       return wordpressMigrationOp(state, op);
     case 'storefront.customize':
       return storefrontCustomize(state, op);
@@ -597,6 +616,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return setPart(state, op);
     case 'component.removePart':
       return removePart(state, op);
+    case 'component.setPartVariable':
+      return setPartVariable(state, op);
+    case 'component.removePartVariable':
+      return removePartVariable(state, op);
     case 'component.setVariant':
       return setVariant(state, op);
     case 'component.removeVariant':
@@ -806,7 +829,15 @@ export function applyOperations(
     archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state)
   };
   const span = ctx.span ?? (() => UNTIMED);
+  // The kit's entries the batch edits themselves, apart from those another change rewrites (#6443).
+  const editedEntries = new Set<string>();
+  const entryMark = (op: EditOperation): string | null => {
+    if ((op.type !== 'entry.update' && op.type !== 'entry.create') || !op.entryId || !isStarterEntry(state, op.entryId)) return null;
+    const entry = findEntry(working, op.entryId)?.entry;
+    return entry ? starterEntryMark(entry) : null;
+  };
   for (const [i, op] of ops.entries()) {
+    const wasMark = entryMark(op);
     // Any edit but a removal may move an asset's uses: the next removal counts them again.
     if (op.type !== 'asset.remove') assetUses.counts = undefined;
     try {
@@ -814,6 +845,7 @@ export function applyOperations(
       const itemStyles = span('apply.itemStyles');
       dropDepartedItemStyles(working);
       itemStyles();
+      if (entryMark(op) !== wasMark) editedEntries.add((op as { entryId: string }).entryId);
     } catch (e) {
       if (e instanceof EngineError) {
         e.message = ops.length > 1 ? `Operation ${i + 1} (${op.type}): ${e.message}` : e.message;
@@ -828,6 +860,9 @@ export function applyOperations(
   settleOldUrls(working);
   const draft = finished(working);
   recordCreator(state, draft, ctx.author ?? 'user');
+  // An entry of the kit's that the batch rewrote without editing it is still the kit's.
+  const starterEntries = carriedStarterEntries(state, draft, editedEntries);
+  if (starterEntries && starterEntries !== state.manifest.starterEntries) draft.manifest = { ...draft.manifest, starterEntries };
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
   let step = span('apply.translationReview');
   // A theme update keeps what every page shows, though it may store on a page a value it showed from its definition.

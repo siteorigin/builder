@@ -5,8 +5,8 @@
 //
 //   node tests/e2e/theme-check.mjs --dev-packs <folder>[:<folder>…] --theme <id> [options]
 //
-//   --dev-packs <folders>  folders holding release folders, as SITEORIGIN_DEV_PACKS takes them (builder-themes'
-//                          `npm run builder:check` names its build); `;` separates them on Windows
+//   --dev-packs <folders>  folders holding release folders, as SITEORIGIN_DEV_PACKS takes them (studio-themes'
+//                          `npm run studio:check` names its build); `;` separates them on Windows
 //   --theme <id>           the theme to check
 //   --starters <ids|all>   its site kits to make, comma-separated, `blank` and `showcase` among them if wanted
 //                          (default: every site kit, then `showcase`, which places every component once)

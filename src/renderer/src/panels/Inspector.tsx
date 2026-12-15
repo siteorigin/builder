@@ -78,6 +78,7 @@ function useFocusRecovery() {
  */
 function placeFor(at: Pick<ElementRef, 'owner' | 'instancePath' | 'nodeId' | 'itemPath'>): ImagePlace {
   return {
+    at: { owner: at.owner, nodeId: at.instancePath[0] ?? at.nodeId },
     request: (item) => {
       const s = useStore.getState();
       const now = s.snapshot?.state;

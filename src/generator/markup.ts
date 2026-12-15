@@ -78,7 +78,7 @@ import { TODAY_FILE, TODAY_IMPORT } from './today';
 import { actionWraps, cardKey, emptyFrameLabel, isCardLink, isCarouselTrack } from '@engine/card-links';
 import { booleanStateGuard, overlayProblem, stateActionProblem, stateEnterOf } from '@engine/schema';
 import { hiddenEverywhere } from './search';
-import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, listingBrowse, treeBrowses, type BrowseControls } from './collection-browse';
 import { derived } from './cache';
 import { PARALLAX_HOST_CLASS, parallaxLayerMarkup } from './parallax';
 import { SO_STAGGER_ATTR, childLists, entranceCapable, entranceModifiers, footerTakesHeaderLogo, ownFooterLogo } from '@engine/tree';
@@ -305,6 +305,8 @@ export interface EmitCtx {
   /** The script's declarations of what each browsed listing shows and what its controls read, and how many listings are numbered. */
   browseData?: string[];
   browseCount?: number;
+  /** Set when a design's markup reads where it is placed (`so_browse_at`, see listingName). */
+  usesBrowseAt?: boolean;
   /**
    * An index's own design that visitors browse (see generateArchive): the snippet parameter holding the entries that
    * match, and the place of each loop over the page's entries in their rows of the browse index.
@@ -315,6 +317,8 @@ export interface EmitCtx {
 /** One browsed listing while its host is emitted: its number in the file, and once the listing is written, what it browses. */
 interface BrowseSlot {
   n: number;
+  /** Its name in the page's address, as an expression where its host is placed (see listingName). */
+  at: string;
   /** `only`: the places of the rows listed, when not every row the file holds is (see browsedRows). */
   browse?: { controls: BrowseControls; size: number; name: string; only?: string };
 }
@@ -1501,6 +1505,48 @@ function browseListings(ctx: EmitCtx): Map<string, string[]> {
 }
 
 /**
+ * A browsed listing's name in the page's address, or (with an inner design's placement as `own`) the start of the names
+ * of those inside it, as an expression: its node's ID, never its place among the page's lists, so moving, adding or
+ * removing one leaves every shared link naming the list it named (#6490). The header and footer, which show beside every
+ * page, name theirs apart; one in a design starts with the placements it is in (`so_browse_at`), and one in a repeated
+ * item with the item's ID, so no two on a page share a name.
+ */
+function listingName(ctx: EmitCtx, own: string): string {
+  if (ctx.def) ctx.usesBrowseAt = true;
+  const part = ctx.def ? '' : (/^shell:(.*)$/.exec(ctx.ctxExpr)?.[1] ?? '');
+  return [...(ctx.def ? ['so_browse_at'] : []), ...(part ? [js(`${part}-`)] : []), ...ctx.items.map((v) => `${v}.id + '-'`), own].join(
+    ' + '
+  );
+}
+
+/**
+ * The definitions holding a listing visitors may browse, in their own tree or in a definition they place, by ID, sorted:
+ * designs, and code whose source reads where it is placed, such as a design's file converted to code.
+ */
+function listingHolders(state: ProjectState): string[] {
+  const defs = Object.values(state.components);
+  const found = new Set(
+    defs
+      .filter((d) =>
+        d.kind === 'code'
+          ? !Object.hasOwn(d.properties, 'so_browse_at') && /\bso_browse_at\b/.test(d.source ?? '')
+          : !!d.tree && treeBrowses(state, { kind: 'component', id: d.id }, d.tree)
+      )
+      .map((d) => d.id)
+  );
+  const places = (tree: NodeTree) => Object.values(tree.nodes).some((n) => n.kind === 'instance' && found.has(n.definitionId));
+  for (let before = -1; before !== found.size;) {
+    before = found.size;
+    for (const d of defs) if (d.kind !== 'code' && d.tree && !found.has(d.id) && places(d.tree)) found.add(d.id);
+  }
+  return [...found].sort();
+}
+
+/** Whether a definition is told where it is placed (`so_browse_at`), to name the listings visitors browse inside it. */
+const holdsListing = (state: ProjectState, def: ComponentDefinition): boolean =>
+  derived(state, 'listingHolders', listingHolders).includes(def.id);
+
+/**
  * A browsed listing's rows as the place showing them reads them: every row, until a visitor uses a control and the
  * rows that match are known, in the order chosen. The rows and what the controls read of each are declared once in
  * the script; the slot is told what the listing browses, so its host is placed in the controls (see browseWrap).
@@ -1552,6 +1598,10 @@ function browseWrap(ctx: EmitCtx, slot: BrowseSlot, inner: string, section: bool
   const { controls, size, name, only } = slot.browse!;
   const n = slot.n;
   useImport(ctx, 'SoBrowse', `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`);
+  // The page's address names the view a visitor chose here, so copying it shares that view (#6490).
+  useImport(ctx, '{ browseAddress }', `${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`);
+  const address = `\tconst so_list_address = browseAddress();`;
+  if (!ctx.browseData!.includes(address)) ctx.browseData!.push(address);
   // Snippets of names no property's local takes, passed by name: inside a snippet called `content`, a design's own
   // property `content` would read the snippet.
   return [
@@ -1561,7 +1611,7 @@ function browseWrap(ctx: EmitCtx, slot: BrowseSlot, inner: string, section: bool
     `${p}{#snippet so_listing_${n}(so_matches_${n})}`,
     indentBlock(inner),
     `${p}{/snippet}`,
-    `${p}<SoBrowse controls={${js(controls)}} load={() => ({ default: so_browse_${n} })}${only ? ` only={${only}}` : ''} size={${size}} name={${js(name)}} content={so_listing_${n}}${section ? ` frame={so_listing_frame_${n}}` : ''} />`
+    `${p}<SoBrowse controls={${js(controls)}} address={so_list_address} at={${slot.at}} load={() => ({ default: so_browse_${n} })}${only ? ` only={${only}}` : ''} size={${size}} name={${js(name)}} content={so_listing_${n}}${section ? ` frame={so_listing_frame_${n}}` : ''} />`
   ].join('\n');
 }
 
@@ -1584,7 +1634,9 @@ export function emitNode(ctx: EmitCtx, id: string): string {
   // The listings visitors may browse around this node, each with a number of its own in the file.
   const keys = browseListings(ctx).get(node.id) ?? [];
   const slots = keys.map((key) => {
-    const slot: BrowseSlot = { n: (ctx.browseCount = (ctx.browseCount ?? 0) + 1) - 1 };
+    // `repeat:<node>`, or `prop:<node>|<prop>`.
+    const own = key.slice(key.indexOf(':') + 1).replace('|', '-');
+    const slot: BrowseSlot = { n: (ctx.browseCount = (ctx.browseCount ?? 0) + 1) - 1, at: listingName(ctx, js(own)) };
     (ctx.browse ??= new Map()).set(key, slot);
     return slot;
   });
@@ -2944,6 +2996,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   // shared header and footer, for none), and passed on unchanged by every design in between.
   const needs = pageRowNeeds(ctx.state, def);
   if (needs) attrs.push(ctx.def ? 'so_pages={so_pages}' : `so_pages={${js(pageRows(ctx.rctx, needs))}}`);
+  if (holdsListing(ctx.state, def)) attrs.push(`so_browse_at={${listingName(ctx, js(`${node.id}-`))}}`);
   // The first section's images load eagerly through every definition between the page and the image.
   if (takesEager(ctx.state, def)) {
     if (!ctx.items.length && (ctx.def || ctx.firstSection)) attrs.push(ctx.def ? 'so_eager={so_eager}' : 'so_eager={true}');

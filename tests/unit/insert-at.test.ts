@@ -11,6 +11,8 @@ import { dropRefusal } from '../../src/renderer/src/lib/insert-drop';
 import { generateProject, generateSiteCss } from '@generator/index';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
 import {
+  besideClosed,
+  closedSection,
   definitionRole,
   elementWhere,
   heldSlot,
@@ -471,6 +473,28 @@ describe('a part or repeated item inside a placed section inserts beside that se
           expect(rootIds.at(-1)).toBe(p.tail);
           expect((home(out.state).nodes[p.tail] as InstanceNode).slots?.content ?? []).toEqual([]);
         }
+      });
+
+      it('says why an element lands after a section that takes no content, and nothing where it goes in (#6365)', () => {
+        const p = page(tail);
+        const why = (from: ElementRef, role: 'element' | 'section' = 'element') =>
+          besideClosed(p.state, insertAt(p.state, p.owner, role, from), role, from);
+        expect(why(inBand(p))).toBe('Closing band has no place for extra content');
+        expect(why(ref(p.owner, p.band))).toBe('Closing band has no place for extra content');
+        // A slot its component declares but its design leaves out shows nothing put in it: no place either.
+        const declared = structuredClone(p.state);
+        declared.components[p.bandDef].slots = { content: { label: 'Content' } };
+        expect(closedSection(declared, p.owner, p.band)).toBe('Closing band has no place for extra content');
+        // A section goes between sections whatever they hold, and a Section takes the element in its Content.
+        expect(why(inBand(p), 'section')).toBeNull();
+        expect(why(container(p, p.intro))).toBeNull();
+        expect(closedSection(p.state, p.owner, p.intro)).toBeNull();
+        // A card inside a section is not a section of the page: what is added beside it goes in the same grid.
+        expect(closedSection(p.state, p.owner, p.card)).toBeNull();
+        expect(why(part(p, p.card, placement(p, p.card).tree!.rootIds[0]))).toBeNull();
+        // With nothing selected, or the place somewhere other than right after the selection, no section is the reason.
+        expect(besideClosed(p.state, { owner: p.owner, parentId: null }, 'element', null)).toBeNull();
+        expect(besideClosed(p.state, { owner: p.owner, parentId: null, index: 0 }, 'element', inBand(p))).toBeNull();
       });
 
       it('reads a repeated item of a placed section as the section too', () => {

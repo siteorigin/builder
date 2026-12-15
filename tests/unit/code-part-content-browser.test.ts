@@ -99,6 +99,11 @@ function project() {
   return { state, owner, hero, part };
 }
 
+/** The ID of one of the theme's components, to insert it by. */
+function componentNamed(name: string) {
+  return getTheme(project().state.site.themeId).components.find((d) => d.name === name)!.componentId;
+}
+
 /** The same project with a Foundation Team added at the top of Home, and the IDs of its people. */
 function teamProject() {
   const { state: base, owner } = project();
@@ -240,6 +245,63 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await sent()).toEqual([
       { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: expect.objectContaining({ assetId: null }) }
     ]);
+  });
+
+  /** The note under a part's heading that says where its section's arrangement is set (#6363). */
+  const arrange = () => page.locator('.insp-arrange');
+  /** The Design section's Layout menu, when it has keyboard focus. */
+  const layoutFocused = () =>
+    !!(
+      globalThis as unknown as { document: { activeElement: { matches: (s: string) => boolean } | null } }
+    ).document.activeElement?.matches('select[data-axis="layout"]');
+  const selected = () =>
+    page.evaluate(() => (globalThis as unknown as { marked: () => { selection: ElementRef | null } }).marked().selection);
+
+  it('leads from the hero picture to the section’s Layout choice (#6363)', async () => {
+    await page.evaluate(() => localStorage.setItem('section:design', '0'));
+    await show(part('media'));
+    expect(await arrange().locator('p').innerText()).toBe(
+      'Split hero’s Layout setting decides how it is arranged. Small screens may arrange it differently.'
+    );
+    await arrange().getByRole('button', { name: 'Show layout choices' }).press('Enter');
+    await page.waitForFunction(layoutFocused);
+    expect(await selected()).toEqual(section);
+    expect(await page.locator('[data-section="design"] .section-head').getAttribute('aria-expanded')).toBe('true');
+    // Getting there changes nothing: choosing is the author’s.
+    expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
+    await page.locator('select[data-axis="layout"]').selectOption('media-start');
+    expect(await sent()).toEqual([{ type: 'instance.setVariant', owner, nodeId: hero.id, axis: 'layout', variant: 'media-start' }]);
+  });
+
+  it('names the setting that arranges the section, and none that only changes what it does', async () => {
+    const insert = (name: string) =>
+      applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: componentNamed(name) }]);
+    const heading = (nodeId: string): ElementRef => ({ owner, instancePath: [nodeId], nodeId: 'heading', partId: 'heading' });
+    const grid = insert('Product grid');
+    await show(heading(grid.results[0].nodeId as string), grid.state);
+    expect(await arrange().innerText()).toContain('Product grid’s Columns setting');
+    const search = insert('Product search');
+    await show(heading(search.results[0].nodeId as string), search.state);
+    expect(await arrange().count()).toBe(0);
+  });
+
+  it('says nothing of Layout where the section has no such choice, on a repeated part or in Content mode (#6363)', async () => {
+    const team = teamProject();
+    await show(team.part('heading'), team.state);
+    expect(await arrange().count()).toBe(0);
+    const made = applyOperations(state, [
+      { type: 'node.insert', owner, parentId: null, index: 0, componentId: componentNamed('Services grid') }
+    ]);
+    const nodeId = made.results[0].nodeId as string;
+    const services = (partId: string): ElementRef => ({ owner, instancePath: [nodeId], nodeId: partId, partId });
+    await show(services('heading'), made.state);
+    expect(await arrange().count()).toBe(1);
+    await show(services('cardTitle'), made.state);
+    expect(await arrange().count()).toBe(0);
+    await show(part('media'), { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, 'part-content');
+    expect(await arrange().count()).toBe(0);
+    await show(part('media'), state, 'part-content', { readOnly: true });
+    expect(await arrange().count()).toBe(0);
   });
 
   it('offers the primary button’s label and link above Style', async () => {
@@ -611,6 +673,88 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       await show(team.placement, team.state, 'content');
       const head = page.locator(`[data-list="people"] [id="list-head-${person.id}"]`);
       await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+
+  describe('a picture its part can’t offer leads to where it is changed (#6440)', () => {
+    const image = { type: 'image' as const, label: 'Picture', default: { assetId: null, alt: '' } };
+    /** The locked project with a hero whose photograph takes turns with others, and a header logo shown as a copy. */
+    function locked() {
+      const st = structuredClone(state);
+      st.manifest.editingMode = 'content';
+      const at = st.pages[owner.id].nodes[hero.id] as InstanceNode;
+      const photo = at.props.image as ImageValue;
+      const def = st.components[hero.definitionId];
+      def.source = def
+        .source!.replace(/<SoImage\b[\s\S]*?\{image\}/, (tag) => tag.replace('{image}', 'image={slide}'))
+        .replace(
+          '</script>',
+          '\tconst slides = $derived([image, ...moreImages.map((item) => item.image)]);\n\tconst slide = $derived(slides[0]);\n</script>'
+        );
+      def.properties.moreImages = { type: 'list', label: 'More photographs', itemLabel: 'Photograph', default: [], fields: { image } };
+      at.props.moreImages = [
+        { id: 'i_one', image: { ...photo, alt: 'One' } },
+        { id: 'i_two', image: { ...photo, alt: 'Two' } }
+      ];
+      const header = Object.values(st.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
+      const bar = st.components[header.definitionId];
+      bar.source = bar.source!.replace(/class=\{`so-header__logo[^`]*`\}/, "class={['so-header__logo', so_o?.logo]}");
+      expect(bar.source).toContain('so_o?.logo');
+      bar.parts.logo = { ...Object.values(bar.parts)[0], nodeId: 'logo', label: 'Logo' };
+      header.props.logo = { ...photo, alt: 'Harbour' };
+      return { st, header, photo };
+    }
+    const content = () => page.locator('[data-section="part-content"]');
+    const selected = () => page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection);
+    /** The field keyboard focus is in, and the control it is on. */
+    const focused = () =>
+      page.evaluate(() => {
+        type El = { textContent: string; closest: (s: string) => { id: string; dataset: Record<string, string> } | null };
+        const el = (globalThis as unknown as { document: { activeElement: El } }).document.activeElement;
+        return { field: el.closest('[data-field]')?.dataset.field, row: el.closest('[id^="list-item-"]')?.id, text: el.textContent.trim() };
+      });
+
+    it('offers each photograph a part takes turns showing, and changes only the one chosen, with the design locked', async () => {
+      const { st, photo } = locked();
+      // The author keeps Content closed: the way there opens it.
+      await page.evaluate(() => (globalThis as unknown as { localStorage: Storage }).localStorage.setItem('section:content', '0'));
+      await show(part('media'), st, 'part-content');
+      expect((await content().locator('.insp-picture-places button').allInnerTexts()).map((t) => t.trim())).toEqual([
+        st.components[hero.definitionId].properties.image.label,
+        'More photographs, photograph 1',
+        'More photographs, photograph 2'
+      ]);
+      expect(await content().locator('.insp-picture-places img').count()).toBe(3);
+      await content().getByRole('button', { name: 'More photographs, photograph 2' }).click();
+      await expect.poll(focused).toMatchObject({ field: 'image', row: 'list-item-i_two' });
+      expect(await selected()).toEqual(section);
+      const row = page.locator('#list-item-i_two');
+      const description = row.getByLabel('Alt text', { exact: true });
+      await description.fill('The harbour at dusk');
+      await description.blur();
+      expect(await sent()).toEqual([
+        {
+          type: 'instance.setProp',
+          owner,
+          nodeId: hero.id,
+          prop: 'moreImages',
+          itemId: 'i_two',
+          field: 'image',
+          value: expect.objectContaining({ assetId: photo.assetId, alt: 'The harbour at dusk' })
+        }
+      ]);
+    });
+
+    it('leads from the shared header’s logo to its Change, in the same shared header', async () => {
+      const { st, header } = locked();
+      const shell = { kind: 'shell' as const, id: 'header' as const };
+      await show({ owner: shell, instancePath: [header.id], nodeId: 'logo', partId: 'logo' }, st, 'part-content');
+      const ways = content().locator('.insp-picture-places button');
+      expect(await ways.count()).toBe(1);
+      await ways.click();
+      await expect.poll(focused).toMatchObject({ field: 'logo' });
+      expect(await selected()).toEqual({ owner: shell, instancePath: [], nodeId: header.id });
+      expect(await page.locator('[data-field="logo"]').getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
     });
   });
 });

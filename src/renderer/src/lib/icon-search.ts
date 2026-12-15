@@ -5,7 +5,7 @@
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import type { AssetRecord } from '@shared/types';
-import type { MissingAssetFiles } from '@shared/api';
+import { originalUnusable, type MissingAssetFiles } from '@shared/api';
 
 const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -871,13 +871,13 @@ export interface SvgIconOption {
 
 /**
  * The project's SVGs that can be icons, by name (two of one name told apart by their files'), leaving out any whose
- * file is gone or damaged: it would draw nothing.
+ * file is gone, damaged or not the picture it was added as: it would draw nothing, or another picture.
  */
 export function svgIconOptions(
   assets: Readonly<Record<string, AssetRecord>>,
-  missing: ReadonlyArray<Pick<MissingAssetFiles, 'assetId' | 'original' | 'damaged'>> = []
+  missing: ReadonlyArray<Pick<MissingAssetFiles, 'assetId' | 'original' | 'damaged' | 'originalProblem'>> = []
 ): SvgIconOption[] {
-  const broken = new Set(missing.filter((m) => m.original || m.damaged.length).map((m) => m.assetId));
+  const broken = new Set(missing.filter((m) => originalUnusable(m) || m.damaged.length).map((m) => m.assetId));
   const svgs = Object.values(assets).filter((a) => isSvgIconAsset(a) && !broken.has(a.id));
   const counts = new Map<string, number>();
   for (const a of svgs) counts.set(a.name.trim().toLowerCase(), (counts.get(a.name.trim().toLowerCase()) ?? 0) + 1);

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -343,9 +343,17 @@ describe('the browse index', () => {
       'field.listed': '2026-03-02'
     });
     expect(rows.find((r) => r.id === 'en_harbour')!.values).toMatchObject({ 'field.garden': false });
-    // No price reads as the field's default, zero, which is a price.
-    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBe(0);
+    // A price never filled in is unknown to the controls, as its card shows none (#6412); a zero the entry gives is a price.
+    expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBeNull();
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
+  });
+
+  it('reads a blank number as none under a sort alone, and as the default when that is not zero (#6412)', () => {
+    const s = homes({ sort: ['field.price'] });
+    const orchard = (state: ProjectState) => buildBrowseIndex(state, 'homes').find((r) => r.id === 'en_orchard')!.values['field.price'];
+    expect(orchard(s)).toBeNull();
+    (s.collections.homes.settings.fields.price as { default: unknown }).default = 5;
+    expect(orchard(s)).toBe(5);
   });
 
   it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
@@ -449,8 +457,9 @@ describe('the matching code', () => {
   type Helper = {
     browse: (entries: unknown[], controls: unknown, criteria: unknown, locale?: string) => Array<{ id: string }>;
     isActive: (c: unknown) => boolean;
-    sharedCriteria: (controls: unknown, search: string) => Record<string, unknown>;
-    shareSearch: (controls: unknown, criteria: unknown, search: string) => string;
+    sharedCriteria: (controls: unknown, search: string, at?: string) => Record<string, unknown>;
+    sharedUnavailable: (controls: unknown, search: string, at?: string) => boolean;
+    shareSearch: (controls: unknown, criteria: unknown, search: string, at?: string) => string;
     sortChoices: (
       c: unknown,
       text: Record<string, string>,
@@ -533,7 +542,8 @@ describe('the matching code', () => {
     expect(ids(h, { yesno: { 'field.garden': 'no' } })).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_harbour']);
     // A range is inclusive, open at either end, and an entry without the number is outside every range.
     expect(ids(h, { min: { 'field.price': '450000' } })).toEqual(['en_cafe', 'en_dune', 'en_cliff']);
-    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay', 'en_orchard']);
+    expect(ids(h, { max: { 'field.price': '0' } })).toEqual(['en_quay']);
+    expect(ids(h, { min: { 'field.price': '0' } })).toEqual(['en_cafe', 'en_quay', 'en_dune', 'en_harbour', 'en_cliff']);
     expect(ids(h, { min: { 'field.bedrooms': '3' }, max: { 'field.bedrooms': '4.5' } })).toEqual(['en_cafe', 'en_dune']);
     expect(ids(h, { min: { 'field.price': 'x' } })).toEqual(entries.map((e) => e.id));
     expect(h.isActive({ ...none, min: { 'field.price': ' ' } })).toBe(false);
@@ -541,9 +551,20 @@ describe('the matching code', () => {
     expect(h.isActive({ ...none, query: '   ' })).toBe(false);
   });
 
+  it('keeps a saved range view matching nothing once no entry has the number (#6412)', async () => {
+    const h = await helper();
+    const s = homes({ filters: ['field.price'] });
+    for (const e of Object.values(s.collections.homes.entries)) delete e.values.price;
+    const controls = browseControls(s, 'homes');
+    expect(controls.filters.map((f) => f.key)).toEqual(['field.price']);
+    const view = h.sharedCriteria(controls, '?browse.field.price.max=0');
+    expect(h.browse(buildBrowseIndex(s, 'homes'), controls, view, 'en')).toEqual([]);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.max=0')).toBe(false);
+  });
+
   it('sorts both ways, entries without a value last either way, ties in the index order', async () => {
     const h = await helper();
-    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_orchard', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune']);
+    expect(ids(h, { sort: 'field.price:asc' })).toEqual(['en_quay', 'en_harbour', 'en_cliff', 'en_cafe', 'en_dune', 'en_orchard']);
     expect(ids(h, { sort: 'field.price:desc' })).toEqual(['en_dune', 'en_cafe', 'en_cliff', 'en_harbour', 'en_quay', 'en_orchard']);
     expect(ids(h, { sort: 'title:asc' })).toEqual(['en_cafe', 'en_cliff', 'en_dune', 'en_harbour', 'en_orchard', 'en_quay']);
     expect(ids(h, { sort: 'publishedAt:asc' })).toEqual(['en_cliff', 'en_harbour', 'en_dune', 'en_orchard', 'en_quay', 'en_cafe']);
@@ -625,6 +646,201 @@ describe('the matching code', () => {
     const unsearched = { ...controls, search: false };
     expect(h.sharedCriteria(unsearched, '?browse.q=north')).toEqual(none);
     expect(h.shareSearch(unsearched, { ...none, query: 'north' }, '')).toBe('');
+  });
+
+  it("keeps each listing's part of an address apart from the others', the index's and everything else's (#6490)", async () => {
+    const h = await helper();
+    const north = { ...none, query: 'cliff', choices: { 'terms.region': ['north'] } };
+    const index = h.shareSearch(controls, { ...none, query: 'index' }, '?ref=mail');
+    const first = h.shareSearch(controls, north, index, 'n_a');
+    const both = h.shareSearch(controls, { ...none, sort: 'title:asc' }, first, 'n_a-people');
+    expect(both).toBe('?ref=mail&browse.q=index&browse-n_a.q=cliff&browse-n_a.terms.region=north&browse-n_a-people.sort=title%3Aasc');
+    // Each reads its own, and no other's is a part of it that is no longer offered.
+    expect(h.sharedCriteria(controls, both)).toEqual({ ...none, query: 'index' });
+    expect(h.sharedCriteria(controls, both, 'n_a')).toEqual(north);
+    expect(h.sharedCriteria(controls, both, 'n_a-people')).toEqual({ ...none, sort: 'title:asc' });
+    expect(h.sharedCriteria(controls, both, 'n_b')).toEqual(none);
+    const bare = { search: false, filters: [], sorts: [] };
+    expect([undefined, 'n_a', 'n_a-people', 'n_b'].map((at) => h.sharedUnavailable(controls, both, at))).toEqual(Array(4).fill(false));
+    expect(['n_a', 'n_b'].map((at) => h.sharedUnavailable(bare, both, at))).toEqual([true, false]);
+    // An item's ID may hold a dot: the name it is in still starts no other's.
+    const dotted = h.shareSearch(controls, north, '?browse-west-n_a.q=dune', 'west-n_a.east-n_a');
+    expect(h.sharedCriteria(controls, dotted, 'west-n_a.east-n_a')).toEqual(north);
+    expect(h.sharedUnavailable(controls, dotted, 'west-n_a')).toBe(false);
+    expect(h.sharedCriteria(controls, h.shareSearch(controls, none, dotted, 'west-n_a'), 'west-n_a.east-n_a')).toEqual(north);
+    // Cleared, one takes only its own with it.
+    expect(h.shareSearch(controls, none, both, 'n_a')).toBe('?ref=mail&browse.q=index&browse-n_a-people.sort=title%3Aasc');
+    expect(h.shareSearch(controls, none, both)).toBe(
+      '?ref=mail&browse-n_a.q=cliff&browse-n_a.terms.region=north&browse-n_a-people.sort=title%3Aasc'
+    );
+  });
+
+  it('changes the address one change at a time, each from what the one before left (#6490)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'browse-address-'));
+    dirs.push(dir);
+    // SvelteKit finds the address's route before it changes the address, and tells of no navigation.
+    const at = { href: 'https://homes.test/?ref=mail', pathname: '/' };
+    const kit = { hooks: [] as Array<(n: { type: string; shallow: boolean }) => void>, writes: [] as string[], refuse: false };
+    vi.stubGlobal('location', at);
+    vi.stubGlobal('kitStub', {
+      ...kit,
+      navigating: { type: null },
+      replaceState: async (url: URL) => {
+        await new Promise((done) => setTimeout(done, 5));
+        if (kit.refuse) throw new Error('Refused.');
+        kit.writes.push((at.href = url.href));
+      }
+    });
+    try {
+      writeFileSync(
+        join(dir, 'address.mjs'),
+        BROWSE_ADDRESS_JS.replace(
+          /^import .*navigation';\n^import .*state';$/m,
+          'const { hooks, replaceState, navigating } = globalThis.kitStub;\nconst page = { state: {} };\nconst afterNavigate = (fn) => hooks.push(fn);'
+        )
+      );
+      const { browseAddress } = await import(/* @vite-ignore */ pathToFileURL(join(dir, 'address.mjs')).href);
+      const [one, two] = [browseAddress(), browseAddress()];
+      one.write((search: string) => `${search}&a=1`);
+      two.write((search: string) => `${search}&b=1`);
+      await expect.poll(() => at.href).toBe('https://homes.test/?ref=mail&a=1&b=1');
+      // One the browser refuses holds up no other, and one that changes nothing writes nothing.
+      kit.refuse = true;
+      one.write((search: string) => `${search}&c=1`);
+      await new Promise((done) => setTimeout(done, 30));
+      kit.refuse = false;
+      one.write((search: string) => search);
+      two.write((search: string) => `${search}&d=1`);
+      await expect.poll(() => at.href).toBe('https://homes.test/?ref=mail&a=1&b=1&d=1');
+      expect(kit.writes).toHaveLength(3);
+      // On the way to another page it changes nothing.
+      const { navigating } = (globalThis as unknown as { kitStub: { navigating: { type: string | null } } }).kitStub;
+      navigating.type = 'link';
+      one.write((search: string) => `${search}&e=1`);
+      await new Promise((done) => setTimeout(done, 30));
+      expect(kit.writes).toHaveLength(3);
+      // Back within the page keeps it; a header that stays from page to page follows the page it is on.
+      const heard: string[] = [];
+      const stop = one.arrived((type: string) => heard.push(type));
+      expect(one.stays()).toBe(true);
+      at.pathname = '/about/';
+      expect(one.stays()).toBe(false);
+      kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
+      kit.hooks.forEach((fn) => fn({ type: 'goto', shallow: true }));
+      expect(one.stays()).toBe(true);
+      stop();
+      kit.hooks.forEach((fn) => fn({ type: 'link', shallow: false }));
+      expect(heard).toEqual(['link']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a shared view of a renamed term, and says when a link names what the index no longer offers (#6418)', async () => {
+    const h = await helper();
+    const rename = (state: ProjectState, termId: string, label: string, newTermId?: string) =>
+      run(state, { type: 'collection.renameTerm', collectionId: 'homes', taxonomyId: 'region', termId, label, newTermId } as EditOperation);
+    const shared = '?ref=notes&browse.terms.region=north&browse.field.status=sale&browse.sort=field.price%3Aasc';
+    const view = { ...none, choices: { 'terms.region': ['north'], 'field.status': ['sale'] }, sort: 'field.price:asc' };
+    expect(h.sharedCriteria(controls, shared)).toEqual(view);
+    expect(h.sharedUnavailable(controls, shared)).toBe(false);
+    const before = ids(h, view);
+    expect(before).toEqual(['en_cliff', 'en_cafe', 'en_dune']);
+    const matching = (state: ProjectState) => {
+      const now = browseControls(state, 'homes');
+      return { view: h.sharedCriteria(now, shared), unavailable: h.sharedUnavailable(now, shared), now };
+    };
+    // Renamed, the link still selects it, with its other criteria, and lists the same entries in the same order.
+    const once = rename(s, 'north', 'Northern Shore');
+    expect(once.collections.homes.settings.taxonomies.region.terms['northern-shore']).toMatchObject({
+      label: 'Northern Shore',
+      formerIds: ['north']
+    });
+    const first = matching(once);
+    expect(first.view).toEqual({ ...view, choices: { 'terms.region': ['northern-shore'], 'field.status': ['sale'] } });
+    expect(first.unavailable).toBe(false);
+    expect(h.browse(buildBrowseIndex(once, 'homes'), first.now, first.view, 'en').map((e) => e.id)).toEqual(before);
+    // The address it writes next names the term by its ID now.
+    expect(h.shareSearch(first.now, first.view, '?ref=notes')).toBe(
+      '?ref=notes&browse.terms.region=northern-shore&browse.field.status=sale&browse.sort=field.price%3Aasc'
+    );
+    // Renamed again, a link from before either rename selects it.
+    const twice = rename(once, 'northern-shore', 'Upper Coast');
+    expect(twice.collections.homes.settings.taxonomies.region.terms['upper-coast'].formerIds).toEqual(['north', 'northern-shore']);
+    expect(matching(twice).view.choices).toEqual({ 'terms.region': ['upper-coast'], 'field.status': ['sale'] });
+    expect(h.sharedCriteria(browseControls(twice, 'homes'), '?browse.terms.region=northern-shore').choices).toEqual({
+      'terms.region': ['upper-coast']
+    });
+    // Renamed back, the ID it has again is its own, not a former one.
+    const back = rename(once, 'northern-shore', 'North Coast', 'north');
+    expect(back.collections.homes.settings.taxonomies.region.terms.north.formerIds).toEqual(['northern-shore']);
+    expect(matching(back)).toMatchObject({ view, unavailable: false });
+    // A term given the old ID afterwards is what the ID names now.
+    const reused = run(once, {
+      type: 'collection.createTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'north',
+      label: 'North'
+    } as EditOperation);
+    const shadowed = browseControls(reused, 'homes').filters.find((f) => f.key === 'terms.region');
+    expect(shadowed).not.toHaveProperty('renamed');
+    // Deleted, the link says it asks for what the index no longer offers, and lists the rest of its view.
+    const gone = run(once, {
+      type: 'collection.removeTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'northern-shore'
+    } as EditOperation);
+    expect(matching(gone)).toMatchObject({
+      view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' },
+      unavailable: true
+    });
+    // So does a filter, a search or a sort no longer offered, but no parameter the view never had, and no blank one.
+    expect(h.sharedUnavailable(controls, '?browse.field.motive=normal')).toBe(true);
+    expect(h.sharedUnavailable({ ...controls, search: false }, '?browse.q=north')).toBe(true);
+    expect(h.sharedUnavailable(controls, '?browse.sort=field.motive%3Aasc')).toBe(true);
+    expect(h.sharedUnavailable(controls, '?ref=a&browse.q=&browse.sort=')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.field.price.min=lots&browse.field.garden=maybe')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.terms.region=&browse.terms.region=%20&browse.field.motive.min=lots')).toBe(false);
+    expect(h.sharedUnavailable(controls, '?browse.field.motive.min=3')).toBe(true);
+    // A choice field's empty option is one a link can name: no longer offered, it is said.
+    expect(h.sharedUnavailable(controls, '?browse.field.status=')).toBe(true);
+    // A term that takes an old ID takes it from the term that had it: deleted later, its links name no other term.
+    const retaken = run(reused, {
+      type: 'collection.removeTerm',
+      collectionId: 'homes',
+      taxonomyId: 'region',
+      termId: 'north'
+    } as EditOperation);
+    expect(retaken.collections.homes.settings.taxonomies.region.terms['northern-shore']).toEqual({ label: 'Northern Shore' });
+    expect(matching(retaken)).toMatchObject({
+      view: { ...none, choices: { 'field.status': ['sale'] }, sort: 'field.price:asc' },
+      unavailable: true
+    });
+    // So does one renamed to it.
+    const taken = rename(once, 'south', 'North', 'north');
+    expect(taken.collections.homes.settings.taxonomies.region.terms['northern-shore']).toEqual({ label: 'Northern Shore' });
+    // An old ID two terms claim (a file edited by hand) names neither, and one that is no term ID is none.
+    const claimed = structuredClone(once);
+    const region = claimed.collections.homes.settings.taxonomies.region.terms;
+    region.south.formerIds = ['north', 'Not_An_ID', '__proto__'];
+    expect(browseControls(claimed, 'homes').filters.find((f) => f.key === 'terms.region')).not.toHaveProperty('renamed');
+    region.south.formerIds = ['Not_An_ID', 'coast'];
+    expect(browseControls(claimed, 'homes').filters.find((f) => f.key === 'terms.region')).toMatchObject({
+      renamed: { north: 'northern-shore', coast: 'south' }
+    });
+    // A history stored as something else is none: a rename still works.
+    (region.south as { formerIds: unknown }).formerIds = 'coast';
+    expect(
+      run(claimed, {
+        type: 'collection.renameTerm',
+        collectionId: 'homes',
+        taxonomyId: 'region',
+        termId: 'south',
+        label: 'Bay'
+      } as EditOperation).collections.homes.settings.taxonomies.region.terms.bay
+    ).toEqual({ label: 'Bay', formerIds: ['south'] });
   });
 
   it('names each sort with the field and its direction', async () => {

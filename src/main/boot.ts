@@ -20,7 +20,7 @@ import './early-links';
 
 if (keepsMainCode(process.env)) {
   try {
-    // Tests and side-by-side development set the profile folder (index.ts): the cache goes in that one.
+    // Tests and side-by-side development set the profile folder (app/early.ts): the cache goes in that one.
     enableCompileCache(mainCodeCacheDir(process.env.SITEORIGIN_USER_DATA || app.getPath('userData'), mainCodeBuild(app.getVersion())));
   } catch {
     // Loaded without one.

@@ -500,6 +500,7 @@ describe('define_collection', () => {
       )
     ).toMatch(/never renames a term: “studio” of “departments” is “Studio”/);
     expect(collectionGrantRefusal(update({ sourceId: null }), grant, s.collections)).toMatch(/never detaches a collection from its source/);
+    expect(collectionGrantRefusal(update({ bringLinksHome: true }), grant, s.collections)).toMatch(/never detaches a collection/);
     expect(
       collectionGrantRefusal([...update({ name: 'Staff' }), { type: 'site.update', name: 'Other' } as EditOperation], grant, s.collections)
     ).toMatch(/only the one collection/);

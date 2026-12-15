@@ -2,7 +2,7 @@
  * Where the canvas's selection chip goes (#905): parked in the strip above the page, never over the page, lined up with
  * the selection and inside the frame.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CHIP_H, chipLeast, chipLeft, chipRoom } from '../../src/renderer/src/lib/chip-place';
 
@@ -36,9 +36,12 @@ describe('the selection chip', () => {
 
   it('is drawn above the page frame, never on it', () => {
     // The canvas parks it its own height and a gap above the frame's top edge: nothing of it reaches the page.
-    // The chip itself is drawn by canvas/SelectionChrome; Canvas places it and hands it the view.
+    // The chip itself is drawn by canvas/SelectionChrome; Canvas and its other pieces place it and hand it the view.
     const chrome = readFileSync('src/renderer/src/panels/canvas/SelectionChrome.tsx', 'utf8');
-    const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
+    const pieces = readdirSync('src/renderer/src/panels/canvas').filter((f) => f !== 'SelectionChrome.tsx');
+    const canvas = ['Canvas.tsx', ...pieces.map((f) => `canvas/${f}`)]
+      .map((f) => readFileSync(`src/renderer/src/panels/${f}`, 'utf8'))
+      .join('\n');
     expect(chrome).toMatch(/const top = -CHIP_H - 6;/);
     expect(chrome).not.toMatch(/chipPlacement|placement === 'inside'/);
     expect(canvas).not.toMatch(/chipPlacement|placement === 'inside'/);

@@ -353,6 +353,9 @@ function isFormattedText(state: ProjectState, owner: OwnerRef, at: Extract<Sampl
 function sampleDestination(state: ProjectState, d: Diagnostic, at: SamplePlace): EditorDestination | null {
   if (at.kind === 'site') return { kind: 'site', field: at.field };
   if (at.kind === 'pageSeo') return { kind: 'pageSeo', pageId: at.pageId, field: at.field };
+  // An entry of the starter's: the entry itself, at its title. One that went since leads nowhere.
+  if (at.kind === 'entry')
+    return findEntry(state, at.entryId) ? { kind: 'entry', collectionId: at.collectionId, entryId: at.entryId, field: 'title' } : null;
   const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
   if (!owner) return null;
   if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId };

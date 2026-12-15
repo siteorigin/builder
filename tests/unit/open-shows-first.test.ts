@@ -77,7 +77,7 @@ vi.mock('@pipeline/validate', async (load) => {
 });
 
 const { Controller } = await import('../../src/main/controller');
-const { ProjectLifecycle } = await import('../../src/main/controller/lifecycle');
+const { PreviewRuntime } = await import('../../src/main/controller/preview-runtime');
 const { ExternalChanges } = await import('../../src/main/controller/external-changes');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
@@ -245,8 +245,8 @@ describe('a project opened from Welcome (#959)', () => {
     const { c } = controller(events);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     // Read without asking for the whole project, which would work the advice out itself.
-    const lifecycle = partOf<{ runtimeStatus(): { state: string } }>(c, 'lifecycle');
-    await until(() => lifecycle.runtimeStatus().state === 'ready', 'the preview');
+    const runtime = partOf<{ runtimeStatus(): { state: string } }>(c, 'runtime');
+    await until(() => runtime.runtimeStatus().state === 'ready', 'the preview');
     // The editor had the documents first, and the publication began with the server forked.
     expect(events.indexOf('snapshot')).toBeGreaterThanOrEqual(0);
     expect(events.indexOf('snapshot')).toBeLessThan(events.indexOf('publish, 1 forked'));
@@ -268,7 +268,7 @@ describe('a project opened from Welcome (#959)', () => {
     writeFileSync(join(dir, route), edited);
     const { c, snapshots } = controller();
     // No preview start, so nothing but the publication's own news can tell the editor.
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(
       () => snapshots().some((s) => s.conflicts.some((x) => x.path === route && x.kind === 'generated')),
@@ -284,7 +284,7 @@ describe('a project opened from Welcome (#959)', () => {
     const route = generatedRoute(dir);
     writeFileSync(join(dir, route), readFileSync(join(dir, route), 'utf8') + '\n<!-- edited outside -->\n');
     const { c, snapshots } = controller();
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     let mid: Snap | null = null;
     const target = ProjectSession.prototype as unknown as {
       writeManifest(this: InstanceType<typeof ProjectSession>, files: unknown): Promise<void>;
@@ -357,7 +357,7 @@ describe('a project opened from Welcome (#959)', () => {
 
   it('starts a preview of its own when a save lands files after the one started while it opened was judged usable', async () => {
     const dir = await makeProject('saved');
-    const target = ProjectLifecycle.prototype as unknown as {
+    const target = PreviewRuntime.prototype as unknown as {
       startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void>;
     };
     const real = target.startRuntimeChecked;
@@ -390,7 +390,7 @@ describe('a project opened from Welcome (#959)', () => {
     let entered = false;
     const now = ProjectSession.prototype as unknown as { publishGeneratedNow(this: unknown, ...args: unknown[]): Promise<string[]> };
     const realNow = now.publishGeneratedNow;
-    const target = ProjectLifecycle.prototype as unknown as {
+    const target = PreviewRuntime.prototype as unknown as {
       startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void>;
     };
     const real = target.startRuntimeChecked;
@@ -641,7 +641,7 @@ describe('what saved versions take, measured once the editor has the project (#4
     const { dir, bytes } = await withVersion('sized');
     const { seen, release } = holdObjectStats();
     const { c, snapshots } = controller();
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     try {
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       const ours = () => snapshots().filter((s) => s.dir === dir) as VersionsSnap[];
@@ -667,7 +667,7 @@ describe('what saved versions take, measured once the editor has the project (#4
     const { dir } = await withVersion('closing');
     const { seen, release } = holdObjectStats();
     const { c, sent } = controller();
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     try {
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       await until(() => seen.stats > 0, 'the sizes to be measured');

@@ -119,7 +119,7 @@ describe('a recorded website folder', () => {
     tree({ CNAME: 'example.com', '.git/HEAD': 'main', 'assets/mine.txt': 'mine' }, site);
     const { plan, done } = await update(userData, site, { 'index.html': 'home B', 'new/index.html': 'new B', 'assets/a.css': 'a' });
     expect(plan).toEqual({ conflicts: [], remove: ['old/index.html'], kept: [] });
-    expect(done).toBe(true);
+    expect(done).toEqual({ recorded: true, leftovers: [] });
     expect(contents(site)).toEqual({
       '.git/HEAD': 'main',
       CNAME: 'example.com',
@@ -170,14 +170,17 @@ describe('a recorded website folder', () => {
     const site = await exported(userData, { 'index.html': 'home', downloads: 'a file' });
     const { plan, done } = await update(userData, site, { 'index.html': 'home', 'downloads/index.html': 'a page' });
     expect(plan.conflicts).toEqual([]);
-    expect(done).toBe(true);
+    expect(done).toEqual({ recorded: true, leftovers: [] });
     expect(contents(site)).toEqual({ 'index.html': 'home', 'downloads/index.html': 'a page' });
   });
 
   it('handles a file named like an object property', async () => {
     const userData = temp('userdata');
     const site = await exported(userData, { 'index.html': 'home' });
-    expect((await update(userData, site, { 'index.html': 'home', constructor: 'c', ['__proto__']: 'p' })).done).toBe(true);
+    expect((await update(userData, site, { 'index.html': 'home', constructor: 'c', ['__proto__']: 'p' })).done).toEqual({
+      recorded: true,
+      leftovers: []
+    });
     expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files).sort()).toEqual([
       '__proto__',
       'constructor',
@@ -211,9 +214,81 @@ describe('a recorded website folder', () => {
 
     const { plan, done } = await update(userData, site, { 'b.html': 'b C', 'index.html': 'home C', 'new.html': 'new C' });
     expect(plan.conflicts).toEqual([]);
-    expect(done).toBe(true);
+    expect(done).toEqual({ recorded: true, leftovers: [] });
     expect(contents(site)).toEqual({ 'b.html': 'b C', 'index.html': 'home C', 'new.html': 'new C' });
     expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files['b.html']).toHaveLength(1);
+  });
+
+  it('leaves no temporary copy of a page the website withdrew after an update the app quit during (#6464)', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, {
+      'index.html': 'home A',
+      'blog/spring/index.html': 'spring A',
+      'blog/autumn/index.html': 'autumn A'
+    });
+    writeFileSync(join(site, 'README'), 'mine');
+    // The app quit after copying the new page beside the old, before the rename: the record says pending.
+    const build = tree({ 'index.html': 'home A', 'blog/spring/index.html': 'spring B', 'blog/autumn/index.html': 'autumn A' });
+    const next = (await hashSiteFiles(build)).files;
+    const record = (await recordedSiteFolder(userData, site, 'pr_1'))!;
+    const plan = await planSiteFolderUpdate(site, record, next);
+    await prepareSiteFolderUpdate(userData, 'pr_1', site, (await folderIdentity(site))!, record, next, plan);
+    const left = 'blog/spring/.0b7c6f2e-3d4a-4b5c-8d6e-7f8091a2b3c4.siteorigin-tmp';
+    writeFileSync(join(site, left), 'spring B');
+    // Of the author's, named like one but not one: kept.
+    writeFileSync(join(site, 'blog/autumn/.notes.siteorigin-tmp'), 'mine too');
+
+    // The post goes back to draft: the website no longer has its folder.
+    const { plan: withdraw, done } = await update(userData, site, { 'index.html': 'home A', 'blog/autumn/index.html': 'autumn A' });
+    const after = {
+      README: 'mine',
+      'blog/autumn/.notes.siteorigin-tmp': 'mine too',
+      'blog/autumn/index.html': 'autumn A',
+      'index.html': 'home A'
+    };
+    expect(contents(site)).toEqual(after);
+    expect(existsSync(join(site, 'blog/spring'))).toBe(false);
+    expect(withdraw).toEqual({ conflicts: [], remove: ['blog/spring/index.html'], kept: [] });
+    expect(done).toEqual({ recorded: true, leftovers: [] });
+    // And again: still clean, and nothing to report.
+    expect((await update(userData, site, { 'index.html': 'home A', 'blog/autumn/index.html': 'autumn A' })).done).toEqual({
+      recorded: true,
+      leftovers: []
+    });
+    expect(contents(site)).toEqual(after);
+  });
+
+  it('names a temporary copy it could not remove, and looks for it again on every update until it is gone (#6464)', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home A', 'blog/spring/index.html': 'spring A' });
+    const build = tree({ 'index.html': 'home A', 'blog/spring/index.html': 'spring B' });
+    const next = (await hashSiteFiles(build)).files;
+    const record = (await recordedSiteFolder(userData, site, 'pr_1'))!;
+    const plan = await planSiteFolderUpdate(site, record, next);
+    await prepareSiteFolderUpdate(userData, 'pr_1', site, (await folderIdentity(site))!, record, next, plan);
+    const left = 'blog/spring/.0b7c6f2e-3d4a-4b5c-8d6e-7f8091a2b3c4.siteorigin-tmp';
+    writeFileSync(join(site, left), 'spring B');
+    const rm = fsp.rm.bind(fsp);
+    vi.spyOn(fsp, 'rm').mockImplementation(async (path, options) => {
+      if (String(path).endsWith('.siteorigin-tmp')) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      return rm(path, options);
+    });
+    // The page was edited since, so the update keeps it and forgets it: the folder is still looked in.
+    writeFileSync(join(site, 'blog/spring/index.html'), 'spring, edited');
+    const withdrawn = { 'index.html': 'home A' };
+    const first = await update(userData, site, withdrawn);
+    expect(first.plan.kept).toEqual(['blog/spring/index.html']);
+    expect(first.done).toEqual({ recorded: true, leftovers: [left] });
+    // Recorded holding nothing of the website's, so it never vouches for a file there.
+    expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files).toEqual({ 'index.html': expect.any(Array), [left]: [] });
+    // Never planned as a file of the website's, kept or removed.
+    const second = await update(userData, site, withdrawn);
+    expect(second.plan).toEqual({ conflicts: [], remove: [], kept: [] });
+    expect(second.done).toEqual({ recorded: true, leftovers: [left] });
+    vi.restoreAllMocks();
+    expect((await update(userData, site, withdrawn)).done).toEqual({ recorded: true, leftovers: [] });
+    expect(contents(site)).toEqual({ 'blog/spring/index.html': 'spring, edited', 'index.html': 'home A' });
+    expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files)).toEqual(['index.html']);
   });
 
   it('stops, keeping the file, when one it is about to replace changed after the plan was made', async () => {
@@ -250,7 +325,7 @@ describe('a recorded website folder', () => {
     const plan = await planSiteFolderUpdate(site, record, next);
     const id = (await folderIdentity(site))!;
     await prepareSiteFolderUpdate(userData, 'pr_1', site, id, record, next, plan);
-    expect(await applySiteFolderUpdate(userData, 'pr_1', build, site, id, record, next, plan)).toBe(true);
+    expect(await applySiteFolderUpdate(userData, 'pr_1', build, site, id, record, next, plan)).toEqual({ recorded: true, leftovers: [] });
     expect(readFileSync(join(site, 'robots.txt'), 'utf8')).toBe('User-agent: *');
     if (process.platform !== 'win32') expect(statSync(join(site, 'robots.txt')).mode & 0o777).toBe(0o444);
   });
@@ -279,7 +354,7 @@ describe('a recorded website folder', () => {
     const folds = existsSync(join(site, 'about.html'));
     const { plan, done } = await update(userData, site, { 'about.html': 'about, renamed' });
     expect(plan.conflicts).toEqual([]);
-    expect(done).toBe(true);
+    expect(done).toEqual({ recorded: true, leftovers: [] });
     // One file, with the new contents, whichever way the disk treats case.
     expect(Object.values(contents(site))).toEqual(['about, renamed']);
     expect(plan.remove).toEqual(folds ? [] : ['About.html']);
@@ -291,9 +366,45 @@ describe('a recorded website folder', () => {
     writeFileSync(join(site, 'old.html'), 'edited');
     const { plan, done } = await update(userData, site, { 'index.html': 'home' });
     expect(plan).toEqual({ conflicts: [], remove: [], kept: ['old.html'] });
-    expect(done).toBe(true);
+    expect(done).toEqual({ recorded: true, leftovers: [] });
     expect(readFileSync(join(site, 'old.html'), 'utf8')).toBe('edited');
     expect(Object.keys((await recordedSiteFolder(userData, site, 'pr_1'))!.files)).toEqual(['index.html']);
+  });
+
+  it('never removes a file from another folder put in place of one after it was looked in (#6464)', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home', 'blog/spring/index.html': 'spring' });
+    const name = '.0b7c6f2e-3d4a-4b5c-8d6e-7f8091a2b3c4.siteorigin-tmp';
+    writeFileSync(join(site, 'blog/spring', name), 'left');
+    const aside = `${site}-aside`;
+    dirs.push(aside);
+    const readdir = fsp.readdir.bind(fsp) as (p: string) => Promise<string[]>;
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (path: string, ...rest: unknown[]) => {
+      const names = await (readdir as (...a: unknown[]) => Promise<string[]>)(path, ...rest);
+      if (String(path) === join(site, 'blog/spring') && !existsSync(aside)) {
+        // Another folder takes its place, holding a file of someone's under the same name.
+        renameSync(join(site, 'blog/spring'), aside);
+        mkdirSync(join(site, 'blog/spring'));
+        writeFileSync(join(site, 'blog/spring', name), 'someone else’s');
+      }
+      return names;
+    }) as never);
+    const { done } = await update(userData, site, { 'index.html': 'home' });
+    vi.restoreAllMocks();
+    expect(done).toMatchObject({ recorded: true });
+    expect(readFileSync(join(site, 'blog/spring', name), 'utf8')).toBe('someone else’s');
+  });
+
+  it('still names a kept file, vouching for nothing, while an update is pending, so a stopped one sweeps its folder next time', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home', 'old/index.html': 'old' });
+    writeFileSync(join(site, 'old/index.html'), 'edited');
+    const next = (await hashSiteFiles(tree({ 'index.html': 'home' }))).files;
+    const record = (await recordedSiteFolder(userData, site, 'pr_1'))!;
+    const plan = await planSiteFolderUpdate(site, record, next);
+    expect(plan.kept).toEqual(['old/index.html']);
+    await prepareSiteFolderUpdate(userData, 'pr_1', site, (await folderIdentity(site))!, record, next, plan);
+    expect((await recordedSiteFolder(userData, site, 'pr_1'))!.files['old/index.html']).toEqual([]);
   });
 });
 

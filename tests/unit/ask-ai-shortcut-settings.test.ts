@@ -79,9 +79,9 @@ describe('the Ask AI shortcut in Settings', () => {
     expect(m.askedShortcut({ shortcuts: { askAi: 'Mod+Shift+L' } })).toBe('Mod+Shift+L');
     expect(() => m.askedShortcut({ ai: { enabled: false }, shortcuts: { askAi: 'Alt+J' } })).toThrow(/not a shortcut/);
     expect(() => m.askedShortcut({ shortcuts: { askAi: 'Mod+K' } })).toThrow(/command menu/);
-    // The Settings request asks it first thing, before turning AI off stops anything (src/main/index.ts): nothing in the
+    // The Settings request asks it first thing, before turning AI off stops anything (src/main/app/ipc/app.ts): nothing in the
     // handler comes before it but reading the patch it checks.
-    const file = 'src/main/index.ts';
+    const file = 'src/main/app/ipc/app.ts';
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     let body: ts.Block | undefined;
     const visit = (node: ts.Node) => {

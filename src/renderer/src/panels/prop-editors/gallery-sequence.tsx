@@ -1,11 +1,13 @@
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Crosshair, ImageOff, TriangleAlert } from 'lucide-react';
+import { Crosshair, EyeOff, ImageOff, TriangleAlert } from 'lucide-react';
+import type { filesWrong } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../../store';
 import { AssetImage } from '../../components/AssetImage';
 import { fitFor } from '../../components/AssetPicture';
 import { Tooltip } from '../../components/Tooltip';
 import { missingKey } from '../ImagesPicker';
+import type { ListItemHidden } from './shared';
 
 /** One photograph in a gallery's sequence. */
 export interface SequenceTile {
@@ -16,8 +18,8 @@ export interface SequenceTile {
   name: string;
   /** Joining the gallery: chosen in the picker and not added yet, or just added. */
   fresh?: boolean;
-  /** Its picture's file is gone (an empty frame), or some of its smaller copies. */
-  missing?: 'original' | 'copies' | null;
+  /** Its picture's file is gone (an empty frame), damaged or changed, or some of its smaller copies are gone. */
+  missing?: ReturnType<typeof filesWrong> | null;
   /** What is wrong with it, said in words in its description. */
   problem?: string;
   /**
@@ -25,6 +27,8 @@ export interface SequenceTile {
    * (#4094). Heard in its name, said in its tooltip, and marked on its picture's lower corner.
    */
   note?: string;
+  /** Its parts the page hides, with the sizes (#6434): heard in its name, said in its tooltip, marked on its picture. */
+  hidden?: readonly Pick<ListItemHidden, 'text' | 'tag' | 'here'>[];
   /** Shown in its place only: not a control (the gallery's photographs while more are being chosen). */
   inert?: boolean;
 }
@@ -218,7 +222,13 @@ export function GallerySequence({
         // What is wrong with it, in words: a field's problem, and a picture whose file is gone.
         const why = [
           t.problem,
-          t.missing === 'original' ? 'Its image file is missing.' : t.missing === 'copies' ? 'Some copies of its image are missing.' : ''
+          t.missing === 'original'
+            ? 'Its image file is missing.'
+            : t.missing === 'copies'
+              ? 'Some copies of its image are missing.'
+              : t.missing
+                ? `Its original image file is ${t.missing}.`
+                : ''
         ]
           .filter(Boolean)
           .join(' ');
@@ -239,6 +249,9 @@ export function GallerySequence({
               loading="lazy"
             />
           );
+        const hidden = t.hidden ?? [];
+        // Parts hidden at different sizes are told apart in words, not on the picture.
+        const tag = hidden.every((h) => h.tag === hidden[0].tag) ? hidden[0]?.tag : undefined;
         const marks = (
           <>
             <span className="seq-num" aria-hidden="true">
@@ -259,9 +272,16 @@ export function GallerySequence({
                 <Crosshair />
               </span>
             )}
+            {hidden.length > 0 && (
+              <span className="seq-hidden" data-here={hidden.some((h) => h.here) || undefined} aria-hidden="true">
+                <EyeOff />
+                {tag && <span>{tag}</span>}
+              </span>
+            )}
           </>
         );
-        const noted = t.note ? `, ${t.note}` : '';
+        const said = [t.note, ...hidden.map((h) => h.text)].filter(Boolean);
+        const noted = said.map((x) => `, ${x}`).join('');
         const drop = drag?.at != null && drag.mark?.i === i ? drag.mark.side : undefined;
         const isActive = t.id === active;
         return (
@@ -279,7 +299,7 @@ export function GallerySequence({
                 {marks}
               </span>
             ) : (
-              <Tooltip label={[t.name, t.note, why].filter(Boolean).join('. ')} side="top">
+              <Tooltip label={[t.name, ...said, why].filter(Boolean).join('. ')} side="top">
                 <button
                   type="button"
                   className="seq-tile"

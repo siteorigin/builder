@@ -1,7 +1,7 @@
 /**
  * A project's missing theme (#4993): a project made with a catalogue theme, opened on a computer that does not have it,
- * opens read-only (lifecycle.ts, ThemeUnavailableError). Its theme lock names the exact release it was made with, so
- * the theme catalogue can offer that release (or, once it is withdrawn or gone, the newest one the pin accepts:
+ * opens read-only (controller/opening.ts, ThemeUnavailableError). Its theme lock names the exact release it was made
+ * with, so the theme catalogue can offer that release (or, once it is withdrawn or gone, the newest one the pin accepts:
  * releaseForPin), download it through the catalogue install (install-catalogue.ts), and the project reopens to edit
  * with no restart.
  *

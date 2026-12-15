@@ -20,6 +20,7 @@ import { createHandle } from '../../src/main/ipc-handle';
 import { createBridge } from '../../src/preload/bridge';
 import { HELP_BUNDLE, HELP_VERSION, helpFiles } from './helpers/help-bundle';
 import { HelpThread } from './helpers/help-thread';
+import { mainSource } from './helpers/main-source';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const services: HelpService[] = [];
@@ -260,10 +261,13 @@ describe('a search under way', () => {
 });
 
 describe('the app’s own Help', () => {
-  const main = readFileSync('src/main/index.ts', 'utf8');
+  const main = mainSource();
   it('is one service, stopped on quit, whose searches end with the editor’s page', () => {
     expect(main.match(/\bcreateHelpService\(/g)).toHaveLength(1);
-    const quit = main.slice(main.indexOf("app.on('will-quit'"), main.indexOf("app.on('before-quit'"));
+    const index = readFileSync('src/main/index.ts', 'utf8');
+    const at = index.indexOf("app.on('will-quit'");
+    expect(at).toBeGreaterThan(0);
+    const quit = index.slice(at, index.indexOf('\n});', at));
     expect(quit).toContain('help.stop();');
     for (const event of ['render-process-gone', 'did-navigate', 'closed']) {
       const at = main.search(

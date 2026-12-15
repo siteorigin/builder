@@ -1446,7 +1446,7 @@ describe('column alignment and rich cells (issue #1901)', () => {
     const shown = compactNode(s, s.pages[owner.id], nodeId).props as {
       table: { columns: Array<{ id: string; align?: string }>; rows: Array<{ cells: string[] }> };
     };
-    expect(shown.table.rows[0].cells[1]).toBe('[**Wheel**](/about/) [throwing](/about/)');
+    expect(shown.table.rows[0].cells[1]).toBe('[**Wheel** throwing](/about/)');
     expect(shown.table.columns.map((c) => c.align)).toEqual([undefined, undefined, 'end']);
     // Written back whole, it is the same table.
     expect(normalizeWith(shown.table, 'Table', tableCell(s))).toEqual(tableOf(s, owner, nodeId));

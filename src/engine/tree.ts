@@ -366,6 +366,7 @@ function codeItemLinks(source: string, listProp: string): Array<{ text: string; 
  */
 function readCodeItemLinks(source: string): CodeItemLink[] {
   const out: CodeItemLink[] = [];
+  const tidies = tidyHandlers(source);
   const next = /<SoLink|<!--|<(script|style)\b/g;
   for (let m = next.exec(source); m; m = next.exec(source)) {
     const at = m.index;
@@ -393,11 +394,17 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // An href or a click handler of its own decides where the link goes instead.
     // `<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink}>{actionLabel}</SoLink>`: two of the design's own
     // properties, outside every block and unless the markup makes a value of the same name (`{@const}`).
-    const word = content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
-    const prop = marker && PROP_TEXT_HOOK.exec(marker);
+    // Or, on a link with no marker of its own, a marked element inside it beside an icon (#6410):
+    // `<SoLink link={phoneLink}><SoIcon name="phone" /><bdi data-so-text={so_text?.('phoneLabel')}>{phoneLabel}</bdi></SoLink>`.
+    const wrapped = marker === undefined && close - tag.end <= 400 ? wrappedWord(source.slice(tag.end, close)) : null;
+    const word = wrapped ? wrapped.word : content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
+    const prop = wrapped ? wrapped.prop : marker && PROP_TEXT_HOOK.exec(marker);
     const dest = to && PROP_NAME.exec(to);
-    // An href or a click handler of its own decides where the link goes instead.
-    const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || k === '...' || /^on(:|[a-z])/i.test(k));
+    // An href or a click handler of its own decides where the link goes instead, unless the handler only tidies up
+    // (`onclick={chose}`, which closes the menu).
+    const elsewhere = [...tag.attrs].some(
+      ([k, v]) => k === 'href' || k === 'children' || k === '...' || (/^on(:|[a-z])/i.test(k) && !tidies(v))
+    );
     // The design's own words on a link to somewhere else share them with another destination.
     // So are its marked words on a link laid out in a way not read here (`<span>{actionLabel}</span>`).
     if (prop && !(word && prop[2] === word[1] && dest && !elsewhere)) {
@@ -411,8 +418,11 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       // another declaration of it at the top of the script, so nothing else there can stand in for it.
       const props = ownProps(source);
       // `{@const name = …}` or `{@const { name } = …}` makes a value of the markup's own.
+      // So does a snippet of the same name (`{#snippet actionLink()}`), which stands in for the property where it is seen.
       const made = (name: string) =>
-        !props.has(name) || new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source);
+        !props.has(name) ||
+        new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source) ||
+        snippetSeen(source, name, at);
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -441,6 +451,87 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     else out.push({ list: hook[2], text, link: `${OTHER}${at}`, blocked: true });
   }
   return out;
+}
+
+/**
+ * The words a link with no marker of its own shows through one marked element inside it, beside icons:
+ * `<SoIcon name="phone" /><bdi class="…" data-so-text={so_text?.('phoneLabel')}>{phoneLabel}</bdi>` reads as `phoneLabel`.
+ * Only the theme's own icons, with plain words for attributes, may stand beside it (any other component could show
+ * another number), and the element is a span of text that carries nothing but the marker and a class, so nothing else
+ * can change what it shows.
+ */
+function wrappedWord(content: string): { word: RegExpExecArray; prop: RegExpExecArray } | null {
+  const rest = content.replace(/<SoIcon(?:\s+[\w:-]+(?:="[^"{}<>]*"|='[^'{}<>]*')?)*\s*\/>/g, ' ');
+  const open = /^\s*<(span|bdi|strong|em|b)(?=[\s>])/.exec(rest);
+  if (!open) return null;
+  const tag = readTag(rest, open[0].length);
+  if (!tag.attrs || [...tag.attrs.keys()].some((k) => k !== CODE_TEXT_ATTR && k !== 'class')) return null;
+  const inner = new RegExp(`^\\s*\\{\\s*([A-Za-z_$][\\w$]*)\\s*\\}\\s*</${open[1]}>\\s*$`).exec(rest.slice(tag.end));
+  const marker = tag.attrs.get(CODE_TEXT_ATTR);
+  const prop = marker === undefined ? null : PROP_TEXT_HOOK.exec(marker);
+  const word = inner && PROP_NAME.exec(inner[1]);
+  return word && prop && prop[2] === word[1] ? { word, prop } : null;
+}
+
+/** Names a click handler's body may read that could send the visitor somewhere other than the link's destination. */
+const ELSEWHERE_WORDS =
+  /(?<![\w$])(?:location|href|window|document|history|globalThis|self|top|parent|opener|event|arguments|eval|goto|import|new)(?![\w$])|\)\s*\(/;
+/** Words that read like a call but call nothing (`if (open)`). */
+const NOT_CALLS = new Set(['if', 'while', 'for', 'switch', 'return', 'catch', 'typeof', 'void', 'await', 'in', 'do', 'else']);
+
+/**
+ * Whether a link's click handler only tidies up and leaves the visit to the link (`onclick={chose}`, a function that
+ * closes the menu). It is a name of a function the script declares once with no parameters, so it never sees the event
+ * to cancel the visit, never assigned again, whose body, like that of every function it calls, holds no strings, reads
+ * nothing that could send the visitor elsewhere, and calls only the script's own functions. Answers are kept per source.
+ */
+function tidyHandlers(source: string): (handler: string) => boolean {
+  let script: string | undefined;
+  // Where each function that takes nothing starts its body (-1 for others and names declared twice), and every name assigned
+  // again: read once, so a source with many handlers is still scanned once.
+  const starts = new Map<string, number>();
+  const assigned = new Set<string>();
+  const known = new Map<string, boolean>();
+  const check = (name: string, level = 0): boolean => {
+    // Each function is read once; one that calls itself, however far round, is refused.
+    if (known.has(name) || level > 100) return known.get(name) ?? false;
+    known.set(name, false);
+    if (script === undefined) {
+      script = [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+        .map((m) => m[1])
+        .join('\n')
+        .replace(/\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, ' ');
+      for (const m of script.matchAll(/(?<![\w$.])function(?:\s+|\s*\*\s*)([\w$]+)(\s*\(\s*\)\s*\{)?/g))
+        starts.set(m[1], starts.has(m[1]) || !m[2] ? -1 : m.index + m[0].length);
+      for (const m of script.matchAll(/(?<![\w$.])([\w$]+)\s*(?:[-+*/|&?]{0,2})=(?![=>])/g)) assigned.add(m[1]);
+    }
+    const start = starts.get(name) ?? -1;
+    if (start < 0 || assigned.has(name)) return false;
+    let depth = 1;
+    let i = start;
+    for (; i < script.length && depth > 0; i++) {
+      const c = script[i];
+      // A string, a regular expression or a computed name can hide where the body ends or what it calls.
+      if ('"\'`/\\['.includes(c)) return false;
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+    }
+    if (depth > 0) return false;
+    const body = script.slice(start, i - 1);
+    if (ELSEWHERE_WORDS.test(body)) return false;
+    for (const m of body.matchAll(/(?<![\w$.?])([\w$.?]+)\s*\(/g)) {
+      if (!NOT_CALLS.has(m[1]) && !check(m[1], level + 1)) return false;
+    }
+    known.set(name, true);
+    return true;
+  };
+  return (handler) => {
+    const name = PROP_NAME.exec(handler)?.[1];
+    if (!name) return false;
+    let ok = known.get(name);
+    if (ok === undefined) known.set(name, (ok = check(name)));
+    return ok;
+  };
 }
 
 /** How many times a source's markup outputs a name on its own (`{actionLabel}`), scripts, styles and comments aside. */
@@ -534,9 +625,28 @@ function ownProps(source: string): Set<string> {
 }
 
 /**
- * Whether an `{#each}`, `{#snippet}` or `{#await}` block is still open at `at` in a source. A block tag in a script, a style or a
- * comment opens or closes nothing; the script goes first, so a string in it that reads like a comment's start can't
- * hide the markup after it.
+ * Whether the markup at `at` sees a snippet of this name: one declared, before or after it, in a block (or a branch of
+ * one) that is open there, or outside every block. One in another branch stands in for nothing here.
+ */
+function snippetSeen(source: string, name: string, at: number): boolean {
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  const open: number[] = [];
+  const declared: number[][] = [];
+  let here: number[] | undefined;
+  for (const m of markup.matchAll(/\{([#:/])([a-z]+)(?:\s+([\w$]+)(?=\s*[(<]))?/g)) {
+    if (m.index > at) here ??= [...open];
+    if (m[2] === 'snippet' && m[1] === '#' && m[3] === name) declared.push([...open]);
+    if (m[1] !== '#') open.pop();
+    if (m[1] !== '/') open.push(m.index);
+  }
+  return declared.some((d) => d.every((block, i) => (here ?? open)[i] === block));
+}
+
+/**
+ * Whether an `{#each}`, `{#snippet}` or `{#await}` block is still open at `at` in a source. A snippet that takes no
+ * parameters (`{#snippet noticeLine()}`) names nothing of its own, so it is no block here (#6410). A block tag in a
+ * script, a style or a comment opens or closes nothing; the script goes first, so a string in it that reads like a
+ * comment's start can't hide the markup after it.
  */
 function inBlock(source: string, at: number): boolean {
   const blank = (c: string) => ' '.repeat(c.length);
@@ -544,12 +654,19 @@ function inBlock(source: string, at: number): boolean {
     .slice(0, at)
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, blank)
     .replace(/<!--[\s\S]*?-->/g, blank);
-  const open = { each: 0, snippet: 0, await: 0 };
-  for (const m of before.matchAll(/\{([#/])(each|snippet|await)\b/g)) {
-    const kind = m[2] as 'each' | 'snippet' | 'await';
+  const open = { each: 0, await: 0 };
+  // Whether each open snippet, innermost last, takes parameters.
+  const snippets: boolean[] = [];
+  for (const m of before.matchAll(/\{([#/])(each|snippet|await)\b(\s+[A-Za-z_$][\w$]*\s*\(\s*\)\s*\})?/g)) {
+    if (m[2] === 'snippet') {
+      if (m[1] === '#') snippets.push(!m[3]);
+      else snippets.pop();
+      continue;
+    }
+    const kind = m[2] as 'each' | 'await';
     open[kind] = Math.max(0, open[kind] + (m[1] === '#' ? 1 : -1));
   }
-  return open.each > 0 || open.snippet > 0 || open.await > 0;
+  return open.each > 0 || open.await > 0 || snippets.some(Boolean);
 }
 
 /**

@@ -9,6 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { GenerationCache } from '@generator/cache';
+import { richTextMarkdown } from '@generator/markdown';
 import { RSS_PATH, collectionFeedPath, generateCollectionRssFeed, generateRssFeed, isRssPath } from '@generator/rss';
 import { absoluteHref, articleHtml } from '@generator/article-html';
 import { validateState } from '@pipeline/validate';
@@ -86,6 +87,30 @@ function fullSite(): ProjectState {
     collection('posts', { rssContent: 'full' })
   );
 }
+
+describe('a link whose words are partly marked (#6438)', () => {
+  const link = { type: 'url', target: 'https://book.example/' } as const;
+  const body: RichText = [
+    {
+      type: 'p',
+      spans: [
+        { text: 'Arrange your ', link },
+        { text: 'first', strong: true, link },
+        { text: ' visit', link }
+      ]
+    }
+  ];
+
+  it('is one link in the article HTML and in the Markdown', () => {
+    const state = fullSite();
+    expect(articleHtml(state, body, SITE, SPRING)).toBe(
+      '<p><a href="https://book.example/">Arrange your <strong>first</strong> visit</a></p>'
+    );
+    expect(richTextMarkdown({ state, route: '/blog/x/', listedPage: () => true, listedEntry: () => true, href: (p) => p }, body)).toBe(
+      '[Arrange your **first** visit](https://book.example/)'
+    );
+  });
+});
 
 describe('what a feed item carries', () => {
   it('is the summary alone by default, the feed reading as it always has', () => {

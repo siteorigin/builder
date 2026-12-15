@@ -605,7 +605,7 @@ export function ThemesView({
               Themes
             </h2>
             {/* The other ways to start, beside the title rather than among the filters: they start something, they
-                narrow nothing. */}
+                narrow nothing. Every button here has the same outlined face, so each reads as a button at rest. */}
             <div className="themes-other-starts">
               {blankFrom && (
                 <button type="button" className="btn btn-sm" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
@@ -613,14 +613,15 @@ export function ThemesView({
                 </button>
               )}
               {showcaseFrom && (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => openStarter(showcaseFrom, 'showcase')}>
+                <button type="button" className="btn btn-sm" onClick={() => openStarter(showcaseFrom, 'showcase')}>
                   {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
                 </button>
               )}
-              {/* The themes themselves, kept out of the way of choosing a design: one from a file, and the downloaded ones. */}
+              {/* The themes themselves, kept out of the way of choosing a design: one from a file, and the downloaded ones. A
+                  menu, so it stands a little apart from the ways to start, with its chevron. */}
               <button
                 type="button"
-                className="btn btn-sm btn-ghost themes-manage"
+                className="btn btn-sm themes-manage"
                 {...manage.triggerProps('manage')}
                 onClick={(e) =>
                   manage.openAt(
@@ -652,8 +653,10 @@ export function ThemesView({
               {manage.node}
             </div>
           </div>
-          {designs.length > 0 && (
-            <p className="themes-lede">{galleryLede(designs, { downloads: gallery.noneInstalled && notice?.kind === 'online' })}</p>
+          {gallery.offeredDesigns.length > 0 && (
+            <p className="themes-lede">
+              {galleryLede(gallery.offeredDesigns, { downloads: gallery.noneInstalled && notice?.kind === 'online' })}
+            </p>
           )}
         </header>
         {lost && (
@@ -684,6 +687,8 @@ export function ThemesView({
           installing={gallery.installing}
           noneInstalled={gallery.noneInstalled}
           onOpen={openDesign}
+          total={gallery.offeredDesigns.length}
+          blankOffered={!!blankFrom}
           searchRef={searchRef}
           sort={{ value: sort, options: sorts, onChange: setSort }}
           fresh={fresh}

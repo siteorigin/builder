@@ -1,7 +1,8 @@
 /**
  * The production theme catalogue mirrored into a folder, for a design capture's fixture launch: the index SiteOrigin
- * publishes, re-signed with a key of the fixture's own, and every picture it lists, so the gallery and the preview are
- * captured with the covers people see rather than drawn stand-ins. Launch with SITEORIGIN_CATALOGUE_FIXTURE naming the
+ * publishes, re-signed with a key of the fixture's own, and every picture it or a release's previews file lists, so the
+ * gallery and the preview are captured with the covers people see rather than drawn stand-ins. Each release is written
+ * with its pictures in a previews file (#5877), however production lists them. Launch with SITEORIGIN_CATALOGUE_FIXTURE naming the
  * folder. Only this writer touches the network, never the app's launch, which reads the folder alone.
  *
  *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/mirror-catalogue.ts <dir> [--themes] [--grow <n>] [--cache <dir>]
@@ -17,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CatalogueIndex, CatalogueTheme } from '@catalogue/catalogue-index';
 import type { SiteType } from '@catalogue/content';
-import { signCatalogueIndex } from '../../../src/main/packs/catalogue-index';
+import { readCataloguePreviews, signCatalogueIndex, splitCataloguePreviews } from '../../../src/main/packs/catalogue-index';
 import { newPackKeyPair } from '../../../src/main/packs/signing';
 import {
   CATALOGUE_INDEX_FILE,
@@ -113,6 +114,16 @@ async function fetchBytes(url: string): Promise<Buffer> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
+}
+
+/** The release with every picture it has listed in it, those its previews file lists included. */
+async function whole(theme: string, release: Release): Promise<Release> {
+  const { previews, ...offers } = release.offers;
+  if (!previews) return release;
+  const read = readCataloguePreviews(await fetchBytes(previews.url), theme, release);
+  if (!read.ok) throw new Error(`${previews.url}: ${read.reason}`);
+  const { covers, renders } = read.previews;
+  return { ...release, offers: { ...offers, covers, ...(renders ? { renders } : {}) } };
 }
 
 /** Every picture a release lists, each smaller size the gallery and the preview ask for included. */
@@ -217,7 +228,7 @@ const GROWN_NAMES = [
 
 /**
  * The catalogue grown to `count` themes, for capturing the gallery at the size it is planned to reach: copies of its
- * own themes, in turn, each under a name of its own and dated a little further back, their kits and covers as they are.
+ * own themes, in turn, each under a name of its own and dated a little further back, their kits and pictures as they are.
  */
 function grown(themes: CatalogueTheme[], count: number, now: Date): CatalogueTheme[] {
   if (!Number.isInteger(count) || count <= themes.length) return themes;
@@ -232,19 +243,11 @@ function grown(themes: CatalogueTheme[], count: number, now: Date): CatalogueThe
       name,
       firstPublishedAt: at,
       kitDebuts: base.releases[0].offers.siteKits.map((k) => ({ kit: k.id, firstPublishedAt: at })),
-      // Only the covers of each kit in its own style, no full-length renders, so fifty themes stay inside the index's size limit.
       releases: base.releases.slice(0, 1).map((r) => ({
         ...r,
         archive: { ...r.archive, url: r.archive.url.replace(base.id, id) },
         digest: sha256(Buffer.from(`${id}@${r.version}`)),
-        publishedAt: at,
-        offers: {
-          ...r.offers,
-          covers: (r.offers.covers ?? []).filter(
-            (c) => !c.variation || r.offers.siteKits.some((k) => k.id === c.kit && k.variation === c.variation)
-          ),
-          renders: undefined
-        }
+        publishedAt: at
       }))
     };
   });
@@ -263,6 +266,7 @@ async function main() {
   const signed = JSON.parse((await fetchBytes(new URL(CATALOGUE_INDEX_FILE, PRODUCTION_CATALOGUE_BASE_URL).href)).toString('utf8'));
   const index = JSON.parse(Buffer.from(signed.payload, 'base64').toString('utf8')) as CatalogueIndex;
   const now = new Date();
+  for (const t of index.themes) t.releases = await Promise.all(t.releases.map((r) => whole(t.id, r)));
   if (args.includes('--themes') && index.themes[0]) {
     const extra = STAND_INS.map((s) => standIn(index.themes[0], s, now)).filter((t): t is CatalogueTheme => !!t);
     index.themes = [...index.themes, ...extra];
@@ -299,6 +303,12 @@ async function main() {
     })
   );
 
+  for (const t of index.themes)
+    t.releases = t.releases.map((r) => {
+      const split = splitCataloguePreviews(t.id, r, (sha) => new URL(`previews/${sha}.json`, PRODUCTION_CATALOGUE_BASE_URL!).href);
+      writeFileSync(join(dir, FIXTURE_IMAGES_DIR, split.release.offers.previews!.sha256), split.file);
+      return split.release;
+    });
   const keys = newPackKeyPair();
   writeFileSync(join(dir, CATALOGUE_INDEX_FILE), signCatalogueIndex(index, keys.privateKey, FIXTURE_KEY_ID));
   writeFileSync(join(dir, FIXTURE_KEY_FILE), keys.publicKey);

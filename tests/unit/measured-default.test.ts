@@ -6,12 +6,14 @@ import {
   MEASURED_NAMES,
   type Measured,
   type MeasuredSample,
+  measured,
   measuredAt,
   measuredDefault,
   measuredText,
   readingShows,
   sampleKey,
-  setsMeasured
+  setsMeasured,
+  withoutFill
 } from '../../src/renderer/src/lib/measured-default';
 
 const text = (id: string, computed: string | undefined) => measuredText(STYLE_PROP_MAP[id], computed);
@@ -95,6 +97,70 @@ describe('measured default for a row', () => {
     expect(
       measuredDefault(color, { at: narrower, current: sampleKey(narrower, 1), sample: read(1, 'rgb(25, 26, 24)'), theirs: true, baseline })
     ).toBeUndefined();
+  });
+});
+
+describe('the fill a background row inherits', () => {
+  const background = STYLE_PROP_MAP.background;
+  const at = measuredAt('hero|desktop', 1280);
+  const fill = (color: string | undefined, image: string | undefined = 'none') => {
+    const values: Record<string, string> = {};
+    if (color !== undefined) values['background-color'] = color;
+    if (image !== undefined) values['background-image'] = image;
+    return measured(background, values);
+  };
+
+  it('names a solid fill by its hex, with its swatch', () => {
+    expect(fill('rgb(16, 86, 83)')).toEqual({ text: '#105653', color: 'rgb(16, 86, 83)' });
+    expect(fill('color(srgb 0.0627451 0.337255 0.32549)')?.text).toBe('#105653');
+    expect(fill('color(srgb 0.0627451 0.337255 0.32549 / 0.5)')?.text).toBe('#105653 at 50%');
+    expect(fill('rgba(16, 86, 83, 0.5)')).toEqual({ text: '#105653 at 50%', color: 'rgba(16, 86, 83, 0.5)' });
+  });
+
+  it('tells a transparent background, a gradient and an image from a solid fill', () => {
+    expect(fill('rgba(0, 0, 0, 0)')).toEqual({ text: 'Transparent' });
+    expect(fill('rgba(0, 0, 0, 0)', 'none, none')).toEqual({ text: 'Transparent' });
+    expect(fill('rgba(0, 0, 0, 0)', 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))')).toEqual({ text: 'Gradient' });
+    expect(fill('rgb(16, 86, 83)', 'url("https://a.test/linear-gradient(x).png")')).toEqual({ text: 'Image over #105653' });
+    expect(fill('rgba(0, 0, 0, 0)', 'linear-gradient(red, blue), url("a.png")')).toEqual({ text: 'Image and gradient' });
+  });
+
+  it('never calls a colour the fill where what covers it was not read', () => {
+    expect(measured(background, { 'background-color': 'rgb(16, 86, 83)' })).toBeUndefined();
+    expect(measured(background, { 'background-image': 'none' })).toBeUndefined();
+  });
+
+  it('asks for both halves within the 12 properties the page answers', () => {
+    expect(MEASURED_NAMES).toEqual(expect.arrayContaining(['background-color', 'background-image']));
+    expect(MEASURED_NAMES.length).toBeLessThanOrEqual(12);
+  });
+
+  it('keeps the type of a reading taken under the pointer, never its fill', () => {
+    const values = { color: 'rgb(255, 255, 255)', 'background-color': 'rgb(1, 2, 3)', 'background-image': 'none' };
+    expect(withoutFill(values)).toEqual({ color: 'rgb(255, 255, 255)' });
+    const opts = { at, current: sampleKey(at, 1), theirs: true, baseline: new Map<string, Measured>() };
+    expect(measuredDefault(background, { ...opts, sample: { key: opts.current, values: withoutFill(values) } })).toBeUndefined();
+    expect(opts.baseline.size).toBe(0);
+  });
+
+  it('forgets a fill it can no longer read, rather than name the one before', () => {
+    const baseline = new Map<string, Measured>();
+    const read = (revision: number, values: Record<string, string>) => ({
+      at,
+      current: sampleKey(at, revision),
+      sample: { key: sampleKey(at, revision), values },
+      baseline
+    });
+    const solid = { 'background-color': 'rgb(16, 86, 83)', 'background-image': 'none' };
+    expect(measuredDefault(background, { ...read(1, solid), theirs: true })?.text).toBe('#105653');
+    // A fill set here leaves the one kept for its reset.
+    expect(measuredDefault(background, { ...read(2, { ...solid, 'background-color': 'red' }), theirs: false })?.text).toBe('#105653');
+    expect(measuredDefault(background, { ...read(3, { 'background-color': 'rgb(16, 86, 83)' }), theirs: true })).toBeUndefined();
+    expect(baseline.size).toBe(0);
+  });
+
+  it('leaves the type every item shares measured where the item picked has only a fill of its own', () => {
+    expect(setsMeasured({ base: { background: '#105653', backgroundImage: 'none' } })).toBe(false);
   });
 });
 

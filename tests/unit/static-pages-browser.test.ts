@@ -41,6 +41,7 @@ import { projectDesign } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 import { PAGE_TRANSITION_JS, STATIC_PAGE_FADE_TYPE, STATIC_PAGE_TRANSITION_CSS } from '@generator/runtime-files';
 import { appearCss, STATIC_APPEAR_SCRIPT } from '@generator/appear';
+import { IDLE_STATE } from './helpers/app-state';
 
 const LANDING = 'pg_landing';
 const MARKER = `<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>`;
@@ -127,7 +128,7 @@ async function renderedHead(files: Map<string, string>, routeId: string, route: 
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
           if (id === '\0$app/state')
-            return `export const page = { route: { id: ${JSON.stringify(routeId)} }, url: new URL('https://site.test${routeId}/'), data: {} };`;
+            return `export const page = { route: { id: ${JSON.stringify(routeId)} }, url: new URL('https://site.test${routeId}/'), data: {} }; ${IDLE_STATE}`;
           if (id === '\0$app/navigation')
             return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (id === '\0$app/env') return 'export const dev = false; export const building = true;';

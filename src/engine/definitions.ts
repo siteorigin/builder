@@ -2,7 +2,8 @@
  * Definition-level editing of project components: removal, property schema, parts, variants, slots and
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
-import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
+import { handlesProblems, partVariables, partVariablesProblems } from '@shared/part-variables';
+import { controlLoss } from './layout-controls';
 import { parseAssetIcon } from '@shared/asset-icons';
 import type {
   Collection,
@@ -819,7 +820,16 @@ export function filledSlots(state: ProjectState, def: ComponentDefinition): stri
 export function removePart(state: ProjectState, op: Op<'component.removePart'>): OpResult {
   const def = projectDef(state, op.definitionId);
   if (op.partId === 'root') fail('Every component keeps its root part.');
-  if (!own(def.parts, op.partId)) fail(`"${def.name}" has no part "${op.partId}".`);
+  const part = own(def.parts, op.partId) ?? fail(`"${def.name}" has no part "${op.partId}".`);
+  // What placements set for its layout controls is never lost unsaid (#6333): each goes on its own first, naming them.
+  for (const [key, v] of partVariables(def, op.partId)) {
+    const id = key.slice(key.indexOf(':') + 1);
+    const { placements, places } = controlLoss(state, def, id);
+    if (placements)
+      fail(
+        `"${def.name}": the part "${part.label}" has the layout control “${v.label}”, set on ${plural(placements, 'placement')} (${places.join(', ')}). Remove that control first, with component.removePartVariable.`
+      );
+  }
   delete def.parts[op.partId];
   dropPartOverrides(state, def.id, op.partId);
   // A handle that names the part (a split between it and another, an edge dragging its side), or sets a variable it

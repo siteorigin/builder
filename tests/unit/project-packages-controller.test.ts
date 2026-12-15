@@ -25,6 +25,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PackageChangeProgress } from '@shared/api';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 import { IPC, type IpcChannel } from '@shared/ipc-contract';
+import { mainSource } from './helpers/main-source';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
@@ -153,6 +154,9 @@ vi.mock('../../src/main/runtime/manager', async () => {
       }
       onPublished() {}
       onGone() {}
+      setShopView() {
+        return true;
+      }
       notifyRevision() {}
       async hold() {
         return () => {};
@@ -417,11 +421,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       `${JSON.stringify({ ...pkg, peerDependencies: { three: '0.170.0' }, peerDependenciesMeta: { three: { optional: true } } }, null, 2)}\n`
     );
     // Trusted as the author would trust it on reopening.
-    const { createHash } = await import('node:crypto');
-    const config = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'].map((f) =>
-      existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : ''
-    );
-    settings.trusted.set(dir, createHash('sha256').update(config.join('\n--\n')).digest('hex'));
+    settings.trusted.set(dir, await configHashOf(dir));
     const before = read('package.json');
     // `save-prod` in the author's npm settings: the optional peer becomes a dependency.
     npm.answer = (files) => {
@@ -1248,7 +1248,7 @@ describe('looking packages up on the npm registry (#4631)', () => {
   it('gives no answer stopped while its consent was read the last time (#4631)', async () => {
     const { c, opening } = await opened();
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] })));
-    const consent = (c as unknown as { lifecycle: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).lifecycle
+    const consent = (c as unknown as { packageLookups: { registryConsent: { allowed: (id: string) => Promise<boolean> } } }).packageLookups
       .registryConsent;
     const allowed = consent.allowed;
     try {
@@ -1475,7 +1475,7 @@ describe('checking the project’s packages for updates and advisories (#4632)',
 describe('the IPC of Packages (#4631)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
-  const main = readFileSync('src/main/index.ts', 'utf8');
+  const main = mainSource();
   it.each([
     ['packages', 'controller.projectPackages()'],
     ['reviewPackageChange', 'controller.reviewPackageChange(change, opening, id)'],

@@ -5440,6 +5440,21 @@ describe('review regressions', () => {
     expect(session.state.pages.pg_chosen1).toBeUndefined();
   });
 
+  it('rejects model-supplied IDs for a language’s own header', async () => {
+    const { session, adapter, run } = await setup([
+      () => [
+        call('x', 'apply_operations', {
+          expectedRevision: 0,
+          operations: [{ type: 'shell.localize', part: 'header', language: 'fr', newNodeIds: ['n_chosen1'] }]
+        })
+      ],
+      () => finish()
+    ]);
+    await run('Give French its own header');
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('does not take newNodeIds');
+    expect(session.revision).toBe(0);
+  });
+
   it('rejects a model-supplied node ID, and never offers one', async () => {
     let home = '';
     const { session, adapter, run } = await setup([

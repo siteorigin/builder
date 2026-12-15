@@ -54,6 +54,7 @@ import type {
   RestoreReviewed,
   RestoreVersionResult,
   RetrySaveResult,
+  UnfinishedSaveFate,
   StorageInfo,
   VersionDiff,
   VersionItemTarget,
@@ -211,6 +212,20 @@ import {
 import { SnapshotFeed } from './controller/snapshots';
 import { PinnedNotes } from './controller/notes';
 import { ProjectLifecycle, type HostToolsOptions } from './controller/lifecycle';
+import { ProjectCreation } from './controller/creation';
+import { ProjectOpening } from './controller/opening';
+import { ProjectUnpacking } from './controller/unpacking';
+import { DamagedProjects } from './controller/damaged';
+import { SaveConflicts } from './controller/conflicts';
+import { ProjectDuplication } from './controller/duplication';
+import { PreviewRuntime } from './controller/preview-runtime';
+import { EarlyPreviews } from './controller/early-previews';
+import { PreviewStage } from './controller/preview-stage';
+import { PagePictures } from './controller/page-pictures';
+import { PagePreviews } from './controller/page-previews';
+import { ToolSetup } from './controller/website-tools';
+import { PackageChanges } from './controller/package-changes';
+import { PackageLookups } from './controller/package-lookups';
 import type { RecordFormat } from '@shared/record-table';
 import { ExternalChanges } from './controller/external-changes';
 import { EditingCoordinator } from './controller/editing';
@@ -219,8 +234,11 @@ import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
-import { BACKUP_CONFLICT, BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
+import { BACKUP_CONFLICT, BACKUP_FOLDER_REPLACED, BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
 import { BackupStore, changedDuringCopy } from './project/backup-archive';
+import { otherProjectIn, replacedBackupMessage } from './project/replaced-project';
+import { projectDisplayName } from '@shared/project-name';
+import { folderIdentity } from './site-folder-update';
 import { offMachineCopies, sameDisk, syncedProvider } from './project/backup-status';
 import { copyProjectSource, leaveOutRetiredAssets, writeExportedSources } from './export';
 import { READ_ONLY } from './controller/shared';
@@ -249,6 +267,7 @@ import {
   type ReviewMedia
 } from '@shared/editorial/review';
 import { ID_SCHEMA } from '@shared/editorial/wire';
+import type { ShopView } from '@shared/shop-view';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -325,14 +344,14 @@ export class Controller {
       // (as the AI's page measurements allow).
       const session = this.session;
       await session?.exclusive(async () => undefined);
-      await this.lifecycle.stageSync;
-      if (session && this.session === session) await this.lifecycle.previewPublished(session.revision, 10_000);
-      const wait = this.lifecycle.filesChangedAt + THUMB_SETTLE_MS - Date.now();
+      await this.previewStage.stageSync;
+      if (session && this.session === session) await this.previewStage.previewPublished(session.revision, 10_000);
+      const wait = this.previewStage.filesChangedAt + THUMB_SETTLE_MS - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     },
     prepare: (definitionId, variants) =>
-      this.lifecycle.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
-    release: (key) => void this.lifecycle.releaseComponentPreview(key),
+      this.pagePreviews.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
+    release: (key) => void this.pagePreviews.releaseComponentPreview(key),
     capture: (server, path) =>
       this.thumbCapture
         ? this.thumbCapture(server, path)
@@ -352,11 +371,11 @@ export class Controller {
     ownStyles: () => {
       const s = this.session;
       const styles: readonly string[] = [...PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES];
-      return !!s && !s.readOnly && !this.lifecycle.stage && !s.conflicts.some((c) => styles.includes(c.path));
+      return !!s && !s.readOnly && !this.previewStage.stage && !s.conflicts.some((c) => styles.includes(c.path));
     },
     showsStyles: async ({ tokens, baseCss, globalCss }) => {
       const s = this.session;
-      if (!s || s.readOnly || this.lifecycle.stage) return false;
+      if (!s || s.readOnly || this.previewStage.stage) return false;
       // The preview server shows the project's file, or the editor's copy of it in the dev cache: both must be these.
       for (const [rel, want] of [
         [PREVIEW_PROJECT_STYLES[0], tokens],
@@ -394,8 +413,8 @@ export class Controller {
         await new Promise((r) => setTimeout(r, 250));
       }
     },
-    prepare: (state, spec) => this.lifecycle.preparedComponentPreview(spec, state),
-    release: (key) => void this.lifecycle.releaseComponentPreview(key),
+    prepare: (state, spec) => this.pagePreviews.preparedComponentPreview(spec, state),
+    release: (key) => void this.pagePreviews.releaseComponentPreview(key),
     capture: (server, path, frame) =>
       this.thumbCapture
         ? this.thumbCapture(server, path, frame)
@@ -418,7 +437,7 @@ export class Controller {
         : null,
     preview: () => (this.session && this.lifecycle.workspaceKey ? loopbackPreview(this.dev?.url) : null),
     publishing: () => !!this.dev?.holding,
-    publishedRevision: () => (this.dev ? this.lifecycle.publishedRevision : null),
+    publishedRevision: () => (this.dev ? this.previewStage.publishedRevision : null),
     relay: async () => resolveRelayUrl({ env: process.env[RELAY_URL_ENV], setting: (await loadSettings()).settings.liveRelayUrl }),
     guestSnapshot: (opening) => this.snapshots.guestSnapshot(opening),
     guestPageTitle: (opening, pageId) => this.snapshots.guestPageTitle(opening, pageId),
@@ -445,7 +464,7 @@ export class Controller {
     emit: (channel, payload) => {
       this.send(channel, payload);
       // A session that starts or ends with no window open changes who can see the preview (settlePreview).
-      if (channel === 'live:state') this.lifecycle.settlePreview();
+      if (channel === 'live:state') this.runtime.settlePreview();
     }
   });
   /**
@@ -505,8 +524,36 @@ export class Controller {
   private readonly snapshots: SnapshotFeed;
   /** The open project's pinned notes (controller/notes.ts). */
   private readonly notes: PinnedNotes;
-  /** Making, opening and closing projects, and the preview that runs while one is open (controller/lifecycle.ts). */
+  /** The open project from its attaching to its close, and what is kept for each opening (controller/lifecycle.ts). */
   private readonly lifecycle: ProjectLifecycle;
+  /** Making new projects (controller/creation.ts). */
+  private readonly creation: ProjectCreation;
+  /** Opening projects (controller/opening.ts). */
+  private readonly opener: ProjectOpening;
+  /** Unpacking project ZIP files and downloading from cloud drives, before an open (controller/unpacking.ts). */
+  private readonly unpacker: ProjectUnpacking;
+  /** Damaged projects, and restoring them from a saved version (controller/damaged.ts). */
+  private readonly damaged: DamagedProjects;
+  /** Save conflicts, cloud copies, saved copies and unfinished saves (controller/conflicts.ts). */
+  private readonly conflicts: SaveConflicts;
+  /** Duplicating the open project (controller/duplication.ts). */
+  private readonly duplication: ProjectDuplication;
+  /** The preview server of the open project: its starts, stops and status (controller/preview-runtime.ts). */
+  private readonly runtime: PreviewRuntime;
+  /** Preview servers started before their project is open (controller/early-previews.ts). */
+  private readonly earlyStarts: EarlyPreviews;
+  /** What the running preview serves: its private copy, revision, routes and shop view (controller/preview-stage.ts). */
+  private readonly previewStage: PreviewStage;
+  /** Pictures standing in for a page while its preview starts (controller/page-pictures.ts). */
+  private readonly pictures: PagePictures;
+  /** Component, draft page, saved version and branch previews (controller/page-previews.ts). */
+  private readonly pagePreviews: PagePreviews;
+  /** The website tools, and the build tools hosts need (controller/website-tools.ts). */
+  private readonly tools: ToolSetup;
+  /** Changes to the project’s npm packages (controller/package-changes.ts). */
+  private readonly packages: PackageChanges;
+  /** The project’s packages, and what the npm registry says of them (controller/package-lookups.ts). */
+  private readonly packageLookups: PackageLookups;
   /** The open project's files changed outside the app (controller/external-changes.ts). */
   private readonly external: ExternalChanges;
   /** Edits, history, saved versions and the clipboard (controller/editing.ts). */
@@ -535,6 +582,20 @@ export class Controller {
     this.snapshots = peers.snapshots = new SnapshotFeed(context, peers);
     this.notes = peers.notes = new PinnedNotes(context, peers);
     this.lifecycle = peers.lifecycle = new ProjectLifecycle(context, peers);
+    this.creation = peers.creation = new ProjectCreation(context, peers);
+    this.opener = peers.opener = new ProjectOpening(context, peers);
+    this.unpacker = peers.unpacker = new ProjectUnpacking(context, peers);
+    this.damaged = peers.damaged = new DamagedProjects(context, peers);
+    this.conflicts = peers.conflicts = new SaveConflicts(context, peers);
+    this.duplication = peers.duplication = new ProjectDuplication(context, peers);
+    this.runtime = peers.runtime = new PreviewRuntime(context, peers);
+    this.earlyStarts = peers.earlyStarts = new EarlyPreviews(context, peers);
+    this.previewStage = peers.previewStage = new PreviewStage(context, peers);
+    this.pictures = peers.pictures = new PagePictures(context, peers);
+    this.pagePreviews = peers.pagePreviews = new PagePreviews(context, peers);
+    this.tools = peers.tools = new ToolSetup(context, peers);
+    this.packages = peers.packages = new PackageChanges(context, peers);
+    this.packageLookups = peers.packageLookups = new PackageLookups(context, peers);
     this.external = peers.external = new ExternalChanges(context, peers);
     this.editing = peers.editing = new EditingCoordinator(context, peers);
     this.assets = peers.assets = new AssetCoordinator(context, peers);
@@ -613,15 +674,32 @@ export class Controller {
           this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
           if (this.session !== session) throw new Error('The project was closed before it was backed up.');
+          // Before the lock says whose it is: a folder put in its place from here on is told below.
+          const folder = await folderIdentity(session.dir);
           if (unsettled()) throw new BackupRaced();
           if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? READ_ONLY);
           const sources = await this.sources.sourcesCopyProblem(session);
           if (sources) throw new Error(sources);
-          return { ...mark(), state: session.state, at: Date.now() };
+          return { ...mark(), state: session.state, at: Date.now(), folder };
         });
+        // A different project in the folder (#6449), said as this backup not made: a copy of it is never this project's
+        // backup, nor counted with its backups and pruned for.
+        const replaced = async (dir: string) => {
+          const other = await otherProjectIn(dir, begun.state.manifest.projectId);
+          if (other) throw new Error(replacedBackupMessage(other.name, projectDisplayName(begun.state)));
+        };
         signal.throwIfAborted();
         await copyProjectSource(session.dir, dest, { keepPrivate: true });
         signal.throwIfAborted();
+        // A folder put in this one's place as the copy began, part way through or since has none of its files written
+        // since, so nothing below would tell (#6449). Told by the copy's project (one there only while it was made), the
+        // folder's own (its files replaced around this app's lock, which still reads as its own) and the folder itself
+        // (an older copy of this project, under its ID). None of them reads the lock, so none can fail a good copy on it.
+        await replaced(dest);
+        await replaced(session.dir);
+        const folder = begun.folder && (await folderIdentity(session.dir));
+        // Not there to look at (a drive's moment of trouble) is made again, as a change is.
+        if (folder !== begun.folder) throw folder ? new Error(BACKUP_FOLDER_REPLACED) : new BackupRaced();
         // Whichever writer it was (a save, the AI, an endpoint, another app): a file written since the copy began. A disk
         // that keeps file times only to the second can hide one written in the same second; the revision, below, still
         // tells this app's own saves.
@@ -630,6 +708,8 @@ export class Controller {
         await leaveOutRetiredAssets(dest, begun.state);
         // Every write queued while the files were copied has landed by the time this turn comes.
         const same = await session.exclusive(async () => {
+          // Found taken over or replaced meanwhile (the heartbeat): never backed up as the project it no longer is.
+          if (session.readOnly) throw new Error(session.readOnly.reason);
           const now = mark();
           return this.session === session && !unsettled() && now.revision === begun.revision && now.epoch === begun.epoch;
         });
@@ -777,7 +857,7 @@ export class Controller {
         return controller.lifecycle.openingKey;
       },
       get toolsWork() {
-        return controller.lifecycle.toolsWork;
+        return controller.tools.toolsWork;
       },
       get changeEpochs() {
         return controller.lifecycle.changeEpochs;
@@ -832,13 +912,13 @@ export class Controller {
         return hook ? () => Reflect.apply(hook, controller, []) : null;
       },
       get stage() {
-        return controller.lifecycle.stage;
+        return controller.previewStage.stage;
       },
       get stageSync() {
-        return controller.lifecycle.stageSync;
+        return controller.previewStage.stageSync;
       },
       get runtimeQueue() {
-        return controller.lifecycle.runtimeQueue;
+        return controller.runtime.runtimeQueue;
       },
       // Called as the Controller's own properties were: on the Controller, and whatever they are set to now.
       get compileSvelte() {
@@ -850,10 +930,10 @@ export class Controller {
       get codeIntelClient() {
         return controller.codeIntelClient;
       },
-      syncStage: (s) => this.lifecycle.syncStage(s),
-      notifyPreview: (revision) => this.lifecycle.notifyPreview(revision),
-      previewPublished: (revision, capMs) => this.lifecycle.previewPublished(revision, capMs),
-      startRuntime: () => this.lifecycle.startRuntime(),
+      syncStage: (s) => this.previewStage.syncStage(s),
+      notifyPreview: (revision) => this.previewStage.notifyPreview(revision),
+      previewPublished: (revision, capMs) => this.previewStage.previewPublished(revision, capMs),
+      startRuntime: () => this.runtime.startRuntime(),
       getWindow: () => this.getWindow(),
       send: (channel, payload) => this.send(channel, payload),
       broadcast: () => this.snapshots.broadcast(),
@@ -862,13 +942,13 @@ export class Controller {
       copiesMade: () => this.assets.copiesMade(),
       shopifyStop: (s) => this.shopify.shopifyStop(s),
       shopifyDemoAllowed: () => this.shopify.shopifyDemoAllowed(),
-      toolsUnready: (s) => this.lifecycle.toolsUnready(s),
+      toolsUnready: (s) => this.tools.toolsUnready(s),
       ensureHostTools: (s, provider, opts) => this.ensureHostTools(s, provider, opts),
       checkAssetFiles: (s) => this.external.checkAssetFiles(s),
       sourcesCopyProblem: (s) => this.sources.sourcesCopyProblem(s),
       aiBusy: () => this.aiBusy(),
       aiRunId: () => this.aiRunId(),
-      setUpVitest: (s, opening, signal) => this.lifecycle.setUpVitest(s, opening, signal),
+      setUpVitest: (s, opening, signal) => this.packages.setUpVitest(s, opening, signal),
       admitSave: (runId) => this.admitSave(runId),
       admitAnswerImage: (runId, questionId) => this.admitAnswerImage(runId, questionId),
       endExports: () => this.endExports()
@@ -1014,11 +1094,11 @@ export class Controller {
   }
 
   // -------------------------------------------------------------------------
-  // Lifecycle and the preview (controller/lifecycle.ts)
+  // The project’s lifecycle (controller/lifecycle.ts and the parts it lists), and the preview
   // -------------------------------------------------------------------------
 
   create(opts: unknown): Promise<CreateResult> {
-    return this.lifecycle.create(opts);
+    return this.creation.create(opts);
   }
 
   checkCreateDestination(
@@ -1027,65 +1107,77 @@ export class Controller {
     source?: string,
     folder?: string
   ): Promise<{ about: 'name' | 'location'; message: string } | null> {
-    return this.lifecycle.checkCreateDestination(name, parentDir, source, folder);
+    return this.creation.checkCreateDestination(name, parentDir, source, folder);
   }
 
   suggestRedesignFolder(name: string, themeName: string, parentDir: string): Promise<string> {
-    return this.lifecycle.suggestRedesignFolder(name, themeName, parentDir);
+    return this.creation.suggestRedesignFolder(name, themeName, parentDir);
   }
 
   get isCreating(): boolean {
-    return this.lifecycle.isCreating;
+    return this.creation.isCreating;
   }
 
   stopCreating(): Promise<void> {
-    return this.lifecycle.stopCreating();
+    return this.creation.stopCreating();
   }
 
   cancelCreate(attempt?: string) {
-    return this.lifecycle.cancelCreate(attempt);
+    return this.creation.cancelCreate(attempt);
   }
 
   websiteTools(hold?: string): Promise<WebsiteTools> {
-    return this.lifecycle.websiteTools(hold);
+    return this.tools.websiteTools(hold);
   }
 
   releaseWebsiteTools(hold?: string): void {
-    return this.lifecycle.releaseWebsiteTools(hold);
+    return this.tools.releaseWebsiteTools(hold);
   }
 
   open(
     dirArg?: string,
-    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
+    opts: { folder?: boolean; replaces?: string; separately?: string; dropped?: boolean; recent?: boolean; page?: string } = {}
   ): Promise<OpenResult> {
-    return this.lifecycle.open(dirArg, opts);
+    return this.opener.open(dirArg, opts);
   }
 
   cancelUnpacking() {
-    return this.lifecycle.cancelUnpacking();
+    return this.unpacker.cancelUnpacking();
   }
 
   cancelDownload(id: number) {
-    return this.lifecycle.cancelDownload(id);
+    return this.unpacker.cancelDownload(id);
   }
 
   cancelOpen() {
-    return this.lifecycle.cancelOpen();
+    return this.opener.cancelOpen();
+  }
+
+  interruptedUnpacks() {
+    return this.unpacker.interruptedUnpacks();
+  }
+
+  clearUnpack(id: string) {
+    return this.unpacker.clearUnpack(id);
+  }
+
+  dismissUnpack(id: string) {
+    return this.unpacker.dismissUnpack(id);
   }
 
   repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
-    return this.lifecycle.repairDamaged(dir, version);
+    return this.damaged.repairDamaged(dir, version);
   }
 
   trustAndOpen(
     opened: string,
-    opts: { replaces?: string; page?: string } = {}
+    opts: { replaces?: string; projectId?: string; page?: string } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
-    return this.lifecycle.trustAndOpen(opened, opts);
+    return this.opener.trustAndOpen(opened, opts);
   }
 
   unlock(): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
-    return this.lifecycle.unlock();
+    return this.opener.unlock();
   }
 
   /** The project open now, as far as its missing theme goes (#4993, packs/missing-theme.ts), or null. */
@@ -1097,7 +1189,7 @@ export class Controller {
 
   /** Reopen the project open read-only for want of its theme, now that it is installed (#4993). */
   reopenWithTheme(opening: string, adopt?: ThemeAdoption): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
-    return this.lifecycle.reopenWithTheme(opening, adopt);
+    return this.opener.reopenWithTheme(opening, adopt);
   }
 
   setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
@@ -1113,11 +1205,11 @@ export class Controller {
   }
 
   compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
-    return this.lifecycle.compareConflict(path);
+    return this.conflicts.compareConflict(path);
   }
 
   compareCloudCopy(path: unknown): Promise<{ ok: boolean; original?: FileText; copy?: FileText; token?: string; message?: string }> {
-    return this.lifecycle.compareCloudCopy(path);
+    return this.conflicts.compareCloudCopy(path);
   }
 
   resolveCloudCopy(
@@ -1125,31 +1217,35 @@ export class Controller {
     choice: unknown,
     opts?: { expect?: unknown; opening?: unknown }
   ): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
-    return this.lifecycle.resolveCloudCopy(path, choice, opts);
+    return this.conflicts.resolveCloudCopy(path, choice, opts);
   }
 
   readSavedCopy(id: string): Promise<{ ok: boolean; content?: FileText; message?: string }> {
-    return this.lifecycle.readSavedCopy(id);
+    return this.conflicts.readSavedCopy(id);
   }
 
   dismissSavedCopy(id: string): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.dismissSavedCopy(id);
+    return this.conflicts.dismissSavedCopy(id);
   }
 
   restoreSavedCopy(id: string): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.restoreSavedCopy(id);
+    return this.conflicts.restoreSavedCopy(id);
   }
 
   retrySave(opening: unknown): Promise<RetrySaveResult> {
-    return this.lifecycle.retrySave(opening);
+    return this.conflicts.retrySave(opening);
+  }
+
+  unfinishedSave(opening: unknown, revision: unknown, discard: unknown): Promise<UnfinishedSaveFate> {
+    return this.conflicts.unfinishedSave(opening, revision, discard);
   }
 
   settlePartialSave(opening: unknown): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.settlePartialSave(opening);
+    return this.conflicts.settlePartialSave(opening);
   }
 
   reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.reloadFromDisk();
+    return this.conflicts.reloadFromDisk();
   }
 
   resolveConflict(
@@ -1157,7 +1253,7 @@ export class Controller {
     choice: ConflictChoice,
     opts?: { expect?: unknown; opening?: unknown; content?: unknown }
   ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][]; changed?: true }> {
-    return this.lifecycle.resolveConflict(path, choice, opts);
+    return this.conflicts.resolveConflict(path, choice, opts);
   }
 
   get startingVersion(): Promise<boolean> | null {
@@ -1168,27 +1264,27 @@ export class Controller {
   }
 
   startRuntime(): Promise<void> {
-    return this.lifecycle.startRuntime();
+    return this.runtime.startRuntime();
   }
 
   retryPreview(attempt?: unknown): Promise<void> {
-    return this.lifecycle.retryPreview(attempt);
+    return this.runtime.retryPreview(attempt);
   }
 
   warm(asked: string | null): void {
-    return this.lifecycle.warm(asked);
+    return this.earlyStarts.warm(asked);
   }
 
   dropWarm(): Promise<void> {
-    return this.lifecycle.dropWarm();
+    return this.earlyStarts.dropWarm();
   }
 
   get isWarm(): boolean {
-    return this.lifecycle.isWarm;
+    return this.earlyStarts.isWarm;
   }
 
   previewRevision(): Promise<number | null> {
-    return this.lifecycle.previewRevision();
+    return this.previewStage.previewRevision();
   }
 
   keepPages(setup: {
@@ -1196,19 +1292,19 @@ export class Controller {
     shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>;
     build: () => string;
   }) {
-    return this.lifecycle.keepPages(setup);
+    return this.pictures.keepPages(setup);
   }
 
   keepPage(opening: unknown, frame: unknown) {
-    return this.lifecycle.keepPage(opening, frame);
+    return this.pictures.keepPage(opening, frame);
   }
 
   starterPicture(opening: unknown, frame: unknown): Promise<StarterPicture | null> {
-    return this.lifecycle.starterPicture(opening, frame);
+    return this.pictures.starterPicture(opening, frame);
   }
 
   keepPlace(opening: unknown, frame: unknown, place: unknown) {
-    return this.lifecycle.keepPlace(opening, frame, place);
+    return this.pictures.keepPlace(opening, frame, place);
   }
 
   /** Text typed in the editor and not yet in the project, kept on this computer (#3839, kept-drafts.ts). */
@@ -1233,27 +1329,31 @@ export class Controller {
   }
 
   keptPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
-    return this.lifecycle.keptPicture(dir);
+    return this.pictures.keptPicture(dir);
   }
 
   recentPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
-    return this.lifecycle.recentPicture(dir);
+    return this.pictures.recentPicture(dir);
   }
 
   previewPublished(revision: number, capMs: number): Promise<boolean> {
-    return this.lifecycle.previewPublished(revision, capMs);
+    return this.previewStage.previewPublished(revision, capMs);
   }
 
   previewServerUrl(): string | null {
-    return this.lifecycle.previewServerUrl();
+    return this.previewStage.previewServerUrl();
   }
 
   previewRouteReady(route: string, revision: number): Promise<boolean | null> {
-    return this.lifecycle.previewRouteReady(route, revision);
+    return this.previewStage.previewRouteReady(route, revision);
   }
 
   warmPreviewRoute(route: string): void {
-    return this.lifecycle.warmPreviewRoute(route);
+    return this.previewStage.warmPreviewRoute(route);
+  }
+
+  setPreviewShopView(view: unknown): Promise<ShopView | null> {
+    return this.previewStage.setPreviewShopView(view);
   }
 
   fileDiagnostics(): Promise<Diagnostic[]> {
@@ -1261,21 +1361,21 @@ export class Controller {
   }
 
   windowClosed() {
-    return this.lifecycle.windowClosed();
+    return this.runtime.windowClosed();
   }
 
   windowOpened() {
-    return this.lifecycle.windowOpened();
+    return this.runtime.windowOpened();
   }
 
   settlePreview() {
-    return this.lifecycle.settlePreview();
+    return this.runtime.settlePreview();
   }
 
   prepareComponentPreview(
     request: unknown
   ): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
-    return this.lifecycle.prepareComponentPreview(request);
+    return this.pagePreviews.prepareComponentPreview(request);
   }
 
   componentThumb(definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown): Promise<ComponentThumb> {
@@ -1283,16 +1383,16 @@ export class Controller {
   }
 
   releaseComponentPreview(key: unknown): Promise<void> {
-    return this.lifecycle.releaseComponentPreview(key);
+    return this.pagePreviews.releaseComponentPreview(key);
   }
 
   prepareSavedVersionPage(id: string, pageId: string | null, key: string): Promise<SavedVersionPage> {
-    return this.lifecycle.prepareSavedVersionPage(id, pageId, key);
+    return this.pagePreviews.prepareSavedVersionPage(id, pageId, key);
   }
 
   /** Whether isolated preview `key` is still on the preview server (#5176). */
   hasComponentPreview(key: string): boolean {
-    return this.lifecycle.hasComponentPreview(key);
+    return this.pagePreviews.hasComponentPreview(key);
   }
 
   /** A page of a variation's draft prepared to be measured (#5176); released with releaseComponentPreview. */
@@ -1301,67 +1401,67 @@ export class Controller {
     pageId: string,
     key: string
   ): Promise<{ ok: true; key: string; path: string } | { ok: false; message: string }> {
-    return this.lifecycle.prepareDraftPage(state, pageId, key);
+    return this.pagePreviews.prepareDraftPage(state, pageId, key);
   }
 
   prepareBranchPagePreview(request: unknown, key: string): Promise<BranchPagePreview> {
-    return this.lifecycle.prepareBranchPagePreview(request, key);
+    return this.pagePreviews.prepareBranchPagePreview(request, key);
   }
 
   releaseBranchPagePreview(handle: string, key: string): Promise<void> {
-    return this.lifecycle.releaseBranchPagePreview(handle, key);
+    return this.pagePreviews.releaseBranchPagePreview(handle, key);
   }
 
   repairDependencies(): Promise<void> {
-    return this.lifecycle.repairDependencies();
+    return this.tools.repairDependencies();
   }
 
   ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions = {}): Promise<string | null> {
-    return this.lifecycle.ensureHostTools(s, provider, opts);
+    return this.tools.ensureHostTools(s, provider, opts);
   }
 
   projectPackages(): Promise<ProjectPackages> {
-    return this.lifecycle.projectPackages();
+    return this.packageLookups.projectPackages();
   }
 
   reviewPackageChange(change: unknown, opening: unknown, id: unknown) {
-    return this.lifecycle.reviewPackageChange(change, opening, id);
+    return this.packages.reviewPackageChange(change, opening, id);
   }
   applyPackageChange(opening: unknown, token: unknown, id: unknown) {
-    return this.lifecycle.applyPackageChange(opening, token, id);
+    return this.packages.applyPackageChange(opening, token, id);
   }
   rollbackPackageChange(opening: unknown, undo: unknown, id: unknown) {
-    return this.lifecycle.rollbackPackageChange(opening, undo, id);
+    return this.packages.rollbackPackageChange(opening, undo, id);
   }
   cancelPackageChange(opening: unknown, id?: unknown) {
-    return this.lifecycle.cancelPackageChange(opening, id);
+    return this.packages.cancelPackageChange(opening, id);
   }
   setPackageRegistryConsent(opening: unknown, allowed: unknown) {
-    return this.lifecycle.setPackageRegistryConsent(opening, allowed);
+    return this.packageLookups.setPackageRegistryConsent(opening, allowed);
   }
   searchPackages(opening: unknown, query: unknown) {
-    return this.lifecycle.searchPackages(opening, query);
+    return this.packageLookups.searchPackages(opening, query);
   }
   packageDetails(opening: unknown, name: unknown, version: unknown) {
-    return this.lifecycle.packageDetails(opening, name, version);
+    return this.packageLookups.packageDetails(opening, name, version);
   }
   cancelPackageLookups(opening: unknown) {
-    return this.lifecycle.cancelPackageLookups(opening);
+    return this.packageLookups.cancelPackageLookups(opening);
   }
   checkPackageUpdates(opening: unknown) {
-    return this.lifecycle.checkPackageUpdates(opening);
+    return this.packageLookups.checkPackageUpdates(opening);
   }
   checkPackageAdvisories(opening: unknown) {
-    return this.lifecycle.checkPackageAdvisories(opening);
+    return this.packageLookups.checkPackageAdvisories(opening);
   }
   setPackageAdvisoryConsent(opening: unknown, allowed: unknown) {
-    return this.lifecycle.setPackageAdvisoryConsent(opening, allowed);
+    return this.packageLookups.setPackageAdvisoryConsent(opening, allowed);
   }
   cancelPackageChecks(opening: unknown) {
-    return this.lifecycle.cancelPackageChecks(opening);
+    return this.packageLookups.cancelPackageChecks(opening);
   }
   packageUsage(opening: unknown, name: unknown) {
-    return this.lifecycle.packageUsage(opening, name);
+    return this.packageLookups.packageUsage(opening, name);
   }
 
   mayLeave(): Promise<boolean> {
@@ -1373,7 +1473,7 @@ export class Controller {
   }
 
   discardWordPressStart(opening: string): Promise<{ ok: boolean; message?: string }> {
-    return this.lifecycle.discardWordPressStart(opening);
+    return this.creation.discardWordPressStart(opening);
   }
 
   close(): Promise<void> {
@@ -1385,15 +1485,15 @@ export class Controller {
   }
 
   duplicate(opts: DuplicateProjectOptions): Promise<DuplicateProjectResult> {
-    return this.lifecycle.duplicate(opts);
+    return this.duplication.duplicate(opts);
   }
 
   settleDuplicates(): Promise<void> {
-    return this.lifecycle.settleDuplicates();
+    return this.duplication.settleDuplicates();
   }
 
   get isDuplicating(): boolean {
-    return this.lifecycle.isDuplicating;
+    return this.duplication.isDuplicating;
   }
 
   saveLocalState(state: LocalWorkspaceState, key: string) {
@@ -1895,8 +1995,8 @@ export class Controller {
     return this.sources.cancelRecordImport(requestId);
   }
 
-  syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
-    return this.sources.syncSource(sourceId, opening, run);
+  syncSource(sourceId: string, opening: string, run?: LandingRun, allow?: string): Promise<SourceSyncResult> {
+    return this.sources.syncSource(sourceId, opening, run, allow);
   }
 
   sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult> {
@@ -2275,6 +2375,11 @@ export class Controller {
 
   cancelSiteExports() {
     return this.exports.cancelSiteExports();
+  }
+
+  /** Clear what ZIP exports an earlier run of the app ended during left behind (zip-leftovers.ts). */
+  clearZipLeftovers(): Promise<void> {
+    return this.exports.clearZipLeftovers();
   }
 
   exportSourceTo(
@@ -2738,7 +2843,7 @@ export class Controller {
     const dir = this.session?.dir;
     const p = path ?? dir;
     if (!p) return;
-    const root = this.lifecycle.damagedReveals.get(p);
+    const root = this.damaged.damagedReveals.get(p);
     if (root !== undefined) {
       void revealDamaged(p, root);
       return;

@@ -196,6 +196,35 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(await theme.inputValue()).toBe('dark');
   });
 
+  it('fills every comment setting from pasted embed code, and warns of a thread a rename would lose (#5798)', async () => {
+    await open('schema');
+    const part = page.locator('[data-comments]');
+    await part.getByRole('switch', { name: /^Comments under each entry/ }).click();
+    await part.getByLabel('Provider').selectOption('giscus');
+    const at = (label: string) => part.getByLabel(label, { exact: true });
+    const mapping = at('Find each entry’s thread by');
+    const warning = part.locator('[data-comments-warning]');
+    expect(await mapping.inputValue()).toBe('specific');
+    expect(await warning.count()).toBe(0);
+    await at('Discussion category').fill('Old');
+    await at('Repository').fill(
+      '<script src="https://giscus.app/client.js"\n data-repo="octo/blog"\n data-repo-id="R_kgDOAbc"\n data-category-id="DIC_kwDOAbc"\n data-mapping="pathname"\n data-theme="cobalt"\n async></script>'
+    );
+    const values = ['Repository', 'Repository ID', 'Discussion category', 'Category ID', 'Theme'].map((label) => at(label).inputValue());
+    expect(await Promise.all(values)).toEqual(['octo/blog', 'R_kgDOAbc', '', 'DIC_kwDOAbc', 'cobalt']);
+    expect(await part.locator('[aria-invalid="true"]').count()).toBe(0);
+    expect(await mapping.inputValue()).toBe('pathname');
+    expect(await warning.innerText()).toContain('slug');
+    expect(await mapping.getAttribute('aria-describedby')).toContain(await warning.getAttribute('id'));
+    // The menu stays as the warning goes, with focus on it.
+    await mapping.focus();
+    await mapping.selectOption('specific');
+    expect(await warning.count()).toBe(0);
+    expect(
+      await mapping.evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+    ).toBe(true);
+  });
+
   it('draws a component’s property, choice, option and state buttons as tall as the names beside them', async () => {
     await open('contract');
     for (const title of ['Properties', 'Variants', 'UI state']) await unfold(title);

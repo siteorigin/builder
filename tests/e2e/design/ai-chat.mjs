@@ -633,16 +633,12 @@ await win.getByRole('button', { name: 'New conversation', exact: true }).click()
 await pause(400);
 await shot('ready-empty', '.chat-empty');
 await shot('ready-window', '.chat-empty', { themes: ['light'], full: true });
-// What is sent to the provider, opened: it stays open for the draft below, as it would for the author.
-await win.locator('.chat-empty .chat-privacy-toggle').click();
-await pause(250);
-await shot('ready-privacy', '.chat-empty .chat-privacy-more');
 // A starter reached from the keyboard, so its focus ring is in view.
 await win.keyboard.press('Shift');
 await win.locator('.chat-empty .suggestion').first().focus();
 await pause(150);
 await shot('ready-focus', '.chat-empty .suggestion:focus-visible', { themes: ['light'] });
-// A short window, with the facts open: the empty conversation scrolls rather than clipping under the composer.
+// A short window: the empty conversation scrolls rather than clipping under the composer.
 const resizeTo = async (h) => {
   await app.evaluate(
     ({ BrowserWindow }, height) =>
@@ -654,7 +650,7 @@ const resizeTo = async (h) => {
   await pause(500);
 };
 await resizeTo(640);
-await shot('ready-short', '.chat-empty .chat-privacy-more', { themes: ['light'] });
+await shot('ready-short', '.chat-empty .suggestion', { themes: ['light'] });
 await resizeTo(900);
 const pickMode = async (mode) => {
   await win.getByRole('button', { name: /^What your next message does/ }).click();
@@ -682,9 +678,6 @@ await ta.pressSequentially('Make this heading shorter and more confident, and ke
 await pause(300);
 await shot('draft', '.chat textarea:focus');
 await ta.fill('');
-await win.locator('.chat-empty .chat-privacy-toggle').click();
-await pause(150);
-await win.keyboard.press('Escape');
 await pause(200);
 
 // Library images attached to the message, through the Assets panel's own action.

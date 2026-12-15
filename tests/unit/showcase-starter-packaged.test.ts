@@ -58,7 +58,7 @@ describe('the Component showcase starter in a packaged build', () => {
     const c = new Controller(() => null as never);
     const r = await partOf<{
       createProject(o: object, a: AbortController): Promise<{ ok: boolean; message?: string }>;
-    }>(c, 'lifecycle').createProject(
+    }>(c, 'creation').createProject(
       {
         name: 'Showcase',
         parentDir: parent,

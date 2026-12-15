@@ -183,12 +183,20 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     }
     const before = working.site.redirects;
     try {
-      const added = redirectAdd(working, candidate) as { from: string; to?: string };
+      const added = redirectAdd(working, candidate) as { from: string; to?: string; assetId?: string; suffix?: string };
       const kept = added.to !== undefined ? splitRedirectTarget(added.to) : null;
       const key = kept && !kept.query && !kept.hash && kept.path !== RSS_HREF ? addressKey(kept.path) : null;
       const pageId = key !== null ? pageAt.get(key) : undefined;
       const entryId = key !== null && pageId === undefined ? entryAt.get(key) : undefined;
-      const target = pageId !== undefined ? { pageId } : entryId !== undefined ? { entryId } : { to: added.to! };
+      // A document's address is the document's, unless a query or section follows it: the save reads that one again.
+      const target =
+        pageId !== undefined
+          ? { pageId }
+          : entryId !== undefined
+            ? { entryId }
+            : added.assetId !== undefined && added.suffix === undefined
+              ? { assetId: added.assetId }
+              : { to: added.to ?? candidate.to! };
       const op: Op<'redirect.add'> = { type: 'redirect.add', from: added.from, ...target, ...(l.temporary ? { temporary: true } : {}) };
       // As saved: the address the engine keeps can be longer than the one typed (a "/" added), which the save refuses.
       const checked = validateOperation(op);
@@ -240,7 +248,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     const sections = new Map<string, ImportSection>();
     for (const r of live) {
       const key = addressKey(r.from);
-      if (!added.has(key) || notes.has(key) || !r.hash) continue;
+      if (!added.has(key) || notes.has(key) || !r.hash || r.asset) continue;
       const found = check({ to: r.to, page: r.page }, r.hash);
       if (found?.status === 'missing') {
         // The redirect to change: this line's, or the one further along the way that names the section.

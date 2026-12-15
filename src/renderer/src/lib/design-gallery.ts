@@ -10,7 +10,7 @@
  */
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@catalogue/kit-covers';
 import { designKey } from '@catalogue/design-priority';
-import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@catalogue/catalogue-index';
+import { packRevocation, type CatalogueCounts, type CataloguePictures, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { installedChoice, installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
 import type { ThemePack } from '@catalogue/pack';
@@ -37,9 +37,10 @@ export interface DesignKit {
   samples: boolean;
   /**
    * Its covers in style `shown` (one of its theme's style variations; none, or the kit's own, for the kit's own style):
-   * none when its release drew none in that style (#5133).
+   * none when its release drew none in that style (#5133). `pictures`: every picture of its release, once its previews
+   * file is read (DesignTheme.previews); without them, the ones the catalogue's index lists.
    */
-  coversIn: (shown?: string) => KitCoverPage[];
+  coversIn: (shown?: string, pictures?: CataloguePictures) => KitCoverPage[];
 }
 
 /**
@@ -77,6 +78,11 @@ export interface DesignTheme {
   swatches: string[];
   /** The fonts its default style sets headings and text in: an installed theme's only. */
   type?: StyleFont[];
+  /**
+   * The SHA-256 of the file that lists every picture of the catalogue's release its kits are pictured by (#5877), when
+   * the index lists only the covers a gallery opens with: useThemePictures (catalogue-previews.ts) reads it.
+   */
+  previews?: string;
   /** The names of the fonts it brings, as a person reads them: what a search for a typeface finds it by. */
   fonts: string[];
   /**
@@ -157,7 +163,11 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
         ...collectionNames((kit.collections ?? []).map((c) => (c.settings as { name?: unknown } | undefined)?.name)),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: !!s.samples,
-        coversIn: (shown?: string) => installedKitCovers(offers, kit, shown, { pack: theme.id, exact: !!choice.exact })
+        coversIn: (shown, pictures) =>
+          installedKitCovers(offers && pictures ? { ...offers, ...pictures } : offers, kit, shown, {
+            pack: theme.id,
+            exact: !!choice.exact
+          })
       }
     ];
   });
@@ -168,6 +178,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     description: theme.description,
     download: false,
     ...(choice.newer ? { newer: choice.newer } : {}),
+    ...(offers?.previews ? { previews: offers.previews.sha256 } : {}),
     kits,
     variations: (theme.styleVariations ?? []).map((v) => ({
       id: v.id,
@@ -201,6 +212,7 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     description: theme.description,
     download: true,
     ...(choice.installed ? { update: choice.installed.version } : {}),
+    ...(offers.previews ? { previews: offers.previews.sha256 } : {}),
     kits: ordered.map((kit) => {
       const pages = [...kit.pages.filter((p) => p.key === kit.home), ...kit.pages.filter((p) => p.key !== kit.home)];
       return {
@@ -214,7 +226,7 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
         ...collectionNames((kit.collections ?? []).map((c) => c.name)),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: kit.samplePictures,
-        coversIn: (shown?: string) => catalogueKitCovers(offers, kit.id, shown)
+        coversIn: (shown, pictures) => catalogueKitCovers(pictures ? { ...offers, ...pictures } : offers, kit.id, shown)
       };
     }),
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),

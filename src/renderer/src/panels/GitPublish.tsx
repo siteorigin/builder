@@ -332,13 +332,18 @@ export function GitPublish({
   const key = useRef(workspaceKey);
   key.current = workspaceKey;
   const asked = useRef(0);
+  // The connection couldn't be read: the dialog is not told there is none.
+  const unread = useRef(false);
   const load = async (opening = workspaceKey) => {
     const n = ++asked.current;
     const r = await api.project.gitRemoteStatus().catch(() => null);
     if (key.current !== opening || n !== asked.current) return;
     // Only an answer shaped as one is shown: anything else is no connection the section can name.
-    if (r?.ok === true && (r.remote === null || typeof r.remote?.bindingId === 'string')) setRemote(r.remote);
-    else {
+    if (r?.ok === true && (r.remote === null || typeof r.remote?.bindingId === 'string')) {
+      unread.current = false;
+      setRemote(r.remote);
+    } else {
+      unread.current = true;
       setRemote(null);
       if (r?.ok === false && typeof r.message === 'string') setOutcome({ tone: 'danger', message: r.message });
     }
@@ -401,7 +406,8 @@ export function GitPublish({
   const told = useRef(onConnected);
   told.current = onConnected;
   useEffect(() => {
-    if (remote !== undefined) told.current?.(!!remote);
+    if (remote) unread.current = false;
+    if (remote !== undefined && !unread.current) told.current?.(!!remote);
   }, [remote]);
   const anyBusy = otherBusy || !!busy;
   // Where focus goes once the work ends, when what had it went with the work (the form that connected, say): what to do

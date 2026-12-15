@@ -221,7 +221,8 @@ describe('a collection’s archive pages when found or shared', () => {
     s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({
       label: 'Studio news',
-      description: 'What is new.'
+      description: 'What is new.',
+      formerIds: ['news']
     });
     const taxonomies = Object.fromEntries(
       Object.entries(s.collections.posts.settings.taxonomies).map(([id, t]) => [
@@ -237,7 +238,7 @@ describe('a collection’s archive pages when found or shared', () => {
       termSearch: { taxonomyId: 'categories', termId: 'studio-news', description: ' ' },
       description: ''
     });
-    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
+    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news', formerIds: ['news'] });
     expect(s.collections.posts.settings).not.toHaveProperty('description');
     expect(() =>
       run(s, {
@@ -417,7 +418,8 @@ describe('a collection’s archive pages when found or shared', () => {
     s = run(s, { type: 'collection.update', collectionId: 'posts', taxonomies });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({
       label: 'Studio news',
-      seoTitle: 'What is new at the studio'
+      seoTitle: 'What is new at the studio',
+      formerIds: ['news']
     });
     // Emptied, each goes back to the wording the website writes.
     s = run(
@@ -426,7 +428,7 @@ describe('a collection’s archive pages when found or shared', () => {
       { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'studio-news', seoTitle: ' ' } }
     );
     expect(s.collections.posts.settings).not.toHaveProperty('seoTitle');
-    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
+    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news', formerIds: ['news'] });
     // One too long to have been saved here, or not words, is a damaged file.
     const said = (title: unknown, index: boolean) => {
       const damaged = structuredClone(s);

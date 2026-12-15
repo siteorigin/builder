@@ -6,7 +6,7 @@
  * conflict, and one already landed lands no second time. Only the main process's grant lands it, and only the one entry.
  */
 import { describe, expect, it } from 'vitest';
-import type { EntryDoc, ProjectState } from '@shared/types';
+import type { EntryDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -421,6 +421,24 @@ describe('planning a proposal', () => {
       terms: { categories: ['events'] },
       values: { rating: 5 }
     });
+  });
+
+  it('keeps the places links go to in text the writer changed (#6187)', async () => {
+    const body: RichText = [
+      { type: 'h2', id: 'plans', spans: [{ text: 'Plans' }] },
+      { type: 'p', spans: [{ text: 'Two notes: ' }, { text: 'one and ', id: 'fnref-1' }, { text: 'two', id: 'fnref-2' }] },
+      { type: 'ul', items: [[{ text: 'A note.', id: 'fn-1' }]] }
+    ];
+    const state = applyOperations(storyState(), [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_story1', body }]).state;
+    const brief = (await issueEntryBrief(state, request({ entryId: 'en_story1' }))) as EntryBrief;
+    const draft = structuredClone(brief.snapshot) as EntryDraft;
+    expect(draft.body).toEqual(body);
+    draft.body = [...draft.body!, { type: 'p', spans: [{ text: 'Added by the writer.' }] }];
+    const plan = await planEntryProposal(state, input(brief, draft));
+    expect(plan.status).toBe('apply');
+    if (plan.status !== 'apply') return;
+    const landed = applyOperations(state, [plan.operation(new Map())]).state.collections.stories.entries.en_story1.body;
+    expect(landed).toEqual([...body, { type: 'p', spans: [{ text: 'Added by the writer.' }] }]);
   });
 
   it('keeps what the host changed elsewhere since the brief, and flags a place both changed', async () => {

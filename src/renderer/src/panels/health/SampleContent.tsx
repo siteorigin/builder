@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { FileText, PanelBottom, PanelTop, Settings, SquarePen } from 'lucide-react';
+import { FileText, Newspaper, PanelBottom, PanelTop, Settings, SquarePen } from 'lucide-react';
 import type { Diagnostic } from '@shared/api';
 import { keptSampleKey } from '@pipeline/sample-content';
 import { getState, keepSampleContent, setState, useStore, type SampleSpot } from '../../store';
@@ -8,6 +8,7 @@ import { aiHandoffOffered, viewRole } from '../../lib/remote-session';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
 import { openEditorDestination } from '../../lib/open-destination';
 import { sampleInventory, splitQuotedName, type SampleArea, type SampleItem } from '../../lib/sample-review';
+import { inSentence } from '@shared/collections';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { DisclosureMark, ignoreHeldKey } from '../../components/ui';
@@ -74,6 +75,7 @@ const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = {
   header: <PanelTop aria-hidden="true" />,
   footer: <PanelBottom aria-hidden="true" />,
   other: <FileText aria-hidden="true" />,
+  collection: <Newspaper aria-hidden="true" />,
   site: <Settings aria-hidden="true" />
 };
 
@@ -83,6 +85,7 @@ const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = {
   header: () => 'in the shared header',
   footer: () => 'in the shared footer',
   other: (n) => `in ${n}`,
+  collection: (n) => `in ${n}`,
   site: () => 'in Site settings'
 };
 
@@ -414,7 +417,8 @@ export function SampleContent({
     // Each action named by its item as well, since every row has them: "Keep as is, Supporting text “Four steps…”".
     const name = names.get(item) ?? itemName(item);
     const asset = item.photo && Object.hasOwn(state.assets.assets, item.photo) ? state.assets.assets[item.photo] : null;
-    const go = dest ? destinationLabel(dest) : target ? 'Show on page' : null;
+    // An entry is opened by what its collection calls it: "Open project".
+    const go = dest ? (dest.kind === 'entry' ? `Open ${inSentence(item.what)}` : destinationLabel(dest)) : target ? 'Show on page' : null;
     return (
       <HealthRow
         // By its own place and value: one kept never hands the next its row (and its focused Keep) by order.
@@ -430,6 +434,8 @@ export function SampleContent({
                 className="btn btn-sm sample-go"
                 aria-label={`${go}, ${name}`}
                 onClick={() => (remember({ at }), dest ? openEditorDestination(dest) : target && showElement(target))}
+                // Opening the review lands here: the Enter that opened it, still held, doesn't leave it again.
+                {...ignoreHeldKey}
               >
                 {go}
               </button>
@@ -544,7 +550,7 @@ export function SampleContent({
       <p className="health-note">
         <SquarePen aria-hidden="true" />
         <span>
-          Words and photos the website still shows from the starter or a section’s design.{' '}
+          Words, photos and collection entries the website still includes from the starter or a section’s design.{' '}
           {!role
             ? readOnly
               ? 'You can replace or keep them once the project is editable.'
@@ -570,6 +576,7 @@ export function SampleContent({
                     aria-expanded={shown}
                     aria-controls={listId}
                     onClick={() => toggle(a.key)}
+                    {...ignoreHeldKey}
                   >
                     <DisclosureMark />
                     {AREA_ICONS[a.kind]}

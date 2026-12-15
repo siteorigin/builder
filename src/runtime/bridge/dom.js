@@ -3,8 +3,13 @@
 // editor, and the room an empty page keeps for its first section
 // ---------------------------------------------------------------------------
 
+import { hasCommandModifier } from '../../shared/shortcuts';
 import { bridge, parentWin, PROTOCOL, sessionId } from './state.js';
 import { shownPath } from './navigation.js';
+
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+/** Whether a key press holds this computer's command modifier: Command on a Mac, whose Control keys edit text. */
+export const commandHeld = (e) => hasCommandModifier({ meta: e.metaKey, ctrl: e.ctrlKey }, MAC);
 
 /** Tells the editor `type`, handing it `transfer` (a port) with it. */
 export function send(type, payload = {}, transfer = []) {
@@ -194,6 +199,14 @@ export function typeableText(el) {
     shownText(el)
   );
 }
+/**
+ * Whether the marked text at `target` (textBindAt) is shown as rich text, as an edit of it must match the property it
+ * shows; null where beginTextEdit would refuse it, so the editor never says a double-click types there (#6366).
+ */
+export function typeableRichAt(target) {
+  const el = target instanceof Element ? Element.prototype.closest.call(target, `[${TEXT_ATTR}]:not([${TEXT_ATTR}=""])`) : null;
+  return el && typeableText(el) ? el.classList.contains('so-rich') : null;
+}
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
 const partItemMaps = new WeakMap();
@@ -278,13 +291,88 @@ export function frameAt(target, x, y) {
   }
   return hit || target;
 }
+/** The picture an element is, or is part of. One settling in is its frame (SoImage's), which holds still while the image inside it scales. */
+export function pictureAround(el) {
+  return el.closest('.so-img-frame') || el.closest('.so-img, img, picture');
+}
 /**
- * What a pointer event in Edit is on (see frameAt). A click with no pointer (Enter or Space on a control, or one the
- * page's own code made) has no point: it is on its target.
+ * The picture under a point where what is there was hit through something laid over it: a card's title link stretched
+ * over the whole card by its pseudo-element, or an empty overlay. Only a picture inside what that is positioned in (its
+ * offset parent) counts, and nothing behind an opaque fill. Read through the prototypes: a form's controls can be named
+ * like any of these.
+ */
+export function pictureUnder(hit, x, y) {
+  if (!(hit instanceof HTMLElement)) return null;
+  const within = (r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent').get;
+  if (Array.prototype.some.call(Element.prototype.getClientRects.call(hit), within) && text.call(hit).trim()) return null;
+  const card = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent').get.call(hit);
+  if (!card) return null;
+  const holds = (outer, el) => Node.prototype.contains.call(outer, el);
+  for (const el of document.elementsFromPoint(x, y)) {
+    const pic = holds(card, el) ? pictureAround(el) : null;
+    if (pic && holds(card, pic)) return pic;
+    if (!holds(el, hit) && !/rgba|\/|transparent/.test(getComputedStyle(el).backgroundColor)) return null;
+  }
+  return null;
+}
+/**
+ * A link or button a theme stretches over its card (`a::after { position: absolute; inset: 0 }`, a whole-card tap)
+ * takes no pointer in Edit beyond its own box, marked `so-stretched-link` or not (#6448): the browser would report the
+ * link over the card's picture, and a double-click there would edit the title. So the picture and the card's text stay
+ * pickable, and the title is picked by its own words. Preview, which sets nothing, keeps the whole-card link. Important,
+ * so a theme's own rule for the layer cannot hand it the pointer back in Edit. A sheet of its own, so a press can look
+ * past it for a moment (layerOwner).
+ */
+let layersPass = null;
+/** The style holding that rule, made the first time it is asked for: bridge.client.js adds it to the page. */
+export function layersPassStyle() {
+  if (!layersPass) {
+    layersPass = document.createElement('style');
+    layersPass.textContent =
+      'html[data-so-editing] :is(a, button, .so-stretched-link)::before, html[data-so-editing] :is(a, button, .so-stretched-link)::after { pointer-events: none !important; }';
+  }
+  return layersPass;
+}
+const PRESSES = new Set(['click', 'dblclick', 'contextmenu']);
+/**
+ * The link or button a press at (x, y) was on through a layer it draws past its own box, when only that link's own
+ * surroundings are under the layer: an icon a link draws with its `::after` (layersPassStyle lets the press through to
+ * the box around the link). A layer laid over something else (a card's picture) leaves the press with that. Only a
+ * press looks, and only on a box with a link inside: the sheet is set aside for one hit test, and no element's box is
+ * read.
+ */
+function layerOwner(target, x, y) {
+  const sheet = layersPass?.sheet;
+  if (!sheet || !(target instanceof Element) || !QUERY.call(target, 'a, button, .so-stretched-link')) return target;
+  let hit;
+  sheet.disabled = true;
+  try {
+    hit = document.elementFromPoint(x, y);
+  } finally {
+    sheet.disabled = false;
+  }
+  const owner = hit instanceof Element ? hit.closest('a, button, .so-stretched-link') : null;
+  return owner && owner !== target && CONTAINS.call(target, owner) && drawsIcon(owner) ? hit : target;
+}
+const CONTAINS = Node.prototype.contains;
+const QUERY = Element.prototype.querySelector;
+/** Whether what `el` lays out of the flow is drawn (an icon), with no clear layer stretched over what is around it. */
+function drawsIcon(el) {
+  const layers = ['::before', '::after']
+    .map((pseudo) => getComputedStyle(el, pseudo))
+    .filter((s) => s.content !== 'none' && (s.position === 'absolute' || s.position === 'fixed'));
+  const drawn = (s) => s.content !== '""' || s.backgroundImage !== 'none' || s.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  return layers.length > 0 && layers.every(drawn);
+}
+/**
+ * What a pointer event in Edit is on (see layerOwner and frameAt). A click with no pointer (Enter or Space on a
+ * control, or one the page's own code made) has no point: it is on its target.
  */
 export function eventTarget(e) {
   if (e.type === 'click' && !e.pointerType) return e.target;
-  return frameAt(e.target, e.clientX, e.clientY);
+  const target = frameAt(e.target, e.clientX, e.clientY);
+  return target === e.target && PRESSES.has(e.type) ? layerOwner(target, e.clientX, e.clientY) : target;
 }
 /**
  * What the pointer is on, as the editor names it: the innermost marked part of a code placement or editor element
@@ -514,7 +602,14 @@ export function ownOrder(item) {
   const order = Number.parseInt(getComputedStyle(item).order, 10);
   return Number.isSafeInteger(order) ? order : 0;
 }
-export function rectOf(el) {
+/**
+ * An element's box in the frame, or null with none. `shown`: only a box the page paints, so content laid out in a
+ * closed disclosure's body (content-visibility: hidden), which sits where what follows the disclosure shows, has none
+ * (#6423).
+ */
+export function rectOf(el, shown = false) {
+  // Only `true`: `.map(rectOf)` passes each element's index here.
+  shown = shown === true;
   // Through the prototype: a form's control named "getBoundingClientRect" would hide the form's own.
   let r = Element.prototype.getBoundingClientRect.call(el);
   if (getComputedStyle(el).display === 'contents') {
@@ -524,7 +619,7 @@ export function rectOf(el) {
       y2 = -Infinity;
     // A child that lays out no box either (an image's <picture>) is measured by what is inside it.
     for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(el)) {
-      const cr = rectOf(c);
+      const cr = rectOf(c, shown);
       if (!cr) continue;
       x1 = Math.min(x1, cr.x);
       y1 = Math.min(y1, cr.y);
@@ -535,6 +630,7 @@ export function rectOf(el) {
     return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
   }
   if (!r.width && !r.height) return null;
+  if (shown && Element.prototype.checkVisibility?.call(el) === false) return null;
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 

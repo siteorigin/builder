@@ -139,7 +139,7 @@ async function opened() {
   await (await ProjectSession.create(dir, createStarterState('business', 'Harbour Lane', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -461,7 +461,7 @@ describe('live previews of branches’ designs (#5172)', () => {
     });
 
     // Nothing is prepared while the preview isn't running, and no handle is kept for it.
-    const handles = () => (partOf(c, 'lifecycle') as unknown as { branchPreviews: Map<string, unknown> }).branchPreviews.size;
+    const handles = () => (partOf(c, 'pagePreviews') as unknown as { branchPreviews: Map<string, unknown> }).branchPreviews.size;
     const before = handles();
     (c as unknown as { dev: unknown }).dev = null;
     expect(await c.prepareBranchPagePreview({ source, page: null }, opening)).toEqual({

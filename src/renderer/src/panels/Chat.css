@@ -33,6 +33,22 @@
     line-height: 20px;
     margin: 0;
   }
+  /* What is sent of attachments, one fact a line under the tip about attaching (#6137). */
+  .chat-guide-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding-inline-start: 16px;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .chat-guide-facts strong {
+    font-weight: 500;
+    color: var(--text);
+  }
   .chat-guide-tip p {
     font-size: 13px;
     color: var(--text-2);
@@ -3123,9 +3139,6 @@
     flex: 1 0 auto;
     padding-bottom: 0;
   }
-  .chat-empty.composing > .chat-privacy {
-    margin-top: auto;
-  }
   .chat-empty-head {
     display: flex;
     flex-direction: column;
@@ -3134,11 +3147,11 @@
   }
   .chat-empty-head .link-btn {
     align-self: flex-start;
-    min-height: 22px;
+    min-height: 24px;
     font-size: 12px;
     text-align: start;
   }
-  .chat-empty h3 {
+  :is(.chat-empty, .ai-setup) h3 {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -3148,15 +3161,14 @@
     font-weight: 600;
     color: var(--text);
   }
-  .chat-empty h3 svg {
+  :is(.chat-empty, .ai-setup) h3 svg {
     flex: none;
     width: 15px;
     height: 15px;
     color: var(--accent-text);
   }
   .chat-empty-head p,
-  .chat-connect-start p,
-  .chat-examples li {
+  .chat-connect-start p {
     unicode-bidi: plaintext;
   }
   .chat-empty-head p {
@@ -3172,66 +3184,13 @@
     line-height: 16px;
     color: var(--text-3);
   }
-  /* What leaves the computer: the destination on its own line, then the house fold (a 24px target, its mark in the
-     glyph column) for what is sent of files and images, whose facts open as a quiet list on the notes' face. */
-  .chat-empty .chat-privacy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 0 10px;
-  }
-  /* The fact itself is the quieter line, so the fold under it (the shared trigger's 500 weight in --text-2) reads as the
-     control; both texts start 8px past their glyph, as a starter's do. */
-  .chat-privacy-lead {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin: 0;
-    padding: 4px 0;
-    color: var(--text-3);
-    text-wrap: pretty;
-  }
-  .chat-privacy-lead > svg {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 1px;
-    color: var(--text-3);
-  }
-  .chat-privacy-toggle.disclosure-trigger {
-    gap: 8px;
-    margin-inline-start: -4px;
-  }
-  /* The facts' box is the chat's details face (.reply-details: --panel-2, a --border hairline, --r-md), sharing both
-     edges with the starters and the composer (it reaches out over the 10px axis), its text on that axis. */
-  .chat-privacy-more {
-    width: calc(100% + 20px);
-    margin: 2px -10px 0;
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    list-style: none;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    background: var(--panel-2);
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
-  .chat-privacy-more[hidden] {
-    display: none;
-  }
-  .chat-privacy-more strong {
-    font-weight: 500;
-    color: var(--text);
-  }
   .chat-footnote {
     flex: none;
     margin: 0 14px 10px;
   }
+  /* Clear of the focused box's ring, which reaches 4px past its edge, so the line under it never looks pinned to it. */
   .composer:has(+ .chat-footnote) {
-    margin-bottom: 6px;
+    margin-bottom: 10px;
   }
   .suggestions {
     display: flex;
@@ -3699,6 +3658,75 @@
     align-items: center;
     gap: 6px 8px;
   }
+  /* Setting AI up (AiSetup.tsx, #6137): a heading, one sentence and two ways to start, stacked full width 8px apart and
+     16px under the sentence, on the empty state's 10px axis. The confirm step keeps the same edges and rhythm, so choosing
+     the free tier swaps the words in place and the column never moves. Labels that need two lines (a narrow column, a
+     translation) wrap evenly beside their glyph instead of leaving one word on a line of its own. */
+  .ai-setup {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .ai-setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .ai-setup-actions.stacked {
+    flex-direction: column;
+  }
+  .ai-setup-actions > .btn {
+    min-height: 32px;
+    height: auto;
+    padding-block: 6px;
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .ai-setup-actions > .btn > svg {
+    flex: none;
+  }
+  .ai-setup-actions.stacked > .btn {
+    width: 100%;
+  }
+  /* Confirming, the choice fills the row and Back sits beside it, so the way out is never further than the way on. */
+  .ai-setup.confirming .ai-setup-actions > .btn:first-child {
+    flex: 1 1 180px;
+  }
+  .ai-setup.confirming .ai-setup-actions > .btn:last-child {
+    flex: none;
+  }
+  /* The disclosure and what choosing does are two short paragraphs, a little apart, under a heading set clear of them. */
+  .ai-setup.confirming .chat-empty-head {
+    gap: 6px;
+  }
+  .ai-setup-problem {
+    margin: 0;
+  }
+  .ai-setup-problem p {
+    margin: 0;
+  }
+  .ai-setup-problem .link {
+    min-height: 24px;
+    font-size: inherit;
+  }
+  /* A way back to a message left unsent, under the two ways to start: a quiet link with a 24px target. */
+  .ai-setup-draft.link-btn {
+    align-self: flex-start;
+    min-height: 24px;
+    margin: -8px 10px 0;
+    font-size: 12px;
+  }
+  /* The confirm step's heading takes focus as it opens; drawn only for the keyboard, as the house focus is. */
+  /* The heading takes focus as the step opens: its ring hugs the words, with Welcome's heading's corners, not the row. */
+  .ai-setup h3 {
+    align-self: flex-start;
+    border-radius: var(--r-xs);
+  }
+  .ai-setup h3:focus:not(:focus-visible) {
+    outline: none;
+  }
   .chat-connect-start {
     display: flex;
     flex-wrap: wrap;
@@ -3715,29 +3743,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  /* The own-key choice starts a group of its own, after everything said about the free one. */
-  .chat-empty .chat-free-tier-disclosure + .btn {
-    margin-top: 8px;
-  }
-  .chat-connect-start > .chat-byok-note {
-    flex-basis: 100%;
-    text-align: start;
-    text-wrap: pretty;
-  }
-  /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
-  .chat-unconfigured-info {
-    flex-basis: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    text-align: start;
-  }
-  .chat-examples-label {
-    margin: 6px 0 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-2);
-  }
   .chat-byok-note {
     margin: 0;
     font-size: 12px;
@@ -3746,64 +3751,6 @@
   }
   .chat > .chat-byok-note {
     margin: 0 16px 6px;
-  }
-  /* What the free tier receives, said under its button before it is chosen (#3865). */
-  .chat-free-tier-note {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-2);
-    text-align: start;
-    text-wrap: pretty;
-  }
-  .chat-free-tier-note svg {
-    width: 12px;
-    height: 12px;
-    vertical-align: -2px;
-    color: var(--red);
-  }
-  /* What the free tier receives, right under its button and limits, so it is read before the free one is chosen: quiet,
-     a glyph and its line as the facts at the composer's foot are set. */
-  .chat-free-tier-disclosure {
-    flex-basis: 100%;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin: 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-3);
-    text-align: start;
-    text-wrap: pretty;
-  }
-  .chat-free-tier-disclosure > svg {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 2px;
-    color: var(--text-3);
-  }
-  .chat-examples {
-    overflow-wrap: anywhere;
-    margin: 0;
-    padding-block: 0;
-    padding-inline: 16px 0;
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-3);
-  }
-  .chat-off-choice {
-    flex-basis: 100%;
-    margin: 8px 0 0;
-    border-top: 1px solid var(--border);
-    padding-top: 12px;
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-2);
-  }
-  .chat-off-choice .link-btn {
-    font-size: inherit;
   }
   .connected-model .caret {
     width: 13px;

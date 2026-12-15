@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, EnumProp, NodeTree, ProjectState } from '@shared/types';
-import { NEWSLETTER_IMPORT, NEWSLETTER_PROVIDERS } from '@shared/form-contract';
+import { NEWSLETTER_FORM_IMPORT, NEWSLETTER_IMPORT, NEWSLETTER_PROVIDERS } from '@shared/form-contract';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
@@ -72,7 +72,7 @@ function offering(def: ComponentDefinition): ComponentDefinition {
   const providers = NEWSLETTER_PROVIDERS.providers;
   return {
     ...def,
-    source: `${NEWSLETTER_IMPORT}\n${def.source ?? ''}`,
+    source: `${NEWSLETTER_IMPORT}\n${NEWSLETTER_FORM_IMPORT}\n${def.source ?? ''}`,
     properties: {
       ...def.properties,
       provider: { ...menu, options: [...menu.options, ...providers.map((p) => ({ value: p.id, label: p.label }))] },
@@ -308,6 +308,38 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     layout.props = { ...layout.props, buttondownUsername: 'editions2027' };
     expect(visitorRoute(s, both, 'live', HOST).stage).toBe('unpublished');
     expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('changed');
+  });
+
+  it('names a MailerLite form by the account and form its snippets give, never by the pasted code (#5777)', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    const snippets =
+      "<script>(function(w,d,e,u,f,l,n){w[f]=w[f]||function(){(w[f].q=w[f].q||[]).push(arguments);},l=d.createElement(e),l.async=1,l.src=u,n=d.getElementsByTagName(e)[0],n.parentNode.insertBefore(l,n);})(window,document,'script','https://assets.mailerlite.com/js/universal.js','ml');ml('account', '1234567');</script>" +
+      '<div class="ml-embedded" data-form="a1b2D3"></div>';
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'mailerlite', mailerliteForm: snippets };
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
+    expect([...new Set(route.places.map((p) => p.destination))]).toEqual(['MailerLite, account 1234567, form a1b2D3']);
+    // Pasted again with other line breaks it is the same form; another form is another destination.
+    const prints = (typed: string) => {
+      for (const n of [home, subscribe, layout]) n.props = { ...n.props, mailerliteForm: typed };
+      return visitorPrints(s, 'netlify');
+    };
+    expect(prints(snippets.replace('<div', '\n\n<div'))).toEqual(prints(snippets));
+    expect(prints(snippets.replace('a1b2D3', 'z9y8X7'))).not.toEqual(prints(snippets));
+  });
+
+  it('names a provider’s own form by its address, never by the code it was pasted as (#5778)', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    const id = 'edf41519-9892-48c8-ae15-411e4bd20d5e';
+    const code = `<script async src="https://subscribe-forms.beehiiv.com/v3/loader.js" data-beehiiv-form="${id}"></script>`;
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, provider: 'beehiiv', beehiivForm: code };
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), 'live', HOST);
+    expect([...new Set(route.places.map((p) => p.destination))]).toEqual([`Beehiiv, subscribe-forms.beehiiv.com/v3/forms/${id}`]);
+    // The same form pasted as its address is the same destination, confirmed already; another form is not.
+    const confirmed = upToDate(s, { goal: 'signup' });
+    for (const n of [home, layout]) n.props = { ...n.props, beehiivForm: `https://subscribe-forms.beehiiv.com/v3/forms/${id}` };
+    expect(visitorPrints(s, 'netlify')).toEqual(confirmed.live);
+    home.props = { ...home.props, beehiivForm: 'https://harbour-notes.beehiiv.com/subscribe' };
+    expect(visitorPrints(s, 'netlify')).not.toEqual(confirmed.live);
   });
 
   it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {

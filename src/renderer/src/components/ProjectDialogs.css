@@ -10,6 +10,30 @@
   .modal-body:has(> .new-project-form) {
     scrollbar-gutter: stable;
   }
+  /* Choosing a design, the dialog keeps the height it has in the window, so narrowing the designs to a few rows never
+     re-centres it and moves the finder out from under the pointer: the designs scroll inside it, short lists at its top. */
+  .modal:has(> .modal-body > .new-project-form[data-step='gallery']) {
+    height: max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px))));
+  }
+  .modal-body:has(> .new-project-form[data-step='gallery']) {
+    flex: 1;
+  }
+  /* The other ways to start, at the footer's start: a long theme name (#6175) wraps inside its button. */
+  .np-foot-starts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .np-foot-starts > .btn {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .modal:has(> .modal-body > .setup) {
     width: min(720px, calc(100vw - 48px));
   }
@@ -537,6 +561,48 @@
   .modal:has(> .modal-body > .trust-body) > .modal-head > svg {
     color: var(--amber);
   }
+  /* What interrupted unpackings left (#6451): each one its own part, its folders named and shown, then what can be done. */
+  .unpack-left,
+  .unpack-left-item {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .unpack-left :is(p, h3) {
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .unpack-left h3 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .unpack-left-item {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .unpack-left .unpack-left-help {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .unpack-left-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .unpack-left-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .unpack-left-actions > p {
+    flex: 1 1 200px;
+  }
+
   .damaged-body {
     display: flex;
     flex-direction: column;
@@ -706,6 +772,17 @@
     line-height: 1.5;
     color: var(--text-2);
     text-wrap: pretty;
+  }
+  /* The project looked for and the one chosen instead (#6371), each under its own label. */
+  .different-body > p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .different-body h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
   }
   /* What the project holds (#2406): plain facts under the warning, quieter than it. */
   .trust-summary {

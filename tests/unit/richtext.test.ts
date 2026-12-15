@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
-import type { ComponentDefinition, InstanceNode, ProjectState, RichText } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, LinkValue, ProjectState, RichText } from '@shared/types';
 import {
   cleanBlocks,
   linkFromTarget,
@@ -246,12 +246,21 @@ describe('rich text input', () => {
         p({ text: 'wiki', link: { type: 'url', target: 'https://en.wikipedia.org/wiki/Foo_(bar)' } })
       ]);
       expect(norm('[**a** b](https://example.com/)')).toEqual([
-        p({ text: 'a', strong: true, link: { type: 'url', target: 'https://example.com/' } }, ' ', {
-          text: 'b',
-          link: { type: 'url', target: 'https://example.com/' }
-        })
+        p(
+          { text: 'a', strong: true, link: { type: 'url', target: 'https://example.com/' } },
+          { text: ' b', link: { type: 'url', target: 'https://example.com/' } }
+        )
       ]);
       expect(norm('One\n\\|Two', 'check')).toEqual([{ type: 'check', items: [[{ text: 'One' }]] }, p('Two')]);
+    });
+
+    it('writes a grouped link in parts where one label would not read back (#6438)', () => {
+      const link = { type: 'url', target: 'https://example.com/' } as const;
+      // Code holding a bracket loses its own link, as it did alone, and never the words' beside it.
+      const code = p({ text: 'Use ', link }, { text: 'arr[0]', code: true, link }, { text: ' here', link });
+      const written = richTextToMarkdown([code] as unknown as RichText, s.pages);
+      expect(written.startsWith('[Use ](https://example.com/)')).toBe(true);
+      expect(written.endsWith('[ here](https://example.com/)')).toBe(true);
     });
 
     it('reads a page ID with an anchor as that page', () => {
@@ -772,6 +781,37 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     expect(out.droppedLinks).toBe(0);
     return out.blocks;
   };
+
+  /** A booking link's words with one of them bold, as the writer and the Content view read it back: the spaces outside every mark. */
+  const emphasised = (mark: 'strong' | 'em' | 'code', link: LinkValue) =>
+    toRichText([p({ text: 'Arrange your ', link }, { text: 'first', [mark]: true, link }, { text: ' visit', link })]);
+  it('keeps a link whose words are partly marked as one link, on the site and read back (#6438)', () => {
+    const to: LinkValue = { type: 'page', target: about.id };
+    for (const mark of ['strong', 'em', 'code'] as const) {
+      const value = emphasised(mark, to);
+      expect(value).toEqual([
+        p({ text: 'Arrange your ', link: to }, { text: 'first', [mark]: true, link: to }, { text: ' visit', link: to })
+      ]);
+      const out = html(value).replace(/<!--[\s\S]*?-->/g, '');
+      expect(out.match(/<a /g)).toHaveLength(1);
+      expect(out.replace(/<[^>]+>/g, '')).toBe('Arrange your first visit');
+      expect(out).toContain(`<${mark}>first</${mark}>`);
+      // Code is an article's alone: text read back from the canvas holds none.
+      if (mark !== 'code') expect(roundTrip(value)).toEqual(value);
+    }
+  });
+
+  it('keeps neighbouring links to different places, or two to one place marked alike, apart (#6438)', () => {
+    const a: LinkValue = { type: 'url', target: 'https://a.example/' };
+    const b: LinkValue = { type: 'url', target: 'https://b.example/' };
+    const two = normalizeRichText([p({ text: 'one', link: a }, ' ', { text: 'two', strong: true, link: b })], s, 'Body');
+    expect(two).toEqual([p({ text: 'one', link: a }, ' ', { text: 'two', strong: true, link: b })]);
+    expect(html(two).match(/<a /g)).toHaveLength(2);
+    const alike = normalizeRichText([p({ text: 'one', link: a }, ' ', { text: 'two', link: a })], s, 'Body');
+    expect(html(alike).match(/<a /g)).toHaveLength(2);
+    const words = normalizeRichText([p({ text: 'one', link: a }, ' and ', { text: 'two', strong: true, link: a })], s, 'Body');
+    expect(html(words).match(/<a /g)).toHaveLength(2);
+  });
 
   const everything = (): RichText =>
     normalizeRichText(

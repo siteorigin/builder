@@ -619,6 +619,23 @@ describe('cropping and turning in Assets', () => {
       expect(m.height).toBe(Math.round((v.width * 450) / 800));
     }
 
+    // The same crop asked for again makes nothing while its picture is whole, and makes it again once another file took
+    // its place (#6386), leaving that file as it is.
+    const again = () => {
+      const now = s.state.assets.assets[HERO];
+      return c.editImage(HERO, { edit: crop, expected: { hash: now.hash, edit: crop, source: hero.hash }, opening });
+    };
+    expect(await again()).toEqual({ ok: true });
+    const swapped = readFileSync(join(dir, hero.file));
+    writeFileSync(join(dir, edited.file), swapped);
+    expect(await again()).toMatchObject({ ok: true, entryId: expect.any(String) });
+    const remade = s.state.assets.assets[HERO];
+    expect(remade.file).not.toBe(edited.file);
+    expect(remade.hash).toBe(edited.hash);
+    expect(sha(readFileSync(join(dir, remade.file)))).toBe(edited.hash);
+    expect(readFileSync(join(dir, edited.file)).equals(swapped)).toBe(true);
+    await until(() => !s.state.assets.assets[HERO].copiesPending, 'the remade picture’s copies');
+
     // A dialog opened on the picture as it was before is too late: nothing changes.
     const revision = s.revision;
     const stale = await c.editImage(HERO, { edit: { rotate: 0 }, expected: { hash: hero.hash, edit: null, source: hero.hash }, opening });

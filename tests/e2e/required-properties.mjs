@@ -38,6 +38,7 @@ const pageId = (await snapshot()).state.site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const [made] = await apply([{ type: 'component.create', name: 'Pricing switch' }], 'Make a component');
 const defId = made.definitionId;
+const design = { kind: 'component', id: defId };
 await apply(
   [
     {
@@ -45,7 +46,10 @@ await apply(
       definitionId: defId,
       prop: 'monthly',
       schema: { type: 'string', label: 'Monthly label', default: 'Monthly' }
-    }
+    },
+    // Shown in the design: a property nothing shows has no field on a placement (#6508).
+    { type: 'node.insert', owner: design, parentId: made.rootNodeId, primitive: 'paragraph', text: 'Monthly', newNodeId: 'n_monthly' },
+    { type: 'node.setBinding', owner: design, nodeId: 'n_monthly', field: 'text', binding: { $prop: 'monthly' } }
   ],
   'Add Monthly label'
 );

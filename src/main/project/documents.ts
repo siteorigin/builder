@@ -7,6 +7,7 @@ import type {
   CollectionDoc,
   ComponentDefinition,
   EntryDoc,
+  NodeTree,
   PageDoc,
   ProjectBriefDoc,
   ProjectHandoverDoc,
@@ -19,8 +20,8 @@ import type {
   ThemeLock,
   TokensDoc
 } from '@shared/types';
-import { BRIEF_FILE, BRIEF_FIELDS } from '@shared/brief';
-import { HANDOVER_FILE } from '@shared/handover-note';
+import { BRIEF_FILE, BRIEF_FIELDS, briefFilled, briefText } from '@shared/brief';
+import { HANDOVER_FILE, handoverNote, handoverPublication } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { AUTHORS_FILE, authorsDocProblem } from '@shared/authors';
@@ -35,6 +36,7 @@ import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
 import { settleOldUrls } from '@engine/old-urls';
 import { sameValue } from '@shared/same';
+import { canonicalJson } from '@shared/starter-parts';
 import type { CloudCopy } from '@shared/api';
 
 export const MANIFEST_FILE = 'siteorigin.project.json';
@@ -120,6 +122,22 @@ export function collectionDocPath(collectionId: string): string {
 
 export function entryDocPath(collectionId: string, entryId: string): string {
   return `${DOC_DIR}/collections/${collectionId}/entries/${entryId}.json`;
+}
+
+/**
+ * An entry's file in a collection's folder on disk, or null when it has none: while one is there its settings stay, as
+ * an entry without its collection stops the project opening (#6486). A folder that cannot be read just now is an error,
+ * never taken for an empty one.
+ */
+export async function entryOnDisk(dir: string, collectionId: string): Promise<string | null> {
+  const names = await fs
+    .readdir(join(dir, DOC_DIR, 'collections', collectionId, 'entries'))
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : Promise.reject(e)));
+  for (const name of names) {
+    const path = `${DOC_DIR}/collections/${collectionId}/entries/${name}`;
+    if (collectionPathOf(path)?.entryId !== undefined) return path;
+  }
+  return null;
 }
 
 /**
@@ -341,6 +359,13 @@ export class ProjectFormatError extends Error {
   }
 }
 
+/**
+ * A project whose documents each read but refer to one another wrongly (a page the page order lists is gone, a section
+ * whose definition isn't installed): no one file stopped it opening, and it is offered its saved versions all the same
+ * (#6377).
+ */
+export class InconsistentProjectError extends ProjectFormatError {}
+
 /** Why a file whose text is not JSON could not be read, in place of the parser's own words. */
 export const NOT_JSON = 'it is incomplete or damaged (not valid JSON)';
 
@@ -498,6 +523,105 @@ export function isCloudCopyName(name: string, id: unknown): boolean {
   );
 }
 
+/**
+ * The project's single documents whose conflict copies are looked for (#6446), each by its file's name. The records the
+ * app keeps for itself beside them (the theme lock, the exported addresses, what a WordPress import found) are not: they
+ * hold nothing the author wrote.
+ */
+const COPIED_DOCUMENTS = ['site', 'tokens', 'assets', 'brief', 'tasks', 'handover', 'authors'];
+
+/**
+ * The single document the file `name` in `siteorigin/` is named as a cloud drive's conflict copy of, or null
+ * (`site (1).json` for `siteorigin/site.json`). These documents store no ID to tell a copy by, so a computer's name
+ * counts only with a capital in it (`site-MOUNTAIN-PC.json`, `site-Saras-MacBook.json`): `site-backup.json` is a file of
+ * the author's own.
+ */
+export function copiedDocumentPath(name: string): string | null {
+  if (!name.endsWith('.json')) return null;
+  const stem = name.slice(0, -'.json'.length);
+  const id = COPIED_DOCUMENTS.find((d) => isCloudCopyName(stem, d));
+  return id === undefined || /^-[^A-Z]*$/.test(stem.slice(id.length)) ? null : `${DOC_DIR}/${id}.json`;
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string';
+const isTree = (v: unknown) => isDocument(v) && isDocument((v as NodeTree).nodes) && Array.isArray((v as NodeTree).rootIds);
+
+/** Whether `doc`, of this format, is a document `original` could be, with something of the author's in it. */
+function isWholeDocument(original: string, doc: unknown): boolean {
+  switch (original) {
+    case `${DOC_DIR}/site.json`: {
+      const site = siteDoc(doc as SiteDoc);
+      return (
+        [site.name, site.language, site.description, site.homePageId, site.themeId].every(isText) &&
+        Array.isArray(site.pageOrder) &&
+        site.pageOrder.every(isText) &&
+        isDocument(site.shell) &&
+        isTree(site.shell.header) &&
+        isTree(site.shell.footer)
+      );
+    }
+    case `${DOC_DIR}/tokens.json`: {
+      const tokens = doc as TokensDoc;
+      return (
+        isDocument(tokens.overrides) &&
+        Array.isArray(tokens.custom) &&
+        tokens.custom.every((t) => isDocument(t) && isText(t.id)) &&
+        (tokens.darkOverrides === undefined || isDocument(tokens.darkOverrides))
+      );
+    }
+    case ASSETS_DOC: {
+      const { assets } = doc as AssetsDoc;
+      return (
+        isDocument(assets) &&
+        Object.entries(assets).every(
+          ([id, a]) =>
+            isDocument(a) &&
+            a.id === id &&
+            [a.name, a.file, a.mime, a.hash, a.kind].every(isText) &&
+            a.file.startsWith('static/') &&
+            (a.variants === undefined || (Array.isArray(a.variants) && a.variants.every((v) => isDocument(v) && isText(v.file))))
+        )
+      );
+    }
+    case BRIEF_FILE: {
+      const brief = briefDoc(doc);
+      return BRIEF_FIELDS.some((f) => briefFilled(briefText(brief, f)));
+    }
+    case TASKS_FILE:
+      return tasksDoc(doc).items.length > 0;
+    case HANDOVER_FILE:
+      // A cleared note is a change too: the app keeps the file while it says where the site is published.
+      return handoverNote(handoverDoc(doc)).trim() !== '' || handoverPublication(doc as ProjectHandoverDoc) !== null;
+    case AUTHORS_FILE:
+      return Object.keys(authorsDoc(doc).authors).length > 0;
+    default:
+      return false;
+  }
+}
+
+/**
+ * What a conflict copy of the single document `original` holds, from its file's `text`; null when that is no whole
+ * document of this format, or one with nothing in it (an emptied brief).
+ */
+export function copiedDocument<T = unknown>(original: string, text: string): T | null {
+  try {
+    const doc: unknown = JSON.parse(text);
+    return isDocument(doc) && (doc as { schemaVersion?: unknown }).schemaVersion === SCHEMA_VERSION && isWholeDocument(original, doc)
+      ? (doc as T)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What two versions of a single document are told apart by: what the author wrote, whatever order its fields are in. */
+function documentContent(original: string, doc: unknown): string {
+  // Where the site was published is the app's own record beside the note, and a brief's field left out reads as empty.
+  if (original === HANDOVER_FILE) return handoverNote(doc as ProjectHandoverDoc);
+  if (original === BRIEF_FILE) return canonicalJson(BRIEF_FIELDS.map((f) => briefText(doc as ProjectBriefDoc, f)));
+  return canonicalJson(doc);
+}
+
 /** The project's documents. A document of any other format stops the read: none is converted. */
 export async function readProject(dir: string, opts: ReadOptions = {}): Promise<ReadProject> {
   const readWith = async (pass?: FolderPass): Promise<ReadProject> => {
@@ -578,7 +702,8 @@ async function readStoredState(
     try {
       t = await text(rel);
     } catch (e) {
-      throw unreadable(rel, (e as Error).message);
+      // The fault kept, so an opening can tell a file it could not read from one that is damaged (#6469).
+      throw Object.assign(unreadable(rel, (e as Error).message), { cause: e });
     }
     if (t === null) throw unreadable(rel, exists(rel) ? 'the file could not be opened' : 'the file is missing');
     let doc: unknown;
@@ -782,7 +907,46 @@ async function readStoredState(
     } else sources[d] = doc;
   }
   if (Object.keys(sources).length) state.sources = sources;
+  if (!only) await findDocumentCopies(dir, state, cloudCopies, pass);
   return state;
+}
+
+/**
+ * Add the conflict copies of the single documents (#6446) to `cloudCopies`: files beside them named as a drive names a
+ * copy, each a whole document that says something else than the one in `state`. Nothing names these files as the
+ * project's, so any other (damaged, of another format, the same as the original) is passed over and never stops the read.
+ */
+async function findDocumentCopies(dir: string, state: ProjectState, cloudCopies: CloudCopy[], pass?: FolderPass): Promise<void> {
+  const held: Record<string, unknown> = {
+    [`${DOC_DIR}/site.json`]: state.site,
+    [`${DOC_DIR}/tokens.json`]: state.tokens,
+    [ASSETS_DOC]: state.assets,
+    [BRIEF_FILE]: state.brief,
+    [TASKS_FILE]: state.tasks,
+    [HANDOVER_FILE]: state.handover,
+    [AUTHORS_FILE]: state.authors
+  };
+  const files = await fs.readdir(join(dir, DOC_DIR), { withFileTypes: true }).catch(() => []);
+  for (const name of files
+    .filter((f) => f.isFile())
+    .map((f) => f.name)
+    .sort()) {
+    const original = copiedDocumentPath(name);
+    if (original === null) continue;
+    const path = `${DOC_DIR}/${name}`;
+    const mine = held[original];
+    try {
+      const text = await readDoc(safeJoinLooking(dir, path, pass).abs);
+      const doc = text === null ? null : copiedDocument(original, text);
+      if (doc === null) continue;
+      // No welcome note here and a cleared one there say the same.
+      if ((mine !== undefined || original === HANDOVER_FILE) && documentContent(original, mine) === documentContent(original, doc))
+        continue;
+    } catch {
+      continue;
+    }
+    cloudCopies.push({ path, original, kind: 'document', ...(mine === undefined ? { originalMissing: true as const } : {}) });
+  }
 }
 
 /**

@@ -1217,6 +1217,37 @@ describe('source export helpers', () => {
     expect(existsSync(join(dest, '.npmrc'))).toBe(false);
   });
 
+  it("never keeps a removed picture for the starter's marks in the project file (#6461)", async () => {
+    for (const authoring of [false, true]) {
+      const state = createStarterState('blank', 'Test', false);
+      const src = temp();
+      for (const f of [
+        'static/assets/portrait-f28fd9d1.jpg',
+        'static/assets/portrait-f28fd9d1-480w.jpg',
+        'static/assets/named-ad137ed9.jpg'
+      ])
+        write(src, f, f);
+      // The starter's marks hold each sample picture's hash, the page and part marks hashes of their own; none is a file.
+      const manifest = {
+        schemaVersion: 1,
+        projectId: 'p',
+        name: 'Site ad137ed9',
+        starterPages: { about: 'sha256:00f28fd9d100' },
+        starterParts: { header: 'sha256:11f28fd9d111' },
+        starterSite: { content: 'sha256:a', components: 'sha256:b', pictures: { gone: 'f28fd9d1aaaaaaaa' } }
+      };
+      write(src, 'siteorigin.project.json', JSON.stringify(manifest, null, 2));
+      const dest = join(temp(), 'out');
+      await copyProjectSource(src, dest);
+      expect((await leaveOutRetiredAssets(dest, state, { authoring })).sort(), String(authoring)).toEqual([
+        'static/assets/portrait-f28fd9d1-480w.jpg',
+        'static/assets/portrait-f28fd9d1.jpg'
+      ]);
+      // The project file's own words still count: a picture its other fields name stays.
+      expect(existsSync(join(dest, 'static/assets/named-ad137ed9.jpg'))).toBe(true);
+    }
+  });
+
   it('leaves out of a duplicate only the imported files no record lists and nothing it carries names (#1378)', async () => {
     const state = createStarterState('blank', 'Test', false);
     // Documents are named for the hash of their bytes, as the importer names them.
@@ -1419,6 +1450,50 @@ describe('source export helpers', () => {
         expect(existsSync(join(copied, retired.rel))).toBe(false);
       }
     }
+  });
+
+  it('leaves out a retired document whose old address a redirect sends on, though the rules name it (#6466)', async () => {
+    const base = createStarterState('business', 'Fold & Field', false);
+    const pdf = (text: string) => `static/assets/fees-${sha(text).slice(0, 8)}.pdf`;
+    const current = pdf('R1,150 fee sheet.');
+    const retired = pdf('R950 fee sheet.');
+    const fees = Object.values(base.pages).find((p) => p.route !== '/')!;
+    const state: ProjectState = {
+      ...base,
+      assets: {
+        ...base.assets,
+        assets: {
+          ...base.assets.assets,
+          fees: { id: 'fees', name: 'Fees', file: current, mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' }
+        }
+      },
+      site: { ...base.site, redirects: [{ from: `/${retired.replace(/^static\//, '')}`, pageId: fees.id, custom: true }] }
+    };
+    const src = temp();
+    // The site as generated, with its redirect rules and server handler naming the old address, and the old edition
+    // kept on disk only for Undo.
+    for (const [path, text] of generateProject(state)) write(src, path, text);
+    write(src, 'siteorigin/assets.json', JSON.stringify({ assets: { fees: state.assets.assets.fees } }));
+    write(src, current, 'R1,150 fee sheet.');
+    write(src, retired, 'R950 fee sheet.');
+    const removed = async (of: ProjectState, opts: { authoring?: boolean; live?: ProjectState }) => {
+      const dest = join(temp(), 'copy');
+      await copyProjectSource(src, dest, { keepPrivate: true });
+      const gone = await leaveOutRetiredAssets(dest, of, opts);
+      expect(existsSync(join(dest, current))).toBe(true);
+      return gone;
+    };
+    expect(await removed(state, { authoring: false })).toEqual([retired]);
+    // A backup or a duplicate is the project itself: what it names stays.
+    expect(await removed(state, {})).toEqual([]);
+    // A redirect that leads to a draft sends no one on, unless the website is built with that draft shown.
+    const drafted = { ...state, pages: { ...state.pages, [fees.id]: { ...fees, draft: true } } };
+    expect(await removed(drafted, { authoring: false })).toEqual([]);
+    expect(await removed(drafted, { authoring: false, live: state })).toEqual([retired]);
+    // Only the file spelled as the redirect has it.
+    const from = `/${retired.replace(/^static\//, '')}`;
+    const respelled = { ...state, site: { ...state.site, redirects: [{ from: from.replace('/assets/', '/Assets/'), pageId: fees.id }] } };
+    expect(await removed(respelled, { authoring: false })).toEqual([]);
   });
 
   it('finds generated files changed outside the app', async () => {

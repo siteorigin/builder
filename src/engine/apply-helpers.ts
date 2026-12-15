@@ -394,6 +394,16 @@ export const isVideoFile = (file: string, mime: string) => isVideoMime(mime) && 
 /** Whether a file is an MP3, M4A, Ogg, Opus or WAV recording, its name and MIME type agreeing. */
 export const isAudioFile = (file: string, mime: string) => isAudioMime(mime) && audioFormat(file)?.mime === mime;
 
+/** The redirects the site keeps that name a document of the library (#6465), in use now or not, in their order. */
+const allDocumentRedirects = (state: ProjectState): Array<SiteRedirect & { assetId: string }> =>
+  (Array.isArray(state.site.redirects) ? state.site.redirects : []).filter(
+    (r): r is SiteRedirect & { assetId: string } => typeof r?.assetId === 'string' && typeof r.from === 'string'
+  );
+
+/** Those that name the document `assetId`. */
+export const documentRedirects = (state: ProjectState, assetId: string): Array<SiteRedirect & { assetId: string }> =>
+  allDocumentRedirects(state).filter((r) => r.assetId === assetId);
+
 /**
  * How many places use each library asset. With `parts` (a session's validation keeper), each document's own count is
  * kept between states, so an edit counts again only what it changed (#966); the totals, and the order assets are named
@@ -418,6 +428,8 @@ export function assetUsages(state: ProjectState, parts?: CheckParts): Record<str
     );
   add(shared('collectionAssetUses', () => collectionUses(state)));
   add(shared('pictureAssetUses', () => pictureUses(state)));
+  // A document a redirect leads to is in use, though no page links to it (#6465).
+  for (const r of allDocumentRedirects(state)) out[r.assetId] = (Object.hasOwn(out, r.assetId) ? out[r.assetId] : 0) + 1;
   // An imported font is in use while a token or style names its family.
   for (const [id, n] of Object.entries(fontAssetUsages(state, themeFontTokens(state)))) out[id] = (out[id] ?? 0) + n;
   return out;

@@ -105,7 +105,14 @@ export async function written(
         code: 'SAVE_FAILED',
         message: saveFailureMessage(e, session.dir, kind),
         recoverable: kind === 'failed',
-        details: { save: kind }
+        // The journal a save that stopped left names it (#6489): leaving without it may let it go (unfinishedSave). One
+        // whose documents landed moved the revision to its own already.
+        details:
+          kind === 'unfinished'
+            ? { save: kind, journal: session.revision + 1 }
+            : kind === 'landed'
+              ? { save: kind, journal: session.revision }
+              : { save: kind }
       }
     };
   }

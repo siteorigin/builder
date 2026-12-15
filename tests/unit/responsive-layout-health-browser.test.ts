@@ -2,7 +2,8 @@
  * Project health's on-demand checks, in a real browser (#5307): the responsive layout check runs only when Check
  * responsive layout is pressed (never as the project changes), says what each width found with the way to the element
  * at the width it was measured at, and is called off when Project health closes; the project's own styles nothing uses
- * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI.
+ * are listed with a Remove that asks for nothing in their place; and a design warning offers Fix with AI. An entry's own
+ * page is checked as a page is (#6369).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import type { EditOperation } from '@shared/ops';
 import type { ResponsiveCheckResult } from '@shared/responsive-check';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -24,6 +26,10 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
+  // A writer whose text is saved, or not, when asked.
+  'window.__writer = (saves) => void setOpenWriter(async () => saves);',
+  'window.__slowWriter = () => void setOpenWriter(() => new Promise((done) => (window.__saved = done)));',
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: window.__diagnostics, history: { entries: [] } });',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "const root = createRoot(document.getElementById('root'));",
@@ -32,7 +38,9 @@ const ENTRY = [
   'window.__edit = (revision) => flushSync(() => useStore.setState({ snapshot: snapshot(revision) }));',
   // Project health closing.
   'window.__close = () => flushSync(() => root.unmount());',
-  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId }; };'
+  // The editor showing something else (a post previewed).
+  'window.__show = (view) => flushSync(() => useStore.setState(view));',
+  'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, selection: s.selection, viewport: s.viewport, pageId: s.pageId, templateMode: s.templateMode }; };'
 ].join('\n');
 
 /**
@@ -99,7 +107,20 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
   let page: Page;
   let errors: string[];
   const base = createStarterState('business', 'Test Studio', false);
-  const state = applyOperations(base, [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
+  const state = applyOperations(base, [
+    { type: 'token.create', group: 'color', label: 'Teal', value: '#008080' },
+    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', singularName: 'Post', route: '/journal/' },
+    {
+      type: 'entry.create',
+      collectionId: 'journal',
+      entryId: 'en_spring',
+      title: 'Spring classes',
+      slug: 'spring-classes',
+      publishedAt: '2026-01-02',
+      draft: false
+    },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_autumn', title: 'Autumn notes', slug: 'autumn-notes' }
+  ] as EditOperation[]).state;
   const home = state.site.homePageId;
   const hero = state.pages[home].rootIds[0];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -191,6 +212,120 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
       viewport: 834,
       selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero }
     });
+  });
+
+  it('checks the entry in preview, or any other, names it, and shows its element in the layout on that entry (#6369)', async () => {
+    await open();
+    const select = section().locator('select');
+    const labels = (await select.locator('optgroup').all()).map((g) => g.getAttribute('label'));
+    expect(await Promise.all(labels)).toEqual(['Pages', 'Journal']);
+    expect((await select.locator('optgroup').nth(1).locator('option').allTextContents()).sort()).toEqual([
+      'Draft: Autumn notes (/journal/autumn-notes/)',
+      'Spring classes (/journal/spring-classes/)'
+    ]);
+    expect(await select.inputValue()).toBe(home);
+
+    // Previewed: the entry on the canvas, then wherever a visitor's link went on to.
+    const preview = (at: string | null) =>
+      page.evaluate(
+        `window.__show(${json({ post: { collectionId: 'journal', entryId: 'en_spring' }, workspace: null, mode: 'preview', postView: 'preview', postPreviewAt: at })})`
+      );
+    await preview(null);
+    await expect.poll(() => select.inputValue()).toBe('en_spring');
+    await preview('/journal/autumn-notes/');
+    await expect.poll(() => select.inputValue()).toBe('en_autumn');
+    await preview('/');
+    await expect.poll(() => select.inputValue()).toBe(home);
+    // Spring stays the post open in Content: Autumn is the one checked, and shown.
+    await preview('/journal/autumn-notes/');
+    await expect.poll(() => select.inputValue()).toBe('en_autumn');
+
+    await section().getByRole('button', { name: 'Check responsive layout' }).click();
+    expect(await page.evaluate('window.__checks')).toEqual([['w1', 'en_autumn']]);
+    const layout = state.collections.journal.settings.template!;
+    const ref = { owner: { kind: 'template', id: 'journal' }, nodeId: layout.rootIds[0] };
+    const finding = { kind: 'element-overflow', message: 'Extends beyond the viewport.', text: 'Autumn notes', ref };
+    const widths = [
+      { viewport: 'phone', width: 390, findings: [finding] },
+      { viewport: 'tablet', width: 834, findings: [] },
+      { viewport: 'desktop', width: 1280, findings: [] }
+    ];
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_autumn', widths })})`);
+    await expect.poll(() => rows().count()).toBe(1);
+    expect((await section().locator('.health-note').last().textContent())?.trim()).toBe('Checked the “Autumn notes” post.');
+
+    // What is being written could not be saved: nothing moves.
+    await page.evaluate('window.__writer(false)');
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: { kind: 'health' }, viewport: 1280, templateMode: null });
+    // Checked again while it saves: the jump gives way to the new check, which is not called off.
+    await page.evaluate('window.__slowWriter()');
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    await section().getByRole('button', { name: 'Check again' }).click();
+    await page.evaluate('window.__saved(true)');
+    await page.waitForTimeout(100);
+    expect(await page.evaluate('window.__store()')).toMatchObject({ modal: { kind: 'health' }, templateMode: null });
+    expect(await page.evaluate('window.__cancels')).toEqual([]);
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: 'en_autumn', widths })})`);
+    await expect.poll(() => rows().count()).toBe(1);
+    await page.evaluate('window.__writer(true)');
+
+    await rows().nth(0).getByRole('button', { name: 'Show on page' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__store()'))
+      .toMatchObject({
+        modal: null,
+        viewport: 390,
+        templateMode: { collectionId: 'journal', entryId: 'en_autumn' },
+        selection: { ...ref, instancePath: [] }
+      });
+  });
+
+  it('lists text whose contrast couldn’t be measured, never as a clean page, until a check measures it', async () => {
+    await open();
+    const ref = { owner: { kind: 'page', id: home }, nodeId: hero };
+    const widths = (unverified: number) =>
+      (['phone', 'tablet', 'desktop'] as const).map((viewport, i) => ({
+        viewport,
+        width: [390, 834, 1280][i],
+        checks: { contrast: { checked: 5, failed: 0, unverified } },
+        findings: unverified
+          ? [{ kind: 'contrast-unverified', message: 'It is over an image.', text: 'Now only the exceptions wait', ref }]
+          : []
+      }));
+    const run = async (name: string, unverified: number) => {
+      await section().getByRole('button', { name }).click();
+      await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: widths(unverified) })})`);
+    };
+
+    await run('Check responsive layout', 1);
+    await expect.poll(() => rows().count()).toBe(1);
+    expect(await rows().locator('.health-text').allTextContents()).toEqual([
+      'Check this text’s contrast by eye “Now only the exceptions wait”At every width: It is over an image.'
+    ]);
+    expect(await rows().nth(0).getAttribute('class')).toContain('quiet');
+    expect(await rows().nth(0).getByRole('button').allTextContents()).toEqual(['Show on page', ' Review with AI']);
+    expect(await section().locator('h3').textContent()).toBe('Responsive layout ');
+    expect(await section().getByRole('status').textContent()).toBe(
+      'No layout problems found. Some text’s contrast couldn’t be measured, so check it by eye.'
+    );
+
+    // More unmeasured than listed: said too.
+    await run('Check again', 3);
+    await expect.poll(() => rows().count()).toBe(4);
+    expect(await rows().nth(1).textContent()).toContain('More text to check at phone width. The contrast of 2 more pieces of text');
+
+    await run('Check again', 0);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found at phone, tablet or desktop width.']);
+    expect(await section().getByRole('status').textContent()).toBe('No layout problems found.');
+
+    // Not all of the page measured: no clean claim for the whole of it.
+    await section().getByRole('button', { name: 'Check again' }).click();
+    const partial = widths(0).map((w) => ({ ...w, checks: { contrast: { checked: 5, failed: 0, unverified: 0, incomplete: true } } }));
+    await page.evaluate(`window.__answer(${json({ ok: true, pageId: home, widths: partial })})`);
+    await expect.poll(() => rows().allTextContents()).toEqual(['No layout problems found in what this check covered.']);
+    expect(await section().getByRole('status').textContent()).toBe('No layout problems found in what this check covered.');
   });
 
   it('is called off when Project health closes while it measures, and when the author cancels', async () => {

@@ -140,8 +140,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* New designs the Themes view hasn't shown yet (#5149): the neutral status badge, before the name so a name cut
-     short in the narrow rail never hides it. */
+  /* New designs the Themes view hasn't shown yet (#5149): the neutral status badge, after the name so the name keeps
+     the rail's text line, on the row's right edge where the shortcuts sit. It stays whole while the name, which fills
+     the row, is the part cut short in the narrow rail. */
   .welcome-side .welcome-action .welcome-new {
     flex: none;
   }

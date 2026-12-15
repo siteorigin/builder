@@ -98,7 +98,7 @@ describe('new project requests (#1856)', () => {
     expect(readdirSync(parentDir)).toEqual([]);
     // Without sample images is without them: the request is made as the e2e scripts send it.
     const made = vi
-      .spyOn(partOf<{ createProject(o: unknown): Promise<unknown> }>(c, 'lifecycle'), 'createProject')
+      .spyOn(partOf<{ createProject(o: unknown): Promise<unknown> }>(c, 'creation'), 'createProject')
       .mockResolvedValue({ ok: true });
     const { sampleImages: _none, ...noSamples } = good;
     expect(await c.create(noSamples as never)).toEqual({ ok: true });

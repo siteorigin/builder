@@ -69,7 +69,7 @@ export const useDeviceDark = () => useSyncExternalStore(watchDeviceScheme, devic
 
 /**
  * The palette the canvas shows the website in, kept current, as the frame's page reads it (prefers-color-scheme): the
- * author's Light or Dark on a site with a dark palette, else this computer's setting (Canvas.tsx gives the frame its
+ * author's Light or Dark on a site with a dark palette, else this computer's setting (PageFrames gives the frame its
  * color scheme). Component Studio shows surroundings taken from a page only in the palette they were taken in (#4533).
  */
 export function useCanvasScheme(): StudioScheme {

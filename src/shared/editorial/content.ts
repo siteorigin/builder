@@ -113,11 +113,14 @@ export const IMAGE_REF_SCHEMA = z.strictObject({ source: IMAGE_SOURCE_SCHEMA.nul
 export type ImageRef = z.infer<typeof IMAGE_REF_SCHEMA>;
 const placedImage = IMAGE_REF_SCHEMA.refine((i) => i.source !== null, 'A picture is missing.');
 
+/** The ID of a place in a text that links go to, as shared/richtext.ts has it: a heading's, or where a span's words begin (#6187). */
+const PLACE_ID_SCHEMA = z.string().regex(/^[A-Za-z][\w-]{0,60}$/);
 export const SPAN_SCHEMA = z.strictObject({
   text: z.string().max(TEXT_MAX),
   strong: z.boolean().optional(),
   em: z.boolean().optional(),
   code: z.boolean().optional(),
+  id: PLACE_ID_SCHEMA.optional(),
   link: LINK_SCHEMA.optional()
 });
 /** One run of text: spans one after another, as a paragraph, a list item or a table cell holds them. */
@@ -128,11 +131,13 @@ const textBlock = z
   .strictObject({
     type: z.enum(['p', 'h2', 'h3', 'h4', 'blockquote', 'pre']),
     spans: RUN_SCHEMA,
+    id: PLACE_ID_SCHEMA.optional(),
     lang: z
       .string()
       .regex(/^[\w+#.-]{1,40}$/)
       .optional()
   })
+  .refine((b) => b.id === undefined || /^h[234]$/.test(b.type), 'Only a heading has an ID of its own.')
   // As shared/richtext.ts has it: only a block of code names a language.
   .refine((b) => b.lang === undefined || b.type === 'pre', 'Only a block of code names a language.');
 const listBlock = z

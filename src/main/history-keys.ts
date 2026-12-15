@@ -1,4 +1,4 @@
-import { canvasCommandKey, isCursorChatKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
+import { canvasCommandKey, hasCommandModifier, isCursorChatKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
 import { visitorStepKey } from '@shared/preview-keys';
 import type { HistoryExpectation } from '@shared/api';
 
@@ -67,7 +67,8 @@ export function isCommandMenuKey(k: { key: string; meta: boolean; ctrl: boolean;
  * shortcut works from the preview too and the old one is no longer passed on for it.
  */
 export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): boolean {
-  const mod = k.meta || k.ctrl;
+  const mod = hasCommandModifier(k, mac);
+  const bare = !k.meta && !k.ctrl;
   const key = k.key.toLowerCase();
   return (
     // With Shift held, macOS reports the backslash key as "|".
@@ -83,9 +84,9 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     (mod && k.shift && !k.alt && key === 't') ||
     // Back to Author view from a View as preview (#5206), from the page too. Cmd/Ctrl+B alone stays the page's.
     (mod && k.shift && !k.alt && key === 'b') ||
-    (!mod && ['delete', 'backspace', 'escape'].includes(key)) ||
+    (bare && ['delete', 'backspace', 'escape'].includes(key)) ||
     // F6 and Shift+F6 move between the editor's panes, out of the page too (#2267).
-    (!mod && !k.alt && key === 'f6') ||
+    (bare && !k.alt && key === 'f6') ||
     // Back and Forward through a visitor's journey in Preview.
     !!visitorStepKey(k, mac)
   );

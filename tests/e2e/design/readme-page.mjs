@@ -26,7 +26,7 @@ mkdirSync(OUT, { recursive: true });
 
 const html = execFileSync(
   'gh',
-  ['api', '/markdown', '-f', 'mode=gfm', '-f', 'context=siteorigin/builder', '-F', `text=@${join(ROOT, 'README.md')}`],
+  ['api', '/markdown', '-f', 'mode=gfm', '-f', 'context=siteorigin/studio', '-F', `text=@${join(ROOT, 'README.md')}`],
   { encoding: 'utf8', maxBuffer: 1 << 26 }
 );
 // GitHub's Markdown styles, from the github-markdown-css package when it is installed, else its published copy.

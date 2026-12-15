@@ -129,6 +129,8 @@ function managedComponent(
   if (treeTakesEager(state, def, new Map(), new Set())) propDecls.push(`\t\tso_eager = false,`);
   // A converted copy is generated before its source exists, so its tree decides, as for `so_eager`.
   if (treeRowNeeds(state, def)) propDecls.push(`\t\tso_pages = undefined,`);
+  // Where it is placed, for the names of the listings inside it (see listingName).
+  if (ctx.usesBrowseAt) propDecls.push(`\t\tso_browse_at = '',`);
   if (opts.instrument) propDecls.push(`\t\t__so = '',`, `\t\t__so_at = '',`);
   propDecls.push(`\t\tclass: className = ''`);
   const overlays = overlayScript(ctx);

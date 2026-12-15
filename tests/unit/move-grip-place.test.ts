@@ -182,14 +182,19 @@ describe('the grip on the selection’s outline', () => {
     // The outline's grip and the toolbar's are one gesture (#4074): the same offer (gripOffered) and the same onGrip,
     // so the drop targets, refusals, Escape and the one undo step are the toolbar's own.
     const canvas = readFileSync('src/renderer/src/panels/Canvas.tsx', 'utf8');
+    const controls = readFileSync('src/renderer/src/panels/canvas/overlayControls.ts', 'utf8');
+    const marks = readFileSync('src/renderer/src/panels/canvas/PageMarks.tsx', 'utf8');
     const chrome = readFileSync('src/renderer/src/panels/canvas/SelectionChrome.tsx', 'utf8');
     // The chip's grip is drawn by that offer, read once (it also sizes the chip's most compact form).
     expect(chrome).toMatch(/const gripShown = !gripless && gripOffered\(structure, snapState, selection, sib, canMove, group\);/);
     expect(chrome).toMatch(/\{gripShown && \([\s\S]{0,400}?<span className="icon-btn grip" aria-hidden="true" onPointerDown=\{onGrip\}>/);
-    expect(canvas).toMatch(
+    expect(controls).toMatch(
       /gripOffered\(\s*structure,\s*state,\s*selection,\s*siblings\(state, structuralTarget\(selection\)\),\s*canMoveSelection,/
     );
-    expect(canvas).toMatch(/<OutlineGrip place=\{placeGrip\} onGrip=\{onGrip\} \/>/);
+    const drawn = canvas.match(/<PageMarks\s([^>]*)\/>/)?.[1] ?? '';
+    expect(drawn).toContain('moves={moves}');
+    expect(drawn).toContain('controls={controls}');
+    expect(marks).toMatch(/<OutlineGrip place=\{placeGrip\} onGrip=\{onGrip\} \/>/);
     expect(chrome).toMatch(/data-testid="canvas-move-grip"\s+onPointerDown=\{\(e\) => e\.button === 0 && onGrip\(e\)\}/);
   });
 });

@@ -148,6 +148,8 @@ describe('the operation policy table (#4611)', () => {
         'component.removeState',
         'component.setPart',
         'component.removePart',
+        'component.setPartVariable',
+        'component.removePartVariable',
         'component.setVariant',
         'component.removeVariant',
         'component.setSlot',

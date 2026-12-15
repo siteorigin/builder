@@ -203,7 +203,7 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     c.aiRunId = () => null;
     c.broadcast();
     // As the preview reporting it is starting, which the editor is sent with the project (onStatus).
-    partOf<{ status(s: object): void }>(c, 'lifecycle').status({ state: 'starting' });
+    partOf<{ status(s: object): void }>(c, 'runtime').status({ state: 'starting' });
     c.broadcast();
     const sent = editor.changes.slice(from);
     expect(sent.length).toBeGreaterThanOrEqual(3);

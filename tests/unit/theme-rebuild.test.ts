@@ -6,12 +6,13 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, findTheme, getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { rebuildBrief, rebuildPrompt } from '@agent/theme-rebuild';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
-import { placesOriginal, rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
+import { REVIEWED_RELEASES, placesOriginal, rebuildApplies, rebuildRefusal } from '@engine/theme-rebuild';
 import { versionsOf } from '@shared/component-lineage';
+import { restorePacks } from './fixtures/packs';
 
 const foundation = () => getTheme('foundation').components;
 const byId = (componentId: string) => foundation().find((d) => d.componentId === componentId)!;
@@ -76,6 +77,30 @@ describe('which theme components can be made your own (#3478)', () => {
       'hasn’t been checked'
     );
     expect(rebuildRefusal({ ...hero, componentId: 'hero.new-in-a-later-release' })).toContain('hasn’t been checked');
+  });
+
+  // Once Foundation's sections declare their own review, its release here has another digest and this fails: take out
+  // REVIEWED_RELEASES, OFFERED and REVIEWED (engine/theme-rebuild.ts) with it, as soon as the catalogue offers it too.
+  it('takes the decisions it lists itself only for releases that declare none, by their digests (#6330)', async () => {
+    for (const id of ['foundation', 'foundation-alt']) {
+      const pack = findTheme(id)!;
+      expect(REVIEWED_RELEASES.has(pack.digest!), id).toBe(true);
+      expect(pack.components.filter((c) => c.rebuildReview).map((c) => c.componentId)).toEqual([]);
+    }
+    // Foundation again, signed as another release: the same name and the same code, and no one's decision with it.
+    const pack = getTheme('foundation');
+    registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), { ...pack, digest: '0'.repeat(64) }]);
+    try {
+      expect(rebuildRefusal(byId('hero.centered'))).toContain('hasn’t been checked');
+      expect(rebuildRefusal(byId('logos.strip'))).toContain('hasn’t been checked');
+      // The release the theme catalogue offers, Foundation 0.5.0, by the digest it is published under.
+      const published = 'd23a4971b068d8fb0879183495e162dcf25a5c46bc246ef5909a8bbe92212366';
+      registerPacks([...listThemes().filter((p) => p.id !== 'foundation'), { ...pack, digest: published }]);
+      expect(rebuildRefusal(byId('hero.centered'))).toBeNull();
+      expect(rebuildRefusal(byId('logos.strip'))).toContain('ticker');
+    } finally {
+      await restorePacks();
+    }
   });
 
   it('tells a node that places the original by its definition, its componentId or another install of it', () => {

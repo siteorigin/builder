@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe('Remark42’s settings', () => {
   it('is offered after Cusdis, so turning comments on still starts with a provider that needs no server', () => {
-    expect(commentAdapters().map((a) => a.id)).toEqual(['cusdis', 'remark42', 'hyvor-talk']);
+    expect(commentAdapters().map((a) => a.id)).toEqual(['cusdis', 'remark42', 'hyvor-talk', 'giscus', 'disqus']);
     expect(draftNewComments()?.provider).toBe('cusdis');
     expect(commentAdapter('remark42')?.origins).toEqual([]);
   });

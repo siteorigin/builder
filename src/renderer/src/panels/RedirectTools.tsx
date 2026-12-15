@@ -286,6 +286,10 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
         <>
           The website has its {end.title} here (<code>{end.to}</code>): visitors get it, with no redirect.
         </>
+      ) : t.hops.length ? (
+        <>
+          Visitors get the file {end.title} at <code>{t.landing}</code>, through {via} ({status}).
+        </>
       ) : (
         <>The file {end.title} is here: visitors get it, with no redirect.</>
       );
@@ -344,9 +348,9 @@ const arrives = (t: RedirectTrace) =>
   t.end.kind === 'page' || t.end.kind === 'entry' ? !t.end.draft : ['archive', 'feed', 'external', 'file'].includes(t.end.kind);
 
 /**
- * How a way's last line reads: arriving (`ok`), arriving at a page without the section the redirects name (`error`
- * where the website export stops on it, #5729, else `warning`) or at one whose sections only the build can check
- * (`warning`), nowhere (`error`), or with no redirect and nothing there (`none`).
+ * How a way's last line reads: arriving (`ok`), arriving at a page without the section asked for (`error` where a
+ * redirect names it and the website export stops on it, #5729, else `warning`, as for a visitor's own, #6470) or at one
+ * whose sections only the build can check (`warning`), nowhere (`error`), or with no redirect and nothing there (`none`).
  */
 function verdict(t: CheckedTrace): 'ok' | 'warning' | 'error' | 'none' {
   if (!arrives(t)) return t.end.kind === 'none' ? 'none' : 'error';
@@ -369,8 +373,14 @@ function sectionText(t: CheckedTrace): ReactNode {
     ) : (
       <>
         {' '}
-        But {title} has no section with the ID “{s.id}”, which the redirect from <code>{s.by}</code> names, so visitors land at the top of
-        the page.
+        But {title} has no section with the ID “{s.id}”
+        {s.by !== undefined && (
+          <>
+            , which the redirect from <code>{s.by}</code> names
+          </>
+        )}
+        {/* A text fragment in the visitor's own section can still find its text further down. */}
+        {s.by === undefined && t.hash.includes(':~:') ? '.' : ', so visitors land at the top of the page.'}
       </>
     )
   ) : (
@@ -409,6 +419,8 @@ export function RedirectAddressTest({
   const day = todayDate();
   const tracer = useMemo(() => createRedirectTracer(state), [state, clock, day]);
   const trace = useMemo(() => tracer(address), [tracer, address]);
+  // The redirect naming the section, if one does: a visitor's own section is no redirect's to change (#6470).
+  const changes = trace?.section?.by;
   const saved = trace && !trace.hops.length && trace.end.kind !== 'outside' ? unused?.(trace.path) : undefined;
   const savedText = saved !== undefined && (
     <>
@@ -486,10 +498,10 @@ export function RedirectAddressTest({
               {sectionText(trace)}
             </span>
           </p>
-          {trace.section?.status === 'missing' && onEdit && (
+          {trace.section?.status === 'missing' && changes !== undefined && onEdit && (
             <p className="so-trace-note">
-              <button type="button" className="btn btn-sm" onClick={() => onEdit(trace.section!.by)}>
-                Change the redirect from {trace.section.by}
+              <button type="button" className="btn btn-sm" onClick={() => onEdit(changes)}>
+                Change the redirect from {changes}
               </button>
             </p>
           )}

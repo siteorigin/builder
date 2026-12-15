@@ -298,7 +298,9 @@ describe('component property defaults on placements (#2831)', () => {
       const nodeId = placed.results[0].nodeId as string;
       expect(Object.keys((s.pages[home].nodes[nodeId] as InstanceNode).props)).toEqual([]);
       expect(validateState(s).filter((d) => d.code === 'ALT_MISSING' && d.nodeId === nodeId)).toHaveLength(1);
-      expect(homeHeading(s)).toMatchObject({ nodeId, value: 'Welcome aboard' });
+      // Leading the page: the kit's hero, whose heading is the page's H1, would lead before it (#6420).
+      const alone = { ...s, pages: { ...s.pages, [home]: { ...s.pages[home], rootIds: [nodeId] } } };
+      expect(homeHeading(alone)).toMatchObject({ nodeId, value: 'Welcome aboard' });
       expect(formToolDescription(s, s.pages[home].nodes[nodeId] as InstanceNode)).toContain('Welcome aboard');
     });
   });

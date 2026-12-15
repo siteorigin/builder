@@ -21,11 +21,8 @@ import { ownerLabel } from './owner-label';
 import { effectiveItem, followsPage, inheritedValue } from '@shared/page-teasers';
 import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
-import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-shell';
+import { isShellPart, pagesShowing, partsShown, shellCollections, showsPart } from '@shared/page-shell';
 import { isDraftPage } from '@engine/published-state';
-import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
-import { collectionLanguage, siteLanguage } from '@shared/languages';
-import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { connectedListItems } from '@generator/collection-loops';
 import { normalizeConnection } from '@shared/collection-rows';
@@ -1132,32 +1129,8 @@ export interface ShellLayout {
   archive?: boolean;
 }
 
-/**
- * The collections whose pages show a shared header or footer, which every collection page does: each with whether it
- * has an index and how many entries have a page. With `nodeId`, only those in the language whose own version holds it,
- * or in every language without one (shared/shell-languages.ts). A data-only collection has no page and is left out.
- */
-export function shellCollections(
-  state: ProjectState,
-  part: string,
-  nodeId?: string
-): Array<{ id: string; name: string; index: boolean; entries: number }> {
-  if (!isShellPart(part)) return [];
-  const tree = state.site.shell[part];
-  const mark = nodeId === undefined ? undefined : shellMarkOf(tree, nodeId);
-  const marks = mark === undefined ? [] : shellLanguages(tree);
-  const out: Array<{ id: string; name: string; index: boolean; entries: number }> = [];
-  for (const [id, c] of Object.entries(state.collections)) {
-    if (!hasDetailPages(c.settings)) continue;
-    if (mark !== undefined && shellMarkFor(marks, collectionLanguage(state, c.settings), siteLanguage(state.site)) !== mark) continue;
-    // A draft entry has no page on the website, so it isn't counted; a collection with no index and no entry has no page.
-    const entries = Object.values(c.entries).filter((e) => !isDraftEntry(e)).length;
-    const index = hasArchivePages(c.settings);
-    if (!index && entries === 0) continue;
-    out.push({ id, name: c.settings.name || 'Collection', index, entries });
-  }
-  return out;
-}
+/** The collections whose pages show a shared header or footer: kept in @shared/page-shell, beside pagesShowing. */
+export { shellCollections } from '@shared/page-shell';
 
 /** What a collection's pages are called in the note: "the Events index and its 4 entries". */
 export function collectionReachText(c: { name: string; index: boolean; entries: number }): string {

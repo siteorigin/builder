@@ -49,7 +49,9 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 16px;
+    /* 8px across: at the window's narrowest, start buttons that name their theme still fit beside the title, so a
+       filter that changes their words never drops them to a line of their own and moves the filters under the pointer. */
+    gap: 8px;
   }
   .themes-other-starts {
     display: flex;
@@ -69,7 +71,10 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  /* Manage themes: a quiet menu button, its chevron after the words. */
+  /* Manage themes: a menu button, its chevron after the words, set apart from the ways to start beside it. */
+  .themes-other-starts > .themes-manage {
+    margin-inline-start: 10px;
+  }
   .themes-manage > svg {
     width: 16px;
     height: 16px;
@@ -159,6 +164,10 @@
     flex: 1;
     min-block-size: 0;
     gap: 0;
+  }
+  /* The stage runs to the view's edges, so a line over it keeps the bar's own inset. */
+  .themes-stage > .np-preview > .kit-previews-note {
+    padding: 8px 16px;
   }
   /* The bar holds one row at every window width, in three parts: the way back and the design's name, the page and
      device in the middle, where they stay whatever the actions beside them, and the actions at the end, where Close

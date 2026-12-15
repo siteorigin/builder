@@ -61,8 +61,7 @@ import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
 import { Thumb } from '../../components/AssetPicture';
 import { altName } from '../../lib/alt-text-list';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../../lib/open-destination';
-import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
-import type { SampleContactKind } from '@shared/sample-contact';
+import { healthDiagnostics, splitWarnings, sampleGroups, sampleKeyOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
 import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
@@ -90,6 +89,7 @@ import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
 import { FormerLinkFix } from './FormerLink';
 import { PackagesGroup } from './Packages';
+import { RepairFolders } from './RepairFolders';
 import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
 import { backupSummary, type BackupStatus } from '@shared/backup';
@@ -98,7 +98,9 @@ import { comparePackVersions } from '@catalogue/pack';
 import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease } from '../../components/ThemeReleaseNotice';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
+import { CLEANUP_ROWS, useMigrationCleanup } from './MigrationCleanup';
 import { useMigrationParity, WordpressMigration } from './WordpressMigration';
+import { migrationSeo } from '../../lib/migration-seo';
 import { contentModeOn } from '@shared/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
@@ -245,19 +247,20 @@ function showHeadings(of: string | { kind: 'template' | 'archive'; id: string },
  * the publisher, or keep it on purpose, which this project remembers and the Export dialog respects.
  */
 function SampleActions({
-  kind,
+  sampleKey,
   state,
   readOnly,
   onKept
 }: {
-  kind: SampleContactKind;
+  /** The detail's group, by its key (SampleContactGroup.key). */
+  sampleKey: string;
   state: ProjectState;
   readOnly: boolean;
   onKept: (value: string) => void;
 }) {
   // Keeping a sample on purpose is the host's to decide: a guest's keep would hide it from the guest alone.
   const role = useStore(viewRole);
-  const g = sampleGroups(state).find((x) => x.kind === kind);
+  const g = sampleGroups(state).find((x) => x.key === sampleKey);
   if (!g) return null;
   const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
   // Keeping one detail hands focus to the next one's first choice: a key still held from Keep it never makes that choice.
@@ -272,7 +275,7 @@ function SampleActions({
       {g.matches.length > 0 && (
         <button
           className="btn btn-sm"
-          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, ...(readOnly ? {} : { replace: true }) } })}
+          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.key, ...(readOnly ? {} : { replace: true }) } })}
           {...ignoreHeldKey}
         >
           {/* A project that can't be edited now (locked, or a guest's) finds it on the pages: Find and replace replaces nothing. */}
@@ -349,6 +352,9 @@ export function HealthModal() {
   const projectState = snap?.state;
   // How the addresses a WordPress import found fare on the website now (#5783): none for any other project.
   const migration = useMigrationParity(projectState ?? null);
+  // And what the import could not bring of its posts and pages, done and to do (#5797).
+  const cleanup = useMigrationCleanup(projectState ?? null);
+  const cleanupDue = cleanup.filter((r) => !r.resolved).length;
   // Its sections from another release of a first-party theme than the one installed (#4997), which offer no copy editing
   // or outlines: those the theme update brings onto it, and those it can't. Read again whenever the themes are loaded.
   const packs = useStore((s) => s.packs);
@@ -363,6 +369,14 @@ export function HealthModal() {
   // project worker and shared with every other surface that reads it (#4300): none until it is ready.
   const seoReport = useSeoReport();
   const seoAudit = projectState ? (seoReport?.report.audit ?? null) : null;
+  // How the search settings of what a WordPress import brought stand (#5796), read with the state its report is of, so the
+  // two never disagree: the last report's until the next is ready. Undefined until the first, when the import brought any.
+  const scored = !!migration;
+  const migrationItems = !!projectState?.wordpressMigration?.batches.some((b) => b.items.length);
+  const coverage = useMemo(
+    () => (!scored || !migrationItems ? null : seoReport ? migrationSeo(seoReport.state, seoReport.report.overview) : undefined),
+    [scored, migrationItems, seoReport]
+  );
   // An audit finding that is also one of the project's own (an entry's picture without a description) leads to the same place.
   const seoDestinations = useMemo(
     () =>
@@ -466,6 +480,12 @@ export function HealthModal() {
   // An Undo of the last sample item's keep: where it lands once Sample content is listed again, within its two seconds
   // and while focus stays where the Undo left it.
   const sampleBack = useRef<{ to: SampleSpot; from: Element | null } | null>(null);
+  // Opened at its sample content (from Get started, or the export dialog) once the author has gone from it to rewrite an
+  // item: it carries on from there (#6367), as the summary's Resume sample content does. Run after the dialog has put
+  // focus on the heading, which is where it stays when there is nowhere to carry on from.
+  useEffect(() => {
+    if (atSamples) samplesResume.current?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // F6 goes from a sample item to the footer's Undo and back (#5886): the item it came from.
   const undoFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -528,12 +548,16 @@ export function HealthModal() {
     }
   );
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
-  // the Project health count, which is always there.
+  // the Project health count, which is always there. One still there (Get started's way to the sample content) takes
+  // focus back itself (useDialogFocus).
+  const openedFrom = useRef(document.activeElement);
   useEffect(
     () => () => {
       // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus): read as it closes.
       if (dialogFocusClaimed()) return;
       requestAnimationFrame(() => {
+        const from = openedFrom.current;
+        if (from && from !== document.body && from.isConnected && from.checkVisibility()) return;
         if (!document.activeElement || document.activeElement === document.body)
           document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
       });
@@ -561,7 +585,11 @@ export function HealthModal() {
     !!pageIssue,
     unusedTokens.length,
     // Dismissed, the scorecard takes its Dismiss button with it.
+    // Likewise an address given its redirect, its Add 301 redirect (#5795).
     !!migration,
+    migration?.counts.unmapped ?? 0,
+    // An item marked resolved, or put back to do, leaves the list it was in.
+    cleanupDue,
     seoAudit?.ok ? seoAudit.findings.length : -1,
     // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
     performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
@@ -931,10 +959,10 @@ export function HealthModal() {
   const perfDue = perfStale ? 0 : perfWarnings;
   // Something to look at before the website goes out, though nothing in the project is wrong: the SEO audit's warnings,
   // the starter's contact details, its sample content, the last export's performance warnings, and the old WordPress site's
-  // addresses that lead nowhere.
-  const unmapped = migration?.counts.unmapped ?? 0;
-  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0 || unmapped > 0;
-  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue, unmapped].filter((n) => n > 0).length;
+  // addresses that lead nowhere, with what its import could not bring.
+  const migrationDue = (migration?.counts.unmapped ?? 0) + cleanupDue;
+  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0 || migrationDue > 0;
+  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue, migrationDue].filter((n) => n > 0).length;
   const checkBelow = beforePublishing ? ` Check ${toCheck === 1 ? 'the list' : 'the lists'} below before you publish.` : '';
   // What visitors would meet that the starter put there (its contact details, its sample content, an empty Home page):
   // said in so many words, since nothing in the project is wrong but the website isn't ready for them yet.
@@ -1002,7 +1030,7 @@ export function HealthModal() {
           : 'Sample content',
       count: samples.length
     },
-    { key: 'wordpress-migration', label: 'WordPress migration', count: unmapped }
+    { key: 'wordpress-migration', label: 'WordPress migration', count: migrationDue }
   ].filter((j) => j.count !== 0);
   // A reference with no count (a report, the tools) is listed by name.
   const jumpsAfter: Array<{ key: string; label: string; count: number | null }> = [
@@ -1010,7 +1038,7 @@ export function HealthModal() {
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
     { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
-    ...(migration && !unmapped ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
+    ...(migration && !migrationDue ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
@@ -1118,7 +1146,7 @@ export function HealthModal() {
         ? d.codeLocation
         : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
-    const sample = sampleKindOf(d);
+    const sample = sampleKeyOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
     const dest =
       asset || outlinePage || code || line
@@ -1129,7 +1157,7 @@ export function HealthModal() {
     // A link to a section hidden where the link shows: the section too, as either one can be changed (#6028).
     const related = reachableTarget(relatedTarget(st, d), role, st);
     const open = sample ? (
-      <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={keptContact} />
+      <SampleActions sampleKey={sample} state={st} readOnly={readOnly} onKept={keptContact} />
     ) : asset ? (
       // Assets is the host's in a live session.
       role ? undefined : (
@@ -1178,7 +1206,7 @@ export function HealthModal() {
           ? d.assetId
           : null;
     const fix = altField ? null : aiFix(d);
-    const contact = review && sample ? sampleGroups(st).find((g) => g.kind === sample) : undefined;
+    const contact = review && sample ? sampleGroups(st).find((g) => g.key === sample) : undefined;
     // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
     const key = sample
       ? d.site
@@ -1423,7 +1451,7 @@ export function HealthModal() {
     }
     flush();
     const limit = batches.limit(keyPrefix);
-    const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKindOf(e.d)) ? [{ ...u, k }] : []));
+    const shown = units.flatMap((u, k) => (k < limit || u.items.some((e) => sampleKeyOf(e.d)) ? [{ ...u, k }] : []));
     const rendered: ReactNode[] = [];
     // A place listed again further down (a contact detail shown past the rows above) is keyed apart by how many times.
     const listedAt = new Map<string, number>();
@@ -1441,7 +1469,7 @@ export function HealthModal() {
     }
     if (units.length > shown.length) {
       const findings = (us: { count: number }[]) => us.reduce((n, u) => n + u.count, 0);
-      const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKindOf(e.d)));
+      const next = units.findIndex((u, k) => k >= limit && !u.items.some((e) => sampleKeyOf(e.d)));
       rendered.push(
         <ShowMore
           key={`${keyPrefix}:more`}
@@ -1854,7 +1882,7 @@ export function HealthModal() {
             anchor="review"
             // Why each starter contact detail is listed is said once, for all of them.
             note={
-              reviewItems.some((d) => sampleKindOf(d))
+              reviewItems.some((d) => sampleKeyOf(d))
                 ? reviewItems.length === 1
                   ? `This contact detail came with the starter and is still on the website, so visitors who use it reach no one. ${
                       readOnly
@@ -1898,9 +1926,18 @@ export function HealthModal() {
         {migration && (
           <WordpressMigration
             parity={migration}
+            seo={coverage}
+            seoUpdating={!!seoReport && seoReport.state !== projectState}
+            cleanup={cleanup}
             readOnly={readOnly}
             focusOnOpen={atMigration}
             said={(text, undo) => setStatus(text, { undo })}
+            settling={(at) => (settledAt.current = at === null ? null : { rows: 'migration-url:', at })}
+            // Focus carries on from the item that took the marked one's place, or goes back to the one its Undo returns.
+            leaving={(to) => {
+              const back = to?.back ? { back: { item: to.back, until: Date.now() + 3000 } } : {};
+              settledAt.current = to && { rows: CLEANUP_ROWS, at: to.at, ...back };
+            }}
           />
         )}
         {/* For information: after everything to fix or check before publishing. */}
@@ -2168,6 +2205,7 @@ export function HealthModal() {
         )}
         {/* Kept mounted with no copies: one just taken off the list keeps its Undo in its place. */}
         <SavedCopies copies={saved} state={st} dir={snap.dir} readOnly={readOnly} />
+        <RepairFolders folders={snap.repairFolders ?? []} dir={snap.dir} />
         {/* Whether the editable project has a copy off this computer (#5514): this computer's own, never a guest's. */}
         {snap.backup && !snap.backup.checking && !role && (
           <HealthGroup title="Backup" tone={backupTone(snap.backup)} anchor="backup">

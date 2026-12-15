@@ -2,15 +2,16 @@
  * Library images, documents, videos, recordings and fonts whose files are no longer in the project folder (moved, deleted or never copied
  * along). The library entry and every use of it stay as they are, so the author can locate the file or choose another.
  */
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import { basename, join } from 'node:path';
-import type { Diagnostic, MissingAssetFiles } from '@shared/api';
+import type { Diagnostic, MissingAssetFiles, OriginalProblem } from '@shared/api';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { assetUsages } from '@pipeline/apply';
 import { DOCUMENT_EXTENSIONS } from '@shared/document-files';
 import { VIDEO_EXTENSIONS } from '@shared/video-files';
 import { AUDIO_EXTENSIONS } from '@shared/audio-files';
 import { copyMime } from '@shared/picture-formats';
+import { sha } from './fsutil';
 import { heifHasImageData, imageProblem } from './media';
 
 /** A picture or font as the asset importer names it in static/assets/: a slug, eight hash characters, `-480w` for a responsive copy. */
@@ -58,6 +59,9 @@ export async function findMissingAssetFiles(projectDir: string, assets: Record<s
     )
       continue;
     const original = !(await present(a.file));
+    // An image's original that is there is held to the picture recorded (#6386): its smaller copies would go on showing
+    // that picture while the website is built from whatever the original now holds.
+    const problem = !original && a.kind === 'image' ? await originalProblem(join(projectDir, a.file), a) : null;
     const variants: string[] = [];
     const hurt: string[] = [];
     // A font has no smaller copies: one listed (assets.json edited by hand) is nothing a font could be missing.
@@ -68,7 +72,8 @@ export async function findMissingAssetFiles(projectDir: string, assets: Record<s
         // Only a picture's copies are pictures: a copy listed on a document (assets.json edited by hand) is not judged.
         else if (a.kind === 'image' && (await damaged(v.file))) (variants.push(v.file), hurt.push(v.file));
       }
-    if (original || variants.length) out.push({ assetId: a.id, original, variants, damaged: hurt });
+    if (original || problem || variants.length)
+      out.push({ assetId: a.id, original, variants, damaged: hurt, ...(problem ? { originalProblem: problem } : {}) });
   }
   return out;
 }
@@ -78,6 +83,108 @@ const copyVerdicts = new Map<string, boolean>();
 const COPY_VERDICTS = 20_000;
 /** Copies are web-sized: a file this large is not read whole to be judged. */
 const COPY_READ_LIMIT = 64 * 1024 * 1024;
+/**
+ * What originalProblem found of each original, by its path, what its handle's stat says of it and the record it was held
+ * to: a file that changes, or a record that names other bytes, is looked at again.
+ */
+const originalVerdicts = new Map<string, OriginalProblem | null>();
+const ORIGINAL_VERDICTS = 20_000;
+/** Past the importer's limits: an original this large is not read whole to be judged. */
+const ORIGINAL_READ_LIMIT = 64 * 1024 * 1024;
+
+/** A key for what a file at `path` holds, which changes with any write to it. */
+const stampOf = (path: string, st: BigIntStats) => `${path}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+
+/**
+ * Read the regular file at `path` through one handle, never through a link, and judge its bytes: exactly the size the
+ * handle said, so a file that grows meanwhile is judged by what it held then. `judge` sees them with the handle's stat as
+ * a key that changes with any write to the file; `fallback` is the answer for a file that is no regular file at most
+ * `limit` long, or cannot be read.
+ */
+async function judgeFile<T>(
+  path: string,
+  limit: number,
+  fallback: T,
+  judge: (key: string, read: () => Promise<Buffer | null>) => Promise<T>
+): Promise<T> {
+  // One handle, never through a link, for both what the file is and what it holds: a file put in its place meanwhile is
+  // judged as itself.
+  const handle = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => null);
+  if (!handle) return fallback;
+  try {
+    const st = await handle.stat({ bigint: true });
+    if (!st.isFile() || st.size > BigInt(limit)) return fallback;
+    const key = stampOf(path, st);
+    return await judge(key, async () => {
+      const size = Number(st.size);
+      const buf = Buffer.alloc(size);
+      for (let got = 0; got < size;) {
+        const { bytesRead } = await handle.read(buf, got, size - got, got);
+        if (!bytesRead) return null;
+        got += bytesRead;
+      }
+      return buf;
+    });
+  } catch {
+    return fallback;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** Keep `verdict` under `key` in `cache`, letting the oldest go past `max`. */
+function remember<T>(cache: Map<string, T>, max: number, key: string, verdict: T): T {
+  if (cache.size >= max) cache.delete(cache.keys().next().value!);
+  cache.set(key, verdict);
+  return verdict;
+}
+
+/** Whether `buf` cannot be shown as a picture in `mime`: not whole in its format, or (an AVIF) cut short before its image data. */
+const notAPicture = (buf: Buffer, mime: string) =>
+  imageProblem(buf, mime) !== null ||
+  (mime === 'image/avif' && !heifHasImageData(buf)) ||
+  (mime === 'image/svg+xml' && !/<\/svg\s*>|<svg\b[^>]*\/>/i.test(buf.toString('latin1')));
+
+/** Whether an SVG is the one `hash` names but for its line endings, which Git can change when it checks text out. */
+function sameLines(buf: Buffer, hash: string): boolean {
+  const lf = buf.toString('latin1').replace(/\r\n/g, '\n');
+  // The importer ends a file with a line feed, whatever its other lines end with.
+  return [lf, lf.replace(/\n/g, '\r\n'), lf.replace(/\n(?!$)/g, '\r\n')].some((text) => sha(Buffer.from(text, 'latin1')) === hash);
+}
+
+/**
+ * How a library image's original that is in the project folder differs from the picture its record names (#6386), or
+ * null when it holds exactly the recorded bytes: `damaged` when it is not a whole picture in the record's format
+ * (emptied, cut short, or overwritten in place), `changed` when it is another picture. Its size is compared first, so
+ * only an original as large as the record says is hashed. A file that is not a plain file, or cannot be read, is not
+ * judged, as a copy that cannot be is not called damaged; nor is one past ORIGINAL_READ_LIMIT that has the recorded size.
+ */
+export async function originalProblem(path: string, record: Pick<AssetRecord, 'mime' | 'bytes' | 'hash'>): Promise<OriginalProblem | null> {
+  // A record naming no SHA-256 (assets.json edited by hand) gives nothing to hold the file to.
+  if (!/^[a-f0-9]{64}$/.test(String(record.hash)) || typeof record.bytes !== 'number' || typeof record.mime !== 'string') return null;
+  const held = `${record.bytes}:${record.hash}:${record.mime}`;
+  // Looked at before it is opened, so one already judged is not opened again.
+  const st = await fs.lstat(path, { bigint: true }).catch(() => null);
+  if (!st?.isFile()) return null;
+  // An original larger than can be read is judged by its size alone: another size is another file.
+  if (st.size > BigInt(ORIGINAL_READ_LIMIT)) return st.size === BigInt(record.bytes) ? null : 'changed';
+  const judged = originalVerdicts.get(`${stampOf(path, st)}\0${held}`);
+  if (judged !== undefined) return judged;
+  return judgeFile<OriginalProblem | null>(path, ORIGINAL_READ_LIMIT, null, async (stamp, read) => {
+    const key = `${stamp}\0${held}`;
+    const known = originalVerdicts.get(key);
+    if (known !== undefined) return known;
+    const buf = await read();
+    if (!buf) return null;
+    const verdict: OriginalProblem | null =
+      (buf.length === record.bytes && sha(buf) === record.hash) || (record.mime === 'image/svg+xml' && sameLines(buf, record.hash))
+        ? null
+        : notAPicture(buf, record.mime)
+          ? 'damaged'
+          : 'changed';
+    return remember(originalVerdicts, ORIGINAL_VERDICTS, key, verdict);
+  });
+}
 
 /**
  * Whether a smaller copy that is in the project folder cannot be shown: its bytes are not a whole picture in the format
@@ -87,34 +194,14 @@ const COPY_READ_LIMIT = 64 * 1024 * 1024;
 export async function damagedCopy(path: string): Promise<boolean> {
   const mime = copyMime(path);
   if (!mime) return false;
-  // One handle, never through a link, for both what the file is and what it holds: a file put in its place meanwhile is
-  // judged as itself.
-  const handle = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => null);
-  if (!handle) return false;
-  try {
-    const st = await handle.stat({ bigint: true });
-    if (!st.isFile() || st.size > BigInt(COPY_READ_LIMIT)) return false;
-    const key = `${path}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  return judgeFile(path, COPY_READ_LIMIT, false, async (key, read) => {
     const known = copyVerdicts.get(key);
     if (known !== undefined) return known;
-    // Exactly the size the handle said, never more: a file that grows meanwhile is judged by what it held then.
-    const size = Number(st.size);
-    const buf = Buffer.alloc(size);
-    for (let got = 0; got < size;) {
-      const { bytesRead } = await handle.read(buf, got, size - got, got);
-      if (!bytesRead) return false;
-      got += bytesRead;
-    }
+    const buf = await read();
+    if (!buf) return false;
     // A copy cut short just before its image data is still whole box by box.
-    const verdict = imageProblem(buf, mime) !== null || (mime === 'image/avif' && !heifHasImageData(buf));
-    if (copyVerdicts.size >= COPY_VERDICTS) copyVerdicts.delete(copyVerdicts.keys().next().value!);
-    copyVerdicts.set(key, verdict);
-    return verdict;
-  } catch {
-    return false;
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
+    return remember(copyVerdicts, COPY_VERDICTS, key, notAPicture(buf, mime));
+  });
 }
 
 const copies = (n: number) => (n === 1 ? 'a smaller copy' : `${n} smaller copies`);
@@ -136,17 +223,35 @@ export function missingFiles(a: AssetRecord | undefined, m: Pick<MissingAssetFil
 
 /**
  * What is wrong with a library file's files, as a sentence says it after its name: "is missing its original file", "has
- * a damaged smaller copy (photo-1a2b3c4d-480w.avif)", "is missing a smaller copy and has 2 damaged smaller copies (…)".
+ * a damaged smaller copy (photo-1a2b3c4d-480w.avif)", "is missing a smaller copy and has 2 damaged smaller copies (…)",
+ * "has a changed original file (photo-1a2b3c4d.jpg)".
  */
-export function fileTrouble(a: AssetRecord | undefined, m: Pick<MissingAssetFiles, 'original' | 'variants' | 'damaged'>): string {
+export function fileTrouble(
+  a: AssetRecord | undefined,
+  m: Pick<MissingAssetFiles, 'original' | 'variants' | 'damaged' | 'originalProblem'>
+): string {
   const absent = m.variants.filter((v) => !m.damaged.includes(v));
   const parts: string[] = [];
+  if (m.originalProblem && !m.original && typeof a?.file === 'string')
+    parts.push(`has a ${m.originalProblem} original file (${basename(a.file)})`);
   if (m.original || absent.length) parts.push(`is missing ${missingFiles(a, { original: m.original, variants: absent })}`);
   if (m.damaged.length)
     parts.push(
       `has ${m.damaged.length === 1 ? 'a damaged smaller copy' : `${m.damaged.length} damaged smaller copies`} (${m.damaged.map((f) => basename(f)).join(', ')})`
     );
   return parts.join(' and ');
+}
+
+/**
+ * How to settle an image's original that is there but not the picture recorded (#6386), for Project health: while smaller
+ * copies of it are whole, they still show the recorded picture, which the website would not be built from.
+ */
+function originalFix(a: AssetRecord, m: Pick<MissingAssetFiles, 'variants' | 'originalProblem'>): string {
+  const shown = (a.variants?.length ?? 0) > m.variants.length;
+  if (!shown) return 'Locate the original or choose another picture in Assets.';
+  return m.originalProblem === 'changed'
+    ? 'Its smaller copies still show the picture it was added as. Locate that picture or choose another in Assets.'
+    : 'Its smaller copies still show, but the website is built from the original. Locate the original or choose another picture in Assets.';
 }
 
 /** A library file's name, or what it is when it has none. */
@@ -192,7 +297,9 @@ export function missingFileDiagnostics(
               ? 'Locate the file in Assets, or remove the font.'
               : m.original
                 ? 'Locate the file or choose another image in Assets.'
-                : 'Make the copies again in Assets.';
+                : m.originalProblem
+                  ? originalFix(a, m)
+                  : 'Make the copies again in Assets.';
     out.push({
       severity: used[a.id] ? 'error' : 'warning',
       code: 'ASSET_FILE_MISSING',

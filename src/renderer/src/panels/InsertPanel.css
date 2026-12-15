@@ -250,6 +250,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Why it goes beside the selected section rather than inside it: a third row, which the strip's height has room for. */
+  .insert-where .why {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .insert-where .rl {
     display: flex;
     gap: 0.3em;

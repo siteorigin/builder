@@ -551,6 +551,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       return svg.split('<desc>')[1].split('</desc>')[0];
     })()`);
   const kitNames = foundation.siteKits!.map((k) => k.name);
+  /** The finder's four controls, and how many distinct vertical centres they sit on (1: one row). */
+  const filterRow = () =>
+    page.evaluate<{ count: number; centres: number }>(`(() => {
+      const els = ['.np-finder > .np-search', '.np-kind-facet .option-select-button', '.np-theme-facet .option-select-button', '.np-finder .np-local']
+        .map((s) => document.querySelector(s)).filter(Boolean);
+      const centres = new Set(els.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+      return { count: els.length, centres: centres.size };
+    })()`);
 
   it('lists every kit of the installed themes and the catalogue’s, opens on its search, and never offers the showcase', async () => {
     await open();
@@ -575,10 +583,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const theme = card(kitNames[0]).locator('.design-theme');
     expect(await theme.locator('.design-theme-name + .sr-only + .design-installed').textContent()).toBe('Installed');
     expect(await theme.textContent()).toMatch(/, Installed\.$/);
-    // The blank site is an action of its own beside the search; the showcase is not offered outside development.
-    expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
+    // The blank site is an action of its own, in the footer opposite Cancel (#6388); the showcase is not offered outside
+    // development.
+    expect(await page.locator('.modal-foot .np-foot-starts').getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
     expect(await page.getByRole('textbox', { name: 'Site name' }).count()).toBe(0);
+    // At 1440×900 the search, Kind of site, Theme and On this computer share one row and one vertical centre (#6388).
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(await filterRow()).toEqual({ count: 4, centres: 1 });
   });
 
   it('filters by kind of site and searches names, tags and themes, and offers the way back when nothing matches', async () => {
@@ -1729,27 +1741,28 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const long = 'W'.repeat(80);
     const saved = view([HARBOR], { state: 'stale', reason: OFFLINE, canCheck: true } as Partial<ThemeCatalogueView>);
     const props = { website: { path: '/Users/test/old-site', folder: 'old-site', siteName: 'Old Site' } };
+    // Each wraps the name inside its place, neither cut off nor past it.
+    const fits = (at: string) =>
+      page.evaluate<boolean>(`(() => {
+        const b = document.querySelector(${JSON.stringify(at)});
+        return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1;
+      })()`);
     await open({ installed: [{ ...foundation, name: long }], catalogue: saved, check: saved, props, title: 'New project from a website' });
     await choose(themeFacet(), 'Harbor');
-    const blank = page.getByRole('button', { name: `Start from a blank site with ${long}` });
-    await blank.waitFor();
     await page.getByRole('button', { name: `Use theme styles from ${long}` }).waitFor();
-    // Both wrap the name inside their place, neither cut off nor past it.
-    for (const at of ['.np-other-starts > .btn[data-gallery-blank]', '.np-theme-shell > .btn']) {
-      expect(
-        await page.evaluate<boolean>(`(() => {
-          const b = document.querySelector(${JSON.stringify(at)});
-          return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1;
-        })()`)
-      ).toBe(true);
-    }
-    // Nor does its group take the finder line past the dialog, beside the controls that share the line.
+    expect(await fits('.np-theme-shell > .btn')).toBe(true);
+    // From a website, the blank site is that theme-styles start alone: the footer doesn't offer it a second time.
+    expect(await page.locator('.np-foot-starts [data-gallery-blank]').count()).toBe(0);
+    // In New project, the footer's blank site names the theme, wrapped inside the footer, the dialog's edge kept.
+    await context.close();
+    await open({ installed: [{ ...foundation, name: long }], catalogue: saved, check: saved });
+    await choose(themeFacet(), 'Harbor');
+    await page.getByRole('button', { name: `Start from a blank site with ${long}` }).waitFor();
+    expect(await fits('.np-foot-starts > .btn[data-gallery-blank]')).toBe(true);
     expect(
       await page.evaluate<boolean>(`(() => {
-        const g = document.querySelector('.np-gallery').getBoundingClientRect();
-        return [...document.querySelectorAll('.np-finder, .np-finder-rest, .np-other-starts')].every(
-          (el) => el.getBoundingClientRect().right <= g.right + 1
-        );
+        const d = document.querySelector('.modal').getBoundingClientRect();
+        return [...document.querySelectorAll('.np-finder, .np-finder-order, .np-foot-starts')].every((el) => el.getBoundingClientRect().right <= d.right + 1);
       })()`)
     ).toBe(true);
   });

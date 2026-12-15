@@ -6,6 +6,7 @@ import type { ProjectState } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
 import { withoutShopSamples } from '@shared/shop-samples';
 import { creditedAuthorsOnly, publishedState } from './published-state';
+import { handedStarterEntries } from '@shared/starter-entries';
 import { atScheduleMoment } from '@shared/generation-day';
 
 /**
@@ -94,6 +95,10 @@ export function publicationState(state: ProjectState): ProjectState {
   void _tasks;
   void _sources;
   void _published;
+  // The marks of the kit's entries it carries (#6443), each as it reads here: none names an entry kept back.
+  const starterEntries = handedStarterEntries(state, { ...live, collections });
+  if (Object.keys(starterEntries).length) manifest.starterEntries = starterEntries;
+  else delete manifest.starterEntries;
   return { ...rest, manifest, site, collections };
 }
 

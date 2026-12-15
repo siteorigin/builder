@@ -97,4 +97,13 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     expect(editor).toContain('src/pipeline/apply.ts');
     expect(readFileSync('src/renderer/src/editor-entry.ts', 'utf8')).toMatch(/^provideEditing\(applyOperations\);$/m);
   });
+
+  it('hands the engine a script parser in the editor and its project worker, which Find and the alt text list read pictures with (#6521)', () => {
+    expect(files).not.toContain('src/renderer/src/lib/script-parser.ts');
+    for (const entry of ['src/renderer/src/editor-entry.ts', 'src/renderer/src/lib/project-worker/project-state.worker.ts'])
+      expect(atLaunch(entry).files).toContain('src/renderer/src/lib/script-parser.ts');
+    expect(readFileSync('src/renderer/src/lib/script-parser.ts', 'utf8')).toMatch(
+      /^provideScriptParser\(\{ parse, parseExpressionAt \}\);$/m
+    );
+  });
 });

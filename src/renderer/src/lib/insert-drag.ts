@@ -5,7 +5,7 @@
  * container or slot), checked by the same rules as a drop on the page.
  */
 import type { InsertSpec } from '@shared/insert-search';
-import type { InsertAt } from '@shared/insert-at';
+import type { InsertAt, InsertRole } from '@shared/insert-at';
 import type { PlaceCheck } from './insert-drop';
 
 /** What is being dragged: what it inserts, and its name ("Gallery", "Centered hero (Dark)"). */
@@ -37,6 +37,8 @@ export interface TreeInsertDrag {
   name: string;
   /** The owner the drag places in (the page, or the layout being edited): the only tree it can go in. */
   owner: InsertAt['owner'];
+  /** How it is placed: among the page's sections (or in an empty slot), or as an element. */
+  role: InsertRole;
   /** Whether a place takes it, by the canvas's own rules (see insertDestination's `place`). */
   place: (at: InsertAt) => PlaceCheck;
   /** Its CSS order (see incomingOrder): where among a flex or grid container's items the page shows it. */

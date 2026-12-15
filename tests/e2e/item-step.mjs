@@ -3,7 +3,7 @@
 // card it is, the page scrolled to it, and the cards themselves never changed.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('item-step');
 const { app, win, errors } = await launch(WORK);
@@ -202,6 +202,57 @@ await eventually(async () => assert.equal(await link(2).count(), 0, 'the last ca
 await next.click();
 await eventually(async () => assert.equal(await next.getAttribute('aria-disabled'), 'true', 'nothing to step to'));
 assert.equal(await position(), '1 of 3', 'the selection stayed on the first card');
+
+step('one click on a later card’s title, then the pencil, edits that title (#6360)');
+await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
+await win.waitForTimeout(800);
+const grid = () =>
+  win.evaluate(async () => {
+    const s = await window.builder.project.snapshot();
+    const page = s.state.pages[s.state.site.homePageId];
+    const id = page.rootIds.find((n) => s.state.components[page.nodes[n].definitionId]?.componentId === 'features.grid');
+    return { props: page.nodes[id].props, revision: s.revision };
+  });
+const start = await grid();
+const pencil = chip.getByRole('button', { name: 'Edit text', exact: true });
+const editing = () => frame.locator('html').evaluate(() => document.querySelector('[contenteditable]')?.textContent?.trim() ?? null);
+await title(2).scrollIntoViewIfNeeded();
+await clickPreview(win, title(2));
+await eventually(async () => assert.match(await chip.locator('.label').innerText(), /Services grid/, 'the click selects the section'));
+await pencil.click();
+await eventually(async () => assert.equal(await editing(), TITLES[2], 'the title clicked is edited'));
+await win.keyboard.press('ControlOrMeta+a');
+await win.keyboard.type('Thrown away');
+await win.keyboard.press('Escape');
+await eventually(async () => assert.equal(await editing(), null, 'Escape ends the edit'));
+assert.equal((await grid()).revision, start.revision, 'and saves nothing');
+await pencil.click();
+await eventually(async () => assert.equal(await editing(), TITLES[2], 'the pencil begins on the same title again'));
+await win.keyboard.press('ControlOrMeta+a');
+await win.keyboard.type('Seasonal care');
+await win.keyboard.press('Enter');
+const want = start.props.items.map((it, i) => (i === 2 ? { ...it, title: 'Seasonal care' } : it));
+await eventually(async () =>
+  assert.deepEqual((await grid()).props, { ...start.props, items: want }, 'only the third card’s title changed')
+);
+await win
+  .locator('.toolbar')
+  .getByRole('button', { name: /^Undo / })
+  .click();
+await eventually(async () => assert.deepEqual((await grid()).props, start.props, 'one Undo puts it back'));
+
+step('the section picked again in Layers has the pencil begin on its heading (#4948)');
+const layers = win.locator('[role="tree"][aria-label="Layers"]');
+if (!(await layers.isVisible())) await win.locator('[data-rail="layers"]').first().click();
+// Another section first: a click inside the one selected would pick a part of it.
+await layers.locator('.list-item', { hasText: 'Steppable cards' }).first().click();
+await title(2).scrollIntoViewIfNeeded();
+await clickPreview(win, title(2));
+await eventually(async () => assert.match(await chip.locator('.label').innerText(), /Services grid/, 'the click selects the section'));
+await layers.locator('.list-item', { hasText: 'Services grid' }).first().click();
+await pencil.click();
+await eventually(async () => assert.equal(await editing(), start.props.heading, 'the heading is edited'));
+await win.keyboard.press('Escape');
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();

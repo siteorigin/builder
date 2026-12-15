@@ -1,7 +1,7 @@
 /**
  * Make it my own (#3478), the editor's side: offered on a theme's code section, in its Components preview and the
  * Inspector, wherever the AI is. A section a design of the author's own can't reproduce is shown disabled with its
- * reason (@shared/theme-rebuild), so the author learns why rather than finding nothing. The request is handed to the
+ * reason (@engine/theme-rebuild), so the author learns why rather than finding nothing. The request is handed to the
  * chat, which sends it as its own Send would; the run builds a managed design of the author's own, recorded as made from
  * the original, which stays as it is.
  */
@@ -10,9 +10,10 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PlacementRef } from '@engine/tree';
 import { contentModeOn } from '@shared/content-mode';
 import { newId } from '@shared/ids';
-import { rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
+import { packsGeneration } from '@catalogue/index';
+import { rebuildApplies, rebuildRefusal } from '@engine/theme-rebuild';
 import { isVersionOf } from '@shared/component-lineage';
-import { aiChatOffered, structureOffered } from './remote-session';
+import { aiChatOffered, isRemoteShell } from './remote-session';
 import { previewSubject } from './component-open';
 import { getState, setState, type State } from '../store';
 
@@ -21,17 +22,31 @@ export const REBUILD_LABEL = 'Make it my own…';
 export const REBUILD_CHANGE_MAX = 600;
 
 /**
+ * rebuildRefusal once for each definition a snapshot holds and the packs loaded: store selectors ask it on every change
+ * to the editor, and it compares the whole definition, code included, with its theme's release.
+ */
+const refusals = new WeakMap<ComponentDefinition, { generation: number; refused: string | null }>();
+function refusalOf(def: ComponentDefinition): string | null {
+  const generation = packsGeneration();
+  const known = refusals.get(def);
+  if (known?.generation === generation) return known.refused;
+  const refused = rebuildRefusal(def);
+  refusals.set(def, { generation, refused });
+  return refused;
+}
+
+/**
  * Whether Make it my own is shown for `def`, and why it can't be used now (`problem`, null when it can). Not shown for
  * what isn't a theme's code component (a design is duplicated instead), nor where the AI isn't offered, nor to a guest
- * who doesn't change the site's design.
+ * of a live session, whose chat with the host's AI (RemoteChat) has no rebuild to send.
  */
 export function rebuildOffer(
   s: Pick<State, 'remote' | 'snapshot' | 'settings'>,
   def: ComponentDefinition
 ): { problem: string | null } | null {
   const st = s.snapshot?.state;
-  if (!st || !rebuildApplies(def) || !aiChatOffered(s) || !structureOffered(s)) return null;
-  const refused = rebuildRefusal(def);
+  if (!st || !rebuildApplies(def) || !aiChatOffered(s) || isRemoteShell(s)) return null;
+  const refused = refusalOf(def);
   if (refused) return { problem: refused };
   if (s.snapshot?.readOnly) return { problem: 'This project is read-only here, so nothing can be made your own.' };
   if (contentModeOn(st)) return { problem: 'Content mode protects the site’s design: unlock design editing to make a component your own.' };

@@ -156,7 +156,7 @@ describe('the controller', () => {
     await (await ProjectSession.create(at, s)).close();
     c = new Controller(() => null);
     c.send = () => undefined;
-    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    partOf(c, 'runtime').startRuntime = async () => undefined;
     expect((await c.trustAndOpen(at)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
     opening = c.openingKey!;

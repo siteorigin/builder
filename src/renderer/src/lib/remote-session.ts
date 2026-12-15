@@ -1116,6 +1116,8 @@ export function remoteApi(joinId: string): RemoteApi {
       },
       // A save on the host's computer that did not finish is the host's to retry.
       retrySave: async () => ({ ok: false as const, message: 'Only the host can finish a save on their computer.' }),
+      // A save that did not finish is on the host's computer: reopening there finishes it.
+      unfinishedSave: async () => ({ ok: true as const, fate: 'kept' as const }),
       settlePartialSave: async () => ({ ok: false, message: 'Only the host can check the files of a save on their computer.' }),
       retryPreview: async () => {
         const at = getState().remoteReload;
@@ -1125,6 +1127,8 @@ export function remoteApi(joinId: string): RemoteApi {
       // so the page is opened unchecked, and one the host's preview did not have yet is loaded again on its next reload.
       previewRouteReady: async () => null,
       warmPreviewRoute: async () => undefined,
+      // The host's preview shows the shop as the host chose.
+      setPreviewShopView: async () => null,
       savedComponents: async () => [],
       savedComponentThumb: async () => null,
       componentThumb: async () => ({ state: 'unavailable' as const }),

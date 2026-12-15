@@ -452,7 +452,7 @@ function toggleBlockLines(at: TextAt, kind: BlockKind): TextEdit | null {
 
 /**
  * A link the selection is in or covers, or the words a new link would hold. A link over words with different marks
- * is written as one link each, side by side with only spaces between them: `tokens` holds all of them.
+ * is written as one link each where one label will not read back, touching: `tokens` holds all of them.
  */
 export type LinkAt = { kind: 'link'; tokens: LinkToken[]; line: number } | { kind: 'words'; from: number; to: number } | null;
 
@@ -491,7 +491,7 @@ export function linkAt({ text, start, end, plainAs }: TextAt, pages: RichPages):
       a.newTab === b.newTab &&
       a.rel.join() === b.rel.join() &&
       counted(a) === counted(b) &&
-      !gap.trim() &&
+      !gap &&
       marks(a) !== marks(b);
     let a = i;
     let b = i;

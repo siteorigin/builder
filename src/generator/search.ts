@@ -189,6 +189,7 @@ function treeLines(state: ProjectState, tree: NodeTree, leave: Leave = {}): Set<
     if (
       c.kind !== 'text' ||
       c.custom ||
+      c.standby ||
       hidden.has(c.nodeId) ||
       tableWord(c) ||
       (leave.rows && c.computed) ||

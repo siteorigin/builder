@@ -279,6 +279,71 @@ try {
     assert.equal(await win.getByLabel('Preview width in pixels').inputValue(), '390', 'the canvas is at phone width')
   );
 
+  step('Project health measures one entry at its own address, a draft too, and shows its element on that entry (#6369)');
+  const long = 'Supercalifragilisticexpialidociousantidisestablishmentarianismfloccinaucinihilipilification';
+  await apply(
+    [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', singularName: 'Post', route: '/journal/' },
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_short',
+        title: 'Short',
+        slug: 'short',
+        publishedAt: '2026-01-02',
+        draft: false
+      },
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_long', title: 'Long', slug: 'long' }
+    ],
+    'Add a journal'
+  );
+  const template = { kind: 'template', id: 'journal' };
+  const [{ nodeId: band }] = await apply([{ type: 'node.insert', owner: template, primitive: 'container' }], 'Insert band');
+  // The entry's own title, on one line: past the edge of a phone for the long one alone.
+  const [{ nodeId: line }] = await apply(
+    [{ type: 'node.insert', owner: template, parentId: band, primitive: 'paragraph', text: 'Title' }],
+    'Insert title line'
+  );
+  await apply(
+    [
+      { type: 'node.setBinding', owner: template, nodeId: line, field: 'text', binding: { $entry: 'title' } },
+      { type: 'node.setStyle', owner: template, nodeId: line, scope: 'base', property: 'whiteSpace', value: 'nowrap' },
+      { type: 'entry.update', collectionId: 'journal', entryId: 'en_long', title: long }
+    ],
+    'Bind the title'
+  );
+  await win.locator('.status-bar button.problems').click();
+  await responsive.waitFor();
+  const checkEntry = async (id, name) => {
+    await responsive.locator('select').selectOption(id);
+    await responsive.getByRole('button', { name: /^Check (responsive layout|again)$/ }).click();
+    await eventually(
+      async () => assert.ok((await responsive.locator('.health-note').allTextContents()).some((t) => t.includes(`Checked the “${name}`))),
+      120000,
+      250
+    );
+    const rows = await responsive.locator('.health-row').allTextContents();
+    assert.ok(!rows.some((t) => t.startsWith('Couldn’t')), `${id} was measured at every width: ${JSON.stringify(rows)}`);
+    return rows;
+  };
+  const short = await checkEntry('en_short', 'Short');
+  assert.ok(!short.some((t) => t.includes('Supercali')), `the short entry is its own page: ${JSON.stringify(short)}`);
+  const lengthy = await checkEntry('en_long', 'Supercali');
+  assert.ok(
+    lengthy.some((t) => t.includes('Supercali')),
+    `the long title is found: ${JSON.stringify(lengthy)}`
+  );
+  await responsive.locator('.health-row', { hasText: 'Supercali' }).getByRole('button', { name: 'Show on page' }).first().click();
+  await health.waitFor({ state: 'detached' });
+  await eventually(async () =>
+    assert.deepEqual(
+      JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.owner,
+      template,
+      'the element is selected in the layout'
+    )
+  );
+  assert.equal(await win.getByLabel('Preview width in pixels').inputValue(), '390', 'at phone width');
+
   step('fixed through the references it gave, the page reports nothing again');
   const fix = (f, property) => ({
     type: 'node.setStyle',

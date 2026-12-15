@@ -327,7 +327,7 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     await page.evaluate(
       `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: undefined, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }))`
     );
-    for (const label of ALL) await refused(label, 'Locked in Content mode');
+    for (const label of ALL) await refused(label, 'Design locked');
     expect(errors).toEqual([]);
   });
 

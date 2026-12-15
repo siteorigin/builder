@@ -66,8 +66,12 @@ function chordKey(k: Pick<ShortcutChord, 'key' | 'code' | 'shift'>): string | nu
   return /\p{L}/u.test(k.key) && !/[\x00-\x7f]/.test(k.key) ? (place[1] ?? place[2]) : null;
 }
 
-/** Whether exactly the platform's primary modifier is held: Command on a Mac, Ctrl elsewhere, never both. */
-const primaryOnly = (k: Pick<ShortcutChord, 'meta' | 'ctrl'>, mac: boolean) => (mac ? k.meta && !k.ctrl : k.ctrl && !k.meta);
+/**
+ * Whether exactly the platform's command modifier is held: Command on a Mac, Ctrl elsewhere, never both. Every command
+ * key asks this rather than for either one: a Mac's Control keys are its text fields' own (Control-E goes to the end of
+ * the line, Control-K deletes to it).
+ */
+export const hasCommandModifier = (k: Pick<ShortcutChord, 'meta' | 'ctrl'>, mac: boolean) => (mac ? k.meta && !k.ctrl : k.ctrl && !k.meta);
 
 /**
  * Whether a key press is the binding on this platform (`mac`): Command there and Ctrl elsewhere, alone; Shift held
@@ -76,7 +80,7 @@ const primaryOnly = (k: Pick<ShortcutChord, 'meta' | 'ctrl'>, mac: boolean) => (
  */
 export function matchesShortcut(k: ShortcutChord, binding: string, mac: boolean): boolean {
   const b = parse(binding);
-  if (!b || !primaryOnly(k, mac) || k.alt || k.shift !== b.shift) return false;
+  if (!b || !hasCommandModifier(k, mac) || k.alt || k.shift !== b.shift) return false;
   return chordKey(k) === b.key;
 }
 
@@ -135,7 +139,7 @@ const OTHER_KEYS: Record<string, string> = {
 export function recordShortcut(k: ShortcutChord, mac: boolean): { binding: string } | { problem: string } | null {
   if (['Meta', 'Control', 'Shift', 'Alt', 'AltGraph', 'OS', 'CapsLock', 'Fn'].includes(k.key)) return null;
   const usage = `Use ${mac ? 'Command (⌘)' : 'Ctrl'} with a letter or a number, with or without Shift.`;
-  if (!primaryOnly(k, mac) || k.alt) return { problem: usage };
+  if (!hasCommandModifier(k, mac) || k.alt) return { problem: usage };
   const key = chordKey(k);
   if (key) return { binding: write({ shift: k.shift, key }) };
   // With Shift held, macOS reports the backslash key as "|".

@@ -17,6 +17,7 @@ import type {
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { collectionHasBody } from '@shared/collections';
+import type { LinksHome } from '@shared/source-links';
 import { csvLink, type SourceTable } from '@shared/csv-source';
 import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
 import { notionDataSourceId } from '@shared/notion-source';
@@ -758,14 +759,50 @@ function syncChanges(name: string, r: Extract<SourceSyncResult, { ok: true }>): 
 /**
  * Detaching collection `collectionId` from its source: its entries become local ones, edited here and left alone by
  * any sync, and the source's settings (and converter) go with it, so nothing claims the collection. One undoable step.
+ * With `bringLinksHome`, its links to articles the project has go to their entries (#6187, shared/source-links.ts).
  */
-export function detachOps(state: ProjectState, collectionId: string): EditOperation[] {
+export function detachOps(state: ProjectState, collectionId: string, bringLinksHome = false): EditOperation[] {
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const source = sourceOfCollection(state, collectionId);
   const ops: EditOperation[] = [];
-  if (c?.settings.sourceId !== undefined) ops.push({ type: 'collection.update', collectionId, sourceId: null } as EditOperation);
+  if (c?.settings.sourceId !== undefined)
+    ops.push({
+      type: 'collection.update',
+      collectionId,
+      sourceId: null,
+      ...(bringLinksHome ? { bringLinksHome: true } : {})
+    } as EditOperation);
   if (source) ops.push({ type: 'source.remove', sourceId: source.id });
   return ops;
+}
+
+/** How many of the addresses left behind the question to detach names, and how much of each. */
+const LEFT_NAMED = 3;
+const LEFT_ADDRESS_LENGTH = 90;
+
+/**
+ * What detaching a collection does with its links to the source's own site (#6187), for the question that asks: the box
+ * that brings home those to articles the project has, and the line that names the addresses nothing here can stand in for.
+ */
+export function detachLinks({ links, left }: Pick<LinksHome, 'links' | 'left'>): { bring?: string; left?: string } {
+  const urls = [...new Set(left.map((l) => l.url))];
+  const more = urls.length - LEFT_NAMED;
+  const named = urls.slice(0, LEFT_NAMED).map((u) => (u.length > LEFT_ADDRESS_LENGTH ? `${u.slice(0, LEFT_ADDRESS_LENGTH - 1)}…` : u));
+  return {
+    ...(links
+      ? {
+          bring:
+            links === 1
+              ? 'Change 1 link to an article on the source’s site to go to its entry here'
+              : `Change ${links} links to articles on the source’s site to go to their entries here`
+        }
+      : {}),
+    ...(urls.length
+      ? {
+          left: `${left.length === 1 ? '1 link goes' : `${left.length} links go`} to something on the source’s site that this project does not have, and will stop working if that site is shut down: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Project health lists each entry with one.`
+        }
+      : {})
+  };
 }
 
 /** Why the kind is fixed once connected. Detaching keeps the entries, and a collection with entries cannot connect again, so detaching is no way to switch kinds. */

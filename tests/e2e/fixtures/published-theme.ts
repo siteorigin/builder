@@ -1,7 +1,7 @@
 /**
  * A shipped theme's published release as a theme file (.sopack), for the packaged smoke (tests/e2e/packaged.mjs, #5017):
  * no theme comes with the app, so the smoke installs Foundation from a file the way a person would. The committed
- * release (`resources/packs/<id>/`) is builder-themes' published one, `pack.sig` included, byte for byte (#5064), so
+ * release (`resources/packs/<id>/`) is studio-themes' published one, `pack.sig` included, byte for byte (#5064), so
  * its signed manifest and the files that manifest lists make the archive: signed with the production release key, which
  * is the only key the packaged app trusts. The ZIP itself is written here, so its bytes (and SHA-256) are not the
  * published archive's; what the app checks, the signature over the manifest and every file against it, is the same.

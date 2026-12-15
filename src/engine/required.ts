@@ -12,6 +12,7 @@ import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredHint, req
 import { conditionKey, conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
+import { unusedProps } from './unused-props';
 
 export interface RequiredProblem {
   /** Stable across two reads of the same project, so a batch can tell a problem it made from one that was there. */
@@ -238,10 +239,12 @@ export function madeRequiredBy(
   if (!now) return false;
   if (!was) return true;
   if (revealedByRule(before, after, was, now, at)) return true;
-  if (was.definitionId !== now.definitionId || !changed.has(now.definitionId)) return false;
   const schema = Object.hasOwn(after.components, now.definitionId) ? after.components[now.definitionId].properties[at.prop] : undefined;
   const prevDef = Object.hasOwn(before.components, was.definitionId) ? before.components[was.definitionId] : undefined;
   const prev = prevDef?.properties[at.prop];
+  // One the design did not show (#6508), where no value was asked for, is asked for one again once something shows it.
+  const again = unusedProps(before, prevDef).includes(at.prop);
+  if (was.definitionId !== now.definitionId || (!again && !changed.has(now.definitionId))) return false;
   // A value of another type before is not one that was empty under this rule (a picture is no text).
   const typeAt = (s: PropSchema | undefined) =>
     at.field === undefined
@@ -263,7 +266,8 @@ export function madeRequiredBy(
   if (shown.some(isBinding)) return false;
   // Empty already before the change (or maybe so), judged by the rule it now has.
   const head = `${d.owner.kind}|${d.owner.id}|${d.nodeId}|${at.prop}|`;
-  return shown.some((v) => requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site));
+  const asked = again && at.field === undefined ? { ...schema, required: true as const } : schema;
+  return shown.some((v) => requiredValueProblems(asked, v, '').some((p) => head + p.key === d.site));
 }
 
 /**
@@ -314,6 +318,7 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
   // What the placement's property rules decide (#4531), worked out once it has one.
   let rules: PropRuleState | undefined;
   const ruled = () => (rules ??= propRuleState(def, { props: n.props, variants: n.variants }));
+  let unused: readonly string[] | undefined;
   for (const [k, s] of Object.entries(def.properties ?? {})) {
     if (!s || typeof s !== 'object') continue;
     const byRule = requiredRules(s) ? ruleRequirement(def, ruled(), k) : null;
@@ -334,6 +339,8 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
       v = empty.length ? empty[0] : possible[0];
       varies = empty.length > 0 && empty.length < possible.length;
     }
+    // Nothing is missing from the site where the design does not show the property (#6508).
+    if ((unused ??= unusedProps(state, def)).includes(k)) continue;
     const key = `${owner.kind}|${owner.id}|${n.id}|${k}`;
     if (isBinding(v)) {
       // One a rule requires is said wherever its binding may pass nothing (#4531): the design around it decides, so

@@ -4770,7 +4770,11 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(normalizeRichText(written, after, 'Body', undefined, { article: true })).toEqual(first.body);
     expect(articleLinks(after).link(linkToTarget(spans(first.body)[0].link!, after.pages), false, [])).toEqual(link);
     for (const query of ['x=1', '?x#y', 5]) expect(() => normalizeLink({ ...link, query }, after, 'Link')).toThrow(/query/);
-    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
+    // A section after the query is the entry's (#6187); what could name no section leaves no entry named.
+    expect(normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toEqual([
+      { type: 'p', spans: [{ text: 'b', link: { type: 'entry', target: intake.id, query: '?x', anchor: 'y' } }] }
+    ]);
+    expect(() => normalizeRichText(`[b](entry:${intake.id}?x#2y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
 
     expect(siteHref(after, '/', `/blog/café/${link.query}`)).toBe(`./blog/caf%C3%A9/${link.query}`);
     expect(siteHref({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } }, '/', `/blog/café/${link.query}`)).toBe(
@@ -7299,6 +7303,140 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         true,
         ['Its text was longer than a page holds, so it ends after 8 of its 509 paragraphs.']
       ]);
+    });
+
+    describe('a page’s one picture, shaped for its place in the page (#6291)', () => {
+      /** Commits as `commit` does, each picture as wide and tall as `sizes` says by its file's name (landscape otherwise). */
+      const commitSized = (state: ProjectState, source: ParsedSource, sizes: Record<string, [number, number]> = {}) => {
+        const plan = selectPlan(planPostImport(state, source, '2026-12-15'), 'skip');
+        expect(plan.problems).toEqual([]);
+        const assets = plan.media.map((m) => {
+          const [width, height] = Object.entries(sizes).find(([name]) => m.path?.endsWith(name))?.[1] ?? [1536, 1024];
+          return {
+            id: `a_img${pictures}`,
+            name: m.key,
+            file: `static/assets/img${pictures}-1a2b3c4d.jpg`,
+            mime: 'image/jpeg',
+            bytes: 10,
+            hash: `h${pictures++}`,
+            kind: 'image' as const,
+            width,
+            height,
+            createdAt: '2026-01-01T00:00:00.000Z'
+          };
+        });
+        const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
+        const checked = planOperations(plan, ids, assets).map((op) => {
+          const v = validateOperation(op);
+          expect(v).toMatchObject({ ok: true });
+          return (v as { op: EditOperation }).op;
+        });
+        return { plan, after: applyOperations(state, checked).state };
+      };
+      /** Each gallery of the page at `route`, by its node's name, with the styles it was given. */
+      const galleriesOf = (state: ProjectState, route: string) => {
+        const p = at(state, route)!;
+        return p.rootIds.flatMap((id) => {
+          const n = p.nodes[id];
+          return n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery'
+            ? [{ id, overrides: n.overrides ?? {} }]
+            : [];
+        });
+      };
+      const img = (f: string, caption = '') =>
+        caption
+          ? `<figure><img src="${upload(f)}" alt="${f}"><figcaption>${caption}</figcaption></figure>`
+          : `<img src="${upload(f)}" alt="${f}">`;
+      const STORY_PAGES = [
+        // Opening the page: the lead.
+        page(
+          30,
+          live('Kiln', 'kiln', 'https://old.example/kiln/'),
+          `${img('lead.jpg', 'Day three')}<p>Five days.</p><h2>Join</h2><p>Bring gloves.</p>`
+        ),
+        // Under a part's text, which goes on after it without a new heading: in the story.
+        page(
+          31,
+          live('Classes', 'classes', 'https://old.example/classes/'),
+          `<h2>Learn</h2><p>Six seats.</p>${img('story.jpg', 'The workroom')}<p>Pull a cylinder.</p>`
+        ),
+        // Closing a part, before the next heading: supporting it.
+        page(
+          32,
+          live('News', 'news', 'https://old.example/news/'),
+          `<p>Morning edition.</p>${img('support.jpg', 'The press')}<h2>From the desk</h2><p>Ferries.</p>`
+        ),
+        // A portrait in the story.
+        page(
+          33,
+          live('Stay', 'stay', 'https://old.example/stay/'),
+          `<h2>A season</h2><p>Four weeks.</p>${img('tall.jpg', 'At the wheel')}<p>Lodging.</p>`
+        ),
+        // Two pictures are a gallery, as the design shows one.
+        page(
+          34,
+          live('Shelves', 'shelves', 'https://old.example/shelves/'),
+          `<p>Pieces.</p>${img('one.jpg')}${img('two.jpg')}<p>Visit.</p>`
+        )
+      ];
+      const FILES = ['lead.jpg', 'story.jpg', 'support.jpg', 'tall.jpg', 'one.jpg', 'two.jpg'];
+
+      it('gives a lead, a story, a supporting and a portrait picture each their own shape, and a gallery of two none', async () => {
+        const s = site();
+        const { after } = commitSized(s, await read(withUploads(wxr(STORY_PAGES), FILES), s), { 'tall.jpg': [1024, 1280] });
+        const styles = (route: string) => galleriesOf(after, route).map((g) => g.overrides);
+        // One column, a wide band from tablets up: the lead's a little taller than a story picture's.
+        expect(styles('/kiln/')).toEqual([
+          { grid: { base: { columns: 1 } }, image: { tablet: { aspectRatio: '16/9' }, desktop: { aspectRatio: '16/9' } } }
+        ]);
+        expect(styles('/classes/')).toEqual([
+          { grid: { base: { columns: 1 } }, image: { tablet: { aspectRatio: '16/9' }, desktop: { aspectRatio: '2/1' } } }
+        ]);
+        // Half the measure from tablets up, each width its own shape: the tablet's stops where the desktop's starts.
+        expect(styles('/news/')).toEqual([
+          {
+            grid: { base: { columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 } },
+            image: { tablet: { aspectRatio: '3/2' }, desktop: { aspectRatio: '16/9' } }
+          }
+        ]);
+        // Upright at every width, phones too, never cut into a band.
+        expect(styles('/stay/')).toEqual([
+          { grid: { base: { columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 } }, image: { base: { aspectRatio: '4/5' } } }
+        ]);
+        expect(styles('/shelves/')).toEqual([{}]);
+        expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+      });
+
+      it('names each gallery once across the project, so no page’s picture takes another’s shape', async () => {
+        const s = site();
+        const { after } = commitSized(s, await read(withUploads(wxr(STORY_PAGES), FILES), s));
+        const names = ['/kiln/', '/classes/', '/news/', '/stay/', '/shelves/'].flatMap((r) => galleriesOf(after, r).map((g) => g.id));
+        expect(names).toEqual(['n_wpgallery1', 'n_wpgallery2', 'n_wpgallery3', 'n_wpgallery4', 'n_wpgallery5']);
+        // Each page's styles go to its own gallery, as the site's stylesheets write them by name.
+        expect(galleriesOf(after, '/kiln/')[0].overrides).not.toEqual(galleriesOf(after, '/news/')[0].overrides);
+        // A later import's galleries are named on from the project's.
+        const more = withUploads(
+          wxr([page(40, live('Later', 'later', 'https://old.example/later/'), `<p>A.</p>${img('late.jpg', 'Late')}<p>B.</p>`)]),
+          ['late.jpg']
+        );
+        const { after: later } = commitSized(after, await read(more, after));
+        expect(galleriesOf(later, '/later/').map((g) => g.id)).toEqual(['n_wpgallery6']);
+      });
+
+      it('in a design whose gallery can’t take its pictures’ shape, still gives the picture its columns', async () => {
+        const s = site();
+        const def = catalogueComponent(s, 'media.gallery')!;
+        const parts = def.parts!;
+        s.components[def.id] = {
+          ...def,
+          parts: { ...parts, image: { ...parts.image, styleControls: parts.image.styleControls!.filter((c) => c !== 'aspectRatio') } }
+        };
+        const { after } = commitSized(s, await read(withUploads(wxr(STORY_PAGES), FILES), s));
+        expect(galleriesOf(after, '/news/').map((g) => g.overrides)).toEqual([
+          { grid: { base: { columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 2 } } }
+        ]);
+        expect(galleriesOf(after, '/kiln/').map((g) => g.overrides)).toEqual([{ grid: { base: { columns: 1 } } }]);
+      });
     });
   });
 });

@@ -6,10 +6,16 @@
 /** The window event a Section listens to. */
 export const OPEN_SECTION_EVENT = 'inspector-open-section';
 
+/** The new item a section is opened to start, and which request for it this is. */
+export type SectionAdd = { value: string; request: number };
+
 /**
  * Open (and scroll to) a collapsible Section by its id. `scroll: false` only opens it; `focus`, a selector
- * inside it, names the control to scroll to and focus instead of the section's heading.
+ * inside it, names the control to scroll to and focus instead of the section's heading. `add` starts a new item in it
+ * (a redirect, from that old address), once for each `request` however often the section is asked to open for it.
  */
-export function openSection(id: string, opts: { scroll?: boolean; focus?: string } = {}) {
-  window.dispatchEvent(new CustomEvent(OPEN_SECTION_EVENT, { detail: { id, scroll: opts.scroll ?? true, focus: opts.focus } }));
+export function openSection(id: string, opts: { scroll?: boolean; focus?: string; add?: SectionAdd } = {}) {
+  window.dispatchEvent(
+    new CustomEvent(OPEN_SECTION_EVENT, { detail: { id, scroll: opts.scroll ?? true, focus: opts.focus, add: opts.add } })
+  );
 }

@@ -3,22 +3,26 @@
  * file (with a companion dark file, #5372) or a saved Figma variables export (#5375, where they pick a collection, its
  * mode, and a mode for the dark palette); its colors, font families, spacing and corner sizes and typography are read
  * (shared/dtcg.ts, shared/figma-variables.ts), and the dialog reviews what they change here, as saved styles do, with
- * every token of the file left out and why. Applying is one change (`token.applyPreset`), so one Undo puts the site's
- * styles back.
+ * every token of the file left out and why. A token an earlier file brought with another value is asked about: it comes
+ * in as a separate style unless the author has it update the one here (TokenImportMatches.tsx, #5915). Applying is one
+ * change (`token.applyPreset`), so one Undo puts the site's styles back.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot } from '@shared/dtcg';
+import type { PresetUpdates } from '@engine/style-preset';
+import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot, withTokenOrigins } from '@shared/dtcg';
 import { figmaChoice, importFigmaVariables, type FigmaChoice, type FigmaVariables } from '@shared/figma-variables';
 import { readTokenSource } from '@shared/token-file';
 import { colorSchemeMode } from '@shared/color-scheme';
 import { siteTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
+import { tokenUsageQuery } from '../lib/project-worker/queries/token-uses';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Disclosure, Facts, Modal } from '../components/ui';
 import { LeftOut, PlanReview, leftOutSentence, planHeadline, type FileLeftOut } from './PresetReview';
+import { TokenImportMatches } from './TokenImportMatches';
 import './PersonalStyles.css';
 
 interface Chosen {
@@ -28,6 +32,8 @@ interface Chosen {
   bytes: number;
   /** Counts the files chosen, so choosing the same file again reviews it afresh. */
   n: number;
+  /** Its own turn in that count, kept as a dark file comes and goes beside it. */
+  main: number;
   /** A companion file of the dark mode's colors, by the same token paths (#5372). */
   dark?: { name: string; text: string };
 }
@@ -96,25 +102,46 @@ function TokenImportDialog({
       : { error: 'The file has no variable collections to import.' };
   }, [source, file.dark, collectionId, modeId, darkModeId, themeId, release, packs, overrides, darkMode]);
   const parsed = 'error' in read ? null : read;
+  // Each style keeps where in the file it comes from, so a later file's value for it is matched to it there.
+  const collectionName = figma?.collections.find((c) => c.id === collectionId)?.name;
+  const styles = useMemo(
+    () =>
+      parsed &&
+      withTokenOrigins(
+        parsed,
+        collectionName === undefined ? { kind: 'dtcg', file: file.name } : { kind: 'figma', collection: collectionName, file: file.name }
+      ),
+    [parsed, file.name, collectionName]
+  );
+  // The styles here the author has the file update, for this file, collection and mode: another starts with none.
+  const choosingFor = JSON.stringify([file.main, collectionId ?? null, modeId ?? null]);
+  const [updates, setUpdates] = useState<{ of: string; to: PresetUpdates }>({ of: choosingFor, to: {} });
+  const update = updates.of === choosingFor ? updates.to : {};
   // Everything the styles reviewed were read from: an answer to another file or pick is not this one's.
-  const asked = JSON.stringify([file.n, themeId, packs, collectionId ?? null, modeId ?? null, darkModeId]);
+  const asked = JSON.stringify([file.n, themeId, packs, collectionId ?? null, modeId ?? null, darkModeId, update]);
   // Nothing to review when nothing of the file comes in: the dialog says that instead.
-  const [answer, retry] = useProjectAnswer(reviewStylePreset, parsed?.mapped.length ? { styles: parsed.styles } : null, asked, shown);
-  const current = !!parsed && !!answer && answer.key === asked && sameProject(answer.of, shown);
-  const plan = current && answer.value ? answer.value : null;
-  const failure = current && answer.failed ? answer.failed : null;
-  const revision = current ? answer.of.revision : undefined;
+  const [answer, retry] = useProjectAnswer(reviewStylePreset, styles && parsed?.mapped.length ? { styles, update } : null, asked, shown);
+  // The review of these very styles and project stays while a choice in it is worked out again, so the author keeps their
+  // place in it; only the answer to all that is asked now can be applied.
+  const held = !!styles && !!answer && answer.input.styles === styles && sameProject(answer.of, shown) ? answer : null;
+  const current = held?.key === asked;
+  const plan = held?.value ?? null;
+  const failure = (current && held?.failed) || null;
+  const revision = current ? held?.of.revision : undefined;
+  const [uses] = useProjectAnswer(tokenUsageQuery, plan?.matches.length ? undefined : null, 'uses', shown);
+  const usage = uses && sameProject(uses.of, shown) ? (uses.value ?? 'failed') : null;
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
   // The file's path for each style it brings, so a style this site refuses is said by the token's name too.
   const paths = useMemo(() => new Map(parsed?.mapped.map((m) => [m.id, m.path]) ?? []), [parsed]);
   const what = figma ? 'Figma variables' : 'Design tokens';
   const apply = async () => {
-    if (!answer || !current || !plan?.changed || revision === undefined) return;
+    if (!held || !current || !plan?.changed || revision === undefined) return;
     setBusy(true);
-    // The styles the review was worked out for, at the revision it read.
+    // The styles the review was worked out for, at the revision it read, with each update it shows.
+    const to = Object.fromEntries(plan.matches.flatMap((m) => (m.to ? [[m.id, m.to]] : [])));
     const r = await commitOps(
-      [{ type: 'token.applyPreset', styles: answer.input.styles }],
+      [{ type: 'token.applyPreset', styles: held.input.styles, ...(Object.keys(to).length ? { update: to } : {}) }],
       `Import ${figma ? 'Figma variables' : 'design tokens'} from ${file.name}`,
       undefined,
       revision
@@ -147,7 +174,7 @@ function TokenImportDialog({
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!plan?.changed || busy || choosing || readOnly || aiBusy}
+        disabled={!current || !plan?.changed || busy || choosing || readOnly || aiBusy}
         onClick={() => void apply()}
         data-token-import-apply
       >
@@ -237,6 +264,17 @@ function TokenImportDialog({
             pathOf={(id) => paths.get(id)}
             missingDark={missingDark}
             leftOut={leftOut}
+            decisions={
+              plan.matches.length > 0 && (
+                <TokenImportMatches
+                  matches={plan.matches}
+                  chosen={current ? Object.fromEntries(plan.matches.flatMap((m) => (m.to ? [[m.id, m.to]] : []))) : update}
+                  usage={usage}
+                  disabled={busy}
+                  onChoose={(to) => setUpdates({ of: choosingFor, to })}
+                />
+              )
+            }
             palettes={figma ? { main: modeName(modeId), dark: modeName(darkModeId) } : undefined}
             footnote={
               <p className="ps-hint">
@@ -385,7 +423,7 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
       if (r.message) toast(r.message, 'error');
       return;
     }
-    setFile((f) => ({ name: r.name, text: r.text, bytes: r.bytes, n: (f?.n ?? 0) + 1, dark: f?.dark }));
+    setFile((f) => ({ name: r.name, text: r.text, bytes: r.bytes, n: (f?.n ?? 0) + 1, main: (f?.n ?? 0) + 1, dark: f?.dark }));
   };
   const chooseDark = async () => {
     const mine = ++turn.current;
@@ -436,8 +474,8 @@ export function TokenImport({ state, say, disabled }: { state: ProjectState; say
           choosing={choosing}
           onChoose={() => void choose()}
           onChooseDark={() => void chooseDark()}
-          onRemoveDark={() => setFile((f) => (f ? { name: f.name, text: f.text, bytes: f.bytes, n: f.n + 1 } : f))}
-          onDropDark={() => setFile((f) => (f?.dark ? { name: f.name, text: f.text, bytes: f.bytes, n: f.n } : f))}
+          onRemoveDark={() => setFile((f) => (f ? { ...f, n: f.n + 1, dark: undefined } : f))}
+          onDropDark={() => setFile((f) => (f?.dark ? { ...f, dark: undefined } : f))}
           onClose={close}
         />
       )}

@@ -105,10 +105,16 @@ async function chooseTerm(label) {
   if (await visible(nav)) await nav.first().click();
   else if (await visible(inMain)) await inMain.first().click();
   else {
-    const select = win.locator('.posts-category, .entry-list-category').first();
-    const value = await select.evaluate((el, l) => [...el.options].find((o) => o.textContent.trim().startsWith(l))?.value, label);
-    if (!value) throw new Error(`no category or tag named ${label}`);
-    await select.selectOption(value);
+    // One menu for each grouping: the one that has the term.
+    let chosen = false;
+    for (const select of await win.locator('.posts-category, .entry-list-category').all()) {
+      const value = await select.evaluate((el, l) => [...el.options].find((o) => o.textContent.trim().startsWith(l))?.value, label);
+      if (!value) continue;
+      await select.selectOption(value);
+      chosen = true;
+      break;
+    }
+    if (!chosen) throw new Error(`no category or tag named ${label}`);
   }
   await pause(500);
 }
@@ -118,10 +124,10 @@ async function clearScope() {
     if (await input.isVisible().catch(() => false)) await input.fill('');
   // The sidebar's Any rows where it shows its scopes; else every removable token in the main list.
   for (const any of [side.locator('[data-scope-status="all"]'), side.locator('[data-scope-term=""]')])
-    if (await visible(any)) await any.first().click();
+    if (await visible(any)) for (const row of await any.all()) await row.click();
   for (let i = 0; i < 3 && (await visible(main.locator('.entry-list-token'))); i++) await main.locator('.entry-list-token').first().click();
-  const select = win.locator('.posts-category, .entry-list-category').first();
-  if (await visible(select)) await select.selectOption('');
+  for (const select of await win.locator('.posts-category, .entry-list-category').all())
+    if (await visible(select)) await select.selectOption('');
   await pause(400);
 }
 /** The titles the main list shows now, in order. */

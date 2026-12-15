@@ -1,7 +1,7 @@
 /**
  * Dropping something new from Insert onto a page on the canvas: which lists on the page can take it, and, as the
  * pointer moves, the list and the gap it points at. Geometry is in page pixels, as the preview measures it. Sections go
- * between the page's sections; elements (and components made from one) go into a container or a placed component's
+ * between the page's sections, or into an empty slot on its placeholder (#6417); elements (and components made from one) go into a container or a placed component's
  * slot, or between sections in a new Section of their own.
  */
 import { RESPONSIVE_SCOPES } from '@shared/responsive-scopes';
@@ -13,7 +13,7 @@ import { childLists, findParent, subtreeIds } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, refusalText, validateState, type Diagnostic } from '@pipeline/validate';
 import type { InsertSpec } from '@shared/insert-search';
 import { dropAt, dropReaches, gapLine, moveIndex, shownOrder, type Box } from './reorder';
-import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
+import { closedSection, whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { treeFor } from '@shared/model';
 import { shownSlots } from '@shared/slot-target';
 import { themeCatalogueComponent } from '@engine/insert-role';
@@ -286,7 +286,28 @@ const within = (b: Box, x: number, y: number, edge: number, sideways = false, em
 };
 
 /**
- * Where a drop at (x, y) goes. A section goes in the page's top level. An element goes in the innermost list whose box
+ * The lists a new section can go into, of those on the page (see dropListSpecs): the page's top level, and every empty
+ * slot, found by its placeholder even where its component shows that slot alone, so the rest of the component is never
+ * taken for it (#6417).
+ */
+const sectionSpecs = (specs: ListSpec[]): ListSpec[] =>
+  specs.flatMap((l) =>
+    l.parentId === null ? [l] : l.slot !== undefined && !l.childIds.length && !l.refused ? [{ ...l, byPlaceholder: true }] : []
+  );
+
+/** Those lists with their measures. A slot's box is only what the page shows of its placeholder, inside the top-level
+ *  section holding it (`roots`): made bigger, as for an element (see measuredLists), or cut off by that section, it
+ *  would reach over the gap below, where a section goes between sections. */
+const sectionLists = (specs: ListSpec[], measured: Map<string, Measured | null>, how: string, roots: Map<string, string>): DropList[] =>
+  measuredBoxes(specs, measured, how).flatMap((l) => {
+    if (l.parentId === null) return [l];
+    const box = l.core && clip(l.core, measured.get(roots.get(l.parentId) ?? '') ?? null);
+    return box && box.width > 0 && box.height > 0 ? [{ ...l, core: box, box }] : [];
+  });
+
+/**
+ * Where a drop at (x, y) goes. A section goes in the page's top level, or into an empty slot where the pointer is on its
+ * placeholder, more than `edge` from its top and bottom. An element goes in the innermost list whose box
  * holds the pointer, more than `edge` from its top and bottom: near an edge it goes beside that container instead, and
  * outside every container, between the page's sections. `own` is the new node's CSS order (see insertIndex).
  */
@@ -308,7 +329,7 @@ function listAt(lists: DropList[], role: InsertRole, x: number, y: number, edge:
   const hit =
     role === 'element'
       ? lists.filter((l) => l.box && within(l.box, x, y, l.byPlaceholder ? 0 : edge, l.sideways, !l.children.some(Boolean)))
-      : [];
+      : lists.filter((l) => l.box && l.byPlaceholder && !l.childIds.length && within(l.box, x, y, edge));
   // A slot's surface made bigger than what the page shows of its placeholder (see measuredLists) gives way, there, to
   // what the page shows beside it (a filled slot, a container, the next section): only what holds the placeholder
   // stays behind it.
@@ -429,6 +450,14 @@ export interface InsertAim {
   line: Box | null;
   outline: Box | null;
   where: Where;
+  /** The section under the pointer, and why the drop lands outside it: one with no place for anything new (#6365). */
+  closed?: Closed;
+}
+
+/** A section an element is aimed inside that takes nothing new, with its box in page pixels. */
+export interface Closed {
+  box: Box;
+  why: string;
 }
 
 /**
@@ -439,7 +468,8 @@ export interface InsertAim {
  * project takes it in a list (`ops` there, the change the drop would make) is tried once per list, on a copy, against
  * the problems the project already has. `how` says how to put it where a drop can't reach (see dropListSpecs).
  * `surfaces` are the empty slots of components that show several, as the drag draws them while it runs: each one's box
- * (at least SLOT_DROP_MIN each way, see measuredLists) and label, less those the project would refuse it in.
+ * (at least SLOT_DROP_MIN each way, see measuredLists) and label, less those the project would refuse it in. For a
+ * section, they are every empty slot, as its placeholder shows (see sectionLists).
  */
 export function insertDestination(
   state: ProjectState,
@@ -449,8 +479,12 @@ export function insertDestination(
   ops: (at: InsertAt) => EditOperation[],
   how = BY_CLICK
 ) {
-  const specs = dropListSpecs(state, owner, how);
-  const lists = (measured: Map<string, Measured | null>) => measuredLists(specs, measured, how);
+  const all = dropListSpecs(state, owner, how);
+  const specs = role === 'element' ? all : sectionSpecs(all);
+  const tree = treeFor(state, owner);
+  const roots = new Map(tree?.rootIds.flatMap((r) => subtreeIds(tree, r).map((id) => [id, r] as const)));
+  const lists = (measured: Map<string, Measured | null>) =>
+    role === 'element' ? measuredLists(specs, measured, how) : sectionLists(specs, measured, how, roots);
   const checked = new Map<string, string | null>();
   let problems: Diagnostic[] | null = null;
   const refusal = (at: InsertAt) => {
@@ -461,6 +495,14 @@ export function insertDestination(
         dropRefusal(state, ops(at), () => (problems ??= savingProblems(state)))
       );
     return checked.get(key) ?? null;
+  };
+  // Near a section's top or bottom edge the drop is aimed between sections, as it lands; and where two sections overlap,
+  // or one shows more than once, the pointer is not plainly on either.
+  const closedAt = (top: DropList, x: number, y: number, edge: number): Closed | null => {
+    const under = top.children.flatMap((c, i) => (c && c.width > 0 && c.height > 0 && within(c, x, y, 0) ? [i] : []));
+    const box = under.length === 1 ? top.children[under[0]]! : null;
+    const why = box && !box.many && within(box, x, y, edge) ? closedSection(state, owner, top.childIds[under[0]]) : null;
+    return why === null ? null : { box: { x: box!.x, y: box!.y, width: box!.width, height: box!.height }, why };
   };
   const aim = (lists: DropList[], x: number, y: number, scale: number): InsertAim | null => {
     const t = dropTarget(lists, role, x, y, INSERT_EDGE / scale, own);
@@ -476,27 +518,25 @@ export function insertDestination(
     const box = t.list.box;
     const outline = box && box.height * scale < 4 ? { ...box, y: box.y - 2 / scale, height: 4 / scale } : box;
     if (refused || t.index === null) return { at: null, refused, line: null, outline, where: null };
-    return { at, refused: null, line: t.line, outline, where: whereFor(state, at, role) };
+    const closed = role === 'element' && at.parentId === null ? closedAt(t.list, x, y, INSERT_EDGE / scale) : null;
+    return { at, refused: null, line: t.line, outline, where: whereFor(state, at, role), ...(closed ? { closed } : {}) };
   };
   const surfaces = (lists: DropList[]): SlotSurface[] =>
-    role !== 'element'
-      ? []
-      : lists.flatMap((l) => {
-          if (!l.byPlaceholder || !l.box || l.refused || !l.parentId || l.slot === undefined) return [];
-          if (refusal({ owner, parentId: l.parentId, slot: l.slot, index: l.childIds.length })) return [];
-          return [{ key: slotKey(l.parentId, l.slot), box: l.box, label: slotLabel(state, owner, l.parentId, l.slot) }];
-        });
+    lists.flatMap((l) => {
+      if (!l.byPlaceholder || !l.box || l.refused || !l.parentId || l.slot === undefined) return [];
+      if (refusal({ owner, parentId: l.parentId, slot: l.slot, index: l.childIds.length })) return [];
+      return [{ key: slotKey(l.parentId, l.slot), box: l.box, label: slotLabel(state, owner, l.parentId, l.slot) }];
+    });
   /**
    * An exact place Layers names (#4655), by the rules a drop on the page keeps: a section goes only between the top
-   * level's layers, an element only into a list the page can take it in (one of several slots by name, never the rest
+   * level's layers or into an empty slot, an element only into a list the page can take it in (one of several slots by name, never the rest
    * of their component), and nowhere the project would refuse it. Why not, or where it goes in words.
    */
   const place = (at: InsertAt): PlaceCheck => {
     if (at.owner.kind !== owner.kind || at.owner.id !== owner.id) return { refused: NOT_THIS_TREE };
-    if (role !== 'element' && at.parentId !== null) return { refused: SECTION_TOP };
     // Of a component that shows several slots, a place that names none of them is the rest of the component (refused).
     const list = specs.find((l) => l.parentId === at.parentId && l.slot === at.slot);
-    if (!list) return { refused: NOT_A_LIST };
+    if (!list) return { refused: role === 'element' ? NOT_A_LIST : SECTION_TOP };
     if (list.refused) return { refused: list.refused };
     const refused = refusal(at);
     return refused ? { refused } : { refused: null, where: whereFor(state, at, role) };
@@ -537,8 +577,9 @@ export function markFor(
 /** Whether a place takes it: why not, or where it goes in words (see insertDestination's `place`). */
 export type PlaceCheck = { refused: string; where?: undefined } | { refused: null; where: Where };
 
-/** Why a section dropped in Layers can't go inside a layer: as on the page, it goes between sections. */
-export const SECTION_TOP = 'A section goes between the page’s sections, not inside another layer.';
+/** Why a section dropped in Layers can't go inside a layer: as on the page, it goes between sections, or into an empty
+ *  slot. */
+export const SECTION_TOP = 'A section goes between the page’s sections or into an empty place for content, not here.';
 
 /** Why nothing new goes into a list a drop on the page can't reach either (a repeated item's template, a placement's
  *  slot its component no longer shows). */

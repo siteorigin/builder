@@ -12,29 +12,23 @@
   .np-gallery:focus {
     outline: none;
   }
-  /* The finder over the designs (GalleryFinder.tsx): one line that finds, the search taking the most room and the kind
-     of site and the theme beside it, then what scopes and orders them: On this computer, and at the line's end how many
-     designs are in sight and their order. A container too narrow for one line moves that second group down whole, to a
-     line of its own with the same two ends, never a control on its own. Each group breaks within itself only in tools
-     too narrow for the finding group even on a line of its own (below), so nothing ever runs past the pane. */
+  /* The finder over the designs: one line that finds, the search taking the spare room and the kind of site, the theme
+     and On this computer beside it, all at one height on one centre (#6388). The ways to start that are no design are
+     the host's, never here: they start something, they narrow nothing. A line too narrow for the search at its floor
+     and the filters moves the filters down together, never one alone; each breaks within itself only in tools too
+     narrow for the filters even on a line of their own (below), so nothing ever runs past the pane. */
   .np-finder {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 16px;
-  }
-  .np-finder-find {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
     gap: 8px;
-    min-width: 0;
   }
   /* Never narrower than its example words: a cut-off example teaches nothing. A line too narrow for that moves the
-     scope and order group down instead. The floor is a length, not a share of the line: a percentage counts for
-     nothing in the finding group's own width, which would then shrink under its selects and lay them over On this
-     computer rather than move that group down. Only the narrowest tools (below) let it give way to the pane. */
-  .np-finder-find > .np-search {
+     filters down instead. The floor is a length, not a share of the line, so the filters never lie over it. It grows
+     into the line's spare room, so the finding line ends on the cards' end edge at a laptop's width, up to a length
+     past which a longer field only spaces its words from the filters on a wide monitor. Only the narrowest tools
+     (below) let it give way to the pane. */
+  .np-finder > .np-search {
     flex: 1 1 14.5rem;
     min-width: 14.5rem;
     max-width: 440px;
@@ -54,43 +48,75 @@
   .np-search .input::-webkit-search-cancel-button {
     display: none;
   }
-  .np-finder-rest {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: 8px 16px;
-  }
+  /* Right over the designs, their heading: how many are in sight on the cards' start edge, their order on their end
+     edge, so the line has something at both edges and neither moves as the designs are narrowed (the count and the
+     order each keep their widest width). */
   .np-finder-order {
-    display: flex;
-    flex: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
-    margin-inline-start: auto;
+    column-gap: 16px;
+    min-height: 30px;
   }
-  /* It gives way only when the line has no room for it beside the rest, as with a long theme name in a button. */
-  .np-finder-rest > .np-other-starts {
-    flex: 0 1 auto;
+  .np-finder-order > .np-gallery-count {
+    grid-column: 1;
+  }
+  /* What narrows the designs takes the room between the two, and wraps within it when there is more than one line of
+     it, so the count and the order never leave their edges. */
+  .np-finder-order > .np-finder-more {
+    grid-column: 2;
     min-width: 0;
-    padding-inline-start: 0;
   }
-  /* On this computer, a peer of the selects beside it: their height, face and type, and the accent's tint, edge and
-     ink when it is on, its words never bolder (the selects' never are). */
+  .np-finder-order > .np-facet {
+    grid-column: 3;
+    justify-self: end;
+  }
+  /* On this computer, a filter beside the selects: their height, face and type, led by a box that is empty while it is
+     off and checked while it is on, so it reads as a filter rather than an action, and says it is on by more than its
+     colour (the accent's tint, edge and ink besides). The box keeps its room either way and the words never get
+     bolder (the selects' never do), so turning it on never changes its width. */
   .np-finder .np-local {
     flex: none;
+    flex-direction: row;
+    gap: 7px;
     height: 30px;
-    padding: 0 10px;
+    padding-block: 0;
+    padding-inline: 9px 11px;
     background: var(--raised);
     color: var(--text);
     font-size: 13px;
     font-weight: 500;
   }
-  .np-finder .np-local[data-label]::after {
-    font-weight: 500;
+  .np-local-box {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-xs);
+    background: var(--raised);
+  }
+  /* The house check (primitives.css, the checkbox's), in the accent's fill. */
+  .np-local[aria-pressed='true'] .np-local-box {
+    border-color: var(--accent-fill);
+    background: var(--accent-fill);
+  }
+  .np-local[aria-pressed='true'] .np-local-box::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--on-accent);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.2 5 8.7l4.5-5.2'/%3E%3C/svg%3E")
+      center / contain no-repeat;
   }
   /* Off, it steps as a button does (.np-applied-chip), never sinking into the page as the preview's open chips do. */
   .np-finder .np-local:hover:not([aria-pressed='true']) {
     border-color: var(--text-3);
     background: var(--panel-2);
+  }
+  .np-finder .np-local:hover:not([aria-pressed='true']) .np-local-box {
+    border-color: var(--text-2);
   }
   :where(:root[data-appearance='dark']) .np-finder .np-local:hover:not([aria-pressed='true']) {
     border-color: var(--border-control-tinted);
@@ -101,19 +127,54 @@
     color: var(--accent-text, var(--text));
     font-weight: 500;
   }
+  /* On, hovered: a step deeper into the accent, so taking it off is offered as plainly as putting it on. */
+  .np-finder .np-local[aria-pressed='true']:hover {
+    background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  }
+  @media (forced-colors: active) {
+    .np-finder .np-local[aria-pressed='true'],
+    .np-finder .np-local[aria-pressed='true']:hover {
+      forced-color-adjust: none;
+      border-color: SelectedItem;
+      background: SelectedItem;
+      color: SelectedItemText;
+    }
+    .np-local-box {
+      border-color: ButtonText;
+    }
+    .np-local[aria-pressed='true'] .np-local-box {
+      border-color: SelectedItemText;
+      background: SelectedItemText;
+    }
+    .np-local[aria-pressed='true'] .np-local-box::after {
+      background: SelectedItem;
+    }
+  }
   /* Once a kind or a theme narrows the designs: what does, each a button that takes it away, and Clear all. Quiet, in
      the controls' edge and ink: the select it came from already wears the accent, and this row only undoes. */
   .np-finder-more {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px 16px;
+    gap: 12px;
   }
+  /* One line, whatever a theme is called: Clear all keeps its room, and the chips give way, each name cut short with
+     its × still in sight (the chip's own name says it whole), so a long name never puts a second line between the
+     count, the order and the designs. */
   .np-applied {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+  }
+  .np-applied-chip {
+    min-width: 3.5rem;
+  }
+  .np-clear-all {
+    flex: none;
+  }
+  /* Clear all: outlined at the chips' height, so it reads as the button it is beside the chips it takes away. */
+  .np-clear-all.btn-sm {
+    height: 26px;
   }
   .np-applied-chip {
     display: inline-flex;
@@ -185,10 +246,12 @@
     white-space: nowrap;
     font-weight: 500;
   }
-  .np-kind-facet .option-select {
+  /* Kind and theme are `steady`, as wide as their widest choice up to these caps, so choosing one never moves the
+     controls beside it (the search gives or takes the difference). */
+  .np-kind-facet :is(.option-select, .np-facet-steady) {
     max-width: 230px;
   }
-  .np-theme-facet .option-select {
+  .np-theme-facet :is(.option-select, .np-facet-steady) {
     max-width: 190px;
   }
   /* `steady`: as wide as its widest name (Best match while a search is under way), so changing the order never moves
@@ -213,12 +276,22 @@
     border-color: var(--accent, var(--text));
     background: color-mix(in srgb, var(--accent) 12%, var(--raised));
   }
+  .np-facet[data-active] .option-select-button:hover {
+    background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  }
   .np-facet[data-active] .option-select-button > :is(.option-select-name, .option-select-chevron) {
     color: var(--accent-text, var(--text));
   }
+  /* Forced colours: a chosen kind or theme fills with the selection's colours, as On this computer does when on. */
   @media (forced-colors: active) {
-    .np-facet[data-active] .option-select-button {
+    .np-facet[data-active] .option-select-button,
+    .np-facet[data-active] .option-select-button:hover {
+      forced-color-adjust: none;
       border-color: SelectedItem;
+      background: SelectedItem;
+    }
+    .np-facet[data-active] .option-select-button > :is(.option-select-name, .option-select-chevron) {
+      color: SelectedItemText;
     }
   }
   /* Its list: wider than a compact button, so a long kind or theme name and its count fit on one line. Rows that count
@@ -347,51 +420,27 @@
     flex-direction: column;
     gap: 8px;
   }
-  /* Narrower than the finding group at its widest (the search's example, the longest kind and theme chosen): each group
-     breaks within itself, kind and theme under the search, rather than running past the pane. */
+  /* Narrower than the filters at their widest (the longest kind and theme chosen, and On this computer): they go under
+     the search together and break within their own line, rather than running past the pane. */
   @container (max-width: 700px) {
-    .np-finder-find,
-    .np-finder-facets,
-    .np-finder-rest {
+    .np-finder-facets {
       flex-wrap: wrap;
     }
-    .np-finder-find > .np-search {
+    .np-finder > .np-search {
       min-width: min(14.5rem, 100%);
     }
   }
   .np-gallery-tools:empty {
     display: none;
   }
-  /* The starting points that are no design, at the row's end: ways out of the gallery, not filters. They keep their
-     distance from the tools (the row's slack is shared with the search field), and the outlined button's edge ends on
-     the cards' edge. */
-  /* A blank site or showcase button names another theme where the chosen one can't make it (#6175): a long name
-     wraps inside the button rather than pushing it out of the pane. */
-  .np-other-starts > .btn {
-    min-width: 0;
-    max-width: 100%;
-    height: auto;
-    min-height: 30px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .np-other-starts {
-    max-width: 100%;
-    display: flex;
-    flex: 1 0 auto;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px;
-    padding-inline-start: 16px;
-  }
-  /* How many designs are in sight, muted, after the controls that change it. */
+  /* How many designs are in sight, muted, at the start of the line over them. */
   /* As wide as the most it can say for this many designs (data-most and data-part, drawn unseen in the same cell), so
      narrowing the designs never widens it and moves the line. */
   .np-gallery-count {
     flex: none;
     display: inline-grid;
     font-size: 12px;
-    color: var(--text-3);
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -410,7 +459,7 @@
   }
   .np-gallery-count > span {
     grid-area: 1 / 1;
-    justify-self: end;
+    justify-self: start;
   }
   /* In a preview, the other starting points and themes: one quiet row of toggles that wraps. */
   .np-chips {
@@ -1033,6 +1082,12 @@
     font-size: 14px;
     color: var(--text);
   }
+  .np-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
   .np-empty-mark {
     width: 28px;
     height: 28px;
@@ -1114,6 +1169,18 @@
     container-type: size;
     block-size: clamp(280px, 100vh - 380px, 640px);
     min-block-size: 0;
+  }
+  /* A page whose pictures are still to come, or can't be had: said in the middle of the room they would fill. */
+  .np-stage-awaited {
+    display: grid;
+    place-content: center;
+    block-size: 100%;
+    padding: 16px;
+  }
+  .np-stage-awaited > .kit-previews-note {
+    flex-direction: column;
+    max-inline-size: 420px;
+    text-align: center;
   }
   /* A starter drawn in place of pictures stands as large as the stage fits it, in a desktop screen's proportions. */
   .np-stage > .starter-art,

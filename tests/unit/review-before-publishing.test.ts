@@ -59,7 +59,9 @@ describe('review before publishing (#3763)', () => {
       return visitorsWouldSee(splitWarnings(listed, { state }).review, listed.filter(isSampleFinding).length);
     };
     expect(said(createStarterState('blank', 'Test Studio', false))).toBe('Your home page is still empty.');
-    expect(said(createStarterState('business', 'Test Studio', true))).toBe('Visitors would still see some of the starter’s placeholders.');
+    expect(said(createStarterState('business', 'Test Studio', true))).toBe(
+      'The website would still include some of the starter’s placeholders.'
+    );
     expect(visitorsWouldSee([], 0)).toBe('');
   });
 

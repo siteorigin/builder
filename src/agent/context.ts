@@ -58,6 +58,8 @@ import {
 import {
   libraryFileAt,
   loopText,
+  isTemporaryRedirect,
+  redirectDocument,
   redirectRecord,
   VIA_SHOWN,
   redirectSourceProblem,
@@ -381,7 +383,7 @@ function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' | 'pend
 /**
  * Every old address the site keeps, as read_project's redirects section gives it: the author's and the ones moves
  * recorded (site.redirects), then each address an export delivered for a page or entry that has left it since, each
- * with what it names (pageId, entryId or to), `temporary` when it is a 302, and where it sends visitors on the website now, worked out as the website
+ * with what it names (pageId, entryId, assetId or to), `temporary` when it is a 302, and where it sends visitors on the website now, worked out as the website
  * does (resolveRedirects, publishedState): a draft holds no address there, and a redirect ending at one is left out
  * until it is published. One that sends visitors nowhere says why; one the website leaves out says that instead. Each
  * is changed or removed by its from, whichever kind it is. A long list comes a part at a time, from `offset`, each part
@@ -411,9 +413,15 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
     const key = rule.from.toLowerCase();
     const row: Record<string, unknown> = {
       from: rule.from,
-      ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
+      ...(rule.pageId !== undefined
+        ? { pageId: rule.pageId }
+        : rule.entryId !== undefined
+          ? { entryId: rule.entryId }
+          : rule.assetId !== undefined
+            ? { assetId: rule.assetId, ...(rule.suffix ? { suffix: rule.suffix } : {}) }
+            : { to: rule.to }),
       source: kept ? 'published' : rule.oldUrl !== undefined ? 'import' : rule.custom ? 'author' : 'move',
-      ...(rule.temporary ? { temporary: true } : {}),
+      ...(isTemporaryRedirect(rule) ? { temporary: true } : {}),
       ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
     };
     // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
@@ -438,9 +446,12 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
                   ? 'the page it leads to is gone'
                   : rule.entryId !== undefined && !entryIds.has(rule.entryId)
                     ? 'the entry it leads to is gone or has no page of its own'
-                    : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
-                      ? "a collection's archive page has this address, so visitors get that page"
-                      : null;
+                    : rule.assetId !== undefined && !redirectDocument(state, rule.assetId)
+                      ? 'the document it leads to is no longer in Assets'
+                      : (rule.to !== undefined || rule.assetId !== undefined) &&
+                          (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
+                        ? "a collection's archive page has this address, so visitors get that page"
+                        : null;
     if (inactive) row.inactive = inactive;
     else {
       held.add(key);
@@ -452,7 +463,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
           leadsTo: at.to + at.query + at.hash,
           title: at.title,
           ...(at.hops ? { via: at.via } : {}),
-          ...(at.temporary && !rule.temporary ? { sentAsTemporary: true } : {})
+          ...(at.temporary && !isTemporaryRedirect(rule) ? { sentAsTemporary: true } : {})
         });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry)))
           row.inactive = 'it leads to a draft, so the website leaves it out until that is published';

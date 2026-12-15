@@ -13,6 +13,8 @@ import { descOf, encodeItemId, parseCtx, resolveRef, type BridgeDesc } from '@sh
 import { insertOps, type InsertAt } from '@shared/insert-at';
 import type { InsertAim } from './insert-drop';
 import type { Box } from './reorder';
+import { collectionsShownAt } from './entry-source';
+import { entryNounLower, isReadOnlyCollection } from '@shared/content';
 
 /** One image on the page (or the header or footer it shows) a dragged image can be dropped on. */
 export interface ImageTarget {
@@ -191,9 +193,9 @@ export function scopeAt(state: ProjectState, chain: BridgeDesc[]): { ctx: string
  * The image a drop where the page says the pointer is would change, and whether the pointer is on it. On an image, that
  * image (none when it can't take one). Off any image, the one empty image of the component or list item the pointer is
  * in, counted once however often it shows; none when it has none, or more than one. `shown` says whether the page
- * shows an image's box now (a tab not chosen does not): only those count. `blocked` for a picture a list item of a code
- * placement shows that can't take it (another item, or other content of the placement, shows the same file): the drop
- * is the picture's, and does nothing.
+ * shows an image's box now (a tab not chosen does not): only those count. `blocked` for any picture under the pointer
+ * that can't take it (an entry's, one the code or rich text draws of its own, one shown in several places): the drop
+ * is the picture's, and does nothing, rather than add an image beside it (see blockedWhy).
  */
 export function resolveImageDrop(
   state: ProjectState,
@@ -202,21 +204,21 @@ export function resolveImageDrop(
   shown: (t: ImageTarget) => boolean = () => true
 ): ImageHit | null {
   const first = at.chain[0];
-  if (!first) return null;
+  if (!first) return at.picture ? { blocked: true } : null;
   const on = targets.find((t) => !t.code && !t.hidden && sameDesc(t.desc, first));
-  if (on) return on.field ? { target: on, direct: true } : null;
+  if (on) return on.field ? { target: on, direct: true } : at.picture ? { blocked: true } : null;
   if (at.picture) {
     // The one picture a code placement draws, showing its image property's file: that property.
     const shows = (t: ImageTarget) => !!t.code?.drawn && sameDesc(t.desc, first) && t.code.files.some((f) => showsFile(at.picture!.src, f));
     const drawn = first.code && at.picture.own ? targets.find((t) => !t.code?.item && shows(t)) : undefined;
-    if (drawn) return drawn.field ? { target: drawn, direct: true } : null;
+    if (drawn) return drawn.field ? { target: drawn, direct: true } : { blocked: true };
     // A picture the code draws of one item of its list (a Gallery's): the one item whose picture shows that file. Two
     // showing it can't be told apart.
     const items = first.code && (at.picture.own || at.picture.inside) ? targets.filter((t) => t.code?.item && shows(t)) : [];
     if (items.length) return items.length === 1 && items[0].field ? { target: items[0], direct: true } : { blocked: true };
     // Any other picture (one the code draws of its own, an entry's, one in rich text) takes nothing. An empty one the
     // code draws (its placeholder shows no file) is the placement's empty image, as anywhere else on it.
-    if (!(first.code && at.picture.own && !at.picture.src)) return null;
+    if (!(first.code && at.picture.own && !at.picture.src)) return { blocked: true };
   }
   if (first.tag === 'img' || first.tag === 'picture') return null;
   const scope = scopeAt(state, at.chain);
@@ -230,6 +232,59 @@ export function resolveImageDrop(
   if (empty.size !== 1) return null;
   const [t] = empty.values();
   return t.field && !t.multiple ? { target: t, direct: false } : null;
+}
+
+/** The library files of an asset, as a page's picture addresses them. */
+function assetFiles(state: ProjectState, assetId: string): string[] {
+  const asset = Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+  return asset ? [asset.file, ...(asset.variants ?? []).map((v) => v.file)].map((f) => f.replace(/^static\//, '')) : [];
+}
+
+/** Every library image an entry holds: its featured image, its image fields, and pictures in its text. */
+function assetIdsIn(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) for (const v of value) assetIdsIn(v, out);
+  else if (value && typeof value === 'object') {
+    const id = (value as { assetId?: unknown }).assetId;
+    if (typeof id === 'string') out.push(id);
+    for (const v of Object.values(value)) assetIdsIn(v, out);
+  }
+  return out;
+}
+
+/**
+ * Why a picture that takes no dropped image doesn't: one an entry holds, of a collection shown where the pointer is, is
+ * changed in that entry. Two entries holding the same file are not told apart.
+ */
+export function blockedWhy(state: ProjectState, at: PointedAt): string {
+  const src = at.picture?.src ?? '';
+  // A picture the section holds itself is not named for an entry that happens to hold the same file.
+  const ctx = at.chain[0] && parseCtx(at.chain[0].ctx);
+  const node = ctx ? resolveRef(state, { owner: ctx.owner, instancePath: ctx.path, nodeId: at.chain[0].node }).node : undefined;
+  const mine = node?.kind === 'instance' && assetIdsIn(node.props).some((id) => assetFiles(state, id).some((f) => showsFile(src, f)));
+  const holders = (mine ? [] : collectionsShownAt(state, at.chain)).flatMap((collection) =>
+    Object.values(collection.entries)
+      // A draft is not on the page, and a featured image is named by its ID alone.
+      .filter(
+        (entry) =>
+          !entry.draft &&
+          assetIdsIn(entry, entry.featuredImage ? [entry.featuredImage] : []).some((id) =>
+            assetFiles(state, id).some((f) => showsFile(src, f))
+          )
+      )
+      .map((entry) => ({ collection, entry }))
+  );
+  if (!holders.length) return 'That picture can’t be replaced by dropping an image on it';
+  const [{ collection, entry }] = holders;
+  const collections = new Set(holders.map((h) => h.collection));
+  const from =
+    holders.length === 1
+      ? `“${entry.title?.trim() || `Untitled ${entryNounLower(collection)}`}” in ${collection.settings.name}`
+      : collections.size === 1
+        ? `an entry in ${collection.settings.name}`
+        : 'an entry this section shows';
+  return [...collections].every(isReadOnlyCollection)
+    ? `That picture belongs to ${from}, which is synced from its source. Change it there`
+    : `That picture belongs to ${from}. Change it in that entry, under Content`;
 }
 
 /** The change a drop makes: the asset ID in the field, which takes the image's suggested alt text with it. */
@@ -265,7 +320,10 @@ export function imageInsertOps(at: InsertAt, assetId: string, nodeId: string): E
  * not known yet, which a release waits out.
  */
 export type AssetAim =
-  { kind: 'pending' } | { kind: 'none' } | { kind: 'image'; target: ImageTarget; outline: Box } | { kind: 'insert'; aim: InsertAim };
+  | { kind: 'pending' }
+  | { kind: 'none'; why?: string }
+  | { kind: 'image'; target: ImageTarget; outline: Box }
+  | { kind: 'insert'; aim: InsertAim };
 
 /**
  * The image the page says is at the pointer takes the drop first (#505); a new Image goes between content only where

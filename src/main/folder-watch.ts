@@ -15,11 +15,15 @@ export type FolderListener = (event: string, file: string | null) => void;
  * tree in JavaScript and throws some of its failures from inside its own event callbacks, where nothing can catch them
  * (issue 859), so the tree is built here instead, one plain watch per folder, with every failure handled.
  *
+ * `tree` asks for the tree where the platform has its own (for its look at every file's metadata, which catches a file
+ * rewritten in place that the native watch leaves silent), and `shared` has it told of changes by one native watch of the
+ * whole tree instead of one watch per folder: on macOS each folder's watch is costly to close (#6517).
+ *
  * Throws, like fs.watch, when the folder itself cannot be watched.
  */
-export function watchTree(dir: string, listener: FolderListener, options: { tree?: boolean } = {}): FolderWatch {
+export function watchTree(dir: string, listener: FolderListener, options: { tree?: boolean; shared?: boolean } = {}): FolderWatch {
   const tree = options.tree ?? !(process.platform === 'darwin' || process.platform === 'win32');
-  return tree ? new TreeWatch(dir, listener) : nativeWatch(dir, listener);
+  return tree ? new TreeWatch(dir, listener, options.shared ?? false) : nativeWatch(dir, listener);
 }
 
 /**
@@ -120,11 +124,15 @@ async function lookAtAll<T, R>(items: readonly T[], look: (item: T) => Promise<R
   return answers;
 }
 
+/** A folder's watch as the tree holds it: its own platform watch, or a mark standing for its part of the shared one. */
+type Handle = Pick<FSWatcher, 'close'>;
+
 /** What a read of a folder reports: nothing (the first look), the subfolders new to the watch, or all it holds. */
 type Report = 'quiet' | 'new' | 'all';
 
 /**
- * One non-recursive watch per folder of the tree. A folder that appears is watched and read, and what is already in it
+ * One non-recursive watch per folder of the tree (or, shared, one native watch of it all telling each folder of its
+ * changes as the folder's own watch would). A folder that appears is watched and read, and what is already in it
  * reported, since it may have filled before its watch began; one that goes is forgotten with everything below it. The
  * watched folder itself going is reported under an empty name, as Node reports it, and ends the watch. Symbolic links
  * are not followed, as the native watches of macOS and Windows do not follow them.
@@ -141,7 +149,7 @@ type Report = 'quiet' | 'new' | 'all';
  */
 class TreeWatch extends EventEmitter implements FolderWatch {
   /** Every watched folder, by absolute path, with what the folder its watch was made for is. */
-  private readonly folders = new Map<string, { watcher: FSWatcher; id: string }>();
+  private readonly folders = new Map<string, { watcher: Handle; id: string }>();
   /** Entries last read in each folder, so a quiet platform watch can be caught up by a scan. */
   private readonly entries = new Map<string, Set<string>>();
   /** File metadata last seen in each folder: an in-place edit need not change its parent directory's stamp. */
@@ -152,9 +160,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
    * Folders whose own watch said they were moved or removed, with that watch: watched afresh once the events read with
    * that are handled, unless a newer watch has been made for the folder meanwhile.
    */
-  private readonly rearm = new Map<string, FSWatcher>();
+  private readonly rearm = new Map<string, Handle>();
   /** What a folder's watch told that is queued to be looked at and not begun, with the watch that told it: once each. */
-  private readonly pending = new Map<string, FSWatcher>();
+  private readonly pending = new Map<string, Handle>();
   /** The last step queued: the next one starts when it has finished. */
   private queue: Promise<void> = Promise.resolve();
   /** The wait before the next poll; while a poll runs there is none, so one never starts before the last has ended. */
@@ -164,9 +172,18 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   /** When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. */
   private readonly started = Date.now();
 
+  /**
+   * With `shared`, the one platform watch of the whole tree that tells each folder of its changes (macOS), in place of
+   * a watch per folder: there every folder's watch is a path in one stream the system keeps for the whole app, and
+   * closing each one waits while that stream is made again for every path still in it, so closing a large tree folder
+   * by folder holds the main process for most of a minute (#6517).
+   */
+  private shared: FSWatcher | null = null;
+
   constructor(
     dir: string,
-    private readonly listener: FolderListener
+    private readonly listener: FolderListener,
+    shared = false
   ) {
     super();
     // The folder itself must be watchable: its failure is thrown to the caller, as fs.watch throws it. A link to a
@@ -174,6 +191,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.root = fs.realpathSync(dir);
     const stat = fs.lstatSync(this.root);
     if (!stat.isDirectory()) throw Object.assign(new Error(`ENOTDIR: not a directory, watch '${dir}'`), { code: 'ENOTDIR', path: dir });
+    if (shared) this.shared = this.watchShared();
     this.folders.set(this.root, { watcher: this.watchOne(this.root), id: identity(stat) });
     void this.enqueue(async () => {
       await this.scan(this.root, 'quiet');
@@ -190,6 +208,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.pending.clear();
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null;
+    this.shared?.close();
+    this.shared = null;
     for (const { watcher } of this.folders.values()) watcher.close();
     this.folders.clear();
     this.entries.clear();
@@ -226,7 +246,67 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.close();
   }
 
-  private watchOne(dir: string): FSWatcher {
+  /**
+   * The one watch of the whole tree, telling each watched folder what it tells of in it, as that folder's own watch
+   * would. What it tells of in a folder not watched (yet) is left to the read of that folder, as a folder's own watch
+   * not yet made would leave it.
+   */
+  private watchShared(): FSWatcher {
+    const watcher = fs.watch(this.root, { recursive: true }, (event, file) => {
+      if (this.closed || this.shared !== watcher) return;
+      const name = file === null ? null : String(file);
+      try {
+        // A name outside the tree (Windows tells of the watched folder going by its full path) is about the folder itself.
+        this.tell(name === null || isAbsolute(name) || name === '' ? this.root : join(this.root, name), event);
+      } catch (e) {
+        // The listener's failure ends the watch rather than reaching the event loop, as in onEvent.
+        try {
+          this.fail(e);
+        } catch {
+          // A `close` listener failing as the watch ends: the watch has ended all the same.
+        }
+      }
+    });
+    // As the watch of the folder itself failing: its going, when it has gone, and otherwise the end of the watch.
+    watcher.on('error', (e) => {
+      if (this.closed || this.shared !== watcher) return;
+      void this.enqueue(async () => {
+        if (await this.stillSame(this.root)) this.fail(e);
+        else if (!this.closed) this.gone(this.root);
+      });
+    });
+    return watcher;
+  }
+
+  /**
+   * The shared watch told of a change at `path` (the root: something in the tree, not said what). It reaches the
+   * folder it is in as that folder's own watch would tell of it. In a folder not watched yet (the first read has not
+   * come to it, or it is new) the change itself is reported at once, as no folder's own watch could, and the watched
+   * folder above it looks at the folder on the way to it.
+   */
+  private tell(path: string, event: string) {
+    if (path === this.root) return this.onFolderEvent(this.root, event, null);
+    let dir = dirname(path);
+    let name = basename(path);
+    while (dir !== this.root && !this.folders.has(dir)) {
+      name = basename(dir);
+      dir = dirname(dir);
+    }
+    if (dir !== dirname(path)) this.report(event, path);
+    if (!this.closed) this.onFolderEvent(dir, event, name);
+  }
+
+  private onFolderEvent(dir: string, event: string, name: string | null) {
+    const folder = this.folders.get(dir);
+    if (!folder) return;
+    const { watcher } = folder;
+    this.onEvent(dir, watcher, () => !this.closed && this.folders.get(dir)?.watcher === watcher, event, name);
+  }
+
+  private watchOne(dir: string): Handle {
+    // Under the shared watch a folder has no watch of its own: a mark of its own stands for it, told apart from the one
+    // of a folder watched there before or after it.
+    if (this.shared) return { close: () => undefined };
     // Only the watch now registered for the folder is listened to: one replaced or forgotten may still have events queued.
     const current = () => !this.closed && this.folders.get(dir)?.watcher === watcher;
     const watcher = fs.watch(dir, (event, name) => {
@@ -245,7 +325,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /** A folder's watch told of a change: it is reported now, and what it calls for looked at in turn. */
-  private onEvent(dir: string, watcher: FSWatcher, current: () => boolean, event: string, name: string | null) {
+  private onEvent(dir: string, watcher: Handle, current: () => boolean, event: string, name: string | null) {
     try {
       const told = Date.now();
       this.report(event, name === null ? (dir === this.root ? null : dir) : join(dir, name));
@@ -424,7 +504,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /** Watch a folder afresh once the events read with this one are handled, once however many asked for it. */
-  private rearmSoon(dir: string, watcher: FSWatcher) {
+  private rearmSoon(dir: string, watcher: Handle) {
     if (this.closed) return;
     if (this.rearm.size === 0) setImmediate(() => void this.enqueue(() => this.rearmAll()));
     // The latest watch to ask: an earlier one has been replaced by it.
@@ -480,7 +560,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private async add(dir: string, id: string, report: Report) {
     // A listener may have closed the watch while it was told of this folder, and it is never watched twice.
     if (this.closed || this.folders.has(dir)) return;
-    let watcher: FSWatcher;
+    let watcher: Handle;
     try {
       watcher = this.watchOne(dir);
     } catch (e) {

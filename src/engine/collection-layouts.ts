@@ -25,11 +25,10 @@ import { bindingSlots } from './schema';
 import { installComponent } from './install';
 import { galleryFitProblem, galleryListProp } from '@shared/gallery-field';
 import { isFactField } from '@shared/entry-feed';
+import { HAIRLINE, LIST_STYLES, listCells, listItemLabel, listLabel } from '@shared/entry-list-recipe';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 const EMPTY: NodeTree = { rootIds: [], nodes: {} };
-/** The hairline the theme's Key facts rule pairs with: the text's own colour, faint, so it shows on any band. */
-const HAIRLINE = '1px solid color-mix(in srgb, currentColor 14%, transparent)';
 
 /**
  * The layout a new collection's entries start with: a copy of the theme's, every node with a new ID (so two
@@ -352,42 +351,17 @@ function fieldBlocks(
     );
   }
   // Lists: each under its own heading, after the text, a row for each of the entry's rows (#2937) with its cells one
-  // after another: its title cell as the row's heading, words, rich text, a picture, a link to follow, a yes/no cell's
-  // name while it holds, a recording in the theme's audio player. Each cell shows only while the row holds it.
+  // after another, as the shared recipe lays a list out (shared/entry-list-recipe.ts, #6305).
   for (const [name, f] of of('rows')) {
     const bound = { $entry: `field.${name}` };
     // A list with nothing a row can show (a recording alone, in a theme with no player) gets no block at all.
     const cells = rowCells(f as ListFieldSchema, add, player);
     if (!cells.length) continue;
-    const heading = add({
-      kind: 'text',
-      tag: 'h2',
-      name: 'Heading',
-      text: label(f),
-      styles: { base: { textStyle: { token: 'text.h3' } } }
-    });
-    const row = add({
-      kind: 'element',
-      tag: 'li',
-      name:
-        typeof (f as ListFieldSchema).itemLabel === 'string' && (f as ListFieldSchema).itemLabel.trim()
-          ? (f as ListFieldSchema).itemLabel.trim()
-          : 'Item',
-      children: cells,
-      styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } }
-    });
+    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: listLabel(f as ListFieldSchema), styles: LIST_STYLES.heading });
+    const row = add({ kind: 'element', tag: 'li', name: listItemLabel(f as ListFieldSchema), children: cells, styles: LIST_STYLES.row });
     const repeat = add({ kind: 'repeat', name: 'Rows', list: bound, children: [row] });
-    const list = add({ kind: 'element', tag: 'ul', name: 'List', children: [repeat], styles: { base: { layout: 'stack' } } });
-    passages.push(
-      add({
-        kind: 'element',
-        tag: 'div',
-        name: label(f),
-        children: [heading, list],
-        when: bound,
-        styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } }
-      })
-    );
+    const list = add({ kind: 'element', tag: 'ul', name: 'List', children: [repeat], styles: LIST_STYLES.list });
+    passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, list], when: bound, styles: LIST_STYLES.block }));
   }
   // Recordings: the theme's audio player, named and titled as the field is, playing the entry's recording while it has
   // one. A theme without one plays none; an author can place a player of their own.
@@ -416,77 +390,37 @@ function fieldBlocks(
 }
 
 /**
- * The cells of one row of a list field as a record's layout shows them, in the field's order: the title cell as the
- * row's heading first; text and choices as words, numbers too; rich text; a picture; a link named as its cell is; a
- * yes/no cell's name while it holds; a recording in the theme's audio player (none in a theme without one). Each one
- * shows only while the row holds it.
+ * The cells of one row of a list field as a record's layout shows them, in the recipe's order and roles
+ * (shared/entry-list-recipe.ts): a named row's title as its heading, words, rich text, a picture, a link named as its
+ * cell is, a yes/no cell's name while it holds, a recording in the theme's audio player (none in a theme without one).
+ * Each one shows only while the row holds it.
  */
 function rowCells(f: ListFieldSchema, add: (n: Record<string, unknown>) => string, player: ComponentDefinition | undefined): string[] {
-  const cells = Object.entries(f.fields && typeof f.fields === 'object' ? f.fields : {}).filter(([, c]) => c && typeof c === 'object');
-  const title =
-    typeof f.titleField === 'string' &&
-    cells.some(([k, c]) => k === f.titleField && (c.type === 'string' || c.type === 'number' || c.type === 'enum'))
-      ? f.titleField
-      : undefined;
-  const named = (c: { label?: unknown }, k: string) => (typeof c.label === 'string' && c.label.trim() ? c.label.trim() : k);
-  const ordered = title ? [...cells.filter(([k]) => k === title), ...cells.filter(([k]) => k !== title)] : cells;
-  return ordered.flatMap(([k, c]): string[] => {
-    const item = { $item: k };
-    switch (c.type) {
-      case 'string':
-      case 'number':
-      case 'enum':
-        return [
-          add({
-            kind: 'text',
-            tag: k === title ? 'h3' : 'p',
-            name: named(c, k),
-            text: item,
-            when: item,
-            ...(k === title
-              ? { styles: { base: { textStyle: { token: 'text.h4' } } } }
-              : c.type === 'string' && c.multiline
-                ? { styles: { base: { customCss: 'white-space: pre-line' } } }
-                : {})
-          })
-        ];
-      case 'richtext':
-        return [add({ kind: 'text', tag: 'div', name: named(c, k), text: item, rich: true, when: item })];
+  const playable = player?.properties.audio?.type === 'audio';
+  return listCells(f, { audio: playable }).map(({ key, label: name, role }) => {
+    const item = { $item: key };
+    switch (role) {
+      case 'title':
+        return add({ kind: 'text', tag: 'h3', name, text: item, when: item, styles: LIST_STYLES.title });
+      case 'text':
+      case 'lines':
+        return add({ kind: 'text', tag: 'p', name, text: item, when: item, ...(role === 'lines' ? { styles: LIST_STYLES.lines } : {}) });
+      case 'rich':
+        return add({ kind: 'text', tag: 'div', name, text: item, rich: true, when: item });
       case 'image':
-        return [
-          add({
-            kind: 'image',
-            name: named(c, k),
-            image: item,
-            fallbackAlt: named(c, k),
-            when: item,
-            styles: { base: { width: 'fill', radius: { token: 'radius.md' } } }
-          })
-        ];
+        return add({ kind: 'image', name, image: item, fallbackAlt: name, when: item, styles: LIST_STYLES.image });
       case 'link':
-        return [add({ kind: 'link', name: named(c, k), link: item, label: named(c, k), appearance: 'secondary', when: item })];
-      case 'boolean':
-        return [
-          add({
-            kind: 'text',
-            tag: 'p',
-            name: named(c, k),
-            text: named(c, k),
-            when: item,
-            styles: { base: { textStyle: { token: 'text.small' } } }
-          })
-        ];
+        return add({ kind: 'link', name, link: item, label: name, appearance: 'secondary', when: item });
+      case 'flag':
+        return add({ kind: 'text', tag: 'p', name, text: name, when: item, styles: LIST_STYLES.flag });
       case 'audio': {
-        if (player?.properties.audio?.type !== 'audio') return [];
         const props = {
-          ...(player.properties.title?.type === 'string' ? { title: named(c, k) } : {}),
-          ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}),
+          ...(player!.properties.title?.type === 'string' ? { title: name } : {}),
+          ...(player!.properties.artist?.type === 'string' ? { artist: '' } : {}),
           audio: item
         };
-        return [add({ kind: 'instance', name: named(c, k), definitionId: player.id, props, when: item })];
+        return add({ kind: 'instance', name, definitionId: player!.id, props, when: item });
       }
-      default:
-        return [];
     }
   });
 }

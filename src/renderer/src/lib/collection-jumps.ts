@@ -11,7 +11,7 @@ import { hasArchivePages } from '@shared/collections';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from '@shared/content';
-import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
+import { returnTarget, sectionOf, shownEntryAt, type ContentRequest, type ContentReturn, type EntryAt } from './entry-source';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { newEntryAsk } from './new-entry';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
@@ -66,7 +66,7 @@ export function jumpOrigin(s: State, from: { section: ElementRef; item?: Element
     (view.kind !== 'layout' || o.id !== view.collectionId || (o.kind === 'archive') !== view.archive)
   )
     return null;
-  const at = from.item ? entryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
+  const at = from.item ? shownEntryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
   return { opening, view, section: from.section, ...(from.item && at ? { item: { ref: from.item, entryId: at.entry.id } } : {}) };
 }
 
@@ -75,19 +75,19 @@ let requests = 0;
 /**
  * Open the collection a section's list or loop shows (`collectionId`, "This collection" already read as the layout's
  * own) in Content's list; with `request`, a new entry begun there, its form ready and focused in that list (nothing is
- * made until it is sent, lib/new-entry), or its drafts. True when it opened.
+ * made until it is sent, lib/new-entry), or its drafts or scheduled entries. True when it opened.
  */
 export function openSourceCollection(
   collectionId: string,
   from: { section: ElementRef; item?: ElementRef },
-  request?: 'add' | 'drafts'
+  request?: 'add' | ContentRequest['kind']
 ): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
   return openInContent(collectionId, undefined, () => {
     const opening = getState().snapshot?.workspaceKey;
     return {
       contentReturn: back,
-      contentRequest: request === 'drafts' && opening ? { opening, collectionId, kind: 'drafts', seq: ++requests } : null,
+      contentRequest: request && request !== 'add' && opening ? { opening, collectionId, kind: request, seq: ++requests } : null,
       // In the same change as the list it is begun in, so nothing chosen in between takes it elsewhere.
       ...(request === 'add' ? newEntryAsk(getState(), collectionId, 'list') : {})
     };

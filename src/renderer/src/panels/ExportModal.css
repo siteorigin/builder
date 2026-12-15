@@ -2820,11 +2820,17 @@
     margin-top: 2px;
     color: var(--text-2);
   }
-  .publish-dest-others {
+  /* What the host shown does with this website, on a first run (#5745). */
+  .publish-dest-fit {
     margin: 0;
-    font-size: 12px;
-    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
     text-wrap: pretty;
+  }
+  /* A free hosting service or the author's own web host, side by side, one above the other where there is no room. */
+  .publish-host-choice .segmented.cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   }
   /* A link file in the project (#4561): what it names, and the button that publishes there, above the hosts. */
   .publish-links {

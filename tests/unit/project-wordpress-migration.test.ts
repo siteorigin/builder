@@ -16,9 +16,11 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { WORDPRESS_MIGRATION_FILE, wordpressMigrationDocProblem } = await import('@shared/wordpress-migration');
+const { migrationCleanup, WORDPRESS_MIGRATION_FILE, wordpressMigrationDocProblem } = await import('@shared/wordpress-migration');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
+const { migrationParity } = await import('@generator/migration-parity');
+const { migrationRedirects } = await import('@generator/migration-redirects');
 const { contentModeRefusal } = await import('@pipeline/content-mode');
 const { startFreshSite } = await import('@engine/fresh-site');
 const { publicationState } = await import('@engine/publication-state');
@@ -58,7 +60,11 @@ const batch = (s: ProjectState, id: string, extra: Partial<WordpressMigrationBat
     {
       key: 'wp:2',
       target: { kind: 'page', pageId: homeOf(s) },
-      seo: { title: 'yoast', description: 'aioseo', canonical: 'rank-math' },
+      seo: {
+        title: { plugin: 'yoast', value: 'Harbour Pottery, by the sea' },
+        description: { plugin: 'aioseo', value: 'Hand-thrown pots.' },
+        canonical: { plugin: 'rank-math', value: 'https://shop.example/pots/' }
+      },
       shortcodes: ['contact-form-7'],
       missing: [{ ref: 'https://old.example/blog/wp-content/uploads/kiln.jpg', reason: 'download-failed' }]
     }
@@ -86,8 +92,12 @@ describe('the migration record operations', () => {
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'post', from: '/a/', status: 'redirect' }] },
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'post', from: '/a/', status: 'unmapped', pending: true }] },
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'shop', from: '/a/', status: 'unmapped' }] },
-      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { title: 'squirrly' } }] },
-      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { description: 'squirrly' } }] },
+      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'squirrly', value: 'Pots' } } }] },
+      { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { description: { plugin: 'yoast', value: '' } } }] },
+      {
+        ...batch(s, 'wm_aaaa1111'),
+        items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'yoast', value: 'Pots', secret: 'x' } } }]
+      },
       { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], secret: 'x' }] }
     ])
       expect(validateOperation({ type: 'wordpressMigration.record', batch: bad }).ok, JSON.stringify(bad)).toBe(false);
@@ -137,6 +147,179 @@ describe('the migration record operations', () => {
     const s = fresh();
     expect(contentModeRefusal(s, [manage('dismiss')])).toBeNull();
     expect(contentModeRefusal(s, [record(batch(s, 'wm_aaaa1111'))])).toBeNull();
+  });
+});
+
+describe('what an import could not bring, to put right (#5797)', () => {
+  const resolve = (what: 'shortcodes' | 'missing', resolved = true, batchId = 'wm_aaaa1111', key = 'wp:2'): EditOperation => ({
+    type: 'wordpressMigration.resolve',
+    batchId,
+    key,
+    what,
+    resolved
+  });
+  const brief = (s: ProjectState) => migrationCleanup(s).map((r) => [r.batchId, r.title, r.what, r.resolved]);
+  const item = (key: string, pageId: string, extra: Partial<WordpressMigrationBatch['items'][number]> = {}) => ({
+    key,
+    target: { kind: 'page' as const, pageId },
+    seo: {},
+    ...extra
+  });
+
+  it('lists each page’s shortcodes and its missing media apart, each resolved and reopened alone', () => {
+    const s0 = fresh();
+    const s = apply(s0, [record(batch(s0, 'wm_aaaa1111'))]);
+    const home = s.pages[homeOf(s)].title;
+    expect(migrationCleanup(s)).toEqual([
+      {
+        batchId: 'wm_aaaa1111',
+        key: 'wp:2',
+        what: 'shortcodes',
+        target: { kind: 'page', pageId: homeOf(s) },
+        title: home,
+        shortcodes: ['contact-form-7'],
+        missing: [],
+        resolved: false
+      },
+      {
+        batchId: 'wm_aaaa1111',
+        key: 'wp:2',
+        what: 'missing',
+        target: { kind: 'page', pageId: homeOf(s) },
+        title: home,
+        shortcodes: [],
+        missing: [{ ref: 'https://old.example/blog/wp-content/uploads/kiln.jpg', reason: 'download-failed' }],
+        resolved: false
+      }
+    ]);
+    const media = apply(s, [resolve('missing')]);
+    expect(migrationCleanup(media).map((r) => r.resolved)).toEqual([false, true]);
+    const both = apply(media, [resolve('shortcodes'), resolve('shortcodes')]);
+    expect(migrationCleanup(both).map((r) => r.resolved)).toEqual([true, true]);
+    expect(both.wordpressMigration!.batches[0].items[0].resolved).toEqual(['shortcodes', 'missing']);
+    expect(wordpressMigrationDocProblem(both.wordpressMigration)).toBeNull();
+    expect(migrationCleanup(apply(both, [resolve('missing', false)])).map((r) => r.resolved)).toEqual([true, false]);
+    // Reopened, the record is as the import left it.
+    expect(apply(both, [resolve('missing', false), resolve('shortcodes', false)]).wordpressMigration).toEqual(s.wordpressMigration);
+  });
+
+  it('is empty for an import that brought everything, and for a project with none', () => {
+    const s0 = fresh();
+    expect(migrationCleanup(s0)).toEqual([]);
+    expect(migrationCleanup(apply(s0, [record(batch(s0, 'wm_aaaa1111', { items: [item('wp:2', homeOf(s0))] }))]))).toEqual([]);
+  });
+
+  it('follows the project: an entry by its title now, and nothing of a page or an entry that has gone', () => {
+    const s0 = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_visit001', title: 'Visit', route: '/visit/' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'Kiln day', draft: true }
+    ]);
+    const s = apply(s0, [
+      record(
+        batch(s0, 'wm_aaaa1111', {
+          items: [
+            item('wp:3', 'pg_visit001', { shortcodes: ['gallery'] }),
+            { key: 'wp:4', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_kiln' }, seo: {}, shortcodes: ['gallery'] }
+          ]
+        })
+      ),
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', title: 'Kiln opening' }
+    ]);
+    expect(migrationCleanup(s).map((r) => r.title)).toEqual(['Visit', 'Kiln opening']);
+    const gone = apply(s, [
+      { type: 'page.remove', pageId: 'pg_visit001' },
+      { type: 'entry.remove', collectionId: 'posts', entryId: 'en_kiln' }
+    ]);
+    expect(migrationCleanup(gone)).toEqual([]);
+  });
+
+  it('takes the latest import’s word for an item it brought again, keeping what it did not bring', () => {
+    const s0 = apply(fresh(), [{ type: 'page.create', pageId: 'pg_visit001', title: 'Visit', route: '/visit/' }]);
+    const first = apply(s0, [
+      record(
+        batch(s0, 'wm_aaaa1111', {
+          items: [item('wp:2', homeOf(s0), { shortcodes: ['gallery'] }), item('wp:3', 'pg_visit001', { shortcodes: ['map'] })]
+        })
+      ),
+      resolve('shortcodes')
+    ]);
+    const home = s0.pages[homeOf(s0)].title;
+    const again = (extra: Partial<WordpressMigrationBatch>) => apply(first, [record(batch(s0, 'wm_bbbb2222', extra))]);
+    // Its text is the source's again, so what was resolved is to do again; the page it left alone is as it was.
+    expect(brief(again({ items: [item('wp:2', homeOf(s0), { shortcodes: ['gallery'] })] }))).toEqual([
+      ['wm_bbbb2222', home, 'shortcodes', false],
+      ['wm_aaaa1111', 'Visit', 'shortcodes', false]
+    ]);
+    expect(brief(again({ items: [item('wp:2', homeOf(s0))] }))).toEqual([['wm_aaaa1111', 'Visit', 'shortcodes', false]]);
+    // Only what is shown is resolved: the earlier import's word for the page is no longer asked for.
+    const both = again({ items: [item('wp:2', homeOf(s0), { shortcodes: ['gallery'] })] });
+    expect(() => apply(both, [resolve('shortcodes')])).toThrow(/imported again since/);
+    expect(brief(apply(both, [resolve('shortcodes', true, 'wm_bbbb2222')]))[0]).toEqual(['wm_bbbb2222', home, 'shortcodes', true]);
+    // Another page the site has put in front of it since is another item, and so is another site's.
+    expect(brief(again({ items: [item('wp:7', homeOf(s0))] }))).toHaveLength(2);
+    expect(brief(again({ site: 'https://other.example', items: [item('wp:2', homeOf(s0))] }))).toEqual([
+      ['wm_aaaa1111', home, 'shortcodes', true],
+      ['wm_aaaa1111', 'Visit', 'shortcodes', false]
+    ]);
+  });
+
+  it('knows an entry from an export with no IDs, wherever its place in the next one', () => {
+    const s0 = apply(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'Kiln day', draft: true }
+    ]);
+    const kiln = (key: string, extra: object = {}) => ({
+      key,
+      target: { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_kiln' },
+      seo: {},
+      ...extra
+    });
+    const s = apply(s0, [record(batch(s0, 'wm_aaaa1111', { items: [kiln('wp:post-1', { shortcodes: ['gallery'] })] }))]);
+    expect(migrationCleanup(s)).toHaveLength(1);
+    expect(migrationCleanup(apply(s, [record(batch(s0, 'wm_bbbb2222', { items: [kiln('wp:post-2')] }))]))).toEqual([]);
+  });
+
+  it('refuses to resolve what no import lists, and a record that says it is', () => {
+    const s0 = fresh();
+    const s = apply(s0, [record(batch(s0, 'wm_aaaa1111', { items: [item('wp:2', homeOf(s0), { shortcodes: ['gallery'] })] }))]);
+    expect(() => apply(s0, [resolve('shortcodes')])).toThrow(/no import wm_aaaa1111/);
+    expect(() => apply(s, [resolve('shortcodes', true, 'wm_bbbb2222')])).toThrow(/no import wm_bbbb2222/);
+    expect(() => apply(s, [resolve('shortcodes', true, 'wm_aaaa1111', 'wp:9')])).toThrow(/nothing to resolve for wp:9/);
+    expect(() => apply(s, [resolve('missing')])).toThrow(/nothing to resolve for wp:2/);
+    const done = batch(s0, 'wm_bbbb2222', { items: [item('wp:2', homeOf(s0), { shortcodes: ['gallery'], resolved: ['shortcodes'] })] });
+    expect(() => apply(s0, [record(done)])).toThrow(/records nothing as resolved/);
+    const [b] = s.wordpressMigration!.batches;
+    for (const resolved of [[], ['missing'], ['shortcodes', 'shortcodes'], ['seo']])
+      expect(
+        wordpressMigrationDocProblem({ schemaVersion: SCHEMA_VERSION, batches: [{ ...b, items: [{ ...b.items[0], resolved }] }] }),
+        JSON.stringify(resolved)
+      ).toMatch(/is not a WordPress migration record/);
+  });
+
+  it('is the host’s and the editor’s alone, in Content mode too', () => {
+    for (const role of ['viewer', 'copy-editor', 'collaborator'] as const)
+      expect(canEditOperation(role, 'wordpressMigration.resolve')).toBe(false);
+    const s0 = fresh();
+    expect(contentModeRefusal(apply(s0, [record(batch(s0, 'wm_aaaa1111'))]), [resolve('shortcodes')])).toBeNull();
+  });
+
+  it('is kept on disk and through reopening, and is a History step of its own to undo and redo', async () => {
+    const dir = temp('resolve');
+    const s0 = fresh();
+    const s = await ProjectSession.create(dir, s0);
+    expect((await s.apply({ operations: [record(batch(s0, 'wm_aaaa1111'))] }, { label: 'Import' })).ok).toBe(true);
+    const imported = structuredClone(s.state.wordpressMigration);
+    expect((await s.apply({ operations: [resolve('shortcodes')] }, { label: 'Resolve' })).ok).toBe(true);
+    await s.close();
+    const again = await ProjectSession.open(dir, 'test');
+    expect(migrationCleanup(again.state).map((r) => r.resolved)).toEqual([true, false]);
+    expect((await again.undo()).ok).toBe(true);
+    expect(again.state.wordpressMigration).toEqual(imported);
+    expect((await again.redo()).ok).toBe(true);
+    expect(migrationCleanup(again.state).map((r) => r.resolved)).toEqual([true, false]);
+    expect((await readState(dir)).wordpressMigration).toEqual(again.state.wordpressMigration);
+    await again.close();
   });
 });
 
@@ -229,16 +412,47 @@ describe('the migration record in a project session', () => {
     await again.close();
   });
 
+  it('adds the scorecard’s redirects as one History step, which one Undo takes back whole (#5795)', async () => {
+    const dir = temp('redirects');
+    const s0 = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_pricing01', title: 'Pricing', route: '/pricing/' },
+      { type: 'redirect.add', from: '/kept/', pageId: 'pg_pricing01' }
+    ]);
+    const target = { kind: 'page' as const, pageId: 'pg_pricing01' };
+    const urls = ['/a/', '/b/', '/c/'].map((from) => ({ kind: 'page' as const, from, status: 'unmapped' as const, target }));
+    const s = await ProjectSession.create(dir, apply(s0, [record(batch(s0, 'wm_aaaa1111', { urls }))]));
+    const counts = () => migrationParity(s.state)!.counts;
+    const was = structuredClone(s.state.site);
+    const ops = [...migrationRedirects(s.state, migrationParity(s.state)!).ops.values()];
+    expect(ops).toHaveLength(3);
+    expect((await s.apply({ operations: ops }, { label: 'Add redirects for WordPress URLs' })).ok).toBe(true);
+    expect(counts()).toEqual({ matched: 0, redirected: 3, unmapped: 0 });
+    const added = structuredClone(s.state.site);
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.site).toEqual(was);
+    expect(counts()).toEqual({ matched: 0, redirected: 0, unmapped: 3 });
+    expect((await s.redo()).ok).toBe(true);
+    expect(s.state.site).toEqual(added);
+    await s.close();
+  });
+
   it('is never changed by an AI run', async () => {
     const dir = temp('ai');
     const s0 = fresh();
     const s = await ProjectSession.create(dir, s0);
-    for (const op of [record(batch(s0, 'wm_aaaa1111')), manage('clear')]) {
+    for (const op of [
+      record(batch(s0, 'wm_aaaa1111')),
+      manage('clear'),
+      { type: 'wordpressMigration.resolve', batchId: 'wm_aaaa1111', key: 'wp:2', what: 'shortcodes', resolved: true } as EditOperation
+    ]) {
       const r = await s.apply({ operations: [op] }, { label: 'Run', source: 'ai' });
       expect(r.ok).toBe(false);
       expect(r.error?.code).toBe('SCOPE_MISMATCH');
     }
     expect(s.state.wordpressMigration).toBeUndefined();
+    expect((await s.apply({ operations: [record(batch(s0, 'wm_aaaa1111'))] }, { label: 'Import' })).ok).toBe(true);
+    const mark = { type: 'wordpressMigration.resolve', batchId: 'wm_aaaa1111', key: 'wp:2', what: 'shortcodes', resolved: true } as const;
+    expect((await s.apply({ operations: [mark] }, { label: 'Run', source: 'ai' })).error?.code).toBe('SCOPE_MISMATCH');
     await s.close();
   });
 });

@@ -522,7 +522,7 @@ describe('a new project made while another is open', () => {
     const open = await openCurrent(c, current);
     const started: string[] = [];
     // Each holds its new project's lock until it is called off, before the switch to it.
-    const creations = partOf<{ creations: Map<unknown, AbortController> }>(c, 'lifecycle').creations;
+    const creations = partOf<{ creations: Map<unknown, AbortController> }>(c, 'creation').creations;
     const acquire = ProjectSession.prototype.acquireLock;
     vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (
       this: InstanceType<typeof ProjectSession>,

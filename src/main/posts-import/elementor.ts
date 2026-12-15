@@ -128,6 +128,11 @@ function unreadShortcodes(text: string): string[] {
   return [...new Set(names.filter((n) => n !== 'caption' && !closing.has(n) && !LONE_SHORTCODES.has(n) && !/[_-]/.test(n)))];
 }
 
+/** What a shortcode widget's left-out shortcode is called among the widgets the import can't bring. */
+const shortcodeName = (n: string) => `shortcode [${n}]`;
+/** The shortcode such a name is of, or null for another widget's. */
+export const leftOutShortcode = (widget: string): string | null => /^shortcode \[(.+)\]$/.exec(widget)?.[1] ?? null;
+
 /** Widgets that show nothing a site keeps: space, and the anchors a menu scrolls to. */
 const NOTHING = new Set(['spacer', 'menu-anchor']);
 
@@ -168,7 +173,7 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
         unread.has(name.toLowerCase()) ? '' : m
       );
       return [
-        ...[...unread].map((n): SoWidget => ({ kind: 'unsupported', name: `shortcode [${n}]` })),
+        ...[...unread].map((n): SoWidget => ({ kind: 'unsupported', name: shortcodeName(n) })),
         ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])
       ];
     }

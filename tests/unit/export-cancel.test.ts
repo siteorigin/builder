@@ -128,7 +128,7 @@ async function site(check: (url: string, signal: AbortSignal) => Promise<PageChe
   const c = new Controller(() => null);
   const stages: ExportProgress[] = [];
   c.send = (channel: string, payload?: unknown) => void (channel === 'export:progress' && stages.push(payload as ExportProgress));
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -357,10 +357,8 @@ describe('calling a website export off (#1891)', () => {
   it('opens no chooser when called off before the folder is chosen', async () => {
     const { c } = await site();
     env.chosen = temp('out');
-    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(
-      partOf(c, 'lifecycle')
-    );
-    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => (
+    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'tools').toolsUnready.bind(partOf(c, 'tools'));
+    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'tools').toolsUnready = async (s) => (
       c.stopExport('early'),
       ready(s)
     );

@@ -269,7 +269,8 @@ export function HelpReader({ start, here }: { start?: string; here?: HelpHere })
     const links = linksTo(root, at?.link.to);
     const followed = at && links[at.link.nth];
     if (at) scroller.scrollTop = at.top;
-    else if (heading && shown.kind === 'article') heading.scrollIntoView({ block: 'start' });
+    // An article opened at its start is read from the top: its title is pinned, so it would count as in view anywhere.
+    else if (heading && shown.kind === 'article' && parseHelpRef(ref ?? '')?.section) heading.scrollIntoView({ block: 'start' });
     else scroller.scrollTop = 0;
     // On the topics, focus starts in the search field, ready for typing.
     const field = shown.kind === 'topics' ? root.querySelector<HTMLElement>('.help-search input') : null;
@@ -339,7 +340,8 @@ export function HelpReader({ start, here }: { start?: string; here?: HelpHere })
           ? { search: { query: typed.current.found?.text ?? typed.current.query, found: typed.current.found } }
           : {})
       };
-      setPage({ ref, behind: ref === here ? behind : [...behind, left] });
+      // Even to the page it is on (the start of a section scrolled away from): Back returns to the link followed.
+      setPage({ ref, behind: [...behind, left] });
     },
     [stopSearch]
   );
@@ -402,7 +404,14 @@ export function HelpReader({ start, here }: { start?: string; here?: HelpHere })
             )}
           </>
         ) : shown.kind === 'article' ? (
-          <Article sections={shown.sections} locale={shown.locale} onOpen={open} here={here} context={destinationContext} />
+          <Article
+            sections={shown.sections}
+            at={shown.page.ref}
+            locale={shown.locale}
+            onOpen={open}
+            here={here}
+            context={destinationContext}
+          />
         ) : shown.kind === 'missing' ? (
           <div className="help-note">
             <h3 data-help-heading="" tabIndex={-1}>
@@ -593,7 +602,10 @@ function Results({
   );
 }
 
-/** Every article, and under it the sections a person can go straight to. */
+/**
+ * Every article, and under it the sections a person can go straight to: one row each. An article's own row opens it at
+ * its start, and says so beside its title, so reading a whole guide is a choice as visible as going to one answer.
+ */
 function Topics({ topics, locale, onOpen }: { topics: HelpSectionSummary[][]; locale: EditorLocale; onOpen: OpenHelp }) {
   const { t } = useI18n('help');
   return (
@@ -605,7 +617,11 @@ function Topics({ topics, locale, onOpen }: { topics: HelpSectionSummary[][]; lo
         {topics.map((sections) => (
           <li key={sections[0].article}>
             <HelpLink to={sections[0].article} onOpen={onOpen} {...wordsIn(titleLocale(sections, locale), locale)}>
-              {sections[0].articleTitle}
+              <span className="help-topic-title">{sections[0].articleTitle}</span>
+              {/* Seen, not said: the link's name stays the article's title, which is where it goes. */}
+              <span className="help-topic-cue" aria-hidden="true" {...wordsIn(locale, titleLocale(sections, locale))}>
+                {t('readGuide')}
+              </span>
             </HelpLink>
             <ul>
               {sections
@@ -627,37 +643,74 @@ function Topics({ topics, locale, onOpen }: { topics: HelpSectionSummary[][]; lo
 
 /**
  * A whole article, its sections in order, each heading somewhere a reference can land, and under a section the one place
- * it can take the person from `here`, when it names one.
+ * it can take the person from `here`, when it names one (#6109: the whole guide stays what is read, landed at the answer).
+ *
+ * Its title stays pinned at the top of the page as it scrolls, so the guide an answer belongs to is always in view, and
+ * the page keeps clear of it wherever it lands (its height, measured, is the page's scroll padding: `--help-head`). Opened
+ * at a section (`at`), that section is marked as the one asked for, and it and the sections after it take at least a
+ * page's height between them, so its heading reaches the top however short the rest of the guide is: two sections never
+ * open on the same view. Opened at its start, the article takes only its own height.
  */
 function Article({
   sections,
+  at,
   locale,
   onOpen,
   here,
   context
 }: {
   sections: HelpSectionRead[];
+  at: string | null;
   locale: EditorLocale;
   onOpen: OpenHelp;
   here?: HelpHere;
   context: () => DestinationContext;
 }) {
+  const head = useRef<HTMLDivElement>(null);
+  // Before the reader lands (a parent's layout effect runs after this one), again for another guide's title (the reader
+  // may land on it before an observer would say), and whenever the title wraps anew.
+  useLayoutEffect(() => {
+    const band = head.current;
+    const scroller = band?.closest<HTMLElement>('.modal-body');
+    if (!band || !scroller) return;
+    const measure = () => scroller.style.setProperty('--help-head', `${band.offsetHeight}px`);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(band);
+    return () => {
+      watch.disconnect();
+      scroller.style.removeProperty('--help-head');
+    };
+  }, [sections[0].article, locale]);
+  const asked = sections.findIndex((s) => s.anchor !== null && s.ref === at);
+  const section = (s: HelpSectionRead) => (
+    <section key={s.ref} {...wordsIn(s.locale, locale)} {...(s.ref === at && s.anchor !== null ? { 'data-help-asked': '' } : {})}>
+      {s.anchor !== null && (
+        <h4 data-help-heading={s.ref} tabIndex={-1}>
+          {s.heading}
+        </h4>
+      )}
+      <HelpMarkdown source={s.markdown} onOpen={onOpen} />
+      <SectionAction section={s} locale={locale} here={here} context={context} />
+    </section>
+  );
   return (
     <article className="help-article">
-      <h3 data-help-heading={sections[0].article} tabIndex={-1} {...wordsIn(titleLocale(sections, locale), locale)}>
-        {sections[0].articleTitle}
-      </h3>
-      {sections.map((s) => (
-        <section key={s.ref} {...wordsIn(s.locale, locale)}>
-          {s.anchor !== null && (
-            <h4 data-help-heading={s.ref} tabIndex={-1}>
-              {s.heading}
-            </h4>
-          )}
-          <HelpMarkdown source={s.markdown} onOpen={onOpen} />
-          <SectionAction section={s} locale={locale} here={here} context={context} />
-        </section>
-      ))}
+      <div className="help-guide-head" ref={head}>
+        <div className="help-guide-bar">
+          <h3 data-help-heading={sections[0].article} tabIndex={-1} {...wordsIn(titleLocale(sections, locale), locale)}>
+            {sections[0].articleTitle}
+          </h3>
+        </div>
+      </div>
+      {asked < 0 ? (
+        sections.map(section)
+      ) : (
+        <>
+          {sections.slice(0, asked).map(section)}
+          <div className="help-from-here">{sections.slice(asked).map(section)}</div>
+        </>
+      )}
     </article>
   );
 }

@@ -258,13 +258,14 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.customFields
       ? {
           customFields: plan.customFields.offers.map(
-            ({ key, name, label, type, count, chosen, existing, conflict, list, firstOnly, relabel, ids }) => ({
+            ({ key, name, label, type, count, chosen, existing, conflict, list, firstOnly, relabel, ids, values }) => ({
               key,
               name,
               label,
               type,
               count,
               chosen,
+              values: [...values],
               ...(existing ? { existing } : {}),
               ...(conflict ? { conflict: structuredClone(conflict) } : {}),
               ...(relabel ? { relabel } : {}),
@@ -294,6 +295,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.existing ? { draftHere: p.existing.draft } : {}),
       ...(p.draftReason ? { draftReason: p.draftReason } : {}),
       ...(p.wasLive ? { wasLive: true as const } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       route: p.route,
       ...(p.wantedSlug ? { wantedSlug: p.wantedSlug } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
@@ -317,6 +319,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       draft: p.draft,
       ...(p.existing ? { draftHere: p.existing.draft } : {}),
       ...(p.draftReason ? { draftReason: p.draftReason } : {}),
+      ...(p.comments ? { comments: p.comments } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
@@ -363,6 +366,17 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     // The new pages' the same way, the old front page brought into Home among them (#2775).
     pageSearchSettings: plan.pages.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
+    // What no post or page of the review says of the comments left behind (#6284).
+    ...(plan.source.postsPageThread || plan.source.commentsUnread
+      ? {
+          readerComments: {
+            ...(plan.source.postsPageThread
+              ? { postsPage: { title: plan.source.postsPageThread.title, comments: plan.source.postsPageThread.comments } }
+              : {}),
+            ...(plan.source.commentsUnread ? { unknown: true as const } : {})
+          }
+        }
+      : {}),
     // A website's own files, which come into Assets with its pages (#4562).
     ...(plan.siteFiles
       ? {
@@ -406,6 +420,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         }
       : {}),
     archiveRedirects: archiveRedirects(skip),
+    ...(plan.archiveFolders ? { archiveFolders: plan.archiveFolders.map((f) => ({ ...f })) } : {}),
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,

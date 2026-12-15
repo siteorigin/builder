@@ -215,6 +215,53 @@ describe('steering a running request (#4540)', () => {
     }
   });
 
+  it('takes no message from the moment a refused reply ends, as no step would hear it (#5713)', async () => {
+    const held: { orch?: Orchestrator; steered?: ReturnType<Orchestrator['steer']> } = {};
+    const adapter = new FakeAdapter([]);
+    adapter.streamTurn = () => {
+      let given = false;
+      return {
+        [Symbol.asyncIterator]: () => ({
+          next: () => {
+            if (!given) {
+              given = true;
+              return Promise.resolve({ done: false, value: { type: 'done', stopReason: 'refusal', text: '', toolCalls: [] } });
+            }
+            // The stream ends, and the author's message arrives right behind its end.
+            return new Promise((end) =>
+              setTimeout(() => {
+                end({ done: true, value: undefined });
+                queueMicrotask(() => (held.steered = held.orch!.steer(held.orch!.runId!, 'Make it shorter')));
+              })
+            );
+          }
+        })
+      } as AsyncIterable<ModelEvent>;
+    };
+    const env = await setup([], { adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }) });
+    held.orch = env.orch;
+    const { turn } = await env.run('Rewrite the hero heading');
+    expect(turn.result).toMatchObject({ status: 'failed', summary: expect.stringContaining('The model declined this request.') });
+    expect(held.steered).toEqual({ ok: false, message: 'The request is finishing, so your message can’t be added to it.' });
+    expect(turn.steers).toBeUndefined();
+  });
+
+  it('takes a message sent as a reply is sent back, and hears it at the very next step (#5713)', async () => {
+    const held: { orch?: Orchestrator; sent: number; steered?: ReturnType<Orchestrator['steer']> } = { sent: 0 };
+    const env = await setup([() => finish('I changed the heading to Summer sale.'), () => finish('Nothing was changed.')], {
+      emit: (e) => {
+        // The run says it is running again as the reply that changed nothing is sent back.
+        if (e.kind === 'status' && e.status === 'running' && ++held.sent === 2)
+          queueMicrotask(() => (held.steered = held.orch!.steer(held.orch!.runId!, 'Make it shorter')));
+      }
+    });
+    held.orch = env.orch;
+    await env.run('Change the heading to Summer sale');
+    expect(held.steered).toEqual({ ok: true });
+    expect(env.adapter.requests).toHaveLength(2);
+    expect(userTexts(env.adapter.requests[1]).some((t) => t.includes('Make it shorter'))).toBe(true);
+  });
+
   it('keeps the answer the model gives after a message, not the one it was asked to link before it (#1949)', async () => {
     let orch: Orchestrator | null = null;
     const env = await setup([

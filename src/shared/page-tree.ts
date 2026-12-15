@@ -190,13 +190,13 @@ export function planRouteMove(
       };
     if (p.id !== pageId) {
       const old = kept.find(
-        (r): r is { from: string; pageId?: unknown; entryId?: unknown; to?: unknown } =>
+        (r): r is { from: string; pageId?: unknown; entryId?: unknown; assetId?: unknown; to?: unknown } =>
           typeof (r as { from?: unknown })?.from === 'string' && addressKey((r as { from: string }).from) === addressKey(next)
       );
       if (old && old.pageId !== p.id && !(p.draft === true && p.id !== state.site.homePageId)) {
         const owner = typeof old.pageId === 'string' && Object.hasOwn(state.pages, old.pageId) ? state.pages[old.pageId] : undefined;
         return {
-          error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, an old address kept working for ${owner ? quoteTitle(owner) : typeof old.entryId === 'string' ? 'a collection entry' : typeof old.to === 'string' ? `visitors going to ${old.to}` : 'another page'}.`
+          error: `Moving ${quoteTitle(page)} would move ${quoteTitle(p)} to ${next}, an old address kept working for ${owner ? quoteTitle(owner) : typeof old.entryId === 'string' ? 'a collection entry' : typeof old.assetId === 'string' ? 'a document in Assets' : typeof old.to === 'string' ? `visitors going to ${old.to}` : 'another page'}.`
         };
       }
     }

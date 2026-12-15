@@ -201,7 +201,8 @@ const inserted = await apply(
 const gridId = inserted.results[0].nodeId;
 
 step('the list narrowed by category, by Ready or Drafts, and by its words');
-const byCategory = win.getByLabel('Filter by categories and tags');
+const byCategory = win.getByLabel('Filter by categories');
+const byTag = win.getByLabel('Filter by tags');
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln'], 'only the category’s posts, drafts too'));
 await win.getByRole('radio', { name: 'Ready 1' }).click();
@@ -226,11 +227,17 @@ await win.getByLabel('Find a post by its words, groupings or fields').fill('');
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 await byCategory.selectOption({ label: 'Craft' });
 await eventually(async () => assert.deepEqual(await titles(), ['Glaze night'], 'another category narrows to its posts'));
-await byCategory.selectOption({ label: 'All categories and tags' });
+await byCategory.selectOption({ label: 'All categories' });
 await eventually(async () => assert.deepEqual(await titles(), newestFirst));
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
+// A term of each grouping at once (#6199): only the posts filed under both; letting one go keeps the other.
+await byTag.selectOption({ label: 'Glaze' });
+await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'filed under the category and the tag'));
 await win.screenshot({ path: join(SHOTS, 'post-taxonomy-filtered.png') });
+await byTag.selectOption({ label: 'All tags' });
+await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
+assert.equal(await byCategory.inputValue(), 'categories/studio-news');
 
 step('the category renamed: its address, its posts and the list on Home follow it in one step');
 await openTerms();
@@ -247,7 +254,7 @@ await manager.getByRole('button', { name: 'Save name' }).click();
 await eventually(() => {
   assert.deepEqual(
     categories(),
-    { 'workshop-news': { label: 'Workshop news' }, craft: { label: 'Craft' } },
+    { 'workshop-news': { label: 'Workshop news', formerIds: ['studio-news'] }, craft: { label: 'Craft' } },
     'the category has its new name and address, in its place'
   );
   assert.deepEqual(entryFile('en_kiln').terms.categories, ['workshop-news']);

@@ -158,6 +158,16 @@ describe('archive sort (#3116)', () => {
     ]);
   });
 
+  it('puts a number never filled in last either way, and keeps a zero the entry gives as zero (#6412)', () => {
+    const s = run(
+      projects(),
+      op({ type: 'entry.update', collectionId: 'work', entryId: 'en_ash0', values: { rank: 0 } }),
+      op({ type: 'entry.update', collectionId: 'work', entryId: 'en_birch', values: { rank: 2 } })
+    );
+    expect(ids(sorted(s, 'field.rank', 'asc'))).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
+    expect(ids(sorted(s, 'field.rank', 'desc'))).toEqual(['birch', 'ash', 'cedar', 'dogwood', 'elm']);
+  });
+
   it('sorts by a date field, by text whatever its case and in natural order, entries without a value last either way', () => {
     const s = projects();
     expect(ids(sorted(s, 'field.starts', 'asc'))).toEqual(['birch', 'cedar', 'ash', 'elm', 'dogwood']);

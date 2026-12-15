@@ -1,11 +1,11 @@
 /**
- * A shipped theme's committed release is the one builder-themes published (#5064): not built here against this
- * checkout's code, but taken from builder-themes' release build, the signed `.sopack` people download, so the tests run
+ * A shipped theme's committed release is the one studio-themes published (#5064): not built here against this
+ * checkout's code, but taken from studio-themes' release build, the signed `.sopack` people download, so the tests run
  * against the bytes the catalogue offers. That build (`npm run sopack`, its Sopack workflow run with `production`
  * ticked) writes each theme into a folder of its own in its output (the `sopack-release` artifact, or `dist/sopack/`):
  *
  *   <id>/release.json            the archive's size and SHA-256, the manifest digest, the key it was signed with,
- *                                whether it is publishable, and the builder-themes and SiteOrigin Studio commits it was built from
+ *                                whether it is publishable, and the studio-themes and SiteOrigin Studio commits it was built from
  *   <id>/<id>-<version>.sopack   the release
  *
  * stagePublishedRelease checks the archive against its record, unpacks it exactly as it was signed (`pack.json`,
@@ -24,7 +24,7 @@ import { packKitProblems, packTokenProblems } from '../../src/main/packs/build';
 import { packManifestProblems } from '../../src/main/codecheck';
 import { STAGING, type PublishedPin, type StagedRelease } from './locked-releases';
 
-/** The record of a release builder-themes' release build writes beside its archive. */
+/** The record of a release studio-themes' release build writes beside its archive. */
 export const RELEASE_RECORD = 'release.json';
 
 /** What a release record holds, as far as a refresh reads it. */
@@ -49,7 +49,7 @@ const MAX_RECORD_BYTES = 256 * 1024;
 
 /**
  * The record of `id`'s release in the release build output `releaseDir`, checked for shape and held to what a refresh
- * takes: a publishable release of `id`, signed, from the clean builder-themes commit `commit`.
+ * takes: a publishable release of `id`, signed, from the clean studio-themes commit `commit`.
  */
 export function readReleaseRecord(releaseDir: string, id: string, commit: string): ReleaseRecord {
   const file = join(releaseDir, id, RELEASE_RECORD);
@@ -60,7 +60,7 @@ export function readReleaseRecord(releaseDir: string, id: string, commit: string
     text = readFileSync(file, 'utf8');
   } catch (e) {
     throw new Error(
-      `${where} could not be read (${(e as Error).message}). Name the output of builder-themes' release build, the folder holding each theme's folder.`
+      `${where} could not be read (${(e as Error).message}). Name the output of studio-themes' release build, the folder holding each theme's folder.`
     );
   }
   let r: ReleaseRecord;
@@ -91,7 +91,7 @@ export function readReleaseRecord(releaseDir: string, id: string, commit: string
     typeof r.source.dirty === 'boolean' &&
     typeof r.source.builder === 'string' &&
     COMMIT.test(r.source.builder);
-  if (!shaped) throw new Error(`${where} is not a release record builder-themes' release build writes.`);
+  if (!shaped) throw new Error(`${where} is not a release record studio-themes' release build writes.`);
   if (r.id !== id || !PACK_ID_RE.test(r.id)) throw new Error(`${where} records a release of ${JSON.stringify(r.id)}, not ${id}.`);
   if (r.archive.path !== `${id}-${r.version}.sopack`)
     throw new Error(`${where} names the archive ${JSON.stringify(r.archive.path)}, not ${id}-${r.version}.sopack.`);
@@ -99,10 +99,10 @@ export function readReleaseRecord(releaseDir: string, id: string, commit: string
     throw new Error(
       `${where} is not publishable: it was signed with ${r.keyId}, not SiteOrigin's release key. Take the output of the Sopack workflow's production run.`
     );
-  if (r.source.dirty) throw new Error(`${where} was built from a builder-themes checkout with uncommitted changes.`);
+  if (r.source.dirty) throw new Error(`${where} was built from a studio-themes checkout with uncommitted changes.`);
   if (r.source.commit !== commit)
     throw new Error(
-      `${where} was built from builder-themes ${r.source.commit.slice(0, 12)}, but the checkout is at ${commit.slice(0, 12)}. Check out the commit the release was built from, so every committed release comes from it.`
+      `${where} was built from studio-themes ${r.source.commit.slice(0, 12)}, but the checkout is at ${commit.slice(0, 12)}. Check out the commit the release was built from, so every committed release comes from it.`
     );
   return r;
 }
@@ -117,7 +117,7 @@ const filesUnder = (dir: string) =>
 /**
  * Stage the published release of `id` from the release build output `releaseDir` in `<dir>/STAGING/<id>`, where `dir`
  * is the releases folder it goes in, exactly as it was signed, and return it loaded as the app loads a committed
- * release, with the provenance its pin records. `commit` is the builder-themes commit the refresh comes from, which the
+ * release, with the provenance its pin records. `commit` is the studio-themes commit the refresh comes from, which the
  * release must have been built from. Throws, saying why, for anything that is not that release.
  */
 export async function stagePublishedRelease(releaseDir: string, id: string, dir: string, commit: string): Promise<StagedRelease> {
@@ -145,7 +145,7 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
     writeFileSync(file, bytes);
     const entries = await readZipEntries(file);
     if (entries.some((e) => e.special)) throw new Error(`${where} holds a link or another file that is not a plain file.`);
-    // builder-themes' archive holds files alone, none of them executable (SiteOrigin Studio's deterministic ZIP, zip.ts): a
+    // studio-themes' archive holds files alone, none of them executable (SiteOrigin Studio's deterministic ZIP, zip.ts): a
     // folder entry or an executable one is not the published archive's.
     if (entries.some((e) => e.directory || e.executable))
       throw new Error(`${where} holds a folder entry or an executable file, which a published release's archive never does.`);

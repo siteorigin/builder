@@ -41,6 +41,7 @@ import {
 import bridgeSource from './bridge.client.js?bundle';
 import { RAW_TYPES, realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
+import { SHOP_CONNECTION_PATH, type ShopView } from '@shared/shop-view';
 import { keepPageThroughAppTemplate, type TemplateServer } from './app-template';
 
 /** The benchmark's counters (scripts/perf/README.md), given only while marks are on. */
@@ -52,6 +53,8 @@ const OPEN_READ = fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0);
 const SETTLE_MS = 3000;
 /** The most verified digests a preview keeps: more generated modules than a site's pages load, a few hundred bytes each. */
 export const DIGESTS_KEPT = 512;
+/** The editor's shop connection of a site with no store to read (generator/commerce shopConnectionJs). */
+const STORELESS = /^export const connection = null;$/m;
 
 /** The stat of the regular file a new handle on the path reaches; 'missing' when nothing is there. */
 function handleStat(file: string): BigIntStats | 'missing' | 'failed' {
@@ -537,7 +540,8 @@ export interface PreviewMarks {
   moduleLoaded(): void;
 }
 
-export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
+export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks, startView: ShopView = 'samples') {
+  let shopView: ShopView = startView;
   const devRoot = join(dir, '.siteorigin', 'cache', 'dev');
   const clean = cleanFiles(dir, count);
   // Switching a page from plain HTML to interactive removes its generated +page.js. Until SvelteKit
@@ -788,7 +792,18 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       if (!realFileInside(devRoot, variant) || !realFileInside(dir, variant)) return null;
       // A generated file edited outside the app is shown as edited, not as the editor's instrumented copy.
       if (clean.editedOutside(rel)) return null;
-      return readFileSync(variant, 'utf8');
+      const source = readFileSync(variant, 'utf8');
+      // Visitors' view of a site with no store (#6474): the website's own shop connection, with no samples, so every
+      // shop component shows what visitors see. Never for a site with a store, whose editor copy differs only in
+      // what it shows where the store cannot be read or nothing is chosen.
+      if (shopView === 'visitors' && rel === SHOP_CONNECTION_PATH && STORELESS.test(source) && existsSync(join(dir, rel))) return null;
+      return source;
+    },
+    /** Which shop the editor's pages show (shared/shop-view.ts): true when that changed what the connection module is. */
+    setShopView(view: ShopView): boolean {
+      if (view === shopView) return false;
+      shopView = view;
+      return true;
     },
     /** Told of each file the watcher saw added, changed or removed (once a held publication lets it through). */
     watchChange(id: string) {

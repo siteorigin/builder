@@ -15,6 +15,7 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import type {
+  DifferentProject,
   Downloading,
   DuplicateProjectResult,
   ProgressEvent,
@@ -146,9 +147,19 @@ const TRUST_REASON: Record<TrustRequest['reason'], string> = {
 /**
  * Ask before running a project's own website tools; Trust and open records the trust, then opens it. What trusting
  * allows comes first, with the safe choice beside it, then exactly which project, then why it is asked now.
- * `project.replaces`: the missing recent entry the project was chosen for, which it takes over once open (#217).
+ * `project.replaces`: the missing recent entry the project was chosen for, which it takes over once open (#217);
+ * `project.separately`: its ID, when it is another project the author chose to open all the same (#6371).
  */
-export function TrustProjectModal({ project, onClose }: { project: TrustRequest & { replaces?: string }; onClose: () => void }) {
+export function TrustProjectModal({
+  project,
+  onReopen,
+  onClose
+}: {
+  project: TrustRequest & { replaces?: string; separately?: string };
+  /** Opens it again as the screen opens projects, once it is restored from a saved version. */
+  onReopen: (dir: string) => void;
+  onClose: () => void;
+}) {
   const [since, setSince] = useState<number | null>(null);
   const trusting = since !== null;
   const elapsed = useElapsed(since);
@@ -189,11 +200,16 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
                 setSince(Date.now());
                 memoryRelease.forgone();
                 // Trusted by now, a project restored from a saved version opens straight away (#3837).
-                const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
+                const sayDamaged = damagedReply(askedIn, onReopen, {
+                  replaces: project.replaces,
+                  separately: project.separately,
+                  page: project.page
+                });
                 try {
                   // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
                   const opts = {
                     ...(project.replaces ? { replaces: project.replaces } : {}),
+                    ...(project.projectId ? { projectId: project.projectId } : {}),
                     ...(project.page ? { page: project.page } : {})
                   };
                   const r = await api.projects.trustAndOpen(project.dir, Object.keys(opts).length ? opts : undefined);
@@ -240,6 +256,72 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
         <p className="trust-why">
           {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, SiteOrigin Studio won’t ask again for this
           folder unless its setup files change.
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The project chosen with Find folder… is not the one looked for (#6371). Nothing has been opened: each is named with its
+ * folder, since two clients' projects can share a name and a folder name, and the search goes on unless the author
+ * chooses to open this one, beside the missing entry.
+ */
+export function DifferentProjectModal({
+  found,
+  onLookAgain,
+  onOpen,
+  onClose
+}: {
+  found: DifferentProject;
+  onLookAgain: () => void;
+  onOpen: () => void;
+  onClose: () => void;
+}) {
+  const { looking } = found;
+  return (
+    <Modal
+      title="This is a different project"
+      describedBy="different-said"
+      icon={<TriangleAlert />}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn" onClick={onOpen}>
+            Open this project
+          </button>
+          <button className="btn btn-primary" data-autofocus onClick={onLookAgain}>
+            Keep looking…
+          </button>
+        </>
+      }
+    >
+      <div className="trust-body different-body">
+        <p id="different-said">
+          {found.name === looking.name
+            ? `The folder you chose holds another project that is also called ${found.name}. It is not the one you are looking for, so it was not opened.`
+            : `The folder you chose holds ${found.name}, not ${looking.name}, so it was not opened.`}
+        </p>
+        <section className="trust-project" aria-labelledby="different-looking">
+          <h3 id="different-looking">Looking for</h3>
+          <div className="trust-name">{looking.name}</div>
+          <span className="sr-only">Last in this folder:</span>
+          <PathReadout path={looking.dir} className="trust-path" />
+        </section>
+        <section className="trust-project" aria-labelledby="different-chosen">
+          <h3 id="different-chosen">You chose</h3>
+          <div className="trust-name">{found.name}</div>
+          <span className="sr-only">Project folder:</span>
+          <PathReadout path={found.dir} className="trust-path" />
+        </section>
+        {/* Another project put in the missing one's own old folder takes its place on the list, which is by folder. */}
+        <p className="trust-why">
+          {looking.here
+            ? `If you open this project, it takes the place of the ${looking.name} you are looking for in Recent projects, which lists each folder once.`
+            : `If you open this project, the ${looking.name} you are looking for stays in Recent projects, so you can find its folder later.`}
         </p>
       </div>
     </Modal>
@@ -429,13 +511,14 @@ export function DamagedProjectModal() {
       setProblem({ for: project, message: r.message });
       return;
     }
-    const kept = `Restored “${r.name}”. The project’s files as they were are kept in ${r.archive}.`;
+    const kept = `Restored “${r.name}”. The project’s files as they were${r.retried ? ' before the first attempt' : ''} are kept in ${r.archive}.`;
     // Another project's dialog has taken this one's place: that request stands, and this project waits to be opened.
     if (getState().damagedProject !== project) return toast(`${kept} Open it from Recent projects.`);
     setState({ damagedProject: null });
     toast(kept);
-    // The editor that asked went with the project it closed: Welcome's own open takes over, trust prompt and all.
-    if (r.closed) setState({ repairedOpen: project.dir });
+    // The editor that asked went with the project it closed, or the open asked for did: Welcome's own open takes over, trust prompt and all.
+    if (r.closed || (project.retry && getState().screen === 'welcome'))
+      setState({ repairedOpen: { dir: project.dir, retry: project.retry } });
     else (project.reopen ?? reopenRepaired)(project.dir);
   };
   return (
@@ -500,7 +583,8 @@ export function DamagedProjectModal() {
           </fieldset>
         ) : (
           <p className="damaged-help">
-            No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.
+            No saved version of this project can be read. Restore the affected project files from a backup or an earlier copy, then open the
+            project again.
           </p>
         )}
         {failed && (
@@ -832,11 +916,14 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
  * A project ZIP file being unpacked into a new folder (#263), over Welcome or the open project, from the moment its
  * folder is chosen until the copy is ready (then Trust this project follows) or has gone. It counts the files written
  * against the ZIP file's total, so a long unpacking reads as one rather than as a hang. Cancel, or Esc, calls it off:
- * nothing it wrote is left, and the ZIP file was only read. A failure closes it and is told as a notice.
+ * what it wrote is removed, and the ZIP file was only read. Only once the main process has answered is that said: a
+ * cancel that comes while the finished copy is already moving into its folder is too late, and says the copy is kept
+ * if it gets there (#6450), then Trust this project names where it is. A failure closes it and is told as a notice.
  */
 export function UnpackingModal() {
   const [unpacking, setUnpacking] = useState<Unpacking | null>(null);
-  const [cancelling, setCancelling] = useState(false);
+  // Cancel pressed: 'asking' until the main process says what it did, then what that was.
+  const [cancelling, setCancelling] = useState<false | 'asking' | 'cancelled' | 'late'>(false);
   const [since, setSince] = useState<number | null>(null);
   // The unpacking the dialog is showing: progress on it keeps the dialog as it is, a new one starts it afresh.
   const current = useRef<string | null>(null);
@@ -866,8 +953,15 @@ export function UnpackingModal() {
   if (!unpacking) return null;
   const cancel = () => {
     keepFocusInDialog(document.activeElement);
-    setCancelling(true);
-    void api.projects.cancelOpen().catch(() => setCancelling(false));
+    setCancelling('asking');
+    // An answer that comes once another unpacking has taken the dialog is left out of it.
+    const asked = current.current;
+    const answered = (next: typeof cancelling) => current.current === asked && setCancelling(next);
+    // Null: the unpacking has just ended, and the dialog with it; nothing more is said.
+    void api.projects.cancelOpen().then(
+      (r) => r && answered(r),
+      () => answered(false)
+    );
   };
   return (
     <Modal
@@ -875,19 +969,23 @@ export function UnpackingModal() {
       describedBy="unpack-status"
       icon={<FileArchive />}
       onClose={cancel}
-      busy={cancelling}
+      busy={!!cancelling}
       dismissOnBackdrop={false}
       footer={
-        <button className="btn busy-cancel" data-autofocus disabled={cancelling} onClick={cancel}>
-          {cancelling ? 'Canceling…' : 'Cancel'}
+        <button className="btn busy-cancel" data-autofocus disabled={!!cancelling} onClick={cancel}>
+          {cancelling && cancelling !== 'late' ? 'Canceling…' : 'Cancel'}
         </button>
       }
     >
       <div className="unpack-body">
         <p id="unpack-status" className="unpack-status" role="status">
-          {cancelling
-            ? 'Nothing unpacked is kept, and the ZIP file is unchanged.'
-            : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
+          {cancelling === 'cancelled'
+            ? 'Everything unpacked so far is being removed. The ZIP file is unchanged.'
+            : cancelling === 'late'
+              ? 'It’s too late to cancel: the finished copy is already moving into the new folder. If it gets there, it’s kept, and you’re asked before anything in it runs. The ZIP file is unchanged.'
+              : cancelling
+                ? 'Canceling. The ZIP file is unchanged.'
+                : 'Making a working copy of the project. The ZIP file is only read, and Cancel removes the unfinished copy.'}
         </p>
         <div className="sr-only" role="status">
           {told.current?.text ?? ''}
@@ -913,7 +1011,15 @@ export function UnpackingModal() {
           )}
           <div className="unpack-count" aria-hidden="true">
             <Spinner decorative />
-            <span>{cancelling ? 'Removing the unfinished copy…' : (count ?? 'Starting…')}</span>
+            <span>
+              {cancelling === 'cancelled'
+                ? 'Removing the unfinished copy…'
+                : cancelling === 'late'
+                  ? 'Finishing the copy…'
+                  : cancelling
+                    ? 'Canceling…'
+                    : (count ?? 'Starting…')}
+            </span>
             {elapsed && !cancelling && <span className="elapsed">{elapsed}</span>}
           </div>
         </div>
@@ -1918,9 +2024,29 @@ function NewProjectForm({
         icon={<LayoutTemplate />}
         onClose={onClose}
         footer={
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
+          <>
+            {/* The other ways to start, at the footer's start, opposite Cancel: they start something, they narrow
+                nothing, so they stay out of the gallery's filters, in sight however far its designs are scrolled, and
+                cost the designs no room. */}
+            {((blankFrom && !website) || showcaseFrom) && (
+              <div className="np-foot-starts">
+                {blankFrom && !website && (
+                  <button type="button" className="btn" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
+                    {blankWith ? `Start from a blank site with ${blankWith}` : 'Start from a blank site'}
+                  </button>
+                )}
+                {showcaseFrom && (
+                  <button type="button" className="btn" onClick={() => openStarter(showcaseFrom, 'showcase')}>
+                    {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
+                  </button>
+                )}
+              </div>
+            )}
+            <span className="spacer" />
+            <button className="btn" onClick={onClose}>
+              Cancel
+            </button>
+          </>
         }
       >
         {status}
@@ -1966,10 +2092,8 @@ function NewProjectForm({
             installing={gallery.installing}
             noneInstalled={gallery.noneInstalled}
             onOpen={openDesign}
-            onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
-            onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
-            blankWith={blankWith}
-            showcaseWith={showcaseWith}
+            total={gallery.offeredDesigns.length}
+            blankOffered={!!blankFrom}
             searchRef={searchRef}
             fresh={fresh}
             // The same controls as the Themes view's, so the two show one gallery: the Sort (a redesign keeps its own

@@ -26,7 +26,7 @@ import { archiveAuthorName, linkShown } from '@shared/archives';
 import { linkableDue, linkableEntries, linkableLabel } from '../../lib/linkable-entries';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
-import { documentMode } from '@shared/richtext';
+import { documentMode, textPlaces, type TextPlace } from '@shared/richtext';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks, DraftStops } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
@@ -86,6 +86,7 @@ export function LinkEditor({
   const stopsAt = useContext(DraftStops);
   const sectionId = useId();
   const missingId = useId();
+  const placeNoteId = useId();
   // While a section ID is being typed, the note about the saved one waits: the typed one may replace it.
   const [typingSection, setTypingSection] = useState(false);
   const pendingId = useId();
@@ -121,8 +122,8 @@ export function LinkEditor({
   const base = label?.replace(/ link$/i, '');
   const named = (what: string) => (base && base.toLowerCase() !== 'link' ? `${base} ${what.toLowerCase()}` : what);
   // The section a link jumps to survives a change of link type: a page link's #section becomes the anchor
-  // link's target and back again.
-  const anchor = v.type === 'anchor' ? v.target : v.anchor;
+  // link's target and back again. A place in an entry's text is the entry's alone.
+  const anchor = v.type === 'anchor' ? v.target : v.type === 'page' ? v.anchor : undefined;
   const withAnchor = (l: LinkValue, a: string | undefined): LinkValue => {
     const out: LinkValue = { ...l };
     if (a) out.anchor = a;
@@ -296,6 +297,11 @@ export function LinkEditor({
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
+  // The headings and other places in its text that a link can go to (#6187), and the sections of its page’s layout.
+  const layout = Object.values(linkedEntry?.collection.settings.template?.nodes ?? {});
+  const inLayout = layout.flatMap((n) => (n.anchor ? [{ id: n.anchor, words: '', heading: true }] : []));
+  const places = linkedEntry ? [...textPlaces(linkedEntry.entry.body), ...inLayout] : [];
+  const placeMissing = !!linkedEntry && !!v.anchor && !places.some((p) => p.id === v.anchor);
   const chosenLinkable = !pending && v.type === 'entry' ? linkable.find((e) => e.id === v.target) : undefined;
   const entryMissing = !pending && v.type === 'entry' && !chosenLinkable;
   const entryDue = chosenLinkable && linkableDue(chosenLinkable, state.site.language);
@@ -740,6 +746,37 @@ export function LinkEditor({
             </div>
           </>
         )}
+        {type === 'entry' && !pending && linkedEntry && (places.length > 0 || v.anchor) && (
+          <>
+            <label className="insp-link-sub" htmlFor={sectionId}>
+              Section
+            </label>
+            <div className="insp-link-control">
+              <select
+                id={sectionId}
+                className="select sm"
+                value={v.anchor ?? ''}
+                aria-label={named('Section of the entry')}
+                aria-invalid={placeMissing || undefined}
+                aria-describedby={placeMissing ? placeNoteId : undefined}
+                onChange={(e) => onChange(withAnchor(v, e.target.value || undefined))}
+              >
+                <option value="">Top of page</option>
+                {placeMissing && <option value={v.anchor}>#{v.anchor} (not found)</option>}
+                {places.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {placeLabel(p)}
+                  </option>
+                ))}
+              </select>
+              {placeMissing && (
+                <div className="field-error" id={placeNoteId}>
+                  {`“#${v.anchor}” isn’t in the text of “${linkedEntry.entry.title}”. Choose another section, or the top of the page.`}
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {type === 'page' && (
           <>
             <label className="insp-link-sub" htmlFor={sectionId}>
@@ -1043,6 +1080,10 @@ export function PagePicker({
   );
 }
 
+/** A place in an entry's text as the Section list names it: its first words, or its ID when it has none. */
+const placeLabel = (p: TextPlace): string =>
+  !p.words.trim() ? `#${p.id}` : p.words.length > 60 ? `${p.words.slice(0, 59).trimEnd()}…` : p.words;
+
 /** A collection's name, while the project has it. */
 const indexName = (state: ProjectState, id: string): string | null =>
   Object.hasOwn(state.collections ?? {}, id) ? state.collections[id].settings.name : null;
@@ -1075,7 +1116,9 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   }
   if (v.type === 'entry') {
     const found = findEntry(state, v.target);
-    return found && hasDetailPages(found.collection.settings) ? `goes to ${found.entry.title}` : 'goes nowhere';
+    if (!found || !hasDetailPages(found.collection.settings)) return 'goes nowhere';
+    const place = v.anchor ? textPlaces(found.entry.body).find((p) => p.id === v.anchor) : undefined;
+    return `goes to ${found.entry.title}${place ? `, ${placeLabel(place)}` : ''}`;
   }
   if (v.type === 'document')
     return Object.hasOwn(state.assets.assets, v.target) && isLinkedFile(state.assets.assets[v.target])

@@ -4,7 +4,7 @@
  * of its answer, and says how each argument is checked when it arrives.
  *
  * The three ends are held to it. The preload builds the bridge's methods from it (src/preload/bridge.ts), so a method
- * cannot call another's channel. The main process registers each handler against it (`handle()` in src/main/index.ts):
+ * cannot call another's channel. The main process registers each handler against it (`handle()` in src/main/app/ipc/):
  * a handler that takes more than its checks prove, or answers with another type than its method's, fails the type
  * check. And every request is checked before its handler runs: one whose arguments are not what its method takes is
  * refused with an `IpcPayloadError`, and nothing of it happens.
@@ -215,14 +215,22 @@ const noteDraft = shape({
 const postImportChoices = shape({
   settings: opt(strings),
   content: opt(bool),
-  menus: opt(shape({ header: opt(str), footer: opt(str), store: opt(strings) })),
+  menus: opt(
+    shape({
+      header: opt(str),
+      footer: opt(str),
+      languages: opt(arrayOf(shape({ language: str, header: opt(str), footer: opt(str) }))),
+      store: opt(strings)
+    })
+  ),
   brandTokens: opt(bool),
   translations: opt(bool),
   keepPosts: opt(strings),
   keepPages: opt(strings),
   postsPage: opt(nullable(str)),
   convertFields: opt(strings),
-  removeStarterContent: opt(bool)
+  removeStarterContent: opt(bool),
+  redirections: opt(strings)
 });
 /** What owns an element: a page, the shell, a component, a template or an archive (OwnerRef). */
 const ownerRef = shape({ kind: oneOf('page', 'shell', 'component', 'template', 'archive'), id: str });
@@ -502,6 +510,7 @@ export const IPC = {
   'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:welcomeShown': ch('app.welcomeShown'),
   'app:catalogueImage': ch('app.catalogueImage', str, opt(oneOf('open', 'gallery'))),
+  'app:cataloguePreviews': ch('app.cataloguePreviews', str),
   'app:savedPreviews': ch('app.savedPreviews'),
   'app:savedFonts': ch('app.savedFonts'),
   'app:download': ch('app.download', appDownload),
@@ -573,7 +582,7 @@ export const IPC = {
   'projects:open': ch(
     'projects.open',
     opt(str),
-    opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
+    opt(shape({ folder: opt(bool), replaces: opt(str), separately: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
   ),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
@@ -581,8 +590,11 @@ export const IPC = {
   'projects:keptPicture': ch('projects.keptPicture', str),
   'projects:recentPicture': ch('projects.recentPicture', str),
   'projects:cancelOpen': ch('projects.cancelOpen', opt(num)),
+  'projects:interruptedUnpacks': ch('projects.interruptedUnpacks'),
+  'projects:clearUnpack': ch('projects.clearUnpack', str),
+  'projects:dismissUnpack': ch('projects.dismissUnpack', str),
   'projects:warm': ch('projects.warm', nullable(str)),
-  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str), page: opt(str) }))),
+  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str), projectId: opt(str), page: opt(str) }))),
   'projects:repair': ch('projects.repair', str, str),
   'projects:close': ch('projects.close'),
   'projects:duplicate': ch('projects.duplicate', obj),
@@ -592,6 +604,7 @@ export const IPC = {
   'project:resync': ch('project.resync'),
   'project:reloadFromDisk': ch('project.reloadFromDisk'),
   'project:retrySave': ch('project.retrySave', str),
+  'project:unfinishedSave': ch('project.unfinishedSave', str, int, bool),
   'project:settlePartialSave': ch('project.settlePartialSave', str),
   'project:chooseBackupFolder': ch('project.chooseBackupFolder', str),
   'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, nullable(int)),
@@ -618,6 +631,7 @@ export const IPC = {
   ),
   'project:previewRouteReady': ch('project.previewRouteReady', str, num),
   'project:warmPreviewRoute': ch('project.warmPreviewRoute', str),
+  'project:setPreviewShopView': ch('project.setPreviewShopView', oneOf('samples', 'visitors')),
   'project:keepPage': ch('project.keepPage', str, obj),
   'project:keepPlace': ch('project.keepPlace', str, obj, obj),
   'project:mediaHosts': ch('project.mediaHosts', str),
@@ -770,7 +784,7 @@ export const IPC = {
   'project:fontsourceFamilies': ch('project.fontsourceFamilies'),
   'project:testSource': ch('project.testSource', obj, str),
   'project:saveSource': ch('project.saveSource', obj, str, nullable(str)),
-  'project:syncSource': ch('project.syncSource', str, str),
+  'project:syncSource': ch('project.syncSource', str, str, opt(str)),
   // A draft action: what the request holds is checked in full by draftRequestOf (src/main/sources/draft-editing.ts).
   'project:sanityDraft': ch('project.sanityDraft', str, anything, str),
   'project:sourceSecretNames': ch('project.sourceSecretNames', str),

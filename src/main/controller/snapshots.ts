@@ -198,7 +198,7 @@ export class SnapshotFeed {
     const s = this.context.session;
     if (!s) return null;
     const timing = perf.span('controller.snapshot', { revision: s.revision });
-    const starter = this.peers.lifecycle.starter;
+    const starter = this.peers.pictures.starter;
     const matchingIds = this.versionMatch.ids(s);
     const snap: ProjectSnapshot = {
       dir: s.dir,
@@ -211,7 +211,7 @@ export class SnapshotFeed {
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       // Each frozen, so the editor's feed turns one into text once, while the checks that found it keep it (#4291).
       diagnostics: frozenItems([...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()]),
-      runtime: this.peers.lifecycle.runtimeStatus(),
+      runtime: this.peers.runtime.runtimeStatus(),
       recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
       aiBusy: this.context.aiBusy(),
       aiRunId: this.context.aiRunId(),
@@ -221,12 +221,15 @@ export class SnapshotFeed {
       // A file deleted outside the app is said so on its row from the start, not only once it is compared.
       conflicts: s.shownConflicts.map((c) => (!existsSync(join(s.dir, c.path)) ? { ...c, diskMissing: true } : c)),
       savedCopies: s.savedCopies,
+      repairFolders: s.repairFolders,
       cloudCopies: s.cloudCopies,
       keptPageModules: s.keptPageModules,
       readOnly: s.readOnly,
       themeUpdates: s.readOnly ? undefined : frozen(s.themeUpdates()),
       localState: this.peers.lifecycle.localState,
       workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
+      // How the preview shows the shop (#6474): said only for visitors' view, the default being samples.
+      ...(this.peers.previewStage.shopView === 'visitors' ? { shopView: 'visitors' as const } : {}),
       recentExports: this.peers.exports.recentExports,
       ...(this.peers.exports.websiteBaseline ? { unexported: frozen(this.peers.exports.unexported(s)) } : {}),
       ...(this.peers.exports.websiteBaseline?.holding ? { heldExport: true as const } : {}),
@@ -237,7 +240,7 @@ export class SnapshotFeed {
       saveFailure: s.saveFailure,
       // Whether the project has a copy off this computer, and its automatic backups (#5514): this computer's alone.
       ...withBackup(this.peers.backups.status(s)),
-      ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),
+      ...(this.peers.pictures.keptPage ? { keptPage: this.peers.pictures.keptPage } : {}),
       ...(starter?.session === s && starter.standIn.active
         ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } }
         : {}),
@@ -520,7 +523,7 @@ export class SnapshotFeed {
       revision: settled.revision,
       readOnly: !!s.readOnly,
       aiBusy: this.context.aiBusy(),
-      runtime: this.peers.lifecycle.runtimeStatus().state
+      runtime: this.peers.runtime.runtimeStatus().state
     };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;

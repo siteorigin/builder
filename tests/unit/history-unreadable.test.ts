@@ -1,7 +1,7 @@
 /**
  * Opening a project while History's file can't be read just then (#6424): denied, failing, emptied or moved away for a
- * moment. One there but unreadable stops the opening (the app opens it read-only instead), one moved away keeps every
- * step it may name for the session and is never written over once it is back, so every step undoes again.
+ * moment. Nothing History's steps need is collected, opening says History could not be read, and a list that is only
+ * unreadable is never written over, so every step undoes again once the list is back.
  */
 import {
   chmodSync,
@@ -19,10 +19,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { SCHEMA_VERSION } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
-import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
-import { HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
+import { ProjectSession } from '../../src/main/project/session';
+import { HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
@@ -116,30 +117,20 @@ function lose(list: string, how: Outage): () => void {
 const rootUser = process.getuid?.() === 0 || process.platform === 'win32';
 
 describe('opening while History can’t be read', () => {
-  it.each<Outage>(['denied', 'failing', 'emptied'])('refuses to open a project whose list is there but unreadable (%s)', async (how) => {
+  it.each<Outage>(['denied', 'failing', 'emptied', 'removed'])('keeps every step for when the list is back (%s)', async (how) => {
     if (how === 'denied' && rootUser) return;
     const { dir, list, blobs } = await project();
     const stored = blobs();
     const restore = lose(list, how);
-    const opening = ProjectSession.open(dir, 'this-window');
-    await expect(opening).rejects.toBeInstanceOf(HistoryUnavailableError);
-    await expect(opening).rejects.toThrow(HISTORY_UNREADABLE);
-    // Nothing was collected or written over, and its lock was let go: it opens once the list is back.
-    expect(blobs()).toEqual(stored);
-    restore();
-    await undoesTheDelete(await open(dir));
-  });
-
-  it('keeps every step a list moved away may name until it is back', async () => {
-    const { dir, list, blobs } = await project();
-    const stored = blobs();
-    const restore = lose(list, 'removed');
     let s = await open(dir);
-    // Nothing tells a list moved away from one that was never written.
+    // Shown as an empty History, and said, unless nothing tells a list moved away from one never written.
     expect(s.historyInfo().entries).toEqual([]);
-    expect([...s.recoveryNotes, ...s.openNotes]).toEqual([]);
+    const notes = [...s.recoveryNotes, ...s.openNotes];
+    if (how === 'removed') expect(notes).toEqual([]);
+    else expect(notes).toEqual([HISTORY_UNREADABLE]);
     await s.collectGarbage();
     await close(s);
+    // Nothing the steps name was collected, and the list is as it was.
     expect(blobs()).toEqual(expect.arrayContaining(stored));
     restore();
     s = await open(dir);
@@ -147,35 +138,68 @@ describe('opening while History can’t be read', () => {
     await undoesTheDelete(s);
   });
 
-  it.each([false, true])('never saves over a list put back while the project is open (written meanwhile: %s)', async (wrote) => {
-    const { dir, list } = await project();
-    const restore = lose(list, 'removed');
-    const s = await open(dir);
-    const edit = (entryId: string, title: string) =>
-      s.apply(
-        { operations: [{ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt: '2026-06-02', draft: true }] },
-        { label: `New ${title}` }
+  it.each<Outage>(['denied', 'failing'])(
+    'never writes over a list it could not read, and keeps what changed meanwhile undoable while open (%s)',
+    async (how) => {
+      if (how === 'denied' && rootUser) return;
+      const { dir, list, blobs } = await project();
+      const stored = blobs();
+      const restore = lose(list, how);
+      let s = await open(dir);
+      const made = await s.apply(
+        {
+          operations: [
+            {
+              type: 'entry.create',
+              collectionId: 'posts',
+              entryId: 'en_meanwhile1',
+              title: 'Meanwhile',
+              publishedAt: '2026-06-02',
+              draft: true
+            }
+          ]
+        },
+        { label: 'New post' }
       );
-    // History begun again where there was none, written, then the list put back over it.
-    if (wrote) expect((await edit('en_before1', 'Before')).ok).toBe(true);
-    restore();
+      expect(made.ok).toBe(true);
+      expect(s.historyInfo().undoLabel).toBe('New post');
+      expect((await s.undo()).ok).toBe(true);
+      expect(s.state.collections.posts?.entries.en_meanwhile1).toBeUndefined();
+      expect((await s.redo()).ok).toBe(true);
+      expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
+      // Its revision is recorded on its own.
+      expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'state.json'), 'utf8')).revision).toBe(s.revision);
+      // Nor is space freed from it.
+      expect((await s.storageInfo()).blocked).toBe(HISTORY_UNREADABLE);
+      expect(await s.reclaimStorage('any')).toEqual({ ok: false, message: HISTORY_UNREADABLE });
+      await s.collectGarbage();
+      await close(s);
+      expect(blobs()).toEqual(expect.arrayContaining(stored));
+      restore();
+      s = await open(dir);
+      // The post made meanwhile is the site's; the list's own steps are back.
+      expect(s.state.collections.posts?.entries.en_meanwhile1?.title).toBe('Meanwhile');
+      await undoesTheDelete(s);
+    }
+  );
+
+  it('never installs History from a save journaled while it could not be read', async () => {
+    const { dir, list } = await project();
     const kept = readFileSync(list, 'utf8');
-    const refused = await edit('en_after1', 'After');
-    expect(refused).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: HISTORY_RETURNED } });
-    expect(s.state.collections.posts?.entries.en_after1).toBeUndefined();
-    // Nor does anything else that writes History.
-    if (wrote) expect((await s.undo()).ok).toBe(false);
-    await s.collectGarbage();
+    // A save cut short in a session that could not read History, which is readable again by the reopening that finishes it.
+    const history = { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
+    const journal = { schemaVersion: SCHEMA_VERSION, writes: [], deletes: [], history, revision: 40, historyHeld: true };
+    writeFileSync(join(dir, '.siteorigin', 'journal.json'), JSON.stringify(journal));
+    const s = await open(dir);
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
     expect(readFileSync(list, 'utf8')).toBe(kept);
-    await close(s);
-    expect(readFileSync(list, 'utf8')).toBe(kept);
-    const again = await open(dir);
-    await undoesTheDelete(again);
+    expect(s.revision).toBeGreaterThanOrEqual(40);
+    await undoesTheDelete(s);
   });
 
   it('collects as before once History is read again', async () => {
     const { dir, list, blobs } = await project();
-    const restore = lose(list, 'removed');
+    const restore = lose(list, 'failing');
     await close(await open(dir));
     restore();
     const s = await open(dir);

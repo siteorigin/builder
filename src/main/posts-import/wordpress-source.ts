@@ -32,7 +32,7 @@ import {
   type SoPart,
   type SoPicture
 } from './siteorigin';
-import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
+import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName, leftOutShortcode } from './elementor';
 import { layoutCopyDiffers } from './layout-copy';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections, postListCount, withoutListMessages } from './gutenberg';
 import { MediaTable } from './media';
@@ -96,6 +96,7 @@ import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOf
 import { isOwnTaxonomy, taxonomyLabel, termAncestors, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
 import { dateArchiveFolder } from './wordpress-dates';
+import { MAX_REDIRECTIONS } from './wordpress-redirections';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -610,7 +611,7 @@ export async function wordpressSource(
         ? chosenPostsPage
         : '';
   /** That page, published, which the collection's index takes the place of, with its title for the report. */
-  let postsPage: { id: string; oldPath?: string } | undefined;
+  let postsPage: ParsedSource['postsPage'];
   let postsPageTitle: string | undefined;
   const postsPageWords: string[] = [];
   /** The pages an export offers the author to name as its posts page (#6127). */
@@ -988,8 +989,13 @@ export async function wordpressSource(
       // Two items with its ID: neither comes in as a page. An export's author named the first; a database, as before, the last.
       if (!postsPage || options) {
         const oldPath = oldPathOf(item.link, siteOrigin);
-        postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
         postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
+        postsPage = {
+          id: postsPageId,
+          ...(oldPath ? { oldPath } : {}),
+          // Its readers' comments are left behind with it, though no page here is its own (#6284).
+          ...(item.comments ? { thread: { title: postsPageTitle, comments: item.comments } } : {})
+        };
         // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
         const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin, site.seoPlugin);
         noteAioseo(item.meta);
@@ -1384,6 +1390,8 @@ export async function wordpressSource(
     // The synced patterns it uses that could not be brought where it shows them (#6160).
     const layoutNotes: string[] = [...(patternNotes.get(item) ?? [])];
     let hides = false;
+    // The shortcodes its widgets lost, which the notes tell of as theirs or not at all, for the migration record (#5797).
+    const widgetShortcodes = new Set<string>();
     // Its lists of the site's posts that came as Posts sections.
     let listed = 0;
     // A layout a page builder keeps apart from its text shows in the text's place only while the site runs the builder
@@ -1545,6 +1553,8 @@ export async function wordpressSource(
               // Its players are named once, as this whole reading of it finds them (#6193): its sections keep each as
               // links too, or leave it out, and the plan may bring this text in their place.
               report.players.audio += aside.players.audio;
+              // Its heading loses a shortcode without a word, as its section reads it.
+              for (const n of aside.shortcodes) widgetShortcodes.add(n);
               report.players.video += aside.players.video;
               report.players.posters += aside.players.posters;
               for (const t of aside.tracks) if (!report.tracks.includes(t) && report.tracks.length < 20) report.tracks.push(t);
@@ -1584,6 +1594,10 @@ export async function wordpressSource(
           );
         // What the layout's reader says of how it brought it (#6168).
         layoutNotes.push(...parts.flatMap((p) => ('widgets' in p ? (p.notes ?? []) : [])));
+        for (const n of unsupportedWidgets(parts)) {
+          const tag = leftOutShortcode(n);
+          if (tag) widgetShortcodes.add(tag);
+        }
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
         if (unsupported.length)
           layoutNotes.push(
@@ -1627,7 +1641,7 @@ export async function wordpressSource(
       ...(differs ? { draftReason: `its text and its ${builder} layout differ` } : {}),
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
-      shortcodes: [...report.shortcodes],
+      shortcodes: [...new Set([...report.shortcodes, ...widgetShortcodes])],
       notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes],
       ...(hides ? { hides: true as const } : {})
     };
@@ -1723,6 +1737,7 @@ export async function wordpressSource(
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
         ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
+        ...(item.comments ? { comments: item.comments } : {}),
         ...shared.keys,
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
@@ -1779,6 +1794,7 @@ export async function wordpressSource(
               ? { draftReason: read.draftReason }
               : {}),
       ...(status.live ? { wasLive: true as const } : {}),
+      ...(item.comments ? { comments: item.comments } : {}),
       ...credit(login),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote. Never one from a
@@ -1853,6 +1869,7 @@ export async function wordpressSource(
       ...(/^[1-9]\d{0,19}$/.test(parent) ? { parent: `wp:${parent}` } : {}),
       ...(Number.isSafeInteger(menuOrder) && menuOrder ? { menuOrder } : {}),
       ...(failed ? { unread: true as const } : {}),
+      ...(item.comments ? { comments: item.comments } : {}),
       from: title,
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
@@ -2001,6 +2018,12 @@ export async function wordpressSource(
     out.push(
       'All in One SEO’s table of search settings: some of its rows could not be read from the database, so none of it was imported, and whether search engines may list each post and page and their canonical addresses were not brought. Check them in Search & sharing before launch.'
     );
+  if (site.redirectionsUnread)
+    out.push(
+      site.redirectionsUnread === 'off'
+        ? 'The Redirection plugin’s rules: the plugin was turned off on the old site, so it followed none of them.'
+        : `The Redirection plugin’s rules: ${site.redirectionsUnread === 'many' ? `the site has more than ${MAX_REDIRECTIONS.toLocaleString()} of them` : 'some of them could not be read from the database'}, so none was brought. Export them from the plugin, then add the ones still needed in Site settings, under Redirects.`
+    );
   for (const [key, names] of [...leftPrivate].sort(([a], [b]) => a.localeCompare(b))) {
     const said = site.taxonomies?.find((t) => t.key === key)?.label || taxonomyLabel(key);
     const n = names.size;
@@ -2039,7 +2062,9 @@ export async function wordpressSource(
     ...(menuRead.menus.length ? { menus: menuRead.menus } : {}),
     skipped: out,
     ...(settings ? { settings } : {}),
-    ...(site.readNote ? { readNote: site.readNote } : {})
+    ...(site.readNote ? { readNote: site.readNote } : {}),
+    ...(site.commentsUnread ? { commentsUnread: true as const } : {}),
+    ...(site.redirections?.length ? { redirections: site.redirections } : {})
   };
 }
 
@@ -2156,6 +2181,9 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     ...(site.pageBuilders ? { pageBuilders: { ...site.pageBuilders } } : {}),
     ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
+    ...(site.commentsUnread ? { commentsUnread: true as const } : {}),
+    ...(site.redirections ? { redirections: site.redirections.map((r) => ({ ...r })) } : {}),
+    ...(site.redirectionsUnread ? { redirectionsUnread: site.redirectionsUnread } : {}),
     terms: site.terms
       .filter(
         (t) =>
@@ -2610,7 +2638,8 @@ function filing(
 
 /**
  * The site's own taxonomies of `keys` (#6153), in order of their keys: each one's name as the site registered it, or
- * one made from its key; and the folder its archives were served from with its terms' parents, when the site says.
+ * one made from its key; the folder its archives were served from, when the site says; and its terms' parents, unless the
+ * addresses there are known not to name them.
  */
 function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFrom: WordPressSourceOptions['readFrom']): SourceTaxonomy[] {
   const said = new Map((site.taxonomies ?? []).map((t) => [t.key, t]));
@@ -2628,7 +2657,7 @@ function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFr
         : 'the database doesn’t say whether the old site made them public';
   return [...keys].sort().map((key) => {
     const t = said.get(key);
-    const paths = t?.folder && t.hierarchical ? termPaths(site.terms, key) : {};
+    const paths = !t?.folder || t.hierarchical ? termPaths(site.terms, key) : {};
     return {
       key,
       label: t?.label || taxonomyLabel(key),

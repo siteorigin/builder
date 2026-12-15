@@ -11,6 +11,7 @@ import type { SoSection } from './siteorigin';
 import type { StorePage } from './store-pages';
 import type { SourceFields } from './wordpress-fields';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
+import type { SourceRedirection } from './wordpress-redirections';
 
 export type SourceKind = 'wordpress' | 'markdown' | 'static-site' | 'web-page';
 
@@ -101,7 +102,10 @@ export interface SourceTaxonomy {
   folder?: string;
   /** Its archives' addresses named the term's parents before it (`suburb/cape-town/kalk-bay/`). */
   hierarchical?: true;
-  /** Each term under another, by its slug as an address spells it: its parents' slugs first (`cape-town/kalk-bay`). */
+  /**
+   * Each term under another, by its slug as an address spells it: its parents' slugs first (`cape-town/kalk-bay`). Kept
+   * where `folder` isn't known too, as the archives' addresses may have named them once the author says where they were (#6198).
+   */
   paths?: Record<string, string>;
   /** Why `folder` isn't known, in the review's words, when it isn't (`the export doesn’t say where the site served them`). */
   unknown?: string;
@@ -220,6 +224,8 @@ export interface SourcePost {
   draftReason?: string;
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
+  /** How many comments readers could see under it on the old site (#6284), none of which the import brings. */
+  comments?: number;
   /** Its author's name, for a source that gives one (WordPress): never an email address. */
   author?: string;
   /**
@@ -297,6 +303,8 @@ export interface SourcePage {
   postId?: string;
   /** Its text could not be read, so it arrives as a draft with none. */
   unread?: boolean;
+  /** How many comments readers could see under it on the old site (SourcePost.comments). */
+  comments?: number;
   /** Its title in the export, as the report names it. */
   from: string;
   title: string;
@@ -628,9 +636,11 @@ export interface ParsedSource {
   /**
    * The page that listed a WordPress site's latest posts (`page_for_posts`, #4102), which only its database names, by
    * its ID and its old address (none for a site whose addresses are queries): left out of its pages, as the
-   * collection's index is that page here.
+   * collection's index is that page here. `thread`: its title and how many comments readers left on it (#6284).
    */
-  postsPage?: { id: string; oldPath?: string };
+  postsPage?: { id: string; oldPath?: string; thread?: { title: string; comments: number } };
+  /** A WordPress database that doesn't say how many comments its posts and pages have (WordPressSite.commentsUnread). */
+  commentsUnread?: true;
   /**
    * The published pages of a WordPress export read with its pages that its author may name as the one that listed the
    * site's latest posts (#6127), which an export doesn't name: each by its ID, title and old address. `chosen`: the one
@@ -681,6 +691,8 @@ export interface ParsedSource {
   readNote?: string;
   /** The site's own settings, when the source knows them: a database's (#3705), or the two an export of the whole site gives (#5966). */
   settings?: SourceSettings;
+  /** The Redirection plugin's enabled rules (#6157), in the order it asks them: only a WordPress database holds them. */
+  redirections?: SourceRedirection[];
   /**
    * A plain website's own files that no page shows (#4562): its stylesheets, kept in Assets in one ZIP file, and the
    * fonts and pictures they use, added to Assets on their own.

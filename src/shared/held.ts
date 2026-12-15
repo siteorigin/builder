@@ -254,16 +254,18 @@ function withRoutes(state: ProjectState, value: unknown, read: Record<string, un
   return found({ ...read, links: Object.fromEntries(paths.map((p) => [p, pageAt(p)])) });
 }
 
-/** Whose the old address kept at `route` is (a page's ID, an entry or an address it sends visitors to), or null. */
+/** Whose the old address kept at `route` is (a page's ID, an entry, a document or an address it sends visitors to), or null. */
 function keptFor(state: ProjectState, route: string): unknown {
   const key = route.toLowerCase();
   const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...keptPublishedAddresses(state)];
   const holder = kept.find(
     (r) => typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === key
-  ) as { pageId?: unknown; entryId?: unknown; to?: unknown } | undefined;
-  return (
-    holder?.pageId ?? (holder?.entryId !== undefined ? { entryId: holder.entryId } : holder?.to !== undefined ? { to: holder.to } : null)
-  );
+  ) as { pageId?: unknown; entryId?: unknown; assetId?: unknown; suffix?: unknown; to?: unknown } | undefined;
+  if (!holder) return null;
+  if (holder.pageId !== undefined) return holder.pageId;
+  if (holder.entryId !== undefined) return { entryId: holder.entryId };
+  if (holder.assetId !== undefined) return { assetId: holder.assetId, ...(holder.suffix !== undefined ? { suffix: holder.suffix } : {}) };
+  return holder.to !== undefined ? { to: holder.to } : null;
 }
 
 /**
@@ -1007,7 +1009,15 @@ function typedIntegration(op: EditOperation): { id: IntegrationId; keys: string[
   const id = ids.length === 1 ? ids[0] : undefined;
   if (!isIntegrationId(id)) return null;
   const given = Object.keys(op.integrations[id] ?? {}).filter((k) => (op.integrations![id] as Record<string, unknown>)[k] !== undefined);
-  return { id, keys: given.length ? given : [integration(id).fields[0].key] };
+  // A removal of a service with no setting names none.
+  return {
+    id,
+    keys: given.length
+      ? given
+      : integration(id)
+          .fields.slice(0, 1)
+          .map((f) => f.key)
+  };
 }
 
 /** Those settings' values as one text, the empty ones left out. */

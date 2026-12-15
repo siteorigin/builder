@@ -162,6 +162,15 @@
   .find-result-left {
     color: var(--text-2);
   }
+  .find-result-calls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text);
+  }
   .find-result.failed {
     border-color: var(--red);
   }
@@ -424,6 +433,12 @@
   }
   .find-locked.find-group-note[hidden] {
     display: none;
+  }
+  .find-calls-note {
+    margin: 0;
+    padding-block: 7px;
+    padding-inline: 12px 10px;
+    border-bottom: 1px solid var(--border);
   }
   .find-group-head .badge {
     flex: none;

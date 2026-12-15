@@ -537,6 +537,12 @@ export function handlesProblems(def: Declaring & { handles?: unknown }): string[
 export const handleParts = (h: ComponentHandle): string[] =>
   h.kind === 'split' ? [...new Set([h.between[0], h.between[1], h.part])] : [...new Set([h.part, h.edgePart ?? h.part])];
 
+/** The parts of `def` its layout controls need on the page: each that declares a variable, and each a handle names. */
+export function controlParts(def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles'>): string[] {
+  const named = Array.isArray(def.handles) && !handlesProblems(def).length ? def.handles.flatMap(handleParts) : [];
+  return Object.keys(def.parts).filter((id) => partVariables(def, id).length > 0 || named.includes(id));
+}
+
 /** The handles of `def` that name `partId`: as the part their variable is set on, or as one they split or drag a side of. */
 export function handlesOn(def: Pick<ComponentDefinition, 'handles'> | undefined, partId: string): ComponentHandle[] {
   return (def?.handles ?? []).filter((h) => handleParts(h).includes(partId));

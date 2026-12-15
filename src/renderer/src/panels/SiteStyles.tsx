@@ -41,6 +41,7 @@ import { downloadBlockedText, installCatalogueChoice, type CatalogueInstallRun, 
 import { switchVerdict, themePickerOptions, type SwitchVerdict, type ThemePickerOption } from '../lib/theme-picker';
 import { catalogueKitCovers, withFirstScreens } from '@catalogue/kit-covers';
 import { installedReleaseOffers, type ThemeInstallProgress } from '@catalogue/theme-catalogue';
+import { useCataloguePreviews, withPreviews } from '../lib/catalogue-previews';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { installedFonts } from '@catalogue/fonts';
 import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
@@ -1871,9 +1872,12 @@ function CatalogueCover({ choice, open }: { choice: Extract<ProjectThemeChoice, 
   return covers ? <KitCoverCard className="ss-theme-shot ss-theme-cover" pages={covers.pages} fallback={fallback} open={open} /> : fallback;
 }
 
-/** The kit a catalogue theme is pictured by (the one New project selects first, else its first), with its covers. */
-function catalogueCovers({ theme, release }: Extract<ProjectThemeChoice, { kind: 'available' }>) {
-  const { offers } = release;
+/**
+ * The kit a catalogue theme is pictured by (the one New project selects first, else its first), with its covers: those of
+ * `pictured`, what its release offers with every picture it has (withPreviews), else those the index lists.
+ */
+function catalogueCovers({ theme, release }: Extract<ProjectThemeChoice, { kind: 'available' }>, pictured?: CatalogueOffers | null) {
+  const offers = pictured ?? release.offers;
   const kit = offers.siteKits.find((k) => k.id === offers.defaultKit) ?? offers.siteKits[0];
   if (!kit) return null;
   // Its first screens: the inspector shows no page the catalogue only rendered whole (#5147).
@@ -2084,13 +2088,16 @@ function ThemeChooser({
   // else its section thumbnail once it has loaded. Without either, the sample takes the room.
   const nextLook = option.action === 'switch' && next ? lookOf(next.id) : null;
   const nextOffers = next ? installedReleaseOffers(catalogueView, next) : null;
-  const nextCovers = next && option.action !== 'current' ? defaultKitCovers(next, nextOffers) : null;
+  // Its other pages are listed apart from the catalogue's index (#5877), and read once they are looked at.
+  const shownOffers = next ? nextOffers : option.choice.kind === 'available' ? option.choice.release.offers : null;
+  const previews = useCataloguePreviews(shownOffers?.previews?.sha256, inspecting);
+  const nextCovers = next && option.action !== 'current' ? defaultKitCovers(next, withPreviews(nextOffers, previews)) : null;
   const nextShot = usePackPreview(
     next && option.action !== 'current' && !nextCovers ? next.id : undefined,
     next ? themeShotFile(next) : undefined
   );
   const offered = option.choice.kind === 'available' ? option.choice : null;
-  const offeredCovers = offered ? catalogueCovers(offered) : null;
+  const offeredCovers = offered ? catalogueCovers(offered, withPreviews(shownOffers, previews)) : null;
   // The catalogue's pictures can go while the pages are open (it expired, or lists a release without them): the dialog
   // closes with them, rather than opening again by itself once they are back.
   const pictured = !!(next ? nextCovers : offeredCovers);
@@ -2237,6 +2244,7 @@ function ThemeChooser({
           name={nextCovers.kit.name}
           subtitle={`A site kit of the ${next.name} theme`}
           pages={nextCovers.pages}
+          previews={previews}
           variation={installedVariation(next, nextCovers.kit.variation)}
           onClose={() => setInspecting(false)}
         />
@@ -2246,6 +2254,7 @@ function ThemeChooser({
           name={offeredCovers.kit.name}
           subtitle={`A site kit of the ${offered.theme.name} theme`}
           pages={offeredCovers.pages}
+          previews={previews}
           variation={offeredCovers.variation}
           onClose={() => setInspecting(false)}
         />

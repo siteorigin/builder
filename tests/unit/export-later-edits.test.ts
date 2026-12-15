@@ -95,7 +95,7 @@ async function openProject(state = createStarterState('business', 'Bookshop', fa
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -296,7 +296,7 @@ describe('website changes not exported yet (#2137)', () => {
     await c.close();
     const again = new Controller(() => null);
     again.send = () => undefined;
-    partOf(again, 'lifecycle').startRuntime = async () => undefined;
+    partOf(again, 'runtime').startRuntime = async () => undefined;
     controllers.push(again);
     expect((await again.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(again.snapshot()).not.toBeNull());
@@ -554,7 +554,7 @@ describe('API endpoints not exported yet (#3052)', () => {
     await c.close();
     const again = new Controller(() => null);
     again.send = () => undefined;
-    partOf(again, 'lifecycle').startRuntime = async () => undefined;
+    partOf(again, 'runtime').startRuntime = async () => undefined;
     controllers.push(again);
     expect((await again.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() =>

@@ -811,6 +811,14 @@
     line-height: 16px;
     color: var(--text-2);
   }
+  /* Under the footer checkbox it belongs to, level with that checkbox's words. */
+  .pages-add-group {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding-inline-start: 24px;
+  }
   .pages-add-actions {
     display: flex;
     flex-wrap: wrap;

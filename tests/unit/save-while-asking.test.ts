@@ -328,6 +328,36 @@ describe('an edit saved while the AI waits for an answer (#1281)', () => {
     expect(existsSync(join(dir, '.siteorigin/sessions/active-run.json'))).toBe(false);
   });
 
+  it('never replays a save past a run record that reads back cut short, so nothing opens out of step (#6529)', async () => {
+    const { dir, s, typed } = await waitingRun();
+    const session = s as unknown as { placeJournal: (...a: unknown[]) => Promise<void> };
+    const place = session.placeJournal.bind(s);
+    // The journal lands, carrying the marker that names the author's edit, and the app goes down at once.
+    vi.spyOn(session, 'placeJournal').mockImplementation(async (...a: unknown[]) => {
+      await place(...a);
+      throw new Error('injected crash');
+    });
+    await saveUrl(s, typed).catch(() => undefined);
+    vi.restoreAllMocks();
+    await s.releaseLock();
+    const MARKER = join(dir, '.siteorigin/sessions/active-run.json');
+    const journal = readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8');
+    expect(JSON.parse(journal).runMarker).toBeDefined();
+    const whole = readFileSync(MARKER, 'utf8');
+    writeFileSync(MARKER, whole.slice(0, 40));
+    const site = readFileSync(join(dir, SITE), 'utf8');
+    await expect(reopen(dir)).rejects.toThrow(/record of an interrupted AI change could not be read/);
+    // Nothing of either record is decided, and no file is changed.
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    expect(readFileSync(MARKER, 'utf8')).toBe(whole.slice(0, 40));
+    expect(readFileSync(join(dir, SITE), 'utf8')).toBe(site);
+    // Read whole, the save is finished and the run rolled back, keeping the author's edit.
+    writeFileSync(MARKER, whole);
+    const again = await reopen(dir);
+    expect(again.state.site).toMatchObject({ name: 'Persist', baseUrl: URL });
+    expect(existsSync(MARKER)).toBe(false);
+  });
+
   it('saves an edit the run left alone without making the run look changed', async () => {
     const { s } = await make();
     const typed = seen(s.state, urlEdit());

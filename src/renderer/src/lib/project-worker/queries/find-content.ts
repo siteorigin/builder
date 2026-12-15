@@ -1,7 +1,6 @@
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ContentMatch } from '@shared/find-content';
 import type { GuestRole } from '@shared/live/limits';
-import type { SampleContactKind } from '@shared/sample-contact';
 import { projectQuery } from '../protocol';
 
 /** A search of Find and replace (panels/FindReplace.tsx), as the dialog asks it of the project worker (#4299). */
@@ -10,8 +9,8 @@ export interface SiteFind {
   query: string;
   matchCase: boolean;
   wholeWord: boolean;
-  /** One of the starter's sample contact details, found wherever the published website shows it, in place of `query`. */
-  sample: SampleContactKind | null;
+  /** One of the starter's sample contact details, by its group's key (SampleContactGroup.key), found wherever the published website shows it, in place of `query`. */
+  sample: string | null;
   /** A live session's guest: the matches its role does not reach are held (lib/find-guest.ts). */
   role: GuestRole | null;
   grant: CopyOnlyGrant | null;

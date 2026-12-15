@@ -2,6 +2,9 @@ import type { DamagedProject } from '@shared/api';
 import { api, errorText, getState, setState, toast } from '../store';
 import { endEditingHold } from './leave';
 
+/** What an open is asked for again with: the missing entry it is for, another project agreed to for it (#6371), a link's page. */
+export type OpenRetry = { replaces?: string; separately?: string; page?: string };
+
 /** The latest request to open a project: only its reply may say why it was not opened. */
 let latest = 0;
 
@@ -11,23 +14,27 @@ let latest = 0;
  * overtaken, or that arrives over another opening, is late and says nothing. `reopen` opens the project again once it
  * is restored from a saved version (#3837), as the request opens projects; without it, reopenRepaired does.
  */
-export function damagedReply(askedIn: string | undefined, reopen?: (dir: string) => void): (damaged: DamagedProject) => void {
+export function damagedReply(
+  askedIn: string | undefined,
+  reopen?: (dir: string) => void,
+  retry?: OpenRetry
+): (damaged: DamagedProject) => void {
   const request = ++latest;
   return (damaged) => {
     const now = getState().snapshot?.workspaceKey;
     if (request !== latest || (now && now !== askedIn)) return;
-    setState({ damagedProject: reopen ? { ...damaged, reopen } : damaged });
+    setState({ damagedProject: reopen ? { ...damaged, reopen, retry } : damaged });
   };
 }
 
 /**
  * Open a project restored from a saved version (#3837) where the request that found it damaged has no opener of its own
- * to hand (an unlock, a trust prompt), for the missing Recent projects entry `replaces` if any. One that still can't be
- * opened is said as any other open says it, and the editor it was asked over takes input again.
+ * to hand (an unlock). One that still can't be opened is said as any other open says it, and the editor it was asked
+ * over takes input again.
  */
-export function reopenRepaired(dir: string, replaces?: string): void {
-  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey, (d) => reopenRepaired(d, replaces));
-  void api.projects.open(dir, replaces === undefined ? undefined : { replaces }).then(
+export function reopenRepaired(dir: string): void {
+  const sayDamaged = damagedReply(getState().snapshot?.workspaceKey, reopenRepaired);
+  void api.projects.open(dir).then(
     (r) => {
       if (r.ok) return;
       endEditingHold();

@@ -24,16 +24,19 @@ import type {
 } from './types';
 import { isBinding, slotChildren } from './types';
 import {
-  POSTS_COLLECTION_ID,
   collectionKind,
   compareSameDayEntries,
   entryTitleKey,
   findEntry,
+  hasDetailPages,
   isDraftEntry,
+  POSTS_COLLECTION_ID,
   siteEntries,
   termNameKey
 } from './collections';
 import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
+import { neverShows } from './layer-visibility';
+import { instantMs } from './dates';
 
 /** The properties a placement of an entry feed chooses its entries with. */
 export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown'] as const;
@@ -272,13 +275,22 @@ export function publishedEntries(state: ProjectState, collection: Collection): E
 }
 
 /**
+ * Whether `collection` has entries ready for the website that no entry feed can show, because its entries have no pages
+ * of their own ("A page for each entry" is off, #6499). A list connected to the collection still shows them.
+ */
+export function entriesLackPages(collection: Collection): boolean {
+  return !hasDetailPages(collection.settings) && Object.values(collection.entries ?? {}).some((e) => !!e && !isDraftEntry(e));
+}
+
+/**
  * Where a feed's pinned entry stands: `none` with no pin; `shown` when the feed shows it; else why it cannot show:
  * `missing` (no entry has that ID), `elsewhere` (it is in another collection than the feed's, or the feed has none),
- * `draft`, `unlisted` (published, but at no address the site can have) or `here` (it is the entry whose page the feed
- * is on, which a feed leaves out). A pin that cannot show leaves the feed empty rather than putting another entry in
+ * `draft`, `unlisted` (at no address the site can have), `here` (it is the entry whose page the feed is on, which a feed
+ * leaves out) or `scheduled` (out of drafts, and shown once its time has come; one whose stored time names no moment
+ * never is, and stays `draft`). A pin that cannot show leaves the feed empty rather than putting another entry in
  * its place, and is kept, so the entry comes back when it can show again.
  */
-export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here';
+export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here' | 'scheduled';
 
 export function pinState(
   state: ProjectState,
@@ -290,9 +302,27 @@ export function pinState(
   if (!found) return 'missing';
   const collection = feedCollection(state, query, place);
   if (!collection || found.collection.settings?.id !== collection.settings?.id) return 'elsewhere';
-  if (isDraftEntry(found.entry)) return 'draft';
-  if (!publishedEntries(state, collection).some((e) => e.id === found.entry.id)) return 'unlisted';
-  return place.entry?.entryId === found.entry.id ? 'here' : 'shown';
+  const held = isDraftEntry(found.entry);
+  if (held && (found.entry.draft !== false || instantMs(found.entry.publishAt) === undefined)) return 'draft';
+  if (!siteEntries(state).some((e) => e.collection.settings.id === collection.settings.id && e.entry.id === found.entry.id))
+    return 'unlisted';
+  if (place.entry?.entryId === found.entry.id) return 'here';
+  return held ? 'scheduled' : 'shown';
+}
+
+/**
+ * Whether a layout of `collectionId` pinning the scheduled `entryId` has no page to show it on when it is due: no other
+ * entry there is on the website by then with an address, and the pinned entry's own page leaves it out.
+ */
+export function pinnedAlone(state: ProjectState, collectionId: string, entryId: string): boolean {
+  const due = instantMs(findEntry(state, entryId)?.entry.publishAt) ?? Infinity;
+  return !siteEntries(state).some(
+    ({ collection, entry }) =>
+      collection.settings.id === collectionId &&
+      entry.id !== entryId &&
+      entry.draft === false &&
+      (entry.publishAt === undefined || (instantMs(entry.publishAt) ?? Infinity) <= due)
+  );
 }
 
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
@@ -329,8 +359,8 @@ export function listedEntries(
 
 /**
  * The nodes of a tree in the order the page shows them, each before what it holds: with `state`, a placement's slots
- * where its design renders them. `sure` is false for what may not show: a loop's rows, a node with a condition, and all
- * they hold.
+ * where its design renders them. `sure` is false for what may not show (a loop's rows, a node with a condition) or
+ * never does (with `state`, a node its styles hide at every size, #6485), and for all they hold.
  */
 function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphNode; sure: boolean }> {
   const seen = new Set<string>();
@@ -340,7 +370,7 @@ function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphN
     const n = typeof id === 'string' && !seen.has(id) ? own(tree.nodes, id) : undefined;
     if (!n) continue;
     seen.add(id);
-    const sure = above && n.kind !== 'repeat' && n.when === undefined && n.unless === undefined;
+    const sure = above && n.kind !== 'repeat' && n.when === undefined && n.unless === undefined && !(state && neverShows(state, n));
     yield { n, sure };
     const inside: unknown[] = 'children' in n && Array.isArray(n.children) ? [...n.children] : [];
     if (state && n.kind === 'instance' && n.slots && typeof n.slots === 'object') {
@@ -357,14 +387,16 @@ function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphN
  * What the entry feeds placed in `tree` before `nodeId` show, in the order the page shows them (#5748): the entries (a
  * Featured post's lead, an earlier Posts section's cards), each as it lists them where the page is (`place`), itself
  * leaving out what is shown above it when it asks to; and how many rows they can hold between them on any page (each
- * its count and limit, Infinity for one with neither). Feeds inside a design are its own and are not counted. Nothing when `nodeId` is not in the tree.
+ * its count and limit, Infinity for one with neither). A feed that may not
+ * show, or that is hidden at every size, counts for neither. Feeds inside a design are its own and are not counted.
+ * Nothing when `nodeId` is not in the tree.
  */
 function feedsAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'>) {
   const shown = new Set<string>();
   let rows = 0;
   for (const { n, sure } of treeOrder(tree, state)) {
     if (n.id === nodeId) return { ids: [...shown], rows };
-    // One that may not show leaves nothing out below it.
+    // One visitors may not see leaves nothing out below it.
     const def = n.kind === 'instance' && sure ? own(state.components, n.definitionId) : undefined;
     if (!def || n.kind !== 'instance') continue;
     // Every list of one placement reads what is above it, before any of its own is added.

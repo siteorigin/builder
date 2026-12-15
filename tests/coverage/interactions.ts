@@ -801,19 +801,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'projects',
     intent: 'Lock a project’s design before handing it to a client, so only its words, pictures, SEO and posts can change',
     start: 'A project open',
-    routes: [
-      'item:Toolbar:Lock design (Content mode)',
-      'command:content-mode',
-      'panel:Site settings › Project › Lock design (Content mode)'
-    ],
+    routes: ['item:Toolbar:Lock design…', 'command:content-mode', 'panel:Site settings › Project › Lock design'],
     outcome:
-      'The Project menu and Site settings’ Project group say what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Content mode band offers Unlock design editing; a live-session guest never has the lock',
+      'The Project menu leads to Site settings’ Project group, which says what the lock means where it is chosen; locked, Site settings keeps only its Project group and the Design locked band offers Unlock design editing; a live-session guest never has the lock',
     scenario: 'Blank starter · none',
     proof: [
       {
         test: 'tests/unit/toolbar-place-browser.test.ts',
         kind: 'unit',
-        step: 'locks the design from the Project menu, saying what that means, and shows it locked'
+        step: 'leads from Lock design… to the lock in Project settings, and says Locked when it is on'
       },
       {
         test: 'tests/unit/site-settings-destinations-browser.test.ts',
@@ -827,11 +823,11 @@ export const INTERACTIONS: Interaction[] = [
     id: 'projects.view-as',
     area: 'projects',
     intent:
-      'See and use the editor as a client in Content mode or a live session’s copy editor would, without changing the project (#5206)',
+      'See and use the editor as the client of a locked design or a live session’s copy editor would, without changing the project (#5206)',
     start: 'A project of the author’s own open to edit',
     routes: ['item:Toolbar:Back to Author view', 'command:view-as:author', 'key:b'],
     outcome:
-      'The Project menu’s View as group shows the editor as the role chosen, held to its rules, with a pill naming it; Back to Author, the band, the command menu and Shift+Cmd+B give the author’s editor back with its panels, and nothing about the project or its settings changes',
+      'The Project menu’s View as submenu shows the editor as the role chosen, held to its rules, with a bar under the toolbar naming it and saying edits are still saved; Back to Author on that bar, the command menu and Shift+Cmd+B give the author’s editor back with its panels, and nothing about the project or its settings changes',
     scenario: 'Blank starter · none',
     proof: [
       {
@@ -843,6 +839,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/view-as.test.ts',
         kind: 'unit',
         step: 'never undoes or redoes a step it did not make, however it is asked'
+      },
+      {
+        test: 'tests/unit/toolbar-place-browser.test.ts',
+        kind: 'unit',
+        step: 'opens View as’s roles beside its row, one line each, with the role shown checked'
       }
     ],
     gaps: [{ missing: 'No e2e script enters and leaves a View as preview', owner: 'projects' }]
@@ -1045,10 +1046,11 @@ export const INTERACTIONS: Interaction[] = [
       'item:Toolbar:Add page…',
       'dialog:Add page › Add to header menu',
       'dialog:Add page › Add to footer links',
+      'dialog:Add page › Footer group',
       'dialog:Add page › Starter'
     ],
     outcome:
-      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason; the header menu and footer links are chosen apart, and a locked menu is not offered, with the reason',
+      'The page is in Pages and the project with its link in the header menu; Blank makes a page with no sections; each starter brings its page, sections and header link in one step that one Undo takes away; a title over the limit is kept whole in the form with the reason; the header menu and footer links are chosen apart, a footer with several named groups asks which one takes the link, and a locked menu is not offered, with the reason',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },
@@ -2298,6 +2300,11 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'a press back on the heading saves the paragraph and edits the heading again'
       },
+      {
+        test: 'tests/e2e/next-text-edit.mjs',
+        kind: 'e2e',
+        step: 'the heading ended with Enter: one click on the paragraph says how to type in it'
+      },
       { test: 'tests/unit/canvas-writing-browser.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: bold, italic and a page link' },
       {
@@ -2715,7 +2722,7 @@ export const INTERACTIONS: Interaction[] = [
     id: 'styles.dev-themes',
     area: 'styles',
     intent: 'Try a theme I am making, from its build folder, before it is released',
-    start: 'A theme built in builder-themes, its folder named in SITEORIGIN_DEV_PACKS at launch',
+    start: 'A theme built in studio-themes, its folder named in SITEORIGIN_DEV_PACKS at launch',
     routes: ['status:Development themes', 'dialog:New project', 'panel:App settings › Themes › Reload development themes'],
     outcome:
       'The theme loads from the folder as a development theme (unsigned, its own code trusted for that launch); a project made from each of its site kits in the kit’s own style, and from its default kit in each style variation, shows in the preview, exports as a website, and the exported pages (up to 40 a website) load at desktop and phone widths with no page error or failed request for the export’s own files (#3781)',
@@ -3397,18 +3404,20 @@ export const INTERACTIONS: Interaction[] = [
     area: 'components',
     intent:
       'Make a theme section my own: the AI rebuilds it as a design I can edit without Developer mode, with the change I ask for (#3478)',
-    start: 'Business site, Components › a theme section’s preview, or the Inspector of a placed theme section',
+    start: 'A site on any first-party theme, Components › a theme section’s preview, or the Inspector of a placed theme section',
     routes: ['item:Inspector:Make it my own…'],
     outcome:
-      'A managed design of the author’s own that records the theme section it was made from, kept only once it shows on its own at phone and desktop widths, with nothing placed on the site moved and the original left as it is; one Undo takes it back; its card compares it with the original, and Edit and try again reopens its dialog with the change asked for; a section a design can’t reproduce (the header and footer, store, form, block, feed, media player and the reviewed Foundation exceptions) is shown disabled with why, and refused before any model is asked; the original’s preview compares it with the new design side by side',
+      'A managed design of the author’s own that records the theme section it was made from, kept only once it shows on its own at phone and desktop widths, with nothing placed on the site moved and the original left as it is; one Undo takes it back; its card compares it with the original, and Edit and try again reopens its dialog with the change asked for; a section a design can’t reproduce (the header and footer, store, form, block, feed, media player, and one its own theme’s review refuses) is shown disabled with why, as is one no one has reviewed, one changed since, and one the project changed, and each is refused before any model is asked; the original’s preview compares it with the new design side by side',
     scenario: 'Business starter · fake model and isolated preview',
     proof: [
+      { test: 'tests/e2e/make-it-my-own.mjs', kind: 'driver', step: 'made the author’s own from its preview in Components' },
+      { test: 'tests/e2e/make-it-my-own.mjs', kind: 'driver', step: 'and again from the Inspector of the hero on the page' },
+      { test: 'tests/unit/rebuild-review.test.ts', kind: 'unit' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild-offer.test.ts', kind: 'unit' },
       { test: 'tests/unit/theme-rebuild-browser.test.ts', kind: 'unit' }
-    ],
-    gaps: [{ missing: 'No e2e script makes a theme section the author’s own or compares the two in the preview', owner: 'components' }]
+    ]
   },
   {
     id: 'components.switch-to-your-version',
@@ -3769,6 +3778,39 @@ export const INTERACTIONS: Interaction[] = [
         owner: 'code'
       },
       { missing: 'No e2e script chooses Convert to code', owner: 'code' }
+    ]
+  },
+  {
+    id: 'code.layout-controls',
+    area: 'code',
+    intent: 'Let placements of a code component adjust its layout: declare, change and remove a layout control and its canvas handle',
+    start: 'Blank site with a code component placed twice, Developer mode on, its code editor open on Layout',
+    routes: ['dialog:Layout', 'canvas:layout control divider'],
+    outcome:
+      'The control and its divider are declared, with what is wrong said beside its field; each placement is dragged to its own value within the bounds and one Undo takes one back; narrowing or removing it names the placements that would lose a value first, and Undo brings them back',
+    scenario: 'Blank starter · none; unit fixtures',
+    proof: [
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'the Layout tab declares the control and its divider, saying what is wrong beside a field first'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'the divider sets each placement apart, stops at the bounds, and Undo takes back one of them'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'narrower bounds name the placement they would reset, and Cancel changes nothing'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'removing it names both placements, takes their values with it, and Undo brings everything back'
+      },
+      { test: 'tests/unit/layout-controls.test.ts', kind: 'unit' }
     ]
   },
   {
@@ -5577,10 +5619,10 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Mode',
       'chat:Ask without making changes',
       'chat:Switch to Edit',
-      'item:Chat:Ask',
-      'item:Chat:Edit',
+      'item:useScopeChip:Ask',
+      'item:useScopeChip:Edit',
       'chat:Open in inspector',
-      'item:Chat:<data>'
+      'item:useScopeChip:<data>'
     ],
     outcome:
       'The answer quotes the site and names the Inspector’s path while the site and its history stay unchanged; the editor says the AI is reading and editing goes on; Open in inspector opens the page, selects the element and focuses the field, and says so once the row is gone',
@@ -5667,7 +5709,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Show the assistant a particular photo from my library',
     start: 'Two different photos both named hero in the library',
-    routes: ['chat:Images', 'item:Chat:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:Chat:<data>', 'item:Chat:* (*)'],
+    routes: ['chat:Images', 'item:answersAndFiles:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:answersAndFiles:* (*)'],
     outcome:
       'The photo goes to the chat from its details and stays across a page switch; removed before sending, nothing is sent; sent, the model gets its asset ID and name and never the picture; a question shows both photos told apart by ID and the choice answers with that exact one',
     scenario: 'Blank starter · scripted model server',
@@ -5709,7 +5751,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
     start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
-    routes: ['item:Chat:Add an image from your computer…'],
+    routes: ['item:answersAndFiles:Add an image from your computer…', 'item:answersAndFiles:<data>'],
     outcome:
       'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
     scenario: 'Blank starter · scripted model',
@@ -5803,7 +5845,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Attach a photo from this computer to my message without leaving the chat',
     start: 'a photo on this computer and the Attach files menu open',
-    routes: ['item:Chat:Images from your computer…'],
+    routes: ['item:answersAndFiles:Images from your computer…'],
     outcome:
       'The image chooser opens; each picture is imported into Assets as a dropped one is (with the import review) and joins the unsent message, ticked in From Assets; cancelling changes nothing',
     scenario: 'Business starter · fake model adapter',
@@ -5814,6 +5856,27 @@ export const INTERACTIONS: Interaction[] = [
         step: 'imports pictures picked with the chooser as images and attaches them (#4189)'
       },
       { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'changes nothing when the chooser is cancelled (#4189)' }
+    ]
+  },
+  {
+    id: 'assistant.attachment-privacy',
+    area: 'assistant',
+    intent: 'Find out what is sent of the files and images I attach before I send them',
+    start: 'a provider set up and the Attach files menu open',
+    routes: ['item:answersAndFiles:What happens to files and images…'],
+    outcome: 'The Chat guide opens at Context, listing what is sent of text files, images, screenshots and library images, one fact a line',
+    scenario: 'Business starter, a provider set up',
+    proof: [
+      {
+        test: 'tests/unit/chat-model-menu-browser.test.ts',
+        kind: 'unit',
+        step: 'answers what happens to files and images from Attach files, in the Chat guide’s Context topic (#6137)'
+      },
+      {
+        test: 'tests/unit/ai-image-privacy.test.ts',
+        kind: 'unit',
+        step: 'says the same in the Chat guide, where Attach files asks it (#6137)'
+      }
     ]
   },
   {
@@ -5891,7 +5954,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
     start: 'terms.md and a pricing CSV on this computer',
-    routes: ['item:Chat:Text files…'],
+    routes: ['item:answersAndFiles:Text files…'],
     outcome:
       'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
     scenario: 'Business starter · fake model adapter',
@@ -6211,9 +6274,9 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Keep in Ask',
       'chat:Use for edit',
       'panel:Inspector › Try variations',
-      'item:Chat:Try 2 variations',
-      'item:Chat:Try 3 variations',
-      'item:Chat:Send as one request instead',
+      'item:ComposerFoot:Try 2 variations',
+      'item:ComposerFoot:Try 3 variations',
+      'item:ComposerFoot:Send as one request instead',
       'item:context-menu:Try variations…'
     ],
     outcome:
@@ -6282,7 +6345,6 @@ export const INTERACTIONS: Interaction[] = [
       'chat:Conversations and branches',
       'chat:New conversation',
       'chat:Edit unsent draft',
-      'chat:Write a draft first',
       'chat:Restore original target',
       'chat:Use current target',
       'chat:Use current design',
@@ -6291,8 +6353,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:ConversationSwitcher:Clear history…',
       'chat:Message',
       'chat:Not sent yet › draft',
-      'chat:Continue',
-      'item:Chat:<data>'
+      'chat:Continue'
     ],
     outcome:
       'A continued conversation moves to the top; it is renamed and found by a phrase from a later request; one is deleted after a cancelled attempt, its draft with it; each conversation keeps its own draft across switches, projects and a restart; an unfinished request offers Continue; after a reopen the kept threads and the site edit are there',
@@ -6468,8 +6529,9 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A project open, two providers set up',
     routes: [
       'chat:Model',
-      'item:Chat:Make * the default',
-      'item:Chat:Make Automatic the default',
+      'item:useModelMenu:<data>',
+      'item:useModelMenu:Make * the default',
+      'item:useModelMenu:Make Automatic the default',
       'dialog:App settings › AI assistant › Default model'
     ],
     outcome:
@@ -6922,6 +6984,8 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'the static website has the imported blog, its old addresses and its sitemap'
       },
+      // A translated site's menus (#6312), each in its own language's header.
+      { test: 'tests/e2e/posts-import-languages.mjs', kind: 'e2e', step: 'the exported pages of each language show its own menu' },
       // Started from Welcome (#3698): a new project for the export opens on its review.
       {
         test: 'tests/e2e/wordpress-start.mjs',
@@ -7165,6 +7229,9 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business starter, a Team collection shown on Home by the Team grid',
     routes: [
       'item:context-menu:* *',
+      'item:feed-entry-items:* *',
+      'item:feed-entry-items:<data>',
+      'item:feed-entry-items:* an entry in *…',
       'inspector:Content › Open ‹collection›',
       'inspector:Content › Add ‹entry›',
       'inspector:Content › an entry the list shows',
@@ -7196,6 +7263,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/e2e/collection-jumps.mjs',
         kind: 'e2e',
         step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it'
+      },
+      {
+        test: 'tests/e2e/collection-jumps.mjs',
+        kind: 'e2e',
+        step: 'a title picked in a post feed leads to each entry the section lists, and Back to the title'
       },
       { test: 'tests/unit/collection-jumps.test.ts', kind: 'unit' },
       { test: 'tests/unit/collection-jumps-offer.test.ts', kind: 'unit' },
@@ -7241,7 +7313,7 @@ export const INTERACTIONS: Interaction[] = [
       'command:settings',
       'command:settings-ai',
       'item:Toolbar:App settings…',
-      'item:Chat:Default model and providers…',
+      'item:useModelMenu:Default model and providers…',
       'dialog:App settings › AI assistant › API key'
     ],
     outcome:
@@ -7697,7 +7769,8 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'quitting saves the focused field' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Keep editing keeps the app open' },
-      { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'quitting during a read-only preview removes the copy' }
+      { test: 'tests/e2e/read-only.mjs', kind: 'e2e', step: 'quitting during a read-only preview removes the copy' },
+      { test: 'tests/e2e/help-search.mjs', kind: 'e2e', step: 'quitting ends the app while its first search is still loading' }
     ],
     gaps: [
       {
@@ -7833,6 +7906,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'Studio Help’s search over an open project with AI off finds a section and leaves the project and its selection as they were'
       },
+      { test: 'tests/e2e/help-search.mjs', kind: 'e2e', step: 'launching, listing Help and reading articles start no search thread' },
       { test: 'tests/unit/help-service.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-markdown.test.ts', kind: 'unit' },

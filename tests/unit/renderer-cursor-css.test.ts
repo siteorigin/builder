@@ -39,7 +39,6 @@ const LINKS = {
   'components/ui.tsx': 1,
   'lib/open-external.ts': 1,
   'panels/AssetsPanel.tsx': 2,
-  'panels/Canvas.tsx': 1,
   'panels/ExportModal.tsx': 2,
   'panels/FigmaImportDialog.tsx': 1,
   'panels/HostPanelParts.tsx': 1,
@@ -58,6 +57,7 @@ const LINKS = {
   'panels/SiteSearchFields.tsx': 1,
   'panels/StockPhotoDialog.tsx': 3,
   'panels/VisitorRoute.tsx': 1,
+  'panels/canvas/PreviewingBar.tsx': 1,
   'panels/chat/ResultCard.tsx': 1,
   'panels/media-hosts/HostedMedia.tsx': 1,
   'panels/media-hosts/HostedPreview.tsx': 1

@@ -1030,7 +1030,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             ? quoted(after.pages[op.pageId]?.title ?? op.pageId)
             : op.entryId !== undefined
               ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId)
-              : (res.to ?? op.to ?? '');
+              : // A document, named or given by the address it has now.
+                typeof res.assetId === 'string'
+                ? quoted(after.assets.assets[res.assetId]?.name ?? res.assetId)
+                : (res.to ?? op.to ?? '');
         const kind = res.temporary ? ' (temporary, 302)' : op.temporary === false ? ' (permanent, 301)' : '';
         return plain(
           op,
@@ -1229,6 +1232,19 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op,
           `${how} the part ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
           linkTo({ kind: 'component', id: op.definitionId }, op.type === 'component.setPart' ? op.nodeId : undefined)
+        );
+      }
+      case 'component.setPartVariable':
+      case 'component.removePartVariable': {
+        const had = Object.values(before.components[op.definitionId]?.parts ?? {}).find((p) =>
+          Object.hasOwn(p.variables ?? {}, op.variable)
+        );
+        const label = op.type === 'component.setPartVariable' ? op.declaration.label : (had?.variables?.[op.variable].label ?? op.variable);
+        const how = op.type === 'component.removePartVariable' ? 'Removed' : had ? 'Changed' : 'Added';
+        return plain(
+          op,
+          `${how} the layout control ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
         );
       }
       case 'component.setVariant':
@@ -1485,7 +1501,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'health.setRule':
         // Never sent by a run either: the session refuses it from one.
         return plain(op, 'Changed a Project health check');
-      // Never sent by a run either: the session refuses both from one.
+      // Never sent by a run either: the session refuses each from one.
       case 'wordpressMigration.record':
         return plain(op, 'Recorded what the WordPress import found');
       case 'wordpressMigration.manage':
@@ -1497,6 +1513,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               ? 'Showed the WordPress migration scorecard again'
               : 'Cleared the WordPress migration record'
         );
+      case 'wordpressMigration.resolve':
+        return plain(op, op.resolved ? 'Marked a WordPress migration item as resolved' : 'Put a WordPress migration item back to do');
       // The to-do list (#1928): each task by its title, linked to Notes & tasks, where the list is.
       case 'task.add':
         return add(

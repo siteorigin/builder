@@ -32,7 +32,8 @@ export function firstInspectorControl(panel: ParentNode | null = document.getEle
 export function fieldControl(slot: ParentNode): HTMLElement | null {
   return (
     [...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')].find(
-      (el) => !el.matches('.info-tip')
+      // A choice's other options are not where its keyboard focus is: pressed, one would change it.
+      (el) => !el.matches('.info-tip, [role="radio"][tabindex="-1"]')
     ) ?? null
   );
 }

@@ -18,6 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { itemLinkPairs, itemSharedTexts, propLinkPairs } from '@engine/tree';
 import { generateProject } from '@generator/index';
+import { contactLinkDiagnostics } from '@pipeline/validate';
 import { describeOps } from '@agent/report';
 import { followStoredLinks, withStoredFields } from '@agent/macros';
 import { ProjectSession } from '../../src/main/project/session';
@@ -669,8 +670,11 @@ describe('contact details keep their link with the visible address or number', (
     // And one on a tag that is no SoLink, which the editor's marker still names.
     const anchor = `${PROPS}${marked}<a href="tel:4155550199" data-so-text={so_text?.('actionLabel')}>{actionLabel}</a>`;
     expect(propLinkPairs({ ...shipped, source: anchor } as ComponentDefinition)).toEqual([]);
+    // A snippet that takes nothing names nothing of its own (#6410), so the button in it is a pair of its own too, and
+    // Project health checks each.
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition, { every: true })).toEqual([
-      { text: 'actionLabel', link: 'actionLink' }
+      { text: 'actionLabel', link: 'actionLink' },
+      { text: 'actionLabel', link: 'stickyLink' }
     ]);
     // A marker naming another field, a value the markup makes itself, a link inside a loop or snippet, or an href of its
     // own pairs nothing.
@@ -693,6 +697,119 @@ describe('contact details keep their link with the visible address or number', (
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([]);
+  });
+
+  it('pairs a header’s call link that shows its number beside an icon or inside a snippet (#6410)', () => {
+    const s = release();
+    const shipped = s.components[details(s).definitionId];
+    const script = (more = '') =>
+      `<script>let { heading, actionLabel = '', actionLink = null, so_text } = $props(); let menu = $state(); let openSub = $state(null);
+	function closeMenu() { if (menu?.open) menu.open = false; }
+	/** Choosing a link closes the menus. */
+	function chose() { closeMenu(); openSub = null; }${more}</script>`;
+    const code = (source: string, more?: string) => ({ ...shipped, source: script(more) + source }) as ComponentDefinition;
+    // Cruet: the number in a marked element beside a phone icon, on a link whose click closes the menu.
+    const cruet = `<SoLink link={actionLink} appearance="plain" data-siteorigin-event={actionLink.event} onclick={chose} class={['so-header__phone', so_o?.phone]}>
+		<SoIcon name="phone" />
+		<bdi class="so-header__number" data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi>
+	</SoLink>`;
+    // Purlin: the same words and link in two snippets that take nothing, one marked on the link and one on a span in it.
+    const purlin = `{#if a}{@render noticeLine()}{/if}{#if b}{@render callLink()}{/if}
+{#snippet noticeLine()}<p><span>{notice}</span>{#if shown}<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink} data-siteorigin-event={actionLink.event} onclick={chose} class={['so-header__notice-link']}>{actionLabel}</SoLink>{/if}</p>{/snippet}
+{#snippet callLink()}<SoLink link={actionLink} appearance="plain" onclick={chose} class={['so-header__call']}><span class="so-header__call-text" data-so-text={so_text?.('actionLabel')}>{actionLabel}</span></SoLink>{/snippet}`;
+    const pair = [{ text: 'actionLabel', link: 'actionLink' }];
+    expect(propLinkPairs(code(cruet))).toEqual(pair);
+    expect(propLinkPairs(code(purlin))).toEqual(pair);
+    // A click handler that could send the visitor elsewhere, or isn't the script's own, still decides the destination.
+    for (const more of [
+      `\n\tfunction go() { location.href = '/x'; }`,
+      `\n\tfunction go() { closeMenu(); window.open(actionLink.href); }`,
+      `\n\tfunction go() { navigate(); }`,
+      `\n\tfunction go() { routes[selected](); }`,
+      `\n\tfunction go() { closeMenu()(); }`,
+      `\n\tfunction go() { around(); }\n\tfunction around() { go(); away(); }`,
+      `\n\tfunction go() { of(); }\n\tfunction of() { location.href = next; }`,
+      `\n\tfunction go() { of?.(); }\n\tfunction of() { location.href = next; }`,
+      `\n\tfunction go() { tidy(); }\n\tfunction other() { function tidy() {} }\n\tfunction tidy(ignored) { location.href = next; }`,
+      `\n\tfunction go() { openSub = /}/; away(); }`,
+      `\n\tfunction go(event) { event.preventDefault(); }`,
+      `\n\tfunction go() { closeMenu(); }\n\tgo = () => { history.back(); };`,
+      `\n\tfunction go() { away(); }\n\tfunction away() { document.location.assign('/x'); }`
+    ])
+      expect(propLinkPairs(code(cruet.replace('onclick={chose}', 'onclick={go}'), more)), more).toEqual([]);
+    expect(propLinkPairs(code(cruet.replace('onclick={chose}', 'onclick={(e) => e.preventDefault()}')))).toEqual([]);
+    // The marked element must show the words alone: other words beside it, an attribute that can change what it shows,
+    // or a marker naming something else pairs nothing.
+    for (const content of [
+      `<SoIcon name="phone" /><bdi data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi> today`,
+      `<SoIcon name={icon} /><bdi data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi>`,
+      `<OtherNumber kind="main" /><bdi data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi>`,
+      `<div data-so-text={so_text?.('actionLabel')}>{actionLabel}</div>`,
+      `<bdi hidden data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi>`,
+      `<bdi data-so-text={so_text?.('heading')}>{actionLabel}</bdi>`,
+      `<bdi data-so-text={so_text?.('actionLabel')}>{heading}</bdi>`,
+      `<span><bdi data-so-text={so_text?.('actionLabel')}>{actionLabel}</bdi></span>`
+    ])
+      expect(propLinkPairs(code(`<SoLink link={actionLink}>${content}</SoLink>`)), content).toEqual([]);
+    // A snippet that takes something may name the words or the link itself, as may a snippet of that name, which stands
+    // in for the property, and a loop repeats them, as before.
+    for (const block of [
+      `{#snippet callLink(actionLink)}${cruet}{/snippet}`,
+      `{#snippet outer(row)}{#snippet inner()}{/snippet}${cruet}{/snippet}`,
+      `{#snippet outer(actionLink)}{#snippet inner()}${cruet}{/snippet}{/snippet}`,
+      cruet.replace('onclick={chose}', 'children={alternate}'),
+      `{#if a}{#snippet actionLink()}<b>x</b>{/snippet}${cruet}{/if}`,
+      `{#each rows as row}${cruet}{/each}`
+    ])
+      expect(propLinkPairs(code(block)), block).toEqual([]);
+    // Markup laid out another way, or a comment that names such a snippet, changes nothing.
+    const loose = cruet.replace('name="phone"', "name='phone'").replace('>{actionLabel}<', '>\n\t{actionLabel}\n<');
+    expect(propLinkPairs(code(`<!-- {#snippet actionLink()} -->${loose}`))).toEqual(pair);
+
+    // Nor does a snippet of that name in a branch the link is not in; one later in its own block still stands in.
+    const named = '{#snippet actionLink()}<b>x</b>{/snippet}';
+    for (const other of [`{#if a}${named}{/if}${cruet}`, `{#if a}${named}{:else}${cruet}{/if}`, `${cruet}{#if a}${named}{/if}`])
+      expect(propLinkPairs(code(other)), other).toEqual(pair);
+    for (const own of [`{#if a}${cruet}${named}{/if}`, `{#if a}${named}{#if b}${cruet}{/if}{/if}`])
+      expect(propLinkPairs(code(own)), own).toEqual([]);
+
+    // However many other links, with handlers of their own, come first.
+    const others = Array.from({ length: 400 }, (_, i) => `<SoLink link={actionLink} onclick={go${i}}>x</SoLink>`).join('');
+    expect(propLinkPairs(code(others + cruet))).toEqual(pair);
+    // A snippet whose name only starts like the link's property is another.
+    expect(propLinkPairs(code(`{#snippet actionLinké()}x{/snippet}${cruet}`))).toEqual(pair);
+
+    // Placed on a page, the header warns while its words show one number and its link dials another, and not once they
+    // agree, for a deliberate label, or for the same number written another way.
+    for (const source of [cruet, purlin]) {
+      let state = structuredClone(s);
+      state.components[shipped.id] = code(source);
+      const set = (label: string, target: string) =>
+        (state = apply(state, [
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: contactPage(state) },
+            nodeId: details(state).id,
+            prop: 'actionLabel',
+            value: label
+          },
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: contactPage(state) },
+            nodeId: details(state).id,
+            prop: 'actionLink',
+            value: tel(target)
+          }
+        ]));
+      set('Call +1 202 555 0148', '+15550142');
+      expect(contactLinkDiagnostics(state)).toMatchObject([
+        { code: 'CONTACT_LINK_MISMATCH', nodeId: details(state).id, at: { prop: 'actionLabel' } }
+      ]);
+      set('Call +1 (202) 555-0148', '+12025550148');
+      expect(contactLinkDiagnostics(state)).toEqual([]);
+      set('Call reception', '+15550142');
+      expect(contactLinkDiagnostics(state)).toEqual([]);
+    }
   });
 
   it('follows an item patch that names the text but not the link, and says which link moved', () => {
@@ -1058,6 +1175,7 @@ describe('contact links in the shipped theme', () => {
       )
     ).toEqual([]);
     // Markup made to be slow reads in one pass.
+    let run = 0;
     const spent = await cpuTime(() => {
       for (const lines of [
         [`<p title="${'<SoLink '.repeat(7000)}"></p>`],
@@ -1066,6 +1184,17 @@ describe('contact links in the shipped theme', () => {
         [`<SoLink link={${'{'.repeat(50000)}`]
       ])
         itemLinkPairs(code(lines), 'ways');
+      // So do click handlers: one with a very long name in it, and very many of them.
+      const click = (name: string) => `<SoLink link={way.link} onclick={${name}}>x</SoLink>`;
+      run++; // A source of its own each run, as the links of one already read are kept.
+      itemLinkPairs(code([`<script>/* ${run} */ function chose() { ${'a'.repeat(78_000)} }</script>${click('chose')}`]), 'ways');
+      const many = Array.from({ length: 1000 }, (_, i) => i);
+      itemLinkPairs(
+        code([
+          `<script>/* ${run} */ function shared() { ${'a = b; '.repeat(3000)} }\n${many.map((i) => `function go${i}() { shared(); }`).join('\n')}</script>${many.map((i) => click(`go${i}`)).join('')}`
+        ]),
+        'ways'
+      );
     });
     expect(spent).toBeLessThan(300);
   });

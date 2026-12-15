@@ -860,6 +860,16 @@
     font-size: 12px;
     line-height: 1.5;
   }
+  /* A part's way to its section's Layout choice (#6363), under the header. */
+  .insp-arrange {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 14px 2px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
   /* A slot of a placement, selected on the canvas or picked in Layers for Insert (#652, #6066): what it is for, and
      while picked, that the next thing added goes there, with the way to Insert beside it. */
   .insp-slot {
@@ -1152,6 +1162,21 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  /* The pictures a code part's photograph or logo can come from, each a way to its field (#6440). */
+  .insp-picture-places {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .insp-picture-places > .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    padding-block: 3px;
+    white-space: normal;
+    text-align: start;
   }
   /* A page's Translations: adding a version in another language, and linking one that exists (#4164). */
   .insp-translation-actions {
@@ -3025,5 +3050,98 @@
   }
   .insp-data-attrs > .insp-data-attrs-row {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* A section's Heading level that sets its cards' titles too (#6256): under it, the headings it sets and the level each
+     takes now, as labelled pairs, the words on the left and the level on the right. */
+  .level-reach {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    line-height: 16px;
+  }
+  .level-reach-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border-radius: var(--r-sm);
+    background: var(--hover);
+  }
+  .level-reach-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .level-reach-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .level-reach-level {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .level-reach-level.none {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .level-reach-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+  }
+  .level-reach-back svg {
+    width: 13px;
+    height: 13px;
+  }
+  /* A second way to the same fix, quieter than the warning it follows. */
+  .level-reach-or {
+    color: var(--text-2);
+  }
+  /* What to choose next, once the section is given a heading: a step ahead, not a fault now. */
+  .level-reach-next {
+    padding: 6px 8px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .level-reach-label {
+    margin-top: 2px;
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  /* A flagged heading's warning where its level is chosen: the warning colour and glyph the outline flags it with. */
+  .level-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--amber);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+  .level-warn svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 1.5px;
+  }
+  /* On a heading whose level its section sets: the level, where it comes from, and the step there. */
+  .level-from {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .level-from-level {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
   }
 }

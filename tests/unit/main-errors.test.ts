@@ -124,7 +124,7 @@ describe('main-process errors (#886)', () => {
     const { report } = rig({ ready: () => false, errorBox: (_t, c) => void (content = c) });
     report(new Error('Cannot find module'));
     expect(content).toBe(
-      'Your projects are safe. Try opening SiteOrigin Studio again. If it still does not start, reinstall it, and report the problem at github.com/siteorigin/builder/issues.\n\nDetails: Cannot find module'
+      'Your projects are safe. Try opening SiteOrigin Studio again. If it still does not start, reinstall it, and report the problem at github.com/siteorigin/studio/issues.\n\nDetails: Cannot find module'
     );
   });
 

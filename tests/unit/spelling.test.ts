@@ -62,7 +62,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   },
   { file: 'src/main/project/image-variants.ts', text: /^centre$/, why: 'a position name sharp defines' },
   {
-    file: 'src/main/index.ts',
+    file: 'src/main/app/ipc/app.ts',
     text: /^catalogue\.images$/,
     why: 'a perf counter name the perf scenarios and their reader share'
   },

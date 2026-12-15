@@ -218,7 +218,7 @@ export async function recoverInstalls(userDir: string): Promise<void> {
     if (aside && !names.includes(aside[1]) && !(await fs.lstat(join(userDir, aside[1])).catch(() => null)))
       await fs.rename(dir, join(userDir, aside[1])).catch(() => undefined);
     else if (aside) {
-      // Replaced: kept as the release it is, for collection (index.ts) to let go once no project needs it. One with no
+      // Replaced: kept as the release it is, for collection (app/themes.ts) to let go once no project needs it. One with no
       // manifest goes; one whose manifest can't be read now, or that couldn't be kept now (the store couldn't be
       // written), is tried again at the next load.
       const digest = await releaseDigest(dir);

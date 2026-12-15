@@ -26,6 +26,7 @@ import { resolveRef, refLabel } from '@shared/model';
 import { searchSummary } from '../../lib/sharing';
 import { pageUpdater } from '../../lib/page-settings';
 import { EntrySourceNote, SectionSources } from '../CollectionListControls';
+import { FeedEntriesSection } from './feed-entries';
 import { elementKind, Header, LEVEL, Section } from './chrome';
 import { PageSearchSettings } from './page-settings';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
@@ -116,6 +117,7 @@ export function CopyInspector({
       </LockedFields>
       {/* The collections the section shows, and the entry a card shows, are written in Content, which a copy editor has (#3018). */}
       {selection?.itemPath?.length ? <EntrySourceNote state={state} selection={selection} /> : null}
+      {selection && !selection.itemPath?.length ? <FeedEntriesSection state={state} selection={selection} /> : null}
       <SectionSources state={state} owner={ref.owner} node={node} />
     </div>
   );

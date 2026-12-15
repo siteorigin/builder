@@ -433,6 +433,11 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       };
     },
 
+    /** A change of `path` reported next is news, though its bytes are those a release reported (worker.ts shopView). */
+    news(path: string) {
+      reported.delete(path);
+    },
+
     /** Hold the watcher's events until `release(id)`; a hold never released ends after GATE_LIMITS.holdMs. */
     hold(id: string) {
       if (holds.has(id) || releasedEarly.delete(id)) return;

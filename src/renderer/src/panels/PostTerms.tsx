@@ -739,20 +739,23 @@ const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `ad
  * Categories and tags of a collection, one grouping per tab: add a term, rename one (its address follows its name,
  * and the entries and lists of entries that use it follow it), or delete one, saying first how many entries it is on.
  */
-export function TermsManager({
-  collectionId,
-  onClose,
-  onRenamed
-}: {
-  collectionId: string;
-  onClose: () => void;
-  onRenamed?: (taxonomyId: string, from: string, to: string) => void;
-}) {
+export function TermsManager({ collectionId, onClose }: { collectionId: string; onClose: () => void }) {
   const snap = useStore((s) => s.snapshot);
   const uid = useId();
   const [tab, setTab] = useState('categories');
   /** Saves the rename open in the list, if one is: false when it could not be saved. */
   const finish = useRef<(() => Promise<boolean>) | null>(null);
+  /** Off once the dialog is gone: a Done still waiting on a save then closes nothing, not a dialog opened since. */
+  const shown = useRef(true);
+  useEffect(
+    () => (
+      (shown.current = true),
+      () => {
+        shown.current = false;
+      }
+    ),
+    []
+  );
   const collection = snap?.state.collections[collectionId];
   if (!snap || !collection) return null;
   const groupings = postTaxonomies(collection);
@@ -761,7 +764,7 @@ export function TermsManager({
   // Done keeps a name being typed in a rename: it is saved first, and the dialog stays open if it could not be.
   const done = async () => {
     if (finish.current && !(await finish.current())) return;
-    onClose();
+    if (shown.current) onClose();
   };
   return (
     <Modal
@@ -781,7 +784,7 @@ export function TermsManager({
         options={groupings.map((g) => ({
           value: g.id,
           label: g.label,
-          panel: () => <TermList key={g.id} collection={collection} taxonomy={g} onRenamed={onRenamed} finish={finish} />
+          panel: () => <TermList key={g.id} collection={collection} taxonomy={g} finish={finish} />
         }))}
       />
     </Modal>
@@ -791,12 +794,10 @@ export function TermsManager({
 function TermList({
   collection,
   taxonomy,
-  onRenamed,
   finish
 }: {
   collection: Collection;
   taxonomy: { id: string; label: string };
-  onRenamed?: (taxonomyId: string, from: string, to: string) => void;
   /** Set to this list's rename while one is open, so Done can save it. */
   finish: { current: (() => Promise<boolean>) | null };
 }) {
@@ -877,8 +878,26 @@ function TermList({
   const [unnamed, setUnnamed] = useState(false);
   /** Another term already called what the rename says (a change of case to its own name is fine). */
   const clash = editing ? terms.find((t) => t.id !== editing.termId && termNameKey(t.label) === termNameKey(editing.text)) : undefined;
+  /**
+   * The save of the open rename, and which rename it is for: Done or a tab clicked while it is on its way waits for it
+   * rather than being turned away (#6426). Kept once saved, for a click on a list not yet drawn without the rename.
+   */
+  const saving = useRef<{ of: typeof editing; saved: Promise<boolean> } | null>(null);
   /** Save the rename; true when it is saved or there was nothing to save. */
   const rename = async (): Promise<boolean> => {
+    if (!editing) return true;
+    if (saving.current?.of === editing) return saving.current.saved;
+    const mine = { of: editing, saved: saveRename() };
+    saving.current = mine;
+    let ok = false;
+    try {
+      return (ok = await mine.saved);
+    } finally {
+      // Refused: the name can be corrected, or saved again as it is.
+      if (!ok && saving.current === mine) saving.current = null;
+    }
+  };
+  const saveRename = async (): Promise<boolean> => {
     if (!editing) return true;
     if (busy) return false;
     const label = editing.text.trim();
@@ -905,7 +924,6 @@ function TermList({
     if (!r?.ok) return false;
     const to = (r.results?.[0] as { termId?: string } | undefined)?.termId ?? editing.termId;
     stopEditing(to);
-    onRenamed?.(taxonomy.id, editing.termId, to);
     toast(`Renamed “${was.label}” to “${label}”`, 'info', undoAction(r));
     return true;
   };
@@ -1143,7 +1161,13 @@ function TermList({
                   </button>
                 </Tooltip>
                 <Tooltip label="Cancel">
-                  <button type="button" className="icon-btn sm" aria-label="Cancel renaming" onClick={() => stopEditing(t.id)}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label="Cancel renaming"
+                    disabled={busy}
+                    onClick={() => stopEditing(t.id)}
+                  >
                     <X />
                   </button>
                 </Tooltip>
@@ -1188,7 +1212,8 @@ function TermList({
                       void rename();
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), stopEditing(t.id));
+                      // A save on its way finishes first: dropped now, its answer would end whatever rename came next.
+                      if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && stopEditing(t.id));
                     }}
                   >
                     {main}

@@ -461,6 +461,15 @@ describe('the set as it crosses to the main process', () => {
   });
 
   it('never keeps the properties that hold a form credential', () => {
-    expect([...UNKEPT_PROPS].sort()).toEqual(['accessKey', 'buttondownUsername', 'endpoint', 'turnstileSiteKey']);
+    expect([...UNKEPT_PROPS].sort()).toEqual([
+      'accessKey',
+      'beehiivForm',
+      'buttondownUsername',
+      'endpoint',
+      'kitForm',
+      'mailchimpAction',
+      'mailerliteForm',
+      'turnstileSiteKey'
+    ]);
   });
 });

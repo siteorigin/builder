@@ -16,6 +16,7 @@ import {
   FileCode2,
   FilePen,
   FileText,
+  LayoutTemplate,
   FolderSync,
   History,
   House,
@@ -49,7 +50,7 @@ import { uniqueCopyName } from '@engine/definitions';
 import { placementRole } from '@engine/insert-role';
 import { planSwap, type SwapCarry, type SwapPlan } from '@engine/swap';
 import type { LinkHolder, PageLinkUse } from '@engine/page-links';
-import { shellPageLinks, type ShellPageLink } from '@generator/checks';
+import { draftLinkPlace, shellPageLinks, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
 import { TurnPictures } from '../components/TurnPictures';
 import {
@@ -80,7 +81,7 @@ import {
 } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { historyKeyRepeat } from '../lib/history';
-import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '@shared/model';
+import { configuredThemeSection, createComponentTarget, resolveRef, treeFor, withoutSlot } from '@shared/model';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
@@ -106,6 +107,7 @@ import {
   type PageReplacement
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
+import { draftBlockers } from '../lib/draft-page';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
 import { clock, clockSeconds, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, publishedBoundary, runStep, type HistoryRun } from '../lib/history-steps';
@@ -498,12 +500,13 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
   );
 }
 
-/** Where Create component would place a new component now, by the editor's own insertion point. */
+/** Where Create component would place a new component now, by the editor's own insertion point: among the page's
+ *  sections, so with a slot picked on the canvas, after the section holding it. */
 function newComponentPlaceNow() {
   const s = getState();
   const st = s.snapshot?.state;
   if (!st) return null;
-  const at = s.definitionMode ? null : insertionPoint('section');
+  const at = s.definitionMode ? null : insertionPoint('section', s.selection && withoutSlot(s.selection));
   return newComponentPlace(st, s, at && !at.parentId && at.owner.kind === 'page' ? at.index : undefined);
 }
 
@@ -3019,6 +3022,105 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
         <span id="delete-page-links" hidden>
           {`Links that will open ${blank ? 'the new blank Home' : (target?.title ?? 'the page you choose')}`}
         </span>
+        <Details items={details} />
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Make draft for a page the website links to (#6500): the links that would stop the website export, before the choice.
+ * The page can stay published, or become a draft with every link left as it is.
+ */
+export function DraftPageModal({ pageId, label, opening }: { pageId: string; label: string; opening: string }) {
+  const snap = useStore((s) => s.snapshot);
+  const st = snap!.state;
+  const page = st.pages[pageId];
+  // Read again on Make draft: a scheduled post going live adds its links with no change to the project.
+  const [read, setRead] = useState(0);
+  const links = useMemo(() => draftBlockers(st, pageId), [st, pageId, read]);
+  const [busy, setBusy] = useState(false);
+  const hold = useProjectBlock('make this page a draft');
+  // Nothing left to ask once the page is gone, is a draft or is Home (an undo, the assistant).
+  const settled = !page || isDraftPage(st, page) || st.site.homePageId === pageId || snap?.workspaceKey !== opening;
+  useEffect(() => {
+    const modal = getState().modal;
+    if (settled && !busy && modal?.kind === 'draft-page' && modal.pageId === pageId) setState({ modal: null });
+  }, [settled, busy, pageId]);
+  const close = () => !busy && setState({ modal: null });
+  if (settled) return null;
+  const draft = async () => {
+    if (busy || hold) return;
+    // A list that has changed is shown before it is agreed to.
+    if (draftBlockers(st, pageId).length !== links.length) return setRead(read + 1);
+    setBusy(true);
+    let done: Awaited<ReturnType<typeof applyOps>> = null;
+    try {
+      // Only the project whose links are listed: after another change the list is read again first.
+      done = await applyOps([{ type: 'page.update', pageId, draft: true }], label, undefined, snap?.revision);
+    } finally {
+      setBusy(false);
+    }
+    const now = getState().modal;
+    if (done && now?.kind === 'draft-page' && now.pageId === pageId) setState({ modal: null });
+  };
+  const one = links.length === 1;
+  const details: Detail[] = [
+    links.length
+      ? {
+          kind: 'risk',
+          icon: <TriangleAlert />,
+          text: (
+            <>
+              <span id="draft-page-links">
+                {one ? '1 link' : `${links.length} links`} to it will stop the website export until {one ? 'it is' : 'they are'} changed or
+                the page is published again. {one ? 'The link stays as it is.' : 'The links stay as they are.'}
+              </span>
+              <ScrollList className="page-dialog-list" labelledBy="draft-page-links">
+                {links.map((l, i) => (
+                  <li key={i}>
+                    {l.owner.kind === 'template' || l.owner.kind === 'archive' ? <LayoutTemplate /> : holderIcon(l.owner as LinkHolder)}
+                    <span className="page-dialog-where">{draftLinkPlace(st, l)}</span>
+                    <span className="page-dialog-label">{l.label ? `“${l.label}”` : l.inText ? 'A link in the text' : 'A link'}</span>
+                  </li>
+                ))}
+              </ScrollList>
+            </>
+          )
+        }
+      : { kind: 'keep', icon: <ShieldCheck />, text: 'No link the website shows goes to it now.' },
+    { kind: 'note', icon: <Undo2 />, text: 'You can undo this.' }
+  ];
+  return (
+    <Modal
+      title={`Make “${page.title}” a draft?`}
+      describedBy={`draft-page-desc${hold ? ' draft-page-held' : ''}`}
+      icon={<Badge icon={<FilePen />} tone="caution" />}
+      onClose={close}
+      busy={busy}
+      footer={
+        <>
+          {hold && <BlockedNote block={hold} id="draft-page-held" live={false} className="foot-blocked" />}
+          <BlockedStatus block={hold} lifted="You can make this page a draft now." />
+          <SafeButton onClick={close} disabled={busy}>
+            Keep published
+          </SafeButton>
+          <button
+            className="btn btn-primary"
+            disabled={busy || !!hold}
+            aria-describedby={hold ? 'draft-page-held' : undefined}
+            onClick={() => void draft()}
+          >
+            Make draft
+          </button>
+        </>
+      }
+    >
+      <div className="confirm page-dialog">
+        <p id="draft-page-desc" className="confirm-lead">
+          The page is left out of your website until you publish it.
+        </p>
+        <Subject icon={<FileText />} name={page.title} note={<span className="page-dialog-address">{page.route}</span>} />
         <Details items={details} />
       </div>
     </Modal>

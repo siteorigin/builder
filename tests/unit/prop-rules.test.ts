@@ -37,6 +37,7 @@ import {
   withRowRemoved,
   withRowRenamed
 } from '../../src/renderer/src/lib/prop-schema';
+import { showProps } from './helpers/shown-props';
 
 type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
 
@@ -558,7 +559,7 @@ function project() {
     prop,
     schema: schema as unknown as Record<string, unknown>
   }));
-  s = applyOperations(s, ops).state;
+  s = showProps(applyOperations(s, ops).state, defId);
   const put = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, definitionId: defId }]);
   return { s: put.state, defId, nodeId: put.results[0].nodeId as string };
 }
@@ -572,7 +573,8 @@ function withCaption(s: ProjectState) {
     default: '',
     rules: [{ effect: 'required', when: { axis: 'layout', equals: 'split' } }]
   };
-  return { s: applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'caption', schema: caption }]).state };
+  const added = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop: 'caption', schema: caption }]).state;
+  return { s: showProps(added, defId) };
 }
 
 /** The hero with a tone required while Enforce is on, whose default goes to None in the split layout. */
@@ -585,20 +587,23 @@ function withTone(s: ProjectState) {
     schema
   });
   return {
-    s: applyOperations(s, [
-      set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
-      set('tone', {
-        type: 'enum',
-        label: 'Tone',
-        default: 'red',
-        options: [
-          { value: '', label: 'None' },
-          { value: 'red', label: 'Red' }
-        ],
-        rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
-        conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: '' }]
-      })
-    ]).state
+    s: showProps(
+      applyOperations(s, [
+        set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
+        set('tone', {
+          type: 'enum',
+          label: 'Tone',
+          default: 'red',
+          options: [
+            { value: '', label: 'None' },
+            { value: 'red', label: 'Red' }
+          ],
+          rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
+          conditionalDefaults: [{ when: { axis: 'layout', equals: 'split' }, value: '' }]
+        })
+      ]).state,
+      defId
+    )
   };
 }
 
@@ -656,7 +661,13 @@ describe('the engine', () => {
     const { s, defId } = project();
     const before = saving(s);
     const refused = (ops: EditOperation[]) => introducedDiagnostics(before, saving(applyOperations(s, ops).state)).map((d) => d.code);
-    expect(refused([{ type: 'component.removePropSchema', definitionId: defId, prop: 'side' }])).toContain('PROP_RULE_INVALID');
+    expect(
+      refused([
+        // What shows it goes first, so only the rules that test it are left.
+        { type: 'node.remove', owner: { kind: 'component', id: defId }, nodeId: 'n_showside' },
+        { type: 'component.removePropSchema', definitionId: defId, prop: 'side' }
+      ])
+    ).toContain('PROP_RULE_INVALID');
     expect(refused([{ type: 'component.removeVariant', definitionId: defId, axis: 'layout', variant: 'split' }])).toContain(
       'PROP_RULE_INVALID'
     );
@@ -694,7 +705,12 @@ describe('the engine', () => {
       ])
     ).toContain('PROP_RULE_INVALID');
     // Removing a property nothing tests is not.
-    expect(refused([{ type: 'component.removePropSchema', definitionId: defId, prop: 'columns' }])).not.toContain('PROP_RULE_INVALID');
+    expect(
+      refused([
+        { type: 'node.remove', owner: { kind: 'component', id: defId }, nodeId: 'n_showcolumns' },
+        { type: 'component.removePropSchema', definitionId: defId, prop: 'columns' }
+      ])
+    ).not.toContain('PROP_RULE_INVALID');
   });
 
   it('requires a field while its rule holds: reported when a variant switch reveals it, refused when it is emptied', () => {
@@ -815,26 +831,29 @@ describe('the engine', () => {
         prop,
         schema
       });
-      const before = applyOperations(outer.state, [
-        set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
-        set('plain', { type: 'boolean', label: 'Plain', default: false }),
-        set('tone', {
-          type: 'enum',
-          label: 'Tone',
-          default: '',
-          options: [
-            { value: '', label: 'None' },
-            { value: 'red', label: 'Red' }
-          ],
-          rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
-          conditionalDefaults: [
-            { when: { prop: 'plain', equals: true }, value: '' },
-            { when: { axis: 'layout', equals: 'split' }, value: split },
-            { when: { axis: 'layout', equals: 'split' }, value: '' },
-            { when: { prop: 'enforce', equals: true }, value: 'red' }
-          ]
-        })
-      ]).state;
+      const before = showProps(
+        applyOperations(outer.state, [
+          set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
+          set('plain', { type: 'boolean', label: 'Plain', default: false }),
+          set('tone', {
+            type: 'enum',
+            label: 'Tone',
+            default: '',
+            options: [
+              { value: '', label: 'None' },
+              { value: 'red', label: 'Red' }
+            ],
+            rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
+            conditionalDefaults: [
+              { when: { prop: 'plain', equals: true }, value: '' },
+              { when: { axis: 'layout', equals: 'split' }, value: split },
+              { when: { axis: 'layout', equals: 'split' }, value: '' },
+              { when: { prop: 'enforce', equals: true }, value: 'red' }
+            ]
+          })
+        ]).state,
+        defId
+      );
       if (statically)
         before.components[defId].properties.tone = {
           ...before.components[defId].properties.tone,

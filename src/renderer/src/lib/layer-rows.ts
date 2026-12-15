@@ -15,6 +15,9 @@ import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/language
 import { shownShellRoots } from '@shared/shell-languages';
 import type { TemplateMode } from '@shared/template-view';
 
+/** The sizes something is hidden at, for a tag beside an eye: "Phone", "Tablet, Desktop". */
+export const sizesTagText = (sizes: Size[]) => sizes.map((z) => z[0].toUpperCase() + z.slice(1)).join(', ');
+
 /** Which of its lists Layers shows in a section of its own. */
 export type LayerListKey = 'component' | 'header' | 'layout' | 'page' | 'footer';
 

@@ -58,6 +58,7 @@ import {
 } from './project-tools';
 import { isToolsView, linkTools, toolsViewCurrent } from './tools-view';
 import { ToolsStore, type EntryFiles } from './tools-store';
+import type { ShopView } from '@shared/shop-view';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -2205,6 +2206,8 @@ export class DevServer {
   /** Holds asked of the worker, answered when it holds its updates. */
   private holdAcks = new Map<string, () => void>();
   private holdCount = 0;
+  /** Which shop the pages show (setShopView). */
+  private shopView: ShopView = 'samples';
 
   /**
    * `mayRestart` is asked before a process that stopped unexpectedly is started again in the same folder. `project` is
@@ -2595,7 +2598,9 @@ export class DevServer {
           ? { compileCache: mainCodeCacheDir(app.getPath('userData'), mainCodeBuild(app.getVersion())) }
           : {}),
         packaged: app.isPackaged,
-        ...(perf.on ? { perf: true } : {})
+        ...(perf.on ? { perf: true } : {}),
+        // A server started again (a crash, a restart) shows the shop as the editor last chose.
+        ...(this.shopView !== 'samples' ? { shopView: this.shopView } : {})
       });
     });
   }
@@ -2603,6 +2608,15 @@ export class DevServer {
   /** `ticket` numbers this notification: the preview gives it back once it has published the revision (onPublished). */
   notifyRevision(revision: number, ticket = 0) {
     this.proc?.postMessage({ type: 'revision', revision, ticket });
+  }
+
+  /**
+   * Show the shop as `view` (shared/shop-view.ts, #6474): kept for a server started later, and sent to the one running.
+   * A revision notified after it is published once the pages have it.
+   */
+  setShopView(view: ShopView) {
+    this.shopView = view;
+    this.proc?.postMessage({ type: 'shopView', view });
   }
 
   /** Compile the modules of the page at `route` ahead of it being opened (worker.ts warmRoute); nothing until ready. */

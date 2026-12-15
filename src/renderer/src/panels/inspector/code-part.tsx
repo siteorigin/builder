@@ -2,7 +2,7 @@ import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
 import { useState, useEffect, useId } from 'react';
 import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
-import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
+import { isBinding, isEntryBinding, sameRef, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
 import { placementStyleControls, partStacksInCode } from '@shared/styles';
 import { offeredVariables } from '@shared/part-variables';
@@ -26,12 +26,16 @@ import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEdi
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
+import { detailPlaces } from '@engine/business-details';
 import type { FocusImage } from '../FocusEditor';
 import { resolveRef } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { unlinkedAt, unlinkedField, hideAt, unlinkedNote, hideButtonOp } from '../../lib/unlinked';
 import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
+import { detailNote, rowDetailPlace } from './detail-note';
+import { picturePlaces } from '../../lib/picture-places';
+import { FeedEntriesSection } from './feed-entries';
 import { CodeImportantNote, codeDefault, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
 import {
@@ -52,7 +56,11 @@ import {
   useDevUrl
 } from './styling';
 import { focusName, openList, selectAndFocus } from './reveal';
+import { SectionLayoutNote } from './layout-note';
+import { PicturePlaces } from './picture-sources';
 import { OwnerScope, PartsButton } from './scopes';
+import { HeadingFromSection, useLevelGroup } from './heading-level';
+import { headingTarget, headingWords } from '@shared/outline';
 import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 /**
@@ -160,7 +168,7 @@ export function CodePartInspector({
   };
   // A picture the part's one SoImage shows as the placement holds it: a whole property, passed as it is, so its
   // description is the one visitors get. One of a group's or a list item's fields, or a copy the code changes
-  // (`{ ...photo, alt: '…' }`), is set in Content.
+  // (`{ ...photo, alt: '…' }`), is set in Content, where the part leads (see picturePlaces).
   const contentOf = (p: string) => {
     const image = p === partId ? partImage : codePartImage(def, p);
     return {
@@ -173,6 +181,8 @@ export function CodePartInspector({
     };
   };
   const own = contentOf(partId);
+  // A picture not offered here: the fields it can come from, each opened in the placement's Content (#6440).
+  const pictures = repeated || own.image.length ? [] : picturePlaces(state, def, inst, partId);
   // The parts its code shows inside it (a hero's Actions holds its buttons, #4934), each a step away. Where neither
   // shows once per item, what they show is set here too, so a wrapper is never a dead end, and a button its code
   // leaves out while its label is empty can be given one back.
@@ -216,6 +226,18 @@ export function CodePartInspector({
       ),
       `${inst.id}:${itemList}:${itemId}:${field}`
     );
+  // Where the part's fields show the site's business details, or their samples, said here too, so the site-wide way is
+  // offered before this part is given a value of its own (#6362).
+  const detailShown = detailPlaces(state, { owner, node: inst });
+  const detailHint = (prop: string) => {
+    const place = detailShown.find((d) => d.prop === prop && d.itemId === undefined && d.field === undefined);
+    return place ? detailNote(state.site, place) : undefined;
+  };
+  const itemDetail = listItem
+    ? rowDetailPlace(
+        detailShown.filter((d) => d.prop === itemList && d.itemId === itemId && d.field !== undefined && itemFields.includes(d.field))
+      )
+    : undefined;
   // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
   const unlinked = linkProps.length ? unlinkedAt(state, owner, inst.id) : [];
   const unlinkedOf = (prop: string) => {
@@ -236,6 +258,17 @@ export function CodePartInspector({
         : undefined
     };
   };
+  // A heading whose level its section's Heading level sets with others (#6256), a card's title or the section's own
+  // heading: where that is, what moves with it, and the step there. The heading this part is, on the card selected: by
+  // what selecting it selects, else by the part alone.
+  const levelHere = useLevelGroup(state, owner, inst.id);
+  const levelKeys = levelHere ? [...(levelHere.group.own ? [levelHere.group.own] : []), ...levelHere.group.items] : [];
+  const levelRow = levelHere
+    ? (levelHere.outline.rows.find((r) => levelKeys.includes(r.key) && sameRef(headingTarget(state, r.heading), selection)) ??
+      (selection.itemPath?.length
+        ? undefined
+        : levelHere.outline.rows.find((r) => levelKeys.includes(r.key) && r.heading.partId === partId)))
+    : undefined;
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
   // A part repeated over the same list stays on the same item, so moving from one card's title to its price never
   // widens the edit to every card.
@@ -302,14 +335,16 @@ export function CodePartInspector({
           }
         />
       </Header>
+      <SectionLayoutNote parent={parent} def={def} node={inst} partId={partId} />
       {fromEntry && (
         <Section title="Entry" id="part-entry" level={LEVEL}>
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
-      {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0) && (
+      <FeedEntriesSection state={state} selection={selection} styled={allowed !== null} />
+      {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0 || pictures.length > 0) && (
         <Section
-          {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length
+          {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length || pictures.length
             ? { title: 'Content', id: 'part-content' }
             : { title: 'Text', id: 'part-text' })}
           level={LEVEL}
@@ -339,6 +374,7 @@ export function CodePartInspector({
                     read={() => readProp(owner, inst.id, prop)}
                     alive={propAlive(owner, inst.id, prop)}
                     typedAt={parent}
+                    hint={detailHint(prop)}
                     {...(schema.type === 'link' ? unlinkedOf(prop) : {})}
                   />
                 </CountsLinks.Provider>
@@ -349,6 +385,7 @@ export function CodePartInspector({
                 const field = listSchema!.fields[f];
                 // A page list's card says where an empty field's text comes from.
                 const teaser = teaserFieldNote(state, listSchema!, listItem, f);
+                const detail = itemDetail?.field === f ? detailNote(state.site, itemDetail) : undefined;
                 return (
                   <div key={`${itemId}:${f}`} data-field={f} {...reveal.handlers}>
                     {/* The same place as this field in the item's row of the section's list. */}
@@ -365,7 +402,16 @@ export function CodePartInspector({
                             const row = Array.isArray(list?.value) ? (list.value as ListItem[]).find((x) => x?.id === itemId) : undefined;
                             return row && list ? { value: row[f], revision: list.revision } : undefined;
                           }}
-                          hint={teaser?.hint}
+                          hint={
+                            // A page card's text says where it comes from, and then what Site details replaces.
+                            detail && teaser?.hint ? (
+                              <>
+                                {teaser.hint} {detail}
+                              </>
+                            ) : (
+                              (detail ?? teaser?.hint)
+                            )
+                          }
                           placeholder={teaser?.placeholder}
                         />
                       </CountsLinks.Provider>
@@ -374,6 +420,7 @@ export function CodePartInspector({
                 );
               })}
           </FieldHome>
+          {pictures.length > 0 && <PicturePlaces state={state} parent={parent} parentName={parentName} places={pictures} />}
           {ownList && !itemId && (
             <p className="muted insp-note">
               Each {itemLabel} has its own content. Click one on the page to change it, or open the list to edit them all.
@@ -401,6 +448,18 @@ export function CodePartInspector({
               </div>
             </div>
           )}
+        </Section>
+      )}
+      {levelHere && levelRow && (
+        <Section title="Heading level" id="part-heading-level" level={LEVEL} scope={`Set in ${levelHere.group.name}`}>
+          <HeadingFromSection
+            state={state}
+            group={levelHere.group}
+            outline={levelHere.outline}
+            row={levelRow}
+            selection={selection}
+            words={selection.itemPath?.length || levelRow.key === levelHere.group.own ? headingWords(levelRow.heading) : part.label}
+          />
         </Section>
       )}
       <Section
@@ -519,6 +578,8 @@ export function CodePartInspector({
                 // with nothing set is measured on the page instead. The page measures the item picked, so one with type
                 // or a colour of its own says nothing of what they all share: its rows keep their plain default.
                 measureDefaults={!setsMeasured(ownItemStyles)}
+                // A fill of its own silences only the Background row.
+                over={ownItemStyles}
                 // The sides a spacing row sets are marked on the part, which the page measures where it declares them (#4900).
                 spacingHints
                 variables={variables}

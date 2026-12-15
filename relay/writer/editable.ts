@@ -7,7 +7,7 @@ import { describeLink, normalizeRun, type Span } from '../../src/shared/editoria
  * it edits any `contenteditable` element, and the page reads the result back into the run model after each change
  * (readRun), keeping only what the protocol has: text, strong, em, code and links. A link is drawn as an `<a>` with no
  * address, which names its place in the element's own list of links, so typing never makes one and clicking one never
- * leaves the page.
+ * leaves the page. A place in the text that links go to (#6187) is drawn as an element that names it.
  */
 
 const links = new WeakMap<HTMLElement, EditorialLink[]>();
@@ -25,6 +25,7 @@ export function drawRun(el: HTMLElement, run: EditorialRun): void {
       node = h('a', { 'data-link': held.length, title: describeLink(span.link) }, node);
       held.push(span.link);
     }
+    if (span.id) node = h('span', { 'data-place': span.id }, node);
     nodes.push(node);
   }
   el.replaceChildren(...nodes);
@@ -45,6 +46,8 @@ export function readRun(el: HTMLElement): EditorialRun {
     }
     if (!(node instanceof HTMLElement)) return;
     const next = { ...format };
+    // Its first words', whatever was typed in it since.
+    if (node.dataset.place) spans.push({ text: '', id: node.dataset.place });
     switch (node.tagName) {
       case 'STRONG':
       case 'B':

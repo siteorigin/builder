@@ -75,7 +75,7 @@ The held-out questions have been asked of two versions. The first had no two-wor
 - **Time**: the first query that can use meaning took 160 to 390 ms, loading included, in Node on an M1 Max busy with other work. That is once for each search thread. Later searches took under 1 ms.
 - **Memory**: about 2 MB in the search thread, until it ends.
 
-The last two come from timing `loadHelpEngine` on a build's files, with the heap and array buffers read after a forced collection. #5813 measures the packaged app.
+The last two come from timing `loadHelpEngine` on a build's files, with the heap and array buffers read after a forced collection. `npm run perf:help` measures both in Electron, with the whole search thread's memory and what is left once it ends ([results](../scripts/perf/README.md#help-search)).
 
 When the semantic files are missing, damaged or from other Help, or a search with them fails, the thread answers from the keyword ranking until it ends, without trying them again.
 

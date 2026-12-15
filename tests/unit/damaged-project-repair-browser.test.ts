@@ -159,6 +159,17 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     ]);
   });
 
+  it('says the files kept are from before the first attempt when one before it stopped part way (#6383)', async () => {
+    const archive = `${DIR}/.siteorigin/recovery/repair-2026-12-06T10-00-00Z-ab12`;
+    await say(VERSIONS);
+    await restoreButton().click();
+    await expect.poll(repairs).toHaveLength(1);
+    await answer({ ok: true, name: 'Before the redesign', archive, retried: true });
+    await expect
+      .poll(() => page.evaluate<string[]>('window.toasts()'))
+      .toEqual([`Restored “Before the redesign”. The project’s files as they were before the first attempt are kept in ${archive}.`]);
+  });
+
   it('says why a version could not be restored, and stays for another to be chosen', async () => {
     await say(VERSIONS);
     await restoreButton().click();
@@ -179,7 +190,7 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await say([]);
     await dialog()
       .getByText(
-        'No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.'
+        'No saved version of this project can be read. Restore the affected project files from a backup or an earlier copy, then open the project again.'
       )
       .waitFor();
     expect(await restoreButton().count()).toBe(0);

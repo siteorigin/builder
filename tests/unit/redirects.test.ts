@@ -878,10 +878,10 @@ describe('managing redirects', () => {
       '/x/ cannot send visitors to itself. Choose another address.'
     );
     expect(refusal(s, { type: 'redirect.add', from: '/x/' })).toBe(
-      'Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).'
+      'Choose where the old address sends visitors: a page, a post, a document, or an address (of the site, or another site’s https:// address).'
     );
     expect(refusal(s, { type: 'redirect.add', from: '/x/', pageId: 'pg_gone', to: '/' })).toBe(
-      'Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).'
+      'Choose where the old address sends visitors: a page, a post, a document, or an address (of the site, or another site’s https:// address).'
     );
     expect(refusal(s, { type: 'redirect.add', from: '/x/', pageId: 'pg_gone' })).toBe('The page to send visitors to does not exist.');
     expect(refusal(s, { type: 'redirect.add', from: '/x/', entryId: 'en_gone' })).toBe('The post to send visitors to does not exist.');

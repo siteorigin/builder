@@ -3,21 +3,24 @@
  * .siteorigin/versions/, with no session, since a project whose documents can't be read never gets one. A version is
  * offered only when every document it holds reads back by its hash and the project they make reads and validates. Restoring
  * one keeps every document the folder holds now, and the save and assistant records that would otherwise be replayed
- * over it, in a folder of their own under .siteorigin/recovery/, so nothing is deleted.
+ * over it, in a folder of their own under .siteorigin/recovery/, so nothing is deleted. Each attempt is listed in
+ * repairs.json there before it changes anything (#6383), so one tried again after it stopped part way, or opened since,
+ * still says which folder holds the files from before the first attempt.
  */
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { BRIEF_FILE } from '@shared/brief';
 import { PUBLISHED_FILE } from '@shared/published';
-import type { RepairVersion } from '@shared/api';
+import type { RepairFolder, RepairVersion } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { validateState } from '@pipeline/validate';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, foreignDocument, isCanonicalPath, readProject } from './documents';
 import { assetSearchText } from './asset-files';
-import { atomicWrite, ensureDir, ensureParents, safeJoin, sha, syncDir } from './fsutil';
-import { FATAL_CODES, LOCAL_DIR } from './session-shared';
+import { atomicWrite, ensureDir, ensureParents, refusalOf, safeJoin, sha, syncDir, toJson } from './fsutil';
+import { BACKUP_OWED, FATAL_CODES, LOCAL_DIR } from './session-shared';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
+import { isMissing } from './stable-read';
 import { type SavedVersion, VERSION_DAMAGED, VersionStore, claimedFiles, heldAsMedia, heldHere } from './versions';
 
 /** The most versions offered, newest first. Every version is looked at until there are this many, however many can't be read. */
@@ -30,8 +33,12 @@ export const REPAIR_DIR = `${LOCAL_DIR}/recovery`;
  * The project's records that a writable open replays over its documents, or that would undo back to the damaged ones,
  * by path in .siteorigin: an interrupted save and assistant run, held conflicts, History, and a restore stopped part
  * way. A version being recorded (versions/recording.json) stays: it only lists a version, and what it names is kept.
+ * The backup a finished save owed (BACKUP_OWED, #6494) goes too: its save is set aside, so the version put back owes none.
  */
-const REPLAYED = ['journal.json', 'sessions/active-run.json', 'conflicts.json', 'history', 'versions/restoring.json'];
+const REPLAYED = ['journal.json', 'sessions/active-run.json', 'conflicts.json', 'history', 'versions/restoring.json', BACKUP_OWED];
+
+/** The site document: the one a restore of a project with no damaged file puts back second to last. */
+const SITE_DOC = `${DOC_DIR}/site.json`;
 
 /** The document folders the project reads every file of. */
 const DOC_FOLDERS = ['pages', 'components', 'collections', 'sources'].map((f) => `${DOC_DIR}/${f}`);
@@ -180,14 +187,140 @@ export async function repairVersions(dir: string): Promise<RepairVersion[]> {
   return out;
 }
 
-export type RepairResult = { ok: true; name: string; archive: string } | { ok: false; message: string };
+/**
+ * A restore done: the version's name and the folder holding the files from before it, which is the first attempt's when
+ * this one was tried again after one that stopped part way (`retried`).
+ */
+export type RepairResult = { ok: true; name: string; archive: string; retried?: true } | { ok: false; message: string };
 
-/** A name for this repair's folder that sorts by when it was made: 2026-12-06T10-30-00Z-3f2a. */
-const archiveName = () =>
-  `repair-${new Date()
+/** The list of repairs, in REPAIR_DIR. */
+const REPAIRS_FILE = 'repairs.json';
+/** Its copy, read when the list is damaged or gone, so which folder is the first attempt's isn't lost with one file. */
+const REPAIRS_COPY = 'repairs-copy.json';
+
+/** One try at a repair: the folder in REPAIR_DIR it kept the project's files in, when, and the version it restores. */
+interface RepairAttempt {
+  folder: string;
+  at: number;
+  version: string;
+}
+
+/**
+ * A repair as listed in REPAIRS_FILE, oldest first: its attempts, the first of which kept the files from before it.
+ * An attempt after one that stopped part way is part of the same repair until it is `restored`, or the project has
+ * been `opened` to edit since (put right by hand, or stopped once the project could be read).
+ */
+interface RepairRecord {
+  attempts: RepairAttempt[];
+  restored?: true;
+  opened?: true;
+}
+
+const isAttempt = (a: unknown): a is RepairAttempt => {
+  const o = a as Partial<RepairAttempt> | null;
+  return (
+    !!o &&
+    typeof o.folder === 'string' &&
+    /^repair-[\w-]+$/.test(o.folder) &&
+    Number.isFinite(o.at) &&
+    Math.abs(o.at!) <= 8.64e15 &&
+    typeof o.version === 'string'
+  );
+};
+
+/** The repairs listed in the project in `dir`: null when the list is there but is no such list. Throws when it can't be read now. */
+async function readRepairs(dir: string): Promise<RepairRecord[] | null> {
+  if (await linkOnTheWay(dir, REPAIR_DIR)) return [];
+  const list = await readList(join(dir, REPAIR_DIR, REPAIRS_FILE));
+  if (list?.length) return list;
+  const copy = await readList(join(dir, REPAIR_DIR, REPAIRS_COPY)).catch(() => null);
+  return copy?.length ? copy : list;
+}
+
+/** The repairs `file` lists, as readRepairs says. */
+async function readList(file: string): Promise<RepairRecord[] | null> {
+  try {
+    if (!(await fs.lstat(file)).isFile()) return null;
+    const list = (JSON.parse(await fs.readFile(file, 'utf8')) as { repairs?: unknown } | null)?.repairs;
+    if (!Array.isArray(list)) return null;
+    const usable = (r: Partial<RepairRecord> | null) => Array.isArray(r?.attempts) && r.attempts.length > 0 && r.attempts.every(isAttempt);
+    return list.every(usable) ? (list as RepairRecord[]) : null;
+  } catch (e) {
+    if (isMissing(e)) return [];
+    if (e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+async function writeRepairs(dir: string, repairs: RepairRecord[]): Promise<void> {
+  for (const file of [REPAIRS_FILE, REPAIRS_COPY]) await atomicWrite(join(dir, REPAIR_DIR, file), toJson({ repairs }));
+}
+
+/** Whether `name` is a folder in REPAIR_DIR now, never one reached through a link. */
+const keptFolder = async (dir: string, name: string) =>
+  !(await linkOnTheWay(dir, REPAIR_DIR)) && !!(await fs.lstat(join(dir, REPAIR_DIR, name)).catch(() => null))?.isDirectory();
+
+/**
+ * The folders repairs kept the project's files in that are still there, for Project health (#6383): the newest repair
+ * first, and each one's first attempt before those after it. Any the list doesn't name (it was damaged) come last.
+ */
+export async function repairFolders(dir: string): Promise<RepairFolder[]> {
+  const out: RepairFolder[] = [];
+  for (const { attempts } of ((await readRepairs(dir).catch(() => null)) ?? []).reverse())
+    for (const [i, a] of attempts.entries())
+      if (await keptFolder(dir, a.folder))
+        out.push({ folder: `${REPAIR_DIR}/${a.folder}`, at: a.at, version: a.version, attempt: i + 1, attempts: attempts.length });
+  for (const name of (await fs.readdir(join(dir, REPAIR_DIR)).catch(() => [])).sort().reverse()) {
+    const at = (await fs.lstat(join(dir, REPAIR_DIR, name)).catch(() => null))?.mtimeMs;
+    const folder = `${REPAIR_DIR}/${name}`;
+    if (isAttempt({ folder: name, at, version: '' }) && !out.some((f) => f.folder === folder) && (await keptFolder(dir, name)))
+      out.push({ folder, at: at!, version: '', attempt: 0, attempts: 0 });
+  }
+  return out;
+}
+
+/**
+ * The project in `dir` was opened to edit, its lock held: what to tell of each repair since it last was, said once, as
+ * Project health goes on listing what they kept. A repair that stopped part way is over too, since the project opens:
+ * one after this starts from the files it finds then. Recorded only once it is `attached` (in the editor): until then
+ * the author can still keep the project open before it, and is told at the next opening.
+ */
+export async function repairsOpened(dir: string, attached = false): Promise<string[]> {
+  const repairs = (await readRepairs(dir).catch(() => null)) ?? [];
+  const since = repairs.filter((r) => !r.opened);
+  if (!since.length) return [];
+  const notes: string[] = [];
+  for (const r of since) {
+    r.opened = true;
+    const [first] = r.attempts;
+    if (!(await keptFolder(dir, first.folder))) continue;
+    const version = `“${r.attempts[r.attempts.length - 1].version}”`;
+    const what = r.restored
+      ? `This project was restored from ${version}.`
+      : `This project opens now, though restoring it from ${version} may not have finished.`;
+    const before = r.attempts.length > 1 ? 'before the first attempt' : 'before';
+    notes.push(`${what} Its files as they were ${before} are kept in ${join(dir, REPAIR_DIR, first.folder)}. Project health lists them.`);
+  }
+  // Not written, it is told again at the next opening.
+  if (attached) await writeRepairs(dir, repairs).catch(() => undefined);
+  return notes;
+}
+
+/** A name for a repair's folder that sorts by when it was made: repair-2026-12-06T10-30-00Z-3f2a. */
+const archiveName = (at: number) =>
+  `repair-${new Date(at)
     .toISOString()
     .replace(/\.\d+Z$/, 'Z')
     .replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
+
+/** A name for the folder of an attempt after the one that kept `first`, beside it and told from it: {first}-retry-1. */
+async function retryName(dir: string, first: string, listed: RepairAttempt[]): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = `${first}-retry-${n}`;
+    if (listed.some((a) => a.folder === name)) continue;
+    if (!(await fs.lstat(join(dir, REPAIR_DIR, name)).catch(() => null))) return name;
+  }
+}
 
 /** Copy the file at `rel` into `archive` under the same path, durably and readable by no one it wasn't: the hash of what was copied. */
 async function keep(dir: string, archive: string, rel: string): Promise<string> {
@@ -222,9 +355,16 @@ async function linkOnTheWay(root: string, rel: string): Promise<boolean> {
  * restored documents (an interrupted save or assistant run, held conflicts, History, a restore part way) are moved
  * there; then the version's documents are written and the folder's documents it doesn't hold removed. `damaged`, the
  * file that stopped the project opening, is put right second to last and the manifest last: whatever stops part way
- * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. A file
+ * before then leaves a project that still won't open (and is offered the repair again), never a mix that does. With no
+ * such file (its documents are inconsistent, #6377), the site document is taken out of the folder before any document
+ * changes and is the one put back second to last, so the same holds: a version's site document written early could
+ * make the folder's other documents open as a mix of the two. A file
  * changed since it was copied stops the restore, so nothing is replaced that the copy doesn't hold. Media files the
  * version holds that are missing are put back, never over a file that is there.
+ *
+ * Tried again after an attempt that stopped part way (#6383), the documents it finds can be the version's already, so
+ * they are kept in a folder of this attempt's own, and the first attempt's stays the one with the files from before the
+ * repair: what that attempt stopped before setting aside (History, say) joins them there, never over what it holds.
  */
 export async function restoreForRepair(dir: string, id: string, damaged?: string): Promise<RepairResult> {
   if (await opensNow(dir)) return { ok: false, message: 'This project opens now, so nothing was restored. Open it again.' };
@@ -242,17 +382,51 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
-  const name = archiveName();
   const kept = new Map<string, string>();
+  let name: string;
   let archive: string;
   let live: string[];
+  let takenOut: string | undefined;
+  let repairs: RepairRecord[];
+  let repair: RepairRecord;
+  // The first attempt's folder, when this is one after it.
+  let first: string | null = null;
+  // Where a record or import goes: with the files from before the repair while that folder has none there, else with this attempt's.
+  const home = async (rel: string) => {
+    if (first === null || (await linkOnTheWay(first, rel))) return archive;
+    return fs.lstat(join(first, rel)).then(
+      () => archive,
+      (e: unknown) => (isMissing(e) ? first! : archive)
+    );
+  };
   try {
     // Never through a link: the copies stay in this project's own folder.
+    if (await linkOnTheWay(dir, REPAIR_DIR)) throw new Error(`${REPAIR_DIR} is a link`);
+    const listed = await readRepairs(dir);
+    // Something else in the list's place is kept under another name: it never stops a project being restored.
+    if (!listed) await fs.rename(join(dir, REPAIR_DIR, REPAIRS_FILE), join(dir, REPAIR_DIR, `repairs-unreadable-${Date.now()}.json`));
+    repairs = listed ?? [];
+    const last = repairs.at(-1);
+    const again = last && !last.restored && !last.opened && (await keptFolder(dir, last.attempts[0].folder)) ? last : null;
+    const at = Date.now();
+    name = again ? await retryName(dir, again.attempts[0].folder, again.attempts) : archiveName(at);
     archive = safeJoin(dir, `${REPAIR_DIR}/${name}`);
-    if (await linkOnTheWay(dir, `${REPAIR_DIR}/${name}`)) throw new Error(`${REPAIR_DIR} is a link`);
+    if (again) first = join(dir, REPAIR_DIR, again.attempts[0].folder);
     live = await documentFiles(dir);
+    if (damaged === undefined) {
+      takenOut = live.includes(SITE_DOC) ? SITE_DOC : live.find((rel) => rel.toLowerCase() === SITE_DOC);
+      // One that can't be taken out would be reached only once the folder's other documents had changed.
+      const st = await fs.lstat(join(dir, takenOut ?? SITE_DOC), { bigint: true }).catch(() => null);
+      if (st && (!takenOut || refusalOf(st)))
+        throw new Error(`${SITE_DOC} can’t be replaced (it is a link, is read-only or has another name)`);
+    }
     for (const rel of live) kept.set(rel, await keep(dir, archive, rel));
-    await keepUnnamedImports(dir, archive, docs);
+    await keepUnnamedImports(dir, home, docs);
+    // Listed once its copies are whole and before anything changes, so whatever stops from here on leaves them found.
+    repair = again ?? { attempts: [] };
+    if (!again) repairs.push(repair);
+    repair.attempts.push({ folder: name, at, version: v.name });
+    await writeRepairs(dir, repairs);
   } catch (e) {
     return { ok: false, message: `The project’s files could not be set aside, so nothing was changed: ${(e as Error).message}` };
   }
@@ -262,7 +436,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       if (!(await fs.lstat(join(dir, at)).catch(() => null))) continue;
       if (await linkOnTheWay(dir, at)) throw new Error(`${at} is reached through a link, so it was left where it is`);
       const from = safeJoin(dir, at);
-      const to = join(archive, at);
+      const to = join(await home(at), at);
       // Made durably, every folder on the way recorded in its parent, so the only copy is never left unreachable.
       await ensureDir(dirname(to), { durable: true });
       await fs.rename(from, to);
@@ -277,6 +451,24 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       return bytes === null ? !kept.has(rel) : sha(bytes) === (kept.get(rel) ?? keptFolded.get(rel.toLowerCase()));
     };
     const changed = (rel: string) => new Error(`${rel} changed while the project was being restored, so it was left as it is`);
+    // With no one file that stopped the open, the site document is the one put back second to last, and the folder's
+    // own (by whatever case the disk gave its name) is taken out first: the folder reads as damaged from then until it
+    // is back, through a retry after a restore cut short too, which finds it out already.
+    const keystone = damaged ?? SITE_DOC;
+    // Out already (a retry), it goes back with the mode of the manifest beside it.
+    let takenMode = ((await fs.stat(join(dir, MANIFEST_FILE)).catch(() => null))?.mode ?? 0o644) & 0o777;
+    if (takenOut) {
+      if (await linkOnTheWay(dir, takenOut)) throw new Error(`${takenOut} is reached through a link, so it can’t be restored`);
+      if (!(await holdsCopy(takenOut))) throw changed(takenOut);
+      const abs = safeJoin(dir, takenOut);
+      takenMode = (await fs.stat(abs)).mode & 0o777;
+      // Moved over its copy, as a document the version doesn't hold is, so whatever it holds by then is what is kept.
+      await fs.rename(abs, join(archive, takenOut));
+      await syncDir(dirname(abs));
+      await syncDir(dirname(join(archive, takenOut)));
+      kept.delete(takenOut);
+      keptFolded.delete(SITE_DOC);
+    }
     // A live file named as a version's document but for case is that document's own file only where the disk ignores
     // case: its folder then lists one of the two names, where a disk that minds case lists both.
     const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
@@ -292,11 +484,11 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     };
     const obsolete: string[] = [];
     for (const rel of live) {
-      if (docs.has(rel)) continue;
+      if (docs.has(rel) || rel === takenOut) continue;
       const twin = byCase.get(rel.toLowerCase());
       if (!twin || !(await sameFile(rel, twin))) obsolete.push(rel);
     }
-    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === damaged ? 1 : 0);
+    const last = (rel: string) => (rel === MANIFEST_FILE ? 2 : rel === keystone ? 1 : 0);
     const steps = [...[...docs.keys()].map((rel) => ({ rel, write: true })), ...obsolete.map((rel) => ({ rel, write: false }))];
     steps.sort((a, b) => last(a.rel) - last(b.rel));
     for (const { rel, write } of steps) {
@@ -316,7 +508,7 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
       // the mode of the file it replaces.
       const replaced = await atomicWrite(abs, docs.get(rel)!, {
-        ...(st ? { mode: st.mode & 0o777 } : {}),
+        ...(st ? { mode: st.mode & 0o777 } : rel === keystone ? { mode: takenMode } : {}),
         beforeReplace: () => holdsCopy(rel),
         retryCheck: () => holdsCopy(rel)
       });
@@ -325,11 +517,18 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
   } catch (e) {
     return {
       ok: false,
-      message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. Everything the project held is kept in ${REPAIR_DIR}/${name}.`
+      message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. ${
+        first === null
+          ? `Everything the project held is kept in ${REPAIR_DIR}/${name}.`
+          : `The project’s files as they were before the first attempt are kept in ${REPAIR_DIR}/${basename(first)}, and as this attempt found them in ${REPAIR_DIR}/${name}.`
+      }`
     };
   }
   await putBackMedia(dir, versions, v);
-  return { ok: true, name: v.name, archive };
+  repair.restored = true;
+  // Not written, the opening says the restore stopped part way, and where the files are all the same.
+  await writeRepairs(dir, repairs).catch(() => undefined);
+  return { ok: true, name: v.name, archive: first ?? archive, ...(first === null ? {} : { retried: true as const }) };
 }
 
 /** Put back each media file `v` holds that is missing, best effort: a file that can't be read back stays missing. */
@@ -351,11 +550,11 @@ async function putBackMedia(dir: string, versions: VersionStore, v: SavedVersion
 }
 
 /**
- * Copy aside each imported file in static/assets/ that no restored document names, as the sweep of unused files reads
- * them (an edit's source file only by its whole path): the restored project no longer uses it and History, which may,
- * is set aside, so the next sweep would remove it.
+ * Copy aside, into the folder `home` picks for it, each imported file in static/assets/ that no restored document names,
+ * as the sweep of unused files reads them (an edit's source file only by its whole path): the restored project no longer
+ * uses it and History, which may, is set aside, so the next sweep would remove it.
  */
-async function keepUnnamedImports(dir: string, archive: string, docs: Map<string, string>): Promise<void> {
+async function keepUnnamedImports(dir: string, home: (rel: string) => Promise<string>, docs: Map<string, string>): Promise<void> {
   const folder = join(dir, 'static', 'assets');
   // Only a folder that isn't there has nothing to keep: one that can't be looked at stops the repair.
   const st = await fs.lstat(folder).catch((e: NodeJS.ErrnoException) => {
@@ -368,6 +567,6 @@ async function keepUnnamedImports(dir: string, archive: string, docs: Map<string
   // A folder that can't be listed stops the repair: History, which may be all that keeps an import, stays.
   for (const e of await fs.readdir(folder, { withFileTypes: true })) {
     if (!e.isFile() || namesFile(text, e.name) || search?.sources.has(`static/assets/${e.name}`.toLowerCase())) continue;
-    await keep(dir, archive, `static/assets/${e.name}`);
+    await keep(dir, await home(`static/assets/${e.name}`), `static/assets/${e.name}`);
   }
 }

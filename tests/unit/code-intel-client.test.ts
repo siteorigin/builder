@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
 import { createCodeIntelClient, type CodeIntelClientOptions, type CodeIntelWorkerHandle } from '../../src/main/code-intel/client';
 import type { CodeIntelRequest, CodeIntelWorkerReply } from '../../src/main/code-intel/protocol';
+import { mainSource } from './helpers/main-source';
 
 // The app's own wiring (process.ts) forks through Electron: a stand-in records what it was asked to start.
 const forked = vi.hoisted(() => ({
@@ -552,7 +553,7 @@ describe('the worker the app starts', () => {
     expect(readFileSync('src/main/code-intel/worker.ts', 'utf8')).toMatch(/from 'typescript'/);
     // The app hands it to the code workspace, which ends it with its checks (code-workspace-controller.test.ts), and ends
     // it as the app quits.
-    const index = readFileSync('src/main/index.ts', 'utf8');
+    const index = mainSource();
     expect(index).toMatch(/controller\.codeIntelClient = codeIntelClient;/);
     expect(index).toMatch(/stopCodeIntel\(\);/);
   });

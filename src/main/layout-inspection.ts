@@ -21,7 +21,7 @@ import {
 } from '@shared/inspect-check';
 
 /**
- * `pageId`: a page's ID, or a published collection entry's or a collection index's address (see measuredTree).
+ * `pageId`: a page's or an entry's ID, or a published entry's or a collection index's address (see measuredTree).
  * `targets`: only these elements are measured; `focus`: only findings on these elements are listed.
  */
 export type LayoutRequest = { requestId: string; pageId: string; width: number } & InspectLayoutOptions;
@@ -72,6 +72,7 @@ export interface LayoutDeps {
 /** How long a page that looked behind is given before it is loaded again. */
 export const RETRY_MS = 1500;
 export const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
+export const NO_SUCH_PAGE = 'There is no such page on the site.';
 /** How long a check may take, from the request: a page may be loaded twice (two 20s attempts plus a pause). */
 export const INSPECT_DEADLINE_MS = 50000;
 /** What a check called off by its asker answers (measureWhenPublished's `cancel`). */
@@ -153,7 +154,11 @@ export function measureWhenPublished(
  */
 export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): Promise<unknown> {
   const state = () => deps.state();
-  let report = await measure(req, 1, deps);
+  // The address the first load was asked at, once the preview had published it: a page moved since is measured by a later
+  // check, not by a second load of an address where the preview may still serve another page (an entry's old one).
+  let routeAt: string | undefined;
+  // Prepared again as the preview publishes, the load is asked at the address it was last given.
+  let report = await measure(req, 1, deps, (route) => (routeAt = route));
   // A second look shows the same palette as the first, whatever the canvas switched to meanwhile.
   const measuredIn = (report as { scheme?: unknown } | null)?.scheme;
   if (measuredIn === 'light' || measuredIn === 'dark') req = { ...req, scheme: measuredIn };
@@ -186,10 +191,12 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     if (absentOnly && (!report || typeof report !== 'object' || (report as { error?: unknown }).error)) report = first;
   }
   const missing = missingSections(state(), req.pageId, report);
-  const page = measuredTree(state(), req.pageId)?.tree;
+  const now = measuredTree(state(), req.pageId);
+  const page = now?.tree;
   // A load still showing the page from before an image change measured that old page, layout included: it is a
   // check that could not run, not a result.
   if (
+    (now && routeAt !== undefined && now.route !== routeAt) ||
     (page && missing.length && missing.length === page.rootIds.length) ||
     elsewhere(state(), req.pageId, report) ||
     notIndex(state(), req.pageId, report) ||
@@ -197,6 +204,8 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     staleImages(state(), req.pageId, report).length
   )
     report = { error: NOT_CAUGHT_UP };
+  // Deleted, or left without a page, while it was measured: nothing could tell whose page the load showed.
+  if (state() && !page && !(report as { error?: unknown } | null)?.error) report = { error: NO_SUCH_PAGE };
   if (report && typeof report === 'object') {
     // The section and image address lists are only for these checks; they are not evidence for the AI.
     delete (report as { sections?: unknown }).sections;
@@ -211,14 +220,15 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
 }
 
 /** One load of the page, against the project and preview as they are once it may start. */
-function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise<unknown> {
+function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps, at?: (route: string) => void): Promise<unknown> {
   return deps.load(attempt, () => {
     const preview = deps.preview();
     const page = measuredTree(deps.state(), req.pageId);
     if (!preview) return { answer: { error: 'The preview is not running.' } };
-    if (!page) return { answer: { error: 'There is no such page on the site.' } };
+    if (!page) return { answer: { error: NO_SUCH_PAGE } };
     const url = deps.pageUrl ? deps.pageUrl(page.route) : preview + page.route;
     if (url === null) return { answer: { error: 'The preview is not running.' } };
+    at?.(page.route);
     return {
       url,
       width: req.width,

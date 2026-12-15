@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Component, Expand, FileText, Plus, Sparkles, X } from 'lucide-react';
-import type { ChatCopiedComponent, ChatImageRef, ChatTextFile } from '@shared/api';
+import { filesKey, type ChatCopiedComponent, type ChatImageRef, type ChatTextFile } from '@shared/api';
 import { sizeLabel, textBytes, textFileKind } from '@shared/chat-text-files';
 import type { StartupBrief } from '@shared/startup-brief';
 import type { AssetRecord } from '@shared/types';
@@ -60,8 +60,7 @@ function useLabelled<T extends ChatImageRef>(images: T[], among: ChatImageRef[] 
 /** Changes when an image's file goes missing or comes back, so a picture that failed to load tries again. */
 function useFileState(assetId: string): string {
   return useStore((s) => {
-    const m = s.snapshot?.missingAssets?.find((x) => x.assetId === assetId);
-    return m ? `missing-${m.original}-${m.variants.join('|')}` : 'present';
+    return filesKey(s.snapshot?.missingAssets?.find((x) => x.assetId === assetId));
   });
 }
 

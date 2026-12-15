@@ -2,7 +2,8 @@
 // grid inserts beside the selected card in that grid, the Insert strip naming the grid before the click, and a
 // component made from a whole section still goes beside the page's sections. Insert tiles drag onto the canvas: a
 // section before, between and after the page's sections, a basic element between two cards in a grid, each with its
-// line and label before release and one Undo after. A gap an Order style keeps it out of is refused and says so,
+// line and label before release and one Undo after. Aimed inside a section with no place for it, an element still lands
+// beside that section, which says why first (#6365). A gap an Order style keeps it out of is refused and says so,
 // Escape cancels, and a tile still inserts from the keyboard after a drag.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -348,6 +349,73 @@ step('the Exhibitor card drags between the two cards, and a Paragraph between se
   assert.equal((await newest()).label, 'Insert Paragraph on Home');
   await undo();
   await eventually(async () => assert.deepEqual(await home(), before, 'one Undo takes both away'));
+}
+
+step('a Paragraph aimed inside a section with no place for it says why, dragged or with a part of it selected (#6365)');
+{
+  const why = 'Closing band has no place for extra content';
+  const reason = win.locator('[data-testid="insert-drop-closed"]');
+  const before = await home();
+  const at = before.rootIds.indexOf(band);
+  await dragTo(basicTile('Paragraph'), bandBox, 0.5, 0.7);
+  await eventually(async () => {
+    assert.match(await dropLabel.innerText(), /Paragraph in a new section after Closing band/, 'the label keeps the place');
+    assert.equal((await reason.innerText()).trim(), why);
+  });
+  assert.ok(await dropLine.isVisible(), 'the line still shows where it lands');
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-drag.png') });
+  // Over a Section, which takes it, there is nothing to explain.
+  const open = await pointIn(secondCard, 0.15, 0.5);
+  await win.mouse.move(open.x, open.y, { steps: 12 });
+  await eventually(async () => {
+    assert.match(await dropLabel.innerText(), /Paragraph after Exhibitor card in Grid/);
+    assert.equal(await reason.count(), 0, 'no reason over a Section');
+  });
+  const back = await pointIn(bandBox, 0.5, 0.7);
+  await win.mouse.move(back.x, back.y, { steps: 12 });
+  await reason.waitFor();
+  await win.mouse.up();
+  await eventually(async () => {
+    const page = await home();
+    assert.equal(page.rootIds.length, before.rootIds.length + 1);
+    assert.equal(page.rootIds[at], band, 'in a Section of its own after the band');
+  });
+  await undo();
+  await eventually(async () => assert.deepEqual(await home(), before));
+
+  await selectIn(bandBox, /Closing band/);
+  await openInsert();
+  await basicTile('Paragraph').hover();
+  await eventually(async () => {
+    const said = (await strip.innerText()).replace(/\s+/g, ' ').trim();
+    assert.match(said, /^Paragraph New section after Closing band No place for more inside$/i, 'the strip names the place, then why');
+  });
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-strip.png') });
+  await panel.getByRole('combobox', { name: 'Search items to add' }).fill('Paragraph');
+  await eventually(async () => {
+    assert.match(await strip.innerText(), /No place for more inside/, 'in search too');
+    assert.equal(await strip.getAttribute('aria-label'), `Add Paragraph in a new section after Closing band. ${why}.`);
+  });
+  assert.ok(await strip.locator('.why').evaluate((el) => el.scrollWidth <= el.clientWidth), 'shown whole');
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-search.png') });
+  await panel.getByRole('combobox', { name: 'Search items to add' }).fill('');
+  // Off the tiles, a group of elements says it as a group.
+  await win.mouse.move(690, 30);
+  await panel.locator('.insert-body').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await eventually(async () =>
+    assert.match(await strip.innerText(), /^Elements\s+New section after\s+Closing band\s+No place for more inside$/)
+  );
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-group.png') });
+  // Under the confirmation of a section just added, the next element's line says it too.
+  await projectTile('Closing band').click();
+  await panel.locator('.insert-where.added').waitFor();
+  await basicTile('Paragraph').hover();
+  await eventually(async () =>
+    assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Next: new section after Closing band \(no place inside\)$/)
+  );
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-next.png') });
+  await undo();
+  await eventually(async () => assert.deepEqual(await home(), before));
 }
 
 step('a press that is dragged back to its own tile adds nothing');

@@ -23,6 +23,7 @@ import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
@@ -239,7 +240,7 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
           if (id === '\0entry') return entry;
           if (id === '\0empty') return '';
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
-          if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") };';
+          if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") }; ' + IDLE_STATE;
           if (id === '\0$app/navigation')
             return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           const text = src.get(id);

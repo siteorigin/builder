@@ -524,6 +524,44 @@ describe.skipIf(!browserInstalled)(
       expect(await page.locator('.asset-detail .asset-missing').count()).toBe(0);
     });
 
+    it('says an original is damaged or changed on its tile and in its details, with the ways to settle it (#6386)', async () => {
+      const [id] = order();
+      const hurt = structuredClone(state);
+      const copy = `static/assets/${id}-480w.png`;
+      hurt.assets.assets[id] = { ...hurt.assets.assets[id], width: 1200, height: 900, variants: [{ width: 480, file: copy }] };
+      const send = (row: Record<string, unknown> | null) =>
+        page.evaluate(([x, y]) => (globalThis as unknown as { so: { receive(s: unknown, m: unknown): void } }).so.receive(x, y), [
+          hurt,
+          row ? [{ assetId: id, original: false, variants: [], damaged: [], ...row }] : []
+        ] as unknown[]);
+      const tile = page.locator(`[data-asset="${id}"]`);
+      await send({ originalProblem: 'damaged', variants: [copy] });
+      // No whole copy is left to show it.
+      expect(await tile.locator('img').count()).toBe(0);
+      await send({ originalProblem: 'damaged' });
+      expect(await tile.textContent()).toContain('Original damaged');
+      expect(await tile.getAttribute('aria-label')).toContain('original file damaged, smaller copies still show');
+      expect(await tile.locator('img').count()).toBe(1);
+      await send({ originalProblem: 'changed' });
+      expect(await tile.textContent()).toContain('Original changed');
+      await page.evaluate((x) => (globalThis as unknown as { so: { show(id: string): void } }).so.show(x), id);
+      const note = page.locator('.asset-detail .asset-missing');
+      await note.waitFor();
+      expect(await note.textContent()).toContain(
+        `Original changed. The file in the project folder (${hurt.assets.assets[id].file}) is not the picture this image was added as. Its smaller copies still show the earlier picture.`
+      );
+      expect(await note.textContent()).toContain('To keep the new picture, choose that file with Replace file.');
+      expect(await note.getByRole('button', { name: 'Locate file…' }).count()).toBe(1);
+      expect(await page.getByTestId('asset-replace-file').isEnabled()).toBe(true);
+      // The size recorded is not that of the file there.
+      expect(await page.locator('.asset-detail .asset-meta').first().textContent()).toBe('1200 × 900, PNG');
+      await send({ originalProblem: 'damaged' });
+      expect(await note.textContent()).toContain('Original damaged.');
+      expect(await note.textContent()).toContain('Locate the original, restore a saved version from History, or choose another picture.');
+      await send(null);
+      expect(await note.count()).toBe(0);
+    });
+
     it('opens on the image “Show image” asked for when that showing is what builds the panel', async () => {
       const id = order()[40];
       await page.evaluate((x) => (globalThis as unknown as { so: { showUnbuilt(id: string): void } }).so.showUnbuilt(x), id);

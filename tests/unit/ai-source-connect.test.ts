@@ -135,7 +135,7 @@ async function project() {
     project: () => s,
     runner,
     stores: () => ({ secrets, approvals }),
-    sync: (_p, sourceId, runId, signal) => syncSource(deps(runId, signal), sourceId)
+    sync: (_p, sourceId, runId, signal, allow) => syncSource({ ...deps(runId, signal), ...(allow ? { allow } : {}) }, sourceId)
   });
   return { s, dir, secrets, approvals, deps, agent, fetched };
 }
@@ -827,6 +827,63 @@ describe('syncing from chat', () => {
       ['Ana Ruiz', 'Principal', false],
       ['Ben Okafor', 'Engineer', true]
     ]);
+  });
+});
+
+describe('syncing from chat a source that sends no records (#6231)', () => {
+  const synced = async () => {
+    let people: typeof PEOPLE = PEOPLE;
+    const api = await feed(() => ({ data: people }));
+    const p = await project();
+    const draft: SourceSettingsDraft = {
+      sourceId: 'team',
+      name: 'Team feed',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: `${api.origin}/v1/people`, itemsPath: 'data' },
+      mapping: { externalId: 'uuid', title: 'headline' }
+    };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save' })).ok).toBe(true);
+    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+    expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 2 });
+    people = [];
+    const send = (next: typeof PEOPLE) => (people = next);
+    return { p, api, send, drafts: () => Object.values(p.s.state.collections.team.entries).filter((e) => e.draft).length };
+  };
+  const ask = (id: string) => () => [call(id, 'sync_external_source', { sourceId: 'team' })];
+
+  it('asks the author before its entries go, and goes on only when they allow it', async () => {
+    const { p, drafts } = await synced();
+    let result: Record<string, any> = {};
+    // The second choice is the one that goes on.
+    const out = await run(p, 'Sync the Team feed now', [ask('c1'), (req) => ((result = lastResult(req)), finish('Synced.'))], 'decline');
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0]).toMatchObject({ choices: ['Keep the entries', 'Make them drafts'] });
+    expect(out.questions[0].text).toMatch(
+      /^“Team feed” sent no records\. Syncing it now would make both published entries of Team drafts\./
+    );
+    expect(result).toMatchObject({ ok: true, synced: { unpublished: 2 } });
+    expect(drafts()).toBe(2);
+  });
+
+  it('changes nothing when they are kept, and reads the source no more in that request', async () => {
+    const { p, api, send, drafts } = await synced();
+    const revision = p.s.revision;
+    const read = api.seen.length;
+    let result: Record<string, any> = {};
+    // One record of someone else's by then, which would take both entries with no question to ask.
+    const other = [{ uuid: 'u-cy', headline: 'Cy Ito', job: 'Planner' }];
+    const out = await run(
+      p,
+      'Sync the Team feed now',
+      [ask('c1'), (req) => ((result = lastResult(req)), send(other), ask('c2')()), () => finish('Kept.')],
+      'allow'
+    );
+    expect(out.questions).toHaveLength(1);
+    expect(api.seen).toHaveLength(read + 1);
+    expect(result).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', details: { code: 'no-records' } } });
+    expect(p.s.revision).toBe(revision);
+    expect(drafts()).toBe(0);
   });
 });
 

@@ -16,7 +16,7 @@ import {
   withFirstScreens,
   type KitCoverPage
 } from '@catalogue/kit-covers';
-import { previewFiles } from '@catalogue/preview-files';
+import { listedOffers, previewFiles } from '@catalogue/preview-files';
 import { installedReleaseOffers, type ThemeCatalogueEntry, type ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
 
 const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({
@@ -393,8 +393,11 @@ describe('an installed kit’s own covers (#5301)', () => {
       releases: [release],
       installed: { state: 'installed', version: release.version, source: 'user' }
     };
-    const planned = (digest: string) => previewFiles({ ...theme, digest }, { themes: [entry] });
-    const extras = planned(theme.digest);
+    const planned = (digest: string) => {
+      const offers = listedOffers({ ...theme, digest }, { themes: [entry] });
+      return offers && previewFiles(theme, offers);
+    };
+    const extras = planned(theme.digest)!;
     expect(extras.map((f) => f.sha256).sort()).toEqual(
       [
         ...catalogue.covers.filter((c) => c.variation === 'mono').map((f) => f.sha256),
@@ -403,8 +406,13 @@ describe('an installed kit’s own covers (#5301)', () => {
       ].sort()
     );
     expect(extras.reduce((sum, f) => sum + f.size, 0)).toBe(10);
-    expect(planned('b'.repeat(64))).toEqual([]);
-    expect(previewFiles(theme, null)).toEqual([]);
+    expect(planned('b'.repeat(64))).toBeUndefined();
+    expect(listedOffers({ ...theme, digest: theme.digest }, null)).toBeUndefined();
+    // The file that lists them (#5877) is saved with them, and alone is nothing to save.
+    const previews = { url: 'https://themes.example/previews.json', size: 100, sha256: 'e'.repeat(64) };
+    expect(previewFiles(theme, { ...release.offers, previews })).toEqual([previews, ...extras]);
+    const carried = { ...release.offers, covers: catalogue.covers.filter((c) => !c.variation), renders: undefined };
+    expect(previewFiles({ ...theme, styleVariations: [] }, { ...carried, previews })).toEqual([]);
   });
 
   it('pictures an installed kit by the covers its release carries, Home first, with no catalogue to ask', () => {

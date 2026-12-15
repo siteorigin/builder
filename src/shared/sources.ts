@@ -17,7 +17,7 @@ import {
   type SourceRemoval,
   type StoryblokRegion
 } from './types';
-import type { SourceCutText, SourceDroppedLinks, SourceMissingPictures, SourceStruckText } from './api';
+import type { SourceCutText, SourceDroppedLinks, SourceMissingPictures, SourceStruckText, SourceWithdrawal } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
@@ -1140,12 +1140,34 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   invalid: 'What the source sent could not be read as entries of its collection.',
   'too-large': 'The source holds more than one sync can bring.',
   image: 'A picture could not be fetched.',
+  'no-records': 'It sent no records, so the entries it brought before were kept.',
   'adapter-unavailable': 'This kind of source cannot be read by this version of the app.',
   crashed: 'The sync stopped unexpectedly.',
   'not-started': 'The sync could not start.',
   'sheet-private': `${SHEET_PRIVATE_REASON.charAt(0).toUpperCase()}${SHEET_PRIVATE_REASON.slice(1)}.`,
   failed: 'The source could not be read.'
 };
+
+/** The entries a withdrawal takes, in words: “all 5 entries” deleted; made drafts, only those published or scheduled go. */
+export function withdrawnEntries(w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>): string {
+  const kind = w.removal === 'remove' ? '' : w.published === w.entries ? 'published ' : 'published or scheduled ';
+  return w.entries === 1 ? `the only ${kind}entry` : `${w.entries === 2 ? 'both' : `all ${w.entries}`} ${kind}entries`;
+}
+
+/** What a sync that found no records would do (#6231), in words: “make all 5 published entries of Posts drafts”. */
+export function withdrawalText(w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>, collection: string): string {
+  return w.removal === 'remove'
+    ? `delete ${withdrawnEntries(w)} of ${collection}`
+    : `make ${withdrawnEntries(w)} of ${collection} ${w.entries === 1 ? 'a draft' : 'drafts'}`;
+}
+
+/** Why a sync that found no records changed nothing (#6231), for whoever is not asked about it. */
+export const withdrawalMessage = (
+  name: string,
+  w: Pick<SourceWithdrawal, 'removal' | 'entries' | 'published'>,
+  collection: string
+): string =>
+  `“${name}” was not synced: it sent no records, which would ${withdrawalText(w, collection)}. The collection was left as it is.`;
 
 /** How long after a sync from the editor asked its source before it may be synced from the editor again (#4558). */
 export const SOURCE_SYNC_COOLDOWN_MS = 30_000;
@@ -1159,6 +1181,9 @@ export function syncCooldownMessage(name: string, seconds: number): string {
 /** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */
 export const sourceSyncFailureCode = (code: string | undefined): string =>
   code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed';
+
+/** How a sync kept under `code` ended, after “the last sync from Ghost”: one that found no records (#6231) failed at nothing. */
+export const sourceSyncEnded = (code: string | undefined): string => (code === 'no-records' ? 'was held back' : 'failed');
 
 /** The source collection `collectionId` is synced from, or the one saved for it before its first sync. */
 export function sourceOfCollection(state: ProjectState, collectionId: string): SourceDoc | undefined {

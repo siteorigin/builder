@@ -268,8 +268,8 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
   const first = useRef(req.id);
   const [announce, setAnnounce] = useState('');
   // The box that keeps the answer (#4623), unticked for each question, one replacing another included.
-  const [remember, setRemember] = useState({ id: req.id, on: false });
-  const remembered = remember.id === req.id && remember.on;
+  const [remember, setRemember] = useState<{ id: number; on: boolean } | null>(null);
+  const remembered = remember?.id === req.id ? remember.on : req.rememberTicked === true;
   useLayoutEffect(() => {
     safe.current?.focus();
     // A question replacing another keeps the same dialog and often the same focused button, so nothing would be

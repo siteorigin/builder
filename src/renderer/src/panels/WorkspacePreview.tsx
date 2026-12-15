@@ -22,6 +22,8 @@ import { StudioLoads } from '@shared/studio';
 import { shownView } from '@shared/template-view';
 import type { WorkspaceFile } from './CodeWorkspace';
 import { previewDefaults } from '../lib/prop-schema';
+import { switchShopView } from '../lib/shop-view';
+import { isShopView } from '@shared/shop-view';
 
 /** An error the previewed page reported (it threw), for the workspace's checks to list. */
 export interface PreviewIssue {
@@ -233,7 +235,13 @@ export function WorkspacePreview({
       const m = acceptMessage(e, frame.current, origin, session, view.current);
       if (!m) return;
       view.current = viewAfter(m, view.current);
-      const p = m.payload as { path?: unknown; message?: unknown; file?: unknown; preview?: { mounted?: unknown; error?: unknown } };
+      const p = m.payload as {
+        path?: unknown;
+        message?: unknown;
+        file?: unknown;
+        view?: unknown;
+        preview?: { mounted?: unknown; error?: unknown };
+      };
       if (m.type === 'ready') {
         // Shown as visitors see it.
         postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view.current);
@@ -249,6 +257,8 @@ export function WorkspacePreview({
       } else if (m.type === 'navigated' && typeof p.path === 'string' && showing.current === 'page') arrived(p.path);
       // A shop section's way to the store the site lacks (#4224), as on the canvas.
       else if (m.type === 'openShopifySettings') openEditorDestination({ kind: 'siteSection', section: 'site-shopify' });
+      // Its way to what visitors see without a store (#6474), as on the canvas: the preview serves the shop that way.
+      else if (m.type === 'shopView' && isShopView(p.view)) void switchShopView(p.view);
       else if (m.type === 'runtimeError' && typeof p.message === 'string')
         add({ message: p.message.slice(0, 400), ...(typeof p.file === 'string' ? { file: p.file } : {}), at: Date.now() });
     };

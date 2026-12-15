@@ -46,6 +46,21 @@ export interface ListItemNotes {
    * where a menu link goes when its label doesn't say (#5926).
    */
   summary?: string;
+  /** Its parts hidden by the item's own styles, each with the sizes, said on the row open or closed (#6434). */
+  hidden?: ListItemHidden[];
+}
+
+/** A part of a list item its own styles hide. */
+export interface ListItemHidden {
+  partId: string;
+  /** The part and the sizes ("Picture hidden on phone"). */
+  text: string;
+  /** The sizes alone, where there is room for little else: "Phone"; empty at every size. */
+  tag: string;
+  /** Hidden at the size the preview shows now. */
+  here: boolean;
+  /** The way to the setting that hides it, offered at the top of the open row. */
+  action?: FieldAction;
 }
 
 /**

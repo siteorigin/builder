@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type ProjectState, SCHEMA_VERSION } from '@shared/types';
+import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import type { CloudCopy, ConflictChoice, FileText, SavedCopy } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -24,8 +24,9 @@ import { defFile } from '@shared/component-paths';
 import { readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
 import { componentSources } from '../codecheck';
-import { checkSvelteSource, codeContractNames, inOrder } from '../codecheck-offload';
+import { checkSvelteSource, codeContractNames, controlsKey, inOrder, newControlProblems } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
+import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import {
   atomicWrite,
   FolderPass,
@@ -53,6 +54,7 @@ import {
   collectionPathOf,
   CUSTOM_SOURCE_RE,
   DOC_DIR,
+  entryOnDisk,
   foreignFormat,
   isCanonicalPath,
   ProjectFormatError,
@@ -76,8 +78,10 @@ import type {
   SessionEvent
 } from './session-types';
 import {
-  assertKnownRollback,
+  assertKnownRollbackOf,
+  BACKUP_OWED,
   DiskConflictError,
+  EntryArrivedError,
   foreignJournal,
   historyRevision,
   historyText,
@@ -85,6 +89,7 @@ import {
   LOCK_UNCHECKED,
   notesOf,
   readPresent,
+  runMarkerOf,
   sameContent,
   SAVED_COPIES,
   settledOnDisk,
@@ -97,6 +102,9 @@ import type { RefusedSource } from './session-external-changes';
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on Retry or reopening. */
 const STOPPED_PART_WAY =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
+/** The same, stopped by an entry added to a collection it was removing (#6486), which finishing it keeps: no conflict to show. */
+const ENTRY_KEPT_PART_WAY =
+  'An entry was added outside SiteOrigin Studio to a collection this change removes, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: the collection is kept with that entry.';
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED =
   'A file was changed outside SiteOrigin Studio while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
@@ -313,15 +321,27 @@ export async function getBlob(session: ConflictsHost, h: string): Promise<string
   return content;
 }
 
-/** The authored source a stored component definition names, if any. */
-export async function sourcePathOf(session: ConflictsHost, blob: string | null | undefined): Promise<string | null> {
-  if (!blob) return null;
+/** The authored source a component definition's text names, if any. */
+function sourcePathIn(text: string | null | undefined): string | null {
+  if (!text) return null;
   try {
-    const def = JSON.parse(await session.getBlob(blob)) as { sourcePath?: unknown };
+    const def = JSON.parse(text) as { sourcePath?: unknown };
     return typeof def.sourcePath === 'string' && CUSTOM_SOURCE_RE.test(def.sourcePath) ? def.sourcePath : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The authored source a stored component definition names, if any. One missing or damaged for good names none; one
+ * that cannot be read just now is an error, never taken for one that names none (#6409).
+ */
+export async function sourcePathOf(session: ConflictsHost, blob: string | null | undefined): Promise<string | null> {
+  if (!blob) return null;
+  const text = await session
+    .getBlob(blob)
+    .catch((e: NodeJS.ErrnoException) => (typeof e?.code === 'string' && !isMissing(e) && e.code !== 'EISDIR' ? Promise.reject(e) : null));
+  return sourcePathIn(text);
 }
 
 export async function diskContent(session: ConflictsHost, path: string): Promise<string | null> {
@@ -608,6 +628,19 @@ export function resolveConflict(
           return { ok: false, message: `${path} is not there to keep. Put the file back, or remove the component.` };
         // A merge is only of a file the project reads as one of its own: one it would pass over settles nothing.
         if (merging && !raw.has(path)) return { ok: false, message: `The merged version of ${path} is not a file the project can use.` };
+        // Nor the author directory kept deleted, or kept as changed outside, while posts or collections still credit
+        // authors it would take away (#6483): every other way the directory changes refuses that too (#4327). Refused
+        // before anything is held or written. Nothing is edited while a file is held, so the credits change once it is
+        // put back.
+        const unnamed = path === AUTHORS_FILE ? newAuthorReferencesProblem(session.state, next) : null;
+        if (unnamed)
+          return {
+            ok: false,
+            message: `${merging ? 'Using the merged version of the author directory' : raw.has(path) ? 'Keeping the external version of the author directory' : 'Keeping the author directory deleted'} would take away authors the site still credits. ${unnamed.replace(
+              'Credit those to someone else in the same change, then remove the author.',
+              'Put the author directory back, then credit those to someone else before you remove the authors.'
+            )}`
+          };
         // Another code component's file deleted meanwhile is held, not taken as empty code (#1540).
         if (await session.holdDeletedCode(next, raw)) {
           await session.saveConflicts();
@@ -627,12 +660,21 @@ export function resolveConflict(
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
         // A merge's own file is checked whatever it holds: the same code can have problems now (a package taken out).
-        const edited = Object.values(next.components).filter(
-          (def) => def.kind === 'code' && (def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path))
-        );
-        const checks = inOrder(edited, (def) => checkSvelteSource(def.source ?? '', { packages }));
+        const recoded = (def: ComponentDefinition) =>
+          def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path);
+        const edited = Object.values(next.components).filter((def) => {
+          const was = session.state.components[def.id];
+          return def.kind === 'code' && (recoded(def) || (!!was && controlsKey(was) !== controlsKey(def)));
+        });
+        const checks = inOrder(edited, async (def): Promise<Array<{ message: string }>> => {
+          const errors = recoded(def)
+            ? (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error')
+            : [];
+          // Its layout controls (#6333) must still reach the page, as any save of its code is held to.
+          return errors.length ? errors : (await newControlProblems(session.state.components[def.id], def)).map((message) => ({ message }));
+        });
         for (const [i, def] of edited.entries()) {
-          const bad = (await checks[i]()).filter((p) => p.severity === 'error');
+          const bad = await checks[i]();
           if (bad.length)
             return {
               ok: false,
@@ -1270,7 +1312,7 @@ export function diskConflict(session: ConflictsHost, e: DiskConflictError): NonN
   return session.unsettled
     ? {
         code: 'CONFLICT',
-        message: STOPPED_PART_WAY,
+        message: e instanceof EntryArrivedError ? ENTRY_KEPT_PART_WAY : STOPPED_PART_WAY,
         recoverable: false,
         ...(session.writeFailure(e) === 'unfinished' ? { details: { save: 'unfinished' } } : {})
       }
@@ -1301,6 +1343,53 @@ export async function sameAsVersion(session: ConflictsHost, path: string, disk: 
 }
 
 /**
+ * What becomes of the save that stopped with the journal of `revision` on disk if the author leaves without it (#6489;
+ * UnfinishedSaveFate), and with `discard`, its journal let go of when nothing of it reached the files. Only a journal
+ * every file of which still holds the version it replaced, and that finishes no AI request, is let go of: one that
+ * changed any file already is the only way back to a whole project, and reopening finishes it. Called under the lock.
+ */
+export async function unfinishedSaveFate(
+  session: ConflictsHost,
+  revision: number,
+  discard: boolean
+): Promise<'none' | 'kept' | 'discardable' | 'discarded'> {
+  // Read strictly: one that cannot be read just now is never taken for none, which reopening could still finish.
+  const text = await readPresent(session.local('journal.json'));
+  if (text === null) return 'none';
+  let journal: Partial<Journal> | null;
+  try {
+    journal = JSON.parse(text);
+  } catch {
+    // One that cannot be read is set aside by reopening, never finished: nothing of this save comes back with it.
+    return 'none';
+  }
+  if (!journal || typeof journal !== 'object' || journal.revision !== revision) return 'none';
+  if (
+    journal.schemaVersion !== SCHEMA_VERSION ||
+    !Array.isArray(journal.writes) ||
+    !Array.isArray(journal.deletes) ||
+    journal.finishRun !== undefined ||
+    journal.runMarker !== undefined ||
+    (Array.isArray(journal.runFiles) && journal.runFiles.length > 0)
+  )
+    return 'kept';
+  // Each file as the save found it: read strictly, so one that cannot be read just now is never taken for untouched.
+  // A file held for the author to choose (a Retry found it changed) keeps a version of this save's: never let go of here.
+  // Every hold is in `pending` while it stands, one read from the conflict list included; one resolved since is not.
+  const untouched = async (path: unknown, before: unknown) => {
+    if (typeof path !== 'string' || !isCanonicalPath(path) || session.pending.has(path)) return false;
+    const disk = await session.diskPresent(path);
+    return (disk === null ? null : sha(disk)) === before;
+  };
+  for (const w of journal.writes) if (!(await untouched(w?.path, w?.before))) return 'kept';
+  for (const d of journal.deletes) if (!(await untouched(d?.path, d?.before))) return 'kept';
+  if (!discard) return 'discardable';
+  // The versions it had not stored yet go with it: nothing else names them.
+  await removeDurable(session.local('journal.json'));
+  return 'discarded';
+}
+
+/**
  * Roll forward an interrupted publication: every intended write is stored as a blob before any file is replaced. Says
  * whether there was a journal to finish (`none`), one that could not be finished and was set aside (`set-aside`), or
  * one finished (`finished`).
@@ -1308,7 +1397,7 @@ export async function sameAsVersion(session: ConflictsHost, path: string, disk: 
 export async function recoverJournal(
   session: ConflictsHost,
   replayed: Set<string> | null = null
-): Promise<'none' | 'set-aside' | 'finished'> {
+): Promise<'none' | 'set-aside' | 'finished' | 'unfinished'> {
   // Retry (which passes `replayed`) reads strictly whatever decides what it writes over, sets aside or lets go of: a
   // file that cannot be read just now stops it, to be tried again, never taken for none. Opening reads as it always has.
   const strict = replayed !== null;
@@ -1316,6 +1405,20 @@ export async function recoverJournal(
   // it always has; opening, which must not be locked out for good, takes neither a missing path nor a folder in its place.
   const passing = (e: NodeJS.ErrnoException) =>
     typeof e?.code === 'string' && e.code !== 'ENOENT' && (strict || (!isMissing(e) && e.code !== 'EISDIR'));
+  // A project file as this save finds it, or null when it is not there. One that cannot be read just now is never taken
+  // for none (#6409): a creation's replay would write over whatever another computer put there, so opening stops with the
+  // save kept, to be finished, or held against that file, once it can be read.
+  const unread = (path: string, e: NodeJS.ErrnoException) =>
+    Promise.reject(
+      strict
+        ? e
+        : new Error(
+            `This project has an interrupted save that could not be finished, because ${path} could not be read just now. Check that you can read it, then open the project again.`,
+            { cause: e }
+          )
+    );
+  const onDisk = (path: string) =>
+    session.diskPresent(path).catch((e: NodeJS.ErrnoException) => (typeof e?.code === 'string' && !passing(e) ? null : unread(path, e)));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1418,16 +1521,19 @@ export async function recoverJournal(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     markerText = null;
   }
+  // A marked run whose record reads short, empty or damaged decides nothing that rests on it yet (#6529). A save that
+  // finishes the run (which writes no document) waits with the run, both records kept: an opening leaves it
+  // unfinished, a Retry stops. One that would replace the record with its own (an edit saved while the AI waited) is
+  // never replayed half-way past it, so the project's documents are never read out of step: nothing is opened. Any
+  // other save is replayed as it always is, the run left for its own recovery.
+  const marked = markerText === null ? null : runMarkerOf(markerText);
+  const runUnread = markerText !== null && !marked;
+  if (runUnread && typeof journal.finishRun === 'string') return runRecordUnread(session, strict);
+  if (runUnread && journal.runMarker !== undefined) throw runRecordStops(strict);
   if (typeof journal.finishRun === 'string') {
     // Finishing a run only records its step: the journal is only acted on when that step is whole and applied,
     // and belongs to the run still marked. Otherwise it is set aside and the marked run is rolled back.
-    let run: { id?: unknown; paths?: Record<string, { before?: unknown; after?: unknown }> } | null = null;
-    let readable = true;
-    try {
-      run = markerText === null ? null : JSON.parse(markerText);
-    } catch {
-      readable = false;
-    }
+    const run: { id?: unknown; paths?: Record<string, { before?: unknown; after?: unknown }> } | null = marked;
     const h = usableJournalHistory(journal.history) ? journal.history : null;
     const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
     const docs = at >= 0 ? h!.entries[at].docs : null;
@@ -1479,13 +1585,8 @@ export async function recoverJournal(
           whole = false;
     } else if (whole && Object.keys(stepFiles).length && markerText !== null) whole = false;
     // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
-    const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
-    if (!sameRun || !whole)
-      return keepAside(
-        readable
-          ? 'An interrupted AI change could not be finished, so it was undone instead.'
-          : 'An interrupted AI change could not be finished or undone, so its changes were kept as they are.'
-      );
+    const sameRun = markerText === null || run?.id === journal.finishRun;
+    if (!sameRun || !whole) return keepAside('An interrupted AI change could not be finished, so it was undone instead.');
   }
   // An edit saved into a waiting run's checkpoint (#1281) carries the marker naming that checkpoint, which replaces the
   // run's own once the save is done. Checked before anything is rolled forward: one that cannot stand in for the marker
@@ -1506,9 +1607,7 @@ export async function recoverJournal(
       conflicts++;
       continue;
     }
-    // In a Retry, a file that cannot be read just now is never taken for none, which a new document's replay would
-    // write over.
-    const disk = strict ? await session.diskPresent(w.path) : await session.diskContent(w.path);
+    const disk = await onDisk(w.path);
     const h = disk === null ? null : sha(disk);
     if (h === w.blob) {
       // Already applied: noted all the same, as the save that stopped never told the preview of it (replayed).
@@ -1525,8 +1624,25 @@ export async function recoverJournal(
       continue;
     }
     // One it may not replace as it is now (read-only, say) stops the opening with that refusal, the journal kept, so
-    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was.
-    await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, { within: session.dir });
+    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was. Written only
+    // over the file just looked at: one that changed meanwhile (synced from another computer, say) is held as above.
+    const still = async () => {
+      const now = await onDisk(w.path);
+      return (now === null ? null : sha(now)) === h;
+    };
+    const written = await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, {
+      within: session.dir,
+      beforeReplace: still,
+      retryCheck: still
+    }).catch((e: unknown) => {
+      if (e instanceof RenameConflict) return false;
+      throw e;
+    });
+    if (!written) {
+      conflicts++;
+      session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Studio while a save was interrupted.');
+      continue;
+    }
     replayed?.add(w.path);
   }
   // Sources are deleted before the definitions that name them, so a definition already gone while its source is
@@ -1534,31 +1650,29 @@ export async function recoverJournal(
   // of the AI run it belongs to (if any), durably: rolling the run back then reports the deletion rather than
   // bringing the definition back, however many times recovery is interrupted.
   const deletedOutside: string[] = [];
-  const present = (path: string) => (strict ? session.diskPresent(path) : session.diskContent(path));
+  // Only a save that deletes a code file too has anything to record, so only then is a definition's version read.
+  const deletesSource = journal.deletes.some((x) => CUSTOM_SOURCE_RE.test(x.path));
   for (const d of journal.deletes) {
-    if (!COMPONENT_DOC_RE.test(d.path) || (await present(d.path)) !== null) continue;
-    const source = await session.sourcePathOf(d.before);
-    if (source && journal.deletes.some((x) => x.path === source) && (await present(source)) !== null) deletedOutside.push(d.path);
+    if (!deletesSource || !COMPONENT_DOC_RE.test(d.path) || (await onDisk(d.path)) !== null) continue;
+    const source = await session
+      .sourcePathOf(d.before)
+      .catch((e: unknown) => Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })));
+    if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
-  if (deletedOutside.length && markerText !== null) {
-    let run: { deletedOutside?: unknown } | null = null;
-    try {
-      run = JSON.parse(markerText);
-    } catch {
-      /* an unreadable marker is discarded by run recovery anyway */
-    }
+  // What it found is recorded in the run's record before the source goes: one that cannot be read whole stops it.
+  if (deletedOutside.length && runUnread) throw runRecordStops(strict);
+  if (deletedOutside.length && marked) {
+    const run: RunMarker & { deletedOutside?: unknown } = marked;
     // Written before the source goes; if it cannot be, recovery stops here and is tried again on the next open.
-    if (run) {
-      const known = Array.isArray(run.deletedOutside) ? run.deletedOutside : [];
-      await atomicWrite(marker, toJson({ ...run, deletedOutside: [...new Set([...known, ...deletedOutside])] }));
-    }
+    const known = Array.isArray(run.deletedOutside) ? run.deletedOutside : [];
+    await atomicWrite(marker, toJson({ ...run, deletedOutside: [...new Set([...known, ...deletedOutside])] }));
   }
   for (const d of journal.deletes) {
     if (session.loadedHolds.has(d.path)) {
       conflicts++;
       continue;
     }
-    const disk = strict ? await session.diskPresent(d.path) : await session.diskContent(d.path);
+    const disk = await onDisk(d.path);
     if (disk === null) {
       // Removed before the interruption: the folders that leaves empty go too, as they do after a whole delete.
       await removeEmptyDirs(dirname(safeJoin(session.dir, d.path)), join(session.dir, d.path.startsWith('src/') ? 'src' : 'siteorigin'));
@@ -1573,11 +1687,22 @@ export async function recoverJournal(
     // A collection's settings stay while any of its entries is still there (one added outside the app since, or one
     // held above): an entry is never left without its collection, which would stop the project opening.
     const settingsOf = collectionPathOf(d.path);
-    if (settingsOf && settingsOf.entryId === undefined) {
-      const left = await fs
-        .readdir(join(session.dir, DOC_DIR, 'collections', settingsOf.collectionId, 'entries'))
-        .catch(() => [] as string[]);
-      if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
+    // Entries that cannot be listed just now are never taken for none (#6409).
+    if (
+      settingsOf &&
+      settingsOf.entryId === undefined &&
+      (await entryOnDisk(session.dir, settingsOf.collectionId).catch((err: NodeJS.ErrnoException) =>
+        unread(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries`, err)
+      ))
+    )
+      continue;
+    // Removed only while it is the file just looked at, checked again last thing: one synced in meanwhile is held, and
+    // one gone meanwhile is removed already.
+    const now = await onDisk(d.path);
+    if (now !== null && now !== disk) {
+      conflicts++;
+      session.holdConflict(d.path, null, 'Changed outside SiteOrigin Studio while a save was interrupted.');
+      continue;
     }
     await session.removeCanonical(d.path);
     replayed?.add(d.path);
@@ -1645,7 +1770,7 @@ export async function recoverJournal(
     }
     return historyRevision(file) || undefined;
   };
-  if (usableJournalHistory(journal.history))
+  if (usableJournalHistory(journal.history) && journal.historyHeld !== true)
     await atomicWrite(session.local('history', 'history.json'), historyText(journal.history, revision ?? (await kept())));
   if (revision !== undefined) await session.writeRevision(revision);
   const finished = typeof journal.finishRun === 'string';
@@ -1653,6 +1778,9 @@ export async function recoverJournal(
   // The marker an edit saved into a waiting run's checkpoint leaves, checked above, before the journal goes: the run's
   // recovery after this restores the edit with the rest of the checkpoint.
   else if (runMarker) await atomicWrite(marker, toJson(runMarker));
+  // The backup it owes, before the journal goes: a crash before the opening records it leaves it owed (#6494).
+  // Its own token, so an opening removes only the note it read, never one a later replay wrote.
+  await atomicWrite(session.local(BACKUP_OWED), `${randomBytes(8).toString('hex')}\n`);
   await removeDurable(session.local('journal.json'));
   session.recoveryNotes.push(
     conflicts
@@ -1743,7 +1871,7 @@ export function settlePartialSave(session: ConflictsHost): Promise<{ ok: boolean
  * Whether `m`, the marker an interrupted save carries (Journal.runMarker), may replace the marker on disk
  * (`markerText`). `fits`: one of the same run, naming only project documents, every file the marker on disk names
  * and every version it lists as the run's, each checkpoint version it names stored. `other`: the marker on disk is
- * another run's, or unreadable (run recovery discards that), so it is left alone. `unfit`: it cannot stand in for it.
+ * another run's, so it is left alone (recovery never reaches this with one it could not read whole). `unfit`: it cannot stand in for it.
  * A version that cannot be read for any other reason than being missing or damaged stops recovery, to be tried again.
  */
 export async function markerFit(session: ConflictsHost, m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
@@ -1821,8 +1949,6 @@ export async function recoverInterruptedRun(
   strict = false,
   putBack?: Set<string>
 ): Promise<'unfinished' | undefined> {
-  // Checked again where it is rolled back, before any file is: a replayed journal can have replaced the marker.
-  await assertKnownRollback(session.dir);
   // In a Retry (`strict`), the marker, the files it names and their versions from before the run are read strictly:
   // one that cannot be read just now stops it, never taken for none (which would leave the run unrolled, or write its
   // checkpoint over someone's file). Opening, which must open, never takes the marker or a version it names that is
@@ -1831,25 +1957,18 @@ export async function recoverInterruptedRun(
   try {
     marker = await readPresent(session.local('sessions', 'active-run.json'));
   } catch (e) {
-    // Something other than a file in its place is damaged for good, as a marker that is not JSON is: none to roll back.
+    // Something other than a file in its place is damaged for good: none to roll back.
     if (isMissing(e) || (e as NodeJS.ErrnoException)?.code === 'EISDIR') return;
-    if (strict) throw unreadableRun('its record', e);
-    session.recoveryNotes.push(runLeftUnfinished('its record'));
-    return 'unfinished';
+    return runRecordUnread(session, strict, e);
   }
-  if (!marker) return;
-  let run: {
-    id: string;
-    paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>;
-    files?: RunMarker['files'];
-    deletedOutside?: unknown;
-  };
-  try {
-    run = JSON.parse(marker);
-  } catch {
-    await removeDurable(session.local('sessions', 'active-run.json'));
-    return;
-  }
+  if (marker === null) return;
+  // Read short, empty or damaged, it is kept for a read that finds it whole: never taken for no run (#6529).
+  const whole = runMarkerOf(marker);
+  if (!whole) return runRecordUnread(session, strict);
+  const run: RunMarker & { deletedOutside?: unknown } = whole;
+  // Checked again where it is rolled back, before any file is, on the record it rolls back: a replayed journal can have
+  // replaced the marker.
+  await assertKnownRollbackOf(session.dir, run);
   const runFiles = run.files && typeof run.files === 'object' ? run.files : {};
   // Every version from before the run, read before any file is changed: one there that cannot be read just now leaves
   // the run as it is, never rolled back in part (a page removed that the page order the run wrote still names). Missing,
@@ -1904,10 +2023,17 @@ export async function recoverInterruptedRun(
     // first), so a definition missing beside its source was deleted outside the app. A source recovery is itself
     // holding for the user is not evidence of that: the save that held it may have removed the definition.
     // An interrupted save of the run that went on to delete the source records what it found in the marker.
-    const source = h === null && COMPONENT_DOC_RE.test(path) ? await session.sourcePathOf(d.before) : null;
+    // Named by the version from before the run, already read: a source that is there but cannot be read just now is
+    // there all the same, so the definition is never brought back beside it (#6409). A Retry stops for it instead.
+    const source = h === null && COMPONENT_DOC_RE.test(path) ? sourcePathIn(before) : null;
+    const there = (p: string) =>
+      session.diskPresent(p).then(
+        (t) => t !== null,
+        (e: NodeJS.ErrnoException) => (isMissing(e) || e?.code === 'EISDIR' ? false : strict ? Promise.reject(e) : true)
+      );
     const deletedOutside =
       (Array.isArray(run.deletedOutside) && run.deletedOutside.includes(path)) ||
-      (!!source && !session.pending.has(source) && (await session.diskContent(source)) !== null);
+      (!!source && !session.pending.has(source) && (await there(source)));
     // Any version the run itself wrote (an earlier batch, if it stopped between batches) is the run's to undo.
     // A hold saved by an earlier session is the user's pending choice: never decided for them here.
     const runWrote =
@@ -1981,8 +2107,27 @@ export async function recoverInterruptedRun(
   await removeDurable(session.local('sessions', 'active-run.json'));
 }
 
+/**
+ * An interrupted AI run whose record (its marker) could not be read whole (`e`: the read failed; none: it read short,
+ * empty or damaged): a Retry stops, saying so, and an opening leaves the run unfinished, the record kept (#6442, #6529).
+ */
+function runRecordUnread(session: ConflictsHost, strict: boolean, e?: unknown): 'unfinished' {
+  if (strict) throw unreadableRun('its record', e);
+  session.recoveryNotes.push(runLeftUnfinished('its record'));
+  return 'unfinished';
+}
+
+/** An interrupted save that cannot be finished yet, as the record of the AI run it belongs to could not be read whole. */
+function runRecordStops(strict: boolean): Error {
+  return strict
+    ? unreadableRun('its record')
+    : new Error(
+        'This project has an interrupted save that could not be finished yet, as the record of an interrupted AI change could not be read. Check that you can read the files in its .siteorigin folder, then open it again.'
+      );
+}
+
 /** Why a Retry could not roll an interrupted AI run back: `what` could not be read. Said in words, as the read failed. */
-function unreadableRun(what: string, e: unknown): Error {
+function unreadableRun(what: string, e?: unknown): Error {
   return new Error(`an interrupted AI change could not be undone, as ${what} could not be read`, { cause: e });
 }
 

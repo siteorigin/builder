@@ -5,9 +5,22 @@
  * project it was asked in.
  */
 import type { SourceDoc } from '@shared/types';
-import { sourceFingerprint, syncCooldownMessage } from '@shared/sources';
+import { sourceFingerprint, syncCooldownMessage, withdrawnEntries } from '@shared/sources';
 import { useEffect, useState } from 'react';
-import { api, dismissToast, getState, setState, toast, toastWithId, useStore, type Toast } from '../store';
+import type { SourceSyncResult, SourceWithdrawal } from '@shared/api';
+import {
+  api,
+  confirmDialog,
+  dismissToast,
+  getState,
+  setState,
+  toast,
+  toastWithId,
+  useStore,
+  withdrawConfirm,
+  type ConfirmRequest,
+  type Toast
+} from '../store';
 import { syncSummary } from './sources';
 
 /** Keep when source `sourceId` may be synced again from project opening `opening` (#4558), as the main process said. */
@@ -53,7 +66,61 @@ export function useSyncCooldown(sourceId: string | undefined): number {
 /** The failure toast each source's last sync left, so a later sync of that source takes it down (#3149). */
 const failures = new Map<string, number>();
 
-/** Sync source `sourceId` into collection `collectionId` now, and say what changed. One sync at a time. */
+/** A source that sent no records (#6231): the question before its entries go, named so a project closing takes it back. */
+const WITHDRAWAL_KEY = 'source-withdrawal';
+
+/** What syncing source `name` into `collection` would take offline, for the author to allow (#6231). */
+export function withdrawalQuestion(
+  name: string,
+  collection: string,
+  w: SourceWithdrawal
+): Omit<ConfirmRequest, 'resolve' | 'id' | 'remember'> {
+  const deletes = w.removal === 'remove';
+  const one = w.entries === 1;
+  const more = w.entries - w.titles.length;
+  const titles = [...w.titles.map((t) => `“${t}”`), ...(more > 0 ? [`${more} more`] : [])];
+  const named = titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : titles[0];
+  const live = w.published === w.entries ? (one ? 'It is' : 'They are') : `Of these, ${w.published} ${w.published === 1 ? 'is' : 'are'}`;
+  return {
+    title: deletes ? `Delete ${withdrawnEntries(w)}?` : `Take ${withdrawnEntries(w)} offline?`,
+    body: `“${name}” answered, but sent no records. Nothing has changed yet.`,
+    subject: collection,
+    tone: deletes ? 'danger' : 'caution',
+    icon: deletes ? 'delete' : 'warning',
+    details: [
+      {
+        kind: 'lose',
+        text: `${deletes ? `Deletes ${named}` : `Turns ${named} into ${one ? 'a draft' : 'drafts'}`}.${w.published ? ` ${live} published now, and ${w.published === 1 ? 'leaves' : 'leave'} the website when you next publish it.` : ''}`
+      },
+      { kind: 'risk', text: 'A changed filter or a problem at the source can look like this. If so, keep them and sync again later.' },
+      {
+        kind: 'note',
+        text: `Undo doesn’t take back a sync. ${one ? 'It comes' : 'They come'} back if the source sends ${one ? 'its record' : 'their records'} again.`
+      }
+    ],
+    confirmLabel: deletes ? (one ? 'Delete entry' : 'Delete entries') : one ? 'Make it a draft' : 'Make them drafts',
+    cancelLabel: one ? 'Keep entry' : 'Keep entries',
+    key: WITHDRAWAL_KEY
+  };
+}
+
+/** Whether the author allows what a sync of `name` was held on (#6231): asked only while its project stays open. */
+async function allowWithdrawal(opening: string, collectionId: string, name: string, w: SourceWithdrawal): Promise<boolean> {
+  if (getState().snapshot?.workspaceKey !== opening) return false;
+  const collections = getState().snapshot?.state.collections ?? {};
+  const collection = Object.hasOwn(collections, collectionId) ? collections[collectionId].settings.name : name;
+  const stop = useStore.subscribe((s) => void (s.snapshot?.workspaceKey !== opening && withdrawConfirm(WITHDRAWAL_KEY)));
+  try {
+    return (await confirmDialog(withdrawalQuestion(name, collection, w))) === true && getState().snapshot?.workspaceKey === opening;
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * Sync source `sourceId` into collection `collectionId` now, and say what changed. One sync at a time. A source that
+ * sent nothing, whose entries would all go, changes nothing until the author allows it (#6231).
+ */
 export async function syncSourceNow(collectionId: string, sourceId: string, name: string): Promise<void> {
   const opening = getState().snapshot?.workspaceKey;
   // One at a time in a project: a sync of a project closed since, still ending, holds no other project back.
@@ -62,19 +129,28 @@ export async function syncSourceNow(collectionId: string, sourceId: string, name
   const cooldown = Object.hasOwn(getState().sourceSyncCooldowns, sourceId) ? getState().sourceSyncCooldowns[sourceId] : undefined;
   if (cooldown && cooldown.opening === opening && cooldown.until > Date.now())
     return void toast(syncCooldownMessage(name, (cooldown.until - Date.now()) / 1000), 'info');
-  const run = { opening, collectionId, sourceId };
   const earlier = failures.get(sourceId);
   if (earlier !== undefined) dismissToast(earlier);
   failures.delete(sourceId);
+  const run = { opening, collectionId, sourceId };
+  const ask = (...allow: [string?]): Promise<SourceSyncResult> =>
+    api.project.syncSource(sourceId, opening, ...allow).catch((e: Error) => ({ ok: false as const, message: e.message }));
   setState({ sourceSyncing: run });
-  let r: Awaited<ReturnType<typeof api.project.syncSource>>;
+  let r: SourceSyncResult;
   try {
-    r = await api.project.syncSource(sourceId, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
+    r = await ask();
+    keepCooldown(opening, sourceId, r.cooldownUntil);
+    // Asked again when what would go is no longer what was allowed. The sync stays under way while it is asked, so no
+    // other starts; kept, the collection's note says the source sent nothing and its entries are as they were.
+    while (!r.ok && r.withdrawal) {
+      if (!(await allowWithdrawal(opening, collectionId, name, r.withdrawal))) return;
+      r = await ask(r.withdrawal.token);
+      keepCooldown(opening, sourceId, r.cooldownUntil);
+    }
   } finally {
     // Only this run's own slot is cleared: never one a later sync holds.
     if (getState().sourceSyncing === run) setState({ sourceSyncing: null });
   }
-  keepCooldown(opening, sourceId, r.cooldownUntil);
   // Said only in the project it was asked in, never into another opened since.
   if (getState().snapshot?.workspaceKey !== opening) return;
   if (r.ok) toast(syncSummary(name, r), 'info');

@@ -112,15 +112,14 @@ export const TABLE_SVELTE = String.raw`<script>
 	// arrow between marks) and links, which order their own text, read in the page's direction.
 	const figures = (words) => /\p{Nd}/u.test(words) && !/\p{L}/u.test(words);
 	const plainFigures = (spans) => !spans.some((s) => s.link) && figures(spans.map((s) => s.text).join(''));
-	// A cell's spans in runs: the words of one link stay one link, however they are marked and with a space between
-	// them, and the rest are words.
+	// A cell's spans in runs: the words of one link stay one link, however they are marked, and the rest are words.
 	const sameLink = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
 	const worded = (s) => /[\p{L}\p{N}]/u.test(s.text);
 	const runs = (spans) => {
 		const out = [];
-		spans.forEach((s, i) => {
+		spans.forEach((s) => {
 			const last = out.at(-1);
-			if (last?.link && (sameLink(last.link, s.link) || (!s.link && !s.text.trim() && sameLink(last.link, spans[i + 1]?.link)))) last.spans.push(s);
+			if (last?.link && sameLink(last.link, s.link)) last.spans.push(s);
 			else out.push({ link: s.link, spans: [s] });
 		});
 		return out;

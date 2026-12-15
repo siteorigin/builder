@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { NOT_OPEN, NO_PAGE, STOPPED, createResponsiveChecks, type ResponsiveCheckDeps } from '../../src/main/responsive-check';
-import { responsiveRows, responsiveWidthResult, type ResponsiveWidthResult } from '@shared/responsive-check';
+import { needsLook, responsiveRows, responsiveWidthResult, unlistedContrast, type ResponsiveWidthResult } from '@shared/responsive-check';
 
 const ref = { owner: { kind: 'page' as const, id: 'p_home' }, nodeId: 'n_hero' };
 
@@ -176,5 +176,47 @@ describe('a width’s report as the check lists it', () => {
     expect(w.findings[0].count).toBe(3);
     expect(w.findings[4].withRef).toEqual(other);
     expect(responsiveRows([w])).toHaveLength(6);
+  });
+
+  it('keeps text whose contrast couldn’t be measured, apart from a confirmed fault', () => {
+    const at = (viewport: 'phone' | 'desktop') =>
+      responsiveWidthResult(viewport, {
+        checks: { contrast: { checked: 2, failed: 0, unverified: 1 } },
+        issues: [{ kind: 'contrast-unverified', message: 'Over an image.', text: 'Now only the exceptions wait', ref }]
+      });
+    const rows = responsiveRows([at('phone'), at('desktop')]);
+    expect(rows.map((r) => [r.kind, needsLook(r.kind), r.viewports, r.text])).toEqual([
+      ['contrast-unverified', true, ['phone', 'desktop'], 'Now only the exceptions wait']
+    ]);
+    expect(needsLook('low-contrast')).toBe(false);
+    // Other words under one reference are other text, each at the width it showed.
+    const words = (viewport: 'phone' | 'tablet', text: string) =>
+      responsiveWidthResult(viewport, { issues: [{ kind: 'contrast-unverified', message: 'Over an image.', text, ref }] });
+    expect(responsiveRows([words('phone', 'Book now'), words('tablet', 'Reserve a table')]).map((r) => [r.text, r.viewports])).toEqual([
+      ['Book now', ['phone']],
+      ['Reserve a table', ['tablet']]
+    ]);
+  });
+
+  it('counts the most places any width found, two findings of the same words at one width among them', () => {
+    const at = (viewport: 'phone' | 'desktop', findings: number) =>
+      responsiveWidthResult(viewport, {
+        issues: Array.from({ length: findings }, () => ({ kind: 'contrast-unverified', message: 'Over an image.', text: 'Book', ref }))
+      });
+    const [row] = responsiveRows([at('phone', 1), at('desktop', 2)]);
+    expect([row.count, row.measures.map((m) => m.count)]).toEqual([2, [undefined, 2]]);
+  });
+
+  it('counts the unmeasured text beyond what the findings stand for', () => {
+    const w = (unverified: number) =>
+      responsiveWidthResult('phone', {
+        checks: { contrast: { checked: 9, failed: 0, unverified } },
+        issues: [
+          { kind: 'contrast-unverified', message: 'Over an image.', count: 3 },
+          { kind: 'contrast-unverified', message: 'Over a gradient.' },
+          { kind: 'low-contrast', message: 'Text contrast is 2:1.' }
+        ]
+      });
+    expect([unlistedContrast(w(4)), unlistedContrast(w(7)), unlistedContrast(responsiveWidthResult('phone', {}))]).toEqual([0, 3, 0]);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Reading, verifying and signing the theme catalogue index (#4979; its types and the rules that read it are
- * catalogue/catalogue-index.ts). builder-themes' CI signs the index with signCatalogueIndex through its `builder/`
+ * catalogue/catalogue-index.ts). studio-themes' CI signs the index with signCatalogueIndex through its `studio/`
  * submodule, and the app checks what it fetched with verifyCatalogueIndex, so both sides run this one module. It
  * imports nothing of the main process's own state: no Electron, no network.
  *
@@ -16,11 +16,18 @@ import { SITE_TYPES, heightAtWidth } from '@catalogue/content';
 import { PACK_ID_RE, PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import {
   CATALOGUE_INDEX_FORMAT,
+  CATALOGUE_OPENING_COVERS_MAX,
   CATALOGUE_PICTURE_LIMITS,
+  CATALOGUE_PREVIEWS_FORMAT,
   discoveryProblem,
   type CatalogueIndex,
+  type CatalogueOffers,
+  type CataloguePictures,
+  type CataloguePreviews,
+  type CatalogueRelease,
   type SignedCatalogueIndex
 } from '@catalogue/catalogue-index';
+import { openingCovers } from '@catalogue/kit-covers';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { jsonShapeProblem } from './verify';
 
@@ -68,6 +75,13 @@ export const CATALOGUE_INDEX_LIMITS = {
   /** Structural marks in the index: every `{`, `[`, `,` and `:` (verify.ts jsonShapeProblem). */
   marks: 2_000_000
 };
+
+/**
+ * The most a release's previews file may hold (#5877), checked before its JSON is parsed. The largest published in
+ * December 2026 (98 pages in five styles, 1,960 pictures in three sizes each) is 1.5 MB; this leaves room for as many
+ * pictures as a release may list at what theirs weigh on average.
+ */
+export const CATALOGUE_PREVIEWS_LIMITS = { bytes: 8 * 1024 * 1024, depth: 6, marks: 1_000_000 };
 
 /** What the app remembers of the indexes it has accepted, so a later one can't take back what an earlier one said. */
 export interface CatalogueIndexSeen {
@@ -220,6 +234,96 @@ const render = z.strictObject({
   sizes: sizesOf(z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes)).optional()
 });
 
+// Every page on each screen in each style (#5133, #5283): as many as the release's pack may hold files (loader LIMITS).
+const covers = z.array(cover).max(4096);
+const renders = z.array(render).max(4096);
+
+/** Says what is wrong at a place in the file being read. */
+type Problem = (message: string, path: (string | number)[]) => void;
+
+/**
+ * What is wrong with pictures `listed` of a release that offers `siteKits` in `styleVariations`: in the index, or in the
+ * release's previews file. `whole`: they are all the release has, not only the ones a gallery opens with.
+ */
+function checkPictures(
+  { siteKits, styleVariations }: Pick<CatalogueOffers, 'siteKits' | 'styleVariations'>,
+  listed: CataloguePictures,
+  problem: Problem,
+  whole: boolean
+) {
+  const kits = new Map(siteKits.map((k) => [k.id, k]));
+  const variations = new Set(styleVariations.map((v) => v.id));
+  const pictures = (list: 'covers' | 'renders', what: string) => {
+    const seen = new Set<string>();
+    (listed[list] ?? []).forEach((c, i) => {
+      const k = kits.get(c.kit);
+      if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
+      else if (!k.pages.some((p) => p.key === c.page))
+        problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
+      // A picture in another style than the kit's own names one the release has; the kit's own names none.
+      const variation = c.variation;
+      if (variation !== undefined && !variations.has(variation))
+        problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
+      else if (variation !== undefined && variation === k?.variation)
+        problem(`names its kit's own style variation "${variation}", which its own covers leave out`, [list, i, 'variation']);
+      const at = `${c.kit}/${variation ?? ''}/${c.page}/${c.viewport}`;
+      if (seen.has(at))
+        problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
+      seen.add(at);
+      // One file is one width: a digest listed at two would be drawn as if it were the wider.
+      const files = new Set([c.sha256]);
+      c.sizes?.forEach((s, n) => {
+        if (s.width >= c.width)
+          problem(`is ${s.width} pixels wide, not narrower than the ${c.width} of its ${what}`, [list, i, 'sizes', n, 'width']);
+        else if (s.height !== heightAtWidth(c, s.width))
+          problem(`is ${s.width} by ${s.height} pixels, not its ${what}'s shape`, [list, i, 'sizes', n, 'height']);
+        else if (files.has(s.sha256)) problem(`is the file of another width of its ${what}`, [list, i, 'sizes', n, 'sha256']);
+        files.add(s.sha256);
+      });
+    });
+    return seen;
+  };
+  listed.renders?.forEach((r, i) => {
+    const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
+    if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
+  });
+  const covered = pictures('covers', 'cover');
+  pictures('renders', 'render');
+  if (!whole) return;
+  // A kit drawn in another style is drawn whole in it: every page on both screens, as the loader asks of a pack, so a
+  // picker that shows the style has a picture of each page to show (#5133).
+  const styled = new Map<string, Set<string>>();
+  for (const c of listed.covers)
+    if (c.variation !== undefined && variations.has(c.variation) && kits.has(c.kit) && c.variation !== kits.get(c.kit)!.variation)
+      styled.set(c.kit, (styled.get(c.kit) ?? new Set()).add(c.variation));
+  for (const [kitId, styles] of styled)
+    for (const style of styles)
+      for (const p of kits.get(kitId)!.pages)
+        for (const viewport of ['desktop', 'phone'] as const)
+          if (!covered.has(`${kitId}/${style}/${p.key}/${viewport}`))
+            problem(
+              `has covers of the kit "${kitId}" in the style variation "${style}", but none of its page "${p.key}" on a ${viewport} screen`,
+              ['covers']
+            );
+}
+
+/**
+ * What is wrong with what the index lists of a release whose pictures are in a previews file (#5877): more than the few
+ * covers of each kit a gallery opens with, or any render, which is what keeps the index within its limit as the library
+ * grows.
+ */
+function checkOpening({ siteKits, covers, renders }: Pick<CatalogueOffers, 'siteKits' | 'covers' | 'renders'>, problem: Problem) {
+  if (renders) problem('are in its previews file, so the index leaves them out', ['renders']);
+  for (const k of siteKits) {
+    const listed = covers.filter((c) => c.kit === k.id).length;
+    if (listed > CATALOGUE_OPENING_COVERS_MAX)
+      problem(
+        `has ${listed} covers of the kit "${k.id}", more than the ${CATALOGUE_OPENING_COVERS_MAX} the index lists beside a previews file`,
+        ['covers']
+      );
+  }
+}
+
 const offers = z
   .strictObject({
     siteKits: z.array(kit).max(60),
@@ -228,8 +332,8 @@ const offers = z
       .array(z.strictObject({ id: CONTENT_ID, name, description: text(600).optional(), swatches: z.array(swatch).max(12) }))
       .max(60),
     fonts: z.array(name).max(32),
-    // Every page on each screen in each style (#5133): as many as the release's pack may hold files (loader LIMITS).
-    covers: z.array(cover).max(4096),
+    covers,
+    previews: z.strictObject({ ...file, size: z.number().int().positive().max(CATALOGUE_PREVIEWS_LIMITS.bytes) }).optional(),
     // As the manifest caps them (manifest-schema.ts): a release can't bring more.
     counts: z
       .strictObject({
@@ -238,15 +342,13 @@ const offers = z
         patterns: z.number().int().min(0).max(800)
       })
       .optional(),
-    // Every page on each screen in each style, as covers are (#5283).
-    renders: z.array(render).max(4096).optional()
+    renders: renders.optional()
   })
   .superRefine((o, ctx) => {
-    const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
+    const problem: Problem = (message, path) => ctx.addIssue({ code: 'custom', message, path });
     if (!unique(o.siteKits, (k) => k.id)) problem('names a site kit twice', ['siteKits']);
     if (!unique(o.styleVariations, (v) => v.id)) problem('names a style variation twice', ['styleVariations']);
-    const kits = new Map(o.siteKits.map((k) => [k.id, k]));
-    if (o.defaultKit !== undefined && !kits.has(o.defaultKit))
+    if (o.defaultKit !== undefined && !o.siteKits.some((k) => k.id === o.defaultKit))
       problem(`names the default kit "${o.defaultKit}", which it lacks`, ['defaultKit']);
     const variations = new Set(o.styleVariations.map((v) => v.id));
     o.siteKits.forEach((k, i) => {
@@ -254,57 +356,8 @@ const offers = z
       if (k.variation !== undefined && !variations.has(k.variation))
         problem(`names the style variation "${k.variation}", which the release lacks`, ['siteKits', i, 'variation']);
     });
-    const pictures = (list: 'covers' | 'renders', what: string) => {
-      const seen = new Set<string>();
-      (o[list] ?? []).forEach((c, i) => {
-        const k = kits.get(c.kit);
-        if (!k) problem(`is a ${what} of the kit "${c.kit}", which the release lacks`, [list, i, 'kit']);
-        else if (!k.pages.some((p) => p.key === c.page))
-          problem(`is a ${what} of the page "${c.page}", which the kit lacks`, [list, i, 'page']);
-        // A picture in another style than the kit's own names one the release has; the kit's own names none.
-        const variation = c.variation;
-        if (variation !== undefined && !variations.has(variation))
-          problem(`is drawn in the style variation "${variation}", which the release lacks`, [list, i, 'variation']);
-        else if (variation !== undefined && variation === k?.variation)
-          problem(`names its kit's own style variation "${variation}", which its own covers leave out`, [list, i, 'variation']);
-        const at = `${c.kit}/${variation ?? ''}/${c.page}/${c.viewport}`;
-        if (seen.has(at))
-          problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
-        seen.add(at);
-        // One file is one width: a digest listed at two would be drawn as if it were the wider.
-        const files = new Set([c.sha256]);
-        c.sizes?.forEach((s, n) => {
-          if (s.width >= c.width)
-            problem(`is ${s.width} pixels wide, not narrower than the ${c.width} of its ${what}`, [list, i, 'sizes', n, 'width']);
-          else if (s.height !== heightAtWidth(c, s.width))
-            problem(`is ${s.width} by ${s.height} pixels, not its ${what}'s shape`, [list, i, 'sizes', n, 'height']);
-          else if (files.has(s.sha256)) problem(`is the file of another width of its ${what}`, [list, i, 'sizes', n, 'sha256']);
-          files.add(s.sha256);
-        });
-      });
-      return seen;
-    };
-    o.renders?.forEach((r, i) => {
-      const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
-      if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
-    });
-    const covered = pictures('covers', 'cover');
-    pictures('renders', 'render');
-    // A kit drawn in another style is drawn whole in it: every page on both screens, as the loader asks of a pack, so a
-    // picker that shows the style has a picture of each page to show (#5133).
-    const styled = new Map<string, Set<string>>();
-    for (const c of o.covers)
-      if (c.variation !== undefined && variations.has(c.variation) && kits.has(c.kit) && c.variation !== kits.get(c.kit)!.variation)
-        styled.set(c.kit, (styled.get(c.kit) ?? new Set()).add(c.variation));
-    for (const [kitId, styles] of styled)
-      for (const style of styles)
-        for (const p of kits.get(kitId)!.pages)
-          for (const viewport of ['desktop', 'phone'] as const)
-            if (!covered.has(`${kitId}/${style}/${p.key}/${viewport}`))
-              problem(
-                `has covers of the kit "${kitId}" in the style variation "${style}", but none of its page "${p.key}" on a ${viewport} screen`,
-                ['covers']
-              );
+    checkPictures(o, o, problem, !o.previews);
+    if (o.previews) checkOpening(o, problem);
   });
 
 const release = z.strictObject({
@@ -370,6 +423,15 @@ const indexSchema = z
   })
   .refine((i) => Date.parse(i.expiresAt) > Date.parse(i.issuedAt), { message: 'expires before it is issued', path: ['expiresAt'] })
   .refine((i) => unique(i.themes, (t) => t.id), { message: 'names a theme twice', path: ['themes'] })
+  // Each is of one release, so one named for another too could never be read for it.
+  .refine(
+    (i) =>
+      unique(
+        i.themes.flatMap((t) => t.releases.flatMap((r) => r.offers.previews ?? [])),
+        (f) => f.sha256
+      ),
+    { message: 'names one previews file for two releases', path: ['themes'] }
+  )
   .superRefine((i, ctx) => {
     if (!i.featured) return;
     const problem = (message: string, path: (string | number)[]) => ctx.addIssue({ code: 'custom', message, path });
@@ -608,4 +670,90 @@ export function signCatalogueIndex(
       `The theme catalog index is too large to sign: the app reads at most ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`
     );
   return file;
+}
+
+const previewsSchema = z.strictObject({
+  format: z.literal(CATALOGUE_PREVIEWS_FORMAT),
+  theme: z.string().regex(PACK_ID_RE),
+  version: VERSION,
+  digest: SHA256,
+  covers,
+  renders: renders.optional()
+});
+
+/**
+ * Read a release's previews file (#5877): the bytes the index names as `release.offers.previews`, by size and SHA-256,
+ * so it is as trusted as the index that names it. It must be of that very release (theme, version and manifest digest)
+ * and list, as the index would, only pictures of the kits, pages and styles the release offers, with every cover the
+ * index lists among them. The reason it is refused is in words a person reads.
+ */
+export function readCataloguePreviews(
+  bytes: Uint8Array,
+  theme: string,
+  release: CatalogueRelease
+): { ok: true; previews: CataloguePreviews } | { ok: false; reason: string } {
+  const no = (reason: string) => ({ ok: false as const, reason });
+  const named = release.offers.previews;
+  if (!named || bytes.length !== named.size || sha256(bytes) !== named.sha256)
+    return no('The list of previews is not the one the theme catalog names.');
+  const shape = jsonShapeProblem(bytes, CATALOGUE_PREVIEWS_LIMITS);
+  if (shape) return no(`The list of previews ${shape}`);
+  const json = readCanonicalJson(bytes, CATALOGUE_PREVIEWS_LIMITS.bytes);
+  const parsed = previewsSchema.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return no(`The list of previews is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`);
+  }
+  const previews = parsed.data as CataloguePreviews;
+  if (previews.theme !== theme || previews.version !== release.version || previews.digest !== release.digest)
+    return no('The list of previews is of another release.');
+  let wrong: string | null = null;
+  checkPictures(release.offers, previews, (message, path) => (wrong ??= `${path.join('.')}: ${message}`), true);
+  if (wrong) return no(`The list of previews is malformed at ${wrong}`);
+  const listed = new Set(previews.covers.map((c) => canonicalJson(c)));
+  if (release.offers.covers.some((c) => !listed.has(canonicalJson(c))))
+    return no('The list of previews lacks a cover the theme catalog lists.');
+  return { ok: true, previews };
+}
+
+/**
+ * Move a release's pictures out of the index (#5877), for its publisher: from `release`, listing every cover and render
+ * it has, the release as the index lists it (its opening covers, and the previews file by its address, size and
+ * SHA-256) and that file's bytes, to publish at the address `url` gives for their SHA-256, before the index that names
+ * it. The same pictures always make the same file. Throws the reason when the app would refuse it.
+ */
+export function splitCataloguePreviews(
+  theme: string,
+  release: CatalogueRelease,
+  url: (sha256: string) => string
+): { release: CatalogueRelease; file: Uint8Array } {
+  const { covers, renders, previews, ...offers } = release.offers;
+  if (previews) throw new Error(`The pictures of ${theme} ${release.version} are in a previews file already.`);
+  const file = Buffer.from(
+    canonicalJson({
+      format: CATALOGUE_PREVIEWS_FORMAT,
+      theme,
+      version: release.version,
+      digest: release.digest,
+      covers,
+      ...(renders ? { renders } : {})
+    } satisfies CataloguePreviews),
+    'utf8'
+  );
+  if (file.length > CATALOGUE_PREVIEWS_LIMITS.bytes)
+    throw new Error(
+      `The previews of ${theme} ${release.version} are too many: the app reads a list of at most ${CATALOGUE_PREVIEWS_LIMITS.bytes / 1024 / 1024} MB.`
+    );
+  const digest = sha256(file);
+  const split: CatalogueRelease = {
+    ...release,
+    offers: {
+      ...offers,
+      covers: openingCovers(release.offers),
+      previews: { url: url(digest), size: file.length, sha256: digest }
+    }
+  };
+  const read = readCataloguePreviews(file, theme, split);
+  if (!read.ok) throw new Error(`${theme} ${release.version}: ${read.reason}`);
+  return { release: split, file };
 }

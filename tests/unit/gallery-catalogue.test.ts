@@ -11,7 +11,7 @@ import { inflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT } from '@catalogue/pack';
-import type { AppCompatibility, CataloguePicture } from '@catalogue/catalogue-index';
+import type { AppCompatibility, CataloguePicture, CataloguePictures } from '@catalogue/catalogue-index';
 import { createCatalogueImages } from '../../src/main/packs/catalogue-images';
 import { verifyCatalogueIndex } from '../../src/main/packs/catalogue-index';
 import { createThemeCatalogue } from '../../src/main/packs/theme-catalogue';
@@ -84,7 +84,28 @@ describe('the gallery catalogue fixture', () => {
 
     // Some of each discovery detail, and some without.
     const debut = (k: (typeof kits)[number]) => k.entry.kitDebuts?.find((d) => d.kit === k.kit.id)?.firstPublishedAt;
-    const rendered = (k: (typeof kits)[number]) => k.release.offers.renders?.some((r) => r.kit === k.kit.id) ?? false;
+    // The themes with renders list them in their previews files, read as the app reads them (#5877); the rest list all they have.
+    const images = createCatalogueImages({
+      source: { kind: 'fixture', dir },
+      offered: (sha256) => catalogue.offeredPicture(sha256),
+      offeredPreviews: (sha256) => catalogue.offeredPreviews(sha256),
+      fetch: net.fetch,
+      dir: tempDir()
+    });
+    const listed = new Map<string, CataloguePictures>();
+    for (const { entry, release } of newest) {
+      const { covers, renders, previews } = release.offers;
+      expect(renders).toBeUndefined();
+      if (!previews) listed.set(entry.id, { covers });
+      else {
+        const read = await images.previews(previews.sha256);
+        if (read.state !== 'ready') throw new Error(`${entry.name}: ${read.reason}`);
+        expect(read.covers).toEqual(expect.arrayContaining(covers));
+        listed.set(entry.id, read);
+      }
+    }
+    expect([...listed.values()].some((p) => p.renders) && [...listed.values()].some((p) => !p.renders)).toBe(true);
+    const rendered = (k: (typeof kits)[number]) => listed.get(k.entry.id)!.renders?.some((r) => r.kit === k.kit.id) ?? false;
     const some = <T>(list: T[], has: (x: T) => boolean) => [list.some(has), list.some((x) => !has(x))];
     expect(some(view.themes, (t) => t.firstPublishedAt !== undefined)).toEqual([true, true]);
     expect(some(kits, (k) => debut(k) !== undefined)).toEqual([true, true]);
@@ -101,9 +122,9 @@ describe('the gallery catalogue fixture', () => {
     // An archived release of its own, offering a kit the newest dropped and none of the details.
     expect(harbor.releases.map((r) => r.version)).toEqual(['1.4.0']);
     expect(
-      written.index.themes[0].releases.map((r) => [r.status, r.offers.siteKits.map((k) => k.id), r.offers.counts, r.offers.renders])
+      written.index.themes[0].releases.map((r) => [r.status, r.offers.siteKits.map((k) => k.id), r.offers.counts, r.offers.previews])
     ).toEqual([
-      ['listed', ['restaurant', 'bakery', 'clinic', 'consultancy', 'studio', 'hotel'], expect.any(Object), expect.any(Array)],
+      ['listed', ['restaurant', 'bakery', 'clinic', 'consultancy', 'studio', 'hotel'], expect.any(Object), expect.any(Object)],
       ['archived', ['restaurant', 'clinic', 'consultancy', 'hotel', 'gallery'], undefined, undefined]
     ]);
 
@@ -114,13 +135,7 @@ describe('the gallery catalogue fixture', () => {
     expect(some(view.featured.filter(offered), (f) => rendered(offered(f)!))).toEqual([true, true]);
 
     // Every cover and render is served from the fixture's folder, a PNG of its record's size; nothing is fetched.
-    const images = createCatalogueImages({
-      source: { kind: 'fixture', dir },
-      offered: (sha256) => catalogue.offeredPicture(sha256),
-      fetch: net.fetch,
-      dir: tempDir()
-    });
-    const pictures: CataloguePicture[] = newest.flatMap(({ release }) => [...release.offers.covers, ...(release.offers.renders ?? [])]);
+    const pictures: CataloguePicture[] = [...listed.values()].flatMap((p) => [...p.covers, ...(p.renders ?? [])]);
     expect(pictures.length).toBeGreaterThan(2 * kits.length);
     for (const picture of pictures) {
       const image = await images.get(picture.sha256);

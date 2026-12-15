@@ -199,7 +199,7 @@ describe('renaming a term', () => {
     expect(r.results[0]).toMatchObject({ termId: 'studio-updates', previousTermId: 'news', affectedPosts: 3 });
     // The renamed term keeps its place among the others.
     expect(Object.entries(s.collections.posts.settings.taxonomies.categories.terms)).toEqual([
-      ['studio-updates', { label: 'Studio updates' }],
+      ['studio-updates', { label: 'Studio updates', formerIds: ['news'] }],
       ['craft', { label: 'Craft' }]
     ]);
     expect(s.collections.posts.entries.en_glaze.terms).toEqual({ categories: ['studio-updates', 'craft'], tags: ['glaze'] });

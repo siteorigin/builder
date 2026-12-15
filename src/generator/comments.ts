@@ -13,7 +13,7 @@
  * The editor's variant never loads a provider: it shows where the comments go and which provider shows them.
  */
 import type { ProjectState } from '@shared/types';
-import { CONSENT_PURPOSE_ATTRS, asksConsent } from '@shared/integrations';
+import { CONSENT_PURPOSE_ATTRS, asksConsent, runsAdvertising } from '@shared/integrations';
 import { collectionComments, commentAdapter, commentOrigins, type CommentAdapter, type CommentScheme } from '@shared/comments';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { colorSchemeMode, resolvedCss } from '@shared/color-scheme';
@@ -154,6 +154,7 @@ export function entryCommentRegion(
     ['settings', js(on.settings)],
     ['clickToLoad', js(on.clickToLoad)]
   ];
+  if (on.adapter.advertising) props.push(['advertising', 'true']);
   return { imports, markup: `<So_CommentRegion\n${props.map(([k, v]) => `\t${k}={${v}}`).join('\n')}\n/>` };
 }
 
@@ -252,7 +253,7 @@ const EDITOR_REGION = `<script>
  * site included), when the visitor withdraws consent (before the page reloads for it), and when the palette changes
  * under a provider that can't follow it in place. A press is for one thread only: a withdrawal forgets it.
  */
-export function commentRegionSvelte(asks: boolean, instrument = false): string {
+export function commentRegionSvelte(asks: boolean, instrument = false, asksMarketing = false): string {
   if (instrument) return EDITOR_REGION;
   return `<script>
 	/**
@@ -273,11 +274,14 @@ export function commentRegionSvelte(asks: boolean, instrument = false): string {
 		language = '',
 		scheme = 'light',
 		settings = {},
-		clickToLoad = true
+		clickToLoad = true,
+		advertising = false
 	} = $props();
 	// Whether the comments wait for the visitor to accept the site's optional services: never under \`vite dev\`, where
 	// the layout leaves out the banner that would ask.
 	const ASKS = !dev && ${asks};
+	// Whether the site asks about Marketing on its own, which comments that carry advertising wait for too.
+	const MARKETING = ${asksMarketing};
 	const text = visitorText();
 	const textLang = visitorTextLang();
 	/** The entry's thread: its collection's ID and its own, never its address. */
@@ -311,9 +315,21 @@ export function commentRegionSvelte(asks: boolean, instrument = false): string {
 		media.addEventListener('change', follow);
 		const observer = scheme === 'toggle' ? new MutationObserver(follow) : null;
 		observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-so-theme'] });
+		// A provider that had to reload the page for these comments kept what asked for them: it holds only with consent.
+		try {
+			const kept = sessionStorage.getItem('so-comments-load');
+			if (kept) sessionStorage.removeItem('so-comments-load');
+			if (kept) shown = kept;
+		} catch {
+			// A browser that keeps nothing.
+		}
 		const heard = (event) => {
-			// Comments go by the visitor's Analytics answer, whatever they answer for Marketing, as embedded widgets do.
-			consented = document.documentElement.getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept';
+			// Comments go by the visitor's Analytics answer, as embedded widgets do, and those that carry advertising by
+			// their Marketing answer too, where the site asks for one.
+			const root = document.documentElement;
+			consented =
+				root.getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept' &&
+				(!(MARKETING && advertising) || root.getAttribute('${CONSENT_PURPOSE_ATTRS.marketing}') === 'accept');
 			// A withdrawn yes forgets the press, so a later yes never loads the comments unasked.
 			if (!consented) shown = '';
 			// Taken away at once, before a withdrawal reloads the page.
@@ -456,7 +472,8 @@ ${REGION_STYLE}`;
 }
 
 /** The region as the site runs it: whether its comments wait for consent. */
-export const siteCommentRegionSvelte = (state: ProjectState): string => commentRegionSvelte(asksConsent(state.site));
+export const siteCommentRegionSvelte = (state: ProjectState): string =>
+  commentRegionSvelte(asksConsent(state.site), false, runsAdvertising(state.site));
 
 /** Each provider the website loads, with its client's file and source (commentServices). */
 export function commentClientFiles(state: ProjectState): Array<[file: string, source: string]> {

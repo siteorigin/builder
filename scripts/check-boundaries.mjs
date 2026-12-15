@@ -63,10 +63,10 @@ export const LAYERS = [
  * names (alias resolved, query dropped, extension found). Remove an entry when its import goes.
  */
 export const ALLOWED = [
-  'src/shared/api.ts -> src/catalogue/font-library.ts',
-  'src/shared/api.ts -> src/catalogue/pack.ts',
-  'src/shared/api.ts -> src/catalogue/theme-catalogue.ts',
-  'src/shared/api.ts -> src/engine/theme-updates.ts',
+  'src/shared/api/outside.ts -> src/catalogue/font-library.ts',
+  'src/shared/api/outside.ts -> src/catalogue/pack.ts',
+  'src/shared/api/outside.ts -> src/catalogue/theme-catalogue.ts',
+  'src/shared/api/outside.ts -> src/engine/theme-updates.ts',
   'src/shared/chatSuggestions.ts -> src/engine/shipped-copy.ts',
   'src/shared/chatSuggestions.ts -> src/engine/tree.ts',
   'src/shared/chatSuggestions.ts -> src/generator/checks.ts',

@@ -42,6 +42,7 @@ import { focusInspector } from '../../lib/inspector-focus';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { aiAimedAtSelection } from '../../lib/right-rail';
 import { shownView } from '@shared/template-view';
+import type { EditReach } from '../../lib/edit-reach';
 import { ariaKeys, keys } from './shortcut-text';
 
 /** The width of `text` in the type of the canvas's labels (12px semibold, the app's font), measured once per string. */
@@ -72,6 +73,9 @@ function scopeWidth(text: string): number {
   }
   return scopeContext ? scopeContext.measureText(text).width : text.length * 6.2;
 }
+
+/** What an edit's scope takes beside its words: its icon, the gaps around it and the rule before "Esc to cancel". */
+const SCOPE_EXTRA = 36;
 
 /** The lines `text` breaks into between words at `width`, in the canvas's label type, and how wide the widest is. */
 export function wrapLabel(text: string, width: number): { lines: number; widest: number } {
@@ -320,6 +324,9 @@ export function stepKey(s: ReturnType<typeof getState>): string {
   ]);
 }
 
+/** What the selection chip says of text a press has just selected, until the author has typed into one (#6366). */
+export const TYPE_HINT = 'Double-click text to type';
+
 /**
  * The selection chip: a toolbar of the selection's name and actions. It is parked in the strip above the page frame,
  * lined up with the selection (see chipLeft), so it never covers the page. One Tab stop: Left/Right/Home/End move between its buttons
@@ -344,6 +351,7 @@ export function SelectionChip({
   canMove,
   gripless = false,
   editing,
+  editScope = null,
   onMore,
   more,
   onGrip,
@@ -354,6 +362,7 @@ export function SelectionChip({
   onMove,
   onStep,
   stepBlocked,
+  typeHint = false,
   onEditText,
   onReveal
 }: {
@@ -380,6 +389,8 @@ export function SelectionChip({
   /** The selection shows nowhere on the page with a box of its own to drag from (#4515): it is moved with the arrows. */
   gripless?: boolean;
   editing: boolean;
+  /** Where the text being edited shows, when that is more than the page on screen (lib/edit-reach). */
+  editScope?: EditReach | null;
   onMore: (el: HTMLElement, focusLast?: boolean) => void;
   more: MenuTriggerProps;
   onGrip: (e: React.PointerEvent) => void;
@@ -391,6 +402,8 @@ export function SelectionChip({
   onMove: (dir: -1 | 1) => void;
   onStep: (dir: -1 | 1) => void;
   stepBlocked: { prev: boolean; next: boolean } | null;
+  /** Says how to type in the text just pressed (#6366), whatever room the chip has. */
+  typeHint?: boolean;
   onEditText: (() => void) | null;
   onReveal: (() => void) | null;
 }) {
@@ -434,7 +447,7 @@ export function SelectionChip({
   const askHere = askOffered && (!compact || (quiet && !!layerSet));
   useLayoutEffect(
     () => setCompact(0),
-    [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]
+    [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered, typeHint]
   ); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const width = ref.current?.offsetWidth ?? 0;
@@ -512,7 +525,10 @@ export function SelectionChip({
   const repeatsText = repeatsShort && (compact ? repeatsShort : `in all ${repeats} ${repeatsLabel}`);
   const othersText = others > 0 ? `and ${others} more` : '';
   // The room both keep in the chip's most compact form, with the name's gap between them.
-  const scopeLeast = [repeatsShort, othersText].filter(Boolean).reduce((sum, text, i) => sum + (i ? 6 : 0) + scopeWidth(text), 0);
+  // The typing hint is in the name's own weight, on a tag with padding round it (Canvas.css, .type-hint).
+  const said = [repeatsShort, othersText].filter(Boolean).map(scopeWidth);
+  if (typeHint) said.push(labelWidth(TYPE_HINT) + 12);
+  const scopeLeast = said.reduce((sum, width, i) => sum + (i ? 6 : 0) + width, 0);
   const gripShown = !gripless && gripOffered(structure, snapState, selection, sib, canMove, group);
   // What its most compact form keeps, said from what the chip offers and never from the room it has, so the room the
   // canvas leaves it for that never changes it. The item's steps never shrink, so they are measured as drawn.
@@ -577,7 +593,12 @@ export function SelectionChip({
     // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
     // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
     // text" to a letter.
-    const hint = room >= 300;
+    // Where the change shows takes its room first.
+    // The long form while it fits beside the element's name and Done (their icons, gaps and padding take about 140).
+    const scope =
+      editScope && (room >= scopeWidth(editScope.short) + labelWidth(`Editing ${what}`) + 140 ? editScope.short : editScope.compact);
+    const hint = room >= 300 + (scope ? Math.ceil(scopeWidth(scope)) + SCOPE_EXTRA : 0);
+    const description = [editScope?.full, hint ? '' : 'Esc to cancel'].filter(Boolean).join(' ');
     return (
       <div
         ref={ref}
@@ -587,7 +608,7 @@ export function SelectionChip({
         data-selection={key || undefined}
         role="toolbar"
         aria-label={`Editing ${what}`}
-        aria-description={hint ? undefined : 'Esc to cancel'}
+        aria-description={description || undefined}
         onKeyDown={onKeyDown}
         onFocus={trackFocus}
         onBlur={trackBlur}
@@ -595,6 +616,15 @@ export function SelectionChip({
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
+          {editScope && (
+            <Tooltip label={editScope.full}>
+              <span className="of scope">
+                <Users />
+                {scope}
+              </span>
+            </Tooltip>
+          )}
+          {hint && editScope && <span className="chip-sep" aria-hidden="true" />}
           {hint && <span className="of">Esc to cancel</span>}
         </span>
         <button className="chip-text raised" aria-keyshortcuts={ariaKeys('Meta+Enter')} onClick={onDone}>
@@ -640,6 +670,11 @@ export function SelectionChip({
             page says which, beside it. */}
         {repeatsText && <span className="of">{repeatsText}</span>}
         {othersText && <span className="of">{othersText}</span>}
+        {typeHint && (
+          <span className="of type-hint" data-testid="chip-type-hint">
+            {TYPE_HINT}
+          </span>
+        )}
       </span>
       {item && (
         // The same part in the card before or after: the selection moves, the list never changes. Outside the name,

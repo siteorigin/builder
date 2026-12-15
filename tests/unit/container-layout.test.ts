@@ -10,7 +10,8 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { insertAt, insertOps } from '@shared/insert-at';
 import type { InsertSpec } from '@shared/insert-search';
-import { layoutActionOps, layoutOffers, type LayoutAction } from '@shared/container-layout';
+import { columnSizesOps, layoutActionOps, layoutOffers, type LayoutAction } from '@shared/container-layout';
+import { generateSiteCss } from '@generator/index';
 
 const home = (s: ProjectState): PageDoc => s.pages[s.site.homePageId];
 
@@ -387,5 +388,76 @@ describe('in a design edited everywhere', () => {
     });
     expect(layoutOffers(state, owner, 'n_grid')!.columns).toBeNull();
     expect(layoutOffers(state, owner, 'n_grid')!.switchTo).toEqual(['stack', 'row']);
+  });
+});
+
+describe('column sizes chosen for a twelve-column split (#6505)', () => {
+  /** Column sizes for all sizes set on `n_box` as the Inspector saves them: the template and what goes with it, as one batch. */
+  function sized(s: ProjectState, owner: OwnerRef, value: string | null) {
+    const ops: EditOperation[] = [
+      { type: 'node.setStyle', owner, nodeId: 'n_box', scope: 'base', property: 'gridTemplate', value } as EditOperation,
+      ...columnSizesOps(s, owner, 'n_box', value)
+    ];
+    const next = applyOperations(s, ops).state;
+    expect(validateState(next).filter((d) => d.severity === 'error')).toEqual([]);
+    return { s: next, ops };
+  }
+  /** The rule a selector gets inside the @media block for `query`, or outside every block for null. */
+  const ruleIn = (text: string, query: string | null, selector: string) => {
+    const block = /@media ([^{]+) \{\n([\s\S]*?)\n\}/g;
+    const body =
+      query === null
+        ? text.replace(block, '')
+        : [...text.matchAll(block)]
+            .filter((m) => m[1] === query)
+            .map((m) => m[2])
+            .join('\n');
+    const at = body.indexOf(`${selector} {`);
+    return at < 0 ? '' : body.slice(at, body.indexOf('}', at));
+  };
+
+  for (const starter of ['split-7-5', 'split-5-7'] as const)
+    it(`puts the ${starter} columns side by side in equal halves on tablets and desktops, in one change`, () => {
+      const { state, owner } = withInserted({ primitive: 'grid', starter });
+      const before = box(state).children;
+      const phone = kids(state).map((k) => k.styles?.phone);
+      const { s, ops } = sized(state, owner, '1fr 1fr');
+      // The template and both columns' tablet and desktop spans, one batch.
+      expect(ops).toHaveLength(5);
+      expect(box(s).children).toEqual(before);
+      expect(spans(s, 'tablet')).toEqual([undefined, undefined]);
+      expect(spans(s, 'desktop')).toEqual([undefined, undefined]);
+      expect(kids(s).map((k) => k.styles?.phone)).toEqual(phone);
+      // Each column takes one of the two tracks from tablet up; phones keep their one column.
+      const text = generateSiteCss(s);
+      expect(ruleIn(text, '(min-width: 768px)', '.so-n-n_box')).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)');
+      expect(ruleIn(text, null, '.so-n-n_box')).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
+      const spanRule = (id: string) => new RegExp(`\\.so-n-${id} \\{[^}]*span`);
+      for (const id of before) expect(generateSiteCss(state)).toMatch(spanRule(id));
+      for (const id of before) expect(text).not.toMatch(spanRule(id));
+      // It reads as two columns side by side, each on its own track, so the column actions still work.
+      expect(layoutOffers(s, owner, 'n_box')!.columns).not.toBeNull();
+    });
+
+  it('keeps the spans where the new sizes aren’t one fixed track per column', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-7-5' });
+    for (const value of ['1fr 1fr 1fr', 'auto-fit-md', 'site', '1fr'])
+      expect(columnSizesOps(state, owner, 'n_box', value), value).toEqual([]);
+    expect(columnSizesOps(state, owner, 'n_box', null)).toEqual([]);
+    // Clearing the sizes again brings the twelve tracks back, with the columns as they now are.
+    const { s } = sized(state, owner, '1fr 2fr');
+    expect(spans(s)).toEqual([undefined, undefined]);
+    expect(columnSizesOps(s, owner, 'n_box', null)).toEqual([]);
+  });
+
+  it('leaves a grid whose items are placed another way to its column sizes alone', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-7-5' });
+    const [first] = box(state).children;
+    // An item pinned to a line is a placement no column action can follow.
+    const pinned = styled(state, owner, first, [['desktop', 'columnStart', '2']]);
+    expect(columnSizesOps(pinned, owner, 'n_box', '1fr 1fr')).toEqual([]);
+    // Nor a grid with a column count of Wide's own under the spans.
+    const wide = styled(state, owner, 'n_box', [['wide', 'columns', 6]]);
+    expect(columnSizesOps(wide, owner, 'n_box', '1fr 1fr')).toEqual([]);
   });
 });

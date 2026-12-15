@@ -14,7 +14,8 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  writeFileSync
+  writeFileSync,
+  promises as fsp
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -96,7 +97,7 @@ async function openProject(name = 'Bookshop') {
   await (await ProjectSession.create(dir, createStarterState('business', name, false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -158,6 +159,34 @@ describe('exporting the website into its earlier export folder', () => {
     // And again: the folder stays one the next export updates.
     const again = await c.exportStatic('folder');
     expect(again, again.message).toMatchObject({ ok: true, path: site });
+  });
+
+  it('clears a temporary copy of a page it withdraws that an update the app quit during left, or warns while it cannot (#6464)', async () => {
+    const c = await openProject();
+    const { site, winter } = await firstExport(c, temp('out'));
+    // The app quit after copying a new version of the page beside it, before the rename.
+    const left = `${dirname(winter)}/.0b7c6f2e-3d4a-4b5c-8d6e-7f8091a2b3c4.siteorigin-tmp`;
+    writeFileSync(join(site, left), readFileSync(join(site, winter), 'utf8'));
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_winter01', draft: true }] })).ok).toBe(true);
+    env.pick = async () => site;
+    const rm = fsp.rm.bind(fsp);
+    vi.spyOn(fsp, 'rm').mockImplementation(async (path, options) => {
+      if (String(path).endsWith('.siteorigin-tmp')) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      return rm(path, options);
+    });
+    for (let i = 0; i < 2; i++) {
+      const r = await c.exportStatic('folder');
+      expect(r, r.message).toMatchObject({ ok: true, path: site });
+      expect(r.warnings?.filter((w) => w.includes(left))).toEqual([
+        expect.stringMatching(/^An earlier update of .* left hidden temporary copies of website files/)
+      ]);
+    }
+    vi.restoreAllMocks();
+    const r = await c.exportStatic('folder');
+    expect(r, r.message).toMatchObject({ ok: true, path: site });
+    expect(r.warnings?.filter((w) => w.includes('temporary'))).toEqual([]);
+    expect(filesIn(site).filter((f) => f.includes('siteorigin-tmp'))).toEqual([]);
+    expect(existsSync(dirname(join(site, winter)))).toBe(false);
   });
 
   it('refuses, changing nothing, when a file it did not export or one edited since stands where the website puts its own', async () => {

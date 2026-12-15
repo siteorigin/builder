@@ -152,19 +152,22 @@
       display: none;
     }
   }
+  /* An empty meter is still a meter: its track keeps the 3:1 control edge. It is 6px tall, as the app's other meters
+     are (SeoPreview.css, Canvas.css), so the ring leaves a 4px inside and reads as one bar, not two rules 2px apart
+     (#6390), and the inside takes the sunk tray's tint, which stands off the card in both appearances where --panel on
+     --raised did not in light. */
   .get-started-meter {
-    height: 4px;
+    height: 6px;
     margin: 2px 6px 6px;
-    border-radius: 2px;
-    /* An empty meter is still a meter: its track keeps the 3:1 control edge. */
-    background: var(--panel);
+    border-radius: 3px;
+    background: var(--track);
     box-shadow: inset 0 0 0 1px var(--border-control);
     overflow: hidden;
   }
   .get-started-meter span {
     display: block;
     height: 100%;
-    border-radius: 2px;
+    border-radius: 3px;
     background: var(--accent-fill);
     transition: width 240ms ease-out;
   }
@@ -284,6 +287,26 @@
   }
   .gs-step:is(:hover, :focus-visible) .gs-step-go {
     visibility: visible;
+  }
+  /* The way to the sample content review (#6367), set apart from the steps it is none of: an icon where theirs have a
+     ring to tick. */
+  .gs-samples {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .gs-samples-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
+  .gs-samples-icon svg {
+    width: 14px;
+    height: 14px;
   }
   .get-started-done {
     display: flex;

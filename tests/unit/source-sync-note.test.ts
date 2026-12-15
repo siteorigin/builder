@@ -115,6 +115,12 @@ describe('a synced collection’s note', () => {
     );
   });
 
+  it('says a sync that found no records was held back, and that its entries stayed (#6231)', () => {
+    expect(text(html({ status: { lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'no-records' } } }))).toMatch(
+      /^The last sync from Stock API was held back on .+\. It sent no records, so the entries it brought before were kept\. The last sync that succeeded was on .+\.Try again$/
+    );
+  });
+
   it('says a failure with no success behind it, and a code it has no words for as a read that failed', () => {
     expect(text(html({ status: { lastFailure: { at: FAILED, code: 'something-new' } } }))).toContain(
       'The source could not be read. Its entries are from an earlier sync.'
@@ -166,6 +172,9 @@ describe('a synced collection’s Not updated badge (#4558)', () => {
     expect(m).toContain('tabindex="0"');
     expect(m).toMatch(
       /aria-description="Last synced on [^"]+\. The sync on [^"]+ failed\. The source could not be reached, or did not send its records\."/
+    );
+    expect(badge({ lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'no-records' } })).toMatch(
+      /The sync on [^"]+ was held back\. It sent no records, so the entries it brought before were kept\."/
     );
     expect(badge({ lastFailure: { at: FAILED, code: 'auth' } })).toMatch(
       /aria-description="Its entries are from an earlier sync\. The sync on [^"]+ failed\. The source refused its credentials\."/

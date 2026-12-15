@@ -71,7 +71,7 @@ export function richLinkEntries(state: ProjectState): RichLinkEntry[] {
 
 /**
  * How a link's stored destination is shown in a rich text field's Link destination (#6297): a link to an entry by the
- * entry's address (its query kept), which Apply reads back to the same entry, rather than its `entry:` ID. Anything else,
+ * entry's address (its query and section kept), which Apply reads back to the same entry, rather than its `entry:` ID. Anything else,
  * and an entry with no address that reads back to it (gone, or its address taken), as it is stored.
  */
 export function shownLinkTarget(target: string, state: ProjectState | undefined, pages: RichPages): string {
@@ -79,10 +79,15 @@ export function shownLinkTarget(target: string, state: ProjectState | undefined,
   const to = entryTarget(target.slice(ENTRY_LINK_PREFIX.length));
   const found = entriesOf(state).all.find((e) => e.id === to.target);
   if (!found) return target;
-  const shown = `${found.route}${to.query ?? ''}`;
+  const shown = `${found.route}${to.query ?? ''}${to.anchor ? `#${to.anchor}` : ''}`;
   const { indexes, routes } = richLinkTables(state);
   const back = linkFromTarget(shown, pages, false, undefined, indexes, routes);
-  return back?.type === 'entry' && back.target === to.target && (back.query ?? '') === (to.query ?? '') ? shown : target;
+  return back?.type === 'entry' &&
+    back.target === to.target &&
+    (back.query ?? '') === (to.query ?? '') &&
+    (back.anchor ?? '') === (to.anchor ?? '')
+    ? shown
+    : target;
 }
 
 /**
@@ -103,7 +108,7 @@ export function entryLinkHint(entryId: string, state: ProjectState | undefined, 
 }
 
 /**
- * Whether a destination typed into the field goes where the stored link does: the same kind, target and query, read
+ * Whether a destination typed into the field goes where the stored link does: the same kind, target, query and section, read
  * against the project as it is now. A link whose address now goes to another entry is a change still to apply.
  */
 export function readsAsStored(typed: string, stored: string, state: ProjectState | undefined, pages: RichPages): boolean {
@@ -112,5 +117,7 @@ export function readsAsStored(typed: string, stored: string, state: ProjectState
   const { indexes, routes } = richLinkTables(state);
   const a = linkFromTarget(typed, pages, false, undefined, indexes, routes);
   const b = linkFromTarget(stored, pages, false, undefined, indexes, routes);
-  return !!a && !!b && a.type === b.type && a.target === b.target && (a.query ?? '') === (b.query ?? '');
+  return (
+    !!a && !!b && a.type === b.type && a.target === b.target && (a.query ?? '') === (b.query ?? '') && (a.anchor ?? '') === (b.anchor ?? '')
+  );
 }

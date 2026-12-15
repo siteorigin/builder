@@ -144,7 +144,7 @@ function routeInventory(state: ProjectState) {
     if (r.kind === 'page') out.push({ route: r.route, kind: 'page', pageId: r.pageId, ...(draftPage(r.pageId) ? { draft: true } : {}) });
     else if (r.kind === 'redirect') {
       // A redirect to an address names the page there, when one has it.
-      const to = r.pageId === undefined && r.entryId === undefined ? pageIdFor(state, splitRedirectTarget(r.to!).path) : null;
+      const to = r.to !== undefined ? pageIdFor(state, splitRedirectTarget(r.to).path) : null;
       out.push({
         route: r.route,
         kind: 'redirect',
@@ -152,7 +152,9 @@ function routeInventory(state: ProjectState) {
           ? { pageId: r.pageId }
           : r.entryId !== undefined
             ? { entryId: r.entryId }
-            : { to: r.to, ...(to ? { pageId: to } : {}) })
+            : r.assetId !== undefined
+              ? { assetId: r.assetId }
+              : { to: r.to, ...(to ? { pageId: to } : {}) })
       });
     } else if (r.kind === 'collection') out.push({ route: r.route, kind: 'collection', collectionId: r.collectionId });
     else {

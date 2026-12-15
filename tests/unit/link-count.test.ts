@@ -793,7 +793,13 @@ describe('a counted link on the published site', () => {
       'PostHog',
       'Matomo',
       'Ahrefs Web Analytics',
-      'DataFast'
+      'DataFast',
+      'Cabin Analytics',
+      'OpenPanel',
+      'Swetrix',
+      'Vemetric',
+      'Seline',
+      'Clicky'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -851,6 +857,12 @@ describe('a counted link on the published site', () => {
       _paq: { push: ([run]: [(this: unknown) => void]) => run.call({ trackEvent: record('matomo') }) },
       AhrefsAnalytics: { sendEvent: record('ahrefs') },
       datafast: record('datafast'),
+      cabin: { event: record('cabin') },
+      op: (_: 'track', ...args: unknown[]) => record('openpanel')(...args),
+      soSwetrix: { track: record('swetrix') },
+      vmtrc: record('vemetric'),
+      seline: { track: record('seline') },
+      clicky: { goal: record('clicky') },
       location: { host: 'away.test' },
       document
     });
@@ -890,7 +902,13 @@ describe('a counted link on the published site', () => {
       posthog: ['Book a call', { url }],
       matomo: ['Links', 'Book a call', url],
       ahrefs: ['Book a call', { props: { url } }],
-      datafast: ['book_a_call', { url }]
+      datafast: ['book_a_call', { url }],
+      cabin: ['Book a call'],
+      openpanel: ['Book a call', { url }],
+      swetrix: [{ ev: 'Book a call', meta: { url } }],
+      vemetric: ['trackEvent', 'Book a call', { eventData: { url }, beacon: true }],
+      seline: ['Book a call', { url }],
+      clicky: ['Book a call']
     });
     // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
     const goal = (name: string) => {

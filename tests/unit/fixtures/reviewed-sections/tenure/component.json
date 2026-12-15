@@ -1,0 +1,732 @@
+{
+	"componentId": "hero.split",
+	"contractVersion": 1,
+	"name": "Plaque hero",
+	"description": "Stand the words on a solid plaque in front of the photograph, or lead with a choice of routes. With no photograph the words stand alone.",
+	"category": "hero",
+	"tags": [
+		"banner",
+		"crossfade",
+		"hero",
+		"image",
+		"intro",
+		"media",
+		"panel",
+		"photo",
+		"plaque",
+		"split"
+	],
+	"icon": "panel-right",
+	"properties": {
+		"eyebrow": {
+			"type": "string",
+			"label": "Eyebrow",
+			"default": "Independent financial planning",
+			"group": "Text",
+			"sampleDefault": true
+		},
+		"heading": {
+			"type": "string",
+			"label": "Heading",
+			"default": "Advice for your family, now and in the years ahead",
+			"group": "Text",
+			"sampleDefault": true
+		},
+		"headingLevel": {
+			"type": "enum",
+			"label": "Heading level",
+			"default": "h1",
+			"options": [
+				{
+					"value": "h1",
+					"label": "Heading 1 (page title)"
+				},
+				{
+					"value": "h2",
+					"label": "Heading 2"
+				},
+				{
+					"value": "h3",
+					"label": "Heading 3"
+				},
+				{
+					"value": "h4",
+					"label": "Heading 4"
+				},
+				{
+					"value": "h5",
+					"label": "Heading 5"
+				},
+				{
+					"value": "h6",
+					"label": "Heading 6"
+				}
+			],
+			"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks.",
+			"group": "Text"
+		},
+		"headingEntrance": {
+			"type": "enum",
+			"label": "Heading entrance",
+			"default": "none",
+			"options": [
+				{
+					"value": "none",
+					"label": "None"
+				},
+				{
+					"value": "words",
+					"label": "Words"
+				}
+			],
+			"description": "Words brings the heading's words in one after another the first time the hero scrolls into view. Without scripts, in print and for visitors who ask for less motion, the heading simply shows.",
+			"group": "Text"
+		},
+		"lead": {
+			"type": "string",
+			"label": "Supporting text",
+			"default": "We plan for retirement, protect what you have built and help you pass it on, one step at a time.",
+			"multiline": true,
+			"group": "Text",
+			"sampleDefault": true
+		},
+		"routes": {
+			"type": "list",
+			"label": "Routes",
+			"itemLabel": "Route",
+			"description": "Up to five ways into the site. A row with no link reads as a note. With no routes, the Doors layout returns to a single plaque.",
+			"fields": {
+				"label": {
+					"type": "string",
+					"label": "Label",
+					"default": "Plan ahead"
+				},
+				"text": {
+					"type": "string",
+					"label": "Detail",
+					"default": ""
+				},
+				"link": {
+					"type": "link",
+					"label": "Link",
+					"default": {
+						"type": "none",
+						"target": ""
+					}
+				}
+			},
+			"default": [],
+			"max": 5,
+			"group": "Actions",
+			"titleField": "label"
+		},
+		"primaryLabel": {
+			"type": "string",
+			"label": "Primary button label",
+			"default": "",
+			"group": "Actions"
+		},
+		"primaryLink": {
+			"type": "link",
+			"label": "Primary button link",
+			"default": {
+				"type": "none",
+				"target": ""
+			},
+			"group": "Actions"
+		},
+		"secondaryLabel": {
+			"type": "string",
+			"label": "Arrow link label",
+			"default": "",
+			"group": "Actions"
+		},
+		"secondaryLink": {
+			"type": "link",
+			"label": "Arrow link",
+			"default": {
+				"type": "none",
+				"target": ""
+			},
+			"group": "Actions"
+		},
+		"image": {
+			"type": "image",
+			"label": "Photograph",
+			"default": {
+				"assetId": null,
+				"alt": ""
+			},
+			"group": "Media",
+			"description": "Choose a room, a street or a view with room for the plaque. Keep the important detail on the side opposite the words."
+		},
+		"photographs": {
+			"type": "enum",
+			"label": "Photograph changes",
+			"default": "ten",
+			"group": "Media",
+			"description": "Choose how long each photograph stays on screen, or keep the first one in place without removing the others.",
+			"options": [
+				{
+					"value": "ten",
+					"label": "Every 10 seconds"
+				},
+				{
+					"value": "fifteen",
+					"label": "Every 15 seconds"
+				},
+				{
+					"value": "still",
+					"label": "First photograph only"
+				}
+			]
+		},
+		"moreImages": {
+			"type": "list",
+			"label": "More photographs",
+			"itemLabel": "Photograph",
+			"description": "Up to two supporting photographs. The first picture carries the description for the sequence. Extra pictures stay still in the editor and are omitted with reduced motion.",
+			"fields": {
+				"image": {
+					"type": "image",
+					"label": "Photograph",
+					"default": {
+						"assetId": null,
+						"alt": ""
+					}
+				}
+			},
+			"default": [],
+			"max": 2,
+			"group": "Media",
+			"rules": [
+				{
+					"effect": "hide",
+					"when": {
+						"prop": "photographs",
+						"equals": "still"
+					}
+				}
+			]
+		},
+		"pauseLabel": {
+			"type": "string",
+			"label": "Pause button name",
+			"default": "Pause the photographs",
+			"description": "What a screen reader calls the button that pauses the photographs.",
+			"group": "Media",
+			"rules": [
+				{
+					"effect": "hide",
+					"when": {
+						"prop": "photographs",
+						"equals": "still"
+					}
+				}
+			]
+		},
+		"playLabel": {
+			"type": "string",
+			"label": "Play button name",
+			"default": "Play the photographs",
+			"description": "What a screen reader calls the button that starts the photographs again.",
+			"group": "Media",
+			"rules": [
+				{
+					"effect": "hide",
+					"when": {
+						"prop": "photographs",
+						"equals": "still"
+					}
+				}
+			]
+		}
+	},
+	"copyFields": [
+		"eyebrow",
+		"heading",
+		"lead",
+		"primaryLabel",
+		"secondaryLabel",
+		"image"
+	],
+	"outline": {
+		"root": {
+			"kind": "element",
+			"id": "root",
+			"tag": "section",
+			"children": [
+				{
+					"kind": "element",
+					"id": "container",
+					"tag": "div",
+					"children": [
+						{
+							"kind": "element",
+							"id": "content",
+							"tag": "div",
+							"children": [
+								{
+									"kind": "text",
+									"id": "eyebrow",
+									"tag": "p",
+									"text": {
+										"$prop": "eyebrow"
+									}
+								},
+								{
+									"kind": "text",
+									"id": "heading",
+									"tag": {
+										"$prop": "headingLevel"
+									},
+									"text": {
+										"$prop": "heading"
+									},
+									"when": {
+										"$prop": "heading"
+									}
+								},
+								{
+									"kind": "text",
+									"id": "lead",
+									"tag": "p",
+									"text": {
+										"$prop": "lead"
+									}
+								},
+								{
+									"kind": "element",
+									"id": "routes",
+									"tag": "ul",
+									"when": {
+										"$prop": "routes"
+									},
+									"children": [
+										{
+											"kind": "repeat",
+											"id": "md-routes",
+											"list": "routes",
+											"children": [
+												{
+													"kind": "element",
+													"id": "route",
+													"tag": "li",
+													"when": {
+														"$item": "label"
+													},
+													"children": [
+														{
+															"kind": "element",
+															"id": "md-route-label",
+															"tag": "p",
+															"children": [
+																{
+																	"kind": "link",
+																	"id": "md-route-link",
+																	"link": {
+																		"$item": "link"
+																	},
+																	"label": {
+																		"$item": "label"
+																	},
+																	"appearance": "plain",
+																	"when": {
+																		"$item": "link"
+																	}
+																},
+																{
+																	"kind": "text",
+																	"id": "md-route-plain",
+																	"tag": "span",
+																	"text": {
+																		"$item": "label"
+																	},
+																	"unless": {
+																		"$item": "link"
+																	}
+																}
+															]
+														},
+														{
+															"kind": "text",
+															"id": "md-route-text",
+															"tag": "p",
+															"text": {
+																"$item": "text"
+															},
+															"when": {
+																"$item": "text"
+															}
+														}
+													]
+												}
+											]
+										}
+									]
+								},
+								{
+									"kind": "element",
+									"id": "actions",
+									"tag": "div",
+									"children": [
+										{
+											"kind": "link",
+											"id": "action",
+											"link": {
+												"$prop": "primaryLink"
+											},
+											"label": {
+												"$prop": "primaryLabel"
+											},
+											"appearance": "primary",
+											"when": {
+												"$prop": "primaryLabel"
+											}
+										},
+										{
+											"kind": "link",
+											"id": "secondaryAction",
+											"link": {
+												"$prop": "secondaryLink"
+											},
+											"label": {
+												"$prop": "secondaryLabel"
+											},
+											"appearance": "text",
+											"when": {
+												"$prop": "secondaryLabel"
+											}
+										}
+									]
+								}
+							]
+						}
+					]
+				}
+			]
+		}
+	},
+	"parts": {
+		"root": {
+			"nodeId": "root",
+			"label": "Section",
+			"styleControls": [
+				"paddingBlock",
+				"background",
+				"color",
+				"minHeight"
+			]
+		},
+		"statement": {
+			"nodeId": "statement",
+			"label": "Heading above the picture",
+			"styleControls": [
+				"paddingBlock"
+			]
+		},
+		"stage": {
+			"nodeId": "stage",
+			"label": "Picture and panel",
+			"styleControls": [
+				"minHeight"
+			],
+			"variables": {
+				"pictureShare": {
+					"css": "--hero-doors",
+					"kind": "number",
+					"label": "Picture width",
+					"description": "How many of twelve columns the picture takes beside the routes in the layout with the routes as panels, from desktop up; the routes take the rest.",
+					"min": 4,
+					"max": 7,
+					"step": 1,
+					"default": 5,
+					"presets": [
+						{
+							"value": 4,
+							"label": "Wide routes"
+						},
+						{
+							"value": 6,
+							"label": "Equal"
+						},
+						{
+							"value": 7,
+							"label": "Wide picture"
+						}
+					]
+				}
+			}
+		},
+		"doorsColumn": {
+			"nodeId": "doorsColumn",
+			"label": "Routes side",
+			"styleControls": []
+		},
+		"container": {
+			"nodeId": "container",
+			"label": "Container",
+			"styleControls": [
+				"maxWidth",
+				"align"
+			],
+			"variables": {
+				"copyShare": {
+					"css": "--hero-split",
+					"kind": "number",
+					"label": "Panel width",
+					"description": "How many twelfths of the page the plaque takes on a wide screen. The low band and the routes across a photograph’s foot always run full width.",
+					"min": 4,
+					"max": 8,
+					"step": 1,
+					"default": 6,
+					"presets": [
+						{
+							"value": 5,
+							"label": "Narrow panel"
+						},
+						{
+							"value": 6,
+							"label": "Half"
+						},
+						{
+							"value": 7,
+							"label": "Wide panel"
+						}
+					]
+				}
+			}
+		},
+		"content": {
+			"nodeId": "content",
+			"label": "Plaque",
+			"styleControls": [
+				"rowGap",
+				"align",
+				"background",
+				"color",
+				"paddingBlock",
+				"paddingInline",
+				"minHeight"
+			]
+		},
+		"eyebrow": {
+			"nodeId": "eyebrow",
+			"label": "Eyebrow",
+			"styleControls": [
+				"textStyle",
+				"color"
+			]
+		},
+		"heading": {
+			"nodeId": "heading",
+			"label": "Heading",
+			"styleControls": [
+				"textStyle",
+				"color",
+				"maxWidth",
+				"textAlign"
+			]
+		},
+		"lead": {
+			"nodeId": "lead",
+			"label": "Supporting text",
+			"styleControls": [
+				"textStyle",
+				"color",
+				"maxWidth"
+			]
+		},
+		"actions": {
+			"nodeId": "actions",
+			"label": "Actions",
+			"styleControls": [
+				"gap",
+				"justify"
+			]
+		},
+		"action": {
+			"nodeId": "action",
+			"label": "Primary button",
+			"styleControls": [
+				"textStyle",
+				"fontSize",
+				"fontWeight",
+				"letterSpacing",
+				"textTransform",
+				"color",
+				"background",
+				"border",
+				"radius",
+				"shadow",
+				"paddingBlock",
+				"paddingInline",
+				"minHeight"
+			]
+		},
+		"secondaryAction": {
+			"nodeId": "secondaryAction",
+			"label": "Arrow link",
+			"styleControls": [
+				"textStyle",
+				"fontSize",
+				"fontWeight",
+				"letterSpacing",
+				"textTransform",
+				"color",
+				"background",
+				"border",
+				"radius",
+				"shadow",
+				"paddingBlock",
+				"paddingInline",
+				"minHeight"
+			]
+		},
+		"figure": {
+			"nodeId": "figure",
+			"label": "Photograph frame",
+			"styleControls": [],
+			"variables": {
+				"pictureShape": {
+					"css": "--hero-laid-shape",
+					"kind": "number",
+					"label": "Picture shape",
+					"description": "How many times wider than tall the picture is where it is laid across the page. Phones show it about a third as wide for its height.",
+					"min": 2.4,
+					"max": 4,
+					"step": 0.1,
+					"default": 3.4,
+					"presets": [
+						{
+							"value": 2.6,
+							"label": "Deep"
+						},
+						{
+							"value": 3.4,
+							"label": "Usual"
+						},
+						{
+							"value": 3.9,
+							"label": "Shallow"
+						}
+					]
+				}
+			}
+		},
+		"laidPicture": {
+			"nodeId": "laidPicture",
+			"label": "Picture across the page",
+			"styleControls": [
+				"aspectRatio"
+			]
+		},
+		"media": {
+			"nodeId": "media",
+			"label": "Photograph",
+			"styleControls": [
+				"objectPosition",
+				"parallax"
+			]
+		},
+		"routes": {
+			"nodeId": "routes",
+			"label": "Routes",
+			"styleControls": [
+				"color",
+				"rowGap"
+			]
+		},
+		"route": {
+			"nodeId": "route",
+			"label": "Route",
+			"styleControls": [
+				"paddingBlock",
+				"paddingInline",
+				"minHeight"
+			]
+		}
+	},
+	"handles": [
+		{
+			"kind": "split",
+			"label": "Picture and routes",
+			"part": "stage",
+			"variable": "pictureShare",
+			"between": [
+				"figure",
+				"doorsColumn"
+			],
+			"of": 12,
+			"sizing": "space"
+		}
+	],
+	"variantAxes": {
+		"tone": {
+			"label": "Plaque",
+			"prop": "variant_tone",
+			"default": "inverse",
+			"options": {
+				"inverse": {
+					"label": "Deep"
+				},
+				"muted": {
+					"label": "Linen"
+				},
+				"default": {
+					"label": "Paper"
+				}
+			}
+		},
+		"layout": {
+			"label": "Layout",
+			"prop": "variant_layout",
+			"default": "default",
+			"options": {
+				"default": {
+					"label": "Plaque at the start"
+				},
+				"plaque-end": {
+					"label": "Plaque at the end"
+				}
+			}
+		},
+		"stance": {
+			"label": "Stance",
+			"prop": "variant_stance",
+			"default": "standing",
+			"options": {
+				"standing": {
+					"label": "Standing on the photograph"
+				},
+				"column": {
+					"label": "Full-height column"
+				},
+				"band": {
+					"label": "Low and wide, along the foot"
+				},
+				"statement": {
+					"label": "Heading above the photograph"
+				},
+				"doors": {
+					"label": "Routes as large panels on the deep ground"
+				},
+				"laid": {
+					"label": "One picture laid across the page, routes along its foot"
+				}
+			}
+		}
+	},
+	"shownWhen": {
+		"primaryLabel": {
+			"has": [
+				"primaryLink"
+			]
+		},
+		"secondaryLabel": {
+			"has": [
+				"secondaryLink"
+			]
+		}
+	}
+}

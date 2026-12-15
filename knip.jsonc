@@ -27,6 +27,8 @@
     "tests/e2e/design/*.{mjs,ts}",
     // Run by path through tsx from tests/e2e/no-themes.mjs, to write a data-only theme.
     "tests/e2e/fixtures/data-theme.ts",
+    // Run by path through tsx from tests/e2e/make-it-my-own.mjs, to write an app root with a reviewed theme.
+    "tests/e2e/fixtures/reviewed-theme.ts",
     // Run by path through tsx from tests/e2e/packaged.mjs, to write Foundation's published release as a theme file.
     "tests/e2e/fixtures/published-theme.ts",
     // Run by path through tsx from tests/e2e/gallery-catalogue.mjs, to write the large signed catalogue the gallery shares.

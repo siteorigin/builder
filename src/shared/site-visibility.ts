@@ -30,6 +30,11 @@ export const SITE_VISIBILITY_LABELS: Record<SiteVisibilityMode, string> = {
 export const HOLDING_TITLE_MAX = 120;
 export const HOLDING_MESSAGE_MAX = 600;
 
+/** A holding page title as it is stored: one line ('' restores the mode's default). */
+export const holdingTitleText = (title: string): string => title.replace(/\s+/g, ' ').trim();
+/** A holding page message as it is stored: its line breaks kept ('' restores the mode's default). */
+export const holdingMessageText = (message: string): string => message.replace(/\r\n?/g, '\n').trim();
+
 /** The modes that show a page of their own in the site's place: the holding page, or the lock page. */
 export type ShownPageMode = HoldingMode | 'password';
 

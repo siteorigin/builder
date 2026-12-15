@@ -21,6 +21,12 @@ export interface RichSpan {
   em?: boolean;
   /** Code within a line (`<code>`): kept only in collection entries' text. */
   code?: boolean;
+  /**
+   * The ID the words from here on render, which a link to this place in the text names (#6187): a footnote's, or the
+   * number that leads to it. Kept only in collection entries' text. Like a heading's (RichTextBlock.id), one text gives
+   * an ID to one place at most.
+   */
+  id?: string;
   link?: LinkValue;
 }
 /**
@@ -41,7 +47,7 @@ export interface RichTextBlock {
   id?: string;
 }
 
-/** The IDs a heading in rich text can render: as a node's anchor (see engine/upsert.ts). */
+/** The IDs a heading, or a place within a line, can render in rich text: as a node's anchor (see engine/upsert.ts). */
 export const HEADING_ID_RE = /^[A-Za-z][\w-]{0,60}$/;
 const HEADINGS: readonly string[] = ['h2', 'h3', 'h4'];
 /** Whether a block of `type` can render an ID (see RichTextBlock.id). */
@@ -49,6 +55,47 @@ export const takesHeadingId = (type: string): boolean => HEADINGS.includes(type)
 /** The ID a block of rich text renders (see RichTextBlock.id), or undefined. */
 export const blockId = (b: RichBlock): string | undefined =>
   takesHeadingId(b.type) && typeof (b as RichTextBlock).id === 'string' ? (b as RichTextBlock).id : undefined;
+
+/** The ID a run of words renders (see RichSpan.id), or undefined. */
+const placeId = (s: RichSpan): string | undefined => (typeof s.id === 'string' && HEADING_ID_RE.test(s.id) ? s.id : undefined);
+/**
+ * The ID a place keeps from a page elsewhere (an article a source syncs, #6187): the one it had, where a link here can
+ * name it. Any other (one that begins with a digit, as Ghost gives "2026 plans", a long heading's, one in another
+ * script) becomes one made from it, the same each time, so a link to the old one is known to go there too.
+ */
+export function localPlaceId(id: string): string | undefined {
+  if (!id || /\s/.test(id) || id.length > 2000) return undefined;
+  if (HEADING_ID_RE.test(id)) return id;
+  if (/^\d/.test(id) && HEADING_ID_RE.test(`s-${id}`)) return `s-${id}`;
+  // FNV-1a: what tells apart two IDs whose letters a short one cannot keep.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 0x01000193) >>> 0;
+  const words = id.replace(/[^\w-]+/g, '-').replace(/^[^A-Za-z]+/, '');
+  return `${words.slice(0, 50).replace(/-+$/, '') || 's'}-${hash.toString(36)}`;
+}
+
+/** A place in a text that a link can go to: the ID it renders, and the words there. */
+export interface TextPlace {
+  id: string;
+  words: string;
+  /** Whether it is a heading, rather than a place within a line. */
+  heading: boolean;
+}
+/** Every place in a text that a link can go to, its headings and its places within a line, in reading order. */
+export function textPlaces(blocks: unknown): TextPlace[] {
+  const out: TextPlace[] = [];
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (!isRichBlock(b)) continue;
+    const own = blockId(b);
+    if (own) out.push({ id: own, words: oneLine(spansText((b as RichTextBlock).spans)), heading: true });
+    for (const run of spanRuns(b))
+      (Array.isArray(run) ? run : []).forEach((s, i) => {
+        const id = s && typeof s === 'object' ? placeId(s) : undefined;
+        if (id) out.push({ id, words: oneLine(spansText(run.slice(i))), heading: false });
+      });
+  }
+  return out;
+}
 
 export { codeLang };
 /** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
@@ -191,7 +238,9 @@ export function articleOnly(b: RichBlock): string | null {
   if (b.type === 'hr') return 'horizontal rules';
   if (isListBlock(b) && b.depth) return 'lists inside list items';
   // Damaged text (a hand edit) holds runs that are not lists of spans: none of them is code.
-  return spanRuns(b).some((run) => Array.isArray(run) && run.some((s) => !!s && typeof s === 'object' && s.code)) ? 'code' : null;
+  const holds = (what: (s: RichSpan) => unknown) =>
+    spanRuns(b).some((run) => Array.isArray(run) && run.some((s) => !!s && typeof s === 'object' && what(s)));
+  return holds((s) => s.code) ? 'code' : holds((s) => s.id) ? 'places within a line for links to go to' : null;
 }
 
 /** Text of a picture's description or caption as a page shows it: one line, spaces collapsed. */
@@ -202,12 +251,12 @@ const oneLine = (v: unknown) =>
 
 /**
  * Rich text as text outside an article keeps it (a custom field's): a section heading a heading of the next level, a
- * picture and a rule left out, code its words, a block of code a paragraph of its lines, a table a paragraph a row (its
+ * picture and a rule left out, code and a place links go to their words, a block of code a paragraph of its lines, a table a paragraph a row (its
  * cells parted by " · "), and lists inside lists their outer list's items. With `keepSectionHeadings`, a section heading
  * stays one (plain words), for a caller that gives each its own section (#2773).
  */
 export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = false }: { keepSectionHeadings?: boolean } = {}): RichText {
-  const plain = (run: RichSpan[]) => run.map(({ code: _code, ...s }) => s);
+  const plain = (run: RichSpan[]) => run.map(({ code: _code, id: _id, ...s }) => s);
   const out: RichBlock[] = [];
   /** The kind of the list at the top that lists inside its items join. */
   let top: RichListType | null = null;
@@ -234,50 +283,77 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
 // Canonical spans
 // ---------------------------------------------------------------------------
 
+// The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
+const sameLink = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Spans in runs of one link each: neighbours with the same link are one link, however they are marked, so it is written
+ * as one. Spans with no link are each a run of their own.
+ */
+export function linkRuns<S extends { link?: unknown }>(spans: S[]): Array<{ link: S['link']; spans: S[] }> {
+  const out: Array<{ link: S['link']; spans: S[] }> = [];
+  for (const s of spans) {
+    const last = out[out.length - 1];
+    if (last?.link && s?.link && sameLink(last.link, s.link)) last.spans.push(s);
+    else out.push({ link: s.link, spans: [s] });
+  }
+  return out;
+}
+
 const sameMarks = (a: RichSpan, b: RichSpan) =>
-  !!a.strong === !!b.strong &&
-  !!a.em === !!b.em &&
-  !!a.code === !!b.code &&
-  // The same link, as every run inside one anchor has, is never written out to be compared: its address may be long.
-  (a.link === b.link || JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null));
+  !!a.strong === !!b.strong && !!a.em === !!b.em && !!a.code === !!b.code && sameLink(a.link, b.link);
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };
   if (from.strong) out.strong = true;
   if (from.em) out.em = true;
   if (from.code) out.code = true;
+  if (from.id) out.id = from.id;
   if (from.link) out.link = from.link;
   return out;
 }
 
 /**
  * One canonical run of spans: whitespace collapsed the way a page shows it, spaces and line breaks moved outside
- * marks and links, neighbours with the same marks merged, and nothing empty. Equal content always has equal spans.
+ * marks, and outside a link at its two ends (those between its words stay its own, so it stays one link), neighbours with the same marks merged, and nothing empty. Equal content always has equal spans.
  *
  * A line feed is a line break inside the block (Shift+Enter; `<br>` on the page). Breaks are kept where they are,
  * at the start and end of a block too, so the page shows exactly the lines the writer typed; spaces next to one are
  * dropped, as a page drops them. A run with no words, only spaces and breaks, is empty.
+ *
+ * A place links go to (RichSpan.id) begins a span of its own, at its first word: one an empty span holds is the next
+ * words'.
  */
 export function cleanSpans(spans: RichSpan[]): RichSpan[] {
   const mergeInto = (out: RichSpan[], p: RichSpan) => {
     const last = out[out.length - 1];
-    if (last && sameMarks(last, p)) last.text += p.text;
+    if (last && !p.id && sameMarks(last, p)) last.text += p.text;
     else out.push(span(p.text, p));
   };
   // Neighbours with the same marks first, so a break typed inside bold words (`<strong>a<br>b</strong>`) stays in them.
   const runs: RichSpan[] = [];
+  /** The place whose words are still to come. */
+  let place: string | undefined;
   for (const s of spans) {
     if (!s || typeof s !== 'object') continue;
     // Only what HTML itself collapses: a non-breaking space ("10 kg") is deliberate. Code within a line is one line.
     const text = String(s.text ?? '')
       .replace(/\r\n/g, '\n')
       .replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
-    if (text) mergeInto(runs, { ...s, text });
+    place = placeId(s) ?? place;
+    if (!text) continue;
+    if (place === undefined || !/[^ \n]/.test(text)) mergeInto(runs, { ...s, id: undefined, text });
+    else {
+      const at = text.search(/[^ \n]/);
+      if (at) mergeInto(runs, { ...s, id: undefined, text: text.slice(0, at) });
+      mergeInto(runs, { ...s, id: place, text: text.slice(at) });
+      place = undefined;
+    }
   }
-  const merged: RichSpan[] = [];
+  const pieces: RichSpan[] = [];
   for (const r of runs) {
     if (!r.strong && !r.em && !r.code && !r.link) {
-      mergeInto(merged, r);
+      pieces.push(r);
       continue;
     }
     // The spaces and breaks at either end, found with one scan from each end (a run of breaks stays linear).
@@ -286,10 +362,18 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
     let b = t.length;
     while (a < b && (t[a] === ' ' || t[a] === '\n')) a++;
     while (b > a && (t[b - 1] === ' ' || t[b - 1] === '\n')) b--;
-    if (a) mergeInto(merged, { text: t.slice(0, a) });
-    if (b > a) mergeInto(merged, span(t.slice(a, b), r));
-    if (b < t.length) mergeInto(merged, { text: t.slice(b) });
+    if (a) pieces.push(span(t.slice(0, a), { link: r.link }));
+    if (b > a) pieces.push(span(t.slice(a, b), r));
+    if (b < t.length) pieces.push(span(t.slice(b), { link: r.link }));
   }
+  const blank = (s: RichSpan) => /^[ \n]*$/.test(s.text);
+  for (const { link, spans: run } of linkRuns(pieces)) {
+    if (!link) continue;
+    for (let i = 0; i < run.length && blank(run[i]); i++) delete run[i].link;
+    for (let i = run.length - 1; i >= 0 && blank(run[i]); i--) delete run[i].link;
+  }
+  const merged: RichSpan[] = [];
+  for (const p of pieces) mergeInto(merged, p);
   if (!merged.some((s) => /[^ \n]/.test(s.text))) return [];
   // A space is never doubled across a mark boundary or kept beside a break, and a run neither starts nor ends with one.
   for (let i = 0; i < merged.length; i++) {
@@ -341,10 +425,10 @@ function most(ns: readonly number[]): number {
 /** Far past what a table holds: a damaged one is cut here rather than padded out without end (normalizeRichText refuses one too big). */
 const TABLE_SAFETY_CELLS = 200_000;
 
-/** A table's rows as it keeps them: every cell's run canonical, and every row as wide as the widest. Null when it holds no words. */
-function cleanTable(b: RichTableBlock): RichTableBlock | null {
+/** A table's rows as it keeps them: every cell's run canonical (`clean`), and every row as wide as the widest. Null when it holds no words. */
+function cleanTable(b: RichTableBlock, clean: (run: RichSpan[]) => RichSpan[]): RichTableBlock | null {
   const all = (Array.isArray(b.rows) ? b.rows : []).map((r) =>
-    (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : []))
+    (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? clean(c) : []))
   );
   // Empty rows at the end of a table show nothing; one between rows is a row.
   while (all.length && !all[all.length - 1].some((c) => c.length)) all.pop();
@@ -392,8 +476,24 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     if (!!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))) ahead = n;
   }
   const numbers = new ListNumbers();
-  /** The IDs the text's headings have so far (see RichTextBlock.id). */
+  /** The IDs the text's headings and the places within its lines have so far (see RichTextBlock.id, RichSpan.id). */
   const ids = new Set<string>();
+  /** A run's canonical spans without the IDs the text already has. */
+  const once = (spans: RichSpan[]): RichSpan[] => {
+    if (!spans.some((s) => s.id)) return spans;
+    let twice = false;
+    const kept = spans.map((s) => {
+      if (!s.id) return s;
+      if (ids.has(s.id)) {
+        twice = true;
+        return { ...s, id: undefined };
+      }
+      ids.add(s.id);
+      return s;
+    });
+    return twice ? cleanSpans(kept) : spans;
+  };
+  const clean = (run: RichSpan[]) => once(cleanSpans(run));
   /** Where a list left with no items began: the items that go on from it begin there. */
   let began: { depth: number; start: number } | null = null;
   for (let k = 0; k < blocks.length; k++) {
@@ -403,7 +503,7 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     if (isRuleBlock(b)) {
       out.push({ type: 'hr' });
     } else if (isTableBlock(b)) {
-      const t = cleanTable(b);
+      const t = cleanTable(b, clean);
       if (t) out.push(t);
     } else if (b.type === 'pre') {
       const text = codeText((Array.isArray(b.spans) ? b.spans : []).map((s) => String(s?.text ?? '')).join(''));
@@ -419,7 +519,7 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     } else if (isListBlock(b)) {
       // At most one level below the list before it, and at the top after anything that is not a list.
       const depth = Math.min(Math.max(0, Math.floor(Number(b.depth) || 0)), listDepth(out[out.length - 1]) + 1, MAX_LIST_DEPTH);
-      const cleaned = b.items.map((it) => (Array.isArray(it) ? cleanSpans(it) : []));
+      const cleaned = b.items.map((it) => (Array.isArray(it) ? clean(it) : []));
       // The last item holds the list that follows one level down, words or not.
       const next = following[k] as RichBlock | undefined;
       const holds = !!next && isListBlock(next) && Math.floor(Number(next.depth) || 0) > depth;
@@ -437,12 +537,12 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       out.push(list);
       continue;
     } else {
-      const spans = cleanSpans(b.spans);
       // A heading keeps its ID, but only the first of two with the same one does (#6258): one ID names one place.
       const id = takesHeadingId(b.type) && typeof b.id === 'string' && HEADING_ID_RE.test(b.id) && !ids.has(b.id) ? b.id : undefined;
+      const spans = cleanSpans(b.spans);
       if (spans.length) {
         if (id) ids.add(id);
-        out.push({ type: b.type, spans, ...(id ? { id } : {}) });
+        out.push({ type: b.type, spans: once(spans), ...(id ? { id } : {}) });
       }
     }
     // A block that shows nothing parts no lists.
@@ -587,8 +687,8 @@ export function linkFromTarget(
   // An index has no sections to jump to: an address with one is not the index's.
   const index = anchor ? undefined : Object.keys(indexes).find((id) => indexes[id].toLowerCase() === wanted.toLowerCase());
   if (index) return { type: 'collection', target: index, ...tab };
-  // An entry's page or a term's archive, neither with sections either. Only an entry's link keeps a query.
-  if (anchor) return null;
+  // An entry's page, at a place in it when the address names one (#6187), or a term's archive, which has none. Only an
+  // entry's link keeps a query.
   const q = path.indexOf('?');
   const at =
     q < 0
@@ -600,12 +700,12 @@ export function linkFromTarget(
   const found = Object.hasOwn(routes, at.toLowerCase()) ? routes[at.toLowerCase()] : undefined;
   if (!found) {
     // A page of the storefront, read back by its address while the site has one (see linkRoutes).
-    const to = q < 0 && Object.hasOwn(routes, STOREFRONT_LINK_PREFIX) ? storefrontTarget(at) : null;
+    const to = q < 0 && !anchor && Object.hasOwn(routes, STOREFRONT_LINK_PREFIX) ? storefrontTarget(at) : null;
     return to ? { type: 'storefront', target: to, ...tab } : null;
   }
-  if (found.type !== 'entry') return q < 0 ? { ...found, ...tab } : null;
+  if (found.type !== 'entry') return q < 0 && !anchor ? { ...found, ...tab } : null;
   const query = q < 0 ? '' : linkQuery(path.slice(q));
-  return query.length > MAX_LINK_QUERY ? null : { type: 'entry', target: found.target, ...(query ? { query } : {}), ...tab };
+  return query.length > MAX_LINK_QUERY ? null : { type: 'entry', target: found.target, ...anchored, ...(query ? { query } : {}), ...tab };
 }
 
 /** How a link reads as text: pages by their route, which stays readable and maps back to the same page ID. */
@@ -624,7 +724,7 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
     case 'anchor':
       return `#${link.target}`;
     case 'entry':
-      return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
+      return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}${link.anchor ? `#${link.anchor}` : ''}`;
     case 'collection':
       return `${COLLECTION_LINK_PREFIX}${link.target}${link.term ? `/${link.term.taxonomy}/${link.term.id}` : link.authorId ? `/${AUTHOR_LINK_FOLDER}/${link.authorId}` : ''}`;
     case 'storefront':
@@ -648,14 +748,17 @@ export const linkQuery = (query: string): string =>
   query.length > 1 ? query.replace(/[^!$-;=?-[\]_a-z~]/gu, (c) => encodeURIComponent(/\p{Surrogate}/u.test(c) ? '\uFFFD' : c)) : '';
 
 /**
- * What follows "entry:" in the text form: the entry's ID, then the link's query when it has one. With a "#" it is left
- * whole, so it names no entry: an entry has no sections to go to.
+ * What follows "entry:" in the text form: the entry's ID, then the link's query and the place in its text the link goes
+ * to (#6187), when it has them. With a "#" that names no place it is left whole, so it names no entry.
  */
-export function entryTarget(text: string): { target: string; query?: string } {
-  const at = text.indexOf('?');
-  if (at < 0 || text.includes('#')) return { target: text };
-  const query = linkQuery(text.slice(at));
-  return { target: text.slice(0, at), ...(query ? { query } : {}) };
+export function entryTarget(text: string): { target: string; anchor?: string; query?: string } {
+  const hash = text.indexOf('#');
+  const anchor = hash < 0 ? '' : text.slice(hash + 1);
+  if (hash >= 0 && !ANCHOR_RE.test(anchor)) return { target: text };
+  const whole = hash < 0 ? text : text.slice(0, hash);
+  const at = whole.indexOf('?');
+  const query = at < 0 ? '' : linkQuery(whole.slice(at));
+  return { target: at < 0 ? whole : whole.slice(0, at), ...(anchor ? { anchor } : {}), ...(query ? { query } : {}) };
 }
 
 /** How a link to a collection's index is written as text: `collection:` and the collection's ID, which never changes. */
@@ -761,6 +864,11 @@ export interface ParseOptions {
 }
 
 const ESCAPABLE = '\\*[]#>+-.)`';
+/**
+ * A place within a line that links go to, as an article's text form writes it: its ID before its words, `{#fn-1}The
+ * survey…` (#6187). Words that would read as one keep their `#` literal (see escapeInline).
+ */
+const PLACE_TEXT = /\{#([A-Za-z][\w-]{0,60})\}(?=[^ \t\r\n])/y;
 /** `\|` reads as nothing: it separates two marked runs that touch, and at a line's start means "a plain paragraph". */
 const SEPARATOR = '\\|';
 const MAX_MARK_DEPTH = 4;
@@ -839,12 +947,31 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
   // A run with no closer from here has none from anywhere later, so hostile input stays linear.
   const unclosed = new Set<number>();
   let buf = '';
+  /** A place links go to, in an article, whose words are still to come (PLACE_TEXT). */
+  let place: string | undefined;
+  const put = (spans: RichSpan[]) => {
+    if (place !== undefined && spans.length) {
+      out.push({ text: '', id: place });
+      place = undefined;
+    }
+    for (const s of spans) out.push(s);
+  };
   const flush = () => {
-    if (buf) out.push(span(buf, marks));
+    if (buf) put([span(buf, marks)]);
     buf = '';
   };
   for (let i = 0; i < text.length;) {
     const c = text[i];
+    if (c === '{' && escapes && opts.articles) {
+      PLACE_TEXT.lastIndex = i;
+      const m = PLACE_TEXT.exec(text);
+      if (m) {
+        flush();
+        place = m[1];
+        i += m[0].length;
+        continue;
+      }
+    }
     if (escapes && !opts.cell && c === '\\' && text[i + 1] === '|') {
       i += 2;
       continue;
@@ -881,7 +1008,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       let code = opts.cell ? text.slice(end, close).replace(/\\\|/g, '|') : text.slice(end, close);
       // One space each side pads code that starts or ends with a backtick.
       if (code.length > 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim()) code = code.slice(1, -1);
-      out.push(span(code, { ...marks, code: true }));
+      put([span(code, { ...marks, code: true })]);
       i = close + run;
       continue;
     }
@@ -904,7 +1031,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       }
       flush();
       const inner = { ...marks, ...(run >= 2 ? { strong: true } : {}), ...(run !== 2 ? { em: true } : {}) };
-      out.push(...parseInline(text.slice(end, close), inner, opts, depth + 1));
+      put(parseInline(text.slice(end, close), inner, opts, depth + 1));
       i = close + run;
       continue;
     }
@@ -918,7 +1045,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       if (m && link) {
         flush();
         const end = i + m[0].length;
-        out.push(...parseInline(m[1], { ...marks, link }, opts, depth + 1));
+        put(parseInline(m[1], { ...marks, link }, opts, depth + 1));
         i = end;
         continue;
       }
@@ -1293,7 +1420,7 @@ export function richTextToPlain(blocks: RichText): string {
 
 /** A line break inside a block ends its line with a backslash, and the block goes on in the next line. In a table's cell it is `<br>`, and a pipe is escaped. */
 function escapeInline(text: string, cell = false): string {
-  const marks = text.replace(/[\\*[\]`]/g, '\\$&');
+  const marks = text.replace(/[\\*[\]`]/g, '\\$&').replace(/\{#(?=[A-Za-z][\w-]{0,60}\}(?:$|[^ \t\r\n]))/g, '{\\#');
   return cell ? marks.replace(/\|/g, '\\|').replace(/<br>/g, '\\<br>').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
 }
 
@@ -1332,16 +1459,33 @@ function codeToMarkdown(text: string, cell: boolean): string {
 export const targetToMarkdown = (target: string) => (/[()\s]/.test(target) ? `<${target}>` : target);
 
 function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): string {
-  const marked = (s: RichSpan | undefined) => !!s && !s.link && !!(s.strong || s.em);
-  return spans
-    .map((s, i) => {
-      const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = `${mark}${s.code ? codeToMarkdown(s.text, cell) : escapeInline(s.text, cell)}${mark}`;
-      // In a table's cell `\|` is a pipe, so marked runs that touch there are written with nothing between them.
-      const gap = !cell && marked(s) && marked(spans[i - 1]) ? SEPARATOR : '';
-      if (!s.link) return gap + body;
-      const target = linkToTarget(s.link, pages);
-      return `[${body}](${targetToMarkdown(target)}${linkTitle(s.link.newTab, linkRels(s.link), linkCount(s.link))})`;
+  const marked = (s: RichSpan | undefined) => !!s && !!(s.strong || s.em);
+  const written = spans.map((s, i) => {
+    const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
+    const body = `${mark}${s.code ? codeToMarkdown(s.text, cell) : escapeInline(s.text, cell)}${mark}`;
+    // In a table's cell `\|` is a pipe, so marked runs that touch there are written with nothing between them.
+    const prev = spans[i - 1];
+    // Marked runs of one link touch inside its words, as unlinked ones do.
+    const gap = !cell && marked(s) && marked(prev) && sameLink(s.link, prev.link) ? SEPARATOR : '';
+    return `${gap}${s.id ? `{#${s.id}}` : ''}${body}`;
+  });
+  let i = 0;
+  // Code holding a bracket would end a label it is in, so it is written as a link of its own, apart from the words beside it.
+  const unlabelled = (s: RichSpan) => !!s.code && /[[\]]/.test(s.text);
+  return linkRuns(spans)
+    .flatMap(({ link, spans: run }) => {
+      const parts = [{ link, spans: [run[0]] }];
+      for (let k = 1; k < run.length; k++) {
+        if (unlabelled(run[k - 1]) || unlabelled(run[k])) parts.push({ link, spans: [run[k]] });
+        else parts[parts.length - 1].spans.push(run[k]);
+      }
+      return parts;
+    })
+    .map(({ link, spans: run }) => {
+      const body = written.slice(i, (i += run.length)).join('');
+      if (!link) return body;
+      const target = linkToTarget(link, pages);
+      return `[${body}](${targetToMarkdown(target)}${linkTitle(link.newTab, linkRels(link), linkCount(link))})`;
     })
     .join('');
 }

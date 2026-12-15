@@ -14,6 +14,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import type { EditOperation } from '@shared/ops';
+import { applyOperations } from '@pipeline/apply';
 // The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/panels/SiteSettings.tsx?raw';
 import '../../src/renderer/src/panels/SiteDetails.tsx?raw';
@@ -221,6 +223,84 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     page.evaluate(
       "window.calls.flatMap((c) => c.operations ?? []).filter((o) => o.type === 'site.update').map((o) => o.language)"
     ) as Promise<string[]>;
+
+  it('names the page that keeps the old opening hours as the last of them is cleared, and until it is put right (#6528)', async () => {
+    const note = 'By appointment only. Email before coming to the studio.';
+    const site = (identity: Record<string, unknown>) => ({ type: 'site.update', identity }) as EditOperation;
+    let state = applyOperations(createStarterState('business', 'Fold & Field', false), [
+      site({ kind: 'LocalBusiness', hoursNote: note })
+    ]).state;
+    let revision = 10;
+    const show = () =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, revision: ${++revision}, state: ${JSON.stringify(state)} } }))`
+      );
+    /** Saves what the panel sends, as the project would, once there is something new. */
+    let done = 0;
+    const sent = () => page.evaluate('window.calls.flatMap((c) => c.operations ?? [])') as Promise<EditOperation[]>;
+    const land = async () => {
+      await expect.poll(async () => (await sent()).length).toBeGreaterThan(done);
+      const all = await sent();
+      state = applyOperations(state, all.slice(done)).state;
+      done = all.length;
+      await show();
+    };
+    await show();
+    await page.evaluate("window.open('identity')");
+    await landed('site-identity-kind');
+    const warning = page.locator('.ssv-card .field-warning');
+    const noteField = page.locator('#site-identity-hours-note');
+    expect(await warning.count()).toBe(0);
+
+    // Said while the field is empty and nothing is saved; Escape puts the note back and takes it away.
+    await noteField.fill('');
+    await expect
+      .poll(() => warning.allTextContents())
+      .toEqual([expect.stringMatching(/^“Contact” will go on saying “By appointment only/)]);
+    await noteField.press('Escape');
+    await expect.poll(() => warning.count()).toBe(0);
+    expect(await noteField.inputValue()).toBe(note);
+    expect(await sent()).toEqual([]);
+
+    await noteField.fill('');
+    await noteField.press('Tab');
+    await land();
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“Contact” still says “By appointment only/)]);
+
+    // Still said once the new hours are saved, which Contact doesn't show.
+    const hours = page.locator('#site-identity-hours');
+    await hours.fill('Mon-Fri 9am-5pm');
+    await hours.press('Tab');
+    await land();
+    await expect
+      .poll(() => warning.allTextContents())
+      .toEqual([expect.stringContaining('Change that text to “Monday to Friday, 9am – 5pm” there')]);
+
+    // The periods cleared and then the note, emptied before the first save lands: warned of as it does, and after both.
+    state = applyOperations(createStarterState('business', 'Fold & Field', false), [
+      site({ kind: 'LocalBusiness', openingHours: ['Tu-Sa 10:00-16:00'], hoursNote: note })
+    ]).state;
+    await page.evaluate('window.__store.setState({ clearedHours: null })');
+    await show();
+    await expect.poll(() => warning.count()).toBe(0);
+    await hours.fill('');
+    await hours.press('Tab');
+    await noteField.fill('');
+    expect(await warning.count()).toBe(0);
+    await land();
+    await expect
+      .poll(() => warning.allTextContents())
+      .toEqual([expect.stringMatching(/^“Contact” will go on saying “By appointment only/)]);
+    await noteField.press('Tab');
+    await land();
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringMatching(/^“Contact” still says “By appointment only/)]);
+
+    // Another kind of publisher has no hours fields: said beside Published by.
+    await page.locator('#site-identity-kind').selectOption('Organization');
+    await land();
+    await expect.poll(() => hours.count()).toBe(0);
+    await expect.poll(() => warning.allTextContents()).toEqual([expect.stringContaining('Edit the text there if it is out of date.')]);
+  });
 
   it('shows the site’s language by name in a searchable list, and takes a code that is not on it (#4943)', async () => {
     await page.evaluate("window.open('language')");

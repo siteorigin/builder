@@ -20,6 +20,7 @@ import type {
   PostReadProgressEvent
 } from '@shared/api';
 import { oldTypeBase } from '@shared/api';
+import { archiveFolderProblem, oldArchiveFolder } from '@shared/redirects';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
@@ -27,17 +28,44 @@ import { api, getState, openPage, setState, toast, undoAction, useStore } from '
 import { openSiteSettings } from '../lib/site-settings';
 import { contentMode } from '../lib/content-mode';
 import { Facts, Modal, Spinner } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
 import { Disclosure } from '../components/Disclosure';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
 import { detailsSwitchLabel, heldDraftsSentence, namesTerms } from '../lib/post-import-summary';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
+import { CustomFieldList, CustomFieldSampleTable } from './PostImportFields';
+import { keepable, PostImportRedirections } from './PostImportRedirections';
 import './ImportReview.css';
 import { absentTypes, absentTypesAdvice, absentTypesSaid, isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
+import {
+  approved,
+  commentedItems,
+  COMMENT_SERVICE_NOTE,
+  commentsCounted,
+  threadAddress,
+  threadItems,
+  threadLine,
+  type CommentedItem
+} from '@shared/post-import-comments';
+import { languageKey } from '@shared/languages';
 import { languageName } from '../lib/language-name';
+import {
+  chooseMenuPlace,
+  languagePlaceName,
+  menuChoices,
+  menuFits,
+  menuLanguagesFor,
+  menuPartAt,
+  menusImportedSaid,
+  placeMenus,
+  siteShellMark,
+  startLanguage,
+  type MenuPart,
+  type MenuPlace,
+  type MenuPlaces
+} from '../lib/import-menus';
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
@@ -86,26 +114,24 @@ const sentBases = (p: PostImportPreview, bases: TypeBaseChoices, types: string[]
 /** The bases confirmed in `bases`, by type, as Update review sends them. */
 const confirmedBases = (bases: TypeBaseChoices) =>
   Object.fromEntries(Object.entries(bases).flatMap(([type, b]) => (b.on && oldTypeBase(b.value) ? [[type, oldTypeBase(b.value)!]] : [])));
+/**
+ * The folders offered for the groupings whose archives' place on the old site its source doesn't say (#6198), by the
+ * taxonomy's key: as the review has each, given (`on`) or not, one it refused too.
+ */
+type ArchiveFolderChoices = Record<string, { on: boolean; value: string }>;
+const archiveFoldersOf = (p: PostImportPreview): ArchiveFolderChoices =>
+  Object.fromEntries((p.archiveFolders ?? []).map((f) => [f.taxonomy, { on: f.confirmed || !!f.problem, value: f.folder }]));
+/** Whether `folders` ask for other than review `p` has: a folder given or not, or another one given. */
+const archiveFoldersChanged = (p: PostImportPreview, folders: ArchiveFolderChoices) =>
+  Object.entries(archiveFoldersOf(p)).some(([key, was]) => {
+    const now = folders[key];
+    return !!now && (now.on !== was.on || (now.on && oldArchiveFolder(now.value) !== was.value));
+  });
+/** The folders given in `folders`, by the taxonomy's key, as Update review sends them. */
+const givenFolders = (folders: ArchiveFolderChoices) =>
+  Object.fromEntries(Object.entries(folders).flatMap(([key, f]) => (f.on ? [[key, oldArchiveFolder(f.value)]] : [])));
 /** `keys` in the order the review lists its custom fields. */
 const orderedFields = (p: PostImportPreview, keys: string[]) => (p.customFields ?? []).map((f) => f.key).filter((k) => keys.includes(k));
-/** What each kind of custom field holds, as the review names it. */
-const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
-  string: 'Text',
-  number: 'Number',
-  boolean: 'Yes or no',
-  date: 'Date',
-  link: 'Link',
-  enum: 'Choice'
-};
-/** What a list of each kind of custom field holds (#6204), as the review names it. */
-const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
-  string: 'List of text',
-  number: 'List of numbers',
-  boolean: 'List of yes or no',
-  date: 'List of dates',
-  link: 'List of links',
-  enum: 'List of choices'
-};
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
 const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
   string: 'text',
@@ -155,15 +181,22 @@ const needsCheck = (p: PostImportPreviewPost) => !!(p.draftReason || p.wantedSlu
 /** The old addresses a post keeps: the one the old site gave it, or those its settings give. */
 const oldOf = (p: PostImportPreviewPost) => [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])];
 
-type MenuPart = 'header' | 'footer';
-
-/** What putting a WordPress menu in a part of the site does (#3706), or leaving it out, said before it is chosen. */
-function menuNote(m: PostImportMenu, part: MenuPart | 'none'): string {
-  if (part === 'none') return 'The site’s own menu stays as it is.';
-  const offer = m[part];
+/**
+ * What putting a WordPress menu in a part of the site does (#3706), in every language without its own version of it or on
+ * one language's pages alone (#6312), or leaving it out, said before it is chosen.
+ */
+function menuNote(m: PostImportMenu, at: MenuPlace | 'none'): string {
+  if (at === 'none') return 'The site’s own menu stays as it is.';
+  const offer = menuPartAt(m, at);
   if ('refused' in offer) return offer.refused;
+  const { part, language } = at;
   const where = part === 'header' ? 'header menu’s' : 'footer’s';
-  const said = [`Its ${plural(offer.links, 'link replaces', 'links replace')} the ${where} links.`];
+  const name = language && languageName(language);
+  const said = [
+    offer.creates
+      ? `${name} pages get a ${part} of their own, a copy of the one they would show, with this menu’s ${plural(offer.links, 'link', 'links')} in it.`
+      : `Its ${plural(offer.links, 'link replaces', 'links replace')} the ${name ? `${name} ` : ''}${where} links.`
+  ];
   if (offer.flattened)
     said.push(
       part === 'header'
@@ -173,18 +206,6 @@ function menuNote(m: PostImportMenu, part: MenuPart | 'none'): string {
   if (offer.shortened) said.push(`${plural(offer.shortened, 'label is', 'labels are')} shortened to fit.`);
   if (offer.ownOrder) said.push('The header menus then keep their own order, in every language, rather than following Pages.');
   return said.join(' ');
-}
-
-/** What became of the WordPress menus chosen (#3706): "The header menu is now “Main menu”." Empty when none was. */
-function wpMenusSaid(r: Pick<PostImportResult, 'menus'>): string {
-  const { header, footer } = r.menus ?? {};
-  const said = [
-    header !== undefined && `the header menu is now “${header}”`,
-    footer !== undefined && `the footer links are now “${footer}”`
-  ]
-    .filter(Boolean)
-    .join(', and ');
-  return said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.` : '';
 }
 
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
@@ -774,6 +795,39 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
   );
 }
 
+/** The posts and pages whose readers' comments stay on the old site (#6284), and what a comment service does for them. */
+function ReaderComments({ items }: { items: CommentedItem[] }) {
+  const label = `${commentsCounted(items)} ${items.length === 1 && items[0].comments === 1 ? 'is' : 'are'} not imported`;
+  const list = (
+    <>
+      <p className="import-review-what">
+        {COMMENT_SERVICE_NOTE} Keep the old site, or a copy of it, until you have saved the conversations you want. This list is in the
+        import’s results too, for you to copy.
+      </p>
+      <ul className="import-names single" data-testid="post-import-comments-list">
+        {items.map((x, i) => (
+          <li key={i}>
+            <b>{x.title}</b>
+            {x.kind === 'page' ? ' (page)' : ''}: {approved(x.comments)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+  return items.length <= OLD_LINKS_SHOWN ? (
+    <section className="import-review-group" aria-labelledby="post-import-comments">
+      <ReviewHeading id="post-import-comments">{label}</ReviewHeading>
+      {list}
+    </section>
+  ) : (
+    <div id="post-import-comments">
+      <ReviewDisclosure className="import-review-group" summary={label}>
+        {list}
+      </ReviewDisclosure>
+    </div>
+  );
+}
+
 /** The old archive addresses that can't keep working, by why: every one of a collection without archives has one reason. */
 /**
  * What the review says of the later pages of the old posts page and archives an import keeps (#6286): each goes to the
@@ -851,6 +905,8 @@ export function PostImportReviewModal({
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   // And the pages already here kept as they are, by their IDs (#6213).
   const [keptPages, setKeptPages] = useState<ReadonlySet<string>>(() => new Set());
+  // The old site's redirects left out (#6157), by their rules' IDs: every other the review can keep is confirmed by Import.
+  const [redirectsLeft, setRedirectsLeft] = useState<ReadonlySet<string>>(() => new Set());
   // With pages (#6213) or posts (#6316) kept as they are, what the texts linking to them say of their becoming drafts,
   // as importing says.
   const preview = useMemo(() => {
@@ -869,6 +925,8 @@ export function PostImportReviewModal({
   const [fields, setFields] = useState(() => chosenFields(first));
   // The bases ticked for the custom post types a dump gave none for (#6154), which the review keeps once read again with them.
   const [bases, setBases] = useState(() => typeBasesOf(first));
+  // And the folders ticked for the site's own taxonomies' archives (#6198), the same way.
+  const [archiveFolders, setArchiveFolders] = useState(() => archiveFoldersOf(first));
   // Into a collection of records, the fields the import adds that its pages show (#6142), by meta key: none until ticked,
   // as importing a field is no consent to publish it. Sent when importing; a field the review doesn't add is left out.
   // Kept for the collection, and the custom type, they were ticked for alone: another's field of the same key starts unticked.
@@ -908,8 +966,14 @@ export function PostImportReviewModal({
   const basesChanged = typeBasesChanged(preview, sending);
   // A base ticked that is no path from the old site's address can't be confirmed.
   const basesInvalid = Object.values(sending).some((b) => b.on && !oldTypeBase(b.value));
+  const foldersChanged = archiveFoldersChanged(preview, archiveFolders);
+  // A folder ticked that no old address could be in can't be sent.
+  const foldersInvalid = (preview.archiveFolders ?? []).some(({ taxonomy }) => {
+    const f = archiveFolders[taxonomy];
+    return !!f?.on && !!archiveFolderProblem(oldArchiveFolder(f.value));
+  });
   // Any waits for Update review.
-  const choiceChanged = typesChanged || fieldsChanged || basesChanged;
+  const choiceChanged = typesChanged || fieldsChanged || basesChanged || foldersChanged;
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
   shown.current = preview.id;
@@ -919,7 +983,7 @@ export function PostImportReviewModal({
     return () => void (mounted.current = false);
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
-  const fieldsRef = useRef<HTMLSpanElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLSpanElement>(null);
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
@@ -951,6 +1015,9 @@ export function PostImportReviewModal({
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
   const fieldsApplied = useRef(false);
+  // Or for the folders of the old site's archives alone (#6198).
+  const archiveFoldersRef = useRef<HTMLSpanElement>(null);
+  const foldersApplied = useRef(false);
   // Where each page of its own came in, by its old address: kept when a choice puts it at that address instead, so
   // the way back still says what it costs.
   const landed = useRef(new Map<string, string>());
@@ -999,7 +1066,7 @@ export function PostImportReviewModal({
       at !== document.body &&
       !(at as HTMLInputElement).disabled &&
       !own?.contains(at) &&
-      !(was === 'types' && fieldsRef.current?.contains(at)) &&
+      !(was === 'types' && (fieldsRef.current?.contains(at) || archiveFoldersRef.current?.contains(at))) &&
       at !== typesApplyRef.current
     )
       return;
@@ -1040,8 +1107,17 @@ export function PostImportReviewModal({
       // Its choice gone from the new review, focus goes to the first choice that is left.
       return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
-    const boxes = (fieldsApplied.current ? fieldsRef.current : typesRef.current) ?? fieldsRef.current ?? typesRef.current;
-    (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
+    const boxes =
+      (foldersApplied.current ? archiveFoldersRef.current : fieldsApplied.current ? fieldsRef.current : typesRef.current) ??
+      fieldsRef.current ??
+      typesRef.current ??
+      archiveFoldersRef.current;
+    (
+      boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ??
+      boxes?.querySelector<HTMLInputElement>('input:enabled') ??
+      // The fields shown hide every box (#6151): to the field search, which shows them again.
+      (boxes && boxes === fieldsRef.current ? document.getElementById(`${preview.id}-fields-find`) : null)
+    )?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
@@ -1081,6 +1157,9 @@ export function PostImportReviewModal({
   // is: ticked, while either has room at its top level, where the link goes (#1882, #1931).
   const toHeader = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).footer);
+  const comingLanguage = preview.settings?.find((x) => x.key === 'language' && x.chosen)?.value;
+  const headerMark = useStore((s) => (s.snapshot ? siteShellMark(s.snapshot.state, 'header', comingLanguage) : ''));
+  const footerMark = useStore((s) => (s.snapshot ? siteShellMark(s.snapshot.state, 'footer', comingLanguage) : ''));
   const [toMenu, setToMenu] = useState(true);
   // The colors and fonts a website's stylesheets declare (#5513): offered, and applied only when ticked. A tick is for the
   // rows it was made on: a review read again with others offers them unticked, and Content mode leaves the design alone.
@@ -1102,8 +1181,9 @@ export function PostImportReviewModal({
   // to it as its version in that language, unless unticked, which reads the review again. Never in Content mode.
   const offersEditions = !!preview.editions?.collections.length && !inContentMode;
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
-  // location suggests until the author chooses, while it can go there. One menu goes in each part.
-  const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
+  // location suggests until the author chooses, while it can go there. One menu goes in each part, and one in each
+  // language's own version of it (#6312).
+  const [menuChoice, setMenuChoice] = useState<MenuPlaces>({});
   // The starter's sample content a project just made from this WordPress site can let go of with the import (#6130):
   // it goes unless the author keeps it.
   const [keepSamples, setKeepSamples] = useState(false);
@@ -1303,40 +1383,38 @@ export function PostImportReviewModal({
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
   const samples = chosen.starterContent ?? null;
+  // The old site's redirects ticked (#6157), as this way of importing offers them.
+  const toRedirect = keepable(chosen.redirections).filter((r) => !redirectsLeft.has(r.id));
   // Each menu as it comes: with its links to the old site's shop kept going there when ticked (#6177).
   const menus = (chosen.menus ?? []).map((m) =>
-    m.store && storeKept[m.id] ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer } : m
+    m.store && storeKept[m.id]
+      ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer, languages: m.store.languages }
+      : m
   );
-  const canGo = (m: PostImportMenu, part: MenuPart) => !('refused' in m[part]);
-  // Each part holds one menu: the one chosen for it, else the one its theme location suggests, if that part can take it.
-  const placed = new Map<string, MenuPart>();
-  const taken = new Set<MenuPart>();
-  for (const explicit of [true, false])
-    for (const m of menus) {
-      const want = explicit ? menuChoice[m.id] : menuChoice[m.id] === undefined ? m.suggested : undefined;
-      if (!want || want === 'none' || placed.has(m.id) || taken.has(want) || !canGo(m, want)) continue;
-      placed.set(m.id, want);
-      taken.add(want);
-    }
-  const menuPart = (m: PostImportMenu): MenuPart | 'none' => placed.get(m.id) ?? 'none';
+  // Each part holds one menu, and each language's own version of it one: the one chosen for it, else the one its theme
+  // location suggests, if it can go there.
+  const placed = placeMenus(menus, menuChoice);
+  const anyMenu = placed.size > 0;
+  const menuIn = (part: MenuPart, language = '') =>
+    menus.find((m) => {
+      const at = placed.get(m.id);
+      return at?.part === part && at.language === language;
+    });
+  // The languages a menu can be shown for alone (#6312): the same for every menu.
+  const menuLanguages = (menus[0]?.languages ?? []).map((l) => l.language);
   // The menus' links to post types the export has none of (#6203), by type.
   const absent = absentTypes(menus.flatMap((m) => m.items.map((it) => it.absentType)));
-  const headerMenu = menus.find((m) => menuPart(m) === 'header');
-  const footerMenu = menus.find((m) => menuPart(m) === 'footer');
+  // The menus shown in every language without its own.
+  const headerMenu = menuIn('header');
+  const footerMenu = menuIn('footer');
   // The chosen menus whose links to the old site's shop go there (#6177).
-  const storeLinksKept = [headerMenu, footerMenu].flatMap((m) => (m?.store && storeKept[m.id] ? [m.id] : []));
-  // A menu chosen for a part takes the place of the one there before, which is then left out.
-  const chooseMenu = (m: PostImportMenu, part: MenuPart | 'none') =>
-    setMenuChoice((was) => {
-      // Every other menu placed there, or chosen for it before (on the other way of importing, say), is left out.
-      const others =
-        part === 'none'
-          ? []
-          : [...menus.filter((o) => menuPart(o) === part).map((o) => o.id), ...Object.keys(was).filter((id) => was[id] === part)];
-      return { ...was, ...Object.fromEntries(others.filter((id) => id !== m.id).map((id) => [id, 'none'])), [m.id]: part };
-    });
+  const storeLinksKept = menus.flatMap((m) => (placed.has(m.id) && m.store && storeKept[m.id] ? [m.id] : []));
+  // A menu chosen for a place takes the place of the one there before, which is then left out.
+  const chooseMenu = (m: PostImportMenu, at: MenuPlace | 'none') => setMenuChoice((was) => chooseMenuPlace(was, placed, m.id, at));
   // The new blog's link goes only in a part no menu replaces: a chosen menu supersedes it there.
-  const offer = { header: toHeader && !headerMenu, footer: toFooter && !footerMenu };
+  // It joins the menu the site's own language shows, which may be one of that language alone (#6312).
+  const ownMenu = (part: MenuPart, mark: string) => menuIn(part, mark && menuLanguages.find((l) => languageKey(l) === languageKey(mark)));
+  const offer = { header: toHeader && !ownMenu('header', headerMark), footer: toFooter && !ownMenu('footer', footerMark) };
   const offersMenu = preview.collection.create && (offer.header || offer.footer);
   // The new posts' old addresses no one has confirmed (#6154): their custom types' bases are not known.
   const unverified = preview.redirectsUnverified ?? 0;
@@ -1352,6 +1430,23 @@ export function PostImportReviewModal({
   const drafts = fresh.filter((p) => p.draft).length;
   // Kept as drafts here for a reason, each said in its row: from WordPress, only those published on the old site (#3646).
   const heldBack = fresh.filter((p) => p.draft && (preview.kind === 'wordpress' ? p.wasLive : p.draftReason)).length;
+  const fromSource =
+    preview.kind === 'markdown' || preview.kind === 'static-site'
+      ? 'the folder'
+      : preview.kind === 'web-page'
+        ? 'the page'
+        : preview.dump
+          ? 'the database dump'
+          : preview.backup
+            ? 'the backup'
+            : 'the export';
+  // The posts and pages this way of importing brings whose readers' comments stay on the old site (#6284).
+  const commented = commentedItems(preview, {
+    post: (p) => !!updating && !p.unread && !isKept(p),
+    page: (p) => !!updating && !p.unread && !p.kept && !isPageKept(p)
+  });
+  // A database that doesn't say how many there are: said while anything that may have had some comes in.
+  const commentsUnknown = !!preview.readerComments?.unknown && n + updates + newPages.length + pageUpdates > 0;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
   // All that stops it is that its post types are still to be chosen (#6143): a choice offered, never told as a failure.
@@ -1371,21 +1466,14 @@ export function PostImportReviewModal({
   const relabels = (preview.customFields ?? []).filter((f) => f.chosen && f.relabel).length;
   const fieldChanges = convertedFields(preview).length + relabels;
   // Only the fields change: nothing else comes.
-  const fieldsOnly =
-    !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
+  const fieldsOnly = !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !anyMenu && !toStyles && fieldChanges > 0;
   // Every post and page is already here, and the posts are skipped, with no setting, menu or field change to bring
   // (#3706): importing would do nothing.
-  const nothing =
-    !blocked &&
-    !n &&
-    !updates &&
-    !pageUpdates &&
-    !newPages.length &&
-    !settingsOnly &&
-    !headerMenu &&
-    !footerMenu &&
-    !toStyles &&
-    !fieldChanges;
+  const bringsNone =
+    !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !anyMenu && !toStyles && !fieldChanges;
+  // Only the old site's redirects ticked come (#6157): the posts and pages they lead to are here from an import before.
+  const redirectsOnly = bringsNone && toRedirect.length > 0;
+  const nothing = bringsNone && !redirectsOnly;
   // With nothing else to bring, Import brings the settings, or else the menus chosen, or else changes the fields.
   const confirmLabel =
     importLabel(n, updates, newPages.length, pageUpdates) ||
@@ -1395,11 +1483,13 @@ export function PostImportReviewModal({
         ? fieldChanges === 1
           ? 'Change the field'
           : `Change ${fieldChanges} fields`
-        : toStyles && !headerMenu && !footerMenu
-          ? 'Apply the site’s colors and fonts'
-          : headerMenu && footerMenu && headerMenu !== footerMenu
-            ? 'Import the WordPress menus'
-            : 'Import the WordPress menu');
+        : redirectsOnly
+          ? `Keep ${plural(toRedirect.length, 'redirect', 'redirects')}`
+          : toStyles && !anyMenu
+            ? 'Apply the site’s colors and fonts'
+            : placed.size > 1
+              ? 'Import the WordPress menus'
+              : 'Import the WordPress menu');
   // Only what is already here is updated: Import says it updates.
   const updatesOnly = !n && !newPages.length && !settingsOnly && !!(updates || pageUpdates);
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
@@ -1532,7 +1622,11 @@ export function PostImportReviewModal({
     // So do the bases confirmed for custom post types (#6154).
     const sendBases = !download && from === 'types' && basesChanged;
     const pendingBases = !download && from !== 'types' && basesChanged ? sending : null;
+    // And the folders of the old site's archives (#6198).
+    const sendFolders = !download && from === 'types' && foldersChanged;
+    const pendingFolders = !download && from !== 'types' && foldersChanged ? archiveFolders : null;
     fieldsApplied.current = sendFields && !typesChanged;
+    foldersApplied.current = sendFolders && !typesChanged && !sendFields && !sendBases;
     let r: PostImportReviewResult;
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
@@ -1545,6 +1639,7 @@ export function PostImportReviewModal({
         convertFields ||
         linkFields ||
         sendBases ||
+        sendFolders ||
         translations !== undefined ||
         editions !== undefined ||
         into !== undefined
@@ -1562,6 +1657,7 @@ export function PostImportReviewModal({
                 ...(convertFields ? { convertFields } : {}),
                 ...(linkFields ? { linkFields } : {}),
                 ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
+                ...(sendFolders ? { archiveFolders: givenFolders(archiveFolders) } : {}),
                 ...(translations !== undefined ? { translations } : {}),
                 ...(editions !== undefined ? { editions } : {}),
                 ...(into !== undefined ? { into } : {})
@@ -1629,6 +1725,14 @@ export function PostImportReviewModal({
         })
       )
     );
+    setArchiveFolders((was) =>
+      Object.fromEntries(
+        Object.entries(archiveFoldersOf(r.preview)).map(([key, now]) => {
+          const written = was[key];
+          return [key, pendingFolders?.[key] ?? (!now.on && written && !written.on ? { ...now, value: written.value } : now)];
+        })
+      )
+    );
     // The choice made for what is already here stands, while the new review still offers it, and so does each post kept
     // that it still offers to keep (#5708).
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
@@ -1647,18 +1751,10 @@ export function PostImportReviewModal({
       const withStyles = toStyles;
       const withSamples = !!samples && !keepSamples;
       const withMenus =
-        headerMenu || footerMenu || withStyles || withSamples
+        anyMenu || withStyles || withSamples
           ? [
               {
-                ...(headerMenu || footerMenu
-                  ? {
-                      menus: {
-                        ...(headerMenu ? { header: headerMenu.id } : {}),
-                        ...(footerMenu ? { footer: footerMenu.id } : {}),
-                        ...(storeLinksKept.length ? { store: storeLinksKept } : {})
-                      }
-                    }
-                  : {}),
+                ...(anyMenu ? { menus: { ...menuChoices(placed), ...(storeLinksKept.length ? { store: storeLinksKept } : {}) } } : {}),
                 ...(withStyles ? { brandTokens: true } : {}),
                 ...(withSamples ? { removeStarterContent: true } : {})
               }
@@ -1671,8 +1767,11 @@ export function PostImportReviewModal({
       // Into a collection of records, the fields the import adds that its pages show (#6142).
       const showing = shownFields(preview, showFields);
       const showChoice = showing.length ? { shownFields: showing } : {};
+      const redirectChoice = toRedirect.length ? { redirections: toRedirect.map((r) => r.id) } : {};
       const choices = [
-        ...(withMenus.length || keeping || showing.length ? [{ ...(withMenus[0] ?? {}), ...keepChoice, ...showChoice }] : [])
+        ...(withMenus.length || keeping || showing.length || toRedirect.length
+          ? [{ ...(withMenus[0] ?? {}), ...keepChoice, ...showChoice, ...redirectChoice }]
+          : [])
       ];
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...choices);
     } catch {
@@ -1703,6 +1802,8 @@ export function PostImportReviewModal({
       r.pages?.length ||
       r.pictureIssues?.length ||
       r.redirects ||
+      r.readerComments ||
+      commentsUnknown ||
       r.siteFiles ||
       ((preview.kind === 'static-site' || preview.kind === 'web-page') && preview.skipped.length)
     );
@@ -1741,7 +1842,7 @@ export function PostImportReviewModal({
             : '';
     if (!stays)
       toast(
-        [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer, menuName(preview))].filter(Boolean).join(' '),
+        [said, leftOut, menusImportedSaid(r), indexMenuSaid(r, offer, menuName(preview))].filter(Boolean).join(' '),
         'info',
         r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined
       );
@@ -1817,7 +1918,7 @@ export function PostImportReviewModal({
     // Said of posts, or of posts and pages, as the import brought them.
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
-    const noun = !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
+    const noun = !redirectsOnly && !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
     // Pictures not where the import's pictures are are missing; the rest the review left out for a reason it gave (#2243).
     const allMissing = missing.every((m) => m.notFound);
     // The posts and pages the pictures belong in, each counted once, and named as what they are: posts, pages or both.
@@ -1837,7 +1938,7 @@ export function PostImportReviewModal({
       : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = [
-      wpMenusSaid(done),
+      menusImportedSaid(done),
       done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? indexMenuSaid(done, offer, menuName(preview)) : ''
     ]
       .filter(Boolean)
@@ -1877,6 +1978,9 @@ export function PostImportReviewModal({
       }))
       .filter((c) => c.notes.length);
     const redirectCount = done.redirects ?? 0;
+    const threads = done.readerComments ?? [];
+    // With none of the posts' and pages' own to speak of, the redirects added say it alone (#6157).
+    const addressesDone = oldAddresses ? addressesSaid : '';
     // A website's own files that came into Assets or could not, and what its import left out (#4562).
     const siteAdded = done.siteFiles?.added ?? [];
     const siteFailed = done.siteFiles?.failed ?? [];
@@ -1887,8 +1991,10 @@ export function PostImportReviewModal({
      */
     const go = async (to: PostImportDestination | 'redirects') => {
       if (getState().snapshot?.workspaceKey !== opening) return close();
+      // A post in another language may be in that language's own collection (#6313).
+      const postIn = (to !== 'redirects' && to.collectionId) || preview.collection.id;
       const postThere = () => {
-        const entries = getState().snapshot?.state.collections[preview.collection.id]?.entries;
+        const entries = getState().snapshot?.state.collections[postIn]?.entries;
         return !!entries && Object.hasOwn(entries, to === 'redirects' ? '' : to.id);
       };
       if (to === 'redirects') {
@@ -1914,7 +2020,7 @@ export function PostImportReviewModal({
       if (!saved) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
       if (!postThere()) return toast('That post is no longer on the site.', 'info');
       close();
-      setState({ leftTab: 'posts', post: { collectionId: preview.collection.id, entryId: to.id }, postView: 'write', postReveal: null });
+      setState({ leftTab: 'posts', post: { collectionId: postIn, entryId: to.id }, postView: 'write', postReveal: null });
     };
     const titled = (d: PostImportDestination) => d.title.trim() || (d.kind === 'page' ? 'Untitled page' : 'Untitled post');
     const openButton = (d: PostImportDestination, label?: string) => (
@@ -2015,7 +2121,9 @@ export function PostImportReviewModal({
             ),
             ...leftGroups.map((g) => `${g.file} (${placesSaid(g)}): ${g.problem}. ${g.ref}`),
             // Then what else to check, a post or page to a line (#5953).
-            ...checksLeft.map((c) => `${titled(c)}: ${c.notes.join(' ')}`)
+            ...checksLeft.map((c) => `${titled(c)}: ${c.notes.join(' ')}`),
+            // And each conversation left on the old site, with where it is there (#6284).
+            ...threads.map((t) => threadLine(t, preview.site))
           ].join('\n')
         )
         .then(
@@ -2024,14 +2132,18 @@ export function PostImportReviewModal({
         );
     return (
       <Modal
-        title={importedLabel(
-          done.imported ?? n,
-          done.updated ?? 0,
-          done.importedPages ?? newPages.length,
-          done.updatedPages ?? pageUpdates,
-          done.kept ?? 0,
-          done.keptPages ?? 0
-        ).slice(0, -1)}
+        title={
+          redirectsOnly
+            ? `Added ${plural(redirectCount, 'redirect', 'redirects')} from the old site`
+            : importedLabel(
+                done.imported ?? n,
+                done.updated ?? 0,
+                done.importedPages ?? newPages.length,
+                done.updatedPages ?? pageUpdates,
+                done.kept ?? 0,
+                done.keptPages ?? 0
+              ).slice(0, -1)
+        }
         icon={pictureLoss ? <TriangleAlert className="import-review-warn" /> : <CircleCheck className="import-result-done" />}
         onClose={close}
         wide
@@ -2058,7 +2170,7 @@ export function PostImportReviewModal({
                   : ''}
             </span>
             {copied === 'no' && <span className="post-import-copy-failed">Could not copy: select the list and copy it.</span>}
-            {(pictureLoss || checksLeft.length > 0) && (
+            {(pictureLoss || checksLeft.length > 0 || threads.length > 0) && (
               <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
                 {copied === 'yes' ? 'Copied' : 'Copy list'}
               </button>
@@ -2197,6 +2309,41 @@ export function PostImportReviewModal({
             </ul>
           </section>
         )}
+        {(threads.length > 0 || commentsUnknown) && (
+          <section className="import-review-group" aria-labelledby="post-import-comments-done" data-testid="post-import-comments-done">
+            <ReviewHeading id="post-import-comments-done">
+              {threads.length ? `${commentsCounted(threadItems(threads))} not imported` : 'Reader comments not imported'}
+            </ReviewHeading>
+            <p className="import-result-steps">
+              {threads.length ? '' : `How many there were isn’t known, as ${fromSource} has no complete table of comments. `}
+              {COMMENT_SERVICE_NOTE} Keep the old site, or a copy of it, until you have saved the conversations you want.
+            </p>
+            {threads.length > 0 && (
+              <ul className="import-review post-import-checks post-import-places">
+                {threads.map((t, i) => {
+                  const was = threadAddress(t, preview.site);
+                  return (
+                    <li key={i} className="import-review-row post-import-row post-import-place" data-testid="post-import-thread">
+                      <div className="post-import-place-text">
+                        <b>{t.title.trim() || (t.at?.kind === 'post' ? 'Untitled post' : 'Untitled page')}</b>
+                        <div className="post-import-place-note">
+                          {approved(t.comments)}
+                          {was && (
+                            <>
+                              {' at '}
+                              <span className="mono">{was}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {t.at && openButton(t.at, `Open ${titled(t.at)}, whose comments were not imported`)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
         {postsLacking.length > 0 && (
           <section className="import-review-group" aria-labelledby="post-import-posts-lacking">
             <ReviewHeading id="post-import-posts-lacking">
@@ -2241,7 +2388,7 @@ export function PostImportReviewModal({
                   was needs none, so the two counts differ. */}
               <span data-testid="post-import-addresses-done">
                 {[
-                  addressesSaid,
+                  addressesDone,
                   toStarter
                     ? `${toStarter.toLocaleString()} ${toStarter === 1 ? 'opens the starter’s page' : 'open the starter’s pages'}`
                     : '',
@@ -2254,9 +2401,11 @@ export function PostImportReviewModal({
                   .filter(Boolean)
                   .join(', ')
                   .replace(/^./, (c) => c.toUpperCase())}
-                {addressesSaid || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
+                {addressesDone || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
                 {redirectCount > 0
-                  ? `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}.`
+                  ? redirectsOnly
+                    ? `Visitors to each go on to where it leads here${toRedirect.some((r) => r.pending) ? ', or will once that is published' : ''}.`
+                    : `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}${toRedirect.length ? `, with the old site’s own` : ''}.`
                   : ''}
               </span>
               {redirectCount > 0 && (
@@ -2324,6 +2473,8 @@ export function PostImportReviewModal({
   // The custom types that can go into a collection of records of their own (#6142), and where the review was opened for.
   const intoOffers = offersTypes ? preview.postTypes!.filter((t) => t.type !== 'post' && t.count > 0) : [];
   const forType = preview.collection.forType;
+  // The groupings whose archives' folder on the old site the author may say (#6198).
+  const offeredFolders = preview.archiveFolders ?? [];
   const home = forType?.from ?? preview.collection.name;
   /**
    * Bring the posts of custom type `type` into a new collection of records made for it, or with null, the ticked types
@@ -2384,16 +2535,6 @@ export function PostImportReviewModal({
   const lossWhere = updatedNames(lossIn.posts, lossIn.pages);
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out${lossWhere ? ` of ${lossWhere}` : ''}`;
   const unread = already.filter((p) => p.unread).length;
-  const fromSource =
-    preview.kind === 'markdown' || preview.kind === 'static-site'
-      ? 'the folder'
-      : preview.kind === 'web-page'
-        ? 'the page'
-        : preview.dump
-          ? 'the database dump'
-          : preview.backup
-            ? 'the backup'
-            : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).
@@ -2637,7 +2778,7 @@ export function PostImportReviewModal({
     <>
       {routine.length > 0 &&
         (() => {
-          const label = `${plural(routine.length, toCheck.length ? 'other new post comes' : already.length ? 'new post comes' : 'post comes', toCheck.length ? 'other new posts come' : already.length ? 'new posts come' : 'posts come')} in as ${routine.length === 1 ? 'it is' : 'they are'}`;
+          const label = `${plural(routine.length, toCheck.length ? 'other new post comes' : already.length ? 'new post comes' : 'post comes', toCheck.length ? 'other new posts come' : already.length ? 'new posts come' : 'posts come')} in as ${routine.length === 1 ? 'it is' : 'they are'}${routine.some((p) => p.comments) ? ', without reader comments' : ''}`;
           const list = <PlainPosts posts={routine} language={language} />;
           return routine.length > ROUTINE_SHOWN ? (
             <ReviewDisclosure className="import-review-group" summary={label} testId="post-import-routine">
@@ -2653,7 +2794,7 @@ export function PostImportReviewModal({
       {routinePages.length > 0 &&
         (() => {
           const other = routinePages.length < newPages.length;
-          const label = `${plural(routinePages.length, other ? 'other page comes' : 'page comes', other ? 'other pages come' : 'pages come')} in as ${routinePages.length === 1 ? 'it is' : 'they are'}`;
+          const label = `${plural(routinePages.length, other ? 'other page comes' : 'page comes', other ? 'other pages come' : 'pages come')} in as ${routinePages.length === 1 ? 'it is' : 'they are'}${routinePages.some((p) => p.comments) ? ', without reader comments' : ''}`;
           const list = <PlainPages pages={routinePages} />;
           return routinePages.length > ROUTINE_SHOWN ? (
             <ReviewDisclosure className="import-review-group" summary={label} testId="post-import-pages-routine">
@@ -2750,8 +2891,8 @@ export function PostImportReviewModal({
 
   // A count in the summary that leads to its list: the list's heading scrolls into view and takes focus.
   // Its name starts with the words it shows, so it is found by what it says, then says where it leads (#5953).
-  const jump = (id: string, text: string, purpose: string) => (
-    <ReviewJump to={id} label={`${text}: ${purpose}`}>
+  const jump = (id: string, text: string, purpose: string, onJump?: () => void) => (
+    <ReviewJump to={id} label={`${text}: ${purpose}`} onJump={onJump}>
       {text}
     </ReviewJump>
   );
@@ -2923,7 +3064,7 @@ export function PostImportReviewModal({
             'Its posts and pages',
             preview.content !== false
               ? 'They come in with the settings chosen.'
-              : `Only the settings${headerMenu || footerMenu ? ' and menus' : ''} chosen come in.`,
+              : `Only the settings${anyMenu ? ' and menus' : ''} chosen come in.`,
             `post-import-setting-${preview.id}-content`
           )}
         </span>
@@ -3041,43 +3182,91 @@ export function PostImportReviewModal({
         </p>
       </div>
     ),
+    offeredFolders.length > 0 && (
+      // The site's own taxonomies whose archives' place on the old site its source doesn't say (#6198): their terms' old
+      // addresses wait for the author to say the folder they were in.
+      <div key="archive-folders" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-archive-folders-title-${preview.id}`}>
+          Old archive folders
+        </h4>
+        <span
+          className="post-import-type-bases"
+          role="group"
+          aria-labelledby={`post-import-archive-folders-title-${preview.id}`}
+          data-testid="post-import-archive-folders"
+          ref={archiveFoldersRef}
+        >
+          {offeredFolders.map((f) => {
+            const { on, value } = archiveFolders[f.taxonomy] ?? { on: false, value: f.folder };
+            const set = (now: Partial<ArchiveFolderChoices[string]>) =>
+              setArchiveFolders({ ...archiveFolders, [f.taxonomy]: { on, value, ...now } });
+            // What the review refused of the folder it was given, until another is written.
+            const written = oldArchiveFolder(value);
+            const problem = on ? (archiveFolderProblem(written) ?? (written === f.folder ? f.problem : undefined)) : undefined;
+            const box = `post-import-archive-folder-${preview.id}-${f.taxonomy}`;
+            return (
+              <span key={f.taxonomy} className="post-import-type-base" data-taxonomy={f.taxonomy}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={busy || reading}
+                    onChange={(e) => set({ on: e.target.checked })}
+                    onKeyDown={(e) => enterToggles(e, () => set({ on: !on }))}
+                  />{' '}
+                  {`${f.label} were at`}
+                </label>
+                <span className="post-import-type-base-path">
+                  <span className="muted">{f.root}</span>
+                  <input
+                    id={box}
+                    className="input sm mono"
+                    value={value}
+                    spellCheck={false}
+                    disabled={busy || reading}
+                    aria-label={`Folder ${f.label} were in on the old site`}
+                    aria-invalid={!!problem || undefined}
+                    aria-describedby={problem ? `${box}-error` : undefined}
+                    onChange={(e) => set({ value: e.target.value })}
+                  />
+                  <span className="muted">/…</span>
+                </span>
+                {problem && (
+                  <span className="field-error" id={`${box}-error`}>
+                    {problem}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+          <span className="post-import-types-where">
+            {offeredFolders.some((f) => !f.confirmed)
+              ? 'Open one of their terms on the old site, then tick the folder its address was in: their old addresses then keep working, and links to them go to the terms here.'
+              : 'Their terms’ old addresses use the folders ticked.'}
+          </span>
+        </span>
+      </div>
+    ),
     !!preview.customFields?.length && (
       // The posts' own custom fields (#3879): none comes in until ticked.
       <div key="fields" className="post-import-choice">
         <h4 className="post-import-choice-title" id={`post-import-fields-title-${preview.id}`}>
           Custom fields
         </h4>
-        <span
-          className="post-import-types"
-          role="group"
-          aria-labelledby={`post-import-fields-title-${preview.id}`}
-          data-testid="post-import-fields"
-          ref={fieldsRef}
-        >
-          {preview.customFields.map((f) => (
-            // The meta key it is kept by in WordPress, in the app's tooltip (#2973).
-            <Tooltip key={f.key} state={`Meta key: ${f.key}`}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={fields.includes(f.key)}
-                  disabled={busy || reading}
-                  onChange={(e) =>
-                    setFields(orderedFields(preview, e.target.checked ? [...fields, f.key] : fields.filter((x) => x !== f.key)))
-                  }
-                  onKeyDown={(e) =>
-                    enterToggles(e, () =>
-                      setFields(orderedFields(preview, fields.includes(f.key) ? fields.filter((x) => x !== f.key) : [...fields, f.key]))
-                    )
-                  }
-                />{' '}
-                {f.label}{' '}
-                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}${f.chosen && f.relabel ? ', takes the export’s choices' : ''}`}</span>
-              </label>
-            </Tooltip>
-          ))}
-        </span>
-        <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+        <CustomFieldList
+          id={preview.id}
+          fields={preview.customFields}
+          chosen={fields}
+          onChange={(keys) => setFields(orderedFields(preview, keys))}
+          disabled={busy || reading}
+          collection={preview.collection.name}
+          listRef={fieldsRef}
+          sample={
+            !fieldsChanged && preview.customFieldSample?.length
+              ? { to: `post-import-field-sample-${preview.id}`, posts: preview.customFieldSample.length }
+              : undefined
+          }
+        />
         {preview.collection.records?.edited &&
           showable(preview).length === 0 &&
           preview.customFields.some((f) => f.chosen && !f.existing) && (
@@ -3268,35 +3457,12 @@ export function PostImportReviewModal({
         )}
         {!fieldsChanged && !!preview.customFieldSample?.length && (
           // A sample of what the ticked fields bring (#6146), for the author to check before importing.
-          <div className="post-import-field-sample" data-testid="post-import-field-sample">
-            <p className="post-import-choice-note">What the ticked fields bring to a few of the new posts:</p>
-            {preview.customFieldSample.map((p, i) => (
-              <div key={i} className="post-import-field-sample-post">
-                <strong>{p.title}</strong>
-                <dl>
-                  {p.fields.map((x) => (
-                    <Fragment key={x.key}>
-                      <dt>{preview.customFields?.find((f) => f.key === x.key)?.label ?? x.key}</dt>
-                      <dd data-field-key={x.key}>
-                        {!!x.values.length && (
-                          <Facts>
-                            {x.values.map((v, j) => (
-                              <span key={j}>{v.to !== undefined ? `links to “${v.to}”` : v.text}</span>
-                            ))}
-                          </Facts>
-                        )}
-                        {x.notes?.map((n, j) => (
-                          <span key={j} className="post-import-field-sample-note">
-                            {n}
-                          </span>
-                        ))}
-                      </dd>
-                    </Fragment>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
+          <CustomFieldSampleTable
+            id={`post-import-field-sample-${preview.id}`}
+            back={`post-import-fields-title-${preview.id}`}
+            sample={preview.customFieldSample}
+            fields={preview.customFields}
+          />
         )}
       </div>
     ),
@@ -3533,12 +3699,6 @@ export function PostImportReviewModal({
             {preview.translations.posts === 1 ? 'Its notes say' : 'Their notes say'} which.
           </p>
         )}
-        {!blocked && menus.length > 0 && preview.translations.languages.length > 1 && (
-          <p className="post-import-choice-note">
-            WordPress menus aren’t matched to languages: the menu chosen for a part shows in every language that doesn’t have its own
-            version of that part.
-          </p>
-        )}
         {offersTranslations && (
           <p className="post-import-choice-note">
             Linked, Page settings shows each page’s versions as its translations, and once the site has a Public URL, the published versions
@@ -3609,9 +3769,23 @@ export function PostImportReviewModal({
             <p>{absentTypesAdvice(absent)}</p>
           </div>
         )}
+        {menuLanguages.length > 0 && (
+          <p className="post-import-choice-note">
+            Each language can have its own menu. One chosen for a language shows on its pages alone. Every language without its own, the
+            site’s included, shows the shared one.
+          </p>
+        )}
         {menus.map((m, i) => {
           const id = `post-import-wpmenu-${preview.id}-${i}`;
-          const at = menuPart(m);
+          const here = placed.get(m.id);
+          const at = here?.part ?? 'none';
+          const goes = (part: MenuPart | 'none'): MenuPlace | 'none' =>
+            part === 'none' ? 'none' : here?.part === part ? here : { part, language: startLanguage(m, part, placed) };
+          // A header or footer made for a language replaces nothing, so it is no warning.
+          const offer = here && menuPartAt(m, here);
+          const creates = !!offer && !('refused' in offer) && !!offer.creates;
+          // Why some language can't have this menu in the part it is in, each once.
+          const refusedFor = here ? menuLanguages.filter((language) => !menuFits(m, { part: here.part, language })) : [];
           return (
             <div key={m.id} className="post-import-wpmenu" data-testid="post-import-menu">
               <span className="post-import-wpmenu-name" id={`${id}-title`}>
@@ -3628,16 +3802,50 @@ export function PostImportReviewModal({
                         type="radio"
                         name={id}
                         checked={at === part}
-                        disabled={busy || reading || (part !== 'none' && !canGo(m, part))}
-                        onChange={() => chooseMenu(m, part)}
-                        onKeyDown={enterChooses(() => at !== part && chooseMenu(m, part))}
+                        disabled={busy || reading || (part !== 'none' && !menuLanguagesFor(m, part).length)}
+                        onChange={() => chooseMenu(m, goes(part))}
+                        onKeyDown={enterChooses(() => at !== part && chooseMenu(m, goes(part)))}
                         aria-describedby={`${id}-${part}`}
                         data-testid={`post-import-menu-${part}`}
                       />,
                       part === 'header' ? 'Header menu' : part === 'footer' ? 'Footer links' : 'Leave it out',
-                      menuNote(m, part),
+                      menuNote(m, goes(part)),
                       `${id}-${part}`,
-                      part !== 'none' && at === part
+                      !!here && at === part && !creates
+                    )}
+                    {here && at === part && menuLanguages.length > 0 && (
+                      // The pages that show it (#6312): those in the language its links are in, until the author says otherwise.
+                      <span className="post-import-wpmenu-language">
+                        <label htmlFor={`${id}-language`}>Shown in</label>
+                        <select
+                          id={`${id}-language`}
+                          className="select"
+                          value={here.language}
+                          disabled={busy || reading}
+                          onChange={(e) => chooseMenu(m, { part: here.part, language: e.target.value })}
+                          aria-describedby={`${id}-title${refusedFor.length ? ` ${id}-refused` : ''}`}
+                          data-testid="post-import-menu-language"
+                        >
+                          <option value="" disabled={!menuFits(m, { part: here.part, language: '' })}>
+                            Every language without its own
+                          </option>
+                          {menuLanguages.map((l) => (
+                            <option key={l} value={l} disabled={refusedFor.includes(l)}>
+                              {languagePlaceName(l, menuLanguages)}
+                            </option>
+                          ))}
+                        </select>
+                        {refusedFor.length > 0 && (
+                          <span className="post-import-wpmenu-refused" id={`${id}-refused`}>
+                            {refusedFor
+                              .map((language) => {
+                                const offer = menuPartAt(m, { part: here.part, language });
+                                return `Not in ${languageName(language)} alone: ${'refused' in offer ? offer.refused : ''}`;
+                              })
+                              .join(' ')}
+                          </span>
+                        )}
+                      </span>
                     )}
                   </Fragment>
                 ))}
@@ -3851,6 +4059,11 @@ export function PostImportReviewModal({
         ))}
     </section>
   );
+  // The old site's redirects (#6157): what can be kept, what the website keeps already, and the rest.
+  const redirections = blocked ? [] : (chosen.redirections ?? []);
+  const canRedirect = keepable(redirections).length;
+  const redirectsHere = redirections.filter((r) => r.kept).length;
+  const redirectsManual = redirections.length - canRedirect - redirectsHere;
   // What the import does that asks nothing of the author (#5953): kept, folded, below what does.
   const detailRows = summaryGroups(
     [
@@ -3883,11 +4096,18 @@ export function PostImportReviewModal({
       // says itself, above (#5953).
       !blocked &&
         !nothing &&
-        (headerMenu || footerMenu) && [
+        anyMenu && [
           'Site menus',
           [
             headerMenu && `Replaces the header menu with “${headerMenu.name}”`,
             footerMenu && `Replaces the footer links with “${footerMenu.name}”`,
+            ...menuLanguages.flatMap((l) => {
+              const [header, footer] = [menuIn('header', l), menuIn('footer', l)];
+              return [
+                header && `${languageName(l)} pages show “${header.name}” in the header`,
+                footer && `${languageName(l)} pages show “${footer.name}” in the footer`
+              ];
+            }),
             offersMenu && toMenu && indexMenuLabel(offer, menuName(preview)).replace(/^Add /, 'Adds ')
           ]
             .filter(Boolean)
@@ -3986,7 +4206,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged || basesInvalid}
+                  disabled={busy || reading || !choiceChanged || basesInvalid || foldersInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -4009,7 +4229,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged || basesInvalid}
+                  disabled={busy || reading || !choiceChanged || basesInvalid || foldersInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -4262,8 +4482,19 @@ export function PostImportReviewModal({
                   <ul className="import-summary-list" data-testid="post-import-archives-unknown">
                     {archivesUnknown.map(({ label, terms: n, reason }, i) => (
                       <li key={`${i}:${label}`}>
-                        The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}. Add a redirect in Site
-                        settings, under Redirects, for each one you know.
+                        The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}.{' '}
+                        {offeredFolders.some((f) => f.label === label) ? (
+                          <>
+                            {jump(
+                              `post-import-archive-folders-title-${preview.id}`,
+                              'Say which folder they were in',
+                              'go to the old archive folders'
+                            )}
+                            , or add a redirect in Site settings, under Redirects, for each one you know.
+                          </>
+                        ) : (
+                          'Add a redirect in Site settings, under Redirects, for each one you know.'
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -4281,6 +4512,42 @@ export function PostImportReviewModal({
                   </ul>
                 )}
               </>
+            ],
+            // The readers' conversations, which no import brings (#6284).
+            (commented.length > 0 || commentsUnknown) && [
+              'Reader comments',
+              <span data-testid="post-import-comments-count">
+                {commentsUnknown ? (
+                  `None are imported. How many there are isn’t known, as ${fromSource} has no complete table of comments. ${COMMENT_SERVICE_NOTE}`
+                ) : (
+                  <>
+                    <span className="import-summary-loss">
+                      {jump('post-import-comments', `${commentsCounted(commented)} not imported`, 'go to the list', () =>
+                        // A long list waits folded: opened on the way there.
+                        document.querySelector('#post-import-comments details')?.setAttribute('open', '')
+                      )}
+                    </span>
+                    . Comments still waiting for approval are not imported or counted.
+                  </>
+                )}
+              </span>
+            ],
+            // The old site's own redirects (#6157), each in the list below.
+            redirections.length > 0 && [
+              'Old redirects',
+              jump(
+                'post-import-redirections',
+                [
+                  toRedirect.length || canRedirect
+                    ? `${toRedirect.length.toLocaleString()} of ${canRedirect.toLocaleString()} ticked to keep`
+                    : '',
+                  redirectsHere ? `${redirectsHere.toLocaleString()} already here` : '',
+                  redirectsManual ? `${redirectsManual.toLocaleString()} to check by hand` : ''
+                ]
+                  .filter(Boolean)
+                  .join(', '),
+                'go to the list'
+              )
             ],
             // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
             preview.skipped.length > 0 && [
@@ -4313,11 +4580,15 @@ export function PostImportReviewModal({
             These counts are for the post types as they were. Update the review to see the ticked ones.
           </span>
         ) : fieldsChanged && !readingTypes ? (
-          <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span>
+          <span className="import-summary-stale">Update the review to include your chosen custom fields.</span>
         ) : basesInvalid && !readingTypes ? (
           <span className="import-summary-stale">Write each base ticked as a path alone, such as event.</span>
         ) : basesChanged && !readingTypes ? (
           <span className="import-summary-stale">Update the review to keep the old addresses at the bases ticked.</span>
+        ) : foldersInvalid && !readingTypes ? (
+          <span className="import-summary-stale">Correct each folder ticked for the old archives, or untick it.</span>
+        ) : foldersChanged && !readingTypes ? (
+          <span className="import-summary-stale">Update the review to use the archive folders as ticked.</span>
         ) : choosing ? (
           'Tick the post types to bring in as posts, then update the review.'
         ) : blocked ? (
@@ -4343,11 +4614,20 @@ export function PostImportReviewModal({
             </section>
           );
         })()}
+      {redirections.length > 0 && (
+        <PostImportRedirections
+          rules={redirections}
+          left={redirectsLeft}
+          setLeft={setRedirectsLeft}
+          disabled={busy || reading || counting}
+        />
+      )}
       {differGroup}
       {pageDifferGroup}
       {picturesSection}
       {menuLater && menuGroup}
       {filesSection}
+      {commented.length > 0 && <ReaderComments items={commented} />}
       {chosen.oldSiteLinks.length > 0 && <OldSiteLinks links={chosen.oldSiteLinks} site={preview.site} />}
       {skippedLong && (
         <ReviewDisclosure className="import-review-group" summary="What is not imported, item by item">

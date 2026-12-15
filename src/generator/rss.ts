@@ -31,7 +31,7 @@ import { SCREEN_SIZES, responsiveScopesAt, type ScreenSize } from '@shared/respo
 import { customDisplay } from '@shared/styles';
 import { entryCreditNames } from '@shared/authors';
 import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
-import { isCalendarDate } from '@shared/dates';
+import { instantMs, isCalendarDate } from '@shared/dates';
 import { compareSameDayEntries, entryTitleKey, siteEntries } from '@shared/collections';
 import { collectionLanguage, isLanguageCode, siteLanguage } from '@shared/languages';
 import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
@@ -59,8 +59,13 @@ export interface FeedItem {
   link: string;
   /** Its ID, which never changes while the entry exists. */
   guid: string;
-  /** Its publication day (YYYY-MM-DD), when that is a valid one. */
+  /** Its publication day (YYYY-MM-DD), when that is a valid one: what orders the feed. */
   published?: string;
+  /**
+   * When subscribers get it (ms): midnight UTC of its publication day, or its scheduled release when that comes first, so
+   * a post released just after midnight east of UTC is never dated after its release (#6523).
+   */
+  publishedMs?: number;
   /** Who it is credited to, in its byline's order: each credit's name on one line, none blank (#4338). */
   authors: string[];
   description?: string;
@@ -98,8 +103,8 @@ export interface Feed {
   link: string;
   description: string;
   language?: string;
-  /** The newest day (YYYY-MM-DD) a listed post was published or updated; absent when none has a valid one. */
-  built?: string;
+  /** The newest moment (ms) a listed post was published or updated, as its items date them; absent when none has a valid day. */
+  built?: number;
   items: FeedItem[];
 }
 
@@ -126,7 +131,21 @@ const htmlText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').r
 
 /** A publication day as RSS dates are written (RFC 822): midnight UTC that day. */
 export function rssDate(day: string): string {
-  return new Date(`${day}T00:00:00Z`).toUTCString();
+  return new Date(dayMs(day)).toUTCString();
+}
+
+const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
+
+/**
+ * When the feed dates a day of an entry: midnight UTC that day, but never after the entry's scheduled release when that
+ * day is its publication day. Midnight UTC of a day comes after a release made early that day east of UTC (00:02 in
+ * Cape Town is 22:02 UTC the day before), and a reader holding back items dated after the build would hold back a
+ * post the website already shows (#6523). Its page keeps its day.
+ */
+function entryDayMs(entry: EntryDoc, day: string): number {
+  const at = dayMs(day);
+  const release = day === entry.publishedAt ? instantMs(entry.publishAt) : undefined;
+  return release !== undefined && release < at ? release : at;
 }
 
 /**
@@ -161,7 +180,7 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   const project = oneLine(state.manifest?.projectId);
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is the one listed.
   const live = publishedState(state);
-  const days: string[] = [];
+  const moments: number[] = [];
   const listed = feedEntries(live).filter(({ collection }) => only === undefined || collection.settings.id === only);
   // Each item's entry title, which orders posts of the same day.
   const titles = new Map<FeedItem, string>();
@@ -175,8 +194,12 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
       collectionId: collection.settings.id
     };
     titles.set(item, entryTitleKey(entry));
-    if (isCalendarDate(entry.publishedAt)) item.published = entry.publishedAt;
-    for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) days.push(day);
+    if (isCalendarDate(entry.publishedAt)) {
+      item.published = entry.publishedAt;
+      item.publishedMs = entryDayMs(entry, entry.publishedAt);
+    }
+    // A revision on the publication day is dated as the publication is.
+    for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) moments.push(entryDayMs(entry, day));
     const description = entrySummary(live, collection, entry);
     if (description) item.description = description;
     const enclosure = entryEnclosure(live, collection, entry, base);
@@ -199,12 +222,12 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   });
   // A collection's own feed is in its language; the site's, in the site's.
   const language = only === undefined ? siteLanguage(state.site) : collectionLanguage(live, live.collections[only]?.settings);
-  const built = days.sort().at(-1);
+  const built = moments.reduce<number | undefined>((newest, ms) => (newest === undefined || ms > newest ? ms : newest), undefined);
   const channel = only === undefined ? siteChannel(state, base) : collectionChannel(live, base, only);
   return {
     ...channel,
     ...(isLanguageCode(language) ? { language } : {}),
-    ...(built ? { built } : {}),
+    ...(built !== undefined ? { built } : {}),
     items
   };
 }
@@ -355,7 +378,7 @@ function feedXml(feed: Feed | null): string | null {
     el('link', feed.link),
     el('description', feed.description),
     ...(feed.language ? [el('language', feed.language)] : []),
-    ...(feed.built ? [el('lastBuildDate', rssDate(feed.built))] : []),
+    ...(feed.built !== undefined ? [el('lastBuildDate', new Date(feed.built).toUTCString())] : []),
     `\t\t<atom:link href="${xmlText(feed.url)}" rel="self" type="application/rss+xml"/>`
   ];
   const items = feed.items.map((item) => {
@@ -363,7 +386,7 @@ function feedXml(feed: Feed | null): string | null {
       el('title', item.title, '\t\t\t'),
       el('link', item.link, '\t\t\t'),
       `\t\t\t<guid isPermaLink="false">${xmlText(item.guid)}</guid>`,
-      ...(item.published ? [el('pubDate', rssDate(item.published), '\t\t\t')] : []),
+      ...(item.publishedMs !== undefined ? [el('pubDate', new Date(item.publishedMs).toUTCString(), '\t\t\t')] : []),
       // RSS's own author element must be an email address; each credit is written as Dublin Core's creator, in order.
       ...item.authors.map((name) => el('dc:creator', name, '\t\t\t')),
       ...item.categories.map((label) => el('category', label, '\t\t\t')),

@@ -9,8 +9,8 @@
  * A launch date ahead of the clock counts as launching now, so the lift never grows past HOT_LIFT. A theme with no launch
  * date takes no lift. The score is never shown, like the rating it comes from.
  *
- * A pure function of the rating, the launch date and the clock, with no React, store or Node, so builder-themes' web
- * gallery (which imports builder/src/catalogue) ranks its themes by the same rule.
+ * A pure function of the rating, the launch date and the clock, with no React, store or Node, so studio-themes' web
+ * gallery (which imports studio/src/catalogue) ranks its themes by the same rule.
  */
 
 /** The lift, in rating points, of a theme on the day it launches. */

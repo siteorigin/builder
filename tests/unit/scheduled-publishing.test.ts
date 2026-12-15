@@ -11,7 +11,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
-import { RSS_PATH } from '@generator/rss';
+import { RSS_PATH, collectionFeedPath } from '@generator/rss';
 import { publishedState } from '@engine/published-state';
 import { validateState } from '@pipeline/validate';
 import { instantMs, scheduledMoment } from '@shared/dates';
@@ -23,7 +23,7 @@ import { parseRedirectImport } from '@shared/redirect-import';
 import { planRedirectImport } from '@engine/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
-import { draftLinksStop, draftSourceNotes, leaveOutDrafts } from '../../src/main/export';
+import { draftLinksStop, draftSourceNotes, heldDraftAssetsNote, leaveOutDrafts, withheldRoutes } from '../../src/main/export';
 import { linkableDue, linkableEntries, linkableLabel } from '../../src/renderer/src/lib/linkable-entries';
 import { publicationPlan } from '@generator/checks';
 import { ValidationCache } from '@engine/validation-cache';
@@ -241,6 +241,65 @@ describe('the website around a scheduled time', () => {
     expect(generateProject(s, { at: BEFORE }, cache).get(RSS_PATH)).not.toContain(TITLE);
   });
 
+  it('dates a post released just after midnight east of UTC no later than its release in both feeds (#6523)', () => {
+    // 00:02 on 15 December in Cape Town (UTC+02:00) is 22:02 UTC the day before: midnight UTC of its day comes later.
+    const release = Date.parse('2026-12-14T22:02:00.000Z');
+    const released = new Date(release).toUTCString();
+    const s = run(
+      seoSite().state,
+      // The fixture's other post, released that day too but dated earlier on purpose: the feed keeps its day.
+      update('en_spring', { publishedAt: '2026-12-01', publishAt: '2026-12-14T12:00:00Z' }),
+      // A control released at 23:55 on 14 December, Cape Town time: midnight UTC of its day comes first.
+      create('en_lantern', 'Lantern walk', { publishedAt: '2026-12-14', publishAt: '2026-12-14T23:55:00+02:00' }),
+      create('en_prize', 'Drawing prize', { publishedAt: '2026-12-15', updatedAt: '2026-12-15', publishAt: '2026-12-15T00:02:00+02:00' })
+    );
+    const feeds = (at: number) => {
+      const files = generateProject(s, { at });
+      return [RSS_PATH, collectionFeedPath('posts')].map((path) => {
+        const xml = files.get(path)!;
+        const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(([, b]) => ({
+          title: /<title>([^<]*)<\/title>/.exec(b)?.[1],
+          guid: /<guid[^>]*>([^<]*)<\/guid>/.exec(b)?.[1],
+          pubDate: /<pubDate>([^<]*)<\/pubDate>/.exec(b)?.[1]
+        }));
+        return { path, items, built: /<lastBuildDate>([^<]*)<\/lastBuildDate>/.exec(xml.split('<item>')[0])?.[1] };
+      });
+    };
+    for (const { path, items } of feeds(release - 60_000))
+      expect(
+        items.map((i) => i.title),
+        path
+      ).not.toContain('Drawing prize');
+    const after = feeds(release + 19_000);
+    for (const { path, items, built } of after) {
+      const prize = items.find((i) => i.title === 'Drawing prize');
+      expect(prize?.pubDate, path).toBe(released);
+      // A revision on its publication day dates the channel as the publication does.
+      expect(built, path).toBe(released);
+      expect(items.find((i) => i.title === 'Lantern walk')?.pubDate, path).toBe('Mon, 14 Dec 2026 00:00:00 GMT');
+      expect(items.find((i) => i.title === 'Spring pottery classes')?.pubDate, path).toBe('Tue, 01 Dec 2026 00:00:00 GMT');
+      // Newest first by day, as before.
+      expect(
+        items.map((i) => i.title),
+        path
+      ).toEqual(['Drawing prize', 'Lantern walk', 'Spring pottery classes']);
+    }
+    // Both feeds name each post by the same ID.
+    expect(after[0].items[0].guid).toBe(`${s.manifest.projectId}:en_prize`);
+    expect(after[0].items.map((i) => i.guid)).toEqual(after[1].items.map((i) => i.guid));
+    // Exactly at its release, too.
+    expect(feeds(release)).toEqual(after);
+    // A page date chosen later than the release stays the page's; the feed dates the post at its release, and a
+    // revision made after the release still dates the channel.
+    const later = run(s, update('en_prize', { publishedAt: '2027-01-01', updatedAt: '2027-01-02' }));
+    const files = generateProject(later, { at: release + 19_000 });
+    const page = [...files].find(([path, content]) => path.endsWith('+page.svelte') && content.includes('en_prize.json'))?.[1];
+    expect(page).toContain('2027-01-01');
+    const xml = files.get(RSS_PATH)!;
+    expect(xml).toContain(`<pubDate>${released}</pubDate>`);
+    expect(xml).toContain('<lastBuildDate>Sat, 02 Jan 2027 00:00:00 GMT</lastBuildDate>');
+  });
+
   it('stages the files made before the time as they are at the export’s moment', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(BEFORE);
@@ -305,6 +364,35 @@ describe('a link to a scheduled entry', () => {
     expect(draftLinksStop(linked('en_kiln', 'en_kiln'))!.message).toBe(
       `2 links on published pages go to ${TITLE}, which is scheduled: the website leaves it out until ${when}. Change the links, or wait until then and export again.`
     );
+  });
+
+  it('is kept in the exported project as a scheduled entry, not as a draft (#6504)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const left = 'kept in the project to edit in SiteOrigin Studio, and left out of its website build.';
+    const one = scheduledSite();
+    expect(draftSourceNotes(one)).toEqual([`The scheduled entry ${TITLE} is ${left}`]);
+    const two = run(one, create('en_glaze', 'Glaze day', { publishAt: AT }));
+    const [note] = draftSourceNotes(two);
+    expect(note).toMatch(/^The scheduled entries .+ and .+ are kept/);
+    expect(note).not.toMatch(/draft/i);
+    const mixed = run(two, create('en_secret', 'Secret plans', { draft: true }));
+    expect(draftSourceNotes(mixed)[0]).toMatch(/^The draft Secret plans and the scheduled entries .+ and .+ are kept/);
+    expect(draftSourceNotes(linked()).at(1)).toBe(
+      "These links on published pages go to scheduled entries, which the exported project's own build leaves out. Change them, or export again after the scheduled times, before building it:"
+    );
+  });
+
+  it('keeps its files and address back under its own name (#6504)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const held = (s: ProjectState) => heldDraftAssetsNote(s, ['static/assets/kiln.jpg']);
+    expect(held(scheduledSite())).toMatch(/^Files only scheduled entries use are kept in/);
+    const mixed = run(scheduledSite(), create('en_secret', 'Secret plans', { draft: true }));
+    expect(held(mixed)).toMatch(/^Files only drafts and scheduled entries use are kept in/);
+    const routes = withheldRoutes(mixed, publishedState(mixed));
+    expect(routes).toContainEqual({ route: '/blog/kiln-opening-night/', draft: TITLE, scheduled: true });
+    expect(routes).toContainEqual({ route: '/blog/secret-plans/', draft: 'Secret plans' });
   });
 
   it('names a draft apart from it, though the draft has a time too', () => {

@@ -703,6 +703,62 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await sentMenus(page)).toEqual({});
     }));
 
+  /** Puts the footer's links in these columns, in order, and names the first two. */
+  const footerIn = (page: Page, columns: string[]) =>
+    page.evaluate(
+      `window.store.setState((s) => { const state = structuredClone(s.snapshot.state); const shell = state.site.shell.footer; const node = shell.nodes[shell.rootIds[0]]; const links = node.props.links; node.props = { ...node.props, linksHeading: 'Employers', links2Heading: 'Candidates', links: ${json(columns)}.map((column, i) => ({ ...links[i % links.length], id: 'l' + i, column })) }; return { snapshot: { ...s.snapshot, state } }; })`
+    );
+  const footerGroup = (page: Page) => page.getByLabel('Footer group', { exact: true });
+  const sentFooter = async (page: Page) => {
+    await page.getByLabel('New page title').press('Enter');
+    await expect.poll(() => page.evaluate<number>(`window.calls.length`)).toBe(1);
+    return page.evaluate<unknown>(
+      `(({ addToNavigation, addToFooter, footerColumn }) => ({ addToNavigation, addToFooter, footerColumn }))(window.calls[0].operations[0])`
+    );
+  };
+
+  it('asks which of the footer’s named groups takes a new page’s link, and sends the one chosen (#6435)', () =>
+    withPanel(async (page) => {
+      await footerIn(page, ['1', '2', '3']);
+      await openNewPage(page);
+      expect(await footerGroup(page).locator('option').allTextContents()).toEqual(['Employers', 'Candidates', 'Column 3']);
+      expect(await footerGroup(page).inputValue()).toBe('1');
+      await menuBoxes(page).footer.uncheck();
+      expect(await footerGroup(page).count()).toBe(0);
+      await menuBoxes(page).footer.check();
+      await menuBoxes(page).header.uncheck();
+      await footerGroup(page).selectOption({ label: 'Candidates' });
+      expect(await sentFooter(page)).toEqual({ addToFooter: true, footerColumn: '2' });
+    }));
+
+  it('keeps the footer group chosen while its last link is moved away, and forgets it once the form closes (#6435)', () =>
+    withPanel(async (page) => {
+      await footerIn(page, ['1', '2', '3']);
+      await openNewPage(page);
+      await footerGroup(page).selectOption({ label: 'Candidates' });
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await openNewPage(page);
+      expect(await footerGroup(page).inputValue()).toBe('1');
+      await footerGroup(page).selectOption({ label: 'Candidates' });
+      await footerIn(page, ['1', '1', '3']);
+      expect(await footerGroup(page).locator('option').allTextContents()).toEqual(['Employers', 'Candidates', 'Column 3']);
+      expect(await sentFooter(page)).toEqual({ addToNavigation: true, footerColumn: '2' });
+    }));
+
+  for (const [case_, columns, sent] of [
+    ['in the first column', ['1', '1'], { addToNavigation: true }],
+    ['in a later column, where the link goes too', ['2', '2'], { addToNavigation: true, footerColumn: '2' }],
+    ['with no links yet', [], { addToNavigation: true }]
+  ] as const)
+    it(`asks nothing more for a footer with one group ${case_} (#6435)`, () =>
+      withPanel(async (page) => {
+        await footerIn(page, [...columns]);
+        await openNewPage(page);
+        expect(await menuBoxes(page).footer.isChecked()).toBe(true);
+        expect(await footerGroup(page).count()).toBe(0);
+        expect(await sentFooter(page)).toEqual(sent);
+      }));
+
   it('folds from the row’s options, and a click on the row just before still opens its page', () =>
     withPanel(async (page) => {
       await row(page, 'About').focus();

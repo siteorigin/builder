@@ -18,7 +18,7 @@ let shortcutReference: (platform: string, askAi: string, ai?: boolean) => Group[
 let searchShortcuts: (groups: Group[], search: string) => Group[];
 let matchesSearch: (entry: { action: string; group: string; keys: string[]; also?: string }, search: string) => boolean;
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
-let editorWideKey: (k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }) => boolean;
+let editorWideKey: (k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }, mac: boolean) => boolean;
 let getState: () => { modal: unknown };
 let setState: (patch: Record<string, unknown>) => void;
 let stepPercent: (text: string, shown: number, delta: number) => number;
@@ -79,6 +79,24 @@ describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference, in its own section 
   });
 });
 
+describe('a Mac’s Control keys are its text fields’ own (#6524)', () => {
+  it.each([
+    ['Control on a Mac', true, false, true, false],
+    ['Command on a Mac', true, true, false, true],
+    ['Control elsewhere', false, false, true, true],
+    ['the Windows key elsewhere', false, true, false, false]
+  ])('routes Publish from %s', (_name, mac, meta, ctrl, runs) => {
+    const chord = press({ key: 'e', code: 'KeyE', meta, ctrl });
+    expect(editorWideKey(chord, mac)).toBe(runs);
+    expect(forwardsKey(chord, 'Mod+J', mac)).toBe(runs);
+  });
+
+  it('never takes a Mac’s Control chord for the bare key', () => {
+    for (const key of ['Backspace', 'Delete', 'Escape', 'F6'])
+      expect(forwardsKey(press({ key, code: key, ctrl: true }), 'Mod+J', true), key).toBe(false);
+  });
+});
+
 describe('Shift+Cmd/Ctrl+T, Add a project task, from anywhere in the editor (#4154)', () => {
   const chord = (over: Partial<{ key: string; meta: boolean; ctrl: boolean; shift: boolean }> = {}) => ({
     key: 'T',
@@ -89,16 +107,17 @@ describe('Shift+Cmd/Ctrl+T, Add a project task, from anywhere in the editor (#41
   });
 
   it('works from a field and from Component Studio’s board, as the other editor-wide keys do', () => {
-    expect(editorWideKey(chord({ meta: true }))).toBe(true);
-    expect(editorWideKey(chord({ ctrl: true, key: 't' }))).toBe(true);
+    expect(editorWideKey(chord({ meta: true }), true)).toBe(true);
+    expect(editorWideKey(chord({ ctrl: true, key: 't' }), false)).toBe(true);
     // Cmd/Ctrl+T alone, and Shift+T, are typing.
-    expect(editorWideKey(chord({ meta: true, shift: false, key: 't' }))).toBe(false);
-    expect(editorWideKey(chord())).toBe(false);
+    expect(editorWideKey(chord({ meta: true, shift: false, key: 't' }), true)).toBe(false);
+    expect(editorWideKey(chord(), true)).toBe(false);
     // The keys it sits beside in the reference, which already worked from a field.
-    for (const key of ['k', 'e', 's', '\\', '/']) expect(editorWideKey(chord({ key, meta: true, shift: false })), key).toBe(true);
-    expect(editorWideKey(chord({ key: 'F', ctrl: true }))).toBe(true);
+    for (const key of ['k', 'e', 's', '\\', '/']) expect(editorWideKey(chord({ key, meta: true, shift: false }), true), key).toBe(true);
+    expect(editorWideKey(chord({ key: 'F', ctrl: true }), false)).toBe(true);
     // Not keys that act on what is selected, or that a field keeps.
-    for (const key of ['c', 'v', 'z', 'd', 'g', 'a']) expect(editorWideKey(chord({ key, meta: true, shift: false })), key).toBe(false);
+    for (const key of ['c', 'v', 'z', 'd', 'g', 'a'])
+      expect(editorWideKey(chord({ key, meta: true, shift: false }), true), key).toBe(false);
   });
 
   it('is passed on by the main process with Shift only, and run from the page in Edit and Preview but not while site copy is edited', () => {

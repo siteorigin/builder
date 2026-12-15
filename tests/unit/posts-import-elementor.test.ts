@@ -630,6 +630,19 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     ]);
   });
 
+  it('records the shortcode a heading loses to the video section it leads (#5797)', async () => {
+    const row = section(
+      {},
+      column(
+        widget('heading', { title: 'Watch us bake [bake_timer id="3"]' }),
+        widget('video', { video_type: 'youtube', youtube_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' })
+      )
+    );
+    const source = await read(wxr([entry('page', 20, 'Home bakery', 'home-bakery', COPY, elementor([row]))], FILES), site());
+    expect(source.pages![0].widgets).toHaveLength(1);
+    expect(source.pages![0].migration?.shortcodes).toEqual(['bake_timer']);
+  });
+
   it('fills a page’s section and column layout with the site’s own sections, never its content’s copy, and names what it can’t bring', async () => {
     const s = site();
     const source = await read(
@@ -648,6 +661,8 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     expect(page.notes).toContain(
       'Elementor widgets the import can’t bring were left out: “form”, “eael adv tabs”, “shortcode [products]”.'
     );
+    // The plugin's shortcode is in the migration record too, for its author to replace (#5797).
+    expect(page.migration?.shortcodes).toEqual(['products']);
     const { plan, after } = commit(s, source);
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');

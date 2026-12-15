@@ -1,6 +1,6 @@
 /**
  * The app's own dialog for an AI change to where contact forms send (#1130). When the running request waits on the
- * question the app asks before such a change (agent/orchestrator.ts approveRouting, the only question that carries
+ * question the app asks before such a change (agent/orchestrator-questions.ts approveRouting, the only question that carries
  * `formRouting`), the editor shows it in its confirm dialog, wherever the chat panel is: each affected form, and where
  * it sends before and after. Allow answers with the question's allow choice, which has the main process grant exactly
  * that batch; Keep, Escape, × and the backdrop all answer with its keep choice, so the turn goes on without it.

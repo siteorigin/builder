@@ -147,6 +147,7 @@ const INTERNAL_LOCALS = new Set([
   'so_stagger',
   'so_eager',
   'so_pages',
+  'so_browse_at',
   'so_editing',
   'so_enter',
   'so_enter_from',
@@ -184,6 +185,7 @@ const INTERNAL_LOCALS = new Set([
   'so_previewing',
   'SoBrowse',
   'so_address',
+  'so_list_address',
   'browseAddress',
   'so_bar',
   'so_more',
@@ -214,6 +216,7 @@ const INTERNAL_KEYS = new Set([
   'so_stagger',
   'so_eager',
   'so_pages',
+  'so_browse_at',
   '__so',
   '__so_at',
   'children'

@@ -4,25 +4,25 @@
  * place.
  *
  * The bundled themes (BUNDLED_PACKS in src/catalogue/pack.ts: Foundation and its development fixture, foundation-alt,
- * and any other declared there) are authored in siteorigin/builder-themes and committed here, pinned by
+ * and any other declared there) are authored in siteorigin/studio-themes and committed here, pinned by
  * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). A shipped theme's committed release is the one
- * builder-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
+ * studio-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
  * its pinned SiteOrigin Studio, unpacked as it was signed, so the tests run against what people download. A development fixture
- * is never published: it is built from the builder-themes checkout against this checkout's own code. A refresh takes
- * both from one builder-themes commit, the one the release was built from: the checkout (named by
- * SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this checkout or the main one) must be at it.
+ * is never published: it is built from the studio-themes checkout against this checkout's own code. A refresh takes
+ * both from one studio-themes commit, the one the release was built from: the checkout (named by
+ * SITEORIGIN_BUILDER_THEMES, or a `studio-themes` folder beside this checkout or the main one) must be at it.
  * Without a checkout, or with `--committed`, the committed releases are checked against the lock. Either way, a release
  * of a pack the app no longer ships (a removed theme) is taken out of both folders.
  *
  * Each release's `pack.json` also records the code of the components STATIC_HTML_CHECKS declares checked to render
  * the same without JavaScript (staticHtml), which the generator reads from the loaded release to serve pages as plain
- * HTML. builder-themes writes it into a published release, and a refresh into a fixture it builds; a refresh holds
+ * HTML. studio-themes writes it into a published release, and a refresh into a fixture it builds; a refresh holds
  * both to the declaration, and stops before replacing anything when the code of a component the committed release
  * records as checked changed: look at that code again, then refresh accepting each by name (or take the component out
  * of STATIC_HTML_CHECKS).
  *
  *   npm run build:packs -- --release-dir=<dir>
- *                                         refresh from builder-themes: <dir> is its release build's output (the
+ *                                         refresh from studio-themes: <dir> is its release build's output (the
  *                                         Sopack workflow's `sopack-release` artifact, downloaded)
  *   npm run build:packs                   check the committed releases (with a checkout beside this one, it says how
  *                                         to refresh instead)
@@ -73,7 +73,7 @@ if (unknown.length)
     `build:packs does not take ${unknown.join(' ')}. It takes --committed, --release-dir=<dir>, --accept-static-html=<pack/component>, and --check-catalogue with an optional --catalogue-url=<url>.`
   );
 const committed = args.includes('--committed');
-/** builder-themes' release build output, which a shipped theme's release is taken from (`--release-dir=<dir>`). */
+/** studio-themes' release build output, which a shipped theme's release is taken from (`--release-dir=<dir>`). */
 const releaseDirs = args.filter((a) => a.startsWith('--release-dir=')).map((a) => a.slice('--release-dir='.length).trim());
 if (releaseDirs.length > 1 || releaseDirs.some((d) => !d)) throw new Error('Name one release build output with --release-dir=<dir>.');
 const releaseDir = releaseDirs.length ? resolve(releaseDirs[0]) : null;
@@ -138,8 +138,8 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string, decl
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 /**
- * Take the shipped themes' published releases from `releases` (builder-themes' release build output) and build the
- * development fixtures from a builder-themes checkout at the commit they were built from, then replace the committed
+ * Take the shipped themes' published releases from `releases` (studio-themes' release build output) and build the
+ * development fixtures from a studio-themes checkout at the commit they were built from, then replace the committed
  * releases and the lock.
  */
 async function refresh(checkout: string, releases: string): Promise<void> {
@@ -155,11 +155,11 @@ async function refresh(checkout: string, releases: string): Promise<void> {
       );
     commit = git(checkout, 'rev-parse', 'HEAD');
   } catch (e) {
-    throw new Error(`builder-themes at ${checkout}: ${(e as Error).message}`);
+    throw new Error(`studio-themes at ${checkout}: ${(e as Error).message}`);
   }
   if (!existsSync(join(checkout, 'node_modules')))
-    throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
-  console.log(`Refreshing ${ids} from builder-themes at ${checkout} (${commit.slice(0, 12)}) and its release build in ${releases}.`);
+    throw new Error(`studio-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
+  console.log(`Refreshing ${ids} from studio-themes at ${checkout} (${commit.slice(0, 12)}) and its release build in ${releases}.`);
   // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
   // this code. Only the bundled list is read: no other theme there is ever built into this one.
   const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as {
@@ -207,20 +207,20 @@ if (args.includes('--check-catalogue')) {
 const checkout = committed ? null : findCheckout(root);
 if (releaseDir && !checkout)
   throw new Error(
-    `--release-dir needs a builder-themes checkout at the commit the release was built from, to build the development fixtures: name it with SITEORIGIN_BUILDER_THEMES, or put it beside this checkout.`
+    `--release-dir needs a studio-themes checkout at the commit the release was built from, to build the development fixtures: name it with SITEORIGIN_BUILDER_THEMES, or put it beside this checkout.`
   );
 if (checkout && releaseDir) await refresh(checkout, releaseDir);
 else {
   if (checkout)
     console.log(
-      `A builder-themes checkout is at ${checkout}. A shipped theme's committed release is the one builder-themes published, so a refresh needs its release build's output: download the Sopack workflow's production run (gh run download <run> -R siteorigin/builder-themes -n sopack-release -D <dir>), check out the commit it was built from, and run npm run build:packs -- --release-dir=<dir>. Checking the committed releases instead.`
+      `A studio-themes checkout is at ${checkout}. A shipped theme's committed release is the one studio-themes published, so a refresh needs its release build's output: download the Sopack workflow's production run (gh run download <run> -R siteorigin/studio-themes -n sopack-release -D <dir>), check out the commit it was built from, and run npm run build:packs -- --release-dir=<dir>. Checking the committed releases instead.`
     );
   const problems = await committedReleaseProblems(root);
   if (problems.length) {
     const releases = LOCKED_RELEASES.map((r) => `${r.dir}/${r.id}`).join(' ');
     console.error(`The committed theme releases do not match ${LOCK_FILE}:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     console.error(
-      `Restore them (git checkout -- ${releases} ${LOCK_FILE} && git clean -fdx -- ${releases}), or rebuild them from a builder-themes checkout (CONTRIBUTING.md, "Theme releases").`
+      `Restore them (git checkout -- ${releases} ${LOCK_FILE} && git clean -fdx -- ${releases}), or rebuild them from a studio-themes checkout (CONTRIBUTING.md, "Theme releases").`
     );
     process.exit(1);
   }

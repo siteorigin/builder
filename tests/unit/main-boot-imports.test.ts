@@ -60,6 +60,8 @@ describe('what the main process evaluates before its window', () => {
     expect(files).not.toContain('src/main/packs/manifest-schema.ts');
     expect(files).not.toContain('src/main/starter-page.ts');
     expect(files).not.toContain('src/agent/orchestrator.ts');
+    // Nor any module it is split into (#3724, #5713) but the conversations, which the app reads without a run.
+    expect(files.filter((f) => f.startsWith('src/agent/orchestrator-'))).toEqual(['src/agent/orchestrator-conversations.ts']);
     expect(files).not.toContain('src/agent/tools.ts');
     expect(files).not.toContain('src/agent/theme-update.ts');
     expect(files).not.toContain('src/agent/context.ts');

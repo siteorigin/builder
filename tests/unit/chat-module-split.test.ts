@@ -1,15 +1,19 @@
 /**
  * Chat.tsx keeps the panel and re-exports the pieces other code imports, which live in panels/chat/ (#3728): the
  * Markdown renderer, the turn, scope and layout helpers, the mention, reply, result and location sub-components. The
- * pieces never import the panel back, and none of them import each other in a circle.
+ * pieces never import the panel back, and none of them import each other in a circle. The panel's own body is split too
+ * (#5717): the steps that work out what it shows and the views that draw it are pieces like the rest, and no file of the
+ * panel grows past a size that can be read.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const CHAT_PATH = '../../src/renderer/src/panels/Chat';
 const DIR = resolve('src/renderer/src/panels/chat');
+/** The most lines a file of the panel holds (#5717). One that reaches it is split, never given a higher limit. */
+const MAX_LINES = 1500;
 
 let chat: Record<string, unknown>;
 beforeAll(async () => {
@@ -40,6 +44,12 @@ describe('Chat.tsx after the split', () => {
     expect(chat.PHASE).toMatchObject({ running: 'Thinking', 'awaiting-input': 'Needs your answer' });
     // Nothing else is public: a helper that moved is not re-exported by accident.
     expect(Object.keys(chat).sort()).toEqual([...functions, 'FOLLOW_PX', 'PHASE'].sort());
+  });
+
+  it(`holds every file of the panel to ${MAX_LINES} lines`, () => {
+    const files = [resolve(`${DIR}/../Chat.tsx`), ...readdirSync(DIR).map((f) => resolve(DIR, f))];
+    const lines = (file: string) => readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').length;
+    expect(files.filter((f) => lines(f) > MAX_LINES).map((f) => `${basename(f)}: ${lines(f)}`)).toEqual([]);
   });
 
   it('keeps the pieces free of imports back into the panel and of cycles between them', () => {

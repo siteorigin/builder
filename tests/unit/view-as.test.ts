@@ -1,5 +1,5 @@
 /**
- * View as (#5206): the author previews the editor as Content mode's client or a live session's copy editor sees it. The
+ * View as (#5206): the author previews the editor as the client of a locked design (Client) or a live session's copy editor sees it. The
  * project the editor is shown is the role's, the author's own snapshot is never changed, and every call to the project
  * is held to the role at the transport: edits go to be checked as the role's, Undo and Redo take only the steps the
  * preview's own edits made, and what would change the project's setup, publish it or ask the AI waits for the author's
@@ -190,12 +190,12 @@ describe('the project a preview shows', () => {
         }
       });
     expect(viewedSnapshot(steps(), view('content')).history).toMatchObject({ canUndo: true, canRedo: false });
-    expect(viewedSnapshot(steps(), view('content')).history.redoBlocked).toMatch(/wasn’t made while viewing as Content mode/);
+    expect(viewedSnapshot(steps(), view('content')).history.redoBlocked).toMatch(/wasn’t made while viewing as Client/);
     expect(viewedSnapshot(steps('preview-1'), view('content')).history).toMatchObject({ canUndo: true, canRedo: true });
     // Another preview's steps, an earlier one of the same role's included, are not this one's.
     const none = viewedSnapshot(steps('preview-0', 'preview-0'), view('content')).history;
     expect(none).toMatchObject({ canUndo: false, canRedo: false });
-    expect(none.undoBlocked).toMatch(/wasn’t made while viewing as Content mode/);
+    expect(none.undoBlocked).toMatch(/wasn’t made while viewing as Client/);
     // A copy editor sees no History but its own steps' names.
     expect(viewedSnapshot(steps(), view('copy-editor')).history).toMatchObject({ canUndo: true, undoLabel: 'mine', entries: [] });
     expect(viewedSnapshot(steps(), view('copy-editor')).history.redoLabel).toBeUndefined();
@@ -341,7 +341,7 @@ describe('a preview’s calls to the project', () => {
     await viewAs.setViewAs('content');
     const undone = (await api.project.undo()) as ApplyResult;
     expect(undone.ok).toBe(false);
-    expect(undone.error?.message).toMatch(/wasn’t made while viewing as Content mode/);
+    expect(undone.error?.message).toMatch(/wasn’t made while viewing as Client/);
     // A step that came since in another way (a change on disk) is not the preview's either.
     historyNow([entry('before', true), entry('external', true), entry('undone', false)]);
     expect(((await api.project.undo()) as ApplyResult).ok).toBe(false);

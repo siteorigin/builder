@@ -28,8 +28,10 @@ import {
   collectionIndexRoutes,
   deliveredArchives,
   isIndexArchive,
-  linkRoutes
+  linkRoutes,
+  redirectedAuthorSlugs
 } from '@shared/archives';
+import { freeAuthorSlug } from '@shared/authors';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 /** The project once the website has been exported as it is now (#3093). */
@@ -698,6 +700,33 @@ describe("an author's archive's old addresses", () => {
   it('are not kept when no export ever delivered them', () => {
     const moved = run(blog(), rename('ana-ruiz'));
     expect(moved.site.redirects ?? []).toEqual([]);
+  });
+
+  it('are never taken by a new author given no address, only by one asking for it (#6513)', () => {
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    const added = run(renamed, { type: 'author.create', authorId: 'au_new1', name: 'Ana' } as EditOperation);
+    expect(added.authors!.authors.au_new1.slug).toBe('ana-2');
+    // Credited and published, the newcomer has an archive of their own, and the old link still reaches its author.
+    const credited = run(added, post('en_new', '2026-11-06', [{ authorId: 'au_new1' }]));
+    expect(sent(credited)).toMatchObject({ '/blog/author/ana/': '/blog/author/ana-ruiz/' });
+    expect(authorPages(credited).find((p) => p.authorId === 'au_new1')?.route).toBe('/blog/author/ana-2/');
+    // Reusing it on purpose is still theirs to do.
+    const typed = run(renamed, { type: 'author.create', authorId: 'au_new1', name: 'Ana', slug: 'ana' } as EditOperation);
+    expect(typed.authors!.authors.au_new1.slug).toBe('ana');
+  });
+
+  it('are read however the collection’s address is spelled, later pages too, for a new author’s address (#6513)', () => {
+    // One collection at ガ, its old addresses kept with the accent as a character of its own.
+    const redirected = redirectedAuthorSlugs({
+      collections: { posts: { settings: { route: '/\u30ac/' } } },
+      site: {
+        redirects: [
+          { from: '/\u30ab\u3099/author/ana/', to: '/' },
+          { from: '/\u30ab\u3099/author/ana-2/page/2/', to: '/' }
+        ]
+      }
+    } as unknown as ProjectState);
+    expect(freeAuthorSlug({}, 'Ana', redirected)).toBe('ana-3');
   });
 
   it('give way to another author who takes the slug, and follow the newest occupant once it was delivered', () => {

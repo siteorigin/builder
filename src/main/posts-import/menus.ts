@@ -5,17 +5,21 @@
  * a menu for the header or footer replaces that menu's links in the same change as the rest of the import.
  */
 import type { EditOperation } from '@shared/ops';
-import type { LinkValue, ProjectState } from '@shared/types';
+import { isBinding, type LinkValue, type ProjectState } from '@shared/types';
 import { findEntry, isDraftEntry } from '@shared/collections';
 import { collectionIndexRoutes, linkRoutes, linkShown } from '@shared/archives';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { isDraftPage } from '@engine/published-state';
-import { menuGroups, shellMenu, shellMenuRoom } from '@engine/tree';
+import { menuGroups, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
 import { normalizeProp } from '@engine/values';
 import { followsPageOrder } from '@engine/header-order';
 import { contentModeRefusal } from '@pipeline/content-mode';
+import { applyOperations } from '@pipeline/apply';
 import type { PostImportMenu, PostImportMenuPart } from '@shared/api';
+import { collectionLanguage, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { englishLanguageName, shellLanguageMark, shellLanguages, shownShellRoots } from '@shared/shell-languages';
+import { newId } from '@shared/ids';
 import { importedPageId, type SourceGrouping, type SourceMenu, type SourcePage } from './source';
 import { storeMenuWhy } from './store-pages';
 
@@ -36,6 +40,8 @@ export interface PlannedMenuItem {
   store?: NonNullable<SourcePage['store']>;
   /** It went to an item of this post type, which the source has none of (#6203). */
   absentType?: string;
+  /** The language the old site had the post or page it goes to in (#6312), when its translation plugin says. */
+  language?: string;
 }
 
 export interface PlannedMenu {
@@ -71,10 +77,15 @@ export interface MenuLinks {
   pages: RichPages;
   /** The entry an earlier import of the site made of its post `postId`, if the project has it. */
   earlierEntry(postId: string): string | undefined;
-  /** The link to an author's archive here that an address of the old site's author's archive becomes (#4339), if it is one. */
-  authorLink?(url: string): LinkValue | null;
+  /**
+   * The link to an archive here that an address of the old site's becomes, if it is one: an author's (#4339), or a term's
+   * in the folder the author of the site confirmed (#6198).
+   */
+  archiveLink?(url: string): LinkValue | null;
   /** What the import's page `key` was of the old site's WooCommerce shop (#6177), if it was one, and its address there. */
   store?(key: string): SourcePage['store'] | undefined;
+  /** The language the old site had the post or page `key` in (#6312), when its translation plugin says. */
+  languageOf?(key: string): string | undefined;
 }
 
 /** A theme location's name as compared: lowercase, its separators alike. */
@@ -118,11 +129,14 @@ export function planMenus(menus: readonly SourceMenu[], at: MenuLinks): PlannedM
     ...(suggested.has(m.id) ? { suggested: suggested.get(m.id)! } : {}),
     items: m.items.map((it) => {
       const found = menuLink(it.target, at, !!it.newTab);
+      const language =
+        (it.target.kind === 'post' || it.target.kind === 'page') && it.target.key ? at.languageOf?.(it.target.key) : undefined;
       return {
         id: it.id,
         ...(it.parent ? { parent: it.parent } : {}),
         label: it.label,
         ...(it.newTab ? { newTab: true as const } : {}),
+        ...(language ? { language } : {}),
         ...found
       };
     })
@@ -172,9 +186,9 @@ function menuLink(
     case 'none':
       return { link: { type: 'none', target: '' } };
     case 'url': {
-      // An author's old archive goes to their archive here (#4339).
-      const author = at.authorLink?.(target.url);
-      if (author) return { link: { ...author, ...tab } };
+      // An author's old archive goes to their archive here (#4339), and a term's to its own (#6198).
+      const archive = at.archiveLink?.(target.url);
+      if (archive) return { link: { ...archive, ...tab } };
       const link = linkFromTarget(target.url, at.pages, newTab);
       return link ? { link } : { why: `its address (${target.url.slice(0, 80)}) is not one a link can keep` };
     }
@@ -192,14 +206,116 @@ function menuLink(
  */
 export interface MenuOffer {
   preview: PostImportMenu;
-  /** The rows each part takes, and the shared header's or footer's placement they replace the links of. */
-  rows: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>;
+  /** The rows each part takes: the shared header's or footer's, and each language's own (#6312). */
+  rows: MenuRowSet;
   /** The rows each part takes with the links to the old site's shop kept going there (#6177), when it has any. */
-  storeRows?: MenuOffer['rows'];
+  storeRows?: MenuRowSet;
+}
+
+/** A menu's links as a part of the site takes them, and the placement whose links they replace. */
+export interface MenuRows {
+  nodeId: string;
+  links: Array<Record<string, unknown>>;
+  /** The language's own version of the part is made first (#6312): `nodeId` is in the copy, whose top-level nodes these name. */
+  localize?: { language: string; newNodeIds: string[] };
+}
+type PartRows = Partial<Record<MenuPart, MenuRows>>;
+/** The rows each part takes for every language without its own, and by language, for that language's pages alone (#6312). */
+export interface MenuRowSet extends PartRows {
+  languages?: Record<string, PartRows>;
+}
+
+/** Where a menu can go: the shared part, or one language's own version of it, in the project with that version made. */
+interface MenuPlace {
+  state: ProjectState;
+  language?: string;
+  localize?: MenuRows['localize'];
+  refused?: string;
+}
+
+/**
+ * The languages that can show a header or footer of their own (#6312): each a page or collection of `state` is in, but
+ * the site's, which shows the shared ones unless a part already has a version marked with it (the site's language was
+ * changed since). A language under two codes ("iw" and "he") is one.
+ */
+function menuLanguages(state: ProjectState): string[] {
+  const own = languageKey(siteLanguage(state.site));
+  const out = new Map<string, string>();
+  const marked = (['header', 'footer'] as const).some((part) => shellLanguages(state.site.shell[part]).some((m) => languageKey(m) === own));
+  const add = (code: string) => {
+    const key = languageKey(code);
+    if ((key !== own || marked) && !out.has(key)) out.set(key, code);
+  };
+  for (const id of new Set([...state.site.pageOrder, ...Object.keys(state.pages)]))
+    if (Object.hasOwn(state.pages, id)) add(pageLanguage(state.site, state.pages[id]));
+  for (const c of Object.values(state.collections ?? {})) if (c?.settings) add(collectionLanguage(state, c.settings));
+  return [...out.values()];
+}
+
+/** The version of `part` pages in `language` show alone: the one they have, else one made now as the import would make it. */
+function languagePlace(state: ProjectState, part: MenuPart, language: string): MenuPlace {
+  const tree = state.site.shell[part];
+  if (shellLanguages(tree).some((mark) => languageKey(mark) === languageKey(language))) return { state, language };
+  const roots = shownShellRoots(tree, language, siteLanguage(state.site));
+  const localize = { language: shellLanguageMark(language), newNodeIds: roots.map(() => newId('n')) };
+  const op: EditOperation = { type: 'shell.localize', part, ...localize };
+  const refused = contentModeRefusal(state, [op]);
+  if (refused) return { state, language, refused: refused.message };
+  try {
+    return { state: applyOperations(state, [op]).state, language, localize };
+  } catch (e) {
+    return { state, language, refused: (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '') };
+  }
+}
+
+/**
+ * The language each menu is in (#6312), by its ID, as a key languages compare by: the one most of the posts and pages it
+ * links to are in, whether the import brings them or not, as the old site's translation plugin has them, else as the
+ * project does. None for a tie.
+ */
+function detectedLanguages(state: ProjectState, menus: readonly PlannedMenu[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of menus) {
+    const counts = new Map<string, number>();
+    for (const it of m.items) {
+      const page = it.link?.type === 'page' && Object.hasOwn(state.pages, it.link.target) ? state.pages[it.link.target] : undefined;
+      const code = it.language ?? (page && pageLanguage(state.site, page));
+      if (code) counts.set(languageKey(code), (counts.get(languageKey(code)) ?? 0) + 1);
+    }
+    const [first, second] = [...counts].sort((a, b) => b[1] - a[1]);
+    if (first && first[1] !== second?.[1]) out.set(m.id, first[0]);
+  }
+  return out;
+}
+
+/**
+ * The one of `languages` to offer each menu for first (#6312), by the menu's ID: none for a menu in the site's own
+ * language, nor for the only one in another form of it, which is the site's under another code: Polylang's English is
+ * "en-US" on a site in "en". A site whose own language has a version of its own has a place for it like any other.
+ */
+function menuLanguageHints(state: ProjectState, languages: readonly string[], menus: readonly PlannedMenu[]): Map<string, string> {
+  const detected = detectedLanguages(state, menus);
+  const site = languageKey(siteLanguage(state.site));
+  const base = (key: string) => key.split('-')[0];
+  const ownVersion = languages.some((l) => languageKey(l) === site);
+  const forms = new Set([...detected.values()].filter((key) => base(key) === base(site)));
+  const out = new Map<string, string>();
+  for (const [id, key] of detected) {
+    if (base(key) === base(site) && forms.size === 1 && !ownVersion) continue;
+    const language = languages.find((l) => languageKey(l) === key);
+    if (language) out.set(id, language);
+  }
+  return out;
 }
 
 export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): MenuOffer[] {
   if (!menus.length) return [];
+  const languages = menuLanguages(state);
+  const hints = menuLanguageHints(state, languages, menus);
+  const places = (['header', 'footer'] as const).flatMap((part) => [
+    { part, place: { state } as MenuPlace },
+    ...languages.map((language) => ({ part, place: languagePlace(state, part, language) }))
+  ]);
   const shown = linkShown(state);
   const indexes = collectionIndexRoutes(state);
   const why = (link: LinkValue): string | null => {
@@ -250,7 +366,7 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     return routes.get(key);
   };
   // The menu as it would be, with its links to the old site's shop (#6177) left out, or with `keepStore` kept going there.
-  const offerOf = (m: PlannedMenu, keepStore: boolean) => {
+  const offerOf = (m: PlannedMenu, keepStore: boolean, language: string | undefined) => {
     // Each link as it stays, or why it doesn't: the Home page's link goes to the project's own Home.
     const items = m.items.map((it) => {
       const link = it.link && it.link.type === 'page' && !it.link.target ? { ...it.link, target: state.site.homePageId } : it.link;
@@ -279,6 +395,7 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
       name: m.name,
       locations: m.locations,
       ...(m.suggested ? { suggested: m.suggested } : {}),
+      ...(language ? { language } : {}),
       items: items.map((it) => {
         const to = !it.left && it.link ? destination(it.link) : undefined;
         return {
@@ -291,21 +408,24 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
         };
       }),
       header: { refused: '' },
-      footer: { refused: '' }
+      footer: { refused: '' },
+      ...(languages.length ? { languages: languages.map((l) => ({ language: l, header: { refused: '' }, footer: { refused: '' } })) } : {})
     };
-    const rows: MenuOffer['rows'] = {};
-    for (const part of ['header', 'footer'] as const) {
-      const made = partOffer(state, part, kept, stays);
-      preview[part] = made.part;
-      if (made.rows) rows[part] = made.rows;
+    const rows: MenuRowSet = languages.length ? { languages: Object.fromEntries(languages.map((l) => [l, {}])) } : {};
+    for (const { part, place } of places) {
+      const made = partOffer(place, part, kept, stays);
+      const own = place.language;
+      (own ? preview.languages!.find((l) => l.language === own)! : preview)[part] = made.part;
+      if (made.rows) (own ? rows.languages![own] : rows)[part] = made.rows;
     }
     return { preview, rows, items };
   };
   return menus.map((m): MenuOffer => {
-    const left = offerOf(m, false);
+    const language = hints.get(m.id);
+    const left = offerOf(m, false, language);
     const shop = left.items.flatMap((it) => (it.shop?.url ? [{ label: it.label, url: it.shop.url }] : []));
     if (!shop.length) return { preview: left.preview, rows: left.rows };
-    const kept = offerOf(m, true);
+    const kept = offerOf(m, true, language);
     return {
       preview: {
         ...left.preview,
@@ -313,7 +433,8 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
           links: shop,
           items: kept.preview.items,
           header: kept.preview.header,
-          footer: kept.preview.footer
+          footer: kept.preview.footer,
+          ...(kept.preview.languages ? { languages: kept.preview.languages } : {})
         }
       },
       rows: left.rows,
@@ -322,17 +443,23 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
   });
 }
 
-/** What the shared header's or footer's menu would be with `kept`'s links in place of its own, or why it can't take them. */
+/** What the header's or footer's menu at `place` would be with `kept`'s links in place of its own, or why it can't take them. */
 function partOffer(
-  state: ProjectState,
+  place: MenuPlace,
   part: MenuPart,
   kept: ReadonlyArray<PlannedMenuItem & { link?: LinkValue }>,
   stays: ReadonlyMap<string, number>
-): { part: PostImportMenuPart; rows?: MenuOffer['rows'][MenuPart] } {
-  const where = part === 'header' ? 'header' : 'footer';
-  const menu = shellMenu(state, part);
+): { part: PostImportMenuPart; rows?: MenuRows } {
+  const { state, language, localize } = place;
+  if (place.refused) return { part: { refused: place.refused } };
+  const where = `${language ? `${englishLanguageName(language)} ` : ''}${part}`;
+  // The shared menu is the one of no language, even when the site's own language has a version of its own.
+  const menu = shellMenus(state, part).find((m) =>
+    language ? m.language !== undefined && languageKey(m.language) === languageKey(language) : !m.language
+  );
   if (!menu) return { part: { refused: `The ${where} has no menu.` } };
-  if (!shellMenuRoom(state, part)) return { part: { refused: `The ${where}’s menu shows links from somewhere else.` } };
+  if (isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links')))
+    return { part: { refused: `The ${where}’s menu shows links from somewhere else.` } };
   if (lockedAt(state.site.shell[part], menu.node.id)) return { part: { refused: `The ${where}’s menu is locked.` } };
   if (!kept.length) return { part: { refused: 'None of its links can come.' } };
   const { schema } = menu;
@@ -354,16 +481,18 @@ function partOffer(
     return { part: { refused: (e as Error).message } };
   }
   // Content mode keeps the design as it is: a whole menu's links replaced is a change to it.
-  const designKept = contentModeRefusal(state, menuOperations(state, { [part]: { nodeId: menu.node.id, links } }));
+  const rows: MenuRows = { nodeId: menu.node.id, links, ...(localize ? { localize } : {}) };
+  const designKept = localize ? null : contentModeRefusal(state, menuOperations(state, [{ part, rows }]));
   if (designKept) return { part: { refused: designKept.message } };
   return {
     part: {
       links: links.length,
       ...(flattened ? { flattened } : {}),
       ...(cut ? { shortened: cut } : {}),
-      ...(part === 'header' && followsPageOrder(state) ? { ownOrder: true as const } : {})
+      ...(part === 'header' && followsPageOrder(state) ? { ownOrder: true as const } : {}),
+      ...(localize ? { creates: true as const } : {})
     },
-    rows: { nodeId: menu.node.id, links }
+    rows
   };
 }
 
@@ -375,24 +504,25 @@ export function clipLabel(label: string, max: number): string {
 
 /**
  * The operations that put the chosen menus in place, after the rest of the import's: a header that follows the Pages
- * order keeps the menu's own order instead, so the links stay as the WordPress menu had them.
+ * order keeps the menu's own order instead, so the links stay as the WordPress menu had them. A language without its own
+ * version of the part gets one (#6312), a copy of the one its pages show, whose links the menu's then replace: every
+ * copy before any menu's links, so each is of the part as the review checked the menu against it.
  */
 export function menuOperations(
   state: Pick<ProjectState, 'site'>,
-  chosen: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>
+  chosen: ReadonlyArray<{ part: MenuPart; rows: MenuRows }>
 ): EditOperation[] {
   const ops: EditOperation[] = [];
-  if (chosen.header && followsPageOrder(state as ProjectState)) ops.push({ type: 'site.update', headerMenuOrder: 'own' } as EditOperation);
-  for (const part of ['header', 'footer'] as const) {
-    const rows = chosen[part];
-    if (rows)
-      ops.push({
-        type: 'instance.setProp',
-        owner: { kind: 'shell', id: part },
-        nodeId: rows.nodeId,
-        prop: 'links',
-        value: structuredClone(rows.links)
-      } as EditOperation);
-  }
+  if (chosen.some((c) => c.part === 'header') && followsPageOrder(state as ProjectState))
+    ops.push({ type: 'site.update', headerMenuOrder: 'own' } as EditOperation);
+  for (const { part, rows } of chosen) if (rows.localize) ops.push({ type: 'shell.localize', part, ...structuredClone(rows.localize) });
+  for (const { part, rows } of chosen)
+    ops.push({
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: part },
+      nodeId: rows.nodeId,
+      prop: 'links',
+      value: structuredClone(rows.links)
+    } as EditOperation);
   return ops;
 }

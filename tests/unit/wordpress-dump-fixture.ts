@@ -45,12 +45,51 @@ export interface DumpOptions {
   structure?: string;
   /** More of the site's options, such as `active_plugins` and `rewrite_rules`, after the ones every dump holds. */
   options?: Array<[string, string]>;
+  /** The Redirection plugin's rules (#6157), in its own table, which a site without the plugin has not. */
+  redirections?: RedirectionRule[];
 }
+
+/** A rule of the Redirection plugin: an enabled exact-path 301 unless it says otherwise, numbered and placed in order. */
+export interface RedirectionRule {
+  url: string;
+  to?: string | null;
+  regex?: boolean;
+  position?: number;
+  status?: 'enabled' | 'disabled';
+  action?: string;
+  code?: number;
+  match?: string;
+}
+
+/** The plugin's table as its 5.10 release makes it. */
+const redirectionTable = (rules: RedirectionRule[]): Table => ({
+  name: 'redirection_items',
+  columns: cols(
+    '#id url match_url match_data #regex #position #last_count last_access #group_id status action_type #action_code action_data match_type title'
+  ),
+  rows: rules.map((r, i) => [
+    i + 1,
+    r.url,
+    r.regex ? 'regex' : r.url.toLowerCase().replace(/(.)\/$/, '$1'),
+    null,
+    r.regex ? 1 : 0,
+    r.position ?? i,
+    4,
+    '2026-11-02 08:00:00',
+    1,
+    r.status ?? 'enabled',
+    r.action ?? 'url',
+    r.code ?? 301,
+    r.to ?? null,
+    r.match ?? 'url',
+    null
+  ])
+});
 
 /** The database dump of WordPress `site`, as WordPress itself would keep it. */
 export function dumpOfSite(
   site: WordPressSite,
-  { prefix = 'wp_', structure = '/%year%/%monthnum%/%postname%/', options: more = [] }: DumpOptions = {}
+  { prefix = 'wp_', structure = '/%year%/%monthnum%/%postname%/', options: more = [], redirections }: DumpOptions = {}
 ): string {
   const zero = '0000-00-00 00:00:00';
   const users = site.authors.map((a, i) => ({ id: i + 1, ...a }));
@@ -131,6 +170,15 @@ export function dumpOfSite(
       rows: posts
     },
     { name: 'postmeta', columns: cols('#meta_id #post_id meta_key meta_value'), rows: meta },
+    {
+      name: 'comments',
+      columns: cols(
+        '#comment_ID #comment_post_ID comment_author comment_author_email comment_author_IP comment_date comment_content comment_approved comment_type #comment_parent #user_id'
+      ),
+      rows: site.items
+        .flatMap((p) => Array.from({ length: p.comments ?? 0 }, () => Number(p.id)))
+        .map((id, i) => [i + 1, id, 'A reader', 'reader@example.test', '192.0.2.1', zero, 'A letter', '1', 'comment', 0, 0])
+    },
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: terms.map((t) => [t.id, t.name, t.slug, 0]) },
     {
       name: 'term_taxonomy',
@@ -148,7 +196,8 @@ export function dumpOfSite(
       columns: cols('#option_id option_name option_value autoload'),
       rows: options.map(([name, value], i) => [i + 1, name, value, 'yes'])
     },
-    { name: 'comments', columns: cols('#comment_ID #comment_post_ID comment_author comment_content'), rows: [] }
+    { name: 'comments', columns: cols('#comment_ID #comment_post_ID comment_author comment_content'), rows: [] },
+    ...(redirections ? [redirectionTable(redirections)] : [])
   ]);
 }
 

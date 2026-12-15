@@ -16,15 +16,18 @@ import type {
   RepeatNode
 } from '@shared/types';
 import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
+import { findEntry } from '@shared/collections';
 import { archivePages, isIndexArchive } from '@shared/archives';
 import { todayDate } from '@shared/dates';
 import { normalizeConnection } from '@shared/collection-rows';
-import { parseCodeText } from '@shared/code-text';
+import { codePartShowsList, parseCodeText } from '@shared/code-text';
+import { entryQuery, feedCollection, listsEntries } from '@shared/entry-feed';
 import { repeatedPartList } from '@shared/item-styles';
 import { loopCollection, queryCollectionOf } from '@engine/collection-sources';
 import { parentMap } from '@engine/locks';
 import { connectedListItems, loopEntries, type LoopPlace } from '@generator/collection-loops';
-import { parseCtx, refExists, resolveRef, treeFor, type BridgeDesc } from '@shared/model';
+import { listPropFor, parseCtx, placedFeedRows, refExists, resolveRef, sampleQuery, treeFor, type BridgeDesc } from '@shared/model';
+import { ruleHiddenProps } from '@shared/prop-rules';
 
 /**
  * Where a jump from a section to Content began, for Content's Back (#3018): the page, or the collection's layout and
@@ -39,11 +42,11 @@ export interface ContentReturn {
   item?: { ref: ElementRef; entryId: string };
 }
 
-/** What a jump asks of Content's list once it shows the collection: its drafts (a new entry is begun as one, lib/new-entry). */
+/** What a jump asks of Content's list once it shows the collection: its drafts or its scheduled entries (a new entry is begun as one, lib/new-entry). */
 export interface ContentRequest {
   opening: string;
   collectionId: string;
-  kind: 'drafts';
+  kind: 'drafts' | 'scheduled';
   seq: number;
 }
 
@@ -223,6 +226,100 @@ export function codeTextEntry(
   return shownIn(state, p.owner, { node, def }, marked.prop, marked.itemId, placeOf(p.owner, sample));
 }
 
+/**
+ * The collections shown around an element of the page: those the lists of its placement, and of each placement around
+ * it, are connected to or list as a feed of entries (Blog posts), and those of the collection loops it sits in.
+ */
+export function collectionsShownAt(state: ProjectState, chain: readonly BridgeDesc[]): Collection[] {
+  const out = new Set<Collection>();
+  for (const d of chain) {
+    const at = parseCtx(d.ctx);
+    if (!at) continue;
+    let tree: NodeTree | undefined = treeFor(state, at.owner);
+    for (const nodeId of [...at.path, d.node]) {
+      const node = own(tree?.nodes, nodeId);
+      if (!tree || !node) break;
+      const up = parentMap(tree);
+      const seen = new Set<string>();
+      for (let id = up.get(nodeId); id && !seen.has(id); id = up.get(id)) {
+        seen.add(id);
+        const around = own(tree.nodes, id);
+        const collection = around?.kind === 'repeat' && isCollectionLoop(around) ? loopCollection(state, at.owner, around) : undefined;
+        if (collection) out.add(collection);
+      }
+      if (node.kind !== 'instance') break;
+      for (const s of sectionSources(state, at.owner, node)) out.add(s.collection);
+      const def = own(state.components, node.definitionId);
+      const feed = def && listsEntries(def) ? feedCollection(state, entryQuery(def.properties, node.props), placeOf(at.owner)) : undefined;
+      if (feed) out.add(feed);
+      tree = def?.tree;
+    }
+  }
+  return [...out];
+}
+
+/** The entries a section's computed list shows, for a part of the section that shows them. */
+export interface FeedAt {
+  /** Every entry the list shows where the section is placed, in its order, with its date and byline as the list gives them. */
+  entries: Array<EntryAt & { date?: string; byline?: string }>;
+  /** The one the selection is: the card picked in a design's list, or the only entry the list shows. */
+  one?: EntryAt;
+}
+
+/**
+ * The entries a selected part of a post feed shows (#6428): the ones the section lists where it is placed, by its
+ * filters, order, pin and limit. A code component's part stands for the same part of every card, so it names no one
+ * entry unless the list shows only one; a design's card is one entry. Null for a part that shows none (the section's
+ * own heading), a list its settings hide, one inside another design, and a layout with no entry to show it on, where
+ * what it lists depends on that entry.
+ */
+export function feedAt(state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): FeedAt | null {
+  if (!ref || ref.slot !== undefined || ref.instancePath.length !== 1 || ref.owner.kind === 'component') return null;
+  const at = placementAt(state, ref, 0);
+  if (!at) return null;
+  const { node, def } = at;
+  const hidden = new Set(ruleHiddenProps(def, node.props, node.variants));
+  const { partId } = ref;
+  const prop =
+    def.kind !== 'code'
+      ? listPropFor(def, ref.nodeId)
+      : Object.entries(def.properties).find(
+          ([name, p]) =>
+            p.type === 'list' &&
+            p.feed &&
+            !hidden.has(name) &&
+            !!def.source &&
+            !!partId &&
+            partId !== 'root' &&
+            codePartShowsList(def.source, partId, name, Object.keys(p.fields))
+        )?.[0];
+  const schema = prop && !hidden.has(prop) ? own(def.properties, prop) : undefined;
+  if (schema?.type !== 'list' || schema.feed !== 'entries') return null;
+  const layout = ref.owner.kind === 'template';
+  if (layout && !(sample && sampleQuery(state, ref.owner.id, sample, node.id, def.properties))) return null;
+  const props = node.props as Record<string, unknown>;
+  // Connected to a collection, it shows what the connection finds in place of its own feed.
+  const rows =
+    connectedListItems(state, def, node, prop!, placeOf(ref.owner, sample)) ??
+    placedFeedRows(state, schema, ref.owner, def.properties, props, layout ? { entryId: sample, nodeId: node.id } : undefined, node.id);
+  const entries = rows.flatMap((row) => {
+    const found = findEntry(state, String(row.id));
+    return found ? [{ ...found, date: String(row.dateLabel ?? ''), byline: String(row.byline ?? '') }] : [];
+  });
+  if (!entries.length) return null;
+  const itemId = ref.itemPath?.[ref.itemPath.length - 1];
+  const one = itemId !== undefined ? entries.find((e) => e.entry.id === itemId) : entries.length === 1 ? entries[0] : undefined;
+  return { entries, ...(one ? { one } : {}) };
+}
+
+/** The one entry a selected element shows: an item of a connected list or loop, or a feed's card (entryAt, feedAt). */
+export const shownEntryAt = (state: ProjectState, ref: ElementRef | null | undefined, sample: string | null = null): EntryAt | null =>
+  entryAt(state, ref, sample) ?? feedAt(state, ref, sample)?.one ?? null;
+
+/** What Back falls back to from an element that shows an entry: its section, or the part itself when it names no one item. */
+export const jumpSection = (state: ProjectState, ref: ElementRef): ElementRef =>
+  ref.partId && !ref.itemPath?.length ? ref : sectionOf(state, ref);
+
 /** The section an element is in, in its owner's tree: the placement it is part of, or the tree's top-level node above it. */
 export function sectionOf(state: ProjectState, ref: ElementRef): ElementRef {
   if (ref.instancePath.length) return { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] };
@@ -244,7 +341,7 @@ export function returnTarget(
   back: ContentReturn,
   sample: string | null = back.view.kind === 'layout' ? back.view.entryId : null
 ): ElementRef | null {
-  if (back.item && refExists(state, back.item.ref) && entryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId)
+  if (back.item && refExists(state, back.item.ref) && shownEntryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId)
     return back.item.ref;
   return refExists(state, back.section) ? back.section : null;
 }

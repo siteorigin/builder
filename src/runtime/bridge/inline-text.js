@@ -5,11 +5,25 @@
 import { listStart, settleListStarts } from '../../shared/list-starts';
 import { typedText } from '../../shared/typed-text';
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
-import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
+import {
+  commandHeld,
+  descOf,
+  findAll,
+  keepTyped,
+  markMoved,
+  marksText,
+  plainText,
+  sameDesc,
+  send,
+  shownText,
+  TEXT_ATTR,
+  typeableText
+} from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
 import { restoreDraft } from './reveal.js';
+import { editOver, holdEdited } from './hidden-reveal.js';
 import { reportTextFocus } from './text-focus.js';
 import { coveredTop, heldInFrame } from './header.js';
 import { closeLinkEditor, openLinkEditor } from './link-editor.js';
@@ -193,7 +207,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit. Nor is there for an edit begun to type
   // over (`selectAll`) whose text does not show at this width: the editor goes to its field instead (#4994).
-  if (!el || (selectAll && !ok(el))) return send('textCancel', { desc, editId });
+  // The same goes for marked text Edit text names (`within`), which the editor then passes over (#6360); kept text put
+  // back (`seed`) still goes where it was.
+  if (!el || ((selectAll || (desc.bind && within && !seed)) && !ok(el))) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
@@ -247,6 +263,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     return send('textCancel', { desc, editId, reason: 'seed' });
   }
   if (seeded) node = null;
+  // Kept shown where it is while it stays selected, through the save that renders it again (#6423).
+  holdEdited(el, desc);
   takeTyping(el);
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
@@ -269,9 +287,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   else {
     // `selectAll`: the whole text selected, to type over (Get started's Rewrite the main heading, #4994); else a caret
     // at its end.
-    range = document.createRange();
-    range.selectNodeContents(el);
-    if (!selectAll) range.collapse(false);
+    range = selectAll ? wordsRange(el) : document.createRange();
+    if (!selectAll) {
+      range.selectNodeContents(el);
+      range.collapse(false);
+    }
   }
   const s = getSelection();
   s.removeAllRanges();
@@ -331,6 +351,31 @@ function listen(el, on) {
     set('compositionstart', onEditCompositionStart);
     set('compositionend', onEditCompositionEnd);
   }
+}
+/** Whether the page shows something beside `el`'s words. Through the prototype, as typeableText asks (dom.js). */
+const hasAside = (el) => !!Element.prototype.querySelector.call(el, '[data-so-aside]');
+/**
+ * All of `el`'s words, as a range: its whole contents, or where the page shows something beside the words (a payment
+ * link's price, `data-so-aside`, #6481), the words from the first to the last, leaving that and the space before it out.
+ */
+function wordsRange(el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  if (!hasAside(el)) return range;
+  const aside = (n) => {
+    const at = n.parentElement?.closest('[data-so-aside]');
+    return !!at && el.contains(at);
+  };
+  const words = textNodes(el).filter((n) => !aside(n) && /\S/.test(n.data));
+  // No words to select: a caret where they would go, before what the page shows beside them.
+  if (!words.length) {
+    range.collapse(true);
+    return range;
+  }
+  const last = words[words.length - 1];
+  range.setStart(words[0], words[0].data.search(/\S/));
+  range.setEnd(last, last.data.trimEnd().length);
+  return range;
 }
 /** The text nodes inside `el`, in order. */
 function textNodes(el) {
@@ -471,8 +516,11 @@ const RICH_TAGS = new Set([
   'sub',
   'sup'
 ]);
-/** The headings rich text gives an ID of their own (#6258), and the IDs it gives: as RichTextBlock.id. */
-const HEADING_ID_TAGS = new Set(['h2', 'h3', 'h4']);
+/**
+ * The elements rich text gives an ID of their own, and the IDs it gives: its headings (#6258, RichTextBlock.id), and a
+ * place within a line of an article that links go to (#6187, RichSpan.id).
+ */
+const HEADING_ID_TAGS = new Set(['h2', 'h3', 'h4', 'span']);
 const HEADING_ID = /^[A-Za-z][\w-]{0,60}$/;
 /** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
 function richBuild(copy) {
@@ -663,7 +711,9 @@ function onEditKey(e) {
   matchStyleKey(e);
   // Each repeat of a held key too, once the browser has moved the caret.
   if (CARET_KEYS.has(e.key)) requestAnimationFrame(keepCaretClear);
-  const mod = e.metaKey || e.ctrlKey;
+  const mod = commandHeld(e);
+  // Either modifier, for the keys that act only without one, and for Control+Enter, which finishes an edit everywhere.
+  const held = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
   if (mod && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) {
     e.preventDefault();
@@ -674,6 +724,16 @@ function onEditKey(e) {
     }
     return;
   }
+  // Select All takes the words alone where the page shows something beside them (a payment link's price, #6481): the
+  // browser's own would reach past them into what is not editable, and typing would then keep the old words, or take
+  // the price with them.
+  if (mod && !e.altKey && !e.shiftKey && (k === 'a' || e.keyCode === 65) && hasAside(bridge.editing.el)) {
+    e.preventDefault();
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(wordsRange(bridge.editing.el));
+    return;
+  }
   if (mod && !e.altKey && !e.shiftKey && k === 'k') {
     e.preventDefault();
     if (bridge.editing.copyOnly) return;
@@ -681,7 +741,7 @@ function onEditKey(e) {
     return;
   }
   // The formatting toolbar is the next stop after the text; Tab from there leaves the edit.
-  if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey && bridge.toolbar) {
+  if (e.key === 'Tab' && !e.shiftKey && !held && !e.altKey && bridge.toolbar) {
     e.preventDefault();
     focusToolbar();
     return;
@@ -692,10 +752,10 @@ function onEditKey(e) {
   } else if (e.key === 'Enter' && !bridge.editing.rich) {
     // Shift+Enter starts a new line in a field that keeps its lines, as the browser types one. Otherwise, with Shift
     // too, Enter ends the edit: a one-line field is saved as one line, so no line break goes into it.
-    if (e.shiftKey && bridge.editing.multiline && !mod && !e.altKey) return;
+    if (e.shiftKey && bridge.editing.multiline && !held && !e.altKey) return;
     e.preventDefault();
     endEditByKey(commitEdit);
-  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+  } else if (e.key === 'Enter' && held) {
     e.preventDefault();
     endEditByKey(commitEdit);
   }
@@ -743,6 +803,8 @@ function endEdit() {
     else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
+  // What is shown for the edited text is held for the selection from here, or let go (hidden-reveal.js).
+  editOver();
   getSelection()?.removeAllRanges();
   // The edited element no longer takes typing, but keeps focus without a focus event.
   reportTextFocus();

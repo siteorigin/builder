@@ -174,12 +174,13 @@ describe.skipIf(!browserInstalled)(
       await page.getByTestId('source-test').click();
       const row = (name: string) => page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
       await expect.poll(() => row('Sector').count()).toBe(1);
-      expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
+      // Detail, value, then the path it was read from (#6233).
+      expect(await row('Sector').textContent()).toBe('SectorCivicsectors');
       // Its byline, every name in order (#6184).
       expect(await row('Author').textContent()).toContain('Chloé Rive, Kamal Bose');
-      expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
+      expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search enginesNohidden');
       // A field a sync never fills is said to be one, not an empty detail of this entry.
-      expect(await row('Lead').textContent()).toBe('LeadNot readNot synced');
+      expect(await row('Lead').textContent()).toBe('LeadNot syncedNot read');
       // What was tested is the mapping typed.
       const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
       expect(tested.map((d) => d.mapping)).toEqual([{ noindex: 'hidden', terms: { sector: 'sectors' } }]);
@@ -249,6 +250,8 @@ describe.skipIf(!browserInstalled)(
       // Closed again, the sample's way to a folded box opens them and ends at the box.
       await fold.locator('summary').click();
       expect(await opened()).toBe(false);
+      // The record's details are a fold under its story (#6233).
+      await page.locator('details.sd-fields > summary').first().click();
       await page.getByRole('button', { name: 'title: change where Title is read from' }).click();
       expect(await opened()).toBe(true);
       const title = page.getByLabel('Title', { exact: true });
@@ -479,7 +482,7 @@ describe.skipIf(!browserInstalled)(
       const row = page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name: 'Crew', exact: true }) });
       await expect.poll(() => row.count()).toBe(1);
       // A row whose cell is called type is still a row, never a block of text.
-      expect(await row.textContent()).toBe('Crewacf.crew2 rowsAda, imageGrace');
+      expect(await row.textContent()).toBe('Crew2 rowsAda, imageGraceacf.crew');
       expect(await row.locator('.sd-entry-rows li').allTextContents()).toEqual(['Ada, image', 'Grace']);
       const tested = (await page.evaluate('window.__tested')) as Array<{ mapping?: Record<string, unknown> }>;
       expect(tested.map((d) => d.mapping)).toEqual([
@@ -555,7 +558,8 @@ describe.skipIf(!browserInstalled)(
         await expect.poll(() => page.locator('table.sd-entry').count()).toBeGreaterThan(0);
         const out = {
           rows: await page.locator('table.sd-entry').first().getByRole('rowheader').allTextContents(),
-          flagged: await page.locator('.sd-fold-note').allTextContents(),
+          // What a record's head says it is missing (#6233).
+          flagged: await page.locator('.sd-rec-gaps').allTextContents(),
           errors
         };
         await page.close();
@@ -567,7 +571,7 @@ describe.skipIf(!browserInstalled)(
       const listOnly = await sampled({ detail: false, archive: false });
       expect(listOnly.rows).not.toContain('Address (slug)');
       expect(listOnly.rows).toContain('Title');
-      expect(listOnly.flagged.join(' ')).not.toMatch(/empty/);
+      expect(listOnly.flagged.join(' ')).not.toMatch(/slug/i);
       expect(listOnly.errors).toEqual([]);
     });
   }

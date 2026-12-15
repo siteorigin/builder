@@ -546,6 +546,21 @@
     color: var(--text-3);
     overflow-wrap: anywhere;
   }
+  /* What of the item the page hides, and at which sizes: quiet, and a step louder at the size the preview shows. */
+  .list-editor-hidden {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .list-editor-hidden[data-here] {
+    color: var(--text);
+  }
+  .list-editor-hidden svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 1.5px;
+  }
   /* A nameless row's opening words are what tell it from others like it: a step louder than the metadata. */
   .list-editor-excerpt {
     color: var(--text-2);
@@ -838,6 +853,40 @@
     width: 12px;
     height: 12px;
   }
+  /* A picture the page hides at some size (#6434), on its other lower corner: louder at the size the preview shows. */
+  .seq-hidden {
+    position: absolute;
+    bottom: 4px;
+    inset-inline-end: 4px;
+    /* Clear of the focus point's mark on the other corner. */
+    max-width: calc(100% - 30px);
+    height: 18px;
+    padding: 0 3px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    border-radius: var(--r-xs);
+    background: var(--raised);
+    color: var(--text-2);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+    box-shadow: var(--shadow-sm);
+  }
+  .seq-hidden > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .seq-hidden[data-here] {
+    color: var(--text);
+  }
+  .seq-hidden svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+  }
   /* A tile being dragged stays in its place, drawn as a slot, until it lands; where it will land is the accent line
      beside the tile it lands before (or after the last). */
   .seq-item[data-dragging] .seq-tile {
@@ -923,6 +972,19 @@
     height: 15px;
   }
   .list-editor-seq[data-compact] .seq-note svg {
+    width: 10px;
+    height: 10px;
+  }
+  .list-editor-seq[data-compact] .seq-hidden {
+    bottom: 2px;
+    inset-inline-end: 2px;
+    height: 15px;
+    padding: 0 2.5px;
+  }
+  .list-editor-seq[data-compact] .seq-hidden > span {
+    display: none;
+  }
+  .list-editor-seq[data-compact] .seq-hidden svg {
     width: 10px;
     height: 10px;
   }

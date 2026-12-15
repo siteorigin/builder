@@ -63,7 +63,9 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { SCHEMA_VERSION } = await import('@shared/types');
+const { hashConfig } = await import('../../src/main/controller/shared');
 const settings = await import('../../src/main/settings');
+const { KeptDraftStore } = await import('../../src/main/kept-drafts');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -202,7 +204,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     pick(moved);
     expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({
       ok: false,
-      needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object) }
+      needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object), projectId: projectId(moved) }
     });
     expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
     // Trust and open, asked for the same entry: the moved folder takes its place.
@@ -211,14 +213,129 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     expect(saved(root).map((r) => r.dir)).toEqual([moved]);
   });
 
-  it('keeps the missing entry when another project of the same name, in a folder of the same name, is chosen', async () => {
+  it('says another project of the same name, in a folder of the same name, is not the one looked for, and opens nothing until asked to (#6371)', async () => {
     const { root, old, moved, c } = await movedMillRoad();
     const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
     expect(projectId(other)).not.toBe(projectId(moved));
+    const different = {
+      ok: false,
+      message: `The project in "${other}" is not the Mill Road you were looking for, so it was not opened.`,
+      different: { dir: other, name: 'Mill Road', projectId: projectId(other), looking: { dir: old, name: 'Mill Road', here: false } }
+    };
+    // Before it is trusted, and once it is: the report's other project had been opened before.
     pick(other);
-    const asked = await c.open(undefined, { folder: true, replaces: old });
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    await c.close();
+    const before = saved(root);
+    pick(other);
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    expect(saved(root)).toEqual(before);
+
+    // Agreed to for one project, it is asked again for any other in that folder.
+    expect(await c.open(other, { replaces: old, separately: projectId(moved) + 'x' })).toEqual(different);
+    expect(c.session).toBeFalsy();
+    // Looking again finds the moved folder.
+    pick(moved);
+    expect((await c.open(undefined, { folder: true, replaces: old })).needsTrust?.dir).toBe(moved);
+
+    // Opened all the same, it is listed beside the entry it was not.
+    expect(await c.open(other, { replaces: old, separately: projectId(other) })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(other);
+    expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([
+      [other, false],
+      [old, true]
+    ]);
+  });
+
+  it('asks before opening a project with another name too, but not for an entry listed without an ID', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'harbour-lane', 'Harbour Lane');
+    expect((await c.open(other, { replaces: old })).different).toMatchObject({ name: 'Harbour Lane', looking: { name: 'Mill Road' } });
+    // A damaged ID is no proof of another project: opening goes on to say what is wrong with it.
+    const file = join(other, 'siteorigin.project.json');
+    const whole = readFileSync(file, 'utf8');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(whole), projectId: ' ' }));
+    expect((await c.open(other, { replaces: old })).different).toBeUndefined();
+    writeFileSync(file, whole);
+    // Nothing tells whether it is the one looked for: it goes on to trust, as before.
+    const entry = (await settings.loadSettings()).recents.find((r) => r.dir === old)!;
+    delete entry.projectId;
+    expect((await c.open(other, { replaces: old })).needsTrust?.dir).toBe(other);
+  });
+
+  it('says when the other project is in the missing one’s old folder, or reached through it, and opens it there', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    await c.close();
+    symlinkSync(other, old, 'dir');
+    expect((await c.open(other, { replaces: old })).different?.looking.here).toBe(true);
+    const asked = { replaces: old, separately: projectId(other) };
+    expect(await c.open(other, asked)).toEqual({ ok: true });
+    expect((await listed(root)).map((r) => r.dir)).toEqual([other]);
+  });
+
+  it('trusts only the setup files the prompt was shown for, and asks again for changed ones (#6371)', async () => {
+    const { old, moved, c } = await movedMillRoad();
+    const asked = { replaces: old, projectId: (await c.open(moved, { replaces: old })).needsTrust?.projectId };
+    writeFileSync(join(moved, 'vite.config.js'), 'export default { plugins: [] };');
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: false, message: expect.stringContaining('setup files') });
+    expect(c.session).toBeFalsy();
+    expect((await c.open(moved, { replaces: old })).needsTrust?.dir).toBe(moved);
+    expect(await c.trustAndOpen(moved, asked)).toEqual({ ok: true });
+  });
+
+  it('does not trust a folder the one asked about has become a link to', async () => {
+    const { root, moved, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    expect((await c.open(moved)).needsTrust?.dir).toBe(moved);
+    renameSync(moved, join(root, 'aside'));
+    symlinkSync(other, moved, 'dir');
+    expect(await c.trustAndOpen(moved)).toEqual({ ok: false, message: expect.stringContaining('setup files') });
+    expect((await c.open(other)).needsTrust?.dir).toBe(other);
+  });
+
+  it('tells setup files apart whatever they hold, and a missing one from an empty one', () => {
+    const none = {
+      'package.json': null,
+      'package-lock.json': null,
+      'vite.config.js': null,
+      'vite.config.ts': null,
+      'svelte.config.js': null
+    };
+    const hashes = [
+      none,
+      { ...none, 'package.json': '' },
+      { ...none, 'vite.config.js': 'a\n--\nb' },
+      { ...none, 'vite.config.js': 'a', 'vite.config.ts': 'b\n--\n' }
+    ].map(hashConfig);
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
+
+  it('neither trusts nor opens another project put in the folder while the trust prompt is up (#6371)', async () => {
+    const { root, old, moved, c } = await movedMillRoad();
+    const id = (await c.open(moved, { replaces: old })).needsTrust?.projectId;
+    expect(id).toBe(projectId(moved));
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    renameSync(moved, join(root, 'aside'));
+    renameSync(other, moved);
+    expect(await c.trustAndOpen(moved, { replaces: old, projectId: id })).toEqual({
+      ok: false,
+      message: expect.stringContaining('was replaced by another one')
+    });
+    expect(c.session).toBeFalsy();
+    expect((await c.open(moved)).needsTrust?.dir).toBe(moved);
+    expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
+  });
+
+  it('keeps the missing entry when the other project chosen for it is trusted and opened', async () => {
+    const { root, old, c } = await movedMillRoad();
+    const other = await makeProject(join(root, 'another-client'), 'mill-road', 'Mill Road');
+    const asked = await c.open(other, { replaces: old, separately: projectId(other) });
     expect(asked.needsTrust?.dir).toBe(other);
-    // It opens as any project does, listed beside the entry it was not.
     expect(await c.trustAndOpen(other, { replaces: old })).toEqual({ ok: true });
     expect(c.session?.dir).toBe(other);
     expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([
@@ -475,5 +592,98 @@ describe('the automatic backups of a project found moved (#6364)', () => {
     expect(c.snapshot()?.backup?.automatic).toBeNull();
     expect(Object.keys(backupRecords()).filter((k) => k.startsWith(`${id}\n`))).toEqual([`${id}\n${old}`]);
     expect(backupRecords()[`${id}\n${old}`]?.folder).toBe(folder);
+  });
+});
+
+describe('the kept drafts of a project found moved (#6531)', () => {
+  /** The app's store of kept drafts as it starts again (nothing of it in memory), on its data folder. */
+  const store = () => new KeptDraftStore(join(env.userData, 'kept-drafts'));
+  /** A controller of an app started again, keeping its drafts in `s`. */
+  const restarted = (s = store()) => {
+    const c = controller();
+    c.keptDrafts = s;
+    return c;
+  };
+  const heading = 'Reef trip 578 — 日本語 🌊';
+  const draft = { id: 'home-heading', kind: 'canvas-text', seq: 3, at: Date.now(), data: { text: heading } };
+  const offered = async (c: InstanceType<typeof Controller>) =>
+    (await c.keptDraftsOf(c.openingKey)).map((d) => (d.data as { text: string }).text);
+
+  /** Mill Road with a heading typed and kept, never saved: the app stopped, and its folder moved or copied meanwhile. */
+  async function keptThenMoved(how: 'move' | 'copy', same?: InstanceType<typeof KeptDraftStore>) {
+    const root = temp('kept');
+    const old = await makeProject(join(root, 'clients'), 'mill-road', 'Mill Road');
+    const c = restarted(same);
+    expect((await c.trustAndOpen(old)).ok).toBe(true);
+    expect(await c.keepDraft(c.openingKey, draft)).toBe(true);
+    await c.close();
+    mkdirSync(join(root, 'delivered'));
+    const found = join(root, 'delivered', 'mill-road');
+    if (how === 'move') renameSync(old, found);
+    else {
+      cpSync(old, found, { recursive: true });
+      rmSync(old, { recursive: true, force: true });
+    }
+    return { old, found, id: projectId(found) };
+  }
+
+  it('are offered in the folder it was found in, through a restart there, and back in its old place when it is moved back', async () => {
+    const { old, found } = await keptThenMoved('move');
+    const c = restarted();
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    expect(await offered(c)).toEqual([heading]);
+    await c.close();
+    // Started again at the new place: still offered there.
+    const again = restarted();
+    expect((await again.trustAndOpen(found)).ok).toBe(true);
+    expect(await offered(again)).toEqual([heading]);
+    await again.close();
+    // Moved back to the exact old path and found again from its missing entry.
+    renameSync(found, old);
+    const back = restarted();
+    expect(await back.trustAndOpen(old, { replaces: found })).toEqual({ ok: true });
+    expect(back.session?.dir).toBe(old);
+    expect(await offered(back)).toEqual([heading]);
+  });
+
+  it('follow it within the same run of the app, the old folder’s drafts already read', async () => {
+    const same = store();
+    const { old, found } = await keptThenMoved('move', same);
+    const c = restarted(same);
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(await offered(c)).toEqual([heading]);
+    // Nothing is left under the folder it moved from.
+    expect(await same.list({ dir: old, projectId: projectId(found) })).toEqual([]);
+  });
+
+  it('go back to the folder it moved from when the opening gives way to the project open now, the found folder’s own staying', async () => {
+    const { old, found, id } = await keptThenMoved('move');
+    const s = store();
+    // The found folder's own draft, from an earlier opening there.
+    expect(await s.put({ dir: found, projectId: id }, { ...draft, id: 'intro', data: { text: 'Its own' } })).toBe(true);
+    const c = restarted(s);
+    const other = await makeProject(temp('other'), 'other', 'Other');
+    expect((await c.trustAndOpen(other)).ok).toBe(true);
+    // The author keeps editing the project open now.
+    c.beforeLeave = async () => false;
+    expect((await c.trustAndOpen(found, { replaces: old })).ok).toBe(false);
+    expect(c.session?.dir).toBe(other);
+    const texts = async (dir: string) => (await store().list({ dir, projectId: id })).map((d) => (d.data as { text: string }).text);
+    expect(await texts(old)).toEqual([heading]);
+    expect(await texts(found)).toEqual(['Its own']);
+    // The missing entry stays, and Find folder… moves them when the opening goes ahead.
+    c.beforeLeave = null;
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect((await offered(c)).sort()).toEqual(['Its own', heading].sort());
+  });
+
+  it('are not offered in another copy of the project found for the missing entry, and stay the original’s', async () => {
+    const { old, found, id } = await keptThenMoved('copy');
+    const c = restarted();
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    expect(await offered(c)).toEqual([]);
+    expect((await store().list({ dir: old, projectId: id })).map((d) => (d.data as { text: string }).text)).toEqual([heading]);
   });
 });

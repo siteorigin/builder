@@ -20,6 +20,7 @@ import {
   type SiteMotion,
   type TokenDef,
   type TokenGroup,
+  type TokenOrigin,
   type TokenValue
 } from './types';
 import { FONT_DISPLAYS } from './fonts';
@@ -116,6 +117,27 @@ const ownKeys = (r: Record<string, unknown>) => Object.keys(r).filter((k) => k !
 const link = (v: unknown): { token: string } | null =>
   isRecord(v) && Object.keys(v).length === 1 && isTokenId(v.token) ? { token: v.token } : null;
 
+/** The longest path, and name of a file or collection, an origin keeps (a token's path is at most 300: shared/dtcg.ts). */
+const MAX_ORIGIN = 400;
+
+/** Where a style came from in a design tokens file (#5915), or null when `v` doesn't say. */
+export function readTokenOrigin(v: unknown): TokenOrigin | null {
+  if (!isRecord(v) || (v.kind !== 'dtcg' && v.kind !== 'figma')) return null;
+  const { kind, path, collection, file } = v;
+  if (!text(path, MAX_ORIGIN) || !path || !text(file, MAX_ORIGIN)) return null;
+  if (collection !== undefined && !text(collection, MAX_ORIGIN)) return null;
+  return { kind, path, ...(collection !== undefined ? { collection } : {}), file };
+}
+
+/**
+ * Whether two styles came from the same place in a design tokens file: the same path, of the same kind of file, and in
+ * a Figma export the same collection. The file's own name doesn't count. One with no origin is from nowhere in common.
+ */
+export function sameOrigin(a: unknown, b: unknown): boolean {
+  const [x, y] = [readTokenOrigin(a), readTokenOrigin(b)];
+  return !!x && !!y && x.kind === y.kind && x.path === y.path && x.collection === y.collection;
+}
+
 /** A style's value, or null when it isn't one: a value, a link to another style, or a text style's metrics. */
 function readValue(v: unknown): TokenValue | null {
   if (typeof v === 'string') return v.length <= MAX_VALUE ? v : null;
@@ -186,7 +208,16 @@ export function readPresetStyles(v: unknown): PresetStyles | null {
     const value = readValue(t.value);
     if (value === null) return null;
     ids.add(t.id);
-    custom.push({ id: t.id, label: t.label, group: t.group, value, ...(t.description ? { description: t.description } : {}) });
+    // An origin a hand edit spoiled says nothing of how the style looks: it is dropped, and the style kept.
+    const origin = readTokenOrigin(t.origin);
+    custom.push({
+      id: t.id,
+      label: t.label,
+      group: t.group,
+      value,
+      ...(t.description ? { description: t.description } : {}),
+      ...(origin ? { origin } : {})
+    });
   }
   const out: PresetStyles = { overrides, themeTokens, custom };
   if (v.colorSchemeMode !== undefined) {

@@ -62,6 +62,31 @@ function site() {
 const ids = (v: { rows: Array<{ id: string }> }) => v.rows.map((r) => r.id);
 
 describe('the collection entry list (Content’s main pane)', () => {
+  it('shows only the entries filed under every chosen term, one of each grouping (#6199)', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    s = run(s, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_a', title: 'Harbour cottage', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_b', title: 'Bay flat', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_c', title: 'Hill house', draft: false }
+    ] as EditOperation[]);
+    const posts = s.collections.posts;
+    posts.entries.en_a.terms = { categories: ['kalk-bay'], tags: ['garden'] };
+    posts.entries.en_b.terms = { categories: ['kalk-bay'], tags: ['garage'] };
+    posts.entries.en_c.terms = { categories: ['muizenberg'], tags: ['garden'] };
+    const kalkBay = { taxonomyId: 'categories', termId: 'kalk-bay' };
+    const garden = { taxonomyId: 'tags', termId: 'garden' };
+    const listed = (groupings: Array<{ taxonomyId: string; termId: string }>) =>
+      ids(entryListView(posts, '', 'all', s.collections, {}, groupings, 'title'));
+    expect(listed([kalkBay, garden])).toEqual(['en_a']);
+    expect(listed([garden])).toEqual(['en_a', 'en_c']);
+    expect(ids(entryListView(posts, '', 'drafts', s.collections, {}, [garden]))).toEqual([]);
+    const both = entryListView(posts, 'house', 'all', s.collections, {}, [kalkBay, garden]);
+    expect(both.rows).toEqual([]);
+    expect(both.found).toBe(1);
+    expect(both.filtered).toBe(true);
+  });
+
   it('lists a record collection in its own order and an article collection newest first', () => {
     const s = site();
     expect(entryListSort(s.collections.team)).toBe('order');

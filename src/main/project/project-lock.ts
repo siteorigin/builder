@@ -38,13 +38,6 @@ export class ThemeUnavailableError extends ProjectFormatError {
   }
 }
 
-/** History's file is there but can't be read just now (#6424), so the project opens read-only, with nothing written. */
-export class HistoryUnavailableError extends ProjectFormatError {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Project lock
 // ---------------------------------------------------------------------------
@@ -208,8 +201,8 @@ export async function removeIfUnchanged(path: string, seen: LockSeen): Promise<b
  * once it is judged dead it is passed over by exclusively creating the next number, so two claimants can never both
  * win, and each claimant only ever removes its own file. `holder` is the claimant's own lock token. Waits up to
  * `waitMs` for a live claim. A claim is dead once its process is provably gone, once it has not changed for the stale
- * period, or (`ownerGone`, an unlock) once a claim the owner of that generation left has sat unchanged for longer
- * than any command takes.
+ * period, or once one that names no one, or (`ownerGone`, an unlock) one the owner of that generation left, has sat
+ * unchanged for longer than any command takes.
  */
 export async function claimLock(
   lockPath: string,
@@ -220,6 +213,10 @@ export async function claimLock(
   const prefix = `${basename(lockPath)}.${generation}.claim.`;
   const body = toJson({ pid: process.pid, host: hostname(), holder: opts.holder, started: new Date().toISOString() });
   const until = performance.now() + (opts.waitMs ?? 0);
+  const dead = (path: string, seen: LockSeen, l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null) =>
+    (l?.host === hostname() && !processAlive(l.pid)) ||
+    ((!l || (opts.ownerGone && l.holder === generation)) && unchangedFor(path, seen) > OWNER_CLAIM_GRACE_MS) ||
+    unchangedFor(path, seen) > LOCK_STALE_MS;
   for (;;) {
     const taken = (await fs.readdir(dir).catch(() => [] as string[]))
       .filter((f) => f.startsWith(prefix))
@@ -233,16 +230,29 @@ export async function claimLock(
       if (!seen)
         next = top; // released just now: that number is free again
       else {
-        const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
-        const quiet = unchangedFor(path, seen);
-        const dead =
-          (l?.host === hostname() && !processAlive(l.pid)) ||
-          (opts.ownerGone && l?.holder === generation && quiet > OWNER_CLAIM_GRACE_MS) ||
-          quiet > LOCK_STALE_MS;
-        if (!dead) next = 0;
+        // A claim that says nothing (empty or torn) names no one: its maker stopped between creating and writing it,
+        // or is only slow, which the checks after making a claim catch. An unlock passes over it as over the owner's
+        // own, and so does anyone else (#6473).
+        if (!dead(path, seen)) next = 0;
       }
     }
-    if (next && (await createExclusive(join(dir, `${prefix}${next}`), body))) return join(dir, `${prefix}${next}`);
+    const mine = join(dir, `${prefix}${next}`);
+    if (next && (await createExclusive(mine, body))) {
+      // Checked both ways, so a claim judged dead that was only slow (stopped between creating and writing it) and its
+      // successor never both go on (#6473): a claimant whose claim has been passed over since gives it up, and one that
+      // passed over a claim gives up its own when that claim has changed since it was judged.
+      const names = await fs.readdir(dir).catch(() => null);
+      const higher = !names || names.some((f) => f.startsWith(prefix) && Number(f.slice(prefix.length)) > next);
+      // Each claim before it: gone is let go of by its maker; one that cannot be read is not known to be dead.
+      let moved = false;
+      for (const f of names ?? []) {
+        if (moved || !f.startsWith(prefix) || !(Number(f.slice(prefix.length)) < next)) continue;
+        const seen = await readLock(join(dir, f)).catch(() => undefined);
+        moved = seen === undefined || (seen !== null && !dead(join(dir, f), seen));
+      }
+      if (!higher && !moved) return mine;
+      await fs.rm(mine, { force: true }).catch(() => undefined);
+    }
     if (performance.now() >= until) return null;
     await new Promise((r) => setTimeout(r, 15));
   }

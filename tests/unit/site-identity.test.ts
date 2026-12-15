@@ -944,6 +944,44 @@ describe('opening hours as people write them (#2123)', () => {
     });
   });
 
+  it('asks about a range with minutes that would only fit as an overnight period (#6510)', () => {
+    for (const typed of [
+      'Tuesday-Friday 9-5:30',
+      'Tu-Fr 9:30-5',
+      'Tu-Fr 9:30-5:30',
+      'Tu-Fr 9:00 to 5:00',
+      'Tu-Fr 12:30-5',
+      'Tu 9:00-9:00',
+      'Sa 11:00-10',
+      'Sa 12-10:30',
+      'Sa 12.00-10.30',
+      'Sa 12:00 to 10:30',
+      'Sa 10:00-2:00'
+    ]) {
+      expect(checkOpeningHours(typed), typed).toEqual({
+        ok: false,
+        message: expect.stringContaining(`“${typed}” is not a period such as`)
+      });
+    }
+    // Explicit overnight hours, and ranges that close after they open, are still taken, and taken back as kept.
+    const cases: Array<[string, string]> = [
+      ['Fri 21:00-05:30', 'Fr 21:00-05:30'],
+      ['Fri 9pm-5:30am', 'Fr 21:00-05:30'],
+      ['Fri 09:00-05:30', 'Fr 09:00-05:30'],
+      ['Fri 17:00-2:00', 'Fr 17:00-02:00'],
+      ['Mon 9:30-12', 'Mo 09:30-12:00'],
+      ['Mon 9:00-17:30', 'Mo 09:00-17:30'],
+      // Written as the periods are kept.
+      ['Sa 11am-10am', 'Sa 11:00-10:00'],
+      ['Sa noon-noon', 'Sa 12:00-12:00'],
+      ['Sa 12:00-10:00', 'Sa 12:00-10:00']
+    ];
+    for (const [typed, kept] of cases) {
+      expect(checkOpeningHours(typed), typed).toEqual({ ok: true, value: kept });
+      expect(checkOpeningHours(kept), kept).toEqual({ ok: true, value: kept });
+    }
+  });
+
   it('saves a line longer than the period it keeps through site.update and the assistant’s update_site_seo', () => {
     const typed = 'Monday, Tuesday, Wednesday, Thursday and Friday, 9:30am to 5:30pm';
     expect(typed.length).toBeGreaterThan(60);

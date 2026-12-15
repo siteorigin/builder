@@ -34,10 +34,13 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ImageEditor } from ${src('renderer/src/panels/PropEditors')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { FieldHome } from ${src('renderer/src/components/ui')};`,
+  `import { readCarriedAlts } from ${src('renderer/src/lib/carried-alts')};`,
   "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } });',
   'window.writes = [];',
+  'window.store = useStore;',
   // The project: each change is applied a while after it is made, as an edit comes back from the main process. Until
   // then the editor is drawn again at once with the value as it was (a copy, as another snapshot would bring it).
   'function Host({ state, start }) {',
@@ -48,10 +51,13 @@ const ENTRY = [
   '  window.value = () => value;',
   // Another window's change, heard while the author types.
   '  window.replace = setValue;',
-  '  return h(ImageEditor, { value, state, title: "Image", ...given, onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
+  '  const editor = h(ImageEditor, { value, state, title: "Image", ...given, onChange: (v) => { window.writes.push(v); setValue((was) => ({ ...was })); setTimeout(() => setValue(v), 150); } });',
+  // A field in a placement, as the Inspector gives one: its place is what an unchecked description is kept by (#6482).
+  '  return window.home ? h(FieldHome, { root: window.home }, editor) : editor;',
   '}',
-  'window.image = (state, start) => {',
-  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), runtime: { state: 'ready', url: " +
+  // `local`: the workspace state the opening starts with, its kept checks read as opening a project reads them.
+  'window.image = (state, start, local = {}) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: { ...snapshot(state), localState: local }, carriedAlts: readCarriedAlts(state, local.carriedAlts), runtime: { state: 'ready', url: " +
     JSON.stringify(DEV) +
     ' } }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Host, { state, start })));",
@@ -61,8 +67,13 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+    apply: (_, __, args) => {
+      // The workspace state the editor saves, as main would keep it for the next opening.
+      if (path === 'project.saveLocalState') window.saves.push(args[0]);
+      return path === 'on' ? () => {} : Promise.resolve(undefined);
+    }
   });
+  window.saves = [];
   window.builder = any('');
 `;
 
@@ -346,3 +357,129 @@ describe.skipIf(!browserInstalled)(
     });
   }
 );
+
+/**
+ * A picture chosen in place of another keeps the description written for that one, and the Inspector asks whether it
+ * still fits until it is checked or changed (#6482). Left unanswered, the question is kept with the project's
+ * workspace by the field's place, so a restart asks it again; once checked, it is never asked again.
+ */
+describe.skipIf(!browserInstalled)('An unchecked kept description is asked again after a restart (#6482)', { timeout: 30_000 }, () => {
+  const HOME = 'page:home:n_hero:image';
+  const WORDS = 'A laminated bun torn open between slices of sourdough';
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  function library(): ProjectState {
+    const state = project();
+    state.assets.assets.landscape = { ...state.assets.assets.hero, id: 'landscape', name: 'Landscape', hash: 'landscape' } as AssetRecord;
+    return state;
+  }
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}window.home = ${JSON.stringify(HOME)};window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+          })
+    );
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  /** Start the app afresh (a restart: nothing of the last run is left in the page) and open the project. */
+  const launch = async (start: ImageValue, local: Record<string, unknown> = {}) => {
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, v, l]) => (globalThis as unknown as { image(s: unknown, v: unknown, l: unknown): void }).image(s, v, l), [
+      library() as unknown,
+      start,
+      local
+    ] as const);
+  };
+  const settled = () => page.evaluate<ImageValue>('window.value()');
+  const lastSave = () => page.evaluate<Record<string, unknown>>("window.saves.filter((s) => 'carriedAlts' in s).at(-1)");
+  const stillFits = () => page.getByRole('button', { name: 'It still fits' });
+  const replaced: ImageValue = { assetId: 'landscape', alt: WORDS };
+
+  /** Replace the photo with the landscape, which has no description of its own, and leave the question unanswered. */
+  async function replaceAndQuit() {
+    await launch({ assetId: 'hero', alt: WORDS });
+    await page.getByRole('button', { name: 'Change…', exact: true }).click();
+    await page
+      .locator('.insp-image-pop [role="option"]', { hasText: 'Landscape' })
+      .or(page.getByRole('option', { name: /^Landscape/ }))
+      .first()
+      .click();
+    await expect.poll(settled).toEqual(replaced);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    const saved = await lastSave();
+    expect(saved).toEqual({ carriedAlts: [{ field: HOME, ...replaced }] });
+    return saved;
+  }
+
+  it('asks again after a restart, and not once the kept words are confirmed', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    expect(await page.locator('.insp-check').count()).toBeGreaterThan(0);
+    await stillFits().click();
+    await expect.poll(() => stillFits().count()).toBe(0);
+    const checked = await lastSave();
+    expect(checked).toEqual({ carriedAlts: [] });
+    await launch(replaced, checked);
+    expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
+    expect(await stillFits().count()).toBe(0);
+  });
+
+  it('lets the question go when the words are edited after a restart', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
+    await page.getByRole('textbox', { name: 'Alt text' }).blur();
+    await expect.poll(() => stillFits().count()).toBe(0);
+    // The kept words are let go, not left to come back with an Undo of the edit after another restart.
+    expect(await lastSave()).toEqual({ carriedAlts: [] });
+    await launch({ ...replaced, alt: 'A green valley under morning mist' }, await lastSave());
+    expect(await stillFits().count()).toBe(0);
+  });
+
+  it('keeps the question when an edit of the words is held while the AI works', async () => {
+    const saved = await replaceAndQuit();
+    await launch(replaced, saved);
+    await expect.poll(() => stillFits().count()).toBe(1);
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, aiBusy: true } }))');
+    await page.getByRole('textbox', { name: 'Alt text' }).fill('A green valley under morning mist');
+    await page.getByRole('textbox', { name: 'Alt text' }).blur();
+    // Held, the edit may yet be discarded: the kept words are still to check.
+    expect(await page.evaluate('window.store.getState().carriedAlts')).toEqual([{ field: HOME, ...replaced }]);
+    expect(await page.evaluate("window.saves.filter((s) => 'carriedAlts' in s).length")).toBe(0);
+  });
+
+  it('asks nothing of the picture an Undo of the replacement put back', async () => {
+    const saved = await replaceAndQuit();
+    await launch({ assetId: 'hero', alt: WORDS }, saved);
+    expect(await page.getByRole('textbox', { name: 'Alt text' }).inputValue()).toBe(WORDS);
+    expect(await stillFits().count()).toBe(0);
+    expect(await page.locator('.insp-check').count()).toBe(0);
+  });
+});

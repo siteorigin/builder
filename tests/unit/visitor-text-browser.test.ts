@@ -39,6 +39,7 @@ import {
 import { BUILT_IN_LANGUAGES, builtInLanguage } from '@shared/built-in-language';
 import { NOT_FOUND_DEFAULTS, notFoundCopy } from '@shared/not-found';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
@@ -507,7 +508,8 @@ function trilingualSite() {
 /** `$app/state` whose page moves when the test says so, as SvelteKit's router moves it between pages. */
 const STATE_STUB = `let id = $state('/');
 export const page = { get route() { return { id }; }, get url() { return new URL('https://site.test' + id); } };
-export function go(next) { id = next; }`;
+export function go(next) { id = next; }
+${IDLE_STATE}`;
 
 /**
  * The layout around the home page (or `body`, which can show `NotFound` and read `page`), starting at route `start`,
@@ -894,7 +896,10 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
             return "export const resolve = (p) => (globalThis.__base ?? '') + p; export const asset = (p) => '/' + p; export const base = '';";
           // The page being prerendered, which the test sets before each render.
           if (id === '\0$app/state')
-            return "export const page = { get route() { return { id: globalThis.__route }; }, get url() { return new URL('https://site.test' + globalThis.__route); } };";
+            return (
+              "export const page = { get route() { return { id: globalThis.__route }; }, get url() { return new URL('https://site.test' + globalThis.__route); } }; " +
+              IDLE_STATE
+            );
           if (id === '\0$app/navigation')
             return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;

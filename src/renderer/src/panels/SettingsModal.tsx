@@ -1224,34 +1224,33 @@ export function SettingsModal() {
   // What choosing this provider means, said where it is chosen.
   const savedLocal = checkLocalBaseURL(settings.ai.local.baseURL, settings.ai.local.allowRemote);
   const localRemoteHost = savedLocal.ok && savedLocal.remote ? new URL(savedLocal.url).host : null;
-  // Where content goes leads the opened provider, in one line beside its setup (#3393); what is sent of files and
-  // images, and who bills, follow its setup.
+  // Where content goes leads the opened provider, beside its setup (#3393), and with it what using it costs (#6137): the
+  // chat's setup leaves billing to this line, so every provider has one, a model on this computer included. What is
+  // sent of files and images is the same for every provider, so it sits once under the list, where it never pushes the
+  // other providers out of view.
   const providerDestination = (
     <div className="settings-provider-note settings-provider-destination">
       <Shield aria-hidden="true" />
       <span>
         {provider === 'siteorigin' ? (
-          'Your messages, the project content the assistant reads and its tool results go to SiteOrigin, over the internet.'
+          'Your messages, the project content the assistant reads and its tool results go to SiteOrigin, over the internet. The free tier has usage limits, and nothing is billed.'
         ) : !isLocal ? (
-          `Your messages, the project content the assistant reads and its tool results go to ${label}, over the internet.`
+          `Your messages, the project content the assistant reads and its tool results go to ${label}, over the internet. ${label} bills your account for usage.`
         ) : localRemoteHost ? (
           <>
             Your messages, the project content the assistant reads and its tool results go to{' '}
             <strong className="settings-host">{localRemoteHost}</strong>.
           </>
         ) : (
-          'Your messages, the project content the assistant reads and its tool results stay on this computer.'
+          'Your messages, the project content the assistant reads and its tool results stay on this computer. A model on this computer has no usage charges.'
         )}
       </span>
     </div>
   );
   const providerNote = (
-    <div className="settings-provider-note" id="settings-provider-note">
+    <div className="settings-provider-note settings-aside" id="settings-provider-note">
       <Info aria-hidden="true" />
       <span>
-        {provider === 'siteorigin'
-          ? 'The free tier has usage limits, and nothing is billed. '
-          : !isLocal && `${label} bills your account for usage. `}
         {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
     </div>
@@ -1605,7 +1604,6 @@ export function SettingsModal() {
                 <>
                   {providerDestination}
                   {providerBody(p.id)}
-                  {providerNote}
                 </>
               )}
             </div>
@@ -2249,6 +2247,7 @@ export function SettingsModal() {
                         Providers
                       </h4>
                       {providersList()}
+                      {providerNote}
                       {firstVisit && (
                         <>
                           <h4 className="settings-group-title" id="settings-new-chats-title">

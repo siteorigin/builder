@@ -11,7 +11,7 @@
  * Each stretch's words are written with the author's vocabulary and snippets applied (vocabulary.ts, #4537), after its
  * commands are found in what was said: a snippet's text is never a command.
  *
- * No React or DOM here: the composer gives it a host (Chat.tsx), so it is tested with a stand-in.
+ * No React or DOM here: the composer gives it a host (panels/chat/useMessageBox.ts), so it is tested with a stand-in.
  */
 import {
   DICTATION_TIER_INFO,

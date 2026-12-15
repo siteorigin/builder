@@ -512,8 +512,8 @@ function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: P
     },
     {
       name: 'comments',
-      columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content'),
-      rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!']]
+      columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content comment_approved comment_type'),
+      rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!', '0', 'comment']]
     },
     { name: 'wc_customer_lookup', columns: cols('#customer_id email'), rows: [[1, PRIVATE.email]] }
   ];

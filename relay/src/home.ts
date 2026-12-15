@@ -13,7 +13,7 @@ import { escapeHtml, STATUS_TOKENS } from '../../src/shared/status-page';
 
 const SITEORIGIN = 'https://siteorigin.com/';
 const CONTACT = 'https://siteorigin.com/contact/';
-const SOURCE = 'https://github.com/siteorigin/builder/tree/develop/relay';
+const SOURCE = 'https://github.com/siteorigin/studio/tree/develop/relay';
 
 /** A Lucide-style stroke icon at `size` px, as the status pages draw theirs. */
 const svg = (paths: string, size = 16) =>

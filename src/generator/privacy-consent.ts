@@ -18,6 +18,7 @@ import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turn
 import { formEventsScript } from './form-events';
 import { placedWidgets, siteBookingHosts } from './embed';
 import { newsletterEmbedHosts } from './newsletter';
+import { commentAdapter } from '@shared/comments';
 import { COMMENTS_ATTR, commentConsentHosts, commentServices } from './comments';
 
 /**
@@ -195,7 +196,10 @@ export function consentPolicies(state: ProjectState): ConsentPolicies {
     commentHosts(state)
   );
   if (!consentPurposes(state.site).includes('marketing')) return { analytics };
-  return { analytics, marketing: consentPolicy(publishedHeadParts(purposeIntegrations(state.site, 'marketing')).waits.marketing) };
+  // Comments that carry advertising wait for Marketing too, so adding them asks about it again.
+  const ads = commentHosts(state).filter((host) => commentAdapter(host.split(' ')[0])?.advertising);
+  const waits = publishedHeadParts(purposeIntegrations(state.site, 'marketing')).waits.marketing;
+  return { analytics, marketing: consentPolicy(waits, false, [], [], [], ads) };
 }
 
 /** What the consent script needs of each purpose the site asks about (consentScript). */

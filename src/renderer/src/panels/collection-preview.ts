@@ -116,20 +116,23 @@ async function viewIndex(route: string, name: string, { width, pageChoice }: { w
   }
 }
 
+/** An entry's page in the preview, at `width`: where Project health leads for an entry it measured (#6369). */
+export const showEntryPage = (collectionId: string, entryId: string, width: number): Promise<void> =>
+  jumpToCollectionNote({ collectionId, entryId, viewportWidth: width }, OPEN_ENTRY_NOT_SAVED);
+
 /**
  * Go to the collection's page a note is on (#2186): its entry, previewed at its address as its writer's Preview does,
  * or its index. Whatever the writer holds is saved first, as leaving it for the preview saves it, and nothing moves
  * when it could not be. Says so when that page is no longer there. A guest in the remote shell has no Posts workspace
  * of the host's to open, so it is shown the address in the preview alone.
  */
-export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId' | 'viewportWidth'>): Promise<void> {
+export async function jumpToCollectionNote(
+  note: Pick<LiveNote, 'collectionId' | 'entryId' | 'viewportWidth'>,
+  unsaved = 'The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.'
+): Promise<void> {
   jumps++;
   const still = holds();
-  if (!(await saveOpenPost()))
-    return toast(
-      'The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.',
-      'error'
-    );
+  if (!(await saveOpenPost())) return toast(unsaved, 'error');
   if (!still()) return;
   // Read after the save: removed meanwhile, nothing opens in its place.
   const s = getState();

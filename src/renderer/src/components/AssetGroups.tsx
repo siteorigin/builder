@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { FolderPlus, FolderMinus, X } from 'lucide-react';
+import { FolderCheck, FolderPlus, FolderMinus, X } from 'lucide-react';
 import {
   addToGroupOps,
   assetGroups,
@@ -17,6 +17,7 @@ import {
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord } from '@shared/types';
 import { commitOps, getState, toast, undoAction } from '../store';
+import { AssetPrimary } from './AssetPrimary';
 import { plural } from '../lib/storage';
 import { Tooltip } from './Tooltip';
 
@@ -58,13 +59,25 @@ const current = (ids: readonly string[]) =>
 
 /**
  * Put images in a group of the author's, or take them out of one: a name, typed or chosen from the groups there are,
- * then Add to group or Remove from group. Assets shows it for the images selected, and in an image's details for that
- * image. `start` is the name it opens with (the group being shown).
+ * then Add or Take out. Assets shows it for the images selected (`batch`), and in an image's details for that image.
+ * The name can be held by the caller (`name` and `onName`), so the group being built stays put while the images shown
+ * change; otherwise it starts as `start`.
+ *
+ * Its label says it puts images somewhere ("Put in group"), apart from the Group filter that only changes which images
+ * show (#5984). For a batch each button counts what it would change: the images not yet in the group, and the ones in
+ * it. Add is then the panel's one filled action (`primary`), and an Add with nothing to change says why rather than
+ * telling the author afterwards.
  */
 export function GroupEditor({
   ids,
   groups,
   start = '',
+  name: held,
+  onName,
+  batch = false,
+  primary = false,
+  counted = false,
+  onLeave,
   disabled
 }: {
   /** The images it changes. */
@@ -72,19 +85,105 @@ export function GroupEditor({
   /** Every group in the library, for the suggestions. */
   groups: AssetGroup[];
   start?: string;
+  name?: string;
+  onName?: (name: string) => void;
+  /** For the images selected: the buttons count what they change, on one line with the name where there is room. */
+  batch?: boolean;
+  /** Add, while it would change something, is the filled action. */
+  primary?: boolean;
+  /** Some selected images are out of view: the buttons count even one, so they say they leave the rest alone. */
+  counted?: boolean;
+  /** Escape in the name: where the keyboard goes next (the images, for the selected ones), when it isn't reverting. */
+  onLeave?: () => void;
   disabled?: boolean;
 }) {
   const id = useId();
-  const [name, setName] = useState(start);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [own, setOwn] = useState(start);
+  const name = held ?? own;
+  const setName = (next: string) => (onName ? onName(next) : setOwn(next));
+  // What went wrong, and whether it is the name's fault (the field is then invalid) or the images' as they were then: a
+  // note about the images goes once the images or the group change, so it never contradicts the marks and counts.
+  const [said, setSaid] = useState<{ text: string; name: boolean; at: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const images = current(ids);
   const existing = groups.find((g) => g.key === groupKey(name));
+  const inIt = existing ? images.filter((a) => groupsOf(a).some((g) => groupKey(g) === existing.key)).length : 0;
+  const toAdd = images.length - inIt;
   // Remove is for a group some of the images are in.
-  const removable = !!existing && images.some((a) => groupsOf(a).some((g) => groupKey(g) === existing.key));
+  const removable = inIt > 0;
+  const named = existing?.label ?? cleanGroupName(name);
+  // Nothing to add: every image is in the group already. Said on the button, which stays focusable to say it.
+  const allIn = !!existing && images.length > 0 && toAdd === 0;
+  // Why a button can't run, said in its tooltip: it stays focusable, so the keyboard reaches the reason too.
+  const addWhy = !images.length
+    ? 'Select the images first.'
+    : !name.trim()
+      ? 'Choose a group or type a new name first.'
+      : allIn
+        ? images.length === 1
+          ? `It is already in ${named}.`
+          : `All ${images.length} are already in ${named}.`
+        : undefined;
+  const outWhy = !images.length
+    ? 'Select the images first.'
+    : !existing
+      ? name.trim()
+        ? `There is no group called ${cleanGroupName(name)} yet.`
+        : 'Choose a group first.'
+      : !removable
+        ? images.length === 1
+          ? `It isn’t in ${named}.`
+          : `None of them are in ${named}.`
+        : undefined;
+  const canAdd = !disabled && !addWhy;
+  const canOut = !disabled && !outWhy;
+  const count = batch && images.length > 0 && (images.length > 1 || counted);
+  // The words after the count are spoken always and shown where there is room (the sidebar shows "Add 3"). One span, so
+  // the button's gap never opens inside its label.
+  const tail = (words: string) => <span className="asset-group-tail">{words}</span>;
+  // A new group is said in full everywhere, so a near-miss name never looks like the group it misses; with no name yet,
+  // Add says neither.
+  const typed = !!name.trim();
+  const addLabel =
+    count && !allIn && typed ? (
+      <span>
+        Add {toAdd}
+        {existing ? tail(' to group') : ' to new group'}
+      </span>
+    ) : existing || !typed ? (
+      'Add to group'
+    ) : (
+      'Add to new group'
+    );
+  const outLabel =
+    count && removable ? (
+      <span>
+        Take {inIt} out{tail(' of group')}
+      </span>
+    ) : (
+      'Take out of group'
+    );
+  // How many are in it already, with the mark their pictures carry (#5984).
+  const legend =
+    !existing || !inIt
+      ? null
+      : inIt === images.length
+        ? images.length === 1
+          ? 'It is in the group'
+          : images.length === 2
+            ? 'Both are in the group'
+            : `All ${inIt} are in the group`
+        : `${inIt} of ${images.length} selected ${inIt === 1 ? 'is' : 'are'} in the group`;
+  const at = `${groupKey(name)}|${images.map((a) => a.id).join(',')}|${inIt}`;
+  const problem = said && (said.name || said.at === at) ? said.text : null;
+  const setProblem = (text: string | null, isName = false) => setSaid(text ? { text, name: isName, at } : null);
   const run = async (adding: boolean) => {
-    const why = groupNameProblem(name);
+    // Pressed again while the last change saves: nothing happens. Pressed with a reason in its tooltip: it is said.
+    if (busy || disabled) return;
+    const why = adding ? addWhy : outWhy;
     if (why) return setProblem(why);
+    const bad = groupNameProblem(name);
+    if (bad) return setProblem(bad, true);
     setProblem(null);
     setBusy(true);
     try {
@@ -113,7 +212,7 @@ export function GroupEditor({
           : {
               ops: removeFromGroupOps(changing, key),
               label: `Take ${imagesWord(n)} out of group ${named}`,
-              said: `Took ${imagesWord(n)} out of ${named}. They stay in the library.`
+              said: `Took ${imagesWord(n)} out of ${named}. ${n === 1 ? 'It stays' : 'They stay'} in the library.`
             };
       });
       if (typeof r === 'string') setProblem(r);
@@ -123,14 +222,14 @@ export function GroupEditor({
   };
   return (
     <form
-      className="asset-group-form"
+      className={`asset-group-form${batch ? ' batch' : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
         void run(true);
       }}
     >
-      <label className="asset-order-label" htmlFor={`${id}-name`}>
-        Group
+      <label className="asset-order-label asset-group-label" htmlFor={`${id}-name`}>
+        Put in group
       </label>
       <input
         id={`${id}-name`}
@@ -139,11 +238,20 @@ export function GroupEditor({
         value={name}
         placeholder={groups.length ? 'Choose or name a group' : 'Name a new group'}
         aria-describedby={problem ? `${id}-problem` : undefined}
-        aria-invalid={problem ? true : undefined}
-        disabled={disabled || busy}
+        aria-invalid={said?.name || undefined}
+        disabled={disabled}
+        // Read-only while the change saves rather than disabled, so focus stays here for the next one.
+        readOnly={busy}
         onChange={(e) => {
           setName(e.target.value);
           setProblem(null);
+        }}
+        onKeyDown={(e) => {
+          // Escape goes back to the images, where a second one stops selecting; the suggestions close on their own.
+          if (e.key !== 'Escape' || !onLeave || e.defaultPrevented) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onLeave();
         }}
       />
       <datalist id={`${id}-groups`}>
@@ -152,15 +260,38 @@ export function GroupEditor({
         ))}
       </datalist>
       <div className="asset-group-actions">
-        <button type="submit" className="btn btn-sm" disabled={disabled || busy || !name.trim() || !images.length}>
-          <FolderPlus /> {existing ? 'Add to group' : 'Add to new group'}
-        </button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={disabled || busy || !removable} onClick={() => void run(false)}>
-          <FolderMinus /> Remove from group
-        </button>
+        {primary && <AssetPrimary on={canAdd} />}
+        {/* Neither button is disabled while a change saves, so focus stays on the one pressed. */}
+        <Tooltip label={disabled ? undefined : addWhy}>
+          <button
+            type="submit"
+            className={`btn btn-sm${primary && canAdd ? ' btn-primary' : ''}`}
+            aria-disabled={(!disabled && !canAdd) || undefined}
+            disabled={disabled}
+          >
+            <FolderPlus /> {addLabel}
+          </button>
+        </Tooltip>
+        <Tooltip label={disabled ? undefined : outWhy}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-disabled={(!disabled && !canOut) || undefined}
+            disabled={disabled}
+            onClick={() => void run(false)}
+          >
+            <FolderMinus /> {outLabel}
+          </button>
+        </Tooltip>
       </div>
+      {batch && legend && (
+        <span className="asset-group-in">
+          <FolderCheck aria-hidden="true" />
+          {legend}
+        </span>
+      )}
       {problem && (
-        <p className="asset-group-problem" id={`${id}-problem`} role="alert">
+        <p className="field-error asset-group-problem" id={`${id}-problem`} role="alert">
           {problem}
         </p>
       )}
@@ -290,7 +421,7 @@ export function GroupTools({
           </button>
         </div>
         {problem && (
-          <p className="asset-group-problem" id={`${id}-problem`} role="alert">
+          <p className="field-error asset-group-problem" id={`${id}-problem`} role="alert">
             {problem}
           </p>
         )}

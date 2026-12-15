@@ -1,9 +1,10 @@
 /**
  * Sample content the published site still shows (#1640), for Project health to name: a placed component's defaults its
  * design marks as sample content (shared/sample-defaults.ts), a basic element's words as it was inserted
- * (shared/element-stubs.ts), and the Business starter's own copy and photos. Each finding leads to the field or element
- * that holds it, and the author can keep one as it is: that value at that place stops being named, and nothing else
- * does (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection fills
+ * (shared/element-stubs.ts), the Business starter's own copy and photos, and each collection entry its kit made that is
+ * still as it made it (shared/starter-entries.ts, #6443). Each finding leads to the field, element or entry that holds it,
+ * and the author can keep one as it is: that value at that place stops being named, and nothing else does
+ * (withoutKeptSamples). Only what the published site shows counts: drafts, values a list's collection fills
  * in, words the site leaves out (a button with nowhere to go, text a section shows only in another
  * state), and fields only code reads, whose markup decides, are left out. The sample contact details and images not
  * chosen yet are reviewed elsewhere, so none of these names them.
@@ -22,6 +23,9 @@ import { holdsSampleContact } from '@shared/sample-contact';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { stableHash } from '@shared/ids';
 import { allTrees } from '@engine/tree';
+import { entryKeptFiles } from '@engine/published-files';
+import { entryNoun, inSentence, orderedEntries, siteEntries } from '@shared/collections';
+import { isUntouchedStarterEntry } from '@shared/starter-entries';
 import { showsPart } from '@shared/page-shell';
 import { isBackgroundPath } from '@engine/image-uses';
 import type { Diagnostic, SampleNaming } from './validate';
@@ -32,7 +36,8 @@ import { COPYRIGHT_PROP, TAGLINE_PROP, fillSiteName } from '@shared/site-name';
 
 /**
  * The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and
- * photos, a sample photo's description left on a picture of the author's, and a price the AI made up as a placeholder.
+ * photos, a sample photo's description left on a picture of the author's, a price the AI made up as a placeholder, and
+ * an entry of the starter's collections nobody has changed.
  */
 export const SAMPLE_CODES: ReadonlySet<string> = new Set([
   'SAMPLE_DEFAULT',
@@ -40,17 +45,19 @@ export const SAMPLE_CODES: ReadonlySet<string> = new Set([
   'SAMPLE_STARTER_COPY',
   'SAMPLE_STARTER_PHOTO',
   'SAMPLE_STARTER_ALT',
-  'SAMPLE_PRICE'
+  'SAMPLE_PRICE',
+  'SAMPLE_STARTER_ENTRY'
 ]);
 
 export const isSampleFinding = (d: Pick<Diagnostic, 'code'>) => SAMPLE_CODES.has(d.code);
 
-/** Where a finding is fixed: a placement's field (a list item's, or an object's), an element, or a site or page setting. */
+/** Where a finding is fixed: a placement's field (a list item's, or an object's), an element, a site or page setting, or an entry. */
 export type SamplePlace =
   | { kind: 'prop'; nodeId: string; prop: string; itemId?: string; field?: string }
   | { kind: 'element'; nodeId: string }
   | { kind: 'site'; field: 'description' | 'socialImage' }
-  | { kind: 'pageSeo'; pageId: string; field: 'description' | 'socialImage' };
+  | { kind: 'pageSeo'; pageId: string; field: 'description' | 'socialImage' }
+  | { kind: 'entry'; collectionId: string; entryId: string };
 
 /** JSON with object keys in order, so two values that differ only in key order are written the same. */
 const stableJson = (v: unknown): string =>
@@ -792,10 +799,42 @@ function treeFindings(
 }
 
 /**
+ * The collection entries the site's kit made that the website still includes as it made them (#6443): each one out of
+ * drafts with a page of its own, or with files its own fields keep on the website though nothing shows it. One finding
+ * for each, whatever it holds, since a layout's own findings say nothing of the entries it shows.
+ */
+function entryFindings(live: ProjectState): Diagnostic[] {
+  if (!live.manifest.starterEntries) return [];
+  const paged = new Set(siteEntries(live).map((e) => e.entry.id));
+  const out: Diagnostic[] = [];
+  for (const collection of Object.values(live.collections ?? {})) {
+    if (!collection?.settings || !collection.entries || typeof collection.entries !== 'object') continue;
+    for (const entry of orderedEntries(collection)) {
+      if (!isUntouchedStarterEntry(live, entry)) continue;
+      const unseen = !paged.has(entry.id);
+      if (unseen && !entryKeptFiles(live, collection, entry).size) continue;
+      const noun = entryNoun(collection);
+      out.push({
+        severity: 'warning',
+        code: 'SAMPLE_STARTER_ENTRY',
+        message: `${collection.settings.name}: ${quoted(entry.title)} is still a sample ${inSentence(noun)} from the starter${
+          unseen ? ', and the website includes its files though it has no page of its own' : ''
+        }. Write your own, delete it or move it to drafts, or keep it as it is.`,
+        owner: { kind: 'entry', id: entry.id },
+        // Known by its ID alone: one kept stays kept when a picture replaced everywhere, say, rewrites it.
+        site: siteOf({ kind: 'entry', collectionId: collection.settings.id, entryId: entry.id }, entry.id),
+        sample: naming(noun, entry.title)
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * The sample content the website shows (see the top of this file), in the order of `trees` (websiteTrees of `live`,
- * the published state of `state`), then the site's and its pages' descriptions and sharing images. Each tree's findings
- * are kept by `keep` while the tree and what it reads are the same. A tree damaged by hand into a shape the checks
- * cannot read is skipped: this is advice, and never a reason Project health cannot open.
+ * the published state of `state`), then the site's and its pages' descriptions and sharing images, then the starter's
+ * entries. Each tree's findings are kept by `keep` while the tree and what it reads are the same. A tree damaged by hand
+ * into a shape the checks cannot read is skipped: this is advice, and never a reason Project health cannot open.
  */
 export function sampleContentDiagnostics(
   state: ProjectState,
@@ -803,10 +842,11 @@ export function sampleContentDiagnostics(
   trees: ReadonlyArray<{ owner: OwnerRef; tree: NodeTree; label: string }>,
   keep: Keeper
 ): Diagnostic[] {
-  // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. The name
-  // it wrote its copy with: a sentence naming the site any other way is the author's too.
+  // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. Its copy
+  // may name the site as the starter wrote it or by the site's name now: a rebrand that only swaps the name leaves the
+  // sample sentence, and the export records the current name as the starter's once the old one is gone (#6375).
   const { copy, made } = siteCopy(state);
-  const names = made ? [made] : [];
+  const names = made ? holderNames(made, live.site.name) : [];
   const photos = starterPhotos(live);
   const out: Diagnostic[] = [];
   for (const t of trees) {
@@ -860,6 +900,11 @@ export function sampleContentDiagnostics(
         site: siteOf({ kind: 'pageSeo', pageId: id, field: 'socialImage' }, shared.id),
         sample: naming('Sharing image', shared.name, shared.id)
       });
+  }
+  try {
+    for (const d of keep.shared('starter-entries', () => entryFindings(live))) out.push(d);
+  } catch {
+    /* a collection damaged by hand: the structural checks say what is wrong with it */
   }
   return out;
 }

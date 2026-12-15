@@ -25,9 +25,9 @@ import { CONSENT_CHOICE_EVENT } from './turnstile';
  *   the page may report a sign-up. A form looks its own up by its provider and settings. No provider's code reaches
  *   the website: the editor reads each placed form's settings as it generates the site, with the provider's own
  *   checks, and writes what they make. A setting that makes nothing is not there, so its form is not connected.
- * - NewsletterForm.svelte shows a provider's own form (`provider-form`): a link to its sign-up page, or its form
- *   framed in the page, which loads only once the visitor presses Show, and on a site that asks for consent not before
- *   they accept.
+ * - NewsletterForm.svelte shows a provider's own form (`provider-form`): a link to its sign-up page, or its form in
+ *   the page, framed or put there by the provider's script (MailerLite's, #5777), which loads only once the visitor
+ *   presses Show, and on a site that asks for consent not before they accept.
  *
  * A form the browser posts to its provider (`native-post`) is an ordinary HTML form, method POST and the provider's
  * address, which works without JavaScript too: the provider's own page answers the visitor, and the page never learns
@@ -106,7 +106,7 @@ export const siteNewsletters = (state: ProjectState): Array<[string, NewsletterD
  */
 export function newsletterEmbedHosts(state: ProjectState, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): string[] {
   const destinations = registry === NEWSLETTER_PROVIDERS ? siteNewsletters(state) : findNewsletters(state, registry);
-  const hosts = destinations.flatMap(([, d]) => (d.mode === 'provider-form' && d.form.kind === 'embed' ? [new URL(d.form.url).host] : []));
+  const hosts = destinations.flatMap(([, d]) => (d.mode === 'provider-form' && d.form.kind !== 'hosted' ? [new URL(d.form.url).host] : []));
   return [...new Set(hosts)].sort();
 }
 
@@ -199,16 +199,20 @@ export function newsletterDestination(provider, settings) {
 
 /**
  * The names a form's fields are posted under, by position: the first Email field under the provider's name for an
- * email address, the field sent as "name" under its name for the subscriber's name where it takes one, and every other
- * field under its own key (\`keys\`, with the fields' \`types\` in the same order). The keys as they are for a provider's
+ * email address, the field sent as "name" under its name for the subscriber's name where it takes one, a field whose key
+ * is one the provider reads under another name (a last name's) under that name, and every other field under its own key (\`keys\`, with the fields' \`types\` in the same order). The keys as they are for a provider's
  * own form, or no destination.
  */
 export function newsletterNames(destination, keys, types) {
 	const names = [...(keys ?? [])];
 	if (!destination || destination.mode === 'provider-form') return names;
 	const email = [...(types ?? [])].indexOf('email');
+	const others = destination.names.others ?? {};
+	names.forEach((key, i) => {
+		if (i !== email && own(others, key)) names[i] = others[key];
+	});
 	if (email >= 0) names[email] = destination.names.email;
-	const name = destination.names.name ? names.findIndex((key, i) => key === 'name' && i !== email) : -1;
+	const name = destination.names.name ? (keys ?? []).findIndex((key, i) => key === 'name' && i !== email) : -1;
 	if (name >= 0) names[name] = destination.names.name;
 	return names;
 }
@@ -260,6 +264,12 @@ const STYLE = `<style>
 	button.so-newsletter__show {
 		cursor: pointer;
 	}
+	.so-newsletter__script {
+		min-width: 0;
+	}
+	.so-newsletter__script:focus {
+		outline: none;
+	}
 	.so-newsletter__show:focus-visible,
 	.so-newsletter__consent:focus-visible {
 		outline: 2px solid var(--so-color-focus, currentColor);
@@ -283,12 +293,74 @@ const STYLE = `<style>
 	}`;
 
 /**
+ * How the website shows a MailerLite form (#5777): what MailerLite's two snippets do, written by the site from the
+ * account and form they name. MailerLite's script looks for forms once a page load, for one account, and fills only an
+ * empty container; but a form can come later (a press on Show, a page opened without a reload). So the script is
+ * added for each form in turn, and told to look again by clearing the mark it leaves (`__ml__initialized`): the next
+ * form waits until this one is filled, can't be, or is gone, so neither takes the other's account.
+ */
+const SCRIPT_FORMS = `<script module>
+	// MailerLite's script shows the forms it finds on the page as it starts, for one account. Forms come one at a time.
+	let turn = Promise.resolve();
+	/** The longest a form keeps the next one waiting, in milliseconds. */
+	const PATIENCE = 10000;
+	/** Puts MailerLite's form in \`into\`, as its embed code does, and returns what takes it away. Calls \`failed\` if none comes. */
+	function placeForm(into, src, account, code, failed) {
+		let gone = false;
+		let finish = () => {};
+		turn = turn.then(
+			() =>
+				new Promise((done) => {
+					if (gone) return done();
+					const container = document.createElement('div');
+					container.className = 'ml-embedded';
+					container.dataset.form = code;
+					const filled = new MutationObserver(() => finish(true));
+					const limit = setTimeout(() => finish(), PATIENCE);
+					finish = (came) => {
+						filled.disconnect();
+						clearTimeout(limit);
+						// A script still on its way finds it has started already, and does nothing.
+						if (window.ml === queue) window.__ml__initialized = true;
+						if (!came) container.remove();
+						done();
+						if (!came && !gone) failed();
+					};
+					filled.observe(container, { childList: true });
+					into.replaceChildren(container);
+					// The queue MailerLite's script reads as it starts, with what it keeps for answers still on their way.
+					const queue = (...command) => queue.q.push(command);
+					queue.q = [];
+					queue.fn = window.ml?.fn;
+					window.ml = queue;
+					window.ml('account', account);
+					// The sign-up form alone: none of the account's pop-ups.
+					window.ml('enablePopups', false);
+					delete window.__ml__initialized;
+					const script = document.createElement('script');
+					script.async = true;
+					script.onerror = () => finish();
+					script.src = src;
+					into.append(script);
+				})
+		);
+		return () => {
+			gone = true;
+			finish();
+			into.replaceChildren();
+		};
+	}
+</script>`;
+
+/**
  * A newsletter provider's own sign-up form (`provider-form`), taking the sign-up in place of a Signup form's fields:
  * `<SoNewsletterForm {destination} label={submitLabel} title={heading} class={…} />`. A page of the provider's is a link
  * with the form's own button words and classes (`label`, `class`); an embedded form is framed, as tall as
- * `--so-newsletter-height` (20rem unless set), named `title`. The frame loads from the provider's site only once the
+ * `--so-newsletter-height` (20rem unless set), named `title`, and a form its provider's script puts in the page is as tall
+ * as it makes itself. Either loads from the provider's site only once the
  * visitor presses Show (`clickToLoad`, on unless turned off), and on a site that asks for consent not before they
- * accept Analytics; a withdrawn yes takes it away again. Until the page runs, and without scripts, it is a link to the form.
+ * accept Analytics; a withdrawn yes takes it away again. Until the page runs, and without scripts, a framed form is a
+ * link to it; a script is no page to open, so its form is only named.
  */
 export function newsletterFormSvelte(instrument = false): string {
   if (instrument)
@@ -311,7 +383,7 @@ export function newsletterFormSvelte(instrument = false): string {
 
 {#if form?.kind === 'hosted'}
 	<a class={className} href={form.url}>{label}</a>
-{:else if form?.kind === 'embed'}
+{:else if form}
 	<div class={['so-newsletter', 'so-newsletter--editor', className]} data-so-editor-only="">
 		<p class="so-newsletter__show"><span class="so-newsletter__note">{destination.label}’s sign-up form loads from {host} here on your published site. The editor doesn’t load it.</span></p>
 	</div>
@@ -324,13 +396,15 @@ ${STYLE}
 	}
 </style>
 `;
-  return `<script>
+  return `${SCRIPT_FORMS}
+
+<script>
 	/**
-	 * A newsletter provider's own sign-up form: a link to the provider's page, or its form framed here, which loads only
-	 * once the visitor presses Show (unless clickToLoad is off) and, on a site that asks for consent, once they accept.
+	 * A newsletter provider's own sign-up form: a link to the provider's page, or its form shown here, in a frame or by the
+	 * provider's script, which loads only once the visitor presses Show (unless clickToLoad is off) and, on a site that asks for consent, once they accept.
 	 * The site never learns whether the provider took a sign-up, so it reports none.
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { NEWSLETTER_ASKS } from './${NEWSLETTER_RUNTIME_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
 
@@ -356,18 +430,30 @@ ${STYLE}
 		document.addEventListener('${CONSENT_CHOICE_EVENT}', heard);
 		return () => document.removeEventListener('${CONSENT_CHOICE_EVENT}', heard);
 	});
-	/** The address the visitor pressed Show for: another address shows its own button again. */
+	/** What the form is: its address, and the account and form a provider's script shows, which share one address. */
+	const showing = $derived(form ? [form.url, ...Object.values(form.data ?? {})].join(' ') : '');
+	/** The form the visitor pressed Show for: another one shows its own button again. */
 	let shown = $state('');
 	let frame = $state();
+	let box = $state();
+	/** The form that never came (a blocked script, say): its Show button is back, to try again. */
+	let failed = $state('');
 	$effect.pre(() => {
-		if (shown && shown !== form?.url) shown = '';
+		if (shown && shown !== showing) shown = '';
 	});
-	const loads = $derived(mounted && consented && !!form && (!clickToLoad || shown === form.url));
+	const loads = $derived(mounted && consented && !!form && failed !== showing && (!clickToLoad || shown === showing));
 	async function show() {
-		shown = form?.url ?? '';
+		failed = '';
+		shown = showing;
 		await tick();
-		frame?.focus();
+		(frame ?? box)?.focus();
 	}
+	// A form its provider's script puts here, once it may load.
+	$effect(() => {
+		// Placed anew only for another form, not for the same one passed again.
+		const made = box && showing ? untrack(() => form) : null;
+		if (made?.kind === 'script') return placeForm(box, made.url, made.data.account, made.data.form, () => (failed = showing));
+	});
 	function hostOf(url) {
 		try {
 			return new URL(url).host;
@@ -379,9 +465,11 @@ ${STYLE}
 
 {#if form?.kind === 'hosted'}
 	<a class={className} href={form.url}>{label}</a>
-{:else if form?.kind === 'embed'}
+{:else if form}
 	<div class={['so-newsletter', className]}>
-		{#if loads}
+		{#if loads && form.kind === 'script'}
+			<div class="so-newsletter__script" tabindex="-1" role="region" aria-label={name} bind:this={box}></div>
+		{:else if loads}
 			<iframe bind:this={frame} src={form.url} title={name} sandbox="${EMBED_SANDBOX}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
 		{:else if mounted && !consented}
 			<!-- On a site that asks, the form waits for the visitor's yes, which the Privacy settings button asks for. -->
@@ -394,6 +482,9 @@ ${STYLE}
 				<span class="so-newsletter__label">{text().embedShow}</span>
 				<span class="so-newsletter__note">{fill(text().embedLoads, { host })}</span>
 			</button>
+		{:else if form.kind === 'script'}
+			<!-- Until the page's script runs, the form's name: the provider's script is no page to link to. -->
+			<div class="so-newsletter__show"><span class="so-newsletter__label">{name}</span></div>
 		{:else}
 			<!-- Until the page's script runs (or without it), the provider's form on its own site. -->
 			<a class="so-newsletter__show" href={form.url} rel="noopener">{fill(text().embedOpen, { host })}</a>

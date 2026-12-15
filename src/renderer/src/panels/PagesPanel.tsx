@@ -61,6 +61,7 @@ import { CollectionIndexSort } from './CollectionIndexSort';
 import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, useStore } from '../store';
+import { requestDraft } from '../lib/page-settings';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { ltrText } from '../lib/i18n';
 import { ltrPath } from '../lib/ltr-path';
@@ -94,6 +95,7 @@ import { contentJumpsOffered } from '../lib/collection-jumps';
 import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
+import { footerGroups, type FooterGroup } from '@shared/footer-columns';
 import { collectionLanguage, pageDirection, pageLanguage, translationGroup } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
@@ -376,6 +378,8 @@ export function PagesPanel() {
   // The new page's two menu choices: the header menu's, and the footer links' for one at the top level.
   const [addToNav, setAddToNav] = useState(true);
   const [addToFooter, setAddToFooter] = useState(true);
+  // The footer group chosen for its link, or null for the first one the footer shows (#6435).
+  const [chosenGroup, setChosenGroup] = useState<FooterGroup | null>(null);
   // What the new page starts with: one of the installed themes' page layouts, or nothing. News and announcements are posts, never pages (#2318).
   const [starter, setStarter] = useState<string>(() => (snap ? firstLayout(snap.state) : ''));
   // Whether the author chose the header menu option themselves: choosing a section then leaves it alone.
@@ -1163,6 +1167,7 @@ export function PagesPanel() {
     // The author's own header-menu choice lasts as long as the form it was made in.
     setAddToNav(true);
     setAddToFooter(true);
+    setChosenGroup(null);
     navChosen.current = false;
   };
   const cancelAdd = () => {
@@ -1237,6 +1242,20 @@ export function PagesPanel() {
   const navLabel = footerOnly ? 'Add to footer links' : `Add to header menu${toHeader && navNote ? `, ${navNote}` : ''}`;
   const joinHeader = toHeader && addToNav;
   const joinFooter = toFooter && addToFooter;
+  // The named groups the footer shows its links in: with several, the form asks which one takes the link (#6435).
+  const shownGroups = toFooter && footerOf ? footerGroups(st.components[footerOf.node.definitionId], footerOf.node) : [];
+  const columnField = footerOf?.schema.fields.column;
+  const columns = columnField?.type === 'enum' ? columnField.options.map((o) => o.value) : [];
+  // A group chosen stays chosen when a collaborator moves its last link away meanwhile: the new link brings it back.
+  const kept = chosenGroup && shownGroups.length && columns.includes(chosenGroup.value) ? chosenGroup : null;
+  const footerGroupsShown =
+    kept && !shownGroups.some((g) => g.value === kept.value)
+      ? [...shownGroups, kept].sort((a, b) => columns.indexOf(a.value) - columns.indexOf(b.value))
+      : shownGroups;
+  const footerGroup = footerGroupsShown.find((g) => g.value === chosenGroup?.value) ?? footerGroupsShown[0];
+  // Left out for the column a new link starts in anyway.
+  const sentColumn =
+    joinFooter && footerGroup && columnField?.type === 'enum' && footerGroup.value !== columnField.default ? footerGroup.value : undefined;
   /** A menu checkbox changed by the author: the header menu's, or the footer links'. */
   const chooseMenu = (menu: 'header' | 'footer', on: boolean) => {
     if (menu === 'footer') return setAddToFooter(on);
@@ -1265,7 +1284,8 @@ export function PagesPanel() {
           ...(newLanguage ? { language: newLanguage } : {}),
           addToNavigation: joinHeader || undefined,
           // Sent only where the two choices differ: left out, the footer links follow the header menu.
-          ...(joinFooter !== joinHeader ? { addToFooter: joinFooter } : {})
+          ...(joinFooter !== joinHeader ? { addToFooter: joinFooter } : {}),
+          ...(sentColumn ? { footerColumn: sentColumn } : {})
         }
       ],
       `Add page ${t}`,
@@ -1529,8 +1549,7 @@ export function PagesPanel() {
                     label: 'Make draft',
                     icon: <FilePen />,
                     hint: 'Leave out of website',
-                    onSelect: () =>
-                      void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`)
+                    onSelect: () => requestDraft(id, `Make page ${st.pages[id].title} a draft`)
                   }
             ]),
         // The header menu of the page's language: its link is added or taken out here, as one step.
@@ -2161,6 +2180,24 @@ export function PagesPanel() {
                     />
                     Add to footer links
                   </label>
+                )}
+                {joinFooter && footerGroupsShown.length > 1 && (
+                  <div className="pages-add-group">
+                    <label htmlFor="pages-add-footer-group">Footer group</label>
+                    <select
+                      id="pages-add-footer-group"
+                      className="select"
+                      value={footerGroup.value}
+                      disabled={creating || !canEdit}
+                      onChange={(e) => setChosenGroup(footerGroupsShown.find((g) => g.value === e.target.value) ?? null)}
+                    >
+                      {footerGroupsShown.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
                 {toHeader && deepNote && (
                   <span className="note" id="pages-add-menu-deep">

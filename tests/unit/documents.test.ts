@@ -361,6 +361,27 @@ describe('linking to a document', () => {
     expect(unlinked.assets.assets.a_guide).toBeUndefined();
   });
 
+  it('counts a redirect to it as a use, moves it with the links, and keeps the document while one leads to it (#6465)', () => {
+    const { s, guide } = withGuide();
+    const next: AssetRecord = { ...guide, id: 'a_guide2', file: 'static/assets/exhibitor-guide-5e6f7a8b.pdf', hash: 'h2' };
+    const state = applyOperations(s, [
+      { type: 'asset.add', asset: next },
+      { type: 'redirect.add', from: '/assets/exhibitor-guide-00000000.pdf', to: '/assets/exhibitor-guide-1a2b3c4d.pdf#page=2' }
+    ]).state;
+    expect(assetUsages(state).a_guide).toBe(1);
+    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_guide' }])).toThrow(
+      /^This document is linked 1 time, counting a redirect in Site settings\. Point those somewhere else first/
+    );
+    const moved = applyOperations(state, [
+      { type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_guide2' },
+      { type: 'asset.remove', assetId: 'a_guide' }
+    ]).state;
+    expect(moved.site.redirects).toEqual([
+      { from: '/assets/exhibitor-guide-00000000.pdf', custom: true, assetId: 'a_guide2', suffix: '#page=2', temporary: true }
+    ]);
+    expect(assetUsages(moved).a_guide2).toBe(1);
+  });
+
   it('moves every link to another document, and never mixes documents with images', () => {
     const { s, guide } = withGuide();
     const next: AssetRecord = {
@@ -595,9 +616,7 @@ describe('linking to a document', () => {
     // Assets calls these downloads, not players (#5986), and says so where removing one is refused.
     expect(mediaUses(linked, 'a_talk')).toEqual({ players: 0, links: 1 });
     expect(mediaUses(linked, 'a_tour')).toEqual({ players: 0, links: 1 });
-    expect(() => applyOperations(linked, [{ type: 'asset.remove', assetId: 'a_talk' }])).toThrow(
-      'This recording is used in 1 download link.'
-    );
+    expect(() => applyOperations(linked, [{ type: 'asset.remove', assetId: 'a_talk' }])).toThrow('This recording is used in 1 link.');
     const replaced = applyOperations(linked, [
       { type: 'asset.replace', assetId: 'a_talk', withAssetId: 'a_talk2' },
       { type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_tour2' }
@@ -737,6 +756,20 @@ describe('a website export with documents', () => {
     expect(existsSync(join(dir, offer.file))).toBe(false);
   });
 
+  it('ships a document only a redirect leads to, and stops when its file is missing (#6465)', async () => {
+    const { s, guide } = withGuide();
+    const dir = staged(s);
+    expect((await pruneWebsiteAssets(dir, s)).map((a) => a.id)).toContain('a_guide');
+    const state = applyOperations(s, [{ type: 'redirect.add', from: '/fees.pdf', assetId: 'a_guide' }]).state;
+    const kept = staged(state);
+    expect((await pruneWebsiteAssets(kept, state)).map((a) => a.id)).not.toContain('a_guide');
+    expect(existsSync(join(kept, guide.file))).toBe(true);
+    rmSync(join(kept, guide.file));
+    expect((await missingWebsiteAssets(kept, state)).filter((m) => m.asset.kind === 'document')).toEqual([
+      { asset: guide, missing: { assetId: 'a_guide', original: true, variants: [], damaged: [] }, used: true }
+    ]);
+  });
+
   it('stops for a linked document whose file is missing, naming it', async () => {
     const { s, guide } = withGuide();
     const { state } = linkHero(s, { type: 'document', target: 'a_guide' });
@@ -806,7 +839,8 @@ describe('documents in an open project', () => {
     const id = r.assetIds[0];
     const before = s.state.assets.assets[id];
     expect(before).toMatchObject({ kind: 'document', originalName: 'Exhibitor Guide.pdf' });
-    const { op } = linkHero(s.state, { type: 'document', target: id });
+    // Set to open in the browser, which replacing the file keeps (#6463).
+    const { op } = linkHero(s.state, { type: 'document', target: id, open: true });
     expect((await s.apply({ operations: [op] }, { label: 'Link the guide', source: 'user' })).ok).toBe(true);
     expect(c.snapshot()!.assetUsage[id]).toBe(1);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(before.file.replace(/^static/, ''));
@@ -814,7 +848,7 @@ describe('documents in an open project', () => {
     const next = sourceFile('Exhibitor Guide 2027.pdf', pdf('new edition'));
     expect(await c.locateAsset(id, next)).toEqual({
       ok: true,
-      message: 'Every link to Exhibitor Guide 2027 now downloads Exhibitor Guide 2027.pdf.'
+      message: 'Every link to Exhibitor Guide 2027 now goes to Exhibitor Guide 2027.pdf.'
     });
     const after = s.state.assets.assets[id];
     expect(after).toMatchObject({
@@ -824,7 +858,10 @@ describe('documents in an open project', () => {
       hash: sha(pdf('new edition'))
     });
     expect(readFileSync(join(dir, after.file)).equals(pdf('new edition'))).toBe(true);
-    expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain('Exhibitor Guide 2027.pdf');
+    const page = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
+    // The link follows to the new file, and still opens it: no download attribute.
+    expect(page).toContain(after.file.replace(/^static/, ''));
+    expect(page).not.toMatch(/\sdownload[=\s>]/);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.assets.assets[id]).toEqual(before);
     // The same file again changes nothing.

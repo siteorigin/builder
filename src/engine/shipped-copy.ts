@@ -34,7 +34,7 @@ const PACKS = ['foundation', 'foundation-alt'];
 export const fromFoundation = (def: ComponentDefinition): boolean => !!def.provenance?.pack && PACKS.includes(def.provenance.pack);
 
 /** A first-party release's own copy of a definition, with the release that ships it. */
-interface Shipped {
+export interface Shipped {
   release: ThemePack;
   def: ComponentDefinition;
 }
@@ -145,6 +145,16 @@ function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean
 function matchAsIs(def: ComponentDefinition): Shipped | undefined {
   return shippedCandidates(def).find((c) => sameAs(def, c.def));
 }
+
+/**
+ * The first-party release, loaded or kept for a project that uses it (#5350), that `def` is exactly a definition of,
+ * with that release's own copy of it (matchAsIs): what Make it my own reads a section's review (#6330) and its original
+ * from, so both are always the same release's.
+ */
+export const shippedExactly = (def: ComponentDefinition): Shipped | undefined => matchAsIs(def);
+
+/** Whether a first-party release on this computer of the theme `def` names ships the component `def` says it is, whatever `def` holds. */
+export const shipsItsComponent = (def: ComponentDefinition): boolean => shippedCandidates(def).length > 0;
 
 /** The first-party theme definition `def` is exactly, when it is one (matchAsIs). */
 const bundledAsIs = (def: ComponentDefinition): ComponentDefinition | undefined => matchAsIs(def)?.def;

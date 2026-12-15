@@ -39,7 +39,9 @@ import { dumpFieldMeta } from './wordpress-fields';
 import { AIOSEO_TABLE, AIOSEO_TABLE_PREFIX, SEO_META_KEYS } from './wordpress-seo';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
+  isReaderComment,
   POLYLANG_LANGUAGES,
+  publicComments,
   wordpressSiteKey,
   type NetworkPlace,
   type WordPressItem,
@@ -56,6 +58,7 @@ import { EVENT_META_KEYS } from './wordpress-events';
 import { RECIPE_META_KEYS } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS } from './store-pages';
 import { JOB_META_KEYS } from './wordpress-jobs';
+import { MAX_REDIRECTIONS, MAX_REDIRECTION_TEXT, sourceRedirections, type RedirectionRow } from './wordpress-redirections';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
@@ -81,6 +84,9 @@ const TABLES = {
     'post_mime_type'
   ],
   postmeta: ['meta_id', 'post_id', 'meta_key', 'meta_value'],
+  // Only which item a comment is under, and whether the site showed it (#6284): never its words or who wrote it. An
+  // optional table (OPTIONAL_TABLES): without it, the review says the comments could not be counted.
+  comments: ['comment_post_ID', 'comment_approved', 'comment_type'],
   terms: ['term_id', 'name', 'slug'],
   // A term's description is kept only for Polylang's: a translation group's (#6172), which item is each language's, and a
   // language's (#6173), whose locale and direction it holds.
@@ -111,11 +117,13 @@ const TABLES = {
     'twitter_use_og',
     'twitter_title',
     'twitter_description'
-  ]
+  ],
+  // The Redirection plugin's rules (#6157), another optional table: never how often each was followed, or when.
+  redirection_items: ['id', 'url', 'match_url', 'regex', 'position', 'status', 'action_type', 'action_code', 'action_data', 'match_type']
 } as const satisfies Record<string, readonly string[]>;
 
-/** Plugins' tables of TABLES, which a dump that can't be read in full is still read without. */
-const OPTIONAL_TABLES: ReadonlyArray<keyof typeof TABLES> = ['aioseo_posts'];
+/** The tables of TABLES, plugins' and the comments', which a dump that can't be read in full is still read without. */
+const OPTIONAL_TABLES: ReadonlyArray<keyof typeof TABLES> = ['aioseo_posts', 'comments', 'redirection_items'];
 
 /**
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
@@ -309,6 +317,15 @@ class Kept {
   readonly aioseo = new Map<string, { row: string; meta: Array<readonly [string, string]> }>();
   /** The plugin's table is in the dump, but some of its rows could not be read. */
   aioseoUnread = false;
+  /** How many comments of its readers each kept item has (#6284), by its ID. */
+  readonly comments = new Map<string, number>();
+  /** The dump has no table of comments, or some of its rows could not be read. */
+  commentsUnread = false;
+  /** The Redirection plugin's enabled rules (#6157), none once there are more than are read (`redirectionsMany`). */
+  redirections: RedirectionRow[] = [];
+  redirectionsMany = false;
+  /** Some of the plugin's rows could not be read. */
+  redirectionsDamaged = false;
   /** Each theme's mods that are kept, by its stylesheet, until the active one is known. */
   readonly themeMods = new Map<string, ThemeMods>();
 
@@ -355,6 +372,17 @@ class Kept {
           const field = dumpFieldMeta(key, value);
           if (field !== undefined) push(this.meta, id, [idOf(values, 'meta_id'), key, field]);
         }
+        return;
+      }
+      case 'comments': {
+        // A table without these columns can't say which comments the site showed.
+        if ((['comment_post_ID', 'comment_approved', 'comment_type'] as const).some((c) => values[c] === undefined)) {
+          this.commentsUnread = true;
+          return;
+        }
+        const id = idOf(values, 'comment_post_ID');
+        if (this.items.has(id) && isReaderComment(text(values, 'comment_approved'), text(values, 'comment_type')))
+          this.comments.set(id, (this.comments.get(id) ?? 0) + 1);
         return;
       }
       case 'terms':
@@ -416,8 +444,45 @@ class Kept {
         if (!had || first(row, had.row)) this.aioseo.set(id, { row, meta: aioseoMeta(values) });
         return;
       }
+      case 'redirection_items': {
+        // A rule turned off answers nothing on the old site. Turning its group off turns each of its rules off.
+        if (trimmed(values, 'status') !== 'enabled' || this.redirectionsMany) return;
+        if (this.redirections.length >= MAX_REDIRECTIONS) {
+          this.redirectionsMany = true;
+          this.redirections = [];
+          return;
+        }
+        // One character past what is read says it is longer, without holding the rest.
+        const held = (column: string) => text(values, column).slice(0, MAX_REDIRECTION_TEXT + 1);
+        this.redirections.push({
+          id: idOf(values, 'id'),
+          url: held('url'),
+          regex: trimmed(values, 'regex') === '1' || trimmed(values, 'match_url') === 'regex',
+          position: Number(trimmed(values, 'position')) || 0,
+          actionType: trimmed(values, 'action_type'),
+          actionCode: trimmed(values, 'action_code'),
+          actionData: held('action_data'),
+          matchType: trimmed(values, 'match_type')
+        });
+        return;
+      }
     }
   }
+}
+
+/**
+ * The Redirection plugin's rules of the site at `hosts` (#6157), or why none was taken: none is followed on the old
+ * site while the plugin is turned off there (`off`).
+ */
+function siteRedirections(
+  { redirections, redirectionsMany, redirectionsDamaged }: Kept,
+  hosts: string[],
+  off: boolean
+): Pick<WordPressSite, 'redirections' | 'redirectionsUnread'> {
+  if (off && (redirections.length || redirectionsMany || redirectionsDamaged)) return { redirectionsUnread: 'off' };
+  if (redirectionsDamaged) return { redirectionsUnread: 'damaged' };
+  if (redirectionsMany) return { redirectionsUnread: 'many' };
+  return redirections.length ? { redirections: sourceRedirections(redirections, hosts) } : {};
 }
 
 /**
@@ -588,7 +653,7 @@ async function readSiteRows(open: () => DumpFiles, { kept, any, summary }: SiteI
   // known for the site's (#6156); the database it found, for the plugin's table alone: the site's own tables still say
   // which is theirs, and a second database of them is still told as more than one.
   const found = options.prefix === undefined && summary.prefix !== null ? { prefix: summary.prefix } : {};
-  const { unread } = await readFiles(open(), {
+  const read = await readFiles(open(), {
     tables: network ? { ...TABLES, ...NETWORK_TABLES } : TABLES,
     optional: OPTIONAL_TABLES,
     ...siteAt({ ...options, ...found }),
@@ -597,10 +662,22 @@ async function readSiteRows(open: () => DumpFiles, { kept, any, summary }: SiteI
     onRow: (row) => kept.row(row)
   });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
+  const { unread } = read;
+  // No count is better than part of one (#6284): a dump made without the table of comments, or with rows of it that
+  // could not be read, says nothing of how many there are.
+  const commentsTable = `${read.prefix ?? ''}comments`.toLowerCase();
+  if (unread.includes('comments') || !(read.rows.comments || read.tables.some((t) => t.toLowerCase() === commentsTable)))
+    kept.commentsUnread = true;
+  if (kept.commentsUnread) kept.comments.clear();
   // Some of the plugin's rows could not be read: none of them is taken, and the review says so.
   if (unread.includes('aioseo_posts')) {
     kept.aioseo.clear();
     kept.aioseoUnread = true;
+  }
+  // One of the rules missed could be the one that answers first, so none of them is taken either.
+  if (unread.includes('redirection_items')) {
+    kept.redirections = [];
+    kept.redirectionsDamaged = true;
   }
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
@@ -1019,6 +1096,7 @@ function assemble(
       ...(type === 'post' && sticky.has(id) ? { sticky: true as const } : {}),
       meta,
       ...(metaRows.has(id) ? { metaRows: metaRows.get(id)! } : {}),
+      ...publicComments({ status: trimmed(p, 'post_status'), password: !!text(p, 'post_password') }, kept.comments.get(id) ?? 0),
       ...(fileUrl ? { attachmentUrl: fileUrl } : {}),
       ...(mimeType ? { mimeType } : {})
     });
@@ -1034,13 +1112,12 @@ function assemble(
   // what it runs, the site's and, for a network's site, its network's too, each read whole. Lists left empty may be
   // ones a backup blanked.
   const networkList = kept.networkOf.has(network?.id ?? '1') ? kept.networkPlugins.get(siteNetwork) : undefined;
-  const pageBuilders =
+  const listsWhole =
     activePlugins.length + (networkList?.length ?? 0) > 0 &&
     (!!option('active_plugins') || active.plugins !== undefined) &&
     !listUnread &&
-    (!networked || (networkList !== undefined && !kept.networkUnread.has(siteNetwork)))
-      ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') }
-      : undefined;
+    (!networked || (networkList !== undefined && !kept.networkUnread.has(siteNetwork)));
+  const pageBuilders = listsWhole ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') } : undefined;
   const registered = registeredTaxonomies(
     running('acf.php') ? items : [],
     running('custom-post-type-ui.php') ? option('cptui_taxonomies') : undefined
@@ -1075,6 +1152,8 @@ function assemble(
     options,
     menus,
     ...(kept.aioseoUnread ? { aioseoUnread: true as const } : {}),
+    ...(kept.commentsUnread ? { commentsUnread: true as const } : {}),
+    ...siteRedirections(kept, [home, siteUrl], listsWhole && !running('redirection.php')),
     uploads: {
       url: uploadsBase(uploads.url, option('upload_url_path')),
       folders: uploads.folders,

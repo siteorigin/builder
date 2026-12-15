@@ -22,7 +22,7 @@ import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
-import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
+import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncEnded, sourceSyncFailureCode } from '@shared/sources';
 import { Segmented, Spinner, dialogOpener, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip } from '../components/Tooltip';
@@ -47,6 +47,9 @@ import {
   contentBulk,
   contentListSort,
   contentSorts,
+  chosenTerms,
+  clearScope,
+  clearScopeTerms,
   groupKeyOf,
   mainView,
   pickAnchor,
@@ -54,10 +57,10 @@ import {
   scopesInSidebar,
   setContentSort,
   setPicked,
-  setScopeGroup,
+  setScopeTerm,
   setScopeQuery,
   setScopeStatus,
-  showScopeDrafts,
+  showScopeOnly,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -162,7 +165,9 @@ let left: {
   opening: string;
   collectionId: string;
   entryId: string | null;
-  view?: { entryId: string | null; top: number; scroll: number };
+  view?: { entryId: string | null; top: number; scroll: number; across?: number };
+  /** The Table view's column of the cell it was left from, by key (null for the way in): the way back lands there (#5723). */
+  column?: string | null;
   /** The Table view's sort (#5202). */
   sort?: EntrySort | null;
   /** List or Table, as it was shown: the way back shows it so again, whether or not the choice could be kept (#5308). */
@@ -175,7 +180,9 @@ let left: {
 // opening an entry, moving on to another of the same collection in the writer (#5910) brings the list back at that one.
 useStore.subscribe((s, prev) => {
   if (!left || !s.post || s.post === prev.post) return;
-  if (left.opened && s.post.collectionId === left.collectionId) left = { ...left, entryId: s.post.entryId };
+  // The Table view's cell it was opened from is for that entry alone: another comes back to its row's way in.
+  if (left.opened && s.post.collectionId === left.collectionId)
+    left = { ...left, entryId: s.post.entryId, column: s.post.entryId === left.entryId ? left.column : null };
   else if (left.view) left = null;
 });
 
@@ -203,8 +210,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   });
   /** The entry last open, come back from: quietly marked, so the eye finds where it was (#5910). */
   const [wasOpen, setWasOpen] = useState(() => (back?.opened ? back.entryId : null));
-  // The working set (#5910): the words, status and category or tag the sidebar's scopes and this list share.
-  const { query, status, group } = useContentScope();
+  // The working set (#5910): the words, status and terms the sidebar's scopes and this list share.
+  const { query, status, terms } = useContentScope();
   const setQuery = setScopeQuery;
   const setStatus = setScopeStatus;
   const [schema, setSchema] = useState(false);
@@ -222,11 +229,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     [collection]
   );
   // A term renamed, deleted or undone away, or one of another collection, narrows nothing.
-  const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
-  const grouping = groupKeyToFilter(groupKey);
-  const groupLabel = grouping
-    ? filterGroups.find((g) => g.id === grouping.taxonomyId)?.terms.find((t) => t.id === grouping.termId)?.label
-    : undefined;
+  const filed = useMemo(() => chosenTerms(filterGroups, terms), [filterGroups, terms]);
+  const filedNames = filed.map((f) => f.label);
+  /** The terms chosen, as the list's words name them ("Kalk Bay and Garden"); absent with none. */
+  const filedUnderLabel =
+    filedNames.length > 1 ? `${filedNames.slice(0, -1).join(', ')} and ${filedNames.at(-1)}` : (filedNames[0] as string | undefined);
   const picked = usePicked();
   /** The order the sidebar's list and this one share (its options' Sort, or the menu on the summary line here), under
    * Scheduled that filter's own (#6009). */
@@ -235,13 +242,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const anchor = pickAnchor;
   /** Something was picked here: letting go of the last is said too. */
   const pickedOnce = useRef(false);
-  // What a jump from a section on the page asks of the collection's list (#3018), its drafts: shown here as in the
+  // What a jump from a section on the page asks of the collection's list (#3018), its drafts or scheduled entries: shown here as in the
   // sidebar, which may be put away for the Table view (#5308). Taken once, as the sidebar takes it.
   const request = useStore((s) => s.contentRequest);
   useEffect(() => {
     if (!request || request.opening !== opening || request.collectionId !== collection.settings.id) return;
     if (getState().contentRequest?.seq === request.seq) setState({ contentRequest: null });
-    showScopeDrafts();
+    showScopeOnly(request.kind);
   }, [request?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   /** List or Table (#5202), as this collection was last shown here. */
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
@@ -273,6 +280,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The Table view's sort: by a column, or the list's own order. */
   const [sort, setSort] = useState<EntrySort | null>(back?.sort ?? null);
   const tableApi = useRef<EntryTableApi | null>(null);
+  /** The Table view's cell keyboard focus last sat on: its entry and its column's key (null for the way in). */
+  const tableCell = useRef<{ entryId: string; column: string | null } | null>(null);
+  /** The Table view's column to come back to (#5723), until the way back has landed on it. */
+  const backColumn = useRef(back?.column ?? null);
+  /** The column of an entry's cell keyboard focus last sat on in the Table view, to come back to it there. */
+  const columnOf = (entryId: string | null, table: boolean) => {
+    if (!table || !entryId || tableCell.current?.entryId !== entryId) return null;
+    // Only while focus is in that row still: opened from the find, or after the view changed, it is its way in.
+    const row = document.activeElement?.closest<HTMLElement>('tr[data-entry]');
+    return row?.dataset.entry === entryId && !!listRef.current?.contains(row) ? tableCell.current.column : null;
+  };
   const uid = useId();
   const findInput = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLButtonElement>(null);
@@ -332,7 +350,15 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       const view = measure(tabled);
       const list = listRef.current;
       const inList = !!list && list.contains(document.activeElement);
-      left = { opening, collectionId: id, entryId: inList ? focused : null, view, sort, shownAs };
+      left = {
+        opening,
+        collectionId: id,
+        entryId: inList ? focused : null,
+        view,
+        sort,
+        shownAs,
+        column: inList ? columnOf(focused, tabled) : null
+      };
     },
     []
   );
@@ -341,7 +367,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     // The Table view scrolls in its own sheet, under its headings.
     const box = tabled ? listRef.current : scrollRef.current;
     const list = listRef.current;
-    const view = { entryId: null as string | null, top: 0, scroll: box?.scrollTop ?? 0 };
+    const view = { entryId: null as string | null, top: 0, scroll: box?.scrollTop ?? 0, across: tabled ? (box?.scrollLeft ?? 0) : 0 };
     if (box && list && box.clientHeight && box.scrollTop > 0) {
       const top = box.getBoundingClientRect().top + box.clientTop;
       const under = (tabled ? list?.querySelector('thead') : toolsRef.current)?.getBoundingClientRect().bottom ?? top;
@@ -360,8 +386,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   // Made again once a scheduled entry's time comes (#5504): it leaves Scheduled for Published.
   const scheduleTick = useScheduleTick();
   const view = useMemo(
-    () => entryListView(collection, query, status, collections, { authors }, grouping, listSort),
-    [collection, query, status, groupKey, listSort, collections, authors, scheduleTick] // eslint-disable-line react-hooks/exhaustive-deps
+    () => entryListView(collection, query, status, collections, { authors }, filed, listSort),
+    [collection, query, status, filed, listSort, collections, authors, scheduleTick] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const columns = useMemo(() => entryColumns(collection), [collection]);
   /** The rows as shown: the list's, or in the Table view, in its sort's order. */
@@ -457,16 +483,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     return () => watch.disconnect();
   });
   // A first sync asked for here brings the entries in: the Sync now it was on goes with the empty state, so focus
-  // moves on to the find over them. A collection emptied under a find or filter lets go of both, so its next entry
+  // moves on to the find over them. A collection emptied under a find or filter lets go of them, so its next entry
   // is never hidden by one no longer on screen.
   const hadNone = useRef(collection && Object.keys(collection.entries).length === 0);
   useEffect(() => {
     const none = Object.keys(collection.entries).length === 0;
     if (none !== hadNone.current) narrowed.current = true;
-    if (none) {
-      setQuery('');
-      setStatus('all');
-    } else if (hadNone.current && (!document.activeElement || document.activeElement === document.body))
+    if (none) clearScope();
+    else if (hadNone.current && (!document.activeElement || document.activeElement === document.body))
       // A new entry's title being typed moves from the empty state to under the toolbar: typing carries on there.
       (scrollRef.current?.querySelector<HTMLInputElement>('.entry-list-add .input') ?? findInput.current)?.focus();
     hadNone.current = none;
@@ -508,8 +532,15 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       if (back.view && back.entryId)
         (tabled ? tableApi.current?.row(back.entryId) : rowAt(back.entryId))?.scrollIntoView({ block: 'nearest' });
       setHold(null);
-      if (!back.entryId || (document.activeElement && document.activeElement !== document.body)) return;
-      (rowAt(back.entryId) ?? findInput.current ?? emptyFocus())?.focus({ preventScroll: true });
+      // Once: a table drawn afresh later (a find that matched nothing, cleared) starts at its rows' way in.
+      backColumn.current = null;
+      if (back.entryId && (!document.activeElement || document.activeElement === document.body))
+        (rowAt(back.entryId) ?? findInput.current ?? emptyFocus())?.focus({ preventScroll: true });
+      // Then, focus put, the Table view scrolled across as it was, its row's title pinned beside the cell it was left
+      // from (#5723), so a wide cell scrolled across to read the rest of it is left so; and that cell brought into view
+      // should the sheet have narrowed or its columns changed meanwhile.
+      if (tabled && back.view && listRef.current) listRef.current.scrollLeft = back.view.across ?? 0;
+      if (tabled && back.entryId) tableApi.current?.show(back.entryId);
     });
     return () => cancelAnimationFrame(raf);
   }, [back]);
@@ -666,6 +697,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const from = document.activeElement;
     // Where the list is scrolled, measured while it is still laid out: the way back shows it so (#5910).
     const view = measure(tabled);
+    // Opened from a cell of the Table view (Enter on one only read here): the way back lands on that cell (#5723).
+    const column = columnOf(entryId, tabled);
     // The sidebar hidden beside the list: the writer shows its navigator, and the way back hides it again.
     const hid = getState().leftTab === null;
     void openInContent(id, entryId).then((opened) => {
@@ -673,7 +706,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       mainView.hidSidebar = hid && opening ? { opening, collectionId: id } : null;
       // Opening an entry ends a group pick: the writer works on one.
       setPicked(null);
-      if (opening) left = { opening, collectionId: id, entryId, view, sort, shownAs, opened: true };
+      if (opening) left = { opening, collectionId: id, entryId, view, sort, shownAs, opened: true, column };
       requestAnimationFrame(() => {
         const now = document.activeElement;
         if (now && now !== document.body && now !== from && now.isConnected) return;
@@ -688,7 +721,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       });
     });
   };
-  const noMatch = entryListNoMatch(collection, query, status, view.counts, groupLabel, view.found);
+  const noMatch = entryListNoMatch(collection, query, status, view.counts, filedUnderLabel, view.found);
   /** Clear the find; a filter that keeps nothing even unfound goes too, or it would only be a second no-match. */
   const clearFind = () => {
     setQuery('');
@@ -696,7 +729,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   };
   const recover = () => {
     if (noMatch.action.to === 'all') setStatus('all');
-    else if (noMatch.action.to === 'unfile') setScopeGroup('');
+    else if (noMatch.action.to === 'unfile') clearScopeTerms();
     else clearFind();
     findInput.current?.focus();
   };
@@ -779,7 +812,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
   const emptyNote = shownFailure
-    ? `${synced ? 'The last sync' : 'The first sync'} from ${sourceName ?? 'its source'} failed. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}`
+    ? `${synced ? 'The last sync' : 'The first sync'} from ${sourceName ?? 'its source'} ${sourceSyncEnded(shownFailure.code)}. ${SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}`
     : synced && !source
       ? `Synced from a source no longer in the project. Detach it in Collection settings to add ${plural} here.`
       : synced && sourceName
@@ -1071,8 +1104,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                         `Connected to ${sourceName}; its first sync brings its ${plural} in`
                       ) : shownFailure ? (
                         <>
-                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} failed on <SyncTime at={shownFailure.at} />.{' '}
-                          {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
+                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} {sourceSyncEnded(shownFailure.code)} on{' '}
+                          <SyncTime at={shownFailure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
                         </>
                       ) : (
                         <>
@@ -1117,7 +1150,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         </header>
         {/* Kept through the empty and listed states, so a change between them is said too. */}
         <p className="sr-only" role="status">
-          {entryListAnnouncement(collection, query, status, view.counts, view.rows.length, total, narrowed.current, groupLabel, view.found)}
+          {entryListAnnouncement(
+            collection,
+            query,
+            status,
+            view.counts,
+            view.rows.length,
+            total,
+            narrowed.current,
+            filedUnderLabel,
+            view.found
+          )}
         </p>
         {total === 0 ? (
           <div className="entry-list-empty">
@@ -1227,29 +1270,26 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   }))}
                 />
               )}
-              {!scopesHere && filterGroups.length > 0 && (
-                // With the sidebar's scopes away (put away for the Table view, or hidden), a term is chosen here.
-                <select
-                  className="select entry-list-category"
-                  aria-label={`Show ${plural} filed under`}
-                  value={groupKey}
-                  data-escape-exits
-                  onChange={(e) => setScopeGroup(e.target.value)}
-                >
-                  <option value="">
-                    {filterGroups.length === 1 ? `All ${filterGroups[0].label.toLowerCase()}` : 'Any category or tag'}
-                  </option>
-                  {filterGroups.map((g) => (
-                    <optgroup key={g.id} label={g.label}>
-                      {g.terms.map((t) => (
-                        <option key={t.id} value={groupKeyOf(g.id, t.id)}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              )}
+              {/* With the sidebar's scopes away (put away for the Table view, or hidden), terms are chosen here, one of
+                  each grouping. */}
+              {!scopesHere &&
+                filterGroups.map((g) => (
+                  <select
+                    key={g.id}
+                    className="select entry-list-category"
+                    aria-label={`Show ${plural} filed under${filterGroups.length > 1 ? ` ${g.label}` : ''}`}
+                    value={filed.find((f) => f.taxonomyId === g.id)?.key ?? ''}
+                    data-escape-exits
+                    onChange={(e) => setScopeTerm(g.id, groupKeyToFilter(e.target.value)?.termId ?? '')}
+                  >
+                    <option value="">All {g.label.toLowerCase()}</option>
+                    {g.terms.map((t) => (
+                      <option key={t.id} value={groupKeyOf(g.id, t.id)}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                ))}
               {/* List or Table, beside New at the toolbar's end in either view, so the switch stays under the pointer. */}
               <div className="entry-list-views">
                 {/* Before the switch, at the toolbar's end, so coming to the Table view never moves the switch. */}
@@ -1299,23 +1339,24 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                       {statusWord(status)} <X aria-hidden="true" />
                     </button>
                   )}
-                  {groupLabel && (
+                  {filed.map((f) => (
                     <button
+                      key={f.key}
                       type="button"
                       className="entry-list-token"
-                      aria-label={`Stop showing only ${groupLabel}`}
-                      onClick={() => (setScopeGroup(''), refocus())}
+                      aria-label={`Stop showing only ${f.label}`}
+                      onClick={() => (setScopeTerm(f.taxonomyId, ''), refocus())}
                     >
-                      {groupLabel} <X aria-hidden="true" />
+                      {f.label} <X aria-hidden="true" />
                     </button>
-                  )}
-                  {/* Both filters at once; the find keeps its words (its own × clears them). */}
-                  {status !== 'all' && !!groupLabel && (
+                  ))}
+                  {/* Every filter at once, where there are several; the find keeps its words (its own × clears them). */}
+                  {filed.length + (status !== 'all' ? 1 : 0) > 1 && (
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost entry-list-clear"
                       data-scope-clear
-                      onClick={() => (setStatus('all'), setScopeGroup(''), refocus())}
+                      onClick={() => (setStatus('all'), clearScopeTerms(), refocus())}
                     >
                       Clear filters
                     </button>
@@ -1382,7 +1423,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   opening={opening ?? ''}
                   noun={noun}
                   onOpen={open}
-                  onFocusRow={(entryId, i) => (setFocused(entryId), (focusAt.current = i))}
+                  onFocusRow={(entryId, i, column) => {
+                    setFocused(entryId);
+                    focusAt.current = i;
+                    tableCell.current = { entryId, column };
+                  }}
                   onUp={() => findInput.current?.focus()}
                   onEscape={() => {
                     if (!query) return false;
@@ -1390,6 +1435,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                     return true;
                   }}
                   initial={carried.current ?? back?.entryId ?? null}
+                  initialColumn={carried.current ? null : backColumn.current}
                   api={tableApi}
                 />
               </div>

@@ -12,7 +12,11 @@ import { runsOnNode } from '@shared/deploy-target';
 import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
+import { BEEHIIV } from '@shared/newsletter-providers/beehiiv';
 import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
+import { KIT } from '@shared/newsletter-providers/kit';
+import { MAILCHIMP } from '@shared/newsletter-providers/mailchimp';
+import { MAILERLITE } from '@shared/newsletter-providers/mailerlite';
 
 /**
  * The theme's forms: the Contact form, a page section, and the Signup form, a block. They share one source, the same
@@ -294,6 +298,11 @@ export interface NewsletterSetting {
   invalid: string;
   /** The setting as the provider takes it, from its trimmed text (a username from a pasted address, say), or undefined when it can't be one. */
   read(text: string): string | undefined;
+  /**
+   * The address pasted embed code holds, from its trimmed text, which is what a paste of it saves (the code itself can
+   * be longer than a setting may be). Undefined for any other paste, which goes into the setting as it is.
+   */
+  fromEmbedCode?(text: string): string | undefined;
   /** Whether the form sends without it (a Mailchimp form ID, say). Left empty, it is read as ''. */
   optional?: boolean;
 }
@@ -301,12 +310,16 @@ export interface NewsletterSetting {
 /** A newsletter provider's settings as read (NewsletterSetting.read), by property. */
 export type NewsletterValues = Readonly<Record<string, string>>;
 
-/** A provider's own form: embedded in the page, or a hosted page of the provider's that the visitor goes to. */
+/**
+ * A provider's own form: framed in the page (`embed`), put in the page by the provider's script (`script`), or a hosted
+ * page of the provider's that the visitor goes to (`hosted`). A script runs on the published site alone, and the site
+ * writes its markup itself (generator/newsletter.ts knows MailerLite's): nothing an author pastes is run.
+ */
 export interface NewsletterProviderForm {
-  kind: 'embed' | 'hosted';
-  /** The embed's or the hosted page's address: https://, on one of the provider's hosts. */
+  kind: 'embed' | 'script' | 'hosted';
+  /** The frame's, the script's or the hosted page's address: https://, on one of the provider's hosts. */
   url: string;
-  /** Whatever else the embed needs to show the form, as read from the settings (an account and a form ID, say). */
+  /** Whatever else the form needs to show, as read from the settings (an account and a form ID, say). */
   data?: Readonly<Record<string, string>>;
 }
 
@@ -331,8 +344,11 @@ export interface PostingNewsletterProvider extends NewsletterProviderBase {
   mode: 'fetch' | 'native-post';
   /** The address the form sends to, from the settings as read, or undefined when they make none. */
   action(values: NewsletterValues): string | undefined;
-  /** The names it reads the visitor's email address and name under (`EMAIL`, `FNAME`). Without `name`, it takes no name. */
-  fields: { email: string; name?: string };
+  /**
+   * The names it reads the visitor's email address and name under (`EMAIL`, `FNAME`). Without `name`, it takes no name.
+   * `others` are more names it reads, by the key the form sends a field under (`last-name` as `LNAME`).
+   */
+  fields: { email: string; name?: string; others?: Readonly<Record<string, string>> };
   /** The hidden inputs it needs with every sign-up (a honeypot, `embed=1`), by name, from the settings as read. */
   hidden?(values: NewsletterValues): Readonly<Record<string, string>>;
   /**
@@ -414,7 +430,14 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
   }
   // Fixed once checked: a setting renamed later would be read by the form but protected under its old name.
   for (const p of providers) {
-    for (const part of [p.hosts, p.links, p.settings, ...p.links, ...p.settings, ...(p.mode === 'provider-form' ? [] : [p.fields])])
+    for (const part of [
+      p.hosts,
+      p.links,
+      p.settings,
+      ...p.links,
+      ...p.settings,
+      ...(p.mode === 'provider-form' ? [] : [p.fields, p.fields.others ?? {}])
+    ])
       Object.freeze(part);
     Object.freeze(p);
   }
@@ -431,7 +454,7 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
  * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN, KIT, MAILCHIMP, MAILERLITE, BEEHIIV]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
@@ -620,7 +643,7 @@ export type NewsletterDestination =
       label: string;
       mode: 'fetch' | 'native-post';
       action: string;
-      names: { email: string; name?: string };
+      names: { email: string; name?: string; others?: Readonly<Record<string, string>> };
       hidden: Readonly<Record<string, string>>;
       confirmsDelivery: boolean;
     }
@@ -710,7 +733,11 @@ function resolveDestination(
       label,
       mode: provider.mode,
       action,
-      names: { email: provider.fields.email, ...(provider.fields.name ? { name: provider.fields.name } : {}) },
+      names: {
+        email: provider.fields.email,
+        ...(provider.fields.name ? { name: provider.fields.name } : {}),
+        ...(provider.fields.others ? { others: { ...provider.fields.others } } : {})
+      },
       hidden: { ...provider.hidden?.(values) },
       confirmsDelivery: provider.mode === 'fetch' && provider.confirmsDelivery
     }
@@ -719,20 +746,23 @@ function resolveDestination(
 
 /**
  * The fields of a form that sends to a newsletter provider itself that the provider reads (the first Email field, as its
- * email address; the field sent as `name`, where it takes a name), by their position: the runtime's `newsletterNames`,
- * exactly. Each other field keeps its own key; one whose key is a name the provider reads as something else is a clash.
+ * email address; the field sent as `name`, where it takes a name; and those whose key is one of its `others`), by their
+ * position: the runtime's `newsletterNames`, exactly. Each other field keeps its own key; one whose key is a name the provider reads as something else is a clash.
  */
 export function newsletterFieldNames(
-  names: { email: string; name?: string },
+  names: { email: string; name?: string; others?: Readonly<Record<string, string>> },
   hidden: Readonly<Record<string, string>>,
   fields: readonly FormField[]
 ): { email?: number; name?: number; sent: string[]; clash?: string } {
   const keys = fields.map((f, i) => formFieldKey(f ?? {}, i));
   const email = fields.findIndex((f) => f?.type === 'email');
   const name = names.name ? keys.findIndex((key, i) => key === 'name' && i !== email) : -1;
-  const sent = keys.map((key, i) => (i === email ? names.email : i === name ? names.name! : key));
+  const others = names.others ?? {};
+  const sent = keys.map((key, i) =>
+    i === email ? names.email : i === name ? names.name! : Object.hasOwn(others, key) ? others[key] : key
+  );
   // Each name the provider reads as one of its own, once: a field of the form's own sent under one of them too is a clash.
-  const own = [names.email, ...(name >= 0 ? [names.name!] : []), ...Object.keys(hidden)];
+  const own = [names.email, ...(name >= 0 ? [names.name!] : []), ...Object.values(others), ...Object.keys(hidden)];
   const clash = own.find((n) => sent.filter((s) => s === n).length + (Object.hasOwn(hidden, n) ? 1 : 0) > 1);
   return { ...(email >= 0 ? { email } : {}), ...(name >= 0 ? { name } : {}), sent, ...(clash !== undefined ? { clash } : {}) };
 }
@@ -797,6 +827,18 @@ export function newsletterDestination(
   const resolved = provider && resolveDestination(def, props, provider, registry);
   return resolved?.status === 'connected' ? { destination: resolved.destination, texts: resolved.texts } : undefined;
 }
+
+/** What a paste into a newsletter provider's setting saves in its place, where it is the provider's embed code. */
+export const newsletterPasted = (
+  provider: string,
+  prop: string,
+  text: string,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): string | undefined =>
+  registry
+    .get(provider)
+    ?.settings.find((s) => s.prop === prop)
+    ?.fromEmbedCode?.(text.trim());
 
 /** Whether a placed form's newsletter settings are bound from outside, so only where it renders says where it sends. */
 export function newsletterBound(
@@ -1074,6 +1116,8 @@ export const NEWSLETTER_NOTES = {
     `Visitors go to ${label}’s own page when they sign up, which says whether it took them. The site can’t tell, so its analytics don’t count these sign-ups. The editor’s preview never sends one.`,
   embed: (label: string) =>
     `${label}’s own form takes the sign-up, framed in place of this form’s fields. Visitors load it from ${label} when they press Show, and only once they accept if the site asks for their consent; the editor’s preview doesn’t load it. The site can’t tell whether it took a sign-up, so its analytics don’t count them.`,
+  script: (label: string) =>
+    `${label}’s own form takes the sign-up, put in place of this form’s fields by ${label}’s script. Visitors load it when they press Show, and only once they accept if the site asks for their consent; the editor’s preview doesn’t load it. The site can’t tell whether it took a sign-up, so its analytics don’t count them.`,
   hosted: (label: string) =>
     `The button takes visitors to ${label}’s own sign-up page, which takes the sign-up in place of this form’s fields. The site can’t tell whether it took one, so its analytics don’t count them.`,
   'provider-form': (label: string) =>
@@ -1085,7 +1129,7 @@ export const NEWSLETTER_NOTES = {
  * The settings that do nothing while a newsletter provider sends a form's sign-ups: a provider's own page answers the
  * visitor (`native-post`), so the form says nothing of its own after sending, goes nowhere after it, and reports nothing
  * under its name; and a provider's own form (`provider-form`) takes the place of the form's fields too, and of its
- * button where it is embedded.
+ * button where it is shown in the page.
  */
 const NEWSLETTER_UNUSED: Record<NewsletterSubmitMode, readonly string[]> = {
   fetch: [],
@@ -1183,7 +1227,7 @@ export function formServiceSetup(
     const own = newsletter.settings.map((s) => s.prop);
     const shown = newsletterDestination(def, props, registry)?.destination;
     const kind = shown?.mode === 'provider-form' ? shown.form.kind : undefined;
-    const unused = [...NEWSLETTER_UNUSED[newsletter.mode], ...(kind === 'embed' ? ['submitLabel'] : [])];
+    const unused = [...NEWSLETTER_UNUSED[newsletter.mode], ...(kind === 'embed' || kind === 'script' ? ['submitLabel'] : [])];
     const note =
       newsletter.mode === 'native-post'
         ? NEWSLETTER_NOTES['native-post'](newsletter.label)

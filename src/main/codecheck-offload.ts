@@ -22,7 +22,7 @@ import { compileFile, type CompileFailure } from './compile-file';
 import { svelteCompiler } from './lazy-packages';
 import { perf } from './perf';
 
-/** The workers the checks go to, set once they are made (index.ts); null while there are none. */
+/** The workers the checks go to, set once they are made (app/assistant.ts); null while there are none. */
 let workers: Pick<CompilePool, 'check' | 'compile'> | null = null;
 
 /** Send the checks to `pool` from now on, or (null) make every check here. */
@@ -110,6 +110,25 @@ export function codeContractNames(source: string): Promise<CodecheckValues['cont
     () => ({ kind: 'contractNames', source }),
     () => here.codeContractNames(source)
   );
+}
+
+/** A code component's layout controls (#6333), which its code is held to (controlProblems), for telling a change of them. */
+export const controlsKey = (def: ComponentDefinition): string =>
+  JSON.stringify([Object.entries(def.parts ?? {}).map(([id, p]) => [id, p?.variables ?? null]), def.handles ?? []]);
+
+/**
+ * What a change to a project's own code component brings that stops its layout controls working (controlProblems, #6333),
+ * whether its code or its controls changed: nothing the component as it was (`was`) had wrong already counts.
+ */
+export async function newControlProblems(was: ComponentDefinition | undefined, def: ComponentDefinition): Promise<string[]> {
+  const read = async (d: ComponentDefinition | undefined) => {
+    if (d?.kind !== 'code' || d.owner !== 'project' || !d.source || !here.hasControls(d)) return [];
+    return here.controlProblems(d.source, d, (await codeContractNames(d.source)) ?? { parts: [], styled: [], lists: {} });
+  };
+  const now = await read(def);
+  if (!now.length) return now;
+  const had = new Set(await read(was));
+  return now.filter((m) => !had.has(m));
 }
 
 export function codeManifestProblems(source: string, manifest: CodeManifest, strict = false): Promise<CodeProblem[] | null> {

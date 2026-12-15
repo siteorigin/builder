@@ -26,6 +26,7 @@ import { projectAuthors } from '@shared/authors';
 import { checkProfileUrl } from '@shared/site-identity';
 import { entryRow, recordFacts, type EntryRow } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
+import { cleanSpans, mapRuns, toRichText, type RichSpan, type RichTextBlock } from '@shared/richtext';
 import {
   BROWSE_ADDRESS_FILE,
   BROWSE_COMPONENT_FILE,
@@ -119,10 +120,16 @@ function onPage(value: unknown, route: string): unknown {
 
 /**
  * An entry's own text as an index showing whole posts draws it: its headings a level down, and a link to a section of
- * the entry's page leading there rather than to a section of the index.
+ * the entry's page leading there rather than to a section of the index, which so has none of the text's IDs: two posts'
+ * first notes would both be `fn-1` (#6187).
  */
 function postBody(state: ProjectState, body: unknown, route: string): unknown[] {
-  const blocks = onPage(resolveRichText(body, { state }), route) as Array<{ type: string }>;
+  const unnamed = (run: RichSpan[]) => (run.some((s) => s.id) ? cleanSpans(run.map(({ id: _id, ...s }) => s)) : run);
+  const text = toRichText(body).map((b) => {
+    const { id: _id, ...block } = mapRuns(b, unnamed) as RichTextBlock;
+    return block;
+  });
+  const blocks = onPage(resolveRichText(text, { state }), route) as Array<{ type: string }>;
   return blocks.map((block) => (Object.hasOwn(DEMOTED, block.type) ? { ...block, type: DEMOTED[block.type] } : block));
 }
 

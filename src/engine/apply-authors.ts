@@ -5,6 +5,7 @@
  */
 import type { AuthorProfile, ProjectState } from '@shared/types';
 import type { Op } from '@shared/ops';
+import { redirectedAuthorSlugs } from '@shared/archives';
 import { authorWithSlug, freeAuthorSlug, newAuthorId, projectAuthors, withAuthors } from '@shared/authors';
 import { checkProfileUrl } from '@shared/site-identity';
 import type { OpResult } from './apply-types';
@@ -22,7 +23,12 @@ export function authorOp(state: ProjectState, op: Op<'author.create' | 'author.u
       const id = op.authorId ?? newAuthorId();
       if (Object.hasOwn(authors, id)) fail(`The author directory already has an author ${id}.`);
       const name = op.name.trim();
-      const author: AuthorProfile = { id, name, slug: op.slug ?? freeAuthorSlug(authors, name), retired: false };
+      const author: AuthorProfile = {
+        id,
+        name,
+        slug: op.slug ?? freeAuthorSlug(authors, name, redirectedAuthorSlugs(state)),
+        retired: false
+      };
       const { type: _type, authorId: _authorId, ...fields } = op;
       authors[id] = withFields(state, authors, author, { ...fields, slug: author.slug });
       withAuthors(state, authors);

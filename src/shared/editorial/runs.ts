@@ -14,9 +14,9 @@ export type Block = EditorialRichText[number];
 
 const MARKS: readonly Mark[] = ['strong', 'em', 'code'];
 
-/** A span's formatting without its text. */
-function format(span: Span): Omit<Span, 'text'> {
-  const { text: _text, ...rest } = span;
+/** A span's formatting without its text, nor the place in the text that it is. */
+function format(span: Span): Omit<Span, 'text' | 'id'> {
+  const { text: _text, id: _id, ...rest } = span;
   return rest;
 }
 
@@ -24,10 +24,11 @@ function sameFormat(a: Span, b: Span): boolean {
   return MARKS.every((m) => !!a[m] === !!b[m]) && JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
 }
 
-/** A span with only the marks it has: no `false` and no undefined link, as the schema's strict objects want. */
+/** A span with only the marks it has: no `false`, and no undefined link or ID, as the schema's strict objects want. */
 function clean(span: Span): Span {
   const out: Span = { text: span.text };
   for (const m of MARKS) if (span[m]) out[m] = true;
+  if (span.id) out.id = span.id;
   if (span.link) out.link = span.link;
   return out;
 }
@@ -37,12 +38,15 @@ export const runText = (run: EditorialRun): string => run.map((s) => s.text).joi
 
 /**
  * The same run with empty spans gone and neighbours of the same formatting joined, no span longer than the protocol
- * takes (TEXT_MAX): a longer stretch is held as several spans of the same formatting.
+ * takes (TEXT_MAX): a longer stretch is held as several spans of the same formatting. A place links go to (a span's
+ * `id`) begins a span of its own, and one whose words are gone is the next words' (as shared/richtext.ts keeps it).
  */
 export function normalizeRun(run: EditorialRun): EditorialRun {
   const out: Span[] = [];
+  let place: string | undefined;
   for (const span of run) {
     let text = span.text;
+    place = span.id ?? place;
     // How much of `text` fits in `limit`, never cutting between the halves of a character beyond the BMP.
     const fits = (limit: number) => {
       const cut = Math.min(text.length, limit);
@@ -50,7 +54,7 @@ export function normalizeRun(run: EditorialRun): EditorialRun {
     };
     while (text) {
       const last = out[out.length - 1];
-      const room = last && sameFormat(last, span) ? TEXT_MAX - last.text.length : 0;
+      const room = last && !place && sameFormat(last, span) ? TEXT_MAX - last.text.length : 0;
       const joined = room > 0 ? fits(room) : 0;
       if (joined > 0) {
         last.text += text.slice(0, joined);
@@ -58,7 +62,8 @@ export function normalizeRun(run: EditorialRun): EditorialRun {
         continue;
       }
       const cut = fits(TEXT_MAX);
-      out.push(clean({ ...span, text: text.slice(0, cut) }));
+      out.push(clean({ ...span, id: place, text: text.slice(0, cut) }));
+      place = undefined;
       text = text.slice(cut);
     }
   }
@@ -76,7 +81,7 @@ export function splitRun(run: EditorialRun, at: number): [EditorialRun, Editoria
     else if (pos >= at) after.push(span);
     else {
       before.push({ ...span, text: span.text.slice(0, at - pos) });
-      after.push({ ...span, text: span.text.slice(at - pos) });
+      after.push({ ...span, id: undefined, text: span.text.slice(at - pos) });
     }
     pos = end;
   }
@@ -162,10 +167,12 @@ export function linkRange(run: EditorialRun, start: number, end: number): { link
  */
 export function insertText(run: EditorialRun, start: number, end: number, text: string): [EditorialRun, number] {
   const [head, rest] = splitRun(run, start);
-  const tail = splitRun(rest, end - start)[1];
+  const [gone, tail] = splitRun(rest, end - start);
   const source = sliceRun(run, start, Math.max(end, start + 1))[0] ?? head[head.length - 1];
   const span: Span = source ? { ...format(source), text } : { text };
-  return [normalizeRun([...head, span, ...tail]), start + text.length];
+  // A place links go to that begins in what is replaced is the new text's, or the words' after it.
+  const places = gone.flatMap((s) => (s.id ? [{ text: '', id: s.id }] : []));
+  return [normalizeRun([...head, ...places, span, ...tail]), start + text.length];
 }
 
 /** A run of plain text. */
@@ -222,7 +229,9 @@ export function convertBlock(block: Block, to: TextType | ListType | 'pre'): Blo
     const start = to === 'ol' && 'start' in block ? block.start : undefined;
     return [{ type: to, items: runs, ...(depth ? { depth } : {}), ...(start !== undefined ? { start } : {}) }];
   }
-  return runs.map((spans) => ({ type: to, spans }));
+  // A heading at another level is the same place for links to go to.
+  const id = 'id' in block && /^h[234]$/.test(to) ? block.id : undefined;
+  return runs.map((spans) => ({ type: to, spans, ...(id ? { id } : {}) }));
 }
 
 /** The number each numbered list among `blocks` shows first, as it begins there or goes on from the one it resumes. */

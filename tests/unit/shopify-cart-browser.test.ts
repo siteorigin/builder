@@ -19,6 +19,7 @@ import { generateProject } from '@generator/index';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { operationName } from '@shared/shopify/operations';
 import type { ProjectState } from '@shared/types';
+import { IDLE_STATE } from './helpers/app-state';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://harbour-lane.example';
@@ -34,8 +35,7 @@ const COAL = 'gid://shopify/ProductVariant/1003';
 const PRICES: Record<string, number> = { [SAND]: 2500, [ASH]: 1050, [COAL]: 325 };
 const NAMES: Record<string, string> = { [SAND]: 'Sand', [ASH]: 'Ash', [COAL]: 'Coal' };
 
-const APP_STATE =
-  "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
+const APP_STATE = "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; " + IDLE_STATE + '\n';
 // What is asked for again (invalidate) is kept on the page, for a test to see.
 const NAVIGATION =
   'export const beforeNavigate = () => {}; export const afterNavigate = (f) => (window.arrived ??= []).push(f); export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';

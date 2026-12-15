@@ -503,7 +503,9 @@ describe('a newsletter provider’s own form on the page', () => {
     expect(source).toContain("consented = document.documentElement.getAttribute('data-so-consent-analytics') === 'accept'");
     expect(source).toMatch(/if \(!consented\) shown = '';/);
     expect(source).toContain("document.removeEventListener('so-consent-choice', heard)");
-    expect(source).toContain('const loads = $derived(mounted && consented && !!form && (!clickToLoad || shown === form.url));');
+    expect(source).toContain(
+      'const loads = $derived(mounted && consented && !!form && failed !== showing && (!clickToLoad || shown === showing));'
+    );
     expect(source).toMatch(
       /<iframe [^>]*sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"/
     );

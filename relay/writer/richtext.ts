@@ -793,7 +793,15 @@ export class RichTextEditor {
       this.changed(this.ordinal(b, path[1]! + last), at);
     } else if ('spans' in block) {
       const type: TextType = isTextType(block.type) ? block.type : 'p';
-      this.blocks.splice(b, 1, ...runs.map((spans, k) => ({ type: k === 0 ? type : type.startsWith('h') ? 'p' : type, spans }) as Block));
+      // A heading's first line is the heading still, with the ID links to it name.
+      const id = 'id' in block ? block.id : undefined;
+      this.blocks.splice(
+        b,
+        1,
+        ...runs.map(
+          (spans, k) => ({ type: k === 0 ? type : type.startsWith('h') ? 'p' : type, spans, ...(k === 0 && id ? { id } : {}) }) as Block
+        )
+      );
       this.changed(this.ordinal(b) + last, at);
     }
   }

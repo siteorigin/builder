@@ -254,7 +254,8 @@ for (const name of ['air15', 'air13']) {
           rationale: 'A calm studio site with room for your pots and a page for classes.',
           suggestedSiteName: 'Clay & Kiln'
         }
-      ]
+      ],
+      fewer: 'Only Studio is a studio site with a page for classes.'
     }),
     textReply('Studio suits a pottery studio. Its Night style gives the glazes a dark backdrop to stand out on.')
   );

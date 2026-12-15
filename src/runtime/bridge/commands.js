@@ -8,6 +8,8 @@ import {
   chainFrom,
   findAll,
   frameAt,
+  pictureAround,
+  pictureUnder,
   pinChain,
   innermost,
   keepTyped,
@@ -51,6 +53,7 @@ import {
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
+import { restoreDisclosures } from './disclosures.js';
 import { liveTestForm } from './forms.js';
 import { pastePlain } from './paste.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged, PLACE_TEXT_MAX, textAt, textNodeNth } from './inline-text.js';
@@ -103,6 +106,13 @@ export function installCommands() {
             send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
             break;
           }
+          case 'reload': {
+            // The page as the preview now serves it (#6474: the shop shown another way), at its own address, with the
+            // visitor's Back and Forward kept as they are. Asked for again (a page a form posted to is never posted to
+            // again), without its fragment, which would only scroll.
+            location.replace(location.href.split('#')[0]);
+            break;
+          }
           case 'mode': {
             const next = m.payload.mode === 'preview' ? 'preview' : 'edit';
             // Another mode shows the element as that mode does: a replay stops, and a jump through a rise on its way lets
@@ -149,6 +159,7 @@ export function installCommands() {
             // the page hides it.
             reconcileReveal();
             reconcileHidden();
+            restoreDisclosures();
             applyOverlaysShown();
             scheduleRects();
             break;
@@ -545,9 +556,13 @@ export function installCommands() {
             // An embedded frame shown at the point is what is there, as a click on it picks it (frameAt).
             const at = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
             const hit = at ? frameAt(at, x, y) : null;
-            const el = hit ? innermost(hit) : null;
-            // A picture settling in is its frame (SoImage's), which holds still while the image inside it scales.
-            const pic = hit && (hit.closest('.so-img-frame') || hit.closest('.so-img, img, picture'));
+            // What a drag is over: a picture under a card's stretched title link is what is there, its elements included. A
+            // pick and a comment pin keep to what was hit.
+            const asPick = m.payload.parts === true;
+            const under = hit && !asPick && m.payload.pin !== true && !pictureAround(hit) ? pictureUnder(hit, x, y) : null;
+            const target = under || hit;
+            const el = target ? innermost(target) : null;
+            const pic = target && pictureAround(target);
             let picture = null;
             if (pic) {
               const img = pic.tagName === 'IMG' ? pic : pic.querySelector('img');
@@ -568,9 +583,8 @@ export function installCommands() {
             // word under the point, for a double-click to begin its edit on in the canvas.
             // Each element named with which of its copies on the page it is (`nths`, as findAll lists them), so an edit begun
             // in the canvas is of the copy pressed, wherever another copy shows first.
-            const asPick = m.payload.parts === true;
             const els = [];
-            const chain = hit ? chainFrom(hit, asPick, els) : [];
+            const chain = target ? chainFrom(target, asPick, els) : [];
             const word = asPick && hit ? textAt(x, y) : null;
             const bind = asPick && hit ? textBindAt(hit) : null;
             // The copy of the marked text pressed: the innermost one the point is in, where a copy sits inside another.
@@ -644,17 +658,17 @@ export function installCommands() {
           // What the browser computes for some CSS properties of an element, for the Style provenance popover (#4605): from
           // this page only, so one asked of a page this frame has since left is answered as unmeasured.
           case 'measureComputed': {
-            let values = null;
+            let read = null;
             if (!leftBehind(m)) {
               try {
-                values = computedOf(m.payload.desc, m.payload.names);
+                read = computedOf(m.payload.desc, m.payload.names);
               } catch {
-                values = null;
+                read = null;
               }
             }
             send(
               'computedMeasured',
-              values ? { requestId: m.payload.requestId, values } : { requestId: m.payload.requestId, unmeasured: true }
+              read ? { requestId: m.payload.requestId, ...read } : { requestId: m.payload.requestId, unmeasured: true }
             );
             break;
           }

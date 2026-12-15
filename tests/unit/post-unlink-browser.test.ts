@@ -266,7 +266,7 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
 
     it('keeps them on the link after Update link gives the words back selected', async () => {
       await select('the harbour desk', 7);
-      await page.keyboard.press('ControlOrMeta+k');
+      await page.keyboard.press('Meta+k');
       await page.getByRole('button', { name: 'Update link' }).click();
       // The words are chosen while the dialog is open too: typing waits for the text to have the focus back.
       await page.locator('#writer .post-body:focus').waitFor();

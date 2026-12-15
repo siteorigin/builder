@@ -146,7 +146,7 @@ import {
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
 import { provenanceItems, type ComputedValues, type ProvenanceLayerInfo } from './StyleProvenance';
-import { quietTrace, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
+import { quietTrace, rivalShown, styleProvenance, type ProvenanceEntry } from '../lib/style-provenance';
 import { readComputedReading, readComputedStyle } from '../lib/computed-style';
 import { useCanvasScheme } from '../lib/appearance';
 import {
@@ -158,7 +158,8 @@ import {
   sampleKey,
   setsStyle,
   type Measured,
-  type MeasuredSample
+  type MeasuredSample,
+  withoutFill
 } from '../lib/measured-default';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
@@ -719,6 +720,7 @@ export function StyleControls({
   states = true,
   measured = false,
   measureDefaults = false,
+  over,
   grouped,
   ownStates,
   statePart,
@@ -825,6 +827,11 @@ export function StyleControls({
    * `defaultLabel` alone.
    */
   measureDefaults?: boolean;
+  /**
+   * Styles the element measured has over these (those of the one item picked, while these are what every item shares):
+   * the page's value of what they set is theirs, and says nothing of what a row here inherits.
+   */
+  over?: ResponsiveStyles;
   /**
    * Whether an interaction group encloses the element these styles are for, so its group hover and group focus states
    * can show: they are offered there, and wherever such changes are already set (so they can be seen and reset).
@@ -1244,11 +1251,19 @@ export function StyleControls({
     if (!sampleFor) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Under the pointer the fill may be the hovered one, so it is left out and asked again until the pointer is away.
+    let held = false;
     const read = (tries: number) => {
       timer = setTimeout(() => {
         void readComputedReading(MEASURED_NAMES).then((got) => {
           if (!live) return;
           if (got && !readingShows(got.revision, revision)) return void (tries > 1 && read(tries - 1));
+          if (got?.hovered) {
+            if (!held) setMeasuredNow({ key: sampleFor, values: withoutFill(got.values) });
+            held = true;
+            return read(5);
+          }
+          if (!got && held) return void (tries > 1 && read(tries - 1));
           setMeasuredNow(got ? { key: sampleFor, values: got.values } : null);
         });
       }, 300);
@@ -1266,13 +1281,14 @@ export function StyleControls({
   if (remembered.current.tokens !== tokensKey) remembered.current = { tokens: tokensKey, values: new Map() };
   /**
    * The value the page computes for `p` where it is the theme's alone: nothing here, under it or as the element started
-   * sets the property at any size or state (nor, for type, a text style), which the page's value would include. With a
+   * sets the property at any size or state (nor, for type, a text style, or for a fill, a picture over it), which the page's value would include. With a
    * value set here, or no reading yet of the page as it is now, the one measured before, if any.
    */
   const measuredFor = (p: StylePropDef): Measured | undefined => {
     if (!measureAt || !sampleFor) return undefined;
-    const ruled = (id: string) => setsStyle([styles, inherited, start], id);
-    const theirs = !ruled(p.id) && !(TEXT_STYLE_SETS.has(p.id) && ruled('textStyle'));
+    const ruled = (id: string) => setsStyle([styles, inherited, start, over], id);
+    const theirs =
+      !ruled(p.id) && !(TEXT_STYLE_SETS.has(p.id) && ruled('textStyle')) && !(p.id === 'background' && ruled('backgroundImage'));
     return measuredDefault(p, { at: measureAt, current: sampleFor, sample: measuredNow, theirs, baseline: remembered.current.values });
   };
   // Where a measured value comes from, as its row's description and its list's heading say: All sizes names the size
@@ -1557,13 +1573,23 @@ export function StyleControls({
       lines.push({ text: 'Draws once Column rule is set' });
     if ((p.id === 'columnCount' || p.id === 'columnWidth') && stacked && offered('layout'))
       lines.push({ text: `Needs ${labelOf(STYLE_PROP_MAP.layout)} set to Flow` });
+    // Every rule that sets this property or competes with it, for the note below and the provenance popover (#4605).
+    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
+    // A column count for All sizes can lose in the preview with no size's own rule to name: Column sizes for All sizes
+    // are written after it from tablet up (#6506). It takes the place of whatever else was said of the previewed size.
+    // Neither shows in a preview that flows or stacks.
+    const gridShown = p.id === 'columns' && scope === 'base' && !state && (layoutAt(preview) ?? 'grid') === 'grid';
+    const beatenBy = gridShown ? rivalShown(trace, p.id) : undefined;
+    if (beatenBy) {
+      const others = lines.filter((l) => !l.previewed);
+      lines.length = 0;
+      lines.push({ text: `${SCOPE_LABEL[preview]} preview uses ${rivalName(beatenBy)} instead`, previewed: true }, ...others);
+    }
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
-    // Every rule that sets this property or competes with it, for the provenance popover (#4605): offered where the
-    // row says where its value comes from, or where more takes part than the value here and one design value under it
-    // at the same size and state (which the row's placeholder or reset already says).
-    const trace = styleProvenance({ prop: p.id, layers: traced, ownLayer, scope, state, preview, measuredRange });
+    // The popover is offered where the row says where its value comes from, or where more takes part than the value here
+    // and one design value under it at the same size and state (which the row's placeholder or reset already says).
     // Plain: nothing the row's placeholder or the Text style row does not already say (see quietTrace).
     const plain = quietTrace(trace, {
       prop: p.id,
@@ -1689,6 +1715,7 @@ export function StyleControls({
               previewed={
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
+              revealKey={JSON.stringify(styles)}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v as StyleValue | null) : undefined}
             />
@@ -1993,10 +2020,16 @@ export function StyleControls({
       (current !== undefined && validFocus(current) ? current : undefined) ??
       rangeUnderFocus ??
       cascadedStyle([[scope === 'base' ? undefined : ownUnder(own, scope)], ...below], size, p.id, validFocus);
+    // What only the author changes about the crop: this element's own styles (a height that gives its box a new shape,
+    // from here or a handle on the canvas, or an undo) and the ratio and fit that reach each size. The picture's size
+    // and the box the canvas measures are left out, since both arrive after the picture is selected (#6468), and so is
+    // which size the crop is shown at, which the picture's size can choose.
+    const revealKey = JSON.stringify([own, TRAY_SIZES.map((z) => [declaredAt(z), fitCrops(fitAt(z))])]);
     return (
       <FocusEditor
         label={label}
         value={value}
+        revealKey={revealKey}
         under={under}
         scope={scope}
         size={size}

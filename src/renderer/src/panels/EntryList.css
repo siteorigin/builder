@@ -669,8 +669,12 @@
     background: var(--panel);
     box-shadow: var(--card-ring);
     overscroll-behavior: contain;
-    /* A cell moved to by keyboard keeps clear of the sticky headings (WCAG 2.4.11). */
+    /* A cell moved to by keyboard keeps clear of the sticky headings, and of the way in and the title pinned at the
+       sheet's start while it scrolls across: 44px and the title's 260px (WCAG 2.4.11). */
     scroll-padding-top: 40px;
+    scroll-padding-inline-start: 304px;
+    /* The sheet's own colour, which a pinned cell is painted with so the cells scrolled under it never show through. */
+    --entry-sheet: var(--panel);
   }
   .entry-table {
     border-collapse: separate;
@@ -683,7 +687,7 @@
   .entry-table thead th {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 3;
     padding: 0;
     background: var(--panel-2);
     border-bottom: 1px solid var(--border);
@@ -772,6 +776,13 @@
   :where(:root:not([data-appearance='dark'])) .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) {
     background: var(--raised);
   }
+  :where(:root:not([data-appearance='dark'])) .entry-table-wrap {
+    --entry-sheet: var(--raised);
+  }
+  /* Too narrow to pin the title too (EntryTable's ROOM): only the way in is pinned, and cells keep clear of it alone. */
+  .entry-table-wrap.loose {
+    scroll-padding-inline-start: 44px;
+  }
   /* An unpicked check is the white sheet's, as a form control on it is, never a grey that reads as disabled. */
   :where(:root:not([data-appearance='dark'])) .entry-list-row:not(.picked) .entry-list-check {
     background: var(--raised);
@@ -805,6 +816,54 @@
     padding: 2px 4px;
     overflow: visible;
     white-space: normal;
+  }
+  /* The row of the cell being worked on (#5723): its cells tinted across the sheet, its pinned way in and title more
+     strongly, so the focused cell has its entry beside it. */
+  .entry-table-row.current > td {
+    background: var(--hover);
+  }
+  /* The way in and the title stay at the sheet's start as it scrolls across (#5723), over the cells that pass under
+     them (an open editor's too) and under the sticky headings, painted with the sheet so nothing shows through. A
+     rule at the title's end says where the scrolled cells go under. */
+  .entry-table-row > td.entry-table-pin {
+    position: sticky;
+    z-index: 1;
+    background: var(--entry-sheet);
+  }
+  .entry-table thead th.entry-table-pin {
+    z-index: 4;
+  }
+  /* An open editor (a textarea, a control's focus ring) is kept within its cell's own layer, under the pinned cells. */
+  .entry-table-row > td.editing:not(.entry-table-pin) {
+    position: relative;
+    z-index: 0;
+  }
+  .entry-table .entry-table-pin[data-col='0'] {
+    inset-inline-start: 0;
+  }
+  .entry-table .entry-table-pin[data-col='1'] {
+    inset-inline-start: 44px;
+    border-inline-end: 1px solid var(--border);
+  }
+  .entry-table-row:hover > td.entry-table-pin {
+    background: linear-gradient(var(--hover), var(--hover)) var(--entry-sheet);
+  }
+  .entry-table-row.current > td.entry-table-pin {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--entry-sheet);
+  }
+  .entry-table-row > td.entry-table-pin.editable:not(.editing):is(:hover, :focus-visible) {
+    background: var(--entry-sheet);
+  }
+  .entry-table-row.current > td.entry-table-pin.editable:not(.editing):is(:hover, :focus-visible) {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--entry-sheet);
+  }
+  .entry-table-row > td.entry-table-pin.editing {
+    z-index: 2;
+  }
+  /* A draft says so beside its title, as Status scrolls away. */
+  .entry-table-draft {
+    margin-inline-end: 6px;
+    vertical-align: 1px;
   }
   .entry-cell-text {
     display: block;

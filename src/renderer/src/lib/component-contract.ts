@@ -22,6 +22,7 @@ import { STYLE_PROP_MAP, stylePropBindingError } from '@shared/styles';
 import { instancesOf } from '@engine/tree';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { fieldsOf, optionalSchema } from '@shared/required';
+import { unusedProps } from '@engine/unused-props';
 import { PAGE_TEASER_VALUES } from '@shared/page-teasers';
 import { requiredValueProblems } from '@engine/required';
 import { cellWords } from '@shared/table-cells';
@@ -530,7 +531,8 @@ export function setRequiredOp(def: ComponentDefinition, prop: string, field: str
  */
 export function placementsMissing(state: ProjectState, def: ComponentDefinition, prop: string, field?: string): number {
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
-  if (!schema) return 0;
+  // Nothing is missing where the design does not show it (#6508).
+  if (!schema || unusedProps(state, def).includes(prop)) return 0;
   // Only this property's or field's own rule: others already required are reported on their own.
   const only = withRequired(optionalSchema(schema), field, true);
   let n = 0;

@@ -829,7 +829,9 @@ export function mapRecord(
     if (ref) r.featuredImage = ref;
   }
   const rawBody = at('body');
+  read.places = true;
   const body = richTextOf(rawBody, mapping.bodyFormat, read);
+  read.places = false;
   // Text there that cannot be read is said, never synced as an entry with none.
   if (body === undefined && !absent(rawBody))
     throw new MappingError(`${where}’s text at ${mapping.body!.slice(0, 60)} is not ${TEXT_WORDS}`);

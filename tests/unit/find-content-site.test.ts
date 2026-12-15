@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { contentFields, contentTarget, entryTarget, findContent, planReplace, type ContentMatch } from '@shared/find-content';
+import {
+  contentFields,
+  contentTarget,
+  entryTarget,
+  findContent,
+  planReplace,
+  sampleContactMatches,
+  type ContentMatch
+} from '@shared/find-content';
+import { SAMPLE_CONTACT } from '@shared/sample-contact';
+import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX } from '@shared/site-visibility';
 
 const NAME = 'Quill Harbour';
 const starter = () => createStarterState('business', NAME, false);
@@ -238,5 +248,101 @@ describe('site details and search settings (#1494)', () => {
     const about = pageAt(s, '/about/');
     delete about.seo.description;
     expect(contentFields(s).filter((f) => f.owner.kind === 'page' && f.owner.id === about.id && f.setting)).toEqual([]);
+  });
+});
+
+describe('the holding page shown in the site’s place (#6501)', () => {
+  const OLD = 'book@quill.example';
+  const NEW = 'visits@quill.example';
+  const held = (visibility: 'coming-soon' | 'maintenance' | 'password', fields: { holdingTitle?: string; holdingMessage?: string } = {}) =>
+    applyOperations(starter(), [
+      { type: 'site.update', visibility, holdingTitle: `Write to ${OLD}`, holdingMessage: `Changes go to\n${OLD}.`, ...fields }
+    ]).state;
+  const holding = (s: ProjectState, q = OLD) =>
+    findContent(s, q).filter((m) => m.field.setting?.kind === 'site' && m.field.setting.field.startsWith('holding'));
+
+  it('finds the title and message in each mode that shows them, and replaces both in one step', () => {
+    for (const [mode, page] of [
+      ['coming-soon', 'Holding page'],
+      ['maintenance', 'Holding page'],
+      ['password', 'Lock page']
+    ] as const) {
+      const s = held(mode);
+      const ms = holding(s);
+      expect(ms.map((m) => m.field.label)).toEqual([`${page} title`, `${page} message`]);
+      expect(ms[0].field.destination).toEqual({ kind: 'site', field: 'visibility' });
+      expect(ms.every((m) => !m.blocked)).toBe(true);
+      const { plan, after } = replaced(s, ms, NEW);
+      expect(plan.operations).toEqual([{ type: 'site.update', holdingTitle: `Write to ${NEW}`, holdingMessage: `Changes go to\n${NEW}.` }]);
+      // The review shows each on one line; the site keeps the message’s line break.
+      expect(plan.changes.map((c) => c.after)).toEqual([`Write to ${NEW}`, `Changes go to ${NEW}.`]);
+      expect(after.site.holdingPage).toEqual({ title: `Write to ${NEW}`, message: `Changes go to\n${NEW}.` });
+      expect(findContent(after, OLD)).toEqual([]);
+    }
+  });
+
+  it('leaves out text no page shows: a public site’s, and the mode’s own defaults', () => {
+    const s = held('maintenance');
+    const open = applyOperations(s, [{ type: 'site.update', visibility: 'public' }]).state;
+    expect(holding(open)).toEqual([]);
+    const defaults = held('maintenance', { holdingTitle: '', holdingMessage: '' });
+    expect(holding(defaults, 'maintenance')).toEqual([]);
+    expect(holding(defaults, 'back soon')).toEqual([]);
+  });
+
+  it('restores the default when emptied, and says so', () => {
+    const s = held('maintenance', { holdingTitle: OLD });
+    const { plan, after } = replaced(s, holding(s).slice(0, 1), '');
+    expect(plan.changes.map((c) => c.after)).toEqual(['Empty: the default shows']);
+    expect(after.site.holdingPage?.title).toBeUndefined();
+  });
+
+  it('refuses a replacement longer than the holding page takes', () => {
+    const s = held('maintenance');
+    expect(planReplace(s, holding(s), 'x'.repeat(HOLDING_TITLE_MAX)).error).toContain('holding page title');
+    const message = holding(s).filter((m) => m.field.label.endsWith('message'));
+    expect(planReplace(s, message, 'x'.repeat(HOLDING_MESSAGE_MAX)).error).toContain('holding page message');
+  });
+});
+
+describe('holding page replacements beside the site’s own details (#6501)', () => {
+  it('changes the publisher and holding page together, and stores the holding words as the site does', () => {
+    const s = applyOperations(starter(), [
+      { type: 'site.update', identity: { email: 'book@quill.example' }, description: 'book@quill.example' },
+      { type: 'site.update', visibility: 'maintenance', holdingMessage: 'book@quill.example' }
+    ]).state;
+    // The description is left out, so the site's name and description stay as they are beside the publisher's change.
+    const chosen = findContent(s, 'book@quill.example').filter(
+      (m) => m.field.setting?.kind === 'identity' || m.field.label === 'Holding page message'
+    );
+    expect(chosen).toHaveLength(2);
+    const { after } = replaced(s, chosen, 'visits@quill.example');
+    expect(after.site.identity?.email).toBe('visits@quill.example');
+    expect(after.site.holdingPage?.message).toBe('visits@quill.example');
+    // Spaces around a replacement are trimmed away before the length is checked, and the same words change nothing.
+    const message = findContent(s, 'book@quill.example').filter((m) => m.field.label === 'Holding page message');
+    expect(planReplace(s, message, ` book@quill.example${' '.repeat(HOLDING_MESSAGE_MAX)}`).operations).toEqual([]);
+  });
+});
+
+describe('holding page words in other searches (#6501)', () => {
+  it('holds the site’s settings in Content mode, so the pages are still replaced', () => {
+    const s = applyOperations(starter(), [{ type: 'site.update', visibility: 'maintenance', holdingMessage: NAME }]).state;
+    s.manifest.editingMode = 'content';
+    const ms = findContent(s, NAME);
+    const settings = ms.filter((m) => m.field.setting?.kind === 'site');
+    expect(settings.map((m) => m.field.label)).toContain('Holding page message');
+    expect(settings.every((m) => !!m.blocked)).toBe(true);
+    const { plan } = replaced(s, ms, 'Saltmarsh Studio');
+    expect(plan.operations.length).toBeGreaterThan(0);
+    expect(plan.operations.filter((o) => o.type === 'site.update')).toEqual([]);
+  });
+
+  it('finds a sample contact detail left in the holding message', () => {
+    const s = applyOperations(starter(), [
+      { type: 'site.update', visibility: 'maintenance', holdingMessage: `Write to ${SAMPLE_CONTACT.email}` }
+    ]).state;
+    const email = sampleContactMatches(s).find((g) => g.kind === 'email')!;
+    expect(email.matches.map((m) => m.field.label)).toContain('Holding page message');
   });
 });

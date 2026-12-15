@@ -19,6 +19,8 @@ import type {
 import {
   codeLang,
   fenceLang,
+  blockId,
+  HEADING_ID_RE,
   isImageBlock,
   isListBlock,
   isTableBlock,
@@ -76,7 +78,7 @@ export function anchorCount(a: Element): LinkCount {
 
 /**
  * The first and last anchor of the link `a` is part of: one link whose words are partly bold, italic or code is drawn
- * as an anchor for each part, as the site draws it, so its neighbours (past spaces) that go to the same place and say
+ * as an anchor for each part, as the site draws it, so the neighbours it touches that go to the same place and say
  * the same about it, counted the same, but are marked differently, are the same link. The canvas reads a link the same
  * way.
  */
@@ -98,7 +100,7 @@ export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
     JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
   const next = (n: HTMLElement, back: boolean): HTMLElement | null => {
     let m = back ? n.previousSibling : n.nextSibling;
-    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim())))
+    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue)))
       m = back ? m.previousSibling : m.nextSibling;
     return m instanceof HTMLElement && m.tagName === 'A' && said(m) === said(a) && marks(m) !== marks(n) ? m : null;
   };
@@ -183,6 +185,11 @@ function keepLink(a: HTMLElement, link: LinkValue, href: string) {
 function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState) {
   for (const s of spans) {
     let host: HTMLElement = parent;
+    // A place in the text that links go to (#6187), around its words: not an ID, which the writer's own page could have.
+    if (s.id) {
+      host = host.appendChild(document.createElement('span'));
+      host.dataset.place = s.id;
+    }
     if (s.link) {
       const a = document.createElement('a');
       const href = linkHref(s.link, state);
@@ -290,6 +297,9 @@ function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null):
     return list;
   }
   const el = document.createElement(b.type);
+  // The ID links to a heading name (#6258) goes with it through every edit.
+  const id = blockId(b);
+  if (id) el.dataset.place = id;
   appendSpans(el, b.spans, state);
   return el;
 }
@@ -390,6 +400,7 @@ function toDom(n: Node): RichDomNode | null {
   // Nothing the writer draws for itself is text (a picture's own controls).
   if (el.dataset.postChrome !== undefined) return null;
   const out: Exclude<RichDomNode, string> = { tag, children: articleDom(el) };
+  if (el.dataset.place) out.id = el.dataset.place;
   // What the browser's own bold and italic commands can leave as styles.
   const weight = el.style?.fontWeight;
   if (weight) out.b = weight === 'bold' || weight === 'bolder' || Number(weight) >= 600;
@@ -821,21 +832,23 @@ function pastedLinks(state: ProjectState): ArticleRead {
         const to = documentTarget(`${file.target}${end < 0 ? '' : t.slice(end)}`);
         return to ? { type: 'document', ...to, ...(newTab ? { newTab: true } : {}) } : null;
       }
-      if (t.includes('#')) return kept;
-      const at = t.indexOf('?');
-      let path = at < 0 ? t : t.slice(0, at);
+      const hash = t.indexOf('#');
+      const anchor = hash < 0 ? '' : t.slice(hash + 1);
+      const whole = hash < 0 ? t : t.slice(0, hash);
+      const at = whole.indexOf('?');
+      let path = at < 0 ? whole : whole.slice(0, at);
       try {
         path = decodeURI(path);
       } catch {
         // Kept as written.
       }
       const found = siteRoutes().get(path.endsWith('/') ? path : `${path}/`);
-      const query = at < 0 ? '' : linkQuery(t.slice(at));
-      // Only a link to a post keeps a query.
+      const query = at < 0 ? '' : linkQuery(whole.slice(at));
+      // Only a link to a post keeps a query, or goes to a place in its text (#6187).
       // One too long to keep would stop the post from saving.
-      if (!found) return kept;
+      if (!found || (anchor && (found.type !== 'entry' || !HEADING_ID_RE.test(anchor)))) return kept;
       if (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY)) return null;
-      return { ...found, ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
+      return { ...found, ...(anchor ? { anchor } : {}), ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
     }
   };
 }
@@ -1159,7 +1172,14 @@ function tablePaste(
  * A block of text, or one item of a list (with its depth, and the number its list begins at on the first), as a paste
  * splits and joins them; a picture, a block of code, a table and a rule are carried as they are.
  */
-type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; start?: number; spans: RichSpan[] };
+type TextLine = {
+  kind: RichTextBlock['type'] | 'li';
+  id?: string;
+  list?: RichListBlock['type'];
+  depth?: number;
+  start?: number;
+  spans: RichSpan[];
+};
 type PasteLine = TextLine | { kind: 'image'; block: RichImageBlock } | { kind: 'block'; block: RichBlock };
 
 const linesOf = (blocks: RichText): PasteLine[] =>
@@ -1173,7 +1193,7 @@ const linesOf = (blocks: RichText): PasteLine[] =>
         ...(!i && b.start !== undefined ? { start: b.start } : {}),
         spans
       }));
-    return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, spans: b.spans }] : [{ kind: 'block', block: b }];
+    return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, id: blockId(b), spans: b.spans }] : [{ kind: 'block', block: b }];
   });
 const spansWords = (spans: RichSpan[]) => /\S/.test(spans.map((s) => s.text).join(''));
 /** Characters, a line break counting as one, as caretAtChar counts them in the drawn block. */
@@ -1186,7 +1206,7 @@ function splitAt(spans: RichSpan[], mark: string): [RichSpan[], RichSpan[]] | nu
     if (at < 0) continue;
     const s = spans[i];
     const before = { ...s, text: s.text.slice(0, at) };
-    const after = { ...s, text: s.text.slice(at + 1) };
+    const after = { ...s, id: before.text ? undefined : s.id, text: s.text.slice(at + 1) };
     return [
       [...spans.slice(0, i), ...(before.text ? [before] : [])],
       [...(after.text ? [after] : []), ...spans.slice(i + 1)]
@@ -1259,13 +1279,15 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   // Nothing is deleted for a paste that cannot go there: both ends of the selection are in blocks it can split (or pictures).
   const r = sel.getRangeAt(0);
   const topOf = (n: Node) => {
-    while (n.parentNode && n.parentNode !== root) n = n.parentNode;
+    while (n !== root && n.parentNode && n.parentNode !== root) n = n.parentNode;
     return n;
   };
   const splits = (n: Node) => n === root || (n instanceof HTMLElement && (SPLITS.has(n.tagName) || n.tagName === 'FIGURE'));
   if (!splits(topOf(r.startContainer)) || !splits(topOf(r.endContainer))) return false;
   // What is selected goes first, as typing over it would take it: the blocks it ran across join, as the browser joins them.
   if (!sel.isCollapsed) doc.execCommand('delete');
+  // Everything deleted, a table or a rule among it, leaves no paragraph to paste into (#6519).
+  wrapLooseLines(root);
   if (!sel.rangeCount || !root.contains(sel.anchorNode)) return false;
   // Where the paste goes, marked with a character the text does not hold, so it is found again once the block is read.
   const words = root.textContent ?? '';
@@ -1291,7 +1313,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   const line = lines[at] as TextLine;
   const [before, after] = splitAt(line.spans, markText)!;
   const head = { ...line, spans: before };
-  const tail = { ...line, spans: after };
+  const tail = { ...line, id: spansWords(before) ? undefined : line.id, spans: after };
   // Pasted into a list inside a list item, a pasted list goes in at that depth and deeper.
   const base = line.kind === 'li' ? (line.depth ?? 0) : 0;
   // Only the items it starts with: after another block, the lists it holds start at the top.
@@ -1343,6 +1365,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     } else {
       lists.reset();
       el = drawn.appendChild(doc.createElement(l.kind));
+      if (l.id) el.dataset.place = l.id;
       appendSpans(el, l.spans, state);
     }
     if (l === caret.line) caretEl = el;
@@ -1879,10 +1902,58 @@ export function setBlock(root: HTMLElement, tag: ArticleBlockTag): boolean {
   if (block.tagName.toLowerCase() === tag) return true;
   keepingCaret(block, () => {
     const el = moveText(block, doc.createElement(tag));
+    // A heading at another level is the same place for links to go to.
+    if (block.dataset.place && /^h[234]$/.test(tag)) el.dataset.place = block.dataset.place;
     block.replaceWith(el);
     return el;
   });
   return true;
+}
+
+/** What may stand directly under the writer's root; any other node there is part of a line not yet in a paragraph. */
+const ROOT_BLOCKS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'TABLE', 'FIGURE', 'HR']);
+
+/**
+ * Put each line standing loose under the root in a paragraph of its own, keeping the selection where it was. Typing over
+ * everything, when a table or a rule comes first, leaves the browser's words directly under the root (and deleting
+ * everything leaves a bare line break, or nothing): no block for a style, a list or a Markdown marker to change (#6519).
+ * Never while words are being composed, which moving them would end.
+ */
+export function wrapLooseLines(root: HTMLElement): void {
+  const loose = (n: Node) => !(n instanceof Element && ROOT_BLOCKS.has(n.tagName)) && n.nodeType !== Node.COMMENT_NODE;
+  const nodes = [...root.childNodes];
+  if (nodes.length && !nodes.some((n) => loose(n) && (n instanceof Element || !!n.textContent))) return;
+  const sel = root.ownerDocument.getSelection();
+  // An end of the selection given as a place among the root's children is kept by the child beside it.
+  const hold = (node: Node | null, offset: number) => {
+    if (!node || !root.contains(node)) return null;
+    if (node !== root) return () => [node, offset] as const;
+    const prev = root.childNodes[offset - 1];
+    const next = root.childNodes[offset];
+    // Kept on the loose side, which moves into a paragraph, and before a line break that ends it: words typed after
+    // that would start a second line.
+    const ends = prev && loose(prev) && !(next && loose(next));
+    const before = ends ? (prev.nodeName === 'BR' ? prev : undefined) : next;
+    const beside = before ?? prev;
+    if (!beside) return () => [root.firstChild ?? root, 0] as const;
+    return () => {
+      const parent = beside.parentNode!;
+      return [parent, [...parent.childNodes].indexOf(beside as ChildNode) + (before ? 0 : 1)] as const;
+    };
+  };
+  const anchor = hold(sel?.anchorNode ?? null, sel?.anchorOffset ?? 0);
+  const focus = hold(sel?.focusNode ?? null, sel?.focusOffset ?? 0);
+  if (!nodes.length) root.appendChild(emptyParagraph(root.ownerDocument));
+  let p: HTMLElement | null = null;
+  for (const n of nodes) {
+    // An empty text node starts no line of its own.
+    if (!loose(n)) p = null;
+    else if (p || n instanceof Element || n.textContent) {
+      if (!p) root.insertBefore((p = root.ownerDocument.createElement('p')), n);
+      p.appendChild(n);
+    }
+  }
+  if (sel && anchor && focus) sel.setBaseAndExtent(...anchor(), ...focus());
 }
 
 /** The blocks setBlock turns into another kind: never a picture, a table or a rule. */

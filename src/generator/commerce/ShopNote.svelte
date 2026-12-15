@@ -36,7 +36,8 @@
 		collection: 'No collection is chosen, so these are samples that visitors won’t see. Choose a collection in the inspector.'
 	};
 	const unchosen = $derived(!!connection && !!samples && !samples.alone && !!grid && retry === grid.retry ? (UNCHOSEN[grid.unchosen] ?? '') : '');
-	// Site settings is the editor's: a page opened in a browser of its own has no editor to open them in.
+	// Site settings is the editor's: a page opened in a browser of its own has no editor to open them in. So is the switch
+	// to what visitors see without a store (#6474), which the editor's canvas then offers to switch back.
 	let framed = $state(false);
 	$effect(() => {
 		framed = window.parent !== window;
@@ -48,7 +49,7 @@
 {#if status === 'error' && retry}<button type="button" class="so-btn so-btn--secondary shop-note__retry" onclick={retry}>{retryLabel || text().browseRetry}</button>{/if}
 <!-- editor -->{#if sampled}<p class="shop-note__sample" data-so-editor-only="">The store could not be reached, so these are sample products. <button type="button" onclick={retry}>{retryLabel || text().browseRetry}</button></p>{/if}<!-- /editor -->
 <!-- editor -->{#if unchosen}<p class="shop-note__sample" data-so-shop-unchosen="">{unchosen}</p>{/if}<!-- /editor -->
-<!-- editor -->{#if storeless}<p class="shop-note__sample" data-so-shop-samples="">These are sample products. Visitors will see none until a Shopify store is connected in Site settings &gt; Shopify store.{#if framed} <button type="button" data-so-shopify-settings="">Connect a store</button>{/if}</p>{/if}<!-- /editor -->
+<!-- editor -->{#if storeless}<p class="shop-note__sample" data-so-shop-samples="">These are sample products. Visitors will see none until a Shopify store is connected in Site settings &gt; Shopify store.{#if framed} <button type="button" data-so-shopify-settings="">Connect a store</button> <button type="button" data-so-shop-view="visitors">Show what visitors see</button>{/if}</p>{/if}<!-- /editor -->
 
 <style>
 	.shop-note__text {

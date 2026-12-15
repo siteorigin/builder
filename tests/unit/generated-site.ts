@@ -9,6 +9,7 @@ import { compile, compileModule } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import { build, type Rolldown } from 'vite';
+import { IDLE_STATE } from './helpers/app-state';
 
 const GEN = '\0gen:';
 const roots: string[] = [];
@@ -71,7 +72,8 @@ export async function serverHtml(
  * `globalThis.soTestPagePath` (set in the page, for a browser bundle).
  */
 const PAGE_STATE =
-  "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } }; export const navigating = { from: null, to: null };";
+  "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } }; " +
+  IDLE_STATE;
 
 /** SvelteKit's navigation hooks and snapshots in a page that never navigates: they are never called. */
 const NO_NAVIGATION =

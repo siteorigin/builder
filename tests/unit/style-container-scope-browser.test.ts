@@ -45,6 +45,7 @@ const ENTRY = [
   'window.styleState = () => useStore.getState().styleState;',
   // What the page reports of the query container around the selection (rects.js queryWidthOf), keyed to `ref`.
   'window.measure = (ref, width) => flushSync(() => setOverlay({ queryWidth: { key: queryKey(ref), width } }));',
+  'window.previewWidth = (viewport) => flushSync(() => useStore.setState({ viewport }));',
   'window.show = (state, selection) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection, mode: 'edit', styleScope: 'base', styleState: null, viewport: 1280 }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -177,6 +178,71 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await page.locator('.style-container-trigger').click();
     await page.getByRole('menuitemradio', { name }).click();
   };
+
+  it('names Column sizes where it beats the All sizes column count in the previewed size (#6506)', async () => {
+    const styled = applyOperations(
+      s,
+      (
+        [
+          ['base', 'layout', 'grid'],
+          ['base', 'gridTemplate', '1fr 1fr'],
+          ['phone', 'gridTemplate', '1fr 1fr'],
+          ['base', 'columns', 1]
+        ] as const
+      ).map(([scope, property, value]) => ({ type: 'node.setStyle' as const, owner, nodeId: 'n_main', scope, property, value }))
+    ).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      styled,
+      { owner, instancePath: [], nodeId: 'n_main' }
+    ] as const);
+    await expect.poll(() => row('columns').textContent()).toContain('Desktop preview uses Column sizes instead');
+    expect(await row('columns').textContent()).toContain('Phone uses Column sizes instead');
+    // On a phone, its own column sizes are what show: they are named once, as the preview's.
+    await page.evaluate(() => (globalThis as unknown as { previewWidth: (w: number) => void }).previewWidth(390));
+    await expect.poll(() => row('columns').textContent()).toContain('Phone preview uses Column sizes instead');
+    expect(await row('columns').textContent()).not.toContain('Desktop');
+  });
+
+  it('gives a column count that controls the preview no warning (#6506)', async () => {
+    const styled = applyOperations(
+      s,
+      (
+        [
+          ['base', 'layout', 'grid'],
+          ['base', 'gridTemplate', '1fr 1fr'],
+          ['base', 'columns', 1]
+        ] as const
+      ).map(([scope, property, value]) => ({ type: 'node.setStyle' as const, owner, nodeId: 'n_main', scope, property, value }))
+    ).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      styled,
+      { owner, instancePath: [], nodeId: 'n_main' }
+    ] as const);
+    await expect.poll(() => row('columns').textContent()).toContain('Desktop preview uses Column sizes instead');
+    // Column sizes for All sizes apply from tablet up: on a phone the count is what shows.
+    await page.evaluate(() => (globalThis as unknown as { previewWidth: (w: number) => void }).previewWidth(390));
+    await expect.poll(() => row('columns').textContent()).not.toContain('uses Column sizes');
+  });
+
+  it('says nothing of Column sizes where the preview lays out no grid (#6506)', async () => {
+    const styled = applyOperations(
+      s,
+      (
+        [
+          ['base', 'layout', 'grid'],
+          ['desktop', 'layout', 'block'],
+          ['base', 'gridTemplate', '1fr 1fr'],
+          ['base', 'columns', 1]
+        ] as const
+      ).map(([scope, property, value]) => ({ type: 'node.setStyle' as const, owner, nodeId: 'n_main', scope, property, value }))
+    ).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      styled,
+      { owner, instancePath: [], nodeId: 'n_main' }
+    ] as const);
+    await row('columns').waitFor();
+    expect(await row('columns').textContent()).not.toContain('uses Column sizes');
+  });
 
   it('offers each container width in a menu beside the screen sizes, marking the one that holds changes', async () => {
     await show('n_main');

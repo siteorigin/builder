@@ -360,7 +360,7 @@ describe('a question that asks for a design as well', () => {
     );
   const recommend: Turn = () => [
     'recommend_designs',
-    { designs: [{ themeId: 'foundation', kitId: 'business', rationale: 'Clear service pages.' }] }
+    { designs: [{ themeId: 'foundation', kitId: 'business', rationale: 'Clear service pages.' }], fewer: 'Only Business fits.' }
   ];
 
   it('is answered with both, each checked', async () => {

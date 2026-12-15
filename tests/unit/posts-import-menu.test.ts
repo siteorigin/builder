@@ -103,6 +103,7 @@ const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
 const { headerMenu, shellMenu } = await import('@engine/tree');
 const { menuExport } = await import('./fixtures/posts-import/wordpress-menus');
+const { museumExport } = await import('./fixtures/posts-import/polylang-menus');
 const { blockMenuExport, postsPageExport } = await import('./fixtures/posts-import/wordpress-posts-page');
 const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -465,7 +466,15 @@ describe('a WordPress site’s menus (#3706)', () => {
     const opening = c.snapshot()!.workspaceKey;
     const review = await c.reviewPostImport('wordpress', opening, null, join(folder, 'export.xml'));
     if (!review.ok) throw new Error(review.message);
+    lastExport = join(folder, 'export.xml');
     return { c, opening, preview: review.preview };
+  }
+  /** The export read last, reviewed afresh. */
+  let lastExport = '';
+  async function reviewedAgain(c: InstanceType<typeof Controller>, opening: string) {
+    const review = await c.reviewPostImport('wordpress', opening, null, lastExport);
+    if (!review.ok) throw new Error(review.message);
+    return review.preview;
   }
 
   it('shows each menu with its links, and puts the one chosen in place of the header’s links, undone with the import', async () => {
@@ -619,6 +628,77 @@ describe('a WordPress site’s menus (#3706)', () => {
     expect(header.find((l) => l.label === 'Our notebook')?.link).toEqual({ type: 'collection', target: 'posts' });
     expect(header.find((l) => l.label === 'Breakfast plan')?.link).toEqual({ type: 'entry', target: kiln.id });
     expect(header.find((l) => l.label === 'Start')?.link).toEqual({ type: 'page', target: after.site.homePageId });
+  });
+
+  it('gives each language its own menu in the header, undone and redone with the import (#6312)', async () => {
+    const { c, opening, preview } = await reviewedExport(museumExport());
+    const [english, french, arabic] = preview.menus!;
+    expect([english, french, arabic].map((m) => m.language)).toEqual([undefined, 'fr-FR', 'ar']);
+    const shown = (language: string) =>
+      (shellMenu(c.snapshot()!.state, 'header', language)!.node.props.links as Array<{ label: string }>).map((l) => l.label);
+    const before = c.snapshot()!.state.site.shell;
+    const menus = {
+      header: english.id,
+      languages: [
+        { language: 'fr-FR', header: french.id },
+        { language: 'ar', header: arabic.id }
+      ]
+    };
+    // Two menus for one language’s header, or a language the review didn’t offer: nothing is imported.
+    let review = preview;
+    for (const languages of [
+      [...menus.languages, { language: 'ar', header: french.id }],
+      [{ language: 'de', header: french.id }],
+      [{ language: '', header: '' }]
+    ]) {
+      expect(await c.commitPostImport(review.id, opening, false, 'skip', { menus: { languages } })).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('nothing was imported')
+      });
+      review = await reviewedAgain(c, opening);
+    }
+    expect(c.snapshot()!.state.site.shell).toEqual(before);
+    const r = await c.commitPostImport(review.id, opening, false, 'skip', { menus });
+    expect(r).toMatchObject({
+      ok: true,
+      menus: {
+        header: 'Primary',
+        languages: [
+          { language: 'fr-FR', header: 'Principal' },
+          { language: 'ar', header: 'القائمة' }
+        ]
+      }
+    });
+    const each = () => [shown('en-US'), shown('fr-FR'), shown('ar')];
+    const imported = each();
+    expect(imported.map((l) => l.length)).toEqual([5, 5, 4]);
+    expect(imported[1]).toContain('Visites guidées');
+    expect((await c.session!.undo()).ok).toBe(true);
+    expect(c.snapshot()!.state.site.shell).toEqual(before);
+    expect(Object.values(c.snapshot()!.state.pages).map((p) => p.route)).not.toContain('/fr/');
+    expect((await c.session!.redo()).ok).toBe(true);
+    expect(each()).toEqual(imported);
+  });
+
+  it('says where the blog’s link went on a site whose own language has a header of its own (#6312)', async () => {
+    for (const own of [true, false]) {
+      const { c, opening } = await reviewedExport();
+      const operations = [
+        { type: 'page.create', title: 'Accueil', route: '/fr/', language: 'fr' },
+        { type: 'shell.localize', part: 'header', language: 'fr' },
+        { type: 'site.update', language: 'fr' }
+      ] as EditOperation[];
+      expect((await c.session!.apply({ operations }, { label: 'French', source: 'user' })).ok).toBe(true);
+      const preview = await reviewedAgain(c, opening);
+      const { id } = preview.menus![0];
+      const menus = own ? { languages: [{ language: 'fr', header: id }] } : { header: id };
+      const r = await c.commitPostImport(preview.id, opening, true, 'skip', { menus });
+      expect(r.ok).toBe(true);
+      // The link joins the French header, which French pages show: only a menu put there takes its place.
+      const french = shellMenu(c.snapshot()!.state, 'header', 'fr')!.node.props.links as Array<{ label: string }>;
+      expect(french.some((l) => l.label === 'Blog')).toBe(!own);
+      expect(r.ok && r.addedToNavigation).toBe(own ? undefined : true);
+    }
   });
 
   it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {

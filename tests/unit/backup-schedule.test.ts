@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -31,6 +32,8 @@ const archive = vi.hoisted(() => ({
   synced: true,
   // The files the site uses the next backups are made without.
   lacking: [] as string[],
+  // The files the next backups are made with, of those any can be made without (BackupFile.held): those they lack aside.
+  held: [] as string[],
   // Older backups removed by the real pruneBackups, which keeps the newest made with each file the newest lacks.
   realPrune: false
 }));
@@ -39,6 +42,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/project/backup-archive')>();
   const { writeFileSync: write, rmSync: rm, statSync: stat } = await import('node:fs');
   const { join: at } = await import('node:path');
+  const { createHash } = await import('node:crypto');
   return {
     ...real,
     writeBackup: async (opts: { folder: string; name: string; capture: (dest: string) => Promise<void>; signal?: AbortSignal }) => {
@@ -56,9 +60,10 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
         name: opts.name,
         size: 3,
         mtime,
-        sha256: 'x',
+        sha256: createHash('sha256').update('zip').digest('hex'),
         at: Date.now(),
         ...(archive.lacking.length ? { lacking: archive.lacking } : {}),
+        held: archive.held.filter((p) => !archive.lacking.includes(p)),
         synced: archive.synced
       };
     },
@@ -98,6 +103,7 @@ beforeEach(() => {
   archive.landsAfterAbort = false;
   archive.synced = true;
   archive.lacking = [];
+  archive.held = [];
   archive.realPrune = false;
 });
 afterEach(() => {
@@ -150,9 +156,10 @@ function setUp(
       t.backups.detach(session);
     },
     /** Opened again in a new app run. */
-    reopen: async (opening: string) => {
+    reopen: async (opening: string, before?: (b: InstanceType<typeof ProjectBackups>) => Promise<void>) => {
       open = true;
       t.backups = make();
+      if (before) await before(t.backups);
       await t.backups.attach(session, opening);
     }
   };
@@ -666,6 +673,82 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
   });
 
+  it('say the newest backup still in the folder, apart from a newer one gone from it, and when none is left (#6354)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const first = t.backups.status(t.session)!.automatic!;
+    expect(first).toMatchObject({ newestAt: first.lastAt, newestFile: archive.writes[0]!.name, newerMissing: false, count: 1 });
+    await vi.advanceTimersByTimeAsync(HOUR);
+    // The newest lacks a file the site uses: said only while it is the newest there is to recover from.
+    archive.lacking = pictures(1);
+    expect((await t.backups.backUpNow('o1')).ok).toBe(true);
+    const second = t.backups.status(t.session)!.automatic!;
+    expect(second.lastAt).toBeGreaterThan(first.lastAt!);
+    expect(second).toMatchObject({ newestAt: second.lastAt, newestFile: archive.writes[1]!.name, newerMissing: false, lacking: 1 });
+
+    // A sync moved the newest one out while the project was closed.
+    t.close();
+    const [older, newer] = archive.writes.map((w) => join(t.folder, w.name));
+    const away = join(temp(), 'newer.zip');
+    renameSync(newer!, away);
+    await t.reopen('o2');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      lastAt: second.lastAt,
+      newestAt: first.lastAt,
+      newestFile: archive.writes[0]!.name,
+      newerMissing: true,
+      count: 1,
+      lacking: 0
+    });
+    // Put back, as the folder is looked at again: the newest there is once more. Only an older one gone says nothing.
+    renameSync(away, newer!);
+    rmSync(older!);
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ newestAt: second.lastAt, newerMissing: false, count: 1 });
+    rmSync(newer!);
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      lastAt: second.lastAt,
+      newestAt: null,
+      newestFile: null,
+      newerMissing: false,
+      count: 0,
+      lacking: 0
+    });
+  });
+
+  it('say what the newest backup still in the folder lacks, and the one before it with that (#6354)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    archive.held = pictures(2);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    archive.held = [];
+    archive.lacking = pictures(2);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect((await t.backups.backUpNow('o1')).ok).toBe(true);
+    archive.lacking = [];
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], count: 3 });
+    const [complete, without, whole] = archive.writes.map((w) => w.name);
+    rmSync(join(t.folder, whole!));
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({
+      newestFile: without,
+      newerMissing: true,
+      count: 2,
+      lacking: 2,
+      lastWith: [complete],
+      unheld: 0
+    });
+  });
+
   it('stop when turned off, leaving the backups made, and count them again when the folder is chosen again', async () => {
     const t = setUp();
     const other = temp();
@@ -677,7 +760,7 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: other, count: 0, lastAt: null });
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     await t.backups.setFolder('o1', t.folder);
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: t.folder, count: 1, lastFile: archive.writes[0]!.name });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ folder: t.folder, count: 1, newestFile: archive.writes[0]!.name });
 
     expect(await t.backups.turnOff('o1')).toEqual({ ok: true });
     expect(t.backups.status(t.session)!.automatic).toBeNull();
@@ -741,13 +824,27 @@ describe('automatic backups', () => {
 
   it('owe a backup for a save finished as a project opened, though that opening is never followed (#6355)', async () => {
     const t = setUp();
+    // No record kept by this folder (none set up, or a moved folder's not given to it): not on record (#6494).
+    expect(await t.backups.owed(t.session)).toBe(false);
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     t.close();
     expect((await t.record())!.pending).toBe(false);
+    // Opened again, finishing a save, with the records unwritable (a full disk): said, so the note that the backup is
+    // owed stays in the project for the next opening (#6494).
+    const rename = promises.rename.bind(promises);
+    const spy = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === t.storeFile) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    try {
+      await expect(t.backups.owed(t.session)).rejects.toThrow(/ENOSPC/);
+    } finally {
+      spy.mockRestore();
+    }
     // Opened again, finishing a save, then dropped before its backups were followed (another project kept open).
-    await t.backups.owed(t.session);
+    expect(await t.backups.owed(t.session)).toBe(true);
     expect((await t.record())!.pending).toBe(true);
     // Opened again once the interval passed: the save is backed up.
     await vi.advanceTimersByTimeAsync(24 * HOUR);
@@ -756,8 +853,8 @@ describe('automatic backups', () => {
     await settle();
     expect(archive.writes).toHaveLength(2);
     expect((await t.record())!.pending).toBe(false);
-    // One open read-only owes nothing.
-    await t.backups.owed({ ...t.session, readOnly: { reason: 'Another app has it.' } });
+    // One open read-only owes nothing, and puts nothing on record.
+    expect(await t.backups.owed({ ...t.session, readOnly: { reason: 'Another app has it.' } })).toBe(false);
     expect((await t.record())!.pending).toBe(false);
   });
 
@@ -822,10 +919,25 @@ describe('automatic backups', () => {
     const t = setUp();
     // Can't be read: a folder where the file is.
     mkdirSync(t.storeFile);
-    const e = await t.backups.forgetFolder(t.project).catch((x: unknown) => x);
+    const e = await t.backups.forgetFolder(t.project, t.folder).catch((x: unknown) => x);
     expect((e as Error).message).toMatch(/^SiteOrigin Studio couldn’t update its record of automatic backups\. ./);
     // No code a ZIP file's unpacking would read as the chosen folder's (a disk full, a permission missing).
     expect((e as NodeJS.ErrnoException).code).toBeUndefined();
+  });
+
+  it('put back what was set aside when the copy can’t be marked, said as the folder’s own (#6533)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    const before = await t.record();
+    expect(before).not.toBeNull();
+    // The unpacked copy's folder can't take its mark: a file where its folder would be.
+    const staged = join(temp(), 'staged');
+    writeFileSync(staged, '');
+    const e = await t.backups.forgetFolder(t.project, staged).catch((x: unknown) => x);
+    expect((e as NodeJS.ErrnoException).code).toBe('ENOTDIR');
+    expect(await t.record()).toEqual(before);
+    expect(JSON.parse(readFileSync(t.storeFile, 'utf8')).claims).toBeUndefined();
   });
 
   it('remove older backups only once the newest one’s folder could be synced', async () => {
@@ -851,6 +963,7 @@ describe('automatic backups', () => {
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     await t.backups.setSchedule('o1', 24, 1);
+    archive.held = pictures(10);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
     // Ten files of a picture the site shows went missing (a sync cut short): every backup after lacks them.
@@ -880,6 +993,38 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], unheld: 0, count: 1 });
   });
 
+  it('record and say that the backup kept for files the newest lacks couldn’t be checked, until it is (#6433)', async () => {
+    const t = setUp();
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    archive.held = pictures(2);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const complete = archive.writes[0]!.name;
+    archive.lacking = pictures(2);
+    // The complete one is held online only: no block of it on this drive.
+    const real = promises.lstat.bind(promises);
+    const spy = vi.spyOn(promises, 'lstat').mockImplementation((async (p: string, ...rest: unknown[]) => {
+      const st = await (real as (...a: unknown[]) => Promise<object>)(p, ...rest);
+      return p.endsWith(complete) ? Object.assign(st, { blocks: 0 }) : st;
+    }) as typeof promises.lstat);
+    try {
+      const r = await t.backups.backUpNow('o1');
+      expect(r.ok && r.warning).toContain(`${complete} couldn’t be read to check that it is undamaged: it may be held online only.`);
+    } finally {
+      spy.mockRestore();
+    }
+    const auto = t.backups.status(t.session)!.automatic!;
+    expect(auto).toMatchObject({ lastWith: [complete], unsure: [complete], unheld: 0 });
+    expect(backupSummary({ copies: [], automatic: auto }).detail).toContain(`${complete} couldn’t be read to check`);
+    // On the drive again: read and found as written when the next is made, and no longer said to be unchecked.
+    const r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).not.toContain('couldn’t be read');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lastWith: [complete], unheld: 0 });
+    expect(t.backups.status(t.session)!.automatic).not.toHaveProperty('unsure');
+  });
+
   it('count the documents the project holds that its folder is missing among what a backup lacks (#6376)', async () => {
     let missing: string[] = [];
     const t = setUp({ missing: () => missing });
@@ -887,11 +1032,14 @@ describe('automatic backups', () => {
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     await t.backups.setSchedule('o1', 24, 1);
+    const posts = ['siteorigin/collections/posts/entries/opening-hours.json', 'siteorigin/collections/posts/entries/reservations.json'];
+    archive.held = [...posts, ...pictures(3)];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
     // Two posts went missing while the project was closed, and are held as last saved: every backup after lacks them,
     // counted with the picture files it lacks.
-    missing = ['siteorigin/collections/posts/entries/opening-hours.json', 'siteorigin/collections/posts/entries/reservations.json'];
+    missing = posts;
+    archive.held = pictures(3);
     archive.lacking = pictures(3);
     for (let i = 0; i < 2; i++) {
       const r = await t.backups.backUpNow('o1');
@@ -902,9 +1050,34 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 5, lastWith: [complete], unheld: 0, count: 2 });
     // Put back or kept deleted in Project health: the next backup has every document, and the one kept for them goes.
     missing = [];
+    archive.held = [...posts, ...pictures(3)];
     archive.lacking = [];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[3]!.name]);
+    // Said missing as it was copied, but put back in time for the copy: the backup holds it, and lacks nothing.
+    missing = [posts[0]!];
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+  });
+
+  it('keep and name the backup that holds a missing picture, never a later one of a version without it (#6530)', async () => {
+    const t = setUp();
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 2);
+    archive.held = pictures(8);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const withPicture = archive.writes[0]!.name;
+    // The version from before the picture was imported, restored: its backup holds none of the picture's files.
+    archive.held = [];
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const before = archive.writes[1]!.name;
+    // The picture's version restored with its files gone: the backup with them is kept past the two, and named.
+    archive.lacking = pictures(8);
+    const r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).toContain(`The last backup made with them, ${withPicture}, is kept as well`);
+    expect(readdirSync(t.folder).sort()).toEqual([withPicture, before, archive.writes[2]!.name].sort());
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 8, lastWith: [withPicture], unheld: 0, count: 3 });
   });
 
   it('keep the last backup made with each missing post, though it lacks another post that went missing before (#6475)', async () => {
@@ -916,16 +1089,19 @@ describe('automatic backups', () => {
     await t.backups.attach(t.session, 'o1');
     await t.backups.setFolder('o1', t.folder);
     await t.backups.setSchedule('o1', 24, 1);
+    archive.held = [winter];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
     // Winter supper set aside: the backup made has Beacon watch, written since the complete one.
     missing = [winter];
+    archive.held = [beacon];
     let r = await t.backups.backUpNow('o1');
     expect(r.ok && r.warning).toContain(`The last backup made with it, ${complete}, is kept as well until a backup has it again.`);
     const withBeacon = archive.writes[1]!.name;
     // Winter supper put back and Beacon watch set aside: the only backup with Beacon watch stays, and the complete one,
     // which predates it, goes.
     missing = [beacon];
+    archive.held = [winter];
     for (let i = 0; i < 2; i++) {
       r = await t.backups.backUpNow('o1');
       expect(r.ok && r.warning).toContain(`The last backup made with it, ${withBeacon}, is kept as well until a backup has it again.`);
@@ -934,6 +1110,7 @@ describe('automatic backups', () => {
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 1, lastWith: [withBeacon], unheld: 0, count: 2 });
     // Beacon watch put back: the next backup has both, and only it is kept.
     missing = [];
+    archive.held = [winter, beacon];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes.at(-1)!.name]);
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], unheld: 0, count: 1 });
@@ -1009,6 +1186,151 @@ describe('automatic backups', () => {
     }
   );
 
+  it.each([false, true])(
+    'make the backup owed once records that couldn’t be read as the project opened can be, with nothing saved meanwhile (#6467, overdue: %s)',
+    async (overdue) => {
+      const t = setUp();
+      await t.backups.attach(t.session, 'o1');
+      await t.backups.setFolder('o1', t.folder);
+      expect(await t.backups.setSchedule('o1', 1, 2)).toEqual({ ok: true });
+      expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+      const lastAt = Date.now();
+      // Saved after the backup, then closed before the next was due: owed on record for the next opening.
+      t.backups.changed(t.session);
+      await settle();
+      t.close();
+      await settle();
+      expect(await t.record()).toMatchObject({ intervalHours: 1, keep: 2, pending: true });
+      if (overdue) await vi.advanceTimersByTimeAsync(2 * HOUR);
+      // The opening's reads of this computer's records fail (EIO); every read after them works.
+      const real = promises.readFile;
+      let failed = 0;
+      const spy = vi.spyOn(promises, 'readFile').mockImplementation(((file: Parameters<typeof real>[0], ...rest: unknown[]) => {
+        if (file === t.storeFile && failed < 2) {
+          failed++;
+          return Promise.reject(Object.assign(new Error(`EIO: i/o error, open '${t.storeFile}'`), { code: 'EIO' }));
+        }
+        return (real as (...a: unknown[]) => Promise<unknown>)(file, ...rest);
+      }) as typeof real);
+      try {
+        await t.reopen('o2');
+        expect(failed).toBe(2);
+        // Paused, and said to be: never shown as backups not set up.
+        const paused = t.backups.status(t.session)!;
+        expect(paused.automatic).toBeNull();
+        expect(paused.unreadable).toMatch(/couldn’t be read \(EIO\)/);
+        expect(backupSummary(paused)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
+        await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+        await settle();
+        const back = t.backups.status(t.session)!;
+        expect(back.unreadable).toBeUndefined();
+        expect(back.automatic).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, count: 1 });
+        if (overdue) {
+          // Due long ago: made a moment after the records are read again, with no save and no restart.
+          await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+          await settle();
+          expect(archive.writes).toHaveLength(2);
+        } else {
+          // Made once the hour has passed since the last one, with no save and no restart.
+          expect(archive.writes).toHaveLength(1);
+          await vi.advanceTimersByTimeAsync(lastAt + HOUR - Date.now() + BACKUP_SETTLE_MS);
+          await settle();
+          expect(archive.writes).toHaveLength(2);
+        }
+        expect(await t.record()).toMatchObject({ intervalHours: 1, keep: 2, pending: false });
+        expect(readdirSync(t.folder).filter((f) => f.endsWith('.zip'))).toHaveLength(2);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    { codes: ['EIO'], closed: false },
+    { codes: ['EIO', 'EIO'], closed: false },
+    // Then missing a while as the next look moves it: moved once it is back, never given up on.
+    { codes: ['EIO', 'EIO', 'EIO', 'EIO', 'ENOENT'], closed: false },
+    // Closed before it could be moved: another copy may be in the folder when it opens again, so it isn't moved there.
+    { codes: ['EIO', 'EIO'], closed: true }
+  ])(
+    'move the record of a project found moved once the records can be read, saying it isn’t backed up until then (#6467, %o)',
+    async ({ codes, closed }) => {
+      const t = setUp();
+      await t.backups.attach(t.session, 'o1');
+      await t.backups.setFolder('o1', t.folder);
+      expect(await t.backups.setSchedule('o1', 1, 2)).toEqual({ ok: true });
+      expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+      t.backups.changed(t.session);
+      await settle();
+      t.close();
+      await settle();
+      await vi.advanceTimersByTimeAsync(2 * HOUR);
+      // Found in another folder (Find folder…) while this computer's records can't be read for a moment.
+      const from = t.project;
+      const to = temp();
+      t.session.dir = to;
+      const real = promises.readFile;
+      let failed = 0;
+      const spy = vi.spyOn(promises, 'readFile').mockImplementation(((file: Parameters<typeof real>[0], ...rest: unknown[]) => {
+        if (file === t.storeFile && failed < codes.length) {
+          const code = codes[failed++]!;
+          return Promise.reject(Object.assign(new Error(`${code}: open '${t.storeFile}'`), { code }));
+        }
+        return (real as (...a: unknown[]) => Promise<unknown>)(file, ...rest);
+      }) as typeof real);
+      try {
+        await t.reopen('o2', async (b) => {
+          await expect(b.moved('p1', from, to, t.session)).rejects.toThrow(/couldn’t be read \(EIO\)/);
+        });
+        // The move, then the opening's move and its two reads.
+        expect(failed).toBe(Math.min(codes.length, 4));
+        if (codes.length > 1) {
+          // Not moved as it opened either: not set up here yet, and said so, never offered as backups to set up.
+          const paused = t.backups.status(t.session)!;
+          expect(paused.automatic).toBeNull();
+          expect(paused.unreadable).toMatch(/^This project’s automatic backups were set up in the folder it was in before, .*\(EIO\)/);
+          expect(backupSummary(paused)).toMatchObject({ tone: 'danger' });
+          await settle();
+          expect(archive.writes).toHaveLength(1);
+          if (closed) {
+            t.close();
+            await settle();
+            const copy = { ...t.session };
+            await t.backups.attach(copy, 'o3');
+            await settle();
+            expect(t.backups.status(copy)).toMatchObject({ automatic: null });
+            expect(t.backups.status(copy)!.unreadable).toBeUndefined();
+            expect(await new BackupStore(() => t.storeFile).get(`p1\n${from}`)).toMatchObject({ pending: true });
+            expect(archive.writes).toHaveLength(1);
+            return;
+          }
+          await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+          await settle();
+          if (codes.length > 4) {
+            expect(failed).toBe(5);
+            expect(t.backups.status(t.session)!.automatic).toBeNull();
+            expect(archive.writes).toHaveLength(1);
+            await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+            await settle();
+          }
+        }
+        // Moved (as it opened, once the records could be read), and the backup it owes made a moment later, with no
+        // save and no restart.
+        const back = t.backups.status(t.session)!;
+        expect(back.unreadable).toBeUndefined();
+        expect(back.automatic).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, count: 1 });
+        await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+        await settle();
+        expect(archive.writes).toHaveLength(2);
+        const store = new BackupStore(() => t.storeFile);
+        expect(await store.get(`p1\n${from}`)).toBeNull();
+        expect(await store.get(`p1\n${to}`)).toMatchObject({ folder: t.folder, intervalHours: 1, keep: 2, pending: false });
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  );
+
   it('look at the folder again a while later, and stop counting backups removed there', async () => {
     const t = setUp();
     await t.backups.attach(t.session, 'o1');
@@ -1035,7 +1357,7 @@ describe('automatic backups', () => {
       utimesSync(file, when, when);
       await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
       await settle();
-      expect(t.backups.status(t.session)!.automatic!.count).toBe(0);
+      expect(t.backups.status(t.session)!.automatic).toMatchObject({ count: 0, newestAt: null, newestFile: null });
     }
   });
 

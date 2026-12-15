@@ -100,6 +100,8 @@ const sections = (s: ProjectState, route: string) => {
     )
     .filter((x) => x.componentId !== 'intro.page');
 };
+/** The page's first Posts section. */
+const postsOf = (s: ProjectState, route: string) => sections(s, route).find((x) => x.componentId === 'blog.posts')!;
 
 const UP = 'https://old.example/wp-content/uploads/2020/01';
 const FILES = ['2020/01/oven.jpg', '2020/01/ada.jpg', '2020/01/rye.jpg'];
@@ -704,13 +706,21 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const source = await read(wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS), s);
     const { plan, after } = commit(s, source);
     const shown = sections(after, '/stories/');
-    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
-    expect(text(shown[0].props.body as RichText)).toEqual([]);
-    expect(shown[0].props.heading).toBe('From the teaching team');
-    expect(text(shown[2].props.body as RichText)).toEqual(['p:Classes hold eight.']);
-    expect(shown[1]).toMatchObject({
+    // The heading above the list heads it (#6291), rather than a section of its own over it.
+    expect(shown.map((x) => x.componentId)).toEqual(['blog.posts', 'content.text']);
+    expect(text(shown[1].props.body as RichText)).toEqual(['p:Classes hold eight.']);
+    expect(shown[0]).toMatchObject({
       variants: { layout: 'standard' },
-      props: { heading: '', collection: 'posts', count: 2, category: '', tag: '', showExcerpt: true, showDate: false, showAuthor: false }
+      props: {
+        heading: 'From the teaching team',
+        collection: 'posts',
+        count: 2,
+        category: '',
+        tag: '',
+        showExcerpt: true,
+        showDate: false,
+        showAuthor: false
+      }
     });
     expect(words(after, '/stories/')).not.toContain(MESSAGE);
     // The two newest, as WordPress's first page listed them.
@@ -773,8 +783,8 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const latest = `<!-- wp:latest-posts {"postsToShow":3,"categories":[{"id":7,"value":"Kiln"}],"displayFeaturedImage":true,"displayPostDate":true,"postLayout":"grid","columns":2} /-->`;
     const { plan, after } = commit(s, await read(wxr([STORIES(latest), ...POSTS], [], TERMS), s));
     const shown = sections(after, '/stories/');
-    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
-    expect(shown[1]).toMatchObject({
+    expect(shown.map((x) => x.componentId)).toEqual(['blog.posts', 'content.text']);
+    expect(shown[0]).toMatchObject({
       variants: { layout: 'grid' },
       props: { category: 'Kiln', count: 3, columns: '2', showDate: true, showExcerpt: false, showAuthor: false }
     });
@@ -793,7 +803,7 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       s,
       await read(wxr([STORIES('<!-- wp:latest-posts {"postLayout":"grid","columns":2} /-->'), ...POSTS], [], TERMS), s)
     );
-    expect(sections(words.after, '/stories/')[1]).toMatchObject({ variants: { layout: 'text' } });
+    expect(postsOf(words.after, '/stories/')).toMatchObject({ variants: { layout: 'text' } });
     // As older editors kept a Query Loop's grid, with a Read more link of its own words.
     const older = block(
       'query',
@@ -803,25 +813,25 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const grid = commit(s, await read(wxr([STORIES(older), ...POSTS], [], TERMS), s));
     // WordPress's own Read more words, and a newer grid's columns over an older one's.
     const marked = older.replace('Read the field notes', 'Read the <strong>field</strong> notes &amp; more');
-    expect(sections(commit(s, await read(wxr([STORIES(marked), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.readMoreLabel).toBe(
+    expect(postsOf(commit(s, await read(wxr([STORIES(marked), ...POSTS], [], TERMS), s)).after, '/stories/').props.readMoreLabel).toBe(
       'Read the field notes & more'
     );
     const plainMore = older.replace(' {"content":"Read the field notes"}', '');
     expect(plainMore).toContain('<!-- wp:read-more /-->');
-    expect(sections(commit(s, await read(wxr([STORIES(plainMore), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props).toMatchObject({
+    expect(postsOf(commit(s, await read(wxr([STORIES(plainMore), ...POSTS], [], TERMS), s)).after, '/stories/').props).toMatchObject({
       showReadMore: true,
       readMoreLabel: 'Read more'
     });
     const both =
       '<!-- wp:latest-posts {"displayFeaturedImage":true,"postLayout":"grid","columns":4,"layout":{"type":"grid","columnCount":2}} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.columns).toBe('2');
+    expect(postsOf(commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s)).after, '/stories/').props.columns).toBe('2');
     // A newer layout that says nothing of a grid leaves the older settings standing, as WordPress reads them.
     const partial = '<!-- wp:latest-posts {"displayFeaturedImage":true,"postLayout":"grid","columns":4,"layout":{}} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(partial), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(commit(s, await read(wxr([STORIES(partial), ...POSTS], [], TERMS), s)).after, '/stories/')).toMatchObject({
       variants: { layout: 'grid' },
       props: { columns: '4' }
     });
-    expect(sections(grid.after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(grid.after, '/stories/')).toMatchObject({
       variants: { layout: 'grid' },
       props: { columns: '4', count: 3, showReadMore: true, readMoreLabel: 'Read the field notes', showExcerpt: false }
     });
@@ -833,9 +843,9 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       '<!-- wp:uagb/post-grid {"btnBorderStyle":"none","block_id":"81aba991","postsToShow":3,"displayPostAuthor":true,"displayPostComment":false} /-->';
     const { plan, after } = commit(s, await read(wxr([STORIES(grid), ...POSTS], [], TERMS), s));
     const shown = sections(after, '/stories/');
-    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    expect(shown.map((x) => x.componentId)).toEqual(['blog.posts', 'content.text']);
     // Spectra's own defaults: a picture, the date and an excerpt, three columns, and its Read More link.
-    expect(shown[1]).toMatchObject({
+    expect(shown[0]).toMatchObject({
       variants: { layout: 'grid' },
       props: {
         count: 3,
@@ -851,13 +861,13 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       }
     });
     expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2', 'Kiln note 1']]);
-    expect(text(shown[2].props.body as RichText)).toEqual(['p:Classes hold eight.']);
+    expect(text(shown[1].props.body as RichText)).toEqual(['p:Classes hold eight.']);
     expect(plan.pages.find((p) => p.title === 'Stories from the kiln')!.notes).toEqual([]);
     // Of one category, with its own words for the link and its taxonomy shown, without pictures, and paged.
     const kiln =
       '<!-- wp:uagb/post-grid {"categories":"7","displayPostTaxonomy":true,"ctaText":"Open the note","displayPostImage":false,"postPagination":true} /-->';
     const one = commit(s, await read(wxr([STORIES(kiln), ...POSTS], [], TERMS), s));
-    expect(sections(one.after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(one.after, '/stories/')).toMatchObject({
       variants: { layout: 'text' },
       props: { category: 'Kiln', count: 6, showCategories: true, readMoreLabel: 'Open the note' }
     });
@@ -867,19 +877,19 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     ]);
     // One column is a list, and no link means none.
     const single = '<!-- wp:uagb/post-grid {"columns":1,"displayPostLink":false} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(single), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(commit(s, await read(wxr([STORIES(single), ...POSTS], [], TERMS), s)).after, '/stories/')).toMatchObject({
       variants: { layout: 'standard' },
       props: { showReadMore: false }
     });
     // Its cards show only the parts their layout names, each as its settings say, in the columns it chose.
     const plain =
       '<!-- wp:uagb/post-grid {"columns":2,"displayPostTaxonomy":true,"layoutConfig":[["uagb/post-title"],["uagb/post-taxonomy"]]} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(plain), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(commit(s, await read(wxr([STORIES(plain), ...POSTS], [], TERMS), s)).after, '/stories/')).toMatchObject({
       variants: { layout: 'text' },
       props: { showExcerpt: false, showDate: false, showAuthor: false, showCategories: false, showReadMore: false }
     });
     const two = '<!-- wp:uagb/post-grid {"columns":2,"displayPostExcerpt":false} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(two), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+    expect(postsOf(commit(s, await read(wxr([STORIES(two), ...POSTS], [], TERMS), s)).after, '/stories/')).toMatchObject({
       variants: { layout: 'grid' },
       props: { columns: '2', showExcerpt: false, showDate: true, showAuthor: false }
     });
@@ -890,7 +900,7 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       s,
       await read(wxr([STORIES('<!-- wp:uagb/post-grid {"categories":"9","taxonomyType":"post_tag"} /-->'), ...tagged], [], TERMS + tag), s)
     ).after;
-    expect(sections(raku, '/stories/')[1].props).toMatchObject({ tag: 'Raku', category: '' });
+    expect(postsOf(raku, '/stories/').props).toMatchObject({ tag: 'Raku', category: '' });
     expect(listed(raku, '/stories/')).toEqual([['Kiln note 1']]);
     // Settings of a type Spectra doesn't take, which WordPress reads as unset: every post, in its own card layout.
     for (const list of [
@@ -902,7 +912,7 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       ]);
     // Its terms above the title, where its layout holds them.
     const above = '<!-- wp:uagb/post-grid {"displayPostTaxonomy":true,"displayPostTaxonomyAboveTitle":"aboveTitle"} /-->';
-    expect(sections(commit(s, await read(wxr([STORIES(above), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.showCategories).toBe(
+    expect(postsOf(commit(s, await read(wxr([STORIES(above), ...POSTS], [], TERMS), s)).after, '/stories/').props.showCategories).toBe(
       true
     );
     // Spectra lists a sticky post by its date, so nothing is said of it.
@@ -1148,7 +1158,7 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const source = await readWordPressDump(join(dir, 'site.sql.gz'), pagesOf(s), undefined, knownPosts(s), true, ['post']);
     expect('kind' in source && source.kind).toBe('wordpress');
     const { after } = commit(s, source as ParsedSource);
-    expect(sections(after, '/stories/').map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    expect(sections(after, '/stories/').map((x) => x.componentId)).toEqual(['blog.posts', 'content.text']);
     expect(words(after, '/stories/')).not.toContain(MESSAGE);
     expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
   });
@@ -1287,5 +1297,45 @@ describe('an accordion’s titles (#6218)', () => {
     );
     expect(text(body)).toEqual(['p:Open daily.']);
     expect(report).toMatchObject({ forms: 1, panels: 0 });
+  });
+});
+
+describe('the heading above a page’s list of posts (#6291)', () => {
+  const LATEST = '<!-- wp:latest-posts {"postsToShow":3,"displayPostDate":true} /-->';
+  const page = (top: string) => entry('page', 20, 'Stories from the kiln', 'stories', [paragraph('Our notes.'), top, LATEST].join('\n'));
+
+  it('heads the list it is above, rather than a section of its own over it', async () => {
+    const s = site();
+    const { after } = commit(s, await read(wxr([page(heading('From the ferry desk')), ...POSTS], [], TERMS), s));
+    const shown = sections(after, '/stories/');
+    expect(shown.map((x) => [x.componentId, x.props.heading])).toEqual([
+      ['content.text', ''],
+      ['blog.posts', 'From the ferry desk']
+    ]);
+    expect(text(shown[0].props.body as RichText)).toEqual(['p:Our notes.']);
+  });
+
+  it('leaves a heading with more than plain words in the text, where it keeps them', async () => {
+    const s = site();
+    const { after } = commit(s, await read(wxr([page(heading('From the <em>ferry</em> desk')), ...POSTS], [], TERMS), s));
+    const shown = sections(after, '/stories/');
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'content.text', 'blog.posts']);
+    expect(shown[1].props.heading).toBe('From the ferry desk');
+    expect(shown[2].props.heading).toBe('');
+  });
+
+  it('updating, takes the heading from the text only while the list still shows it, so a changed one is never lost', async () => {
+    const s = site();
+    const { after } = commit(s, await read(wxr([page(heading('From the ferry desk')), ...POSTS], [], TERMS), s));
+    // The same words again: the list keeps them, and no section comes for them.
+    const same = commit(after, await read(wxr([page(heading('From the ferry desk')), ...POSTS], [], TERMS), after), 'update').after;
+    expect(sections(same, '/stories/').map((x) => [x.componentId, x.props.heading])).toEqual(
+      sections(after, '/stories/').map((x) => [x.componentId, x.props.heading])
+    );
+    // New words: the list the import made is left as it is, and they come as text above it.
+    const renamed = commit(after, await read(wxr([page(heading('Harbour departures')), ...POSTS], [], TERMS), after), 'update').after;
+    const shown = sections(renamed, '/stories/');
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'content.text', 'blog.posts']);
+    expect([shown[1].props.heading, shown[2].props.heading]).toEqual(['Harbour departures', 'From the ferry desk']);
   });
 });

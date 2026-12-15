@@ -6,6 +6,8 @@ export default {
   topics: 'Topics',
   back: 'Back',
   allTopics: 'All topics',
+  // Beside a guide's title on the topics, which opens the whole guide at its start rather than at one of its sections.
+  readGuide: 'Read from the start',
   close: 'Close',
   loading: 'Opening Help…',
   retry: 'Try again',

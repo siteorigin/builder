@@ -24,6 +24,7 @@ import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
 import { useNeededWidth } from '../lib/catalogue-image-width';
 import { usePackPreviewState, warmPackPreview } from './PackPreview';
+import type { CataloguePreviews } from '../lib/catalogue-previews';
 import { fillingWidth, type CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { flickPicture } from '../lib/flick-scroll';
@@ -267,6 +268,34 @@ export function KitCoverCard({
 }
 
 /**
+ * How the rest of a design's pictures stand (#5877), beside the ones already shown: on their way, or why they can't be
+ * had, with Try again. Nothing once they are all here.
+ */
+export function PreviewsNote({ previews }: { previews: CataloguePreviews }) {
+  if (previews.state === 'none' || previews.state === 'ready') return null;
+  const failed = previews.state === 'offline' || previews.state === 'failed' ? previews : null;
+  return (
+    <p className="kit-previews-note" role="status">
+      {failed ? (
+        <>
+          <span>
+            {`The other pictures of this design couldn’t be loaded. ${failed.reason}${failed.state === 'offline' ? ' Try again once you’re online.' : ''}`}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={previews.retry}>
+            <RefreshCw aria-hidden="true" />
+            Try again
+          </button>
+        </>
+      ) : (
+        <>
+          <Spinner decorative /> Loading the other pictures of this design…
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
  * The kit inspected: its pages chosen by their titles, Home first, each on a desktop and a phone screen side by side,
  * and the name and swatches of the variation they are drawn in. Only the chosen page's pictures are asked for. The page
  * chosen stays chosen while `pages` changes to another style's.
@@ -275,10 +304,13 @@ export function KitCoverInspector({
   pages: all,
   variation,
   label,
+  previews,
   chosen: kept,
   onChoose
 }: {
   pages: readonly KitCoverPage[];
+  /** The file that lists the rest of the kit's pictures (#5877), while `pages` are the ones the index lists. */
+  previews?: CataloguePreviews;
   variation?: ShownVariation;
   /** The kit's name, which the page buttons are grouped under. */
   label: string;
@@ -297,7 +329,9 @@ export function KitCoverInspector({
   const covered = withFirstScreens(all);
   // A page the kit no longer has (another release loaded meanwhile) shows Home again.
   const page = covered.find((p) => p.key === chosen) ?? covered[0];
-  if (!page) return <p className="kit-inspect-empty">This site kit has no pictures of its pages.</p>;
+  const rest = previews && <PreviewsNote previews={previews} />;
+  const partial = !!previews && previews.state !== 'none' && previews.state !== 'ready';
+  if (!page) return rest ?? <p className="kit-inspect-empty">This site kit has no pictures of its pages.</p>;
   return (
     <div className="kit-inspect">
       <div className="kit-inspect-bar">
@@ -312,6 +346,7 @@ export function KitCoverInspector({
         )}
         {variation && <VariationNote variation={variation} />}
       </div>
+      {rest}
       <div className="kit-screens" key={page.key}>
         {(['desktop', 'phone'] as const).map((viewport) => {
           const shot = page[viewport];
@@ -323,7 +358,11 @@ export function KitCoverInspector({
                 <Cover key={coverKey(shot)} shot={shot} viewport={viewport} />
               ) : (
                 <span className="kit-cover kit-cover-none" data-viewport={viewport}>
-                  <span className="kit-cover-note">No picture of this page on a {viewport === 'phone' ? 'phone' : 'desktop'}.</span>
+                  <span className="kit-cover-note">
+                    {partial
+                      ? 'This picture isn’t loaded yet.'
+                      : `No picture of this page on a ${viewport === 'phone' ? 'phone' : 'desktop'}.`}
+                  </span>
                 </span>
               )}
               <figcaption id={id}>
@@ -429,10 +468,13 @@ function StageScreen({
   page,
   viewport,
   caption,
+  coming,
   onDrawn
 }: {
   page: KitCoverPage;
   viewport: 'desktop' | 'phone';
+  /** Whether the whole page may still come, its listing on its way (#5877): its cover stands where the page will. */
+  coming?: boolean;
   /** Said right under a picture of the page's top alone, so it isn't taken for the whole page. */
   caption?: (viewport: 'desktop' | 'phone') => string;
   /** Called as the screen is drawn, or no longer is (asked for again, or gone). */
@@ -465,6 +507,20 @@ function StageScreen({
       </div>
     );
   }
+  if (!full && coming)
+    return (
+      <div
+        className="kit-stage-pane"
+        data-viewport={viewport}
+        data-mode="scroll"
+        aria-busy
+        style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width } as CSSProperties}
+      >
+        <div className="kit-stage-sheet">
+          <Cover key={coverKey(cover!)} shot={cover!} viewport={viewport} onDrawn={settled} onPending={pending} />
+        </div>
+      </div>
+    );
   if (!full) {
     const shot = cover!;
     return (
@@ -674,11 +730,13 @@ function StageLayer({
   device,
   hidden,
   caption,
+  coming,
   onReady
 }: {
   page: KitCoverPage;
   device: StageDevice;
   hidden: boolean;
+  coming?: boolean;
   caption?: (viewport: 'desktop' | 'phone') => string;
   onReady: (level: Shown['ready']) => void;
 }) {
@@ -733,6 +791,7 @@ function StageLayer({
           page={page}
           viewport={viewport}
           caption={caption}
+          coming={coming}
           onDrawn={markFor(viewport)}
         />
       ))}
@@ -765,11 +824,14 @@ export function KitStage({
   pages,
   page,
   device,
-  caption
+  caption,
+  coming
 }: {
   pages: readonly KitCoverPage[];
   page: KitCoverPage;
   device: StageDevice;
+  /** Whether `pages` are only the covers the index lists, the rest of the kit's pictures on their way (#5877). */
+  coming?: boolean;
   /** Said under each screen that shows a picture of the page's top alone. */
   caption?: (viewport: 'desktop' | 'phone') => string;
 }) {
@@ -800,7 +862,15 @@ export function KitStage({
   return (
     <div ref={stage} className="kit-stage">
       {layers.map((l) => (
-        <StageLayer key={l.key} page={l.page} device={l.device} hidden={held && l === wanted} caption={caption} onReady={drawn(l.key)} />
+        <StageLayer
+          key={l.key}
+          page={l.page}
+          device={l.device}
+          hidden={held && l === wanted}
+          caption={caption}
+          coming={coming}
+          onReady={drawn(l.key)}
+        />
       ))}
     </div>
   );
@@ -811,6 +881,7 @@ export function KitCoverDialog({
   name,
   subtitle,
   pages,
+  previews,
   variation,
   onClose
 }: {
@@ -818,12 +889,13 @@ export function KitCoverDialog({
   name: string;
   subtitle?: string;
   pages: readonly KitCoverPage[];
+  previews?: CataloguePreviews;
   variation?: ShownVariation;
   onClose: () => void;
 }) {
   return (
     <Modal title={name} subtitle={subtitle} wide onClose={onClose}>
-      <KitCoverInspector pages={pages} variation={variation} label={name} />
+      <KitCoverInspector pages={pages} previews={previews} variation={variation} label={name} />
     </Modal>
   );
 }

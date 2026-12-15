@@ -79,7 +79,8 @@ await stageWhole.waitFor();
 const home = await win.evaluate(async () => {
   const catalogue = await window.builder.app.themeCatalogue();
   const offers = catalogue.themes.find((t) => t.id === 'harbor').releases[0].offers;
-  const render = offers.renders.find((r) => r.kit === 'restaurant' && r.page === 'home' && r.viewport === 'desktop');
+  const { renders } = await window.builder.app.cataloguePreviews(offers.previews.sha256);
+  const render = renders.find((r) => r.kit === 'restaurant' && r.page === 'home' && r.viewport === 'desktop');
   return [render, ...render.sizes].map((s) => s.sha256);
 });
 for (const sha256 of home) unlinkSync(join(fixture, 'images', sha256));

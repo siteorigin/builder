@@ -124,6 +124,7 @@ function images(over: Partial<CatalogueImagesOptions> & Pick<CatalogueImagesOpti
   const service = createCatalogueImages({
     source: { kind: 'remote', url: 'https://themes.example.com/index.json' },
     offered: async (digest) => offers.find((f) => f.sha256 === digest) ?? null,
+    offeredPreviews: async () => null,
     dir: tempDir(),
     now: () => clock.now,
     log: (m) => logs.push(m),
@@ -990,14 +991,16 @@ describe('page previews saved for offline use', () => {
     const { service: fresh, offers } = images({ ...opts, offline: () => offline }, files);
     await fresh.get(recent.sha256);
     offline = true;
-    expect(await fresh.downloads.status(plans)).toEqual([{ digest: theme, bytes: 2000, complete: true }]);
+    expect(await fresh.downloads.status(plans)).toEqual([{ digest: theme, bytes: 2000, saved: true, complete: true, total: 2000 }]);
     for (const file of [first, second, recent]) expect((await fresh.get(file.sha256)).state).toBe('ready');
     expect((await fresh.get(old.sha256)).state).toBe('offline');
     offers.shift();
     expect((await fresh.get(first.sha256)).state).toBe('failed');
     expect(asked).toHaveLength(4);
     await fresh.downloads.remove(theme);
-    expect(await fresh.downloads.status(plans)).toEqual([]);
+    // Not saved any more, and what there is to save.
+    expect(await fresh.downloads.status(plans)).toEqual([{ digest: theme, bytes: 0, saved: false, complete: false, total: 2000 }]);
+    expect(await fresh.downloads.status(new Map())).toEqual([]);
     expect(existsSync(join(dir, first.sha256))).toBe(false);
     expect((await fresh.get(second.sha256)).state).toBe('offline');
     expect((await fresh.get(recent.sha256)).state).toBe('ready');
@@ -1015,17 +1018,19 @@ describe('page previews saved for offline use', () => {
     await Promise.all([theme, another].map((id) => downloads.save(id, [file], new AbortController().signal, vi.fn(), current)));
     await downloads.retain(new Set([another]));
     const plans = new Map([[another, [file]]]);
-    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 1000, complete: true }]);
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 1000, saved: true, complete: true, total: 1000 }]);
     expect((await downloads.status(new Map([[another, [file, listed(picture())]]])))[0].complete).toBe(false);
     writeFileSync(join(dir, file.sha256), picture(bytes.length));
-    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, complete: false }]);
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, saved: true, complete: false, total: 1000 }]);
     rmSync(join(dir, file.sha256));
-    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, complete: false }]);
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, saved: true, complete: false, total: 1000 }]);
     await downloads.save(another, [file], new AbortController().signal, vi.fn(), current);
     expect((await downloads.status(plans))[0].complete).toBe(true);
     await downloads.retain(new Set());
     expect(existsSync(join(dir, file.sha256))).toBe(false);
-    expect(await downloads.status(plans)).toEqual([]);
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, saved: false, complete: false, total: 1000 }]);
+    // Nothing to save, and nothing saved, is nothing to report.
+    expect(await downloads.status(new Map([[another, []]]))).toEqual([]);
   });
 
   it.each([false, true])('cancels a slow download promptly, preserving a shared gallery request (%s)', async (shared) => {
@@ -1060,7 +1065,9 @@ describe('page previews saved for offline use', () => {
       expect((await viewing).state).toBe('ready');
       expect(asked).toHaveLength(1);
     }
-    expect(await service.downloads.status(new Map([[theme, [file]]]))).toEqual([]);
+    expect(await service.downloads.status(new Map([[theme, [file]]]))).toEqual([
+      { digest: theme, bytes: 0, saved: false, complete: false, total: 1000 }
+    ]);
   });
 
   it('never reports a failed, interrupted or replaced set of pictures as downloaded', async () => {
@@ -1085,7 +1092,9 @@ describe('page previews saved for offline use', () => {
       )
     ).rejects.toThrow();
     await expect(downloads.save(theme, [file], signal, vi.fn(), async () => false)).rejects.toThrow(/changed/);
-    expect(await downloads.status(new Map([[theme, [file]]]))).toEqual([]);
+    expect(await downloads.status(new Map([[theme, [file]]]))).toEqual([
+      { digest: theme, bytes: 0, saved: false, complete: false, total: 1000 }
+    ]);
     expect((await downloads.protectedFiles()).size).toBe(0);
   });
 });

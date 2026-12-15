@@ -57,6 +57,8 @@
   }
   .welcome-finder .finder-log {
     flex: 1;
+    /* Only a carousel of recommended designs scrolls sideways, within itself: the conversation never does. */
+    overflow-x: hidden;
   }
   /* A log with turns is a Tab stop. The editor draws its ring on the body around the log (Chat.css), which the finder has
      none of, so it is drawn on the log itself, inside, with the edge fade off while it shows so the ring stays whole. */
@@ -75,12 +77,6 @@
   }
   .welcome-finder .chat-empty-head {
     padding: 0 10px;
-  }
-  /* With the box under it, what the finder does, the starters and the box they fill read as one group at the log's foot:
-     the heading left at the top would part the explanation from its examples by the column's whole height, and three
-     starters stranded at the top over an empty column read as a page, not a conversation. */
-  .welcome-finder .finder-empty.composing {
-    justify-content: flex-end;
   }
   /* Under a conversation, what sets a model up takes the composer's place. */
   .welcome-finder > .finder-connect {
@@ -122,66 +118,256 @@
   }
   /* Plumbing, not the answer: in the quiet ink, as the editor chat sets its model line, and its toggle flush with the
      card's edge. */
+  /* After the recommended designs' actions, a little more room, so the model's line never reads as part of a card. */
+  .finder-recs + .finder-turn-foot {
+    margin-top: 8px;
+  }
   .finder-turn-foot :is(.turn-handled, .steps-earlier) {
     color: var(--text-3);
   }
   .finder-turn-foot .steps-earlier {
     margin-inline: 0 -4px;
   }
-  /* The designs an answer recommends, best first (#5340): one card under another, each the gallery's card (its cover,
-     name and theme, DesignGallery.css) with the style recommended, why it fits and its two actions under its picture. */
-  .finder-rec-list {
+  /* The designs an answer recommends, best first (#5340): the gallery's own cards (DesignGallery.css), their picture the
+     card's face with no box of their own, held together in a quiet tray (one surface step up from the conversation,
+     edged in a hairline), so the answer above, the designs and the turn's foot below are told apart at a glance. More
+     than one is a carousel the tray's width: a bar saying where the design in view stands, with the previous and next
+     buttons, over a track that shows one design at a time and the next one's picture at its edge, snapped to each
+     design as a trackpad swipes or a mouse flicks it, and sliding out to the tray's own edges as it moves. */
+  .finder-recs {
+    --tray: var(--panel);
+    --tray-pad: 12px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin: 0;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 4px;
+    padding: 10px var(--tray-pad) var(--tray-pad);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--tray);
+  }
+  /* In dark the finder is on --panel already: the tray steps up to the next surface, as it does in light. */
+  :where(:root[data-appearance='dark']) .finder-recs {
+    --tray: var(--panel-2);
+    border-color: var(--border-strong);
+  }
+  /* Lying over the pane in a narrow window, the light finder takes --panel itself (Welcome.css): the tray steps up to
+     the raised face, so it still stands a step above the conversation. */
+  @media (max-width: 1199.98px) {
+    :where(:root:not([data-appearance='dark'])) .welcome-finder .finder-recs {
+      --tray: var(--raised);
+    }
+  }
+  .finder-rec-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding-inline: 2px 0;
+  }
+  .finder-rec-rank {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .finder-rec-count {
+    flex: none;
+    font-size: 12px;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  .finder-rec-steps {
+    flex: none;
+    display: flex;
+    gap: 4px;
+  }
+  /* Controls in the house's shape (tokens.css), edged in the control's 3:1 border so they read as buttons in either
+     appearance, and drawn unavailable, not faded, where there is no further to go. */
+  .finder-rec-step {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
     padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    transition:
+      background 120ms,
+      border-color 120ms;
+  }
+  .finder-rec-step > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .finder-rec-step:dir(rtl) > svg {
+    scale: -1 1;
+  }
+  /* Hover is told by the face alone: the edge stays the control's 3:1 one, which --border-strong, a divider's, isn't. */
+  .finder-rec-step:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--hover);
+  }
+  /* At either end (kept focusable with aria-disabled so its tooltip still says what it is, Tooltip.tsx). */
+  .finder-rec-step:is(:disabled, [aria-disabled='true']) {
+    cursor: default;
+    border-color: var(--border-strong);
+    color: var(--disabled-ink);
+    background: var(--disabled-fill);
+  }
+  /* One card, or the carousel's track. Its 4px of room round the cards keeps a focus ring whole inside the scroller. */
+  .finder-rec-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: -4px;
+    padding: 4px;
     list-style: none;
+  }
+  /* A design and the next one's picture. The card is the answer's width less 38px (the section is its container, so the
+     track's own padding never changes it); the track runs on past the answer to the column's edge (the log's 14px end
+     padding, Chat.css), so the gap and the next picture's first 38px show there, cut by the tray's edge. It runs back
+     into the tray's start padding too, so a design moving away slides out to the tray's edge rather than being cut at
+     its words', and at rest the one before sits 4px behind that edge (the gap is the padding and 4px), its ring and
+     shadow with it. */
+  .finder-recs.is-carousel {
+    container-type: inline-size;
+  }
+  .is-carousel > .finder-rec-list {
+    --rec-gap: calc(var(--tray-pad) + 4px);
+    --rec-rest: calc(var(--rec-gap) + 26px);
+    --bleed: var(--tray-pad);
+    --bleed-start: var(--tray-pad);
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: calc(100cqi - var(--rec-rest));
+    column-gap: var(--rec-gap);
+    margin-inline: calc(-1 * var(--bleed-start)) calc(-1 * var(--bleed));
+    padding-inline-start: var(--bleed-start);
+    /* Room after the last, so it comes to rest where every other one does. */
+    padding-inline-end: calc(var(--bleed) + var(--rec-rest));
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--bleed-start) 4px;
+    scrollbar-width: none;
+  }
+  .is-carousel > .finder-rec-list::-webkit-scrollbar {
+    display: none;
+  }
+  /* Moved by its own easing, or dragged by a mouse, the track runs free: snapping waits for it to come to rest. */
+  .finder-rec-list.is-moving {
+    scroll-snap-type: none;
+  }
+  /* Dragged, the picture under the pointer holds still. */
+  .finder-rec-list.is-dragging {
+    scroll-snap-type: none;
+    cursor: grabbing;
+    user-select: none;
+  }
+  .finder-rec-list.is-dragging :is(.finder-rec-cover, .finder-rec) {
+    cursor: grabbing;
+  }
+  .finder-rec-list.is-dragging .kit-flick {
+    opacity: 0;
   }
   .finder-rec {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
     border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
-    overflow: hidden;
   }
-  /* The design's Home in a desktop screen's proportions, edge to edge, from its top: room kept for it before its picture
-     arrives, so the conversation doesn't move under the reader as it does. */
-  .finder-rec > .starter-art,
-  .finder-rec > .kit-cover-card {
-    aspect-ratio: 16 / 10;
-    height: auto;
+  /* The others in a carousel show their picture only: their words come in as they come into view, and a press on them
+     brings them there (with the arrow: the hand is a link's alone, primitives.css). */
+  .is-carousel .finder-rec > .finder-rec-copy {
+    transition: opacity 180ms ease-out;
+  }
+  /* Leaving, its words go quickly, so they are never seen beside the next design's as the pictures pass. */
+  .is-carousel .finder-rec:not(.is-current) > .finder-rec-copy {
+    opacity: 0;
+    pointer-events: none;
+    transition-duration: 90ms;
+  }
+  /* The picture, edge to edge in a desktop screen's proportions, from its top: the gallery card's face, its ring and
+     radius its own, and the whole of it the pointer's way to Preview. */
+  .finder-rec > .finder-rec-cover {
     flex: none;
   }
-  .finder-rec > .starter-art.cover {
-    padding: 0;
+  .finder-rec > .finder-rec-cover > :is(.starter-art, .kit-cover-card) {
+    width: 100%;
   }
-  .finder-rec > .starter-art.cover > .kit-cover {
-    height: 100%;
-    border-radius: 0;
-    box-shadow: none;
+  /* A style preview keeps the picture's frame, so it lines up with the covers beside it in a carousel and nothing moves
+     if the design's covers come in after it (#6522). The sheet is inset alike on every side: its words from the top,
+     its colours on its foot, the frame's spare height between them rather than above and below. Its name and line take
+     one line each, and its colours one row that narrows to fit (a catalogue style can have twelve), so they fit a
+     carousel's narrowest card; the name is said in full under the picture. */
+  .finder-rec > .finder-rec-cover > .starter-art.style-preview {
+    justify-content: flex-start;
+    padding: 20px;
   }
-  .finder-rec > .starter-art.cover > .kit-cover > img,
-  .finder-rec > .kit-cover-card > .kit-cover > img {
-    object-position: center top;
+  .finder-rec > .finder-rec-cover > .starter-art.style-preview > :is(.style-preview-heading, .style-preview-text) {
+    flex: none;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .finder-rec > .finder-rec-cover > .starter-art.style-preview > .style-preview-swatches {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    max-inline-size: 100%;
+    margin-top: auto;
+  }
+  .finder-rec > .finder-rec-cover > .starter-art.style-preview > .style-preview-swatches > i {
+    flex: 0 1 16px;
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 1;
   }
   .finder-rec > .finder-rec-copy {
-    gap: 4px;
+    flex: 1;
+    gap: 2px;
+    padding: 10px 2px 2px;
   }
   /* Focus given to the card itself (what it was on went) is said by a screen reader, not drawn. */
   .finder-rec:focus:not(:focus-visible) {
     outline: none;
   }
-  /* A card with no picture (still being read, or gone) has no edge above its words. */
-  .finder-rec-gone > .finder-rec-copy {
-    border-top: 0;
+  /* A design with nothing to press (gone, or still being read) is Tab's stop itself, drawn as one. */
+  .finder-rec-gone:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* A card with no picture yet (still being read) or any more (gone) keeps the picture's place. */
+  .finder-rec > .finder-rec-frame {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    height: auto;
+    border-radius: var(--r-md);
+    box-shadow: var(--picture-ring);
+    background: color-mix(in srgb, var(--tray), var(--text) 5%);
+    color: var(--text-3);
+  }
+  .finder-rec > .finder-rec-frame > svg {
+    width: 24px;
+    height: 24px;
   }
   .finder-rec-style {
     display: flex;
     align-items: center;
     gap: 8px;
+    margin-top: 2px;
     font-size: 12px;
     line-height: 18px;
     color: var(--text-2);
@@ -190,30 +376,80 @@
   .finder-rec-style-name {
     overflow-wrap: anywhere;
   }
+  /* Why it fits, four lines at most until asked for the rest, so a carousel's cards keep one height. */
   .finder-rec-why {
-    margin: 2px 0 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+    margin: 6px 0 0;
     font-size: 13px;
-    line-height: 1.45;
+    line-height: 19px;
     color: var(--text-2);
   }
+  .finder-rec-why.is-open {
+    display: block;
+    -webkit-line-clamp: none;
+  }
+  .finder-rec-more {
+    align-self: flex-start;
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  /* Looking and committing side by side under the words, pinned to the card's foot so every card's sit on one line:
+     Preview quiet, Start the weight of the pair with its arrow on, neither filled (Welcome's one fill is New project). */
   .finder-rec-actions {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 12px;
+  }
+  .finder-rec-actions > .btn {
+    height: 32px;
+  }
+  /* Faceless at rest, so its eye lines up with the words above it: its padding is its hover face's alone. */
+  .finder-rec-actions .finder-rec-preview {
+    margin-inline-start: -8px;
+    padding-inline: 8px 10px;
+  }
+  .finder-rec-actions .finder-rec-start {
+    justify-content: center;
     gap: 6px;
-    margin-top: 6px;
+    font-weight: 600;
   }
   .finder-rec-actions svg {
     width: 14px;
     height: 14px;
   }
+  .finder-rec-start > svg:dir(rtl) {
+    scale: -1 1;
+  }
   .finder-rec-copy > .np-download-blocked {
-    margin-top: 6px;
+    margin-top: 8px;
+  }
+  /* Said once for a set none of which is installed (RecommendedDesigns): a hint, quiet under the designs. */
+  .finder-rec-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
+  }
+  .finder-rec-note > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1.5px;
   }
   .finder-rec-status {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 4px 0 0;
+    margin: 8px 0 0;
     font-size: 12px;
     color: var(--text-3);
   }
@@ -221,6 +457,12 @@
     flex: none;
     width: 14px;
     height: 14px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .is-carousel .finder-rec > .finder-rec-copy,
+    .finder-rec-step {
+      transition: none;
+    }
   }
   /* A run that ended without an answer: why, in the quiet line a stopped turn takes. */
   .finder-ended {

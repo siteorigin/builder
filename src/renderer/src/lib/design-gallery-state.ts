@@ -171,11 +171,16 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // Keep an open preview in place if its theme is filtered out while the person is looking at it.
   const themes = useMemo(() => (local ? allThemes.filter((t) => !t.download) : allThemes), [allThemes, local]);
   const designs = useMemo(() => galleryDesigns(themes), [themes]);
+  // Every design the gallery offers, before On this computer narrows them. That toggle is one of the filters: like a
+  // kind of site or a theme it never takes the other controls or their choices away (#6388). Which controls there are,
+  // the kinds and themes they offer, and what a choice keeps are judged by these, so turning it on leaves every control
+  // where it was, under the pointer, and a theme chosen that has no design installed stays chosen and finds none.
+  const offeredDesigns = useMemo(() => (local ? galleryDesigns(allThemes) : designs), [local, allThemes, designs]);
   // The kinds of site that narrow the designs: the gallery's filters.
-  const types = useMemo(() => galleryFilterTypes(designs), [designs]);
-  const filterThemes = useMemo(() => galleryThemes(designs), [designs]);
+  const types = useMemo(() => galleryFilterTypes(offeredDesigns), [offeredDesigns]);
+  const filterThemes = useMemo(() => galleryThemes(offeredDesigns), [offeredDesigns]);
   // How the designs are laid out, and which controls have something to narrow (#5146).
-  const controls = useMemo(() => galleryControls(designs), [designs]);
+  const controls = useMemo(() => galleryControls(offeredDesigns), [offeredDesigns]);
   const [typed, setQuery] = useState('');
   const [chosenType, setType] = useState<SiteType | null>(null);
   const [chosenTheme, setTheme] = useState<string | null>(null);
@@ -339,6 +344,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     noneInstalled,
     themes,
     designs,
+    /** Every design on offer before On this computer narrows `designs`: the whole the gallery's count is part of. */
+    offeredDesigns,
     /** What the catalogue says of the designs: what they are sorted and marked New by (design-order.ts, #5149). */
     discovery,
     types,

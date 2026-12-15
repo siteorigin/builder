@@ -15,6 +15,7 @@ import { planComponentPackage } from '@engine/component-package';
 import { compactPropsSchema, propsJsonSchema } from '../../src/agent/propschema';
 import { catalogueIndex, propSchemaSummary } from '../../src/agent/context';
 import { planComponentInspection } from '../../src/agent/component-inspection';
+import { showProps } from './helpers/shown-props';
 
 const PHOTO = 'as_photo';
 function project(): ProjectState {
@@ -43,6 +44,7 @@ function placed(s: ProjectState, properties: Record<string, unknown>) {
   let st = made.state;
   for (const [prop, schema] of Object.entries(properties))
     st = applyOperations(st, [{ type: 'component.setPropSchema', definitionId, prop, schema: schema as Record<string, unknown> }]).state;
+  st = showProps(st, definitionId);
   const put = applyOperations(st, [{ type: 'node.insert', owner: home(st), parentId: null, definitionId }]);
   return { state: put.state, definitionId, nodeId: put.results[0].nodeId as string };
 }
@@ -751,7 +753,7 @@ describe('required values a placement already leaves empty (#748)', () => {
   it('reports a placement showing a default a hand edit left empty, and reads its field back from the problem’s key', () => {
     const s = project();
     const { state, nodeId, definitionId } = placed(s, { title: { type: 'string', label: 'Title', default: 'Hi' } });
-    const st = applyOperations(state, [
+    const added = applyOperations(state, [
       {
         type: 'component.setPropSchema',
         definitionId,
@@ -759,6 +761,7 @@ describe('required values a placement already leaves empty (#748)', () => {
         schema: { type: 'link', label: 'Address', default: 'https://example.com/', required: true }
       }
     ]).state;
+    const st = showProps(added, definitionId);
     expect(Object.hasOwn((st.pages[st.site.homePageId].nodes[nodeId] as InstanceNode).props, 'url')).toBe(false);
     expect(requiredProblems(st)).toEqual([]);
     const edited = structuredClone(st);

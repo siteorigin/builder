@@ -10,6 +10,7 @@
  * its description and size. All text is escaped: nothing an author writes is read as HTML.
  */
 import type { ProjectState } from '@shared/types';
+import { linkRuns } from '@shared/richtext';
 import { resolveRichText } from './index';
 
 type Link = { href: string; rel?: string };
@@ -50,15 +51,19 @@ export function absoluteHref(href: string, base: string, page: string): string {
 /** A run of text with its marks, links and line breaks; a run ending with a line break shows the empty line after it. */
 function inline(spans: Span[] | undefined, base: string, page: string): string {
   const list = Array.isArray(spans) ? spans : [];
-  const out = list.map((s) => {
+  const marked = (s: Span) => {
     let html = text(s.text).replace(/\n/g, '<br>');
     if (s.code) html = `<code>${html}</code>`;
     if (s.em) html = `<em>${html}</em>`;
     if (s.strong) html = `<strong>${html}</strong>`;
-    if (!s.link || typeof s.link.href !== 'string') return html;
+    return html;
+  };
+  const out = linkRuns(list).map(({ link, spans: run }) => {
+    const html = run.map(marked).join('');
+    if (!link || typeof link.href !== 'string') return html;
     // A relationship the author declared (sponsored, nofollow) goes with the link wherever it is read.
-    const rel = typeof s.link.rel === 'string' && s.link.rel ? ` rel="${attr(s.link.rel)}"` : '';
-    return `<a href="${attr(absoluteHref(s.link.href, base, page))}"${rel}>${html}</a>`;
+    const rel = typeof link.rel === 'string' && link.rel ? ` rel="${attr(link.rel)}"` : '';
+    return `<a href="${attr(absoluteHref(link.href, base, page))}"${rel}>${html}</a>`;
   });
   return out.join('') + (String(list.at(-1)?.text ?? '').endsWith('\n') ? '<br>' : '');
 }

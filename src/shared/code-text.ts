@@ -112,13 +112,13 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
 /** One tag of code markup: an opening tag (`<div …>`, `<SoLink … />`) or a closing one (`</div>`), where it starts and ends. */
-type MarkupTag = { at: number; end: number; name: string; text: string; closing: boolean; selfClosing: boolean };
+export type MarkupTag = { at: number; end: number; name: string; text: string; closing: boolean; selfClosing: boolean };
 
 /**
  * Every tag of a code component's source, in order, with comments left out; with `markupOnly`, also what its
  * `<script>` and `<style>` blocks hold, where text that looks like a tag is code or CSS.
  */
-function markupTags(source: string, markupOnly = false): MarkupTag[] {
+export function markupTags(source: string, markupOnly = false): MarkupTag[] {
   const out: MarkupTag[] = [];
   source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
   if (markupOnly)
@@ -202,6 +202,13 @@ export function codePartTags(source: string, partId: string): string[] {
     .map((t) => t.text);
 }
 
+/** The opening tags of the markup alone that are its part `partId` (see codePartTags), each with its name and where it starts. */
+export function codePartTagsAt(source: string, partId: string): Array<{ at: number; name: string; text: string }> {
+  return markupTags(source, true)
+    .filter((t) => isPartTag(t, partId))
+    .map(({ at, name, text }) => ({ at, name, text }));
+}
+
 /** Simple item labels the template actually passes to its images. Key by opening tag offset,
  * as soImageReads does, so one list's logo never describes another list's picture. */
 export function itemImageLabels(source: string): Map<number, string> {
@@ -248,6 +255,24 @@ function eitherParts(tag: MarkupTag, parts: readonly string[]): Set<string> {
 }
 
 /**
+ * Where the element opened by `tags[i]` (markupTags with `markupOnly`) closes: the closing tag that balances it, counting
+ * the same name opened inside it. Undefined for a closing tag, and for an element that holds nothing.
+ */
+export function closeOf(tags: readonly MarkupTag[], i: number): number | undefined {
+  const tag = tags[i];
+  if (tag.closing || tag.selfClosing || VOID_TAGS.has(tag.name)) return undefined;
+  let depth = 1;
+  for (let j = i + 1; j < tags.length; j++) {
+    const t = tags[j];
+    if (t.name !== tag.name) continue;
+    if (t.closing) depth--;
+    else if (!t.selfClosing) depth++;
+    if (depth === 0) return t.at;
+  }
+  return undefined;
+}
+
+/**
  * The other parts a code component's source shows inside its part `partId` (#4934): a part whose tag opens within one
  * of the part's own elements, as written, at any depth. A Split hero's Actions holds its Primary and Secondary button.
  * `only` says every tag of the part is inside, so what the part shows is all shown there. A tag that may be either of
@@ -258,19 +283,8 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
   const tags = markupTags(source, true);
   const ranges: Array<[number, number]> = [];
   tags.forEach((tag, i) => {
-    if (!isPartTag(tag, partId) || tag.selfClosing || VOID_TAGS.has(tag.name)) return;
-    // Where the element closes: the closing tag that balances it, counting the same name opened inside it.
-    let depth = 1;
-    for (let j = i + 1; j < tags.length; j++) {
-      const t = tags[j];
-      if (t.name !== tag.name) continue;
-      if (t.closing) depth--;
-      else if (!t.selfClosing) depth++;
-      if (depth === 0) {
-        ranges.push([tag.end, t.at]);
-        return;
-      }
-    }
+    const close = isPartTag(tag, partId) ? closeOf(tags, i) : undefined;
+    if (close !== undefined) ranges.push([tag.end, close]);
   });
   if (!ranges.length) return [];
   /** Parts with a tag surely theirs inside, in the order they are written; parts with a tag elsewhere or in doubt. */
@@ -289,6 +303,215 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
     }
   }
   return inside.map((part) => ({ part, only: !elsewhere.has(part) }));
+}
+
+/** A name a code component's source gives a value, over the stretch of it that can read the name, and whether that value comes from the list, and by way of a snippet's parameter (`given`). */
+type SourceName = { name: string; from: number; to: number; block?: SourceBlock; traced: boolean; given?: boolean };
+/** An `{#each}` or `{#snippet}`, from just past its opening to its close; `params` is a snippet's, in order. `row`: drawn for one item; `takes`: a snippet that shows the items it is handed. */
+type SourceBlock = { from: number; to: number; snippet?: string; params: SourceName[]; row: boolean; takes?: boolean };
+
+const IDENT = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
+
+/** Where the value of a script declaration ends: its `;`, or the line before the next declaration. */
+function valueEnd(script: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < script.length; i++) {
+    const c = script[i];
+    if (c === '{') i = expressionEnd(script, i) - 1;
+    else if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < script.length && script[i] !== c; i++) if (script[i] === '\\') i++;
+    } else if (c === '/' && script[i + 1] === '/') {
+      const eol = script.indexOf('\n', i);
+      i = (eol < 0 ? script.length : eol) - 1;
+    } else if (c === '/' && script[i + 1] === '*') {
+      const close = script.indexOf('*/', i + 2);
+      i = close < 0 ? script.length : close + 1;
+    } else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth <= 0 && (c === ';' || (c === '\n' && /^\s*(?:const|let|var|function|import|export)\b/.test(script.slice(i, i + 200)))))
+      return i;
+  }
+  return script.length;
+}
+
+/** What is between the commas of a call's arguments or a snippet's parameters, in order. */
+function commaParts(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [...out, text.slice(start)];
+}
+
+/**
+ * Whether a code component's part shows the items of its list property `list`, read from its source (#6428): for a
+ * list that fills itself from a collection, whose parts name no list of their own (`PartDef.list`). The items are
+ * followed from the property through the values the script makes of it (`const entries = $derived(items.filter(…))`),
+ * `{#each entries as item}`, `{@const}`, and the snippets they are handed to (`{@render card(item)}`). A part shows
+ * them when one of its elements reads a field of one (`{item.title}`), or is drawn inside a block given one (a card's
+ * “Read more”). A section's own heading, and the buttons it makes from the items (its categories, say), show none.
+ */
+export function codePartShowsList(source: string, partId: string, list: string, fields: readonly string[]): boolean {
+  const tags = markupTags(source, true);
+  if (!tags.some((t) => isPartTag(t, partId))) return false;
+  const blank = (s: string) => ' '.repeat(s.length);
+  const markup = source
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi, (all: string) => blank(all));
+  const names: SourceName[] = [{ name: list, from: -1, to: source.length, traced: true }];
+  /** Each name's value, as written, and where it is read: traced once it mentions a traced name. */
+  const values: Array<{ to: SourceName; text: string; at: number }> = [];
+  for (const [, , script] of source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    // The list under another name (`items: rows = []`).
+    for (const m of script.matchAll(new RegExp(`(?<=[{,]\\s*)${list.replace(/\$/g, '\\$')}\\s*:\\s*([A-Za-z_$][\\w$]*)(?=\\s*[=,}])`, 'g')))
+      names.push({ name: m[1], from: -1, to: source.length, traced: true });
+    for (const m of script.matchAll(
+      /(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:(?!\n\s*(?:const|let|var|function|import|export)\b)[^=;])+)?=(?![=>])/g
+    )) {
+      const start = m.index + m[0].length;
+      const to = { name: m[1], from: -1, to: source.length, traced: false };
+      names.push(to);
+      values.push({ to, text: script.slice(start, valueEnd(script, start)), at: -1 });
+    }
+  }
+  const blocks: SourceBlock[] = [];
+  const renders: Array<{ at: number; name: string; args: string[] }> = [];
+  const open: SourceBlock[] = [];
+  /** Where an item is read: each a field of one, or a snippet that reads one handed it. */
+  const reads: Array<{ at: number; of: SourceName }> = [];
+  const takesField = (taken: string) => commaParts(taken).some((f) => fields.includes(/^\s*([\w$]*)/.exec(f)![1]));
+  for (const m of markup.matchAll(/\{\s*(#each|#snippet|\/each|\/snippet|@const|@render)(?![\w$])/g)) {
+    const end = expressionEnd(markup, m.index);
+    const inner = markup.slice(m.index + m[0].length, end - 1).trim();
+    const bind = (name: string, block: SourceBlock | undefined, from: number): SourceName => {
+      const to = { name, from, to: block?.to ?? source.length, ...(block ? { block } : {}), traced: false };
+      names.push(to);
+      return to;
+    };
+    if (m[1][0] === '/') {
+      const block = open.pop();
+      if (block) for (const x of [block, ...names.filter((n) => n.block === block)]) x.to = m.index;
+    } else if (m[1] === '#each' || m[1] === '#snippet') {
+      const block: SourceBlock = { from: end, to: source.length, params: [], row: false };
+      const each = m[1] === '#each' ? /^([\s\S]+?)\s+as\s+([\s\S]+)$/.exec(inner) : null;
+      const snippet = m[1] === '#snippet' ? /^([A-Za-z_$][\w$]*)\s*(?:<[^(]*>)?\(([\s\S]*)\)$/.exec(inner) : null;
+      blocks.push(block);
+      open.push(block);
+      if (each) {
+        // Taken apart (`as { title, image }`), its names are the item's fields.
+        const taken = each[2].startsWith('{') ? each[2].slice(1, expressionEnd(each[2], 0) - 1) : undefined;
+        const name = /^[A-Za-z_$][\w$]*/.exec(each[2])?.[0];
+        const to = bind(name ?? '', block, end);
+        values.push({ to, text: each[1], at: m.index });
+        if (taken !== undefined && takesField(taken)) reads.push({ at: end, of: to });
+      } else if (snippet) {
+        block.snippet = snippet[1];
+        block.params = commaParts(snippet[2]).map((p) => bind(/^\s*([A-Za-z_$][\w$]*)/.exec(p)?.[1] ?? '', block, end));
+      }
+    } else if (m[1] === '@const') {
+      const made = /^([A-Za-z_$][\w$]*|\{[^}]*\})\s*(?::[^=;]+)?=([\s\S]*)$/.exec(inner);
+      if (made) {
+        const to = bind(made[1], open.at(-1), end);
+        values.push({ to, text: made[2], at: m.index });
+        if (made[1][0] === '{' && takesField(made[1].slice(1, -1))) reads.push({ at: end, of: to });
+      }
+    } else {
+      const call = /^([A-Za-z_$][\w$]*)\s*(?:\?\.)?\(([\s\S]*)\)$/.exec(inner);
+      if (call) renders.push({ at: m.index, name: call[1], args: commaParts(call[2]) });
+    }
+  }
+  /** What `name` is at a place in the source: the nearest one around it. */
+  const byName = new Map<string, SourceName[]>();
+  for (const n of names) byName.set(n.name, [...(byName.get(n.name) ?? []), n]);
+  const named = (name: string, at: number): SourceName | undefined =>
+    byName
+      .get(name)
+      ?.filter((n) => at >= n.from && at < n.to)
+      .sort((a, b) => b.from - a.from || Number(b.traced) - Number(a.traced))[0];
+  const tracedIn = (text: string, at: number): SourceName | undefined => {
+    for (const [word] of text.matchAll(IDENT)) {
+      const n = named(word, at);
+      if (n?.traced) return n;
+    }
+    return undefined;
+  };
+  for (let more = true; more;) {
+    more = false;
+    const trace = (n: SourceName | undefined, given: boolean | undefined) => {
+      if (n && !n.traced) more = n.traced = true;
+      if (n && given) n.given = true;
+    };
+    // Made into something else (`entries.map((e) => e.category)`), they are its labels; an item spread, or given its ID, is still one.
+    for (const v of values)
+      if (
+        !v.to.traced &&
+        (!/\.(?:map|flatMap)\s*\(/.test(v.text) || /\{\s*\.\.\.|[{,]\s*id\s*(?:[,}]|:\s*[\w$]+\.id\b)/.test(v.text)) &&
+        tracedIn(v.text, v.at)
+      )
+        trace(v.to, tracedIn(v.text, v.at)!.given);
+    for (const r of renders)
+      r.args.forEach((arg, i) => {
+        if (tracedIn(arg, r.at)) for (const b of blocks) if (b.snippet === r.name) trace(b.params[i], true);
+      });
+  }
+  const field = new RegExp(
+    `(?<![\\w$.])([A-Za-z_$][\\w$]*)(?:\\[[^\\]]*\\])?(?:\\??\\.(?:${fields.join('|')})(?![\\w$])|(?:\\?\\.)?\\[\\s*(['"])(?:${fields.join('|')})\\2\\s*\\])`,
+    'g'
+  );
+  // Read in an expression alone: the same words in plain text are only words.
+  for (let i = fields.length ? markup.indexOf('{') : -1; i >= 0;) {
+    const end = expressionEnd(markup, i);
+    for (const m of markup.slice(i, end).matchAll(field)) {
+      const of = named(m[1], i + m.index);
+      if (of?.traced) reads.push({ at: i + m.index, of });
+    }
+    i = markup.indexOf('{', end);
+  }
+  // A block drawn for an item: one that reads the item it is given, or hands it to a snippet that does.
+  const handed = new Set<unknown>();
+  for (let more = true; more;) {
+    more = false;
+    for (const b of blocks) {
+      const inside = reads.filter((r) => r.of.traced && r.at >= b.from && r.at <= b.to);
+      if (!b.row && inside.some((r) => r.of.block === b)) more = b.row = true;
+      if (!b.takes && b.snippet && inside.some((r) => r.of.given)) more = b.takes = true;
+    }
+    for (const r of renders) {
+      if (handed.has(r) || !blocks.some((b) => b.takes && b.snippet === r.name)) continue;
+      const given = r.args.flatMap((arg) => tracedIn(arg, r.at) ?? []);
+      if (!given.length) continue;
+      handed.add(r);
+      more = true;
+      for (const of of given) reads.push({ at: r.at, of });
+    }
+  }
+  // Where the markup shows items: each read, and each snippet drawn that shows some of its own accord (`{@render list()}`).
+  // One that shows what it is handed shows them only where it is handed one, which is a read already.
+  const shown = new Set(reads.filter((r) => r.of.traced).map((r) => r.at));
+  const ownAccord = new Set(reads.filter((r) => r.of.traced && !r.of.given).map((r) => r.at));
+  for (let size = -1; size !== ownAccord.size;) {
+    size = ownAccord.size;
+    for (const r of renders)
+      if (blocks.some((b) => b.snippet === r.name && [...ownAccord].some((at) => at >= b.from && at < b.to))) {
+        shown.add(r.at);
+        ownAccord.add(r.at);
+      }
+  }
+  return tags.some(
+    (tag, i) =>
+      isPartTag(tag, partId) &&
+      ([...shown].some((at) => at >= tag.at && at < (closeOf(tags, i) ?? tag.end)) ||
+        blocks.some((b) => b.row && tag.at >= b.from && tag.at < b.to))
+  );
 }
 
 /**

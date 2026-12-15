@@ -1,6 +1,7 @@
 /** Components and library images from Chat, driven through the scripted agent harness (helpers/agent-harness.ts). */
-import { describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AiEvent, type ChatContext } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
@@ -19,12 +20,14 @@ import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { validateState } from '@pipeline/validate';
 import { managedStarter } from './fixtures/agent-designs';
-import { GRID_REBUILD, HERO_REBUILD } from './fixtures/rebuild-designs';
-import { catalogueComponent } from '@catalogue/index';
-import { rebuildRefusal } from '@shared/theme-rebuild';
+import { GRID_REBUILD, HERO_REBUILD, SPLIT_REBUILD } from './fixtures/rebuild-designs';
+import { loadReleaseAs, writeReviewedRelease } from './fixtures/reviewed-release';
+import { restorePacks } from './fixtures/packs';
+import { catalogueComponent, listThemes, registerPacks } from '@catalogue/index';
+import { rebuildRefusal } from '@engine/theme-rebuild';
 import { installComponent } from '@engine/install';
 import { versionsOf } from '@shared/component-lineage';
-import { setup, call, calls, finish, type Turn, type SetupOptions, useTempDirs } from './helpers/agent-harness';
+import { setup, call, calls, dirs, finish, type Turn, type SetupOptions, useTempDirs } from './helpers/agent-harness';
 
 useTempDirs();
 
@@ -2563,6 +2566,83 @@ describe('Make it my own (#3478)', () => {
       expect(made(session.state, source.id)).toEqual([]);
     });
   }
+
+  describe('a section of a theme other than Foundation (#6330)', () => {
+    afterEach(() => restorePacks());
+    /** A project on Broadsheet as installed, its own split hero placed on Home. */
+    const onBroadsheet = async (declared?: 'reviewed'): Promise<(s: ProjectState) => void> => {
+      const root = mkdtempSync(join(tmpdir(), 'so-agent-broadsheet-'));
+      dirs.push(root);
+      const pack = await loadReleaseAs(writeReviewedRelease(root, { declared }).dir);
+      registerPacks([...listThemes(), pack]);
+      const blank = createStarterState('blank', 'Broadsheet', false);
+      const { state } = applyOperations(applyOperations(blank, [{ type: 'theme.apply', themeId: 'broadsheet' }]).state, [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: blank.site.homePageId },
+          componentId: 'hero.split',
+          props: { heading: 'The ferry’s last winter' }
+        }
+      ]);
+      return (s) => void Object.assign(s, state);
+    };
+
+    it('is rebuilt from its own release’s code with the change asked for, its placement and the original as they were', async () => {
+      const prepare = await onBroadsheet('reviewed');
+      const preview = shows();
+      let request: CanonicalModelRequest | undefined;
+      const env = await setup(
+        [
+          (req) => {
+            request = req;
+            return [call('u1', 'upsert_managed_component', SPLIT_REBUILD)];
+          },
+          () => finish('Built “Split hero, picture first” from the original.')
+        ],
+        { codeEnabled: false, inspectComponent: preview.inspect, prepare }
+      );
+      const { session } = env;
+      const source = session.state.components['broadsheet.hero.split'];
+      const before = JSON.stringify([session.state.pages, source]);
+      expect(before).toContain('"broadsheet.hero.split"');
+      const { result } = await env.run('Put the picture first', rebuildContext(source));
+      expect(result?.status, result?.summary).toBe('completed');
+      // The model is given Broadsheet's markup, not Foundation's section of the same ID.
+      expect(request!.system).toContain('hero__plate');
+      expect(request!.system).toContain('What the river keeps');
+      const [def] = made(session.state, source.id);
+      expect(def).toMatchObject({
+        kind: 'managed',
+        owner: 'project',
+        provenance: { createdBy: 'ai', forkedFrom: 'broadsheet.hero.split' }
+      });
+      expect(def.properties.heading.default).toBe(source.properties.heading.default);
+      expect(def.tree!.nodes.inner).toMatchObject({ children: ['figure', 'copy'] });
+      expect(validateState(session.state).filter((d) => d.severity === 'error')).toEqual([]);
+      expect(preview.asked).toEqual([
+        { definitionId: def.id, width: 390 },
+        { definitionId: def.id, width: 1280 }
+      ]);
+      expect(JSON.stringify([session.state.pages, session.state.components[source.id]])).toBe(before);
+    });
+
+    it('is refused before any model is asked while its theme says nothing of it', async () => {
+      const prepare = await onBroadsheet();
+      const env = await setup([() => finish('Built it.')], { codeEnabled: false, inspectComponent: shows().inspect, prepare });
+      const source = env.session.state.components['broadsheet.hero.split'];
+      const sent = await env.orch.send('Put the picture first', {
+        pageId: env.session.state.site.homePageId,
+        pageTitle: 'Home',
+        selection: null,
+        selectionLabel: null,
+        viewport: 1280,
+        ...rebuildContext(source)
+      });
+      expect(JSON.stringify(sent)).toContain('hasn’t been checked');
+      expect(env.adapter.requests).toEqual([]);
+      expect(made(env.session.state, source.id)).toEqual([]);
+    });
+  });
 
   it('sends what the preview finds back to the model, and keeps the fix once both widths show it', async () => {
     // Too wide on a phone for as long as the stored design is the one first built: only a changed design passes.

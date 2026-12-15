@@ -1241,6 +1241,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   const NOTICE = '[data-so-shop-samples]';
   const STORE_BUTTON = '[data-so-shopify-settings]';
+  const VIEW_BUTTON = '[data-so-shop-view]';
 
   it('says on each section that its products are samples while the site has no store (#4224)', async () => {
     const grid = await open('grid', {}, () => null, { script: editor });
@@ -1252,8 +1253,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         expect(await page.locator(NOTICE).innerText()).toBe(
           'These are sample products. Visitors will see none until a Shopify store is connected in Site settings > Shopify store.'
         );
-        // A page opened on its own has no editor to open Site settings in.
+        // A page opened on its own has no editor to open Site settings in, nor to show the shop as visitors see it.
         expect(await page.locator(STORE_BUTTON).count()).toBe(0);
+        expect(await page.locator(VIEW_BUTTON).count()).toBe(0);
       }
     } finally {
       await grid.page.close();
@@ -1377,6 +1379,18 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         const before = (await sent()).length;
         await button.click();
         await expect.poll(async () => (await sent()).slice(before), { message: to, timeout: WAIT }).toContain('openShopifySettings');
+        expect((await sent()).slice(before), to).not.toContain('select');
+      }
+      // Its way to what visitors see without a store (#6474), in Edit and Preview alike, selects nothing either.
+      const views = (): Promise<unknown[]> => page.evaluate(`window.sent.filter((m) => m.type === 'shopView').map((m) => m.payload.view)`);
+      for (const to of ['edit', 'preview'] as const) {
+        await mode(to);
+        const button = frame.locator(VIEW_BUTTON);
+        expect(await button.innerText()).toBe('Show what visitors see');
+        const before = (await sent()).length;
+        const asked = (await views()).length;
+        await button.click();
+        await expect.poll(async () => (await views()).slice(asked), { message: to, timeout: WAIT }).toEqual(['visitors']);
         expect((await sent()).slice(before), to).not.toContain('select');
       }
       // A double-click on it starts no edit of the page's text.

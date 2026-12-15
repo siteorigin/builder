@@ -34,6 +34,7 @@ import { shownWhenProblems } from '@shared/shown-when';
 import { propRuleProblems } from '@shared/prop-rules';
 import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
+import { rebuildReviewProblems } from '@engine/rebuild-review';
 import { handlesProblems, partVariablesProblems } from '@shared/part-variables';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
@@ -195,14 +196,16 @@ const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
  * (docs/themes.md, "What a section declares about its code"): the copy a live session's Copy Editor may change
  * (`copyFields`), what the Markdown copies read (`outline`), when its marked text shows for Find and Replace and
  * Project health (`shownWhen`), and how it paints its text and which of its pictures sit in a clipping frame for the
- * element contrast check and Zoom image (`paint`, `clippedPictures`). A new declaration adds its check here.
+ * element contrast check and Zoom image (`paint`, `clippedPictures`), and whether Make it my own can rebuild it
+ * (`rebuildReview`). A new declaration adds its check here.
  */
 const SECTION_DECLARATIONS: ReadonlyArray<(def: ComponentDefinition) => string[]> = [
   copyFieldsProblems,
   outlineProblems,
   shownWhenProblems,
   paintProblems,
-  clippedPicturesProblems
+  clippedPicturesProblems,
+  rebuildReviewProblems
 ];
 
 function checkTree(def: ComponentDefinition) {
@@ -818,7 +821,7 @@ async function plain(abs: string, kind: 'dir' | 'file'): Promise<Stats> {
 
 /**
  * Where loadPackDir runs its checks of a release's bytes (verify.ts): on the app's task threads once the main process
- * names them at launch (index.ts), and otherwise in this thread, as tests and scripts run it.
+ * names them at launch (app/themes.ts), and otherwise in this thread, as tests and scripts run it.
  */
 export interface PackThreads {
   run: ThreadPool['run'];

@@ -16,6 +16,8 @@ import {
   DRAFTS_JS,
   HISTORY_SCROLL_JS,
   imageSvelte,
+  NEW_VERSION_FILE,
+  NEW_VERSION_JS,
   PAGE_CHANGES_FILE,
   PAGE_CHANGES_JS,
   PAGE_TRANSITION_FILE,
@@ -393,6 +395,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
+  // A page a visitor moves to loads again once a newer build is published (#6452), on the published website alone.
+  if (!opts.instrument) put(`${RUNTIME_DIR}/${NEW_VERSION_FILE}`, () => NEW_VERSION_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.
   if (!opts.instrument && tellsPageChanges(state.site)) put(`${RUNTIME_DIR}/${PAGE_CHANGES_FILE}`, () => PAGE_CHANGES_JS);
   if (crossFadesPages(state, opts)) put(`${RUNTIME_DIR}/${PAGE_TRANSITION_FILE}`, () => PAGE_TRANSITION_JS);
@@ -411,9 +415,9 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   if (usesBrowse(state)) {
     put(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`, () => browseJs());
     put(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`, () => BROWSE_SVELTE);
-    const indexes = browsingCollections(state);
-    if (indexes.length) put(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`, () => BROWSE_ADDRESS_JS);
-    for (const id of indexes) put(`${RUNTIME_DIR}/${browseIndexFile(id)}`, () => file(`browse:${id}`, (s) => generateBrowseIndex(s, id)));
+    put(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`, () => BROWSE_ADDRESS_JS);
+    for (const id of browsingCollections(state))
+      put(`${RUNTIME_DIR}/${browseIndexFile(id)}`, () => file(`browse:${id}`, (s) => generateBrowseIndex(s, id)));
   }
   // The video player, while a component of the site shows a video; also written ahead of what imports it. Like
   // search, whether the site shows one decides only which files exist, and the files themselves read nothing else.
@@ -622,7 +626,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
-  for (const { from, to, page, entry, query, hash, temporary } of redirectPages(state)) {
+  for (const { from, to, page, entry, asset, query, hash, temporary } of redirectPages(state)) {
     // What the redirect itself says goes into each key: the tracked state is not read for it.
     const rule = { query, hash, temporary };
     const said = redirectSaid({ query, hash, temporary });
@@ -642,12 +646,14 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
         )
       );
     }
-    // A page of a collection's archive, at an address that never moves: the address is in the key.
+    // A page of a collection's archive, at an address that never moves, or a document's file: the address is in the key.
     else
       routeModule(
         redirectFile(from),
         file(`redirect:to:${said}${from}:${to}`, (s) =>
-          isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule)
+          isExternalRedirect(to)
+            ? generateExternalRedirect(s, from, to)
+            : generateRedirect(s, from, { route: to, ...(asset ? { file: true as const } : {}) }, rule)
         )
       );
   }

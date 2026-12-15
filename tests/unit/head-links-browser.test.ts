@@ -15,6 +15,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
+import { IDLE_STATE } from './helpers/app-state';
 
 const ORIGIN = 'https://quay.test';
 const ROOT = '/archive/paper.edition_1';
@@ -25,7 +26,7 @@ const ABOUT = `${ROOT}/about/`;
 const paths = (base: string) =>
   `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => base + "/" + p;`;
 const STUBS: Record<string, string> = {
-  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://quay.test/archive/paper.edition_1/") };',
+  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://quay.test/archive/paper.edition_1/") }; ' + IDLE_STATE,
   '\0$app/navigation':
     'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}'
 };

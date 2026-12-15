@@ -207,7 +207,7 @@ await chooseMenu(app, ['Help', 'Report a Problem…']);
 await eventually(async () =>
   assert.deepEqual(
     (await desktopIntents(app, reportMark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
-    ['https://github.com/siteorigin/builder/issues/new'],
+    ['https://github.com/siteorigin/studio/issues/new'],
     'the issue form opens in the browser'
   )
 );

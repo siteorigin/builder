@@ -205,7 +205,7 @@ describe('contact form service settings', () => {
   });
 
   it('shows every setting when the settings cannot be sorted by service', () => {
-    expect(formServiceSetup(contactForm, { provider: 'mailchimp' })).toBeUndefined();
+    expect(formServiceSetup(contactForm, { provider: 'carrierpigeon' })).toBeUndefined();
     expect(formServiceSetup(contactForm, { provider: { $prop: 'service' } })).toBeUndefined();
     const { accessKey: _, ...rest } = contactForm.properties;
     expect(formServiceSetup({ ...contactForm, properties: rest }, {})).toBeUndefined();
@@ -336,12 +336,12 @@ describe('contact form service settings', () => {
     expect(unconnected(s)).toEqual([expect.stringContaining(FORM_SERVICES.netlify.missing)]);
     node.props.formName = null;
     expect(unconnected(s)).toEqual([]);
-    node.props.provider = 'mailchimp';
+    node.props.provider = 'carrierpigeon';
     expect(unconnected(s)).toEqual([expect.stringContaining('Choose a form service')]);
     // A page has nothing to bind to: the form is exported with the default service, which still needs its endpoint.
     node.props.provider = { $prop: 'service' };
     expect(unconnected(s)).toEqual([expect.stringContaining(FORM_SERVICES.endpoint.invalid!)]);
-    expect(formConnectionProblem(contactForm, { provider: 'mailchimp' })).toMatch(/Choose a form service/);
+    expect(formConnectionProblem(contactForm, { provider: 'carrierpigeon' })).toMatch(/Choose a form service/);
   });
 
   describe('the site’s own API endpoints (#1879)', () => {

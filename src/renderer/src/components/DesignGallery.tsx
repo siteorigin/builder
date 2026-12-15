@@ -41,10 +41,11 @@ import {
   X
 } from 'lucide-react';
 import type { SiteType } from '@catalogue/content';
-import { stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/kit-covers';
+import { coverVariation, stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import type { ProjectThemeNotice } from '@catalogue/theme-choices';
 import { useOffline } from '../lib/connection';
+import { useThemePictures } from '../lib/catalogue-previews';
 import { downloadBlockedText } from '../lib/catalogue-project';
 import {
   designInstalled,
@@ -62,6 +63,7 @@ import { GalleryFacet, GallerySearch } from './GalleryFinder';
 import type { DesignSort } from '../lib/design-order';
 import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
+import { useNearView } from '../lib/near-view';
 import { useI18n } from '../lib/i18n';
 import { DesignGrid, useDesignGrid } from './DesignGrid';
 import { DisclosureMark } from './Disclosure';
@@ -71,6 +73,7 @@ import {
   installedVariation,
   KitCoverCard,
   KitStage,
+  PreviewsNote,
   VariationNote,
   type ShownVariation
 } from './KitCoverPreview';
@@ -132,7 +135,7 @@ export function coversToShow(
  * `siteName`: the name being typed, which a drawn page's header shows (setup has one; browsing doesn't).
  */
 export function DesignPicture({
-  theme,
+  theme: listed,
   starter,
   variation,
   siteName = '',
@@ -170,12 +173,18 @@ export function DesignPicture({
   /** A design card previews the rest of the pictured page while hovered. */
   flick?: boolean;
 }) {
+  // The index lists a kit's opening covers, in its own style (#5877): its whole pages, which a card dwelt on swipes
+  // through, and its covers in another style are read once they are to be shown.
+  const own = listed.kits.find((k) => k.id === starter);
+  const dwelt = useDwell(!!flick);
+  const restyled = !!own && coverVariation(own.variation, variation) !== undefined && !hasCovers(own.coversIn(variation));
+  const { theme } = useThemePictures(listed, dwelt || restyled);
   const kit = theme.kits.find((k) => k.id === starter);
   if (stylePreview && kit && !hasCovers(kit.coversIn(variation))) {
     const styleId = variation || kit.variation;
-    const own = styleId ? theme.variations.find((v) => v.id === styleId) : undefined;
+    const drawnIn = styleId ? theme.variations.find((v) => v.id === styleId) : undefined;
     const style = shownVariation(theme, kit, variation ?? '') ?? { name: `${theme.name} default`, swatches: theme.swatches };
-    const type = own ? own.type : theme.type;
+    const type = drawnIn ? drawnIn.type : theme.type;
     // A style with nothing to show (a catalogue default that lists no colours) keeps the picture there was.
     if (style.swatches.length > 0 || type?.length) return <StylePreview name={style.name} swatches={style.swatches} type={type} />;
   }
@@ -206,6 +215,23 @@ export function DesignPicture({
   );
 }
 
+/** How long a pointer rests on a card before the list of its design's pictures is asked for: not one it just crosses. */
+const DWELL_MS = 120;
+
+/** Whether `on` has held for DWELL_MS. */
+function useDwell(on: boolean): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setHeld(true), DWELL_MS);
+    return () => {
+      clearTimeout(timer);
+      setHeld(false);
+    };
+  }, [on]);
+  return on && held;
+}
+
 /**
  * The covers a gallery card pictures `kit` by in style `variation` (DesignPicture's `anyStyle`, #5146): its own in that
  * style, else, for a catalogue theme, in the kit's own style when another was asked for, else in the first of its
@@ -228,6 +254,8 @@ export function DesignCard({
   starter,
   variation,
   lead,
+  stylePreview,
+  swipe = true,
   children,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -236,6 +264,10 @@ export function DesignCard({
   variation?: string;
   /** The page its picture shows rather than Home (DesignPicture). */
   lead?: string;
+  /** The design pictured in the style it would be made in, a style preview where it has no cover in it (DesignPicture). */
+  stylePreview?: boolean;
+  /** Its page swipes under the pointer: not where a press does something other than preview it (a carousel's next). */
+  swipe?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   useEffect(() => {
@@ -256,7 +288,15 @@ export function DesignCard({
       onPointerLeave={() => setHovered(false)}
       onPointerCancel={() => setHovered(false)}
     >
-      <DesignPicture theme={theme} starter={starter} variation={variation} lead={lead} anyStyle flick={hovered && !props.disabled} />
+      <DesignPicture
+        theme={theme}
+        starter={starter}
+        variation={variation}
+        lead={lead}
+        anyStyle
+        stylePreview={stylePreview}
+        flick={hovered && swipe && !props.disabled}
+      />
       {children}
     </button>
   );
@@ -354,7 +394,8 @@ export function CoverNew({ id }: { id: string }) {
  * (no design to show, the catalogue out of reach) the first way on its notice offers, Try again or a theme file, else
  * (its designs still loading) the gallery itself, which hands focus on as soon as it has somewhere to start, else
  * (loaded with no design, only themes without one) the host's way to start a blank site, marked `data-gallery-blank`
- * wherever the host puts it, so focus never rests on a gallery that draws no ring for it.
+ * wherever the host puts it (its dialog's footer, or beside the Themes title), so focus never rests on a gallery that
+ * draws no ring for it.
  */
 export function galleryStart(within: ParentNode | null | undefined): HTMLElement | null {
   return (
@@ -362,10 +403,18 @@ export function galleryStart(within: ParentNode | null | undefined): HTMLElement
     within?.querySelector<HTMLElement>('.np-gallery .design-card') ??
     within?.querySelector<HTMLElement>('.np-gallery .np-offline-actions button:not(:disabled)') ??
     within?.querySelector<HTMLElement>('.np-gallery[data-loading]') ??
-    within?.querySelector<HTMLElement>('[data-gallery-blank]:not(:disabled)') ??
+    // The host's button may sit outside the gallery's container: in New project's footer, or beside the Themes title.
+    blankStart(within) ??
     within?.querySelector<HTMLElement>('.np-gallery') ??
     null
   );
+}
+
+/** The host's way to start a blank site: inside `within`, else in the dialog or view around it. */
+function blankStart(within: ParentNode | null | undefined): HTMLElement | null {
+  const selector = '[data-gallery-blank]:not(:disabled)';
+  const host = within instanceof Element ? within.closest('.modal, .themes-view') : null;
+  return within?.querySelector<HTMLElement>(selector) ?? host?.querySelector<HTMLElement>(selector) ?? null;
 }
 
 /** Restore a gallery's focus, including a card outside the first rows drawn on the way back from its preview. */
@@ -433,7 +482,11 @@ export function focusGallery(
 const STYLE_PICS_MAX = 6;
 
 function DesignStyles({ design, id }: { design: Design; id: string }) {
-  const { theme, kit } = design;
+  // Its covers in each style are read as its card nears the screen (#5877): only a gallery of a few designs shows them.
+  const styled = useRef<HTMLSpanElement>(null);
+  const near = useNearView(styled, design.theme.previews !== undefined);
+  const { theme } = useThemePictures(design.theme, near === true);
+  const kit = theme.kits.find((k) => k.id === design.kit.id) ?? design.kit;
   const own = shownVariation(theme, kit, '');
   const styles = [
     { key: '', name: own?.name ?? `${theme.name} default`, swatches: own?.swatches ?? theme.swatches },
@@ -476,7 +529,7 @@ function DesignStyles({ design, id }: { design: Design; id: string }) {
   }, [shown.length]);
   const rest = fit < shown.length ? styles.length - fit : 0;
   return (
-    <span className="design-styles" id={id}>
+    <span ref={styled} className="design-styles" id={id}>
       <span className="design-styles-pics" aria-hidden="true" data-mode={pictured ? 'pics' : 'chips'} data-count={shown.length}>
         <span ref={lineRef} className="design-styles-line">
           {shown.map((v) => (
@@ -544,7 +597,7 @@ function GalleryNotice({
       <p className="np-notice np-none-installed" data-notice="none-installed">
         <Info aria-hidden="true" />
         <span role="status">Choose any design: its theme is downloaded when you create your site.</span>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={installing} onClick={onInstallFile}>
+        <button type="button" className="btn btn-sm" disabled={installing} onClick={onInstallFile}>
           <FileArchive aria-hidden="true" />
           Install theme from file…
         </button>
@@ -690,10 +743,8 @@ export function DesignGallery({
   installing,
   noneInstalled = false,
   onOpen,
-  onBlank,
-  onShowcase,
-  blankWith,
-  showcaseWith,
+  total,
+  blankOffered = false,
   searchRef,
   sort,
   fresh,
@@ -724,13 +775,10 @@ export function DesignGallery({
   /** No theme is installed yet: a theme file is offered whatever the catalogue says. */
   noneInstalled?: boolean;
   onOpen: (design: Design) => void;
-  /** Start from a blank site; absent when no theme can make one. */
-  onBlank?: () => void;
-  /** The development showcase; only in development runs, with an installed theme. */
-  onShowcase?: () => void;
-  /** The theme the blank site or showcase is made from instead of the one chosen, which its button names (#6175). */
-  blankWith?: string;
-  showcaseWith?: string;
+  /** How many designs are on offer before On this computer narrows `designs`: the whole its count is a part of. */
+  total?: number;
+  /** The host offers a blank site beside the gallery (marked `data-gallery-blank`): a gallery with no design says so. */
+  blankOffered?: boolean;
   searchRef: RefObject<HTMLInputElement | null>;
   /** The order `found` is in and the orders it can be put in, with a way to choose: absent, the designs aren't sorted here. */
   sort?: { value: DesignSort; options: readonly DesignSort[]; onChange: (sort: DesignSort) => void };
@@ -763,7 +811,6 @@ export function DesignGallery({
   if (notice && firstTotal === null && designs.length > 0) setFirstTotal(designs.length);
   if (!narrowed && firstTotal !== null && designs.length !== firstTotal) setNarrowed(true);
   const showcase = controls.layout === 'showcase';
-  const others = !!onBlank || !!onShowcase;
   // A sort is offered only where there is a grid to order and more than one way to order it: a showcase of a few is
   // read at a glance, in the order it is offered.
   const sorting = !showcase && !!sort && sort.options.length > 1;
@@ -788,20 +835,18 @@ export function DesignGallery({
     galleryStart(root.parentElement)?.focus({ preventScroll: true });
   }, [controls.search, found, notice, installing]);
   // How many designs are in sight, in words a sighted person can read too (the status below says it aloud).
-  const countShown = !!notice && designs.length > 0 && (filtered || !showcase);
+  // The whole is every design on offer, so On this computer reads as the other filters do (3 of 40), and a computer
+  // with none of them on it says 0 of 40 rather than that there are no designs.
+  const whole = Math.max(total ?? 0, designs.length);
+  const countShown = !!notice && whole > 0 && (filtered || !showcase);
   // What the status says aloud as it changes: the whole as well as the part, so a catalogue that grows while the same
   // designs are found is heard too. Seen, a part is said as "4 of 69", beside the whole's "69 designs", so it never takes
   // more room than the whole and moves the line; the count keeps the room of the longer of the two for this many.
-  const part = filtered && found.length !== designs.length;
-  const countText = part ? `${found.length} of ${designCount(designs.length)}` : designCount(found.length);
+  const part = filtered && found.length !== whole;
+  const countText = part ? `${found.length} of ${designCount(whole)}` : designCount(found.length);
   const countEl = (
-    <span
-      className="np-gallery-count"
-      aria-hidden="true"
-      data-most={designCount(designs.length)}
-      data-part={`${designs.length} of ${designs.length}`}
-    >
-      <span>{part ? `${found.length} of ${designs.length}` : designCount(designs.length)}</span>
+    <span className="np-gallery-count" aria-hidden="true" data-most={designCount(whole)} data-part={`${whole} of ${whole}`}>
+      <span>{part ? `${found.length} of ${whole}` : designCount(whole)}</span>
     </span>
   );
   // How many designs each choice of a filter leaves, the other filters and the search applied (galleryFacetCounts).
@@ -810,21 +855,6 @@ export function DesignGallery({
   const suggestions = useMemo(
     () => (controls.search ? galleryTagSuggestions(filterGallery(designs, { type, theme }), query) : []),
     [controls.search, designs, type, theme, query]
-  );
-  const otherStarts = others && (
-    <div className="np-other-starts">
-      {onBlank && (
-        // Outlined, as the Themes view's is: a way to start, not a filter, and plainly a button.
-        <button type="button" className="btn" data-gallery-blank onClick={onBlank}>
-          {blankWith ? `Start from a blank site with ${blankWith}` : 'Start from a blank site'}
-        </button>
-      )}
-      {onShowcase && (
-        <button type="button" className="btn btn-ghost" onClick={onShowcase}>
-          {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
-        </button>
-      )}
-    </div>
   );
   const kinds = controls.types && types.length > 0;
   // A choice that would leave no design is listed, and says so, but isn't chosen (the one chosen always can be).
@@ -869,114 +899,114 @@ export function DesignGallery({
       style={showcase ? ({ '--designs': Math.max(1, designs.length) } as CSSProperties) : undefined}
     >
       {/* The tools over the designs, together, so a host can keep them in sight while the designs scroll under them. The
-          first line finds: the words a person has in mind, the kind of site and the theme, then how many designs are in
-          sight and their order. Under it, once a kind or a theme narrows them, what does, each taken away on its own,
-          and Clear all. */}
+          ways to start that are no design are the host's, outside them: they start something, they narrow nothing. First
+          the line that finds: the words a person has in mind, the kind of site, the theme and On this computer. Under it,
+          once a kind or a theme narrows the designs, what does, each taken away on its own, and Clear all. Last, right
+          over the designs, how many are in sight at its start and their order at its end. */}
       <div className="np-gallery-tools">
-        {(controls.search || kinds || controls.themes || sorting || !!localFilter || countShown || others) && (
+        {(controls.search || kinds || controls.themes || !!localFilter) && (
           <div className="np-finder">
-            <div className="np-finder-find">
-              {controls.search && (
-                <GallerySearch
-                  query={query}
-                  onQuery={onQuery}
-                  suggestions={suggestions}
-                  placeholder="Try bakery, plumber or wedding"
-                  controls={`${uid}-designs`}
-                  searchRef={searchRef}
-                />
-              )}
-              {/* The kind of site and the theme, a pair that goes under the search together in the narrowest tools. */}
-              {(kinds || controls.themes) && (
-                <div className="np-finder-facets">
-                  {kinds && (
-                    <GalleryFacet
-                      className="np-kind-facet"
-                      label="Kind of site"
-                      value={type ?? ''}
-                      options={kindOptions}
-                      onChange={(v) => onType((v || null) as SiteType | null)}
-                      active={!!type}
-                      counted
-                    />
-                  )}
-                  {controls.themes && (
-                    <GalleryFacet
-                      className="np-theme-facet"
-                      label="Theme"
-                      value={theme ?? ''}
-                      options={themeOptions}
-                      onChange={(v) => onTheme(v || null)}
-                      active={!!theme}
-                      counted
-                      search={{ label: 'Find a theme', placeholder: 'Find a theme', empty: 'No theme by that name.' }}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-            {/* What scopes and orders the designs: On this computer at its start, the count and the order at its end, and
-                the starting points that are no design after them. It moves to a line of its own, whole, when the
-                finding group needs the room. */}
-            {(localFilter || countShown || sorting || others) && (
-              <div className="np-finder-rest">
+            {controls.search && (
+              <GallerySearch
+                query={query}
+                onQuery={onQuery}
+                suggestions={suggestions}
+                placeholder="Try bakery, plumber or wedding"
+                controls={`${uid}-designs`}
+                searchRef={searchRef}
+              />
+            )}
+            {/* The filters beside the search, a group that goes under it together in the narrowest tools, never one
+                alone. */}
+            {(kinds || controls.themes || localFilter) && (
+              <div className="np-finder-facets">
+                {kinds && (
+                  <GalleryFacet
+                    className="np-kind-facet"
+                    label="Kind of site"
+                    value={type ?? ''}
+                    options={kindOptions}
+                    onChange={(v) => onType((v || null) as SiteType | null)}
+                    active={!!type}
+                    counted
+                    steady
+                  />
+                )}
+                {controls.themes && (
+                  <GalleryFacet
+                    className="np-theme-facet"
+                    label="Theme"
+                    value={theme ?? ''}
+                    options={themeOptions}
+                    onChange={(v) => onTheme(v || null)}
+                    active={!!theme}
+                    counted
+                    steady
+                    search={{ label: 'Find a theme', placeholder: 'Find a theme', empty: 'No theme by that name.' }}
+                  />
+                )}
                 {localFilter && (
+                  // A filter that is on or off: its box, always there, is empty or checked, so it reads as a filter
+                  // beside the selects rather than as an action, and turning it on never changes its width.
                   <button
                     type="button"
                     className="np-type np-local"
-                    data-label={localLabel}
                     aria-pressed={localFilter.active}
                     aria-controls={`${uid}-designs`}
                     onClick={() => localFilter.change(!localFilter.active)}
                   >
-                    {localLabel}
+                    <span className="np-local-box" aria-hidden="true" />
+                    <span className="np-local-name" data-label={localLabel}>
+                      {localLabel}
+                    </span>
                   </button>
                 )}
-                {(countShown || sorting) && (
-                  <div className="np-finder-order">
-                    {countShown && countEl}
-                    {sorting && sort && (
-                      <DesignSortFacet value={sort.value} options={sort.options} onChange={sort.onChange} searching={!!matches} />
-                    )}
-                  </div>
-                )}
-                {otherStarts}
               </div>
             )}
           </div>
         )}
-        {/* Under the finding line, once more than the search narrows the designs: what does, and Clear all. */}
-        {resettable && (
-          <div className="np-finder-more">
-            {applied.length > 0 && (
-              <div className="np-applied" role="group" aria-label="Filters on">
-                {applied.map((a) => (
-                  <button
-                    key={a.key}
-                    type="button"
-                    className="np-applied-chip"
-                    aria-label={`Remove the ${a.what} filter, ${a.label}`}
-                    onClick={() => {
-                      a.remove();
-                      searchRef.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    <span>{a.label}</span>
-                    <X aria-hidden="true" />
-                  </button>
-                ))}
+        {/* Right over the designs, one line: how many are in sight at its start, on the cards' start edge, their order at its
+            end, on their end edge, and between them, once more than the search narrows the designs, what does, each
+            taken away on its own, and Clear all. Narrowing never adds a line, so the order and the designs stay put. */}
+        {(countShown || sorting || resettable) && (
+          <div className="np-finder-order">
+            {countShown && countEl}
+            {resettable && (
+              <div className="np-finder-more">
+                {applied.length > 0 && (
+                  <div className="np-applied" role="group" aria-label="Filters on">
+                    {applied.map((a) => (
+                      <button
+                        key={a.key}
+                        type="button"
+                        className="np-applied-chip"
+                        aria-label={`Remove the ${a.what} filter, ${a.label}`}
+                        onClick={() => {
+                          a.remove();
+                          searchRef.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        <span>{a.label}</span>
+                        <X aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm np-clear-all"
+                  onClick={() => {
+                    clear();
+                    searchRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  Clear all
+                </button>
               </div>
             )}
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost np-clear-all"
-              onClick={() => {
-                clear();
-                searchRef.current?.focus({ preventScroll: true });
-              }}
-            >
-              Clear all
-            </button>
+            {sorting && sort && (
+              <DesignSortFacet value={sort.value} options={sort.options} onChange={sort.onChange} searching={!!matches} />
+            )}
           </div>
         )}
       </div>
@@ -987,7 +1017,8 @@ export function DesignGallery({
         installing={installing}
         noneInstalled={noneInstalled}
         fileElsewhere={fileElsewhere}
-        empty={designs.length === 0}
+        // Empty only when nothing is on offer at all: On this computer leaving none is the no-match state's to say.
+        empty={whole === 0}
       />
       <div className="sr-only" role="status">
         {notice && narrowed && !searching ? `${countText} found.` : ''}
@@ -1053,26 +1084,35 @@ export function DesignGallery({
         <p className="np-empty" id={`${uid}-designs`}>
           Searching designs…
         </p>
-      ) : designs.length > 0 ? (
+      ) : whole > 0 ? (
         // The search and filters control what is here, so it carries the id they name while no design is.
         <div className="np-empty" id={`${uid}-designs`}>
           <SearchX className="np-empty-mark" aria-hidden="true" />
           <p>
             No {themeName ? `${themeName} ` : ''}designs{type ? ` for ${t(`siteType.${type}`).toLowerCase()}` : ''}
-            {query.trim() ? <> match “{query.trim()}”</> : null}.
+            {query.trim() ? <> match “{query.trim()}”</> : null}
+            {local ? ' on this computer' : ''}.
           </p>
-          <button
-            type="button"
-            className="btn"
-            // The button goes as every design comes back, and focus with it to where the gallery starts (above).
-            onClick={clear}
-          >
-            Show all designs
-          </button>
+          <div className="np-empty-actions">
+            {/* Only On this computer taken off: the kind, theme and search chosen stay, now over every design. */}
+            {local && (type || theme || query.trim()) && (
+              <button type="button" className="btn" onClick={() => localFilter?.change(false)}>
+                Include designs not on this computer
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn"
+              // The button goes as every design comes back, and focus with it to where the gallery starts (above).
+              onClick={clear}
+            >
+              Show all designs
+            </button>
+          </div>
         </div>
       ) : notice && notice.kind !== 'no-theme' ? (
         <p className="np-empty" id={`${uid}-designs`}>
-          No ready-made designs are available yet.{onBlank && ' Start from a blank site instead.'}
+          No ready-made designs are available yet.{blankOffered && ' Start from a blank site instead.'}
         </p>
       ) : null}
     </div>
@@ -1206,7 +1246,7 @@ export interface PreviewPlace {
 }
 
 export function DesignPreview({
-  theme,
+  theme: listed,
   starter,
   variation,
   onVariation,
@@ -1290,7 +1330,15 @@ export function DesignPreview({
     watch.observe(el);
     return () => watch.disconnect();
   }, [oneRow]);
+  // Every picture of the design's release, read as it is opened (#5877). Until it has been, or when it can't be, the
+  // kit has the covers the index lists: what they lack isn't known to be missing, so nothing is said to be.
+  const { theme, previews } = useThemePictures(
+    listed,
+    listed.kits.some((k) => k.id === starter)
+  );
   const kit = theme.kits.find((k) => k.id === starter) ?? null;
+  const partial = !!kit && previews.state !== 'none' && previews.state !== 'ready';
+  const unread = previews.state === 'offline' || previews.state === 'failed';
   const blank = starter === 'blank';
   const showcase = starter === 'showcase';
   const name = kit?.name ?? (blank ? (blankAs?.name ?? 'Blank site') : 'Component showcase');
@@ -1330,9 +1378,13 @@ export function DesignPreview({
     for (const v of [kit.variation || undefined, ...theme.variations.map((x) => x.id)]) {
       for (const p of kit.coversIn(v)) if (!seen.has(p.key)) seen.set(p.key, p);
     }
+    // Every page the kit makes, until it is known which of them are pictured.
+    if (partial && kit.pageKeys) return kit.pageKeys.map((key, i) => seen.get(key) ?? { key, title: kit.pages[i] });
     return [...seen.values()];
-  }, [kit, theme.variations]);
-  const pageKey = coverPage && pageChoices.some((p) => p.key === coverPage) ? coverPage : pageChoices[0]?.key;
+  }, [kit, theme.variations, partial]);
+  // Until the rest are read, a design opens on the page its card shows: Home, or the first with a cover when Home has none.
+  const firstKey = (partial && covers[0]?.key) || pageChoices[0]?.key;
+  const pageKey = coverPage && pageChoices.some((p) => p.key === coverPage) ? coverPage : firstKey;
   const page = pageKey ? covers.find((p) => p.key === pageKey) : undefined;
   const missingPage = pageKey && !page ? pageChoices.find((p) => p.key === pageKey) : undefined;
   // The device chosen, kept while other pages, styles and kits of the theme are looked at, and shown wherever the page
@@ -1342,8 +1394,11 @@ export function DesignPreview({
   const setDevice = (d: StageDevice | null) => (place && onPlace ? onPlace({ ...place, device: d }) : setOwnDevice(d));
   const has = (p: KitCoverPage, v: 'desktop' | 'phone') => !!(p[v] || p.full?.[v]);
   const shows = (p: KitCoverPage | undefined, d: StageDevice) => !!p && (d === 'both' ? has(p, 'desktop') && has(p, 'phone') : has(p, d));
+  // The page or the screen chosen is among the pictures not read yet: the stage waits for them, or says why they can't be had.
+  const awaited = partial && !(page && (device === null || shows(page, device)));
   // With no picture of the page at all, the device chosen is kept as it was (the desktop until one is), none chosen anew.
-  const shownOn: StageDevice = !page ? (device ?? 'desktop') : device && shows(page, device) ? device : stageDeviceFor([page], page, null);
+  const shownOn: StageDevice =
+    !page || awaited ? (device ?? 'desktop') : device && shows(page, device) ? device : stageDeviceFor([page], page, null);
   const styleGroup = useRef<HTMLDivElement>(null);
   // Its own IDs, so two previews in one document never take each other's labels.
   const uid = useId();
@@ -1359,9 +1414,9 @@ export function DesignPreview({
         { id: '', name: shownVariation(theme, kit, '')?.name ?? `${theme.name} default`, swatches: [] as string[] },
         ...theme.variations.filter((v) => v.id !== kit?.variation)
       ];
-  const staged = kit && page ? { kit, page } : null;
+  const staged = kit && page && !awaited ? { kit, page } : null;
   // A design shown in a style its pictures don't come in (or with none at all) is shown by a specimen of the style.
-  const unpictured = !showcase && (covers.length === 0 || !!missingPage);
+  const unpictured = !showcase && !partial && (covers.length === 0 || !!missingPage);
   const shownStyle = drawnIn ? theme.variations.find((v) => v.id === drawnIn) : undefined;
   const specimenType = shownStyle ? shownStyle.type : theme.type;
   // The style a specimen is of: the one shown, else (an installed theme with no style variations) its default's own.
@@ -1526,7 +1581,7 @@ export function DesignPreview({
   // The devices the page on show has a picture on; one without is there, unavailable, and says why.
   const inStyle = styles.length > 1 ? ' in this style' : '';
   const deviceGap = (d: StageDevice) => {
-    if (shows(page, d)) return undefined;
+    if (partial || shows(page, d)) return undefined;
     if (!page) return `No pictures of this page${inStyle} yet`;
     const missing = d === 'both' ? (has(page, 'desktop') ? 'phone' : 'desktop') : d;
     return `No ${missing} picture of this page${inStyle} yet`;
@@ -1536,12 +1591,14 @@ export function DesignPreview({
     return gap ? { ...d, disabled: true, title: gap, tip: gap } : d;
   });
   // Said for assistive tech with the device control, as its tooltips say it by pointer.
-  const devicesNote = page
-    ? (['phone', 'desktop'] as const)
-        .filter((v) => !has(page, v))
-        .map((v) => `No ${v} picture of this page${inStyle} yet.`)
-        .join(' ')
-    : `No pictures of this page${inStyle} yet.`;
+  const devicesNote = partial
+    ? ''
+    : page
+      ? (['phone', 'desktop'] as const)
+          .filter((v) => !has(page, v))
+          .map((v) => `No ${v} picture of this page${inStyle} yet.`)
+          .join(' ')
+      : `No pictures of this page${inStyle} yet.`;
   const themeChooser = (blank || showcase) && starterThemes.length > 1 && (
     <section className={aside ? 'np-aside-section' : 'np-preview-section'} aria-labelledby={`${uid}-themes`}>
       <h4 id={`${uid}-themes`} className={aside ? 'np-aside-title' : 'field-label'}>
@@ -1587,7 +1644,8 @@ export function DesignPreview({
                 // A style someone chose stays chosen as they move between the theme's designs, pictured or not (#5150).
                 // With none chosen, the design opens in the style it was pictured in: this design's own, named, when it
                 // has pages in it, else its own.
-                if (!variation && lookIn && !fallback) onVariation(lookIn);
+                // Nor is a style its pictures haven't been read in one it lacks (#5877).
+                if (!variation && lookIn && (partial || !fallback)) onVariation(lookIn);
                 onStarter(o.id);
               }}
             >
@@ -1649,7 +1707,12 @@ export function DesignPreview({
           page={staged.page}
           device={shownOn}
           caption={topCaption}
+          coming={partial && !unread}
         />
+      ) : awaited ? (
+        <div className="np-stage-awaited" aria-busy={!unread}>
+          <PreviewsNote previews={previews} />
+        </div>
       ) : stageSpecimen ? (
         // A catalogue design has nothing to draw before its theme is downloaded but its style, and an installed one
         // nothing sharp at this size.
@@ -1827,6 +1890,8 @@ export function DesignPreview({
         {actions?.trailing && <span className="np-stage-actions np-stage-end no-drag">{actions.trailing}</span>}
       </div>
       {theme.download && blocked}
+      {/* The covers on the stage stay, with a way to ask for the rest; a stage with nothing to show says it itself. */}
+      {staged && partial && unread && <PreviewsNote previews={previews} />}
       {aside ? (
         <div className="np-body">
           {stage}

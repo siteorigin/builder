@@ -1024,8 +1024,11 @@ export type StoredFile = Pick<
 interface PendingFile {
   rel: string;
   data: Buffer;
-  /** Written over the file there even when only missing files are written: a damaged copy being made again. */
-  replace?: boolean;
+  /**
+   * Whether the file there may be written over even when only missing files are written, asked just before it is: a
+   * damaged copy being made again, or an original cut short.
+   */
+  replace?: (there: string) => Promise<boolean>;
 }
 
 /**
@@ -1054,8 +1057,9 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
   const written: string[] = [];
   for (const f of files) {
     const at = safeJoin(projectDir, f.rel);
-    if (onlyMissing && (await isFile(at)) && !(f.replace && (await damagedCopy(at)))) continue;
-    await atomicWrite(at, f.data);
+    // Asked again once the new file is ready: what another program saved there meanwhile is left.
+    const free = async () => !onlyMissing || !(await isFile(at)) || !!(await f.replace?.(at));
+    if (!(await free()) || !(await atomicWrite(at, f.data, onlyMissing ? { beforeReplace: free, retryCheck: free } : {}))) continue;
     written.push(f.rel);
   }
   return written;
@@ -1677,7 +1681,9 @@ const LIBRARY_FILE = new RegExp(
  * Put back what a library image is missing in the project folder: its original, from `original` when that is
  * the same picture, and the copies it lists, made again from the original at their recorded widths, formats (their
  * names' extensions) and names. Only the copies that are missing or damaged are made. Files already there are left
- * alone, even ones put back while the copies were being made, but for a damaged copy, which the new one replaces.
+ * alone, even ones put back while the copies were being made, but for a damaged copy, which the new one replaces, and
+ * an original cut short (#6386), which `original` completes: it holds nothing `original` does not. Any other file in
+ * the original's place may be the author's, so it stays, and the author is told how to keep or replace it.
  * Returns the files written and the copies that could not be made.
  */
 export async function restoreAssetFiles(
@@ -1704,13 +1710,22 @@ export async function restoreAssetFiles(
         ? `The file of ${name} in the project folder is not the one the library recorded. Give the ${noun} its file again in Assets.`
         : `The original file of ${name} is not the picture the library recorded, so its copies were not made again. Locate the original, or choose another image.`
     );
+  const inPlace = (there?: Buffer) =>
+    new Error(
+      `${basename(record.file)} in the project folder is not the picture the library recorded for ${name}, so it was left as it is. ${there && imageProblem(there, record.mime) ? '' : 'To keep it, choose that file with Replace file. '}To bring the original back, move it out of the project folder, then locate the original again.`
+    );
   const onDisk = (await isFile(at)) ? await fs.readFile(at).catch(() => undefined) : undefined;
-  if (onDisk && sha(onDisk) !== record.hash) throw mismatch();
-  const buf = onDisk ?? original;
+  const located = original && sha(original) === record.hash ? original : undefined;
+  // Cut short (or emptied), the file there holds only the start of the one located.
+  const cutShort = (there: Buffer) => !!located && there.length < located.length && located.subarray(0, there.length).equals(there);
+  const complete = !!onDisk && sha(onDisk) !== record.hash && cutShort(onDisk);
+  if (onDisk && !complete && sha(onDisk) !== record.hash) throw located && !document ? inPlace(onDisk) : mismatch();
+  const buf = complete ? located : (onDisk ?? original);
   if (!buf) throw new Error(`The original file of ${name} is missing. Locate it first.`);
   if (sha(buf) !== record.hash) throw mismatch();
   if (!onDisk) files.push({ rel: record.file, data: buf });
-  const missing: Array<{ width: number; file: string; mime: CopyMime; replace?: boolean }> = [];
+  else if (complete) files.push({ rel: record.file, data: buf, replace: async (there) => fs.readFile(there).then(cutShort, () => false) });
+  const missing: Array<{ width: number; file: string; mime: CopyMime; replace?: PendingFile['replace'] }> = [];
   for (const v of record.variants ?? []) {
     const mime = copyMime(v.file);
     if (!LIBRARY_FILE.test(v.file)) {
@@ -1724,7 +1739,7 @@ export async function restoreAssetFiles(
     if (present && !damaged) continue;
     // A copy in a format no copy is made in cannot be made again.
     if (!mime) failed.push(v.file);
-    else missing.push({ ...v, mime, ...(damaged ? { replace: true } : {}) });
+    else missing.push({ ...v, mime, ...(damaged ? { replace: damagedCopy } : {}) });
   }
   if (missing.length) {
     const info = imageInfo(buf, record.mime);
@@ -1741,13 +1756,16 @@ export async function restoreAssetFiles(
     for (const v of missing) {
       // By width and format: copies of one width in two formats are two different files.
       const copy = made.find((c) => c.width === v.width && c.mime === v.mime);
-      if (copy) files.push({ rel: v.file, data: copy.data, ...(v.replace ? { replace: true } : {}) });
+      if (copy) files.push({ rel: v.file, data: copy.data, ...(v.replace ? { replace: v.replace } : {}) });
       else failed.push(v.file);
     }
   }
   const out = { written: [] as string[], failed };
   if (files.length && !(await fence(async () => void (out.written = await writeFiles(projectDir, files, true)))))
     throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
+  // Another file took its place while the copies were being made: it is left there, as one found at first is.
+  if ((complete || !onDisk) && !out.written.includes(record.file) && sha(await fs.readFile(at)) !== record.hash)
+    throw document ? mismatch() : inPlace();
   return out;
 }
 
@@ -1796,9 +1814,19 @@ export async function locateAssetFile(
   if (p.hash === record.hash && p.mime === record.mime)
     return { same: true, ...(await restoreAssetFiles(projectDir, record, p.buf, fence)) };
   refuseOverPixelLimit(p, refuse);
-  const { stored, files } = await planStore(p, refuse);
-  if (!(await fence(() => writePlanned(projectDir, stored, files, library)))) throw refuse(`${NOT_WRITTEN}.`);
-  return { same: false, stored: { ...stored, originalName: originalNameOf(sourcePath) } };
+  // The image's own file, changed outside the app and chosen to be kept (#6386), goes by the names the image had, not
+  // by the hash its file name carries.
+  const real = (path: string) => fs.realpath(path).catch(() => null);
+  const own =
+    record.kind === 'image' && LIBRARY_FILE.test(record.file) && (await real(sourcePath)) === (await real(join(projectDir, record.file)));
+  const { stored, files } = await planStore(own ? { ...p, stem: p.stem.replace(/-[a-f0-9]{8}$/, '') } : p, refuse);
+  const write = async () => {
+    // Never over a picture another image has there, or one changed since outside the app.
+    if (!document) await refuseOthersFiles(projectDir, stored.hash, files, library, refuse);
+    await writePlanned(projectDir, stored, files, library);
+  };
+  if (!(await fence(write))) throw refuse(`${NOT_WRITTEN}.`);
+  return { same: false, stored: { ...stored, originalName: own ? record.originalName : originalNameOf(sourcePath) } };
 }
 
 /**

@@ -12,7 +12,7 @@ import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 
 // Copy component, and Paste a fresh placement of it (#3467): the editor's own clipboard module and menus, run against
 // a real project session and the app's clipboard behind a stand-in for the preload bridge, which takes each Copy as the
-// main process does (main/index.ts project:copy and project:copyComponent).
+// main process does (main/app/ipc/editing.ts project:copy and project:copyComponent).
 let session: ProjectSession;
 let opening = 'opening#component-clipboard';
 const dir = '/sites/studio';

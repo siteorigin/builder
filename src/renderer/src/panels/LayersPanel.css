@@ -916,6 +916,10 @@
   .outline-summary .scope-note strong {
     color: var(--text);
   }
+  /* The verdict is a line of its own, so a narrow sidebar never leaves its last word to run into the note after it. */
+  .outline-summary .scope-note.outline-check strong {
+    display: block;
+  }
   /* A healthy page gets one quiet line, not a note: nothing on it asks for anything. */
   .outline-summary .scope-note.outline-ok {
     gap: 6px;
@@ -970,9 +974,35 @@
   }
   .outline-item {
     --indent: calc(min(var(--level) - 1, 3) * var(--step) + max(0, min(var(--level), 6) - 4) * var(--step-deep));
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  /* The headings one section setting chooses the level of together (#6256), while one of them or the section is chosen:
+     a rule in the list's gutter beside all of them, unbroken from the first to the last, as the page marks the same
+     headings. The selection keeps its own tint and ring; the rule only says what moves with it. */
+  .outline-item[data-scope]::before {
+    content: '';
+    position: absolute;
+    inset-block: 0 -1px;
+    inset-inline-start: -7px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+  .outline-item[data-scope='start']::before,
+  .outline-item[data-scope='only']::before {
+    top: 5px;
+  }
+  .outline-item[data-scope='end']::before,
+  .outline-item[data-scope='only']::before {
+    bottom: 5px;
+  }
+  @media (forced-colors: active) {
+    .outline-item[data-scope]::before {
+      background: Highlight;
+    }
   }
   /* The Layers tree's section label: the part's icon, then its name. */
   .outline-group {
@@ -1095,6 +1125,11 @@
   }
   .outline-row[aria-current='true'] .outline-state:not(.warn) {
     color: inherit;
+  }
+  /* "In selection" and its kin: a badge the width of its words, under the heading's words, never a bar across the row. */
+  .outline-here {
+    align-self: flex-start;
+    margin-top: 2px;
   }
   /* A flagged heading's next step, under its words and in line with them at every level: the fix, and what to do where
      there is none. Room above it for its focus ring clear of a selected row's, and more below than above, so it reads

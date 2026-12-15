@@ -166,7 +166,7 @@ async function openProject() {
   await (await ProjectSession.create(dir, createStarterState('blank', 'Kiln', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  partOf(c, 'lifecycle').startRuntime = async () => undefined;
+  partOf(c, 'runtime').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   return { c, s: c.session!, dir };

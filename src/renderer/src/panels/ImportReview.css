@@ -506,6 +506,26 @@
   .post-import-wpmenu-name .muted {
     font-weight: 400;
   }
+  /* The languages a menu shows in (#6312), in line with the words of the part chosen for it above. */
+  .post-import-wpmenu-language {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding-inline-start: 24px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .post-import-wpmenu-language .select {
+    width: auto;
+    max-width: 100%;
+  }
+  .post-import-wpmenu-refused {
+    flex-basis: 100%;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   .post-import-wpmenu-items {
     margin: 0;
     padding-block: 0;
@@ -578,41 +598,276 @@
     flex-direction: column;
     gap: 6px;
   }
-  /* A sample of what the ticked custom fields bring (#6146): each post's title, then its fields' values. */
+  /* A sample of what the ticked custom fields bring (#6146), set out to compare (#6151): a row a field, a column a post. */
   .post-import-field-sample {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin-top: 6px;
+    gap: 6px;
+    margin-block: 12px 8px;
   }
-  .post-import-field-sample-post {
+  .post-import-field-sample-head {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .post-import-field-sample-title {
+    font-weight: 600;
+    color: var(--text);
+    scroll-margin-top: 8px;
+  }
+  .post-import-field-sample-head .link-btn {
+    font-size: 12px;
+  }
+  .post-import-field-sample-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
     font-size: 13px;
     line-height: 18px;
-    min-width: 0;
   }
-  .post-import-field-sample-post dl {
-    display: grid;
-    grid-template-columns: fit-content(40%) minmax(0, 1fr);
-    gap: 2px 12px;
-    margin: 0;
+  .post-import-field-sample-table :is(th, td) {
+    padding-block: 5px;
+    padding-inline: 0 12px;
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
   }
-  .post-import-field-sample-post dt {
+  /* The posts' names are held at the top while a long sample's rows scroll under them. */
+  .post-import-field-sample-table thead :is(th, td) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-top: 4px;
+    background: var(--panel);
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .post-import-field-sample-table thead :is(th, td) {
+    font-size: 12px;
+  }
+  .post-import-field-sample-table thead th {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .post-import-field-sample-table td.post-import-field-sample-corner {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  /* A long value runs to two lines at most: the import brings it whole. */
+  .post-import-field-sample-table td .fact {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .post-import-field-sample-table tbody tr:last-child {
+    border-bottom: 1px solid var(--border);
+  }
+  .post-import-field-sample-table thead td {
+    width: 30%;
+  }
+  .post-import-field-sample-table tbody tr + tr {
+    border-top: 1px solid var(--border);
+  }
+  .post-import-field-sample-table tbody th {
+    font-weight: 400;
     color: var(--text-2);
-    overflow-wrap: anywhere;
   }
-  .post-import-field-sample-post dd {
+  .post-import-field-sample-table td {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .post-import-field-sample-table td > .facts {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   .post-import-field-sample-note {
+    display: block;
     font-size: 12px;
+    color: var(--text-2);
+  }
+  /* A field with nothing to show: said in the quietest readable ink, never left blank. */
+  .post-import-field-none {
+    color: var(--text-3);
+  }
+
+  /* Choosing custom fields (#3879, #6151): one row a field, its name, a few of its values, its kind and how many posts
+     have it, in columns that line up down the whole list, groups included. Rows, not cards: a hover fill alone. */
+  .post-import-fields-intro {
+    color: var(--text-2);
+  }
+  /* The bar and the list together, so the bar is held at the top only while the list is under it. */
+  .post-import-fields-picker {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 8px;
+  }
+  .post-import-fields-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding-block: 4px 6px;
+    background: var(--panel);
+    /* Covers the body's own top padding too, so no row shows above the bar while it is held. */
+    box-shadow: 0 -4px 0 var(--panel);
+  }
+  /* A rule under it, inset as the rows are, says the list runs on beneath (as the record import's held head does). */
+  .post-import-fields-bar::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    border-bottom: 1px solid var(--border);
+    pointer-events: none;
+  }
+  .post-import-fields-picker > .post-import-fields {
+    margin-top: 6px;
+  }
+  /* A box reached by Tab, either way, clears the held bar above it (the box takes the focus, not its row). */
+  .post-import-fields-picker .post-import-field input {
+    scroll-margin-block: 52px 6px;
+  }
+  .post-import-fields-count {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .post-import-fields-found {
+    color: var(--text-3);
+  }
+  .search.post-import-fields-find {
+    flex: 0 1 240px;
+    margin: 0;
+    margin-inline-start: auto;
+  }
+  .post-import-fields-find .input {
+    height: 28px;
+  }
+  .post-import-fields-find > svg {
+    top: 7px;
+  }
+  .post-import-fields-find .search-clear {
+    top: 2px;
+  }
+  .post-import-fields {
+    display: grid;
+    grid-template-columns: fit-content(36%) minmax(0, 1fr) auto auto;
+    column-gap: 16px;
+    margin-inline: -8px;
+  }
+  .post-import-field-group {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+  .post-import-field-group + .post-import-field-group {
+    margin-top: 10px;
+  }
+  .post-import-field-group-head {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 8px 2px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .post-import-field-group-name {
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .post-import-field-group-count {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .post-import-field {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    font-size: 13px;
+    line-height: 20px;
+    cursor: default;
+  }
+  .post-import-field:hover {
+    background: var(--hover);
+  }
+  /* While the review is read again: a field not chosen is drawn as unavailable, a chosen one keeps its ink. */
+  .post-import-field:has(input:disabled:not(:checked))
+    :is(.post-import-field-name, .post-import-field-value, .post-import-field-none, .post-import-field-type, .post-import-field-count) {
+    color: var(--disabled-ink);
+  }
+  .post-import-field-pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .post-import-field-pick > input {
+    flex: none;
+  }
+  .post-import-field-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .post-import-field-values {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+  }
+  .post-import-field-values > .facts {
+    display: flex;
+    flex-wrap: nowrap;
+    column-gap: 6px;
+  }
+  .post-import-field-values .fact {
+    flex: 0 1 auto;
+    display: flex;
+    min-width: 0;
+  }
+  /* A value from the export, as it is there: data, in a quiet chip of its own, so values with spaces or commas in them
+     stay apart. A long one is cut, the rest of the row never wraps. */
+  .post-import-field-values.one .post-import-field-value {
+    max-width: 100%;
+  }
+  .post-import-field-value {
+    min-width: 0;
+    max-width: 18em;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    /* A hairline all round keeps the chip whole on a row's hover fill and on the dark ground. */
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-2);
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+  .post-import-field-type,
+  .post-import-field-count {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .post-import-field-count {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .post-import-fields-empty {
+    grid-column: 1 / -1;
+    padding: 4px 8px;
     color: var(--text-2);
   }
   .post-import-types label {
@@ -1198,6 +1453,41 @@
     font-size: 13px;
     line-height: 20px;
     color: var(--text);
+  }
+  /* The old site's redirects (#6157): each box beside its addresses, which wrap under themselves. */
+  .post-import-redirections {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .post-import-redirections > .import-review-heading {
+    margin-bottom: -2px;
+  }
+  .post-import-redirections .import-names {
+    margin-top: 6px;
+    padding-inline-start: 0;
+  }
+  .post-import-redirections-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .post-import-redirections-list label {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .post-import-redirections-list input {
+    flex: none;
+    margin-top: 3px;
   }
   /* A post the same as the source's, kept as it is all the same: its box first on its line. */
   .post-import-line-keep {

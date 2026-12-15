@@ -91,6 +91,12 @@ const sorted = (s: ProjectState, column: string, dir: 'asc' | 'desc') =>
     dir
   }).map((r) => r.id);
 
+/** The order the list itself has two entries in, which a tie keeps. */
+const byList = (s: ProjectState) => {
+  const at = entryListView(s.collections.menu, '', 'all', s.collections).rows.map((r) => r.id);
+  return (a: string, b: string) => at.indexOf(a) - at.indexOf(b);
+};
+
 describe('the collection table view', () => {
   it('has a column for the title, status, date and each field, with the scalar ones changed in place', () => {
     const s = site();
@@ -255,9 +261,36 @@ describe('the collection table view', () => {
     expect(text('en_bread', 'field.photo')).toBe('');
   });
 
+  it('leaves a number never set at its zero default empty, and shows and sorts a zero the entry gives (#6415)', () => {
+    let s = site();
+    const text = (id: string, key = 'field.price') => cellText(s, s.collections.menu, s.collections.menu.entries[id], col(s, key));
+    s = run(s, [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', values: { price: 0 } }]);
+    expect(text('en_soup')).toBe('0');
+    expect(text('en_bread')).toBe('');
+    expect(sorted(s, 'field.price', 'asc')).toEqual(['en_soup', 'en_tart', 'en_steak', 'en_bread']);
+    expect(sorted(s, 'field.price', 'desc')).toEqual(['en_steak', 'en_tart', 'en_soup', 'en_bread']);
+    // A price cleared in place goes back to none, not to a zero.
+    const cleared = cellPlan(s, 'menu', 'en_steak', 'field.price', '');
+    if (!cleared.ok) throw new Error(cleared.reason);
+    s = run(s, cleared.ops);
+    expect(text('en_steak')).toBe('');
+    expect(sorted(s, 'field.price', 'asc')).toEqual(['en_soup', 'en_tart', ...['en_steak', 'en_bread'].sort(byList(s))]);
+    // A default other than zero is what the page shows for an entry that gives none, so the cell shows and sorts it.
+    s = run(s, [
+      {
+        type: 'collection.update',
+        collectionId: 'menu',
+        fields: { ...s.collections.menu.settings.fields, price: { type: 'number', label: 'Price', default: 20, min: 0, max: 100 } }
+      } as EditOperation
+    ]);
+    expect(text('en_bread')).toBe('20');
+    expect(sorted(s, 'field.price', 'desc')).toEqual([...['en_steak', 'en_bread'].sort(byList(s)), 'en_tart', 'en_soup']);
+  });
+
   it('sorts by a column either way, empty cells last, ties in the list’s own order', () => {
     const s = site();
-    expect(sorted(s, 'field.price', 'asc')).toEqual(['en_bread', 'en_soup', 'en_tart', 'en_steak']);
+    // Bread's price was never set: empty, so it is last either way.
+    expect(sorted(s, 'field.price', 'asc')).toEqual(['en_soup', 'en_tart', 'en_steak', 'en_bread']);
     expect(sorted(s, 'field.price', 'desc')).toEqual(['en_steak', 'en_tart', 'en_soup', 'en_bread']);
     expect(sorted(s, 'title', 'asc')).toEqual(['en_bread', 'en_soup', 'en_steak', 'en_tart']);
     // Steak and Soup have dates, by which they sort; the rest keep their order after them, whichever way.
@@ -311,7 +344,7 @@ describe('the collection table view', () => {
     // Left empty, a number goes back to its default.
     apply('en_soup', 'field.price', '');
     expect(s.collections.menu.entries.en_soup.values.price).toBeUndefined();
-    // An explicit zero is not the same as none, though the cell shows the default 0 for both.
+    // An explicit zero is not the same as none.
     expect(apply('en_soup', 'field.price', '0').ops).toEqual([
       { type: 'entry.update', collectionId: 'menu', entryId: 'en_soup', values: { price: 0 } }
     ]);

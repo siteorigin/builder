@@ -15,7 +15,9 @@ import { validateState } from '@pipeline/validate';
 import { RUNTIME_DIR, generateProject, pageFile, propLocals } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { GenerationCache } from '@generator/cache';
+import { defFile } from '@shared/component-paths';
 import {
+  BROWSE_ADDRESS_FILE,
   BROWSE_COMPONENT_FILE,
   BROWSE_HELPER_FILE,
   BROWSE_SVELTE,
@@ -146,6 +148,8 @@ const declared = (page: string, n: number) =>
     text?: string;
     values: Record<string, unknown>;
   }>;
+/** The name each browsed listing of a file takes in the page's address, as the file writes it. */
+const names = (file: string) => [...file.matchAll(/<SoBrowse .*? address=\{so_list_address\} at=\{(.*?)\} load=/g)].map((m) => m[1]);
 
 describe("a listing's visitor browsing", () => {
   it('is kept beside the query, never in it, and changes nothing the query finds', () => {
@@ -322,6 +326,7 @@ describe("a listing's visitor browsing", () => {
 
   it("declares the footer's listings beside the header's, numbered apart", () => {
     const { s: base } = site();
+    const loops: string[] = [];
     let s = base;
     for (const part of ['header', 'footer'] as const) {
       const owner: OwnerRef = { kind: 'shell', id: part };
@@ -336,6 +341,7 @@ describe("a listing's visitor browsing", () => {
         }
       ]);
       const loop = looped.results[0].nodeId as string;
+      loops.push(loop);
       const heading = applyOperations(looped.state, [{ type: 'node.insert', owner, parentId: loop, primitive: 'heading', text: 'Title' }]);
       s = run(
         heading.state,
@@ -347,6 +353,9 @@ describe("a listing's visitor browsing", () => {
     expect(declared(layout, 0).map((r) => r.id)).toEqual(['en_cliff', 'en_dune', 'en_harbour']);
     expect(declared(layout, 1).map((r) => r.id)).toEqual(['en_dune', 'en_orchard', 'en_cliff']);
     expect(layout).toContain('const so_rows_1 = ');
+    // They show beside every page, so each part's name sets its listing apart from any page's.
+    expect(names(layout)).toEqual([`"header-" + "${loops[0]}"`, `"footer-" + "${loops[1]}"`]);
+    expect(layout.match(/browseAddress\(\)/g)).toHaveLength(1);
     expect(warnings(layout, 'src/routes/+layout.svelte')).toEqual([]);
   });
 
@@ -423,6 +432,83 @@ describe("a listing's visitor browsing", () => {
     const files = generateProject(publishedState(s));
     expect(files.has(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`)).toBe(true);
     expect(files.has(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)).toBe(true);
+  });
+
+  it("keeps each listing's view in the page's address under a name of its own, wherever it is on the page (#6490)", () => {
+    const { s, grid, loop } = site();
+    const page = homePage(s);
+    expect(names(page)).toEqual([JSON.stringify(`${grid}-people`), JSON.stringify(loop)]);
+    expect(page.match(/browseAddress\(\)/g)).toHaveLength(1);
+    expect(page).toContain(`import { browseAddress } from "../lib/siteorigin/runtime/${BROWSE_ADDRESS_FILE}";`);
+    // Written while a listing browses and no index does.
+    const unindexed = structuredClone(s);
+    unindexed.collections.homes.settings.pages = { detail: true, archive: false };
+    const files = generateProject(publishedState(unindexed));
+    expect(files.has(archiveFile('/homes/'))).toBe(false);
+    expect(files.has(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`)).toBe(true);
+    // Moved above the other, each keeps the name a shared link knows it by.
+    const moved = structuredClone(s);
+    moved.pages[moved.site.homePageId].rootIds.reverse();
+    expect(names(homePage(moved))).toEqual([JSON.stringify(loop), JSON.stringify(`${grid}-people`)]);
+  });
+
+  it('names a listing in a design by where the design is placed, at any depth (#6490)', () => {
+    let { s } = site();
+    const create = (name: string) => {
+      const made = applyOperations(s, [{ type: 'component.create', name, category: 'content' } as EditOperation]);
+      s = made.state;
+      return made.results[0].definitionId as string;
+    };
+    const insert = (op: Record<string, unknown>) => {
+      const r = applyOperations(s, [{ type: 'node.insert', ...op } as EditOperation]);
+      s = r.state;
+      return r.results[0].nodeId as string;
+    };
+    const inner = create('Home list');
+    const owner = { kind: 'component', id: inner };
+    const root = s.components[inner].tree!.rootIds[0];
+    const loop = insert({ owner, parentId: root, primitive: 'repeat', query: DEAREST });
+    const heading = insert({ owner, parentId: loop, primitive: 'heading', text: 'Title' });
+    s = run(
+      s,
+      { type: 'node.setBinding', owner, nodeId: heading, field: 'text', binding: { $item: 'title' } } as EditOperation,
+      { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: DEAREST, browse: true } } as EditOperation
+    );
+    const outer = create('Home band');
+    const within = insert({
+      owner: { kind: 'component', id: outer },
+      parentId: s.components[outer].tree!.rootIds[0],
+      definitionId: inner
+    });
+    const placed = [inner, inner, outer].map((definitionId) => insert({ owner: home(s), parentId: null, definitionId }));
+    for (const opts of [{}, { instrument: true }]) {
+      const files = generateProject(s, opts);
+      const page = files.get(pageFile(s.pages[s.site.homePageId]))!;
+      // Each placement says where it is, so two of one design never share a view.
+      expect([...page.matchAll(/so_browse_at=\{(.*?)\}/g)].map((m) => m[1])).toEqual(placed.map((id) => JSON.stringify(`${id}-`)));
+      const [list, band] = [inner, outer].map((id) => files.get(defFile(s.components[id]))!);
+      expect(names(list)).toEqual([`so_browse_at + ${JSON.stringify(loop)}`]);
+      expect(band).toContain(`so_browse_at={so_browse_at + ${JSON.stringify(`${within}-`)}}`);
+      for (const file of [list, band]) {
+        expect(file).toContain("so_browse_at = '',");
+        expect(warnings(file, 'src/lib/siteorigin/components/List.svelte')).toEqual([]);
+      }
+    }
+    // Once for each item of a list, it takes the item's ID as well.
+    const repeated = structuredClone(s);
+    const tree = repeated.components[inner].tree!;
+    tree.nodes.n_rows = { id: 'n_rows', kind: 'repeat', list: { $prop: 'rows' }, children: [loop] } as unknown as RepeatNode;
+    for (const n of Object.values(tree.nodes)) if (n.kind === 'element') n.children = n.children.map((c) => (c === loop ? 'n_rows' : c));
+    repeated.components[inner].properties.rows = { type: 'list', label: 'Rows', default: [], fields: {} } as never;
+    expect(names(generateProject(repeated).get(defFile(repeated.components[inner]))!)).toEqual([
+      `so_browse_at + item.id + '-' + ${JSON.stringify(loop)}`
+    ]);
+    // A design placing one whose file was converted to code is told where it is too, and tells the code.
+    const converted = structuredClone(s);
+    Object.assign(converted.components[inner], { kind: 'code', source: '<script>let { so_browse_at } = $props();</script>' });
+    const files = generateProject(converted);
+    expect(files.get(defFile(converted.components[outer]))).toContain(`so_browse_at={so_browse_at + ${JSON.stringify(`${within}-`)}}`);
+    expect(files.get(pageFile(converted.pages[converted.site.homePageId]))!.match(/so_browse_at=/g)).toHaveLength(3);
   });
 
   it('shows no controls when its collection offers none, or it lists nothing', () => {
@@ -568,6 +654,10 @@ describe('an index with a design of its own', () => {
     expect(page.match(/<SoBrowse /g)).toHaveLength(2);
     expect(page).toContain('so_matches_0 ? so_matches_0.map((so_m) => so_rows_0[so_m.i]) : so_rows_0');
     expect(page).toContain('content={so_listing_0}');
+    // Each has its own part of the address: the index's, and the listing's under its name (#6490).
+    expect(page).toContain(' address={so_address} ');
+    expect(names(page)).toEqual([JSON.stringify(`${placed.results[0].nodeId}-people`)]);
+    expect(page.match(/import \{ browseAddress \}/g)).toHaveLength(1);
     expect(warnings(page, 'src/routes/homes/+page.svelte')).toEqual([]);
   });
 });

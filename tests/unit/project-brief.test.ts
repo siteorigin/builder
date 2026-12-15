@@ -316,7 +316,9 @@ describe('copies of the project', () => {
       'Copy of Copy of brief.json',
       'Copy (2) of brief.json',
       'brief.json (backup)',
-      'brief-backup.json'
+      'brief-backup.json',
+      'brief-MOUNTAIN-PC.json',
+      'Brief-MOUNTAIN-PC.JSON'
     ])
       expect(isProjectBrief('/p', join('/p', 'siteorigin', name)), name).toBe(true);
     expect(isProjectBrief('/p', join('/p', 'SiteOrigin', 'Brief.JSON'))).toBe(true);

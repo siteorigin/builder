@@ -62,7 +62,8 @@ export class ExternalChanges {
         this.checkFolderSoon(session);
         listener(event, file);
       },
-      { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32') }
+      // On macOS the tree is told of changes by one native watch: a watch per folder is costly to close (#6517).
+      { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32'), shared: process.platform === 'darwin' }
     );
     w.on('error', () => {
       w.close();
@@ -187,7 +188,7 @@ export class ExternalChanges {
           message: e.message
         }));
         if (!r.ok) owed = true;
-        if (!r.ok && r.message && r.message !== 'Busy') this.context.send('runtime:status', this.peers.lifecycle.runtimeStatus());
+        if (!r.ok && r.message && r.message !== 'Busy') this.context.send('runtime:status', this.peers.runtime.runtimeStatus());
       }
       // Looked at whatever became of the documents' look: generated files are the app's to compare, never to read in.
       // An AI request asked for meanwhile has the project first; what was named waits for the look after it.

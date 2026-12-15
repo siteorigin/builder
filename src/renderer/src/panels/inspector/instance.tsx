@@ -1,4 +1,4 @@
-import { axesOf, selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
+import { selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
 import { type ReactNode, useMemo, useState, useEffect } from 'react';
 import {
   Pencil,
@@ -30,10 +30,9 @@ import type {
   StyleState
 } from '@shared/types';
 import { isBinding, refKey, styleScopeKey } from '@shared/types';
-import { contentHiddenProps } from '@shared/hidden-fields';
+import { placementHiddenProps } from '@engine/unused-props';
 import { placementRuleFields } from '@shared/prop-rules';
 import { footerLogoNote, logoUndescribed } from '@shared/header-logo';
-import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import {
   isMapContract,
@@ -49,10 +48,12 @@ import { CalendlyOptions } from './calendly-options';
 import { CalcomOptions } from './calcom-options';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
+import { sizesTagText } from '../../lib/layer-rows';
+import { SCREEN_SIZES } from '@shared/responsive-scopes';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
 import { codePartImage, codePartImageProps, footerSocialUnlinked, shippedCode, type UnlinkedButton } from '@generator/checks';
 import { photoVariants } from '@generator/photo-tone';
-import { repeatedPartList } from '@shared/item-styles';
+import { itemStylesOf, repeatedPartList } from '@shared/item-styles';
 import { catalogueComponent } from '@catalogue/index';
 import {
   formFieldsAsSent,
@@ -61,6 +62,7 @@ import {
   hintsEveryField,
   type FormServiceSetup,
   formServiceSetup,
+  newsletterPasted,
   namesFormFields,
   TURNSTILE_PROP,
   siteKeyTooLong,
@@ -86,7 +88,8 @@ import { themeOriginLabel } from '../../lib/theme-source';
 import { refTo, fieldLabel, styleLabel, subjectWords, forLabel, editLabel } from '../../lib/edit-label';
 import { getState, commitOps, toast, undoAction, useStore, setState, type PendingEdit, applyWith, applyOps } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
-import { FormServiceText, SiteDetailsNote } from '../../components/LinkedText';
+import { FormServiceText } from '../../components/LinkedText';
+import { detailNote, rowDetailPlace } from './detail-note';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
 import { VariantField } from './variant-field';
 import { FooterNewsletterSection } from './footer-newsletter';
@@ -96,6 +99,7 @@ import { contentModeOn } from '@shared/content-mode';
 import { gridAreasAround, gridAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import {
+  type ListItemHidden,
   type ListItemNote,
   type ListItemNotes,
   type ListFill,
@@ -142,12 +146,13 @@ import {
 } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField, SOCIAL_UNLINKED_NOTE } from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
+import { hiddenItemParts, hiddenItemScope } from '../../lib/list-visibility';
 import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../lib/list-pictures';
 import { footerCopyPlan } from '../../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
 import { inheritsDefault } from '@engine/install';
 import { contentModeRefusal } from '@pipeline/content-mode';
-import { detailPlaces, placeNote, publishesLocalBusiness, type BusinessDetail } from '@engine/business-details';
+import { detailPlaces } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../../lib/header-menu-order';
 import { menuLinkSummary } from '../../lib/menu-links';
 import { HeaderMenuOrderSelect } from '../../components/HeaderMenuOrder';
@@ -159,6 +164,8 @@ import { ListSourceSwitch } from '../CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@pipeline/website-forms';
 import { placementOrder, isHeadingLevel, motionLast } from '../../lib/component-contract';
+import { HeadingTextNote, LevelReach, LevelReachField, headingTextProp, secondTitleAhead, useLevelGroup } from './heading-level';
+import { groupAdvice } from '@shared/outline';
 import {
   CodeImportantNote,
   codeDefault,
@@ -198,6 +205,7 @@ import {
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
+import { offeredDesignAxes } from './design-axes';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
 import { offeredVariables } from '@shared/part-variables';
@@ -254,17 +262,6 @@ function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnsti
     </>
   );
 }
-
-/**
- * Where Site details keeps each business detail a note names it for (#4052): opening hours, shown only for a local
- * business, else Published by, which a note without them says to set.
- */
-const DETAIL_CONTROLS: Record<BusinessDetail, string | readonly string[]> = {
-  address: '#site-identity-address',
-  telephone: '#site-identity-telephone',
-  email: '#site-identity-email',
-  openingHours: ['#site-identity-hours', '#site-identity-kind']
-};
 
 /** A property choosing a heading's level (Heading 1 to 6): it sets the page outline, not the look. */
 const HEADING_LEVEL_HINT = 'Sets the page outline screen readers use, not the look. Use Heading 1 for the page title only.';
@@ -351,6 +348,16 @@ export function InstanceInspector({
   tokens: Tokens;
   selection: ElementRef;
 }) {
+  // A Heading level that also sets its cards' titles one level below (#6256): what it sets is said under it.
+  const levelGroup = useLevelGroup(state, owner, node.id);
+  // Its own heading's words at Heading 1 on a page with its main heading already (#6256): empty, what to choose once
+  // they are given; given, the second Heading 1 they make. Null where neither applies, or the field isn't known.
+  const headingNote = (key: string): { live: boolean } | null => {
+    if (!levelGroup || key !== headingTextProp(def, levelGroup.group, levelGroup.outline)) return null;
+    if (!String(node.props[key] ?? '').trim()) return secondTitleAhead(levelGroup.group, levelGroup.outline) ? { live: false } : null;
+    const advice = groupAdvice(levelGroup.outline, levelGroup.group);
+    return advice && advice.row.key === levelGroup.group.own && advice.row.extraTitle ? { live: true } : null;
+  };
   // A section repeated by a collection loop shows each entry's fields where they are bound (see EntryFields).
   const inCollectionLoop = useMemo(() => {
     const tree = treeFor(state, owner);
@@ -375,6 +382,7 @@ export function InstanceInspector({
   const styleHidden = useStore((s) => sectionHidden('style', s.snapshot));
   // Its Style can't be changed: read-only, or hidden in Content mode. A live session's guest that may edit styles it.
   const styleLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot));
+  const previewSize = useStore((s) => scopeForWidth(s.viewport));
   const devUrl = useDevUrl();
   // Which declared part of a code component the Style section edits.
   const [codePart, setCodePart] = useState('root');
@@ -434,11 +442,7 @@ export function InstanceInspector({
   if (!def) return null;
   const title = node.name ?? def.name;
   const shell = owner.kind === 'shell';
-  // An axis with one option is not a choice. Every kind of component offers its axes, code components included, but
-  // not one that changes nothing as the placement stands (a Section's Content position while it is as tall as its
-  // content, #4067), which keeps its value for when it does.
-  const hiddenAxes = sectionHiddenAxes(def, node);
-  const axes = axesOf(def).filter(([id, a]) => Object.keys(a.options).length > 1 && !hiddenAxes.includes(id));
+  const axes = offeredDesignAxes(def, node);
   const selectedAxes = selectedVariants(def, node.variants);
   // What each axis shows: a Centered hero's light tone shows as its Dark one over a darkened picture (#4089).
   const shownAxes = selectedVariants(def, photoVariants(state, def, node));
@@ -702,7 +706,7 @@ export function InstanceInspector({
   // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
   // playback unless it is a file, what the Posts section's layout does not use (#2176).
-  const hidden = contentHiddenProps(state, def, node.props, node.variants, node.listSources);
+  const hidden = placementHiddenProps(state, def, node.props, node.variants, node.listSources);
   // What the component's property rules decide for this placement (#4531): the default each field shows while it has
   // no value of its own, the rule that chose it, and the fields they require now.
   const ruled = placementRuleFields(def, node);
@@ -777,10 +781,9 @@ export function InstanceInspector({
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
   // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
   const detailShown = detailPlaces(state, { owner, node });
-  const noteOptions = { localBusiness: publishesLocalBusiness(state.site) };
   const detailHint = (key: string) => {
     const place = detailShown.find((d) => d.prop === key && d.itemId === undefined && d.field === undefined);
-    return place ? <SiteDetailsNote text={placeNote(place, noteOptions)} control={DETAIL_CONTROLS[place.detail]} /> : undefined;
+    return place ? detailNote(state.site, place) : undefined;
   };
   // What a row's content says, one note per row: a form field's key, a button link that goes nowhere, a business detail.
   const contentNotes = (key: string) => {
@@ -797,11 +800,8 @@ export function InstanceInspector({
         form?.(item, i) ??
         (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
       if (note) return note;
-      // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
-      const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
-      return place?.field
-        ? { field: place.field, hint: <SiteDetailsNote text={placeNote(place, noteOptions)} control={DETAIL_CONTROLS[place.detail]} /> }
-        : undefined;
+      const place = rowDetailPlace(details.filter((d) => d.itemId === item.id));
+      return place?.field ? { field: place.field, hint: detailNote(state.site, place) } : undefined;
     };
   };
   // A list whose rows each show a picture one part crops (a Gallery's images, a Team's portraits): a row's picture goes
@@ -840,6 +840,34 @@ export function InstanceInspector({
       return { fields, meta: own ? 'Own focus point' : undefined };
     };
   };
+  // A row with a part its own styles hide says so and at which sizes, whatever the preview shows, and leads to that
+  // part's Visibility for this item alone (#6434). Not for a list whose items take no styles of their own, as above.
+  const hiddenNotes = (key: string) => {
+    const schema = Object.hasOwn(def.properties, key) ? def.properties[key] : undefined;
+    if ((def.kind === 'code' && !codeStyled) || owner.kind === 'component' || !node.itemOverrides) return undefined;
+    if (schema?.type !== 'list' || schema.feed !== undefined) return undefined;
+    if (isBinding(node.props[key]) || Object.hasOwn(node.listSources ?? {}, key)) return undefined;
+    return (item: ListItem): ListItemHidden[] => {
+      if (typeof item.id !== 'string' || !item.id) return [];
+      const parts = hiddenItemParts(state, def, node, key, item.id);
+      return parts.map(({ partId, sizes, text }) => {
+        const part = def.parts[partId];
+        const ref = { owner, instancePath: [node.id], nodeId: part.nodeId, partId, itemPath: [item.id] as [string] };
+        const own = itemStylesOf(def, node, partId, item.id);
+        const go = () => showItemStyle(ref, 'hidden', hiddenItemScope(own, sizes, scopeForWidth(getState().viewport)));
+        return {
+          partId,
+          text,
+          tag: sizes.length < SCREEN_SIZES.length ? sizesTagText(sizes) : '',
+          here: sizes.includes(previewSize),
+          action:
+            styleLocked || placementStyleControls(def, partId, codeStyled) === null
+              ? undefined
+              : { label: parts.length > 1 ? `Edit visibility of ${part.label.toLowerCase()}` : 'Edit visibility', run: go }
+        };
+      });
+    };
+  };
   // A form's questions say what each one is while closed, so the list reads as the questionnaire (#5851).
   const formQuestions = (key: string) => key === 'fields' && offersFormChoices(def);
   const choicesFrom = (item: ListItem) => {
@@ -849,10 +877,11 @@ export function InstanceInspector({
   const notes = (key: string) => {
     const content = contentNotes(key);
     const pictures = pictureNotes(key);
+    const hiddenParts = hiddenNotes(key);
     const summaries = formQuestions(key);
     // The header menu's links say where they go when their label doesn't (#5926).
     const menuLinks = key === 'links' && !!headerMenuId && headerMenuId === node.id;
-    if (!content && !pictures && !summaries && !menuLinks) return undefined;
+    if (!content && !pictures && !hiddenParts && !summaries && !menuLinks) return undefined;
     // A form field's limits the form cannot read, said under the setting to fix (#4133).
     const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
@@ -862,6 +891,7 @@ export function InstanceInspector({
       return {
         fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])],
         meta: said?.meta,
+        hidden: hiddenParts?.(item),
         summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : menuLinks ? menuLinkSummary(state, item) : undefined
       };
     };
@@ -1162,7 +1192,19 @@ export function InstanceInspector({
                     label={label}
                     tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
                     hint={
-                      hostWarning && key === 'provider' ? (
+                      levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop ? (
+                        <LevelReach
+                          state={state}
+                          group={levelGroup.group}
+                          outline={levelGroup.outline}
+                          addHeading={(() => {
+                            const text = headingTextProp(def, levelGroup.group, levelGroup.outline);
+                            return text ? () => goToField(text) : undefined;
+                          })()}
+                        />
+                      ) : headingNote(key) ? (
+                        <HeadingTextNote live={headingNote(key)!.live} toLevel={() => goToField(levelGroup!.group.prop)} />
+                      ) : hostWarning && key === 'provider' ? (
                         <span className="field-warning">{hostWarning}</span>
                       ) : service && !service.newsletter && key === service.prop ? (
                         formServiceHint(
@@ -1360,6 +1402,36 @@ export function InstanceInspector({
                       {shown}
                     </div>
                   );
+                // What a Heading level that sets its cards' titles too reaches is marked on the page while it is in view.
+                if (levelGroup && isHeadingLevel(schema) && key === levelGroup.group.prop)
+                  return (
+                    <LevelReachField key={key} source="field" state={state} group={levelGroup.group} outline={levelGroup.outline}>
+                      {shown}
+                    </LevelReachField>
+                  );
+                // A provider's embed code pasted into its setting saves the address it posts to (Kit's, #5793).
+                const newsletter = service?.newsletter;
+                if (newsletter?.props.includes(key) && !isBinding(node.props[key]))
+                  return (
+                    <div
+                      key={key}
+                      style={{ display: 'contents' }}
+                      onPasteCapture={(e) => {
+                        const input = e.target as HTMLInputElement;
+                        if (readOnly || input.readOnly) return;
+                        const address = newsletterPasted(newsletter.provider, key, e.clipboardData.getData('text'));
+                        if (!address) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        // As for a pasted map place: what was typed and not saved yet gives way to the paste.
+                        if (input.value !== String(node.props[key] ?? ''))
+                          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                        void claim(key, {}, () => set(key, address));
+                      }}
+                    >
+                      {shown}
+                    </div>
+                  );
                 return shown;
               }}
             />
@@ -1421,6 +1493,7 @@ export function InstanceInspector({
                 ) : (
                   <select
                     className="select"
+                    data-axis={axisId}
                     value={String(selectedAxes[axisId])}
                     disabled={readOnly}
                     onChange={(e) => void choose(e.target.value)}

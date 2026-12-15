@@ -1,12 +1,13 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { EditorDestination } from '@shared/api';
-import { getState, setState } from '../../store';
+import { api, commitOps, getState, setState, trackHistory } from '../../store';
+import type { EditOperation } from '@shared/ops';
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
 import { focusInspector } from '../../lib/inspector-focus';
 import { guestReaches, guestReachesOwner } from '../../lib/remote-session';
-import { goToShellPart, pageOutOfSight, selectPage } from '../../lib/actions';
+import { goToShellPart, openLayout, pageOutOfSight, selectPage } from '../../lib/actions';
 import { openEditorDestination } from '../../lib/open-destination';
 import { guestCanSend, type SeoHandoff } from '@shared/seoHandoff';
 import { Disclosure as Fold, claimDialogFocus } from '../../components/ui';
@@ -45,6 +46,42 @@ export function showElement(ref: ElementRef, entryId?: string) {
   const fromDialog = claimDialogFocus();
   setState({ modal: null, mode: 'edit', selection: ref, rightTab: 'inspect', dockOpen: true });
   if (fromDialog) focusInspector(1000, () => getState().selection === ref);
+}
+
+/** Shows an element of an entry's page on that entry: its collection's layout, or the shared header or footer around it. */
+export function showEntryElement(ref: ElementRef, collectionId: string, entryId: string) {
+  if (!openLayout(collectionId, entryId)) return;
+  const fromDialog = claimDialogFocus();
+  setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true });
+  if (fromDialog) focusInspector(1000, () => getState().selection === ref);
+}
+
+/**
+ * Make one change and say it was made, in the dialog's footer. Its Undo takes back that one History step, as an unused
+ * style's removal does: “Undoing…” while it runs (so it is pressed once), then what came of it. False when it was not made.
+ */
+export async function commitWithUndo(
+  ops: EditOperation[],
+  label: string,
+  words: { done: string; undone: string },
+  said: (text: string, undo?: () => void) => void,
+  onUndo?: () => void
+): Promise<boolean> {
+  const r = await commitOps(ops, label);
+  if (!r?.ok) return false;
+  const { entryId, workspaceKey } = r;
+  if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return true;
+  const undo = entryId
+    ? async () => {
+        onUndo?.();
+        said('Undoing…');
+        const res = await trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).catch(() => null);
+        if (getState().snapshot?.workspaceKey !== workspaceKey) return;
+        said(res?.ok ? words.undone : (res?.error?.message ?? 'That change could not be undone.'));
+      }
+    : undefined;
+  said(words.done, undo && (() => void undo()));
+  return true;
 }
 
 type Tone = 'danger' | 'warn' | 'quiet';

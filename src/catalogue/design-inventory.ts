@@ -14,7 +14,7 @@
 import { kitMedia } from '@engine/theme-content';
 import type { DesignAvailability } from '@shared/startup-chat';
 import { COLLECTION_KINDS, type CollectionKind } from '@shared/types';
-import { packRevocation, type CatalogueCounts, type CatalogueFeatured } from './catalogue-index';
+import { packRevocation, type CatalogueCounts, type CatalogueFeatured, type CataloguePictures } from './catalogue-index';
 import type { SiteKit, SiteType } from './content';
 import { designKey, designRanks, type DesignRanks } from './design-priority';
 import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from './kit-covers';
@@ -373,6 +373,15 @@ export function inventoryRanks(inventory: Pick<DesignInventory, 'themes' | 'feat
 }
 
 /**
+ * The SHA-256 of the file that lists every picture of the catalogue's release theme `themeId` is pictured by (#5877),
+ * when the index lists only the covers a gallery opens with; undefined when there is none to read.
+ */
+export function designPreviews(view: ThemeCatalogueView, installed: readonly ThemePack[], themeId: string): string | undefined {
+  const choice = inventoryChoices(view, installed, false).choices.find((c) => c.theme.id === themeId);
+  return (choice?.kind === 'available' ? choice.release.offers : choice?.offers)?.previews?.sha256;
+}
+
+/**
  * The covers of design `kitId` of theme `themeId` in style `shown` (none: the kit's own), exactly as New project's
  * gallery pictures it (renderer/src/lib/design-gallery.ts), for the design as designInventory reads it from the same
  * view and themes: an installed kit by the covers its release carries, else by what the catalogue lists of that release
@@ -380,14 +389,16 @@ export function inventoryRanks(inventory: Pick<DesignInventory, 'themes' | 'feat
  * picture (`version`, `digest`). An installed kit whose release carries no covers of its own is pictured, as in the
  * gallery, by the catalogue's newest release of its theme when the catalogue lists no copy of the one installed:
  * `catalogueRelease` names that release then, as a cover of it may differ from the kit installed. Null when the design
- * isn't one designInventory offers: its theme withdrawn or not on offer, or without that kit.
+ * isn't one designInventory offers: its theme withdrawn or not on offer, or without that kit. `pictures`: every picture
+ * of the catalogue's release, once the previews file that lists them is read (designPreviews).
  */
 export function designCovers(
   view: ThemeCatalogueView,
   installed: readonly ThemePack[],
   themeId: string,
   kitId: string,
-  shown?: string
+  shown?: string,
+  pictures?: CataloguePictures
 ): { version: string; digest?: string; pages: KitCoverPage[]; catalogueRelease?: string } | null {
   if (NOT_KITS.has(kitId)) return null;
   const choice: ProjectThemeChoice | undefined = inventoryChoices(view, installed, false).choices.find((c) => c.theme.id === themeId);
@@ -395,7 +406,11 @@ export function designCovers(
   if (choice.kind === 'available') {
     const { release } = choice;
     if (!release.offers.siteKits.some((k) => k.id === kitId)) return null;
-    return { version: release.version, digest: release.digest, pages: catalogueKitCovers(release.offers, kitId, shown) };
+    return {
+      version: release.version,
+      digest: release.digest,
+      pages: catalogueKitCovers({ ...release.offers, ...pictures }, kitId, shown)
+    };
   }
   const theme = choice.theme;
   const kit = theme.siteKits?.find((k) => k.id === kitId);
@@ -405,7 +420,7 @@ export function designCovers(
   return {
     version: theme.version,
     ...(theme.digest !== undefined ? { digest: theme.digest } : {}),
-    pages: installedKitCovers(choice.offers, kit, shown, { pack: theme.id, exact: !!choice.exact }),
+    pages: installedKitCovers(choice.offers && { ...choice.offers, ...pictures }, kit, shown, { pack: theme.id, exact: !!choice.exact }),
     ...(newest !== undefined ? { catalogueRelease: newest } : {})
   };
 }

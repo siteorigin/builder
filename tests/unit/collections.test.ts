@@ -1164,7 +1164,7 @@ describe('collections', () => {
     expect(r.state.collections.projects.entries).toHaveProperty('en_hall');
     const linked = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', body: ['See [winter](entry:en_winter).'] });
     expect(() => apply(linked, [{ type: 'collection.remove', collectionId: 'posts' }])).toThrow(
-      /1 link outside the Posts collection point to its entries \(in Town hall \(Projects\)\)/
+      /1 link outside the Posts collection points to its entries: “[^”]+” in Town hall \(Projects\)\./
     );
   });
 

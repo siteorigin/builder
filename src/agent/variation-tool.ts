@@ -177,7 +177,7 @@ function readOf(args: InspectVariationArgs, docs: DesignStateDocs): Record<strin
 /** A definition as it is read: what designs it, without what only a bundled theme's checks read, nor its code. */
 function definitionOf(def: ComponentDefinition): Record<string, unknown> {
   // Its code, kept in the definition or in a file of its own, is `source` beside it: read only as the run may read code.
-  const { copyFields: _c, outline: _o, shownWhen: _s, paint: _p, clippedPictures: _k, source: _src, ...kept } = def;
+  const { copyFields: _c, outline: _o, shownWhen: _s, paint: _p, clippedPictures: _k, rebuildReview: _r, source: _src, ...kept } = def;
   return kept;
 }
 

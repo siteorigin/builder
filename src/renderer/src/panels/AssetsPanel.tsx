@@ -14,6 +14,7 @@ import {
   FileType,
   FileUp,
   FileVideo,
+  FolderCheck,
   Globe,
   Grid3x3,
   ImageDown,
@@ -43,7 +44,7 @@ import {
   X
 } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { collectionAssetValues, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
+import { collectionAssetValues, documentRedirects, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -68,7 +69,6 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { useAltWriter } from '../components/AltWriter';
 import { setOpenAsset } from '../lib/open-asset';
-import { usePanelAway } from '../lib/hideable';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
@@ -80,9 +80,10 @@ import { newId } from '@shared/ids';
 import { inSeries, sortAssets } from '@shared/asset-order';
 import { imageFormatWords, inImageFormat, matchesSearch, searchTerms, type ImageFormat } from '@shared/asset-search';
 import { FILE_VIEW, FileFind, NoFiles, type FileView } from '../components/FileFind';
-import { inGroup } from '@shared/asset-groups';
+import { groupKey, inGroup } from '@shared/asset-groups';
 import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
+import { AssetPrimary } from '../components/AssetPrimary';
 import { Picture, Thumb } from '../components/AssetPicture';
 import { VideoPlayer, VideoThumb } from '../components/VideoPreview';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
@@ -116,12 +117,20 @@ import { libraryVideos, videoFacts, videoName, type VideoSize } from '../lib/vid
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
-import { downloadLinksNow, mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
+import { linksNow, mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { reviewAltField, reviewAltHeld } from '../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../components/AltRowWriter';
 import { defaultEditorNode } from '../lib/design-content';
-import { copiesWrong, MAX_DROPPED_FILES, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
+import {
+  copiesWrong,
+  filesKey,
+  filesWrong,
+  MAX_DROPPED_FILES,
+  originalUnusable,
+  type MissingAssetFiles,
+  type WebCopyPlan
+} from '@shared/api';
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
@@ -170,13 +179,18 @@ const VIEW_ICONS: Record<AssetView, React.ReactNode> = { grid: <LayoutGrid />, l
 
 /**
  * What is wrong with an image's files: every file gone (nothing can show it), only the original gone (its
- * smaller copies still show, but the site is built from the original), or some smaller copies gone.
+ * smaller copies still show, but the site is built from the original), the original there but damaged or another
+ * picture (#6386), or some smaller copies gone.
  */
-function damage(a: AssetRecord, gone: MissingAssetFiles | undefined): 'all' | 'original' | 'copies' | null {
+function damage(a: AssetRecord, gone: MissingAssetFiles | undefined): 'all' | ReturnType<typeof filesWrong> | null {
   if (!gone) return null;
-  if (!gone.original) return 'copies';
+  if (!gone.original) return filesWrong(gone);
   return (a.variants?.length ?? 0) <= gone.variants.length ? 'all' : 'original';
 }
+
+/** Whether an image's original and its smaller copies leave nothing to show: all gone, or a damaged original with no copy left. */
+const nothingShows = (a: AssetRecord, hurt: ReturnType<typeof damage>, copies: number) =>
+  hurt === 'all' || (hurt === 'damaged' && (a.variants?.length ?? 0) <= copies);
 
 /** What a tile shows of its image: every field of the record but those only search reads, by value. */
 function sameTileRecord(a: AssetRecord, b: AssetRecord): boolean {
@@ -211,6 +225,10 @@ interface TileProps {
   apart: string | undefined;
   /** Chosen so far (true or false) where picking is not yet acting on it; undefined elsewhere. */
   picked: boolean | undefined;
+  /** Selecting images (#4636): an unpicked tile shows the empty box a click would fill. */
+  selectable: boolean;
+  /** The group being built while selecting, when this image is in it already (#5984). */
+  member: string | null;
   tabbable: boolean;
   /** Grid, List or Compact (#4637). */
   view: AssetView;
@@ -236,6 +254,8 @@ const AssetTile = memo(function AssetTile({
   gone,
   apart,
   picked,
+  selectable,
+  member,
   tabbable,
   view,
   devUrl,
@@ -250,36 +270,68 @@ const AssetTile = memo(function AssetTile({
   // The chip's words, and the shorter ones a narrow tile (compact, or the sidebar at its narrowest) shows instead: the
   // alert glyph already says something is wrong, so the short form only names what. Never cut to an ellipsis.
   const wrong = broken ? 'damaged' : 'missing';
-  const chip = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'No original' : copies === 1 ? `Copy ${wrong}` : `Copies ${wrong}`;
-  const chipShort = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'Original' : copies === 1 ? 'Copy' : 'Copies';
+  // An original that is there but not the picture recorded (#6386): the size recorded is not its own.
+  const unlike = hurt === 'damaged' || hurt === 'changed';
+  const chip =
+    hurt === 'all'
+      ? 'Missing'
+      : hurt === 'original'
+        ? 'No original'
+        : unlike
+          ? `Original ${hurt}`
+          : copies === 1
+            ? `Copy ${wrong}`
+            : `Copies ${wrong}`;
+  const chipShort = hurt === 'all' ? 'Missing' : hurt === 'original' || unlike ? 'Original' : copies === 1 ? 'Copy' : 'Copies';
+  const blank = nothingShows(a, hurt, copies);
   const missingLabel =
     hurt === 'all'
       ? 'file missing'
       : hurt === 'original'
         ? 'original file missing, smaller copies still show'
-        : copies === 1
-          ? `a smaller copy ${wrong}`
-          : `smaller copies ${wrong}`;
+        : unlike
+          ? `original file ${hurt}${blank || !a.variants?.length ? '' : hurt === 'changed' ? ', smaller copies show the picture it was added as' : ', smaller copies still show'}`
+          : copies === 1
+            ? `a smaller copy ${wrong}`
+            : `smaller copies ${wrong}`;
   // In the library, a damaged tile says where its repair is: opening it shows the details, which hold it.
-  const repair = gone && !reason && drag ? (hurt === 'copies' ? 'Open it to make the copies again.' : 'Open it to locate the file.') : '';
-  const label = gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name;
-  const thumb =
-    hurt === 'all' ? (
-      // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
-      <span className="asset-thumb asset-thumb-gone">
-        <ImageOff aria-hidden="true" />
-        {repair && view === 'grid' && (
-          <span className="asset-thumb-repair" aria-hidden="true">
-            Open to repair
-          </span>
-        )}
-      </span>
-    ) : (
-      <Thumb key={thumbKey} a={a} devUrl={devUrl} />
-    );
-  const check = picked && (
+  const repair =
+    gone && !reason && drag
+      ? hurt === 'copies'
+        ? 'Open it to make the copies again.'
+        : unlike
+          ? 'Open it to choose which picture to keep.'
+          : 'Open it to locate the file.'
+      : '';
+  const said = gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name;
+  const label = member ? `${said}, in ${member}` : said;
+  const thumb = blank ? (
+    // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
+    <span className="asset-thumb asset-thumb-gone">
+      <ImageOff aria-hidden="true" />
+      {repair && view === 'grid' && (
+        <span className="asset-thumb-repair" aria-hidden="true">
+          Open to repair
+        </span>
+      )}
+    </span>
+  ) : (
+    <Thumb key={thumbKey} a={a} devUrl={devUrl} />
+  );
+  // Selecting, every tile shows its box: filled with the check once picked, empty until then, so what a click does shows
+  // before it is made.
+  const check = picked ? (
     <span className="asset-picked" aria-hidden="true">
       <Check />
+    </span>
+  ) : (
+    selectable && !reason && <span className="asset-picked off" aria-hidden="true" />
+  );
+  // In the group being built (#5984): a mark on the picture itself, so the set reads from the images.
+  const memberMark = member && (
+    <span className="asset-member" aria-hidden="true">
+      <FolderCheck />
+      <span>In group</span>
     </span>
   );
   const goneChip = gone && (
@@ -304,7 +356,7 @@ const AssetTile = memo(function AssetTile({
       <Tooltip label={name} state={reason || repair || undefined} side="right">
         <button
           data-asset={a.id}
-          className={`asset-tile asset-row${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${current ? ' current' : ''}`}
+          className={`asset-tile asset-row${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${selectable && !reason ? ' selectable' : ''}${current ? ' current' : ''}`}
           tabIndex={tabbable ? 0 : -1}
           aria-pressed={picked}
           aria-current={current || undefined}
@@ -315,14 +367,17 @@ const AssetTile = memo(function AssetTile({
           {thumb}
           {check}
           <span className="asset-row-text" aria-hidden="true">
-            <span className="asset-row-name">
-              {head && <span className="asset-row-head">{head}</span>}
-              <span className="asset-row-tail">{tail}</span>
+            <span className="asset-row-line">
+              <span className="asset-row-name">
+                {head && <span className="asset-row-head">{head}</span>}
+                <span className="asset-row-tail">{tail}</span>
+              </span>
+              {memberMark}
             </span>
             {/* Spoken as the row's description: what a sighted author reads here without opening the image. */}
             <Facts className="asset-row-facts" id={factsId}>
               {a.width && a.height ? `${a.width} × ${a.height}` : ''}
-              {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : formatBytes(a.bytes)}
+              {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : unlike ? '' : formatBytes(a.bytes)}
               {formatType(a.mime)}
               {apart ?? ''}
             </Facts>
@@ -348,7 +403,7 @@ const AssetTile = memo(function AssetTile({
     >
       <button
         data-asset={a.id}
-        className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${current ? ' current' : ''}`}
+        className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}${selectable && !reason ? ' selectable' : ''}${current ? ' current' : ''}`}
         tabIndex={tabbable ? 0 : -1}
         aria-pressed={picked}
         aria-current={current || undefined}
@@ -357,6 +412,7 @@ const AssetTile = memo(function AssetTile({
       >
         {thumb}
         {check}
+        {memberMark}
         {goneChip}
         {big && (
           <span className="asset-size" aria-hidden="true">
@@ -385,15 +441,15 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 time", "2 times". */
 const timesUsed = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 
-/** A video's or a recording's uses as its own: "its player", "its players and download link" (#5986). */
+/** A video's or a recording's uses as its own: "its player", "its players and link" (#5986). */
 function itsUses({ players, links }: MediaUses): string {
   const played = players ? `player${players === 1 ? '' : 's'}` : '';
-  const linked = links ? `download link${links === 1 ? '' : 's'}` : '';
+  const linked = links ? `link${links === 1 ? '' : 's'}` : '';
   return `its ${played && linked ? `${played} and ${linked}` : played || linked}`;
 }
 
 /**
- * What a video's or a recording's row says once a link downloads it (#5986): its players and its links are named for
+ * What a video's or a recording's row says once a link goes to it (#5986): its players and its links are named for
  * what they are, and replacing the file changes both. With players only, each kind keeps its own words.
  */
 function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
@@ -404,11 +460,10 @@ function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
     replaced: players
       ? `${mediaUsesPhrase(uses)} use the new file.`
       : links === 1
-        ? 'Its download link downloads the new file.'
-        : `All ${links} download links download the new file.`,
-    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its download link' : `all ${links} download links`}`,
-    moved: (from: string, to: string) =>
-      players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : downloadLinksNow(links, from, to),
+        ? 'Its link goes to the new file.'
+        : `All ${links} links go to the new file.`,
+    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its link' : `all ${links} links`}`,
+    moved: (from: string, to: string) => (players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : linksNow(links, from, to)),
     noMove: (name: string) => `${name} has a missing file, so it can’t be used there instead.`,
     keep: (others: boolean, editable: boolean) => {
       if (others) return `To remove this ${noun}, replace it in ${itsUses(uses)}${editable ? `, or change ${it} above` : ''} first.`;
@@ -438,7 +493,7 @@ export const FILE_WORDS = {
     howOften: ({ links }: MediaUses) => timesUsed(links),
     inPlace: ({ links }: MediaUses, _file: MediaUses) => (links > 1 ? `${links} links` : ''),
     restore: ({ links }: MediaUses) => (links === 1 ? 'restore its link' : 'restore its links'),
-    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link downloads the new file.' : `All ${links} links download the new file.`),
+    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link goes to the new file.' : `All ${links} links go to the new file.`),
     moveTo: ({ links }: MediaUses) => (links === 1 ? 'Move its link to' : `Move all ${links} links to`),
     move: 'Move',
     moveStep: (name: string) => `Move links from ${name}`,
@@ -545,12 +600,12 @@ export const FILE_WORDS = {
 } as const;
 
 /**
- * What one row of a video's or a recording's places says it holds: once a link downloads the file, each row says
- * whether it is a player or a download link; while only players use it, how many times when more than one.
+ * What one row of a video's or a recording's places says it holds: once a link goes to the file, each row says
+ * whether it is a player or a link; while only players use it, how many times when more than one.
  */
 function placeUses(place: MediaUses, file: MediaUses): string {
   if (!file.links) return place.players > 1 ? timesUsed(place.players) : '';
-  if (place.players + place.links === 1) return place.links ? 'Download link' : 'Player';
+  if (place.players + place.links === 1) return place.links ? 'Link' : 'Player';
   return mediaUsesPhrase(place);
 }
 
@@ -618,7 +673,7 @@ function FileList({
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Which of a video's or a recording's uses are players and which download links: a document is only ever linked.
+  // Which of a video's or a recording's uses are players and which links: a document is only ever linked.
   const counts = useMemo(() => (kind === 'document' ? null : mediaUseCounts(state)), [kind, state]);
   const usesOf = (id: string): MediaUses => (counts ? (counts.get(id) ?? { players: 0, links: 0 }) : { players: 0, links: usage[id] ?? 0 });
   // Where each document's links would move to, chosen before Move links.
@@ -868,7 +923,7 @@ function FileList({
                           {/* Keeping one download while changing what plays is done place by place (#5986). */}
                           {uses.players > 0 && uses.links > 0 && editable && (
                             <p className="asset-why">
-                              This changes what plays and what downloads. To change only one of them, open it from the list above.
+                              This changes what plays and where its links go. To change only one of them, open it from the list above.
                             </p>
                           )}
                         </div>
@@ -1258,6 +1313,17 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       links: 0,
       go: () => void openSiteSettings('logo')
     });
+  // The redirects that lead to a document (#6465), each opened at its row in Site settings.
+  for (const r of documentRedirects(state, assetId))
+    out.push({
+      key: `redirect/${r.from}`,
+      icon: 'site',
+      where: 'Redirect',
+      what: `From ${r.from}`,
+      count: 1,
+      links: 1,
+      go: () => void openSiteSettings(null, { section: 'site-redirects', control: `[data-from="${CSS.escape(r.from)}"] .so-redirect-edit` })
+    });
   return out;
 }
 
@@ -1317,19 +1383,6 @@ const lineText = (t: string) => t.replace(/\r\n?/g, '\n').trim();
 /** The most images selected at once (#4636): Select all, Convert… and Remove each work on up to this many. */
 const BATCH_CAP = 100;
 
-/**
- * Holds the toolbar's Publish outlined while placing the image shown is the filled action here (`on`), and lets it go
- * when that changes, the panel goes out of sight or the image's details go: one filled action at a time.
- */
-function PlacePrimary({ on: shown }: { on: boolean }) {
-  const on = shown && !usePanelAway();
-  useEffect(() => {
-    if (getState().assetPrimary !== on) setState({ assetPrimary: on });
-  }, [on]);
-  useEffect(() => () => void (getState().assetPrimary && setState({ assetPrimary: false })), []);
-  return null;
-}
-
 /** `narrow`: the sidebar is drawn under 240px wide, so the header drops the image count. */
 export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const snap = useStore((s) => s.snapshot);
@@ -1351,6 +1404,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Images selected to put in a group or take out of one (#4223), by ID, in the order they were picked; null while a
   // click on an image opens its details.
   const [picking, setPicking] = useState<string[] | null>(null);
+  // The group the images selected are being put in (#5984): held here, so a search or a filter changing which images
+  // show never changes it. It starts as the group shown, if any, each time selecting starts.
+  const [dest, setDest] = useState('');
   // Said in place of the count for a moment: why a click selected nothing more (#4636).
   const [pickNote, setPickNote] = useState<string | null>(null);
   // What a toast's Add to a group runs: set on every render, so it acts on the panel as it is then.
@@ -1649,7 +1705,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (wide && !widens) setState({ assetsExpanded: null });
   }, [wide, widens]);
   const recordsLocation = useRecordsLocation(sel);
-  const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', !!(sel && missingOf.get(sel.id)?.original));
+  const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', originalUnusable(sel ? missingOf.get(sel.id) : undefined));
   const [copying, setCopying] = useState(false);
   // The image Crop and rotate is open on, as it was when the dialog opened, and the project it is in (#1932).
   const [cropping, setCropping] = useState<{ asset: AssetRecord; opening: string } | null>(null);
@@ -1917,19 +1973,37 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const missingAudio = recordings.filter((d) => missingOf.get(d.id)?.original).length;
   const removable = shown.filter((a) => !usage[a.id]);
   // The images selected among those shown (#4636): what the count, Select all and every action work on. An image the
-  // results no longer show (another search, a filter it left) is no longer selected.
+  // results no longer show (another search, a filter it left) stays selected out of view, untouched by the actions, and
+  // shows selected again once the results include it; the bar says how many there are (#5984).
   const shownSet = new Set(shown.map((a) => a.id));
   const picks = picking && picking.filter((id) => shownSet.has(id));
+  const hiddenPicks = picking && picks ? picking.length - picks.length : 0;
   const pickBusy = !!batchProgress || removingPicks;
+  /** Start selecting with `ids` picked, putting them in the group shown unless the author names another. */
+  const startPicking = (ids: string[]) => {
+    setDest(group.label);
+    setPicking(ids);
+  };
+  // Picking or clearing one image changes that image alone: the ones out of view stay selected.
   const togglePick = (a: AssetRecord) => {
     if (!picks || pickBusy) return;
     if (picks.includes(a.id)) {
       setPickNote(null);
-      return setPicking(picks.filter((id) => id !== a.id));
+      return setPicking((p) => p && p.filter((id) => id !== a.id));
     }
-    if (picks.length >= BATCH_CAP) return setPickNote(`Up to ${BATCH_CAP} images can be selected at a time.`);
+    if ((picking?.length ?? 0) >= BATCH_CAP) return setPickNote(`Up to ${BATCH_CAP} images can be selected at a time.`);
     setPickNote(null);
-    setPicking([...picks, a.id]);
+    setPicking((p) => p && [...p.filter((id) => id !== a.id), a.id]);
+  };
+  /** Show every image again, every selected one among them: the search, the filters, the group and series cleared. */
+  const showAllPicks = () => {
+    search('');
+    setFilter('all');
+    setFormat('all');
+    series.choose('');
+    group.choose('');
+    // The button goes with the images it hid; focus goes where the other ways out of a search put it.
+    searchRef.current?.focus();
   };
   /** Leave selecting (Cancel, Escape): focus goes back to the toggle that started it. */
   const leavePicking = () => {
@@ -2081,9 +2155,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setFormat('all');
     browseSeries.choose('');
     browseGroup.choose('');
-    setPicking(here);
+    setDest('');
+    // Selecting stops at the cap, and says so, as a click past it does.
+    setPicking(here.slice(0, BATCH_CAP));
+    setPickNote(here.length > BATCH_CAP ? `Up to ${BATCH_CAP} images can be selected at a time, so the first ${BATCH_CAP} are.` : null);
     requestAnimationFrame(() =>
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.asset-group-foot .asset-group-form input')?.focus())
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.asset-select-bar .asset-group-form input')?.focus())
     );
   };
   /**
@@ -2807,7 +2884,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (!e.repeat) {
         setPickNote(null);
         setSelected(null);
-        setPicking([shown[i].id]);
+        startPicking([shown[i].id]);
       }
       return;
     }
@@ -2866,7 +2943,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   /**
    * `blocked` gives the reason a tile can't be picked here, or null. `picked`: the tile chosen so far, when picking
    * one is not yet acting on it (replacing in some places). `drag`: a tile can be dragged onto the canvas. `chosen`:
-   * the images selected to group (#4223), each tile pressed or not.
+   * the images selected to group (#4223), each tile pressed or not. `member`: the group being built while selecting, whose
+   * images are marked (#5984).
    */
   const grid = (
     onPick: (a: AssetRecord) => void,
@@ -2875,8 +2953,15 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       blocked,
       picked,
       drag,
-      chosen
-    }: { blocked?: (a: AssetRecord) => string | null; picked?: string | null; drag?: boolean; chosen?: readonly string[] } = {}
+      chosen,
+      member
+    }: {
+      blocked?: (a: AssetRecord) => string | null;
+      picked?: string | null;
+      drag?: boolean;
+      chosen?: readonly string[];
+      member?: { key: string; label: string } | null;
+    } = {}
   ) => {
     const pressed = chosen && new Set(chosen);
     // The records the tiles drew last, kept for the images shown now only, so a removed image's goes with it.
@@ -2902,10 +2987,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           hurt={damage(a, gone)}
           copies={gone?.variants.length ?? 0}
           broken={!!gone && copiesWrong(gone) === 'damaged'}
-          thumbKey={gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present'}
+          thumbKey={filesKey(gone)}
           gone={!!gone}
           apart={sameNames.get(a.id)}
           picked={pressed ? pressed.has(a.id) : picked === undefined ? undefined : picked === a.id}
+          selectable={!!pressed}
+          // From the record as the project has it now: the record the tile keeps ignores its groups.
+          member={member && inGroup(fresh, member.key) ? member.label : null}
           tabbable={a.id === roving}
           view={view}
           devUrl={devUrl}
@@ -2917,7 +3005,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     return (
       <>
         <span className="sr-only" id="asset-grid-keys">
-          Arrow keys move between images.{drag && !snap.readOnly ? ' Enter opens an image, and Space selects it.' : ''}
+          Arrow keys move between images.
+          {drag && !snap.readOnly
+            ? ' Enter opens an image, and Space selects it.'
+            : chosen
+              ? ' Space or Enter selects an image or clears it, and Escape stops selecting.'
+              : ''}
         </span>
         <WindowedGrid
           className={`asset-grid${view === 'grid' ? '' : ` ${view}`}`}
@@ -3056,7 +3149,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           Clear series
         </button>
       )}
-      {needle && (
+      {/* Selecting, with the search the only thing hiding the images, the selection bar's Clear search is already the way back. */}
+      {needle && !(picking?.length && !series.key && !group.key && kindShown === 'all' && mode === 'all') && (
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -3074,7 +3168,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const groupTools = !replacing && !picking && group.key && !snap.readOnly && (
     <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} follow={group.follow} unfollow={group.unfollow} />
   );
-  const altStrip = !replacing && <AltRunStrip />;
+  // While images are selected, the AI's offer steps aside for the selection; a run under way still shows.
+  const altStrip = !replacing && <AltRunStrip quiet={!!picking} />;
   const browseTools = (
     <div className="asset-tools browsing">
       <div className="asset-search-row">
@@ -3139,8 +3234,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               disabled={pickBusy}
               onClick={() => {
                 // Widened, an image's details beside the grid close: a click then selects rather than opens.
-                if (!picking) setSelected(null);
-                setPicking((p) => (p ? null : []));
+                if (!picking) {
+                  setSelected(null);
+                  startPicking([]);
+                } else setPicking(null);
               }}
             >
               <ListChecks />
@@ -3229,6 +3326,16 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         </div>
       )}
       {!wide && altStrip}
+      {/* What is selected, said as it changes: there from the first render, so the first pick is announced too. */}
+      <p className="sr-only" role="status">
+        {picks && picking
+          ? `${
+              picks.length || !hiddenPicks
+                ? `${plural(picks.length, 'image', 'images')} selected${hiddenPicks ? `, and ${hiddenPicks} more out of view` : ''}`
+                : `${plural(hiddenPicks, 'selected image is', 'selected images are')} out of view`
+            }.${picking.length >= BATCH_CAP && pickNote ? ` ${pickNote}` : ''}`
+          : ''}
+      </p>
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
           ? `${within ? `${shown.length}${needle ? ' match' : ''} in ${withinLong}, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`
@@ -3280,9 +3387,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const hurt = damage(a, missingOf.get(a.id));
       return hurt === 'copies'
         ? `Some of its smaller copies are ${copiesWrong(missingOf.get(a.id)!)}. Make them again in its details first.`
-        : hurt
-          ? 'Its file is missing, so it can’t be used here. Locate it first.'
-          : null;
+        : hurt === 'damaged' || hurt === 'changed'
+          ? `Its original file is ${hurt}, so it can’t be used here. Open its details to fix it first.`
+          : hurt
+            ? 'Its file is missing, so it can’t be used here. Locate it first.'
+            : null;
     };
     // A picked image whose files went missing since is no longer the pick: the places stay ticked, and the foot asks for another.
     const pick = picked && !unusable(picked) ? picked : null;
@@ -3586,14 +3695,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </div>
         )}
         <div className="asset-preview">
-          {hurt === 'all' ? (
+          {nothingShows(sel, hurt, copies) ? (
             <span className="asset-preview-off">
               <ImageOff aria-hidden="true" />
               No file left to show.
             </span>
           ) : devUrl ? (
             <Picture
-              key={gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present'}
+              key={filesKey(gone)}
               a={sel}
               devUrl={devUrl}
               maxHeight={176}
@@ -3614,7 +3723,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <div className="asset-ident">
           {!wide && <h4>{nameOf(sel)}</h4>}
           <p className="asset-meta">
-            {[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)]
+            {[
+              sel.width && sel.height ? `${sel.width} × ${sel.height}` : '',
+              // The size recorded is not that of a file damaged or changed since.
+              gone?.originalProblem ? '' : formatBytes(sel.bytes),
+              formatType(sel.mime)
+            ]
               .filter(Boolean)
               .join(', ')}
           </p>
@@ -3707,7 +3821,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   state={
                     snap.readOnly
                       ? snap.readOnly.reason
-                      : gone?.original && !sel.edit
+                      : originalUnusable(gone) && !sel.edit
                         ? 'Locate the file to crop or rotate this image'
                         : !devUrl
                           ? 'The picture appears once the site preview is running'
@@ -3718,7 +3832,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     className="btn btn-sm"
                     data-testid="asset-crop"
                     // An edited image is made again from its original, so one whose own file has gone can still be cropped.
-                    disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing || fixing}
+                    disabled={!devUrl || !!snap.readOnly || (originalUnusable(gone) && !sel.edit) || editing || fixing}
                     onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <Crop /> Crop and rotate…
@@ -3733,7 +3847,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                       ? snap.readOnly.reason
                       : contentMode(snap)
                         ? 'Content mode protects how pictures look: unlock design editing to convert one.'
-                        : gone?.original
+                        : originalUnusable(gone)
                           ? 'Locate the file to convert this image'
                           : `Makes it ${convertTargets(sel)
                               .map((m) => CONVERT_LABELS[m])
@@ -3743,7 +3857,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   <button
                     className="btn btn-sm"
                     data-testid="asset-convert"
-                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy || fixing}
+                    disabled={!!snap.readOnly || contentMode(snap) || originalUnusable(gone) || convertBusy || fixing}
                     onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <FileType /> Convert format…
@@ -3787,6 +3901,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   Locate the file to bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or{' '}
                   {used ? 'replace it everywhere' : 'remove the image below'}.
                 </span>
+              ) : hurt === 'damaged' || hurt === 'changed' ? (
+                <span>
+                  <b>{hurt === 'damaged' ? 'Original damaged.' : 'Original changed.'}</b> The file in the project folder (
+                  <span className="asset-damaged-files">{sel.file}</span>){' '}
+                  {hurt === 'damaged' ? 'is no longer a whole picture.' : 'is not the picture this image was added as.'}{' '}
+                  {(sel.variants?.length ?? 0) > copies &&
+                    (hurt === 'damaged' ? 'Its smaller copies still show. ' : 'Its smaller copies still show the earlier picture. ')}
+                  {used > 0 && 'You can’t export the site while it uses this image. '}
+                  {hurt === 'damaged'
+                    ? 'Locate the original, restore a saved version from History, or choose another picture.'
+                    : 'To keep the new picture, choose that file with Replace file. To go back, restore a saved version from History, or move the file out of the project folder and locate the original.'}
+                </span>
               ) : (
                 <span>
                   <b>
@@ -3811,7 +3937,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 </span>
               )}
               <div className="asset-missing-actions">
-                {gone.original ? (
+                {originalUnusable(gone) ? (
                   <>
                     <button
                       className="btn btn-sm btn-primary"
@@ -3953,7 +4079,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           );
         })}
         {/* Advice about the original's size means nothing while the original is gone. */}
-        {sel.bytes > LARGE && !gone?.original && (
+        {sel.bytes > LARGE && !originalUnusable(gone) && (
           <div className="asset-note" role="note" data-testid="asset-large-note">
             <Info aria-hidden="true" />
             <div>
@@ -3998,7 +4124,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </p>
         )}
         <div className="asset-place">
-          <PlacePrimary on={!!placement.at && !gone && !altToCheck.length} />
+          <AssetPrimary on={!!placement.at && !gone && !altToCheck.length} />
           {/* Placing the picture, with where it goes right under the button. The button says when it makes a section of
               its own, so it is never mistaken for filling a picture field the Inspector shows. It is placed only once its
               files are whole, as Replace everywhere and the gallery picker require; while a missing file or an alt text
@@ -4014,6 +4140,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <p className="asset-why" id="asset-place-where" data-testid="asset-place-where">
             {gone?.original ? (
               'Locate the file to place this image or use it in AI chat.'
+            ) : gone?.originalProblem ? (
+              'Fix the original file to place this image or use it in AI chat.'
             ) : gone ? (
               `Make the missing ${copies === 1 ? 'copy' : 'copies'} again to place this image.`
             ) : placement.at ? (
@@ -4035,11 +4163,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {/* Only the image's ID and name go to the AI; the picture stays on this computer. Apart from placing it, so the
               line above is about the primary alone. */}
           {aiOn && (
-            <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
+            <Tooltip side="right" state={originalUnusable(gone) ? undefined : 'Attaches this image to your next AI message'}>
               <button
                 className="btn btn-sm btn-ghost asset-to-chat"
-                disabled={!!gone?.original}
-                aria-describedby={gone?.original ? 'asset-place-where' : undefined}
+                disabled={originalUnusable(gone)}
+                aria-describedby={originalUnusable(gone) ? 'asset-place-where' : undefined}
                 onClick={() => attachToChat(snap.workspaceKey, sel.id)}
               >
                 <Sparkles /> Use in AI chat
@@ -4160,7 +4288,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             {used ? (
               <>
                 {/* A missing original offers Replace everywhere in its note, beside Locate file. */}
-                {!gone?.original && (
+                {!originalUnusable(gone) && (
                   <button className="btn btn-sm asset-replace-open" onClick={openReplace}>
                     <Replace /> Replace everywhere…
                   </button>
@@ -4215,105 +4343,164 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const details = wide && sel && !replacing ? body : null;
   if (details) ({ tools, body, foot } = browseView(snap.workspaceKey));
 
-  /** The images browsed: the search and filters over them, the grid, and what is selected under it while selecting. */
+  /**
+   * The images browsed: the search and filters over them, the grid, and, while selecting, the selection bar (#5984): what
+   * is selected and what is out of view, the group the images are being put in with Add as its one filled action, then
+   * the file actions, apart. Widened it sits over the images, beside the picks the eye has just made; in the sidebar,
+   * under them, where the grid keeps the panel's height.
+   */
   function browseView(opening: string) {
     let foot: React.ReactNode = null;
-    if (picks) {
+    if (picks && picking) {
       const all = picks.length > 0 && picks.length === shown.length;
       const some = picks.length > 0 && !all;
-      const tooMany = shown.length > BATCH_CAP;
+      // Select all adds the images shown to those selected out of view, so it can reach the cap with fewer shown.
+      const tooMany = !all && hiddenPicks + shown.length > BATCH_CAP;
       const busy = !!batchProgress || removingPicks;
       const records = picks.map((id) => assetsDoc?.[id]).filter((a): a is AssetRecord => !!a);
       const removablePicks = records.filter((a) => !usage[a.id]);
       const inUse = records.length - removablePicks.length;
       const locked = contentMode(snap);
       const overCap = picks.length > BATCH_CAP;
-      // What is selected, and what can be done with it, stay in view below the images being selected.
+      // What hides the rest, as the sentence and its way back say it.
+      const searched = !!needle;
+      const narrowedAlso = !!(series.key || group.key) || kindShown !== 'all' || mode !== 'all';
+      const hiddenBy = searched && narrowedAlso ? 'the search and filters' : searched ? 'the search' : 'the filters';
+      // Why a file action can't run, said in its tooltip, which stays reachable from the keyboard.
+      const convertWhy = locked
+        ? 'Content mode protects how pictures look: unlock design editing to convert them.'
+        : overCap
+          ? `Convert works on up to ${BATCH_CAP} images at a time.`
+          : !records.length
+            ? 'Select the images to convert first.'
+            : undefined;
+      const removeWhy =
+        records.length && !removablePicks.length
+          ? records.length === 1
+            ? 'This image is in use, so it can’t be removed.'
+            : `All ${records.length} selected images are in use, so none can be removed.`
+          : overCap
+            ? `Remove works on up to ${BATCH_CAP} images at a time.`
+            : !records.length
+              ? 'Select the images to remove first.'
+              : inUse
+                ? `${inUse === 1 ? '1 selected image is' : `${inUse} selected images are`} in use, so Remove keeps ${inUse === 1 ? 'it' : 'them'}.`
+                : undefined;
+      const canConvert = !!records.length && !busy && !locked && !overCap;
+      const canRemove = !!removablePicks.length && !busy && !overCap;
+      // The count Remove would take, and when some selected images stay because they are in use, that they do.
+      // Counted even for one while some are out of view, so the button says it leaves those alone.
+      const counted = hiddenPicks > 0;
+      const removeLabel = !canRemove
+        ? 'Remove'
+        : inUse
+          ? `Remove ${removablePicks.length} unused`
+          : removablePicks.length === 1 && !counted
+            ? 'Remove'
+            : `Remove ${removablePicks.length}`;
+      const convertLabel = canConvert && (records.length > 1 || counted) ? `Convert ${records.length}…` : 'Convert…';
+      const count = shown.length
+        ? hiddenPicks
+          ? `${picks.length} of ${shown.length} shown selected`
+          : `${picks.length} of ${shown.length} selected`
+        : 'No images shown';
       foot = (
-        <div className="asset-choose-foot asset-group-foot">
+        <div className={`asset-select-bar${wide ? ' above' : ' asset-choose-foot'}`} role="region" aria-label="Selected images">
           <div className="asset-select-head">
             <Tooltip
               label={
                 tooMany
-                  ? `Select all works on up to ${BATCH_CAP} images. Search or filter to show fewer, or click them one by one.`
+                  ? picking.length >= BATCH_CAP
+                    ? `${BATCH_CAP} images are selected, the most at a time. Clear some to select others.`
+                    : `Select all works on up to ${BATCH_CAP} images. Search or filter to show fewer, or click them one by one.`
                   : undefined
               }
             >
               <label className={`asset-select-all${tooMany || busy || !shown.length ? ' disabled' : ''}`}>
+                {/* Past the cap it stays focusable, so the keyboard reaches the tooltip saying why. */}
                 <input
                   type="checkbox"
                   ref={(el) => {
                     if (el) el.indeterminate = some;
                   }}
                   checked={all}
-                  disabled={tooMany || busy || !shown.length}
-                  onChange={() => setPicking(all ? [] : shown.map((a) => a.id))}
+                  aria-disabled={tooMany || undefined}
+                  disabled={busy || !shown.length}
+                  // Refused before the box toggles, so it keeps its mixed mark.
+                  onClick={(e) => tooMany && e.preventDefault()}
+                  onChange={() =>
+                    !tooMany &&
+                    setPicking((p) => {
+                      const rest = (p ?? []).filter((id) => !shownSet.has(id));
+                      return all ? rest : [...rest, ...shown.map((a) => a.id)];
+                    })
+                  }
                 />
-                Select all
+                {hiddenPicks ? 'Select all shown' : 'Select all'}
               </label>
             </Tooltip>
-            <p className="asset-choose-sum" role="status">
-              {(picks.length >= BATCH_CAP && pickNote) || `${picks.length} of ${shown.length} selected`}
-            </p>
-          </div>
-          <div className="asset-choose-actions">
-            <Tooltip
-              label={
-                locked
-                  ? 'Content mode protects how pictures look: unlock design editing to convert them.'
-                  : overCap
-                    ? `Convert works on up to ${BATCH_CAP} images at a time.`
-                    : undefined
-              }
-            >
-              <button
-                className="btn btn-sm"
-                data-testid="asset-batch-convert"
-                disabled={!records.length || busy || locked || overCap}
-                onClick={() => setBatchConvert({ assets: records, opening })}
-              >
-                <FileType /> Convert…
-              </button>
-            </Tooltip>
-            <Tooltip
-              label={
-                records.length && !removablePicks.length
-                  ? records.length === 1
-                    ? 'This image is in use, so it can’t be removed.'
-                    : 'Every selected image is in use, so none can be removed.'
-                  : overCap
-                    ? `Remove works on up to ${BATCH_CAP} images at a time.`
-                    : undefined
-              }
-            >
-              <button
-                className="btn btn-sm btn-danger"
-                data-testid="asset-batch-remove"
-                disabled={!removablePicks.length || busy || overCap}
-                onClick={() => void removePicks(removablePicks, inUse)}
-              >
-                <Trash2 /> Remove
-              </button>
-            </Tooltip>
-            <button className="btn btn-sm" disabled={busy} onClick={leavePicking}>
-              Cancel
+            <div className="asset-select-count">
+              <p className="asset-choose-sum">{count}</p>
+              {hiddenPicks > 0 && (
+                <p className="asset-select-hidden">
+                  {`${hiddenPicks}${picks.length ? ' more' : ''} selected ${hiddenPicks === 1 ? 'image is' : 'images are'} hidden by ${hiddenBy} and won’t change.`}{' '}
+                  <button type="button" className="link-btn" onClick={showAllPicks}>
+                    {searched && narrowedAlso ? 'Clear search and filters' : searched ? 'Clear search' : 'Clear filters'}
+                  </button>
+                </p>
+              )}
+              {/* A pick refused at the cap says why, beside the count it would have changed. */}
+              {picking.length >= BATCH_CAP && pickNote && <p className="asset-select-hidden asset-select-cap">{pickNote}</p>}
+            </div>
+            <button className="btn btn-sm btn-ghost asset-select-done" disabled={busy} onClick={leavePicking}>
+              Done
             </button>
           </div>
-          {inUse > 0 && removablePicks.length > 0 && (
-            <p className="asset-select-note">
-              {inUse === 1 ? '1 selected image is in use' : `${inUse} selected images are in use`}, so Remove keeps{' '}
-              {inUse === 1 ? 'it' : 'them'}.
-            </p>
-          )}
-          <GroupEditor key={group.key} ids={picks} groups={group.list} start={group.label} />
+          <div className="asset-select-actions">
+            <GroupEditor
+              batch
+              primary
+              counted={counted}
+              onLeave={() => (document.querySelector<HTMLElement>('.asset-grid [data-asset][tabindex="0"]') ?? searchRef.current)?.focus()}
+              ids={picks}
+              groups={group.list}
+              name={dest}
+              onName={setDest}
+              disabled={busy}
+            />
+            <div className="asset-select-files">
+              <Tooltip label={convertWhy}>
+                <button
+                  className="btn btn-sm"
+                  data-testid="asset-batch-convert"
+                  aria-disabled={!canConvert || undefined}
+                  onClick={() => canConvert && setBatchConvert({ assets: records, opening })}
+                >
+                  <FileType /> {convertLabel}
+                </button>
+              </Tooltip>
+              <Tooltip label={removeWhy}>
+                <button
+                  className="btn btn-sm btn-danger"
+                  data-testid="asset-batch-remove"
+                  aria-disabled={!canRemove || undefined}
+                  onClick={() => canRemove && void removePicks(removablePicks, inUse)}
+                >
+                  <Trash2 /> {removeLabel}
+                </button>
+              </Tooltip>
+            </div>
+          </div>
         </div>
       );
     }
+    const destKey = picks ? groupKey(dest) : '';
+    const member = destKey ? (group.list.find((g) => g.key === destKey) ?? null) : null;
     const body = (
       <>
         {shown.length
           ? picks
-            ? grid(togglePick, 'Images to select', { chosen: picks })
+            ? grid(togglePick, 'Images to select', { chosen: picks, member: member && { key: member.key, label: member.label } })
             : grid((a) => openDetails(a.id), 'Images', { drag: true })
           : noMatches}
         {!filtering && mode === 'all' && <p className="asset-drop-hint">You can also drop files anywhere on this panel.</p>}
@@ -4334,15 +4521,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // The images and, widened, an image's details beside them (#5229), under the bar, which spans both so nothing in it moves
   // as the details open. The grid's column is the same element either way, so opening or closing the details never draws
   // the grid again from its top.
+  const barAbove = wide && !!picking && !replacing;
   const imagesView = (
     <>
       {tools}
       <div ref={splitRef} className={`asset-split${details ? ' has-details' : ''}${foot ? ' has-foot' : ''}`}>
         <div className="asset-split-main">
+          {/* Widened, the selection bar sits over the images it counts; otherwise what is chosen sits under them. */}
+          {barAbove && foot}
           <div ref={bodyRef} className={`panel-body${assets.length ? '' : ' asset-body-empty'}`}>
             {body}
           </div>
-          {foot}
+          {!barAbove && foot}
         </div>
         {details && (
           <section className="asset-inspector" aria-label={`Details of ${nameOf(sel!)}`}>
@@ -4704,7 +4894,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               devUrl={devUrl}
               busy={editing}
               onApply={(edit) => void applyEdit(cropping, edit)}
-              rebuild={!!missingOf.get(cropping.asset.id)?.original}
+              rebuild={originalUnusable(missingOf.get(cropping.asset.id))}
               // Only an edited image has an original of its own to locate; any other's file is located in its details.
               onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
               onClose={() => setCropping(null)}

@@ -465,6 +465,17 @@
     gap: 8px;
     color: var(--text-2);
   }
+  /* A pass whose change cost entries a value: the warning and its link wrap together, and the badge keeps the first
+     line's baseline. */
+  .sd-status-ok:has(.sd-status-warn) {
+    align-items: baseline;
+  }
+  .sd-status-warn {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
 
   /* The sample a passing Test read: its heading (with Previous test while the settings have changed since), what it read
      and what a sync would do, the fields it would leave empty, then each record beside the entry it became. Lists are
@@ -527,7 +538,18 @@
     font-weight: 500;
   }
   /* Figures of the settings as they were: read in the secondary ink, so they are not taken for the current ones. */
-  .sd-sample.stale :is(.sd-count-read, .sd-sample-counts li strong, .sd-list-head, .sd-fold > summary, .sd-entry-value) {
+  .sd-sample.stale
+    :is(
+      .sd-count-read,
+      .sd-sample-counts li strong,
+      .sd-list-head,
+      .sd-fold > summary,
+      .sd-entry-value,
+      .sd-rec-title,
+      .sd-story-text,
+      .sd-story-figure figcaption,
+      .sd-change td
+    ) {
     color: var(--text-2);
   }
   .sd-sample.stale {
@@ -742,12 +764,322 @@
     color: var(--amber);
   }
 
-  /* An open record: as the source sent it on the read-only code fill, beside the entry it became, which has the room. */
+  /* A record's head: the story's title on its own line, its record number, byline and date under it in the quiet
+     ink, and what a reader would miss at the far end. Closed, the heads read as a list of the sample's stories. */
+  .sd-fold > summary:has(.sd-rec-head) {
+    min-height: 48px;
+    padding-block: 7px;
+  }
+  .sd-rec-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+  }
+  .sd-rec-id {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .sd-rec-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .sd-rec-facts {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .sd-rec-gaps {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  /* An open record: the entry as a reader meets it, then its every detail and the record itself, each a click away. */
   .sd-record {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    align-items: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-block: 12px 6px;
+    padding-inline: 34px 12px;
     border-top: 1px solid var(--border);
+  }
+  /* The story: the featured picture with its description beside the excerpt and the opening of the text. */
+  .sd-story {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding-bottom: 10px;
+  }
+  .sd-story.with-picture {
+    grid-template-columns: 176px minmax(0, 1fr);
+  }
+  .sd-story-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+  }
+  .sd-story-figure img,
+  .sd-story-noimg {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--sd-code-bg);
+    object-fit: cover;
+  }
+  .sd-story-noimg {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px;
+    font-size: 11px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  .sd-story-noimg svg {
+    width: 16px;
+    height: 16px;
+  }
+  .sd-story-figure figcaption {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .sd-story-figure figcaption > code,
+  .sd-story-figure figcaption .sd-entry-jump code {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .sd-story-figure figcaption > p {
+    margin: 0;
+  }
+  /* A missing description: its mark and the path to change, wrapping as a pair. */
+  .sd-story-noalt,
+  .sd-story-missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 6px;
+  }
+  .sd-story-label {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  /* A link in the text: shown as one, going nowhere from here. */
+  .sd-story-link:focus-visible {
+    border-radius: var(--r-xs);
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .sd-story-link {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 2px;
+  }
+  .sd-story-text code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+  }
+  .sd-story-words {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sd-story-excerpt {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  /* The text as it will read: paragraphs, subheadings, lists and quotes, at reading size, the opening shown and faded
+     where it is cut, so a long story never pushes the rest of the sample away. */
+  .sd-story-text {
+    align-self: stretch;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .sd-story-text > * {
+    margin: 0;
+  }
+  .sd-story-text > * + * {
+    margin-top: 6px;
+  }
+  .sd-story-heading {
+    font-weight: 600;
+  }
+  .sd-story-text ul,
+  .sd-story-text ol {
+    padding-inline-start: 1.4em;
+  }
+  .sd-story-text blockquote {
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border-strong);
+    color: var(--text-2);
+  }
+  .sd-story-text pre {
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .sd-story-text hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .sd-story-aside {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .sd-story-aside svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .sd-story-more {
+    font-size: 12px;
+  }
+  .sd-story-missing {
+    margin: 0;
+  }
+  /* Where the full text reads on from: a place for focus, not a control, so no ring after a click. */
+  .sd-story-continues > * {
+    margin: 0;
+  }
+  .sd-story-continues:focus:not(:focus-visible) {
+    outline: none;
+  }
+  /* Every detail, and the record as the mapping reads it: two quiet folds under the story, set to the story's edge. */
+  .sd-fields,
+  .sd-source {
+    min-width: 0;
+    border-top: 1px solid var(--border);
+  }
+  /* Their labels sit centred in equal rows, whatever the house trigger's own top alignment. */
+  .sd-fields > summary,
+  .sd-source > summary {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .sd-fields[open] > summary,
+  .sd-source[open] > summary {
+    color: var(--text);
+  }
+  .sd-fields > .sd-entry {
+    margin: 2px 0 10px;
+  }
+  .sd-source > .sd-raw {
+    max-height: none;
+    margin: 2px 0 10px;
+  }
+  /* What a change of paths did, record by record: the detail, then each entry before and now. */
+  .sd-changes {
+    padding-bottom: 4px;
+  }
+  /* Scrolled to with the card's top edge in view, under the dialog's head. */
+  .sd-changes .sd-list-head {
+    scroll-margin-top: 12px;
+  }
+  .sd-changes .sd-list-head:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .sd-change {
+    width: calc(100% - 24px);
+    margin: 0 12px 8px;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .sd-change caption {
+    padding: 6px 0 4px;
+    text-align: start;
+    color: var(--text-2);
+  }
+  /* The entry's name needs less room than a detail's: before and now share the rest. */
+  .sd-change .sd-col-detail {
+    width: 24%;
+  }
+  .sd-change th,
+  .sd-change td {
+    padding-block: 5px;
+    padding-inline: 0 16px;
+    text-align: start;
+    vertical-align: top;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  .sd-change thead th {
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .sd-change tbody th {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .sd-change th:last-child,
+  .sd-change td:last-child {
+    padding-inline-end: 0;
+  }
+  /* The value now, and how the change left it, on one line that keeps the row's baseline. */
+  .sd-change-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+  .sd-change-now > .badge {
+    align-self: center;
+  }
+  /* An entry's name in the change: to its row for that detail below, marked as the paths are, a quiet dotted line. */
+  .sd-change-go {
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    text-decoration: underline dotted;
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 3px;
+  }
+  .sd-change-go:hover {
+    color: var(--text);
+    text-decoration-style: solid;
+    text-decoration-color: currentColor;
+  }
+  .sd-change-go:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .sd-record-side {
     display: flex;
@@ -755,21 +1087,32 @@
     gap: 6px;
     min-width: 0;
   }
-  .sd-record > .sd-record-side {
-    padding: 10px 12px 12px;
+  /* Where the way back landed: the row (or picture) the path was followed from, marked until focus leaves it. */
+  .sd-entry tr.sd-here > :is(th, td) {
+    background: var(--accent-soft);
   }
-  /* The raw pane's text runs to the divider, so its scrollbar sits on the pane's edge rather than floating inside it. */
-  .sd-record > .sd-record-raw {
-    padding: 10px 0 0;
+  /* The band runs past the cells' flush edges, so the text doesn't move. */
+  .sd-entry tr.sd-here > :first-child {
+    box-shadow: -8px 0 0 var(--accent-soft);
   }
-  .sd-record-raw > .sd-record-head {
-    padding: 0 12px;
+  .sd-entry tr.sd-here > :last-child {
+    box-shadow: 8px 0 0 var(--accent-soft);
   }
-  .sd-record > .sd-record-side + .sd-record-side {
-    border-inline-start: 1px solid var(--border);
+  /* The picture landed on: the same soft band as a row, around it, so the path's focus ring is the only ring. */
+  .sd-story-figure.sd-here {
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 8px var(--accent-soft);
   }
-  .sd-record > .sd-record-raw {
-    background: var(--sd-code-bg);
+  /* Its warning keeps its own ground, the soft amber on the dialog's panel, so the band doesn't thin its contrast. */
+  .sd-story-figure.sd-here .badge.amber {
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
+  /* The way back to the record a path was followed from, beside the input it led to. */
+  .sd-back {
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
   }
   .sd-record-head {
     display: flex;
@@ -864,13 +1207,14 @@
     line-height: 1.45;
   }
   .sd-col-detail {
-    width: 40%;
+    width: 34%;
   }
   .sd-entry.read .sd-col-detail {
-    width: 30%;
+    width: 24%;
   }
+  /* Wide enough for an ordinary path (featuredImage.alt, meta_description) on one line; the value has the rest. */
   .sd-col-from {
-    width: 26%;
+    width: 24%;
   }
   /* A script's entry in its fold: the table set in from the fold's edges, under the fold head's divider. */
   .sd-fold-body {
@@ -884,7 +1228,7 @@
   .sd-entry td {
     padding: 5px 8px;
     text-align: start;
-    vertical-align: baseline;
+    vertical-align: top;
     border-bottom: 1px solid var(--border);
   }
   /* The last row of the body closes on the container's edge; the head keeps its rule. */
@@ -980,6 +1324,29 @@
     font-weight: 500;
     color: var(--text);
   }
+  /* A group of details (the story, search engines, address, dates and ID): a quiet heading row over its rows. */
+  .sd-entry tr.sd-entry-group > th {
+    padding: 12px 0 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-3);
+  }
+  .sd-entry > tbody:first-of-type > tr.sd-entry-group > th {
+    padding-top: 6px;
+  }
+  /* An address breaks after a slash (Breakable), never inside a word. */
+  .sd-entry-value .sd-address {
+    word-break: normal;
+  }
+  /* What a detail held at the last test, before the settings changed where it is read. */
+  .sd-entry-was {
+    display: block;
+    margin-top: 2px;
+    text-wrap: pretty;
+    font-weight: 400;
+    color: var(--text-2);
+  }
   .sd-entry-count {
     display: block;
     color: var(--text-3);
@@ -1008,7 +1375,6 @@
 
   /* Narrow (the window zoomed in): a record's two panes, and the map's three columns, stack. */
   @container sd (max-width: 620px) {
-    .sd-record,
     .sd-converted,
     .sd-row,
     .sd-row-3,
@@ -1017,9 +1383,11 @@
     .sd-request-line {
       grid-template-columns: minmax(0, 1fr);
     }
-    .sd-record > .sd-record-side + .sd-record-side {
-      border-inline-start: 0;
-      border-top: 1px solid var(--border);
+    .sd-story.with-picture {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sd-story-figure {
+      max-width: 240px;
     }
     .sd-gaps ul {
       grid-template-columns: minmax(0, 1fr) minmax(0, max-content);

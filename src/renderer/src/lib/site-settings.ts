@@ -180,7 +180,8 @@ useStore.subscribe((s, prev) => {
  * left as it is: the page waits under the workspace. Nothing opens where the group asked for is not offered (the website's
  * own groups, or Project; see siteSettingsGroups), where Site settings is not at all, or for a section not shown (see
  * siteSectionShown): that is said instead. False then. `fold` names a card the section's code builds beside its own
- * (API endpoints' Environment variables): it is opened and searched in place of the section's, once it is built.
+ * (API endpoints' Environment variables): it is opened and searched in place of the section's, once it is built. `add`
+ * starts a new redirect from that old address, in Redirects (#5795).
  */
 /**
  * Said on the window as Chat opens API endpoints (#3062): the panel, which stays built once shown, reads its endpoints
@@ -202,7 +203,7 @@ export function openApiEndpoints(): boolean {
 
 export function openSiteSettings(
   field?: SiteDetailsField | null,
-  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[]; fold?: string } = {}
+  opts: { group?: SiteSettingsGroup; section?: SiteSettingsSection; control?: string | string[]; fold?: string; add?: string } = {}
 ): boolean {
   const s = getState();
   if (!s.snapshot) return false;
@@ -257,7 +258,11 @@ export function openSiteSettings(
       const within = beside ?? box;
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
       // The control is named too, so a long list that leaves rows out of the page (Redirects) puts its row in.
-      openSection(beside ? opts.fold! : section, { scroll: false, ...(typeof control === 'string' ? { focus: control } : {}) });
+      openSection(beside ? opts.fold! : section, {
+        scroll: false,
+        ...(typeof control === 'string' ? { focus: control } : {}),
+        ...(opts.add !== undefined ? { add: { value: opts.add, request: asked } } : {})
+      });
       // A group's one section has no fold of its own (Site search, Redirects): its card, named by the group's title,
       // stands for it.
       const fold = within.querySelector<HTMLElement>('.section-head');

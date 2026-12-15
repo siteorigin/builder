@@ -1,6 +1,6 @@
 import './FirstSteps.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, SquarePen } from 'lucide-react';
 import {
   firstStepsDone,
   firstStepsFolded,
@@ -9,9 +9,11 @@ import {
   type FirstStepId,
   type FirstStepsOutcome,
   type FirstStepsRecord,
+  type Heading,
   type VisitorGoal
 } from '@shared/first-steps';
 import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
+import { isSampleFinding } from '@pipeline/sample-content';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -19,8 +21,9 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
+import { healthDiagnostics } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
-import { headingCodeText, headingRef, requestHeadingEdit } from '../lib/first-heading';
+import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
 import { sameRef, type ElementRef } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -35,11 +38,13 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
  * Content mode shows only the steps it allows, and counts only those (#4957). A site that shows a contact or signup
- * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step.
+ * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step. Under
+ * the steps, while the website still shows sample content, is a way to its review in Project health (#6367): no step of
+ * its own, so it is never counted, ticked or asked for.
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
-  heading: { title: 'Rewrite the main heading', hint: 'Selects the home page heading on the page, ready to type over.' },
+  heading: { title: 'Rewrite the main heading', hint: 'Type your own words over the heading on your home page.' },
   style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
   page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
   visitors: { title: visitorStepTitle(null), hint: 'Shows every place your form appears, and whether each one can send.' },
@@ -48,6 +53,12 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
 };
 /** The heading step when the home page has no section with a heading to rewrite. */
 const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
+
+/** What the heading step says it does, for the heading it goes to now (#6420). */
+function headingHint(state: ProjectSnapshot['state']): string {
+  const h = headingTarget(state);
+  return h ? (headingScope(state, h) ?? STEPS.heading.hint) : NO_HEADING_HINT;
+}
 
 /** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
  *  step is done once a section with a heading leads the home page (shared/first-steps). Content mode adds no section,
@@ -118,9 +129,17 @@ function openColors() {
  * Rewrite the main heading (#4994): its words selected on the page to type over, as the Welcome screen shows, with the
  * page kept at its size (no right panel opens for it). Where the canvas cannot do that (a read-only project, a heading
  * with no words for the page to show, no canvas, or a page that never shows it), its field in the Inspector instead.
- * The list is in the Pages view, which stays either way.
+ * The list is in the Pages view, which stays either way. A heading made of several fields goes to the Inspector too,
+ * where all of them show, and one that is a post's title to that title in the post, as the step says (headingScope,
+ * #6420).
  */
-function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof headingTarget>>) {
+function rewriteHeading(snap: ProjectSnapshot, h: Heading) {
+  if (h.entry) {
+    backToEdit();
+    return openEditorDestination({ kind: 'entry', ...h.entry, field: 'title' });
+  }
+  if (!h.prop)
+    return keepingPages(() => openEditorDestination({ kind: 'element', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId }, 'pages'));
   const field = () =>
     keepingPages(() =>
       openEditorDestination(
@@ -129,7 +148,7 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
       )
     );
   const code = headingCodeText(snap.state, h);
-  if (snap.readOnly || !h.value || (h.prop !== 'text' && !code)) return field();
+  if (snap.readOnly || !h.value || h.parts || (!code && !headingElement(snap.state, h))) return field();
   const ref = headingRef(h);
   const opening = snap.workspaceKey;
   backToEdit();
@@ -145,15 +164,16 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
 
 /**
  * Whether what a step opened is still open, as the store shows it: Site styles, Preview, Export. Add a page's form
- * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected.
+ * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected, or the
+ * post whose title it is stays open.
  */
-function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null): boolean | null {
+function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null, entryId?: string): boolean | null {
   // The route opens under its own step: nothing else is opened to wait for.
   if (id === 'visitors') return null;
   if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
   if (id === 'preview') return s.mode === 'preview';
   if (id === 'publish') return s.modal?.kind === 'export';
-  if (id === 'heading') return !!selected && sameRef(s.selection, selected);
+  if (id === 'heading') return entryId ? s.post?.entryId === entryId : !!selected && sameRef(s.selection, selected);
   return null;
 }
 
@@ -286,6 +306,43 @@ export function GetStartedStatus() {
   );
 }
 
+/** How much sample content Project health lists for the author to replace or keep: none in a project open read-only. */
+function useSamplesLeft(): number {
+  return useStore((s) =>
+    s.firstSteps && !s.firstSteps.hidden && s.snapshot && !s.snapshot.readOnly
+      ? healthDiagnostics(s.snapshot.state, s.snapshot.diagnostics, s.keptSamples).filter(isSampleFinding).length
+      : 0
+  );
+}
+
+/** The way to the sample content review, which carries on where the author left it (HealthModal). */
+function SampleReviewRow({ count, id }: { count: number; id: string }) {
+  return (
+    <div className="gs-samples">
+      <button
+        type="button"
+        className="gs-step"
+        aria-labelledby={id}
+        aria-describedby={`${id}-hint`}
+        onClick={() => setState({ modal: { kind: 'health', section: 'samples' } })}
+      >
+        <span className="gs-samples-icon" aria-hidden="true">
+          <SquarePen />
+        </span>
+        <span className="gs-step-text">
+          <span id={id} className="gs-step-title">
+            Review sample content
+          </span>
+          <span id={`${id}-hint`} className="gs-step-hint">
+            Optional. {count === 1 ? '1 sample item' : `${count} sample items`} to replace or keep.
+          </span>
+        </span>
+        <ChevronRight className="gs-step-go" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function FirstSteps() {
   const record = useStore((s) => s.firstSteps);
   const state = useStore((s) => s.snapshot?.state);
@@ -293,6 +350,7 @@ export function FirstSteps() {
   const held = useStore((s) => !!s.snapshot?.readOnly);
   const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
+  const samples = useSamplesLeft();
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
   const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
@@ -318,13 +376,13 @@ export function FirstSteps() {
     // In a short sidebar the card's body scrolls: the button is brought into it, the sidebar itself left where it is.
     to?.scrollIntoView({ block: 'nearest' });
   }, [allDone]);
-  // Content mode turned on or off takes controls with it (a step, or Hide this list), and the list folding itself
-  // takes them all: focus that was on one of them goes to the heading. Read as the list is drawn again, while the
-  // control is still there.
+  // Content mode turned on or off takes controls with it (a step, or Hide this list), as does the last sample item
+  // replaced or kept (the way to their review), and the list folding itself takes them all: focus that was on one of
+  // them goes to the heading. Read as the list is drawn again, while the control is still there.
   const cardRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const focusWasHere = !!cardRef.current?.contains(document.activeElement);
-  const shownKey = `${steps.join()}${folded ? ':folded' : ''}`;
+  const shownKey = `${steps.join()}${samples ? ':samples' : ''}${folded ? ':folded' : ''}`;
   useLayoutEffect(() => {
     const active = document.activeElement;
     // A control taken away leaves focus on the page; one folded away is still focused until the browser notices.
@@ -340,9 +398,11 @@ export function FirstSteps() {
     // Seen open, then closed: the step was left. One whose place never opened (refused, say) lets go after a moment.
     let seen = false;
     let selected: ElementRef | null = null;
+    const now = getState().snapshot?.state;
+    const entryId = underway === 'heading' && now ? headingTarget(now)?.entry?.entryId : undefined;
     const check = (s: ReturnType<typeof getState>) => {
       if (underway === 'heading' && !selected && s.selection) selected = s.selection;
-      const open = stepOpen(underway, s, selected);
+      const open = stepOpen(underway, s, selected, entryId);
       if (open === null) return;
       if (open) seen = true;
       else if (seen) setUnderway(null);
@@ -435,6 +495,9 @@ export function FirstSteps() {
               const isDone = done[id];
               const isNext = id === next;
               const isRoute = id === 'visitors' && visitors;
+              // What a heading that isn't one text on the page is made of is said whenever the step can be taken (#6420).
+              const lead = id === 'heading' && !isDone ? headingTarget(state!) : undefined;
+              const hinted = isNext || (!!lead && !!headingScope(state!, lead));
               return (
                 <li key={id}>
                   <button
@@ -447,7 +510,7 @@ export function FirstSteps() {
                     }}
                     disabled={id === 'page' && held}
                     aria-labelledby={`${listId}-${id}`}
-                    aria-describedby={isNext ? `${listId}-${id}-hint` : undefined}
+                    aria-describedby={hinted ? `${listId}-${id}-hint` : undefined}
                     {...(isRoute ? { 'aria-expanded': routeOpen, 'aria-controls': `${listId}-route` } : {})}
                   >
                     <span className="gs-step-mark" aria-hidden="true">
@@ -456,11 +519,11 @@ export function FirstSteps() {
                     <span className="gs-step-text">
                       <span id={`${listId}-${id}`} className="gs-step-title">
                         {isDone && <span className="sr-only">Done: </span>}
-                        {stepTitle(id, record, content, route?.goal)}
+                        {stepTitle(id, record, content || !!lead, route?.goal)}
                       </span>
-                      {isNext && (
+                      {hinted && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
-                          {isRoute ? visitorStepHint(route) : id === 'heading' && !headingTarget(state!) ? NO_HEADING_HINT : STEPS[id].hint}
+                          {isRoute ? visitorStepHint(route) : id === 'heading' ? headingHint(state!) : STEPS[id].hint}
                         </span>
                       )}
                     </span>
@@ -476,6 +539,7 @@ export function FirstSteps() {
             })}
           </ol>
         )}
+        {samples > 0 && <SampleReviewRow count={samples} id={`${listId}-samples`} />}
       </div>
     </section>
   );

@@ -288,13 +288,16 @@ describe('Inspector link commands', () => {
   });
 
   it('changes and removes a link over words with different marks as one link', () => {
-    // Saved, a link over "local makers" with "local" bold is one link per run of marks.
-    const a = at('Meet [**local**](/about/) [mak|ers](/about/) today');
+    // Where one label would not read back, a link's parts are written one each, touching.
+    const a = at('Meet [**local**](/about/)[ mak|ers](/about/) today');
     expect(linkAt(a, pages)).toMatchObject({ kind: 'link', tokens: [{ target: '/about/' }, { target: '/about/' }] });
     expect(after(a, setLink(a, pages, typedLink('example.com', pages)!))).toBe(
-      'Meet «[**local**](https://example.com) [makers](https://example.com)» today'
+      'Meet «[**local**](https://example.com)[ makers](https://example.com)» today'
     );
     expect(after(a, removeLink(a, pages))).toBe('Meet «**local** makers» today');
+    // A space outside them parts two links.
+    const two = linkAt(at('Meet [**local**](/about/) [mak|ers](/about/) today'), pages);
+    expect(two?.kind === 'link' && two.tokens).toHaveLength(1);
   });
 
   it('removes a link without changing how its words read', () => {

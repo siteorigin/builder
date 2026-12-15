@@ -8,6 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { isImageBlock } from '@shared/richtext';
 import { RSS_HREF } from '@shared/rss-files';
 import { addressesLeft } from '@shared/published';
+import { documentAddress, redirectDocument } from '@shared/redirects';
 import { addressKey } from '@shared/routes';
 import {
   MAX_MIGRATION_ITEMS,
@@ -20,12 +21,13 @@ import {
   WORDPRESS_MIGRATION_ITEM,
   WORDPRESS_MIGRATION_URL,
   WORDPRESS_SEO_FIELDS,
+  latestMigrationItems,
+  migrationItemId,
   type MigrationItemTarget,
   type MigrationMediaReason,
   type WordpressMigrationBatch,
   type WordpressMigrationItem,
-  type WordpressMigrationUrl,
-  type WordpressSeoSources
+  type WordpressMigrationUrl
 } from '@shared/wordpress-migration';
 import {
   fileLinks,
@@ -51,6 +53,8 @@ export interface MigrationBatchInput {
   refused: Iterable<ReadonlySet<string>>;
   /** The project as it was before the import. */
   before: ProjectState;
+  /** The old site's Redirection rules (#6157), each as the import decided it (redirectionRows). */
+  redirections?: readonly WordpressMigrationUrl[];
 }
 
 /** Why a query address can't be kept: the website's addresses have none. */
@@ -69,13 +73,18 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const lower = addressKey;
   const items: WordpressMigrationItem[] = [];
   const urls: WordpressMigrationUrl[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, WordpressMigrationUrl>();
   const url = (row: WordpressMigrationUrl) => {
     // Each spelling the old site had is a row of its own, capitals and accents included: an exact-match host answers
     // each apart (#6120).
     const k = `${row.kind}\n${row.from}`;
-    if (seen.has(k)) return;
-    seen.add(k);
+    const first = seen.get(k);
+    if (first) {
+      // Two items had it: the row kept says so, since the other leaves no row of its own (#5795).
+      if (JSON.stringify(first.target) !== JSON.stringify(row.target)) first.contested = true;
+      return;
+    }
+    seen.set(k, row);
     // A reason the review gives in full (one naming a long address) is clipped: the record is never why an import fails.
     if (row.reason && row.reason.length > MAX_MIGRATION_REASON) row.reason = `${row.reason.slice(0, MAX_MIGRATION_REASON - 1)}…`;
     urls.push(row);
@@ -88,6 +97,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const left = new Set(addressesLeft(input.before).flatMap((r) => ('pageId' in r && r.pageId ? [`${r.from}\n${r.pageId}`] : [])));
   const mediaByKey = new Map(plan.media.map((m) => [m.key, m]));
   const refused = [...input.refused];
+  // What the project's earlier imports of these items could not bring.
+  const earlier = latestMigrationItems(input.before.wordpressMigration);
 
   /** An item's title as it came, clipped as a reason is: what names it once the project no longer has it (#6100). */
   const titled = (p: PlannedPost | PlannedPage): { title?: string } => {
@@ -119,7 +130,16 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     if (lower(at) === lower(p.route))
       return keep({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
     const was = redirects.get(lower(at));
-    if (was) return keep({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
+    if (was) {
+      const file = typeof was.assetId === 'string' ? documentAddress(redirectDocument(input.before, was.assetId)) : null;
+      return keep({
+        kind,
+        from,
+        status: 'existing',
+        target,
+        to: file !== null ? file + (was.suffix ?? '') : typeof was.to === 'string' ? was.to : p.route
+      });
+    }
     if (kind === 'page' && 'pageId' in p && left.has(`${lower(at)}\n${p.pageId}`))
       return keep({ kind, from, status: 'existing', target, to: p.route });
     // WordPress's static front page, imported as a page of its own: its address stays with the Home page.
@@ -210,6 +230,9 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   else if (plan.feedRedirect) url({ kind: 'feed', from: oldFeed(plan.feedRedirect.from), status: 'redirect', target: feed, to: RSS_HREF });
   if (plan.feedKept) url({ kind: 'feed', from: oldFeed(plan.feedKept), status: 'existing', target: feed, to: RSS_HREF });
 
+  // The old site's own redirects (#6157), last: an address a post, page or archive had too is theirs first.
+  for (const row of input.redirections ?? []) url({ ...row });
+
   // Each item and address as the record keeps them, one that can't be (a key or address longer than it keeps) left out.
   const keys = new Set<string>();
   const kept = items.filter((i) => {
@@ -230,18 +253,20 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
 
   /** What item `p` brought, with the pictures and files of `media` (its media keys) that did not come. */
   function item(p: PlannedPost | PlannedPage, target: MigrationItemTarget, media: ReadonlySet<string>): WordpressMigrationItem {
-    const seo: WordpressSeoSources = {};
+    const seo: WordpressMigrationItem['seo'] = {};
     const sources = p.migration?.seo ?? {};
     for (const field of WORDPRESS_SEO_FIELDS) {
       if (field === 'socialImage') {
         // The picture it is shared with, from its SEO plugin, once it is in the library.
-        const plugin = p.socialImage && input.assetIds.has(p.socialImage) ? p.migration?.social?.[p.socialImage] : undefined;
-        if (plugin) seo.socialImage = plugin;
+        const value = p.socialImage && input.assetIds.get(p.socialImage);
+        const plugin = p.socialImage && p.migration?.social?.[p.socialImage];
+        if (value && plugin) seo.socialImage = { plugin, value };
         continue;
       }
       // A value it is given; a canonical address naming its own ("") gives none.
       const value = p.seo?.[field];
-      if (typeof value === 'string' && value && sources[field]) seo[field] = sources[field];
+      const plugin = sources[field];
+      if (typeof value === 'string' && value && plugin) seo[field] = { plugin, value };
     }
     const missing = new Map<string, { ref: string; reason: MigrationMediaReason; file?: true }>();
     const miss = (ref: string, reason: MigrationMediaReason, file: boolean) => {
@@ -259,7 +284,19 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
           const m = mediaByKey.get(k);
           miss(m?.ref ?? k, 'refused', !!m?.file);
         }
-    const shortcodes = [...new Set(p.migration?.shortcodes ?? [])].filter((s) => s.length <= 80).slice(0, MAX_MIGRATION_SHORTCODES);
+    const removed = new Set(p.migration?.shortcodes ?? []);
+    // Updating a page already here rewrites its text alone: its pictures and the sections its widgets filled stay, and
+    // are not looked at again. So what an earlier import could not bring of it is still to be put right, unless the
+    // author has said it was (#5797).
+    if (target.kind === 'page' && p.existing) {
+      const was = earlier.get(migrationItemId(plan.source.siteKey, { key: p.key, target }))?.item;
+      // A picture and a file can be the same address: only the one that came is no longer missing.
+      const id = (m: { ref: string; file?: true }) => `${m.file ? 1 : 0}\n${m.ref}`;
+      const came = new Set([...media].flatMap((k) => (input.assetIds.has(k) && mediaByKey.has(k) ? [id(mediaByKey.get(k)!)] : [])));
+      if (!was?.resolved?.includes('missing')) for (const m of was?.missing ?? []) if (!came.has(id(m))) miss(m.ref, m.reason, !!m.file);
+      if (!was?.resolved?.includes('shortcodes')) for (const s of was?.shortcodes ?? []) removed.add(s);
+    }
+    const shortcodes = [...removed].filter((s) => s.length <= 80).slice(0, MAX_MIGRATION_SHORTCODES);
     return {
       key: p.key,
       target,

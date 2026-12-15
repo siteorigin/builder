@@ -4,7 +4,7 @@
  * change, kept in saved versions, and read back exactly.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EditOperation } from '@shared/ops';
@@ -325,7 +325,9 @@ describe('collections on disk', () => {
         { label: 'Rename category' }
       )
     );
-    expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({ 'studio-news': { label: 'Studio news' } });
+    expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({
+      'studio-news': { label: 'Studio news', formerIds: ['news'] }
+    });
     expect(read(dir, `${POSTS}/entries/en_spring.json`).terms).toEqual({ categories: ['studio-news'] });
     expect(read(dir, `siteorigin/pages/${pageFile}`).nodes[nodeId].props.category).toBe('studio-news');
     const after = shown();
@@ -367,7 +369,7 @@ describe('collections on disk', () => {
       read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms,
       read(dir, `${POSTS}/entries/en_winter.json`).terms
     ];
-    const renamed = [{ 'studio-news': { label: 'Studio news' } }, { categories: ['studio-news'] }];
+    const renamed = [{ 'studio-news': { label: 'Studio news', formerIds: ['news'] } }, { categories: ['studio-news'] }];
     expect(site()).toEqual(kept);
     expect(terms()).toEqual(renamed);
     await ok(s.undo());
@@ -543,6 +545,91 @@ describe('collections on disk', () => {
     const page = await s.apply({ operations: [{ type: 'page.create', title: 'Launch', route: '/blog/launch/' }] }, { label: 'Add page' });
     expect(page.error?.code).toBe('CONFLICT');
     expect(Object.values(s.state.pages).some((p) => p.route === '/blog/launch/')).toBe(false);
+  });
+
+  // An entry copied in once the journal of a change that removes its collection is on disk, before any file goes: the
+  // change stops before the settings, and finishing it keeps them with the entry, so the project opens and backs up.
+  it.each([
+    [
+      'a collection removal',
+      async (s: ProjectSession) => {
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        return s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' });
+      }
+    ],
+    [
+      'an Undo of the step that created the collection',
+      async (s: ProjectSession) => {
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        return s.undo();
+      }
+    ],
+    [
+      'a restore of a version from before the collection',
+      async (s: ProjectSession) => {
+        const saved = await s.saveVersion('Before the blog');
+        expect(saved.ok).toBe(true);
+        await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+        const { review } = (await s.reviewVersion(saved.id!)) as { review: { revision: number } };
+        const r = (await s.restoreVersion(saved.id!, review.revision)) as { ok: boolean; message?: string };
+        // Told as an edit's result is, which a restore's message stands in for.
+        return { ok: r.ok, error: r.message === undefined ? undefined : { code: 'CONFLICT', message: r.message } };
+      }
+    ]
+  ])('keeps a collection whose entry arrived while %s removed it (#6486)', async (_, change) => {
+    const { dir, s } = await make();
+    const island = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'en_island',
+      slug: 'island',
+      title: 'Island',
+      publishedAt: '2026-01-01',
+      draft: true,
+      terms: {},
+      values: {},
+      body: []
+    };
+    const session = s as unknown as { placeJournal: (j: { deletes: Array<{ path: string }> }, ...rest: unknown[]) => Promise<void> };
+    const placeJournal = session.placeJournal.bind(s);
+    session.placeJournal = async (j, ...rest) => {
+      await placeJournal(j, ...rest);
+      if (!j.deletes.some((d) => d.path === `${POSTS}/collection.json`)) return;
+      session.placeJournal = placeJournal;
+      writeFileSync(join(dir, `${POSTS}/entries/en_island.json`), JSON.stringify(island, null, 2) + '\n');
+    };
+    const r = await change(s);
+    expect(session.placeJournal).toBe(placeJournal);
+    // Never told it saved: the change stopped part way, with its journal left to finish, and the author is told why.
+    expect(r).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CONFLICT',
+        message: expect.stringMatching(/^An entry was added outside .* the collection is kept with that entry\.$/)
+      }
+    });
+    expect(s.saveFailure?.kind).toBe('unfinished');
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
+    // The entries it removed are gone; the one that arrived keeps its collection.
+    expect(readdirSync(join(dir, POSTS, 'entries'))).toEqual(['en_island.json']);
+    expect(read(dir, `${POSTS}/collection.json`).id).toBe('posts');
+    // Reopening finishes the save on its own, keeping both.
+    const copy = mkdtempSync(join(tmpdir(), 'so-collections-copy-'));
+    dirs.push(copy);
+    cpSync(dir, copy, { recursive: true });
+    rmSync(join(copy, '.siteorigin', 'lock.json'), { force: true });
+    const reopened = await ProjectSession.open(copy, 'reopen');
+    open.push(reopened);
+    expect(existsSync(join(copy, '.siteorigin', 'journal.json'))).toBe(false);
+    expect(Object.keys(reopened.state.collections.posts.entries)).toEqual(['en_island']);
+    // So does Retry, without a reopen.
+    expect(await s.retrySave()).toMatchObject({ ok: true, finished: true });
+    expect(s.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    expect(Object.keys(s.state.collections.posts.entries)).toEqual(['en_island']);
+    await s.close();
+    const again = await ProjectSession.open(dir, 'again');
+    open.push(again);
+    expect(Object.keys(again.state.collections.posts.entries)).toEqual(['en_island']);
   });
 
   it('waits for a source attached to the collection outside the app before editing one of its entries (#673)', async () => {

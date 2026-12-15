@@ -1,8 +1,8 @@
 import { useRef, useState, useMemo, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, ImageOff, Images, TriangleAlert, Upload } from 'lucide-react';
+import { Plus, ImageOff, Images, Info, TriangleAlert, Upload } from 'lucide-react';
 import type { ProjectState, AssetRecord } from '@shared/types';
-import { copiesWrong } from '@shared/api';
+import { copiesWrong, originalUnusable } from '@shared/api';
 import { useStore } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import { Tooltip } from '../../components/Tooltip';
@@ -84,7 +84,7 @@ export function ImageBrowser({
   // library's images this field lists, whose file is there, and not already the one chosen.
   const openId = useOpenAsset();
   const inAssets = openId && openId !== value ? images.find((a) => a.id === openId) : undefined;
-  const offered = inAssets && !damageOf(inAssets.id)?.original ? inAssets : undefined;
+  const offered = inAssets && !originalUnusable(damageOf(inAssets.id)) ? inAssets : undefined;
   const offeredName = offered ? (names.get(offered.id)?.name ?? offered.name) : '';
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight?: number; minHeight?: number } | null>(null);
   const natural = useRef(0);
@@ -339,8 +339,9 @@ export function ImageBrowser({
             const a = shown[i];
             const hurt = damageOf(a.id);
             const current = a.id === value;
-            // A picture whose file is gone can't be chosen here; the one already chosen keeps its place and says so.
-            const blocked = !!hurt?.original && !current;
+            // A picture whose file is gone, damaged or changed can't be chosen here; the one already chosen keeps its place
+            // and says so.
+            const blocked = originalUnusable(hurt) && !current;
             const twin = twins.get(a.id);
             const ownName = names.get(a.id)?.name ?? a.name;
             const shownName = twin ? `${ownName} (${twin})` : ownName;
@@ -349,7 +350,9 @@ export function ImageBrowser({
             const why = hurt
               ? hurt.original
                 ? 'its file is missing, so fix it in Assets first'
-                : `some of its smaller copies are ${copiesWrong(hurt)}`
+                : hurt.originalProblem
+                  ? `its original file is ${hurt.originalProblem}, so fix it in Assets first`
+                  : `some of its smaller copies are ${copiesWrong(hurt)}`
               : '';
             return (
               <Tooltip key={a.id} label={nameCut ? shownName : undefined} state={why || undefined} silent={!why && !nameCut}>
@@ -393,7 +396,8 @@ export function ImageBrowser({
                   )}
                   {hurt && (
                     <span className="insp-pick-gone" aria-hidden="true">
-                      <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
+                      <TriangleAlert />{' '}
+                      {hurt.original ? 'Missing' : hurt.originalProblem ? `Original ${hurt.originalProblem}` : `Copy ${copiesWrong(hurt)}`}
                     </span>
                   )}
                 </button>
@@ -421,8 +425,17 @@ export function ImageBrowser({
             : noMatch
           : ''}
       </p>
+      {/* A field that adds nothing takes no drop either, so its picker says who can add a file instead (#6516). */}
       <p className="insp-image-pop-foot">
-        <Upload aria-hidden="true" /> Or drop an image file here to use it.
+        {onImport ? (
+          <>
+            <Upload aria-hidden="true" /> Or drop an image file here to use it.
+          </>
+        ) : (
+          <>
+            <Info aria-hidden="true" /> Only the host can add a new image file.
+          </>
+        )}
       </p>
     </div>,
     document.body

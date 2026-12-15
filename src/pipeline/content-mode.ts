@@ -266,6 +266,7 @@ function operationProblem(
     // Nor does what a WordPress import found (#5770): its evidence of the move, which only the project keeps.
     case 'wordpressMigration.record':
     case 'wordpressMigration.manage':
+    case 'wordpressMigration.resolve':
     case 'task.add':
     case 'task.update':
     case 'task.setDone':

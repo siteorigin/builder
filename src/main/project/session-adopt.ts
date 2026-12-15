@@ -304,7 +304,7 @@ function brokenLinkPlaces(state: ProjectState): {
   for (const i of missingSectionLinks(state)) {
     // Its key says which rendered link it is; one in a text ends with its place there, which moves as links are added.
     const at = i.inText ? i.key.replace(/:\d+$/, '') : i.key;
-    const link = [i.owner.kind, i.owner.id, i.nodeId, at, i.label, i.inText, i.fragment, i.pageId ?? ''];
+    const link = [i.owner.kind, i.owner.id, i.nodeId, at, i.label, i.inText, i.fragment, i.pageId ?? i.entryId ?? ''];
     const places = [...(i.pages ?? []), ...(i.entries ?? []).map((e) => `entry:${e}`), ...(i.archives ?? []).map((a) => `archive:${a}`)];
     for (const on of places.length ? places : [undefined]) issues.push({ key: JSON.stringify([...link, on ?? '']), issue: i, on });
   }

@@ -259,10 +259,10 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
 
   const help = () => page.getByRole('dialog', { name: 'Studio Help' });
   const link = (name: string) => help().getByRole('link', { name, exact: true });
-  /** What has focus: a heading (`# `), a field (`? ` and its label) or anything else, by its words. */
+  /** What has focus: a heading (`# `), a field (`? ` and its label) or anything else, by its words (those it says, not a cue only seen). */
   const focused = () =>
     page.evaluate<string>(
-      '((e) => !e ? "" : e.tagName === "INPUT" ? "? " + e.ariaLabel : (/^H[1-6]$/.test(e.tagName) ? "# " : "") + e.textContent)(document.activeElement)'
+      '((e) => { if (!e) return ""; if (e.tagName === "INPUT") return "? " + e.ariaLabel; const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return (/^H[1-6]$/.test(e.tagName) ? "# " : "") + c.textContent; })(document.activeElement)'
     );
   const closeHelp = async () => {
     await page.evaluate('window.closeHelp()');
@@ -286,16 +286,13 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.locator('#opener').click();
     // Ready for typing, with the topics under the field.
     await expect.poll(focused).toBe('? Search Help');
-    expect(await help().getByRole('link').allInnerTexts()).toEqual([
-      'First topic',
-      'The far part',
-      'The last part',
-      'Second topic',
-      'A part',
-      'The end',
-      'Third topic',
-      'Wide words'
-    ]);
+    // Each guide's own row opens it from the start, which it shows but doesn't say: its name is the guide's.
+    expect(await help().locator('.help-topics > li > a .help-topic-cue').allInnerTexts()).toEqual(Array(3).fill('Read from the start'));
+    expect(
+      await page.evaluate<string[]>(
+        '[...document.querySelectorAll(".help-body a[href]")].map((a) => { const c = a.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return c.textContent; })'
+      )
+    ).toEqual(['First topic', 'The far part', 'The last part', 'Second topic', 'A part', 'The end', 'Third topic', 'Wide words']);
     // Nothing is behind the topics, so no way back is drawn.
     expect(await help().getByRole('button').count()).toBe(1);
 

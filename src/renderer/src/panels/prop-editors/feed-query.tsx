@@ -1,8 +1,10 @@
 import type { PropSchema, ProjectState } from '@shared/types';
 import { useStore } from '../../store';
+import { contentMode } from '../../lib/content-mode';
 import { Field } from '../../components/ui';
-import { type EntryQuery, feedCollection, publishedEntries, pinState, termsNamed } from '@shared/entry-feed';
-import { entryTitleCounts, entryPickerLabel, findEntry, isDraftEntry } from '@shared/collections';
+import { type EntryQuery, entriesLackPages, feedCollection, publishedEntries, pinState, pinnedAlone, termsNamed } from '@shared/entry-feed';
+import { entryTitleCounts, entryPickerLabel, findEntry, isScheduledEntry } from '@shared/collections';
+import { scheduledMoment } from '@shared/dates';
 import { sampleQuery } from '@shared/model';
 
 /** The properties of a post feed's placement that name a collection, its terms and a pinned entry, chosen by name (see FeedQueryField). */
@@ -36,6 +38,8 @@ export function FeedQueryField({
   const current = typeof value === 'string' ? value.trim() : '';
   // In a layout, the terms offered are those of the collection the preview shows: the query as read on its entry.
   const templateMode = useStore((s) => s.templateMode);
+  // In Content mode each of these is part of the design: drawn unavailable, the saved choice still shown (#6525).
+  const locked = useStore((s) => contentMode(s.snapshot));
   const layoutOf = layout?.collectionId;
   const sampleId = layout && templateMode?.entryId ? templateMode.entryId : undefined;
   const query = (layout && sampleId && sampleQuery(state, layout.collectionId, sampleId, layout.nodeId, layout.properties)) || own;
@@ -68,6 +72,7 @@ export function FeedQueryField({
     const listed = collection ? publishedEntries(state, collection) : [];
     const titles = collection ? entryTitleCounts(collection) : undefined;
     options = [{ value: '', label: 'Automatic' }, ...listed.map((e) => ({ value: e.id, label: entryPickerLabel(collection!, e, titles) }))];
+    const pin = pinState(state, { ...query, entry: current }, where);
     if (current && !listed.some((e) => e.id === current)) {
       // A pin that cannot show stays selected, saying why, until another is chosen or it is set back to automatic.
       const found = findEntry(state, current);
@@ -75,22 +80,35 @@ export function FeedQueryField({
         ? 'no longer exists'
         : found.collection.settings.id !== collection?.settings.id
           ? `in ${found.collection.settings.name}`
-          : isDraftEntry(found.entry)
+          : pin === 'draft'
             ? 'draft'
-            : 'no page on the site';
+            : pin === 'unlisted'
+              ? 'no page on the site'
+              : 'scheduled';
       options.push({ value: current, label: `${found ? `“${found.entry.title}”` : `“${current}”`} (${why})` });
     }
-    const pin = pinState(state, { ...query, entry: current }, where);
+    // When a pin still waiting for its scheduled time is due.
+    const pinned = current ? findEntry(state, current)?.entry : undefined;
+    const due = pinned && isScheduledEntry(pinned) ? scheduledMoment(pinned.publishAt, state.site.language) : undefined;
+    const alone = !!due && !!layoutOf && layoutOf === collection?.settings.id && pinnedAlone(state, layoutOf, current);
     hint =
       pin === 'shown'
         ? 'Shown in place of the automatic choice, whatever the category and tag.'
-        : pin === 'here'
-          ? 'Left out on its own page; shown on the layout’s other entries’ pages.'
-          : current
-            ? 'It cannot show here, so the section is empty: choose another, or Automatic.'
-            : collection && !listed.length
-              ? `Nothing in ${collection.settings.name} is published yet.`
-              : undefined;
+        : collection && pin !== 'elsewhere' && entriesLackPages(collection)
+          ? `The entries in ${collection.settings.name} have no pages of their own, so none can show here.`
+          : alone && (pin === 'here' || pin === 'scheduled')
+            ? `Scheduled for ${due}, but no other entry will have a page to show it on by then, and its own page leaves it out.`
+            : pin === 'here'
+              ? due
+                ? `Left out on its own page. The layout’s other entries’ pages show it from the first publish after ${due}.`
+                : 'Left out on its own page; shown on the layout’s other entries’ pages.'
+              : pin === 'scheduled'
+                ? `Scheduled for ${due}. The first publish after that includes it. The section is empty until that publish${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
+                : current
+                  ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
+                  : collection && !listed.length
+                    ? `Nothing in ${collection.settings.name} is published yet.`
+                    : undefined;
   } else {
     // With no collection (none at all, or one that is not there) there is nothing to filter: the list above says so
     // and offers the fix.
@@ -119,9 +137,19 @@ export function FeedQueryField({
   if (selected && !options.some((o) => o.value === selected)) options.push({ value: selected, label: `“${selected}” (not found)` });
   // Nothing to choose but the default: drawn unavailable, unless a saved value is still there to be cleared.
   const dead = options.length === 1 && !selected;
+  if (locked && !dead) {
+    const unlock = `Unlock design editing to change ${prop === 'entry' ? 'the pinned entry' : 'it'}.`;
+    hint = hint ? `${hint} ${unlock}` : unlock;
+  }
   return (
     <Field label={label} hint={hint}>
-      <select className="select" value={selected} data-feed-pick={prop} disabled={dead} onChange={(e) => onChange(e.target.value)}>
+      <select
+        className="select"
+        value={selected}
+        data-feed-pick={prop}
+        disabled={dead || locked}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

@@ -132,6 +132,7 @@ import {
 } from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
 import { holdingWriterPlace } from '../lib/writer-place';
+import { commandHeld } from './canvas/shortcut-text';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import {
   AutosaveFields,
@@ -190,6 +191,7 @@ import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, registerUnsent, trackApply, type ApplyOutcome } from '../lib/pending';
+import { provideJournaledDraft } from '../lib/leave';
 import {
   PostDraft,
   setOpenWriter,
@@ -236,6 +238,7 @@ import {
   readArticle,
   renderArticle,
   settleListStarts,
+  wrapLooseLines,
   revealWords,
   scrollToSelection,
   setBlock,
@@ -414,7 +417,8 @@ function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
       return {
         kind: 'failed',
         message: 'message' in o ? o.message : undefined,
-        ...(o.kind === 'failed' && o.refused ? { refused: true } : {})
+        ...(o.kind === 'failed' && o.refused ? { refused: true } : {}),
+        ...(o.kind === 'failed' && o.journal !== undefined ? { journal: o.journal } : {})
       };
   }
 }
@@ -976,6 +980,8 @@ type Dialog =
       entry: string;
       /** The query an edited link had after `entry`'s address, kept while it still goes to that post. */
       query: { entry: string; text: string } | null;
+      /** The place in `entry`'s text an edited link went to (#6187), kept while it still goes to that post. */
+      place: { entry: string; id: string } | null;
       index: string;
       /** The term's archive an edited link went to, kept while it still goes to that collection (#2278). */
       term: { index: string; taxonomy: string; id: string } | null;
@@ -993,6 +999,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const snap = useStore((s) => s.snapshot)!;
   const runtime = useStore((s) => s.runtime);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  /** A save did not finish, so the project saves nothing more until Project health (or reopening) finishes it. */
+  const unfinished = useStore((s) => s.snapshot?.saveFailure?.kind === 'unfinished');
   const reveal = useStore((s) => s.postReveal);
   /** The reveal last shown in Write (each asked for anew is a new one, whatever its `seq`). */
   const revealShown = useRef<typeof reveal>(null);
@@ -1245,7 +1253,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           if (o.kind === 'applied') agreed.current = body;
           // Where the project's History is once this save shows (see shownStep).
           if (landed?.ok && typeof landed.revision === 'number') savedAt.current = landed.revision;
-          return draftOutcome(o);
+          // A save left for Project health to finish lands later: the text it sent is how it is known then. One refused
+          // behind it (nothing more is saved until then) never lands, and is never taken for it.
+          return o.kind === 'failed' && o.finishable ? { kind: 'failed', message: o.message, sent: body } : draftOutcome(o);
         },
         // Every key tells the draft is unsaved: only a change of what it says draws the writer again.
         onChange: (s) => setStatus((was) => (was.dirty === s.dirty && was.saving === s.saving && was.problem === s.problem ? was : s))
@@ -1374,6 +1384,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       el.removeEventListener('beforeinput', onBeforeInput);
     };
   }, [bodyOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A save of the writer's own that did not finish has landed after all (Project health finished it, #6352): its text is
+  // what the writer and the project agree on now, never a change made somewhere else. The article already holds it, or
+  // what was typed after it, which is saved from here as usual. Checked again as its failure is heard, since the project
+  // can hold its text before the save answers. Before the effect below, which would otherwise take it as the project's.
+  useEffect(() => {
+    if (!root.current || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
+    if (!draft.recovered((sent) => sameRichText(sent, entry.body))) return;
+    agreed.current = entry.body;
+    setReviewing(false);
+    void draft.flush();
+  }, [entry.body, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = root.current;
     if (!el || !live || unreadable || sameRichText(entry.body, agreed.current)) return;
@@ -1455,11 +1476,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (action, repeat) => void history(action, repeat),
       () => draft.dirty || !!liveRef.current?.editing()
     );
+    // Unsaved text a save that stopped with its journal on disk holds: leaving says what becomes of it (#6489).
+    const offJournaled = provideJournaledDraft(() => (draft.dirty ? draft.journaled : null));
     return () => {
       offFlush();
       offUnsent();
       offOpen();
       offHistory();
+      offJournaled();
       // Gone without being saved first (the project closed): what it held is read now, from the element kept for it.
       if (draft.dirty) void draft.flush().finally(() => draft.close());
       else draft.close();
@@ -1480,6 +1504,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     if (!aiBusy && draft.problem?.kind === 'busy') void draft.retry();
   }, [aiBusy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Text refused while an earlier save was unfinished is saved once Project health finishes it (#6352): the Retry its
+  // note sent the author to has gone by then.
+  useEffect(() => {
+    if (!unfinished && draft.problem?.kind === 'failed') void draft.retry();
+  }, [unfinished]); // eslint-disable-line react-hooks/exhaustive-deps
   // Show in Assets: the picture asked for, in view. A Find and Replace match: its words, selected and in view.
   useEffect(() => {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;
@@ -1699,6 +1728,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       run();
     } finally {
       commanding.current = false;
+      // A paste can leave words loose under the root: they get their paragraph before the step is taken.
+      wrapLooseLines(el);
       settleListStarts(el);
       draft.checkpoint(true);
     }
@@ -1826,6 +1857,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const onTyped = (e: InputEvent) => {
     const el = root.current;
     if (el) settleListStarts(el);
+    // A command puts its own lines in paragraphs once it has run, and words being composed once they are.
+    if (el && !commanding.current && !draft.isComposing && !e.isComposing) wrapLooseLines(el);
     endShown();
     draft.input();
     if (!el || commanding.current || draft.isComposing) return;
@@ -2016,6 +2049,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
+      place: toEntry?.anchor ? { entry: entryLink, id: toEntry.anchor } : null,
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
       term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
       author: indexLink && authorLink && !termLink ? { index: indexLink, id: authorLink } : null,
@@ -2048,7 +2082,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         : '';
     else if (d.to === 'post')
       href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry)
-        ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}`
+        ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}${d.place?.entry === d.entry ? `#${d.place.id}` : ''}`
         : '';
     else if (d.to === 'index')
       href = linkIndexes(state).some((x) => x.id === d.index)
@@ -2481,7 +2515,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(e)) return;
     retypeKey(e.key);
-    const mod = e.metaKey || e.ctrlKey;
+    const mod = commandHeld(e);
+    // A Mac's Control keys are the text's own (end of line, delete to it), left to the browser.
+    if (!mod && (e.metaKey || e.ctrlKey)) return;
     const k = e.key.toLowerCase();
     // Undo and Redo are the project's: each saved change of the text is a step, kept with the project.
     if (mod && !e.altKey && (k === 'z' || k === 'y')) {
@@ -4521,6 +4557,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       draft.compositionEnd();
                       if (composed.current?.(e.data)) draft.input();
                       composed.current = null;
+                      wrapLooseLines(e.currentTarget);
                     }}
                     // Coming back to the text starts an undo step of its own; leaving it saves.
                     onFocus={() => draft.newStep()}

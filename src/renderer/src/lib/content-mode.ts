@@ -19,8 +19,9 @@ export const contentMode = (snap: Snap): boolean => !!snap && !isRemoteOpening(s
 /** Whether the project shown is this computer's own, so its editing mode can be changed here. */
 export const canSetContentMode = (snap: Snap): boolean => !!snap && !!snap.workspaceKey && !isRemoteOpening(snap.workspaceKey);
 
-/** What Content mode is, in one line, wherever it can be turned on. */
-export const CONTENT_MODE_HINT = 'Words, pictures, SEO and posts stay editable; styles, layout and sections are protected.';
+/** What the design lock does, in plain words, wherever it can be turned on. */
+export const CONTENT_MODE_HINT =
+  'Saved with the project for everyone who opens it. People can still change words, pictures, SEO and posts, but not the layout or styles.';
 
 /**
  * Turn Content mode on, or off once the author confirms that design changes alter what was set up for the site.
@@ -45,7 +46,7 @@ export async function setContentMode(on: boolean): Promise<boolean> {
         { kind: 'undo', text: 'Lock the design again from the Project menu, or in Site settings › Project.' }
       ],
       confirmLabel: 'Unlock design editing',
-      cancelLabel: 'Keep Content mode',
+      cancelLabel: 'Keep design locked',
       tone: 'caution',
       icon: 'unlock'
     });
@@ -55,6 +56,6 @@ export async function setContentMode(on: boolean): Promise<boolean> {
   const r = await api.project
     .setEditingMode(snap.workspaceKey, on ? 'content' : 'full')
     .catch((e: Error) => ({ ok: false, message: e.message }));
-  if (!r.ok) toast(r.message ?? 'Content mode could not be changed.', 'error');
+  if (!r.ok) toast(r.message ?? 'The design lock could not be changed.', 'error');
   return r.ok;
 }

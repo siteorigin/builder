@@ -14,7 +14,7 @@ import type { ImageValue, InstanceNode, NodeTree, PageDoc, ProjectState } from '
 import { tellsPageChanges } from '@shared/integrations';
 import { isBinding } from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
-import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE, STATIC_PAGE_TRANSITION_CSS } from './runtime-files';
+import { NEW_VERSION_FILE, PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE, STATIC_PAGE_TRANSITION_CSS } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
 import { routeHeaders } from './host-redirects';
 import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
@@ -754,6 +754,13 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // runtime-files.ts PAGE_TRANSITION_JS). The editor's preview changes pages at once: its overlays and pictures of the
   // page follow each change as soon as it is made.
   const crossFade = crossFadesPages(state, opts);
+  // A page a visitor moves to loads again once a newer build of the website is published, rather than staying what the
+  // browser kept of the old one (#6452, runtime-files.ts NEW_VERSION_JS). The editor's preview is always the site as
+  // it is.
+  const newVersionImport = opts.instrument ? '' : `\n\timport { loadNewVersion } from '../lib/siteorigin/runtime/${NEW_VERSION_FILE}';`;
+  const newVersionStart = opts.instrument
+    ? ''
+    : `\n\t// A page the visitor moves to loads again once a newer build of the site is published.\n\tloadNewVersion();`;
   const fadeImport = crossFade ? `\n\timport { crossFadePages } from '../lib/siteorigin/runtime/${PAGE_TRANSITION_FILE}';` : '';
   const fadeStart = crossFade ? `\n\t// One page cross-fades into the next as a visitor follows a link.\n\tcrossFadePages();` : '';
   const appearImport = appear
@@ -880,7 +887,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import '../lib/siteorigin/styles/${GLOBAL_CSS_FILE}';
 	import { page } from '$app/state';
 	import { asset${offerSearch || selector || sells ? ', resolve' : ''} } from '$app/paths';${draftsImport}
-	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';${fadeImport}${navigationImport}${searchesImport}${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}${storesImport}
+	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';${newVersionImport}${fadeImport}${navigationImport}${searchesImport}${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}${storesImport}
 	import { ${sells ? 'fill, ' : ''}${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
 ${imports}${languages}${devBridge}
 
@@ -888,7 +895,7 @@ ${imports}${languages}${devBridge}
 	const text = visitorText();
 	const textLang = visitorTextLang();${HEAD_ASSET_SCRIPT}${draftsStart}
 	// Back and Forward put the page back where the visitor left it at once, even with a theme's smooth scrolling.
-	keepHistoryScroll();${fadeStart}${searchesStart}${pageChangesStart}${appearStart}${searchStart}${storesStart}
+	keepHistoryScroll();${newVersionStart}${fadeStart}${searchesStart}${pageChangesStart}${appearStart}${searchStart}${storesStart}
 	// Each page chooses the shared header and footer on its own.
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});

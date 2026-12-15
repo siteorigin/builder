@@ -55,7 +55,8 @@ function scrollToField(box: HTMLElement, target: HTMLElement | null) {
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
   const named = control ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
-  const target = named ?? fieldControl(slot);
+  // A field that is only a note (a property each entry gives) takes focus itself.
+  const target = named ?? fieldControl(slot) ?? slot.querySelector<HTMLElement>('[tabindex="-1"]');
   const box = drawnBox(slot, target);
   scrollToField(box, target);
   target?.focus({ preventScroll: true });

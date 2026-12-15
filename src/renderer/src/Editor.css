@@ -332,10 +332,10 @@
     color: var(--text-2);
   }
 
-  /* A band under the toolbar (editing a component everywhere, Content mode) takes a row of its own, so the workspace
+  /* A band under the toolbar (editing a component everywhere, the design locked, a View as preview) takes a row of its own, so the workspace
      keeps the free height rather than the band. */
   .editor.defining,
-  .editor:has(> .mode-band.content-mode) {
+  .editor:has(> .mode-band:is(.content-mode, .view-as)) {
     grid-template-rows: auto auto 1fr 28px;
   }
   /* While editing a component everywhere, selection, the selected layer and set values use plum, so every

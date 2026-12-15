@@ -15,6 +15,8 @@ import type { ProjectState } from '@shared/types';
 import { findTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { keptSampleKey, isSampleFinding } from '@pipeline/sample-content';
+import { validateState } from '@pipeline/validate';
 import { firstStepsStart } from '@shared/first-steps';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -30,6 +32,7 @@ const ENTRY = [
   `import { PagesPanel } from ${renderer('panels/PagesPanel')};`,
   `import { FirstSteps } from ${renderer('panels/FirstSteps')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { openEditorDestination } from ${renderer('lib/open-destination')};`,
   `import { followSmallWindowEdits } from ${renderer('lib/small-window-pages')};`,
@@ -41,6 +44,9 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, firstSteps: window.__record, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: window.__width, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(PagesPanel), h(FirstSteps)))));",
   'window.store = useStore;',
+  // Project health, for a test that follows the way to the sample content review: drawn while it is open, as Editor does.
+  "const Health = () => (useStore((s) => s.modal?.kind === 'health') ? h(HealthModal) : null);",
+  "window.showHealth = () => flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Health)));",
   'followSmallWindowEdits();',
   'window.openDestination = openEditorDestination;',
   // The Inspector, for a test that follows a step into it: beside the view, out of the measured room.
@@ -750,10 +756,193 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // #6390: at 0 of 5 the empty meter was a 1px ring around a 2px inside the card's own colour, which read as two rules.
+  // Like the app's other meters it is a tube: a ring around an inside at least 4px tall, a tint off the card in both
+  // appearances, with no accent at all before a step is done.
+  for (const appearance of ['light', 'dark'] as const) {
+    it(`draws the empty meter as one bar with a visible inside, in ${appearance}`, async () => {
+      const page = await open(business, 280, 820);
+      try {
+        await page.evaluate(`document.documentElement.dataset.appearance = ${JSON.stringify(appearance)}`);
+        const meter = await page.evaluate<{ height: number; ring: string; spread: number; fill: number; contrast: number }>(`(() => {
+          const rgba = (s) => { const [r, g, b, a = 1] = s.match(/[\\d.]+/g).map(Number); return { r, g, b, a }; };
+          const lum = ({ r, g, b }) => [r, g, b].map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+          const el = document.querySelector('.get-started-meter');
+          const card = rgba(getComputedStyle(document.querySelector('.get-started')).backgroundColor);
+          const track = rgba(getComputedStyle(el).backgroundColor);
+          const inside = { r: track.r * track.a + card.r * (1 - track.a), g: track.g * track.a + card.g * (1 - track.a), b: track.b * track.a + card.b * (1 - track.a) };
+          const [hi, lo] = [lum(card), lum(inside)].sort((a, b) => b - a);
+          return {
+            height: el.getBoundingClientRect().height,
+            ring: getComputedStyle(el).boxShadow,
+            // The ring's width: the fourth length of the one inset shadow, its colour taken out first.
+            spread: Number(getComputedStyle(el).boxShadow.replace(/rgba?\\([^)]*\\)/g, '').match(/-?[\\d.]+px/g)?.[3]?.slice(0, -2) ?? NaN),
+            fill: el.querySelector('span').getBoundingClientRect().width,
+            contrast: (hi + 0.05) / (lo + 0.05)
+          };
+        })()`);
+        // The ring top and bottom leaves an inside at least 4px tall, as the SEO and startup meters have.
+        expect(meter.spread).toBeGreaterThan(0);
+        expect(meter.height - 2 * meter.spread).toBeGreaterThanOrEqual(4);
+        expect(meter.ring).toContain('inset');
+        // The inside stands off the card, where --panel on --raised in light was all but the card itself.
+        expect(meter.contrast).toBeGreaterThanOrEqual(1.12);
+        expect(meter.fill).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
+
+  it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      // The step's accessible description: the text of what its aria-describedby names.
+      const description = await page.evaluate<string>(`(() => {
+        const step = [...document.querySelectorAll('.gs-step')].find((b) => b.textContent.includes('Rewrite the main heading'));
+        return (step.getAttribute('aria-describedby') ?? '').split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+      })()`);
+      expect(description).toBe('Type your own words over the heading on your home page.');
+      expect(description.match(/\bpage\b/gi)).toHaveLength(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it('leads its last step to Publish to web (#2664)', async () => {
     const page = await open(business, 320, 800);
     await page.getByRole('button', { name: 'Publish or export your site' }).click();
     expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'export', tab: 'publish' });
     await page.context().close();
+  });
+
+  describe('the way to the sample content review (#6367)', () => {
+    const review = (page: Page) => page.getByRole('button', { name: 'Review sample content' });
+    /** The project's findings as main sends them, less what was kept. */
+    const send = (page: Page, diagnostics: object[], extra: object = {}) =>
+      page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, savedCopies: [], assetUsage: {}, diagnostics: ${json(diagnostics)}, ...${json(extra)} } }))`
+      );
+    const found = validateState(business).filter(isSampleFinding);
+
+    it('shows while there is sample content to review, in no step’s place, and not on a site with none or open read-only', async () => {
+      const page = await open(business, 280, 1000);
+      try {
+        // Nothing to review: no way to an empty list.
+        expect(await review(page).count()).toBe(0);
+        const count = await page.locator('.get-started-count').textContent();
+        const steps = await page.locator('.get-started-list li').count();
+        await send(page, found);
+        expect(await page.locator('.gs-samples .gs-step-hint').textContent()).toBe(
+          `Optional. ${found.length} sample items to replace or keep.`
+        );
+        // No step: the count, the steps and the one suggested are as they were.
+        expect(await page.locator('.get-started-count').textContent()).toBe(count);
+        expect(await page.locator('.get-started-list li').count()).toBe(steps);
+        expect(await page.locator('.gs-samples .next').count()).toBe(0);
+        const room = await measure(page);
+        apart(room);
+        expect(room.steps.scroll).toBeLessThanOrEqual(room.steps.client);
+        await send(page, found.slice(0, 1));
+        expect(await page.locator('.gs-samples .gs-step-hint').textContent()).toBe('Optional. 1 sample item to replace or keep.');
+        await send(page, found, { readOnly: { reason: 'Another copy has it open.' } });
+        expect(await review(page).count()).toBe(0);
+        // Their checks turned off in this project: Project health lists none, so there is no way to them.
+        const off = Object.fromEntries(found.map((d) => [d.code, 'off']));
+        await send(page, found, { readOnly: null, state: { ...business, manifest: { ...business.manifest, healthRules: off } } });
+        expect(await review(page).count()).toBe(0);
+        // The last one settled while the keyboard is on it: focus stays with the list.
+        await send(page, found, { state: business });
+        await review(page).focus();
+        await send(page, []);
+        expect(await review(page).count()).toBe(0);
+        expect(await page.evaluate<string>('document.activeElement.className')).toBe('get-started-toggle');
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    it('stays with the finished list while sample content is left', async () => {
+      const page = await open(business, 280, 1000);
+      try {
+        await send(page, found);
+        // Every step done, as the list measures them: against a start this site has since left.
+        await page.evaluate(
+          `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: 'live', folded: false, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
+        );
+        await page.locator('.get-started-done').waitFor();
+        await review(page).click();
+        expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'health', section: 'samples' });
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    it('opens the review at its heading, and afterwards where the author left it, past the items first listed', async () => {
+      // The starter with its photos, which are reviewed with the words.
+      const pictured = createStarterState('business', 'Harbour Lane Studio', true);
+      const found = validateState(pictured).filter(isSampleFinding);
+      const page = await open(pictured, 280, 820, false, 1440);
+      const sampled = '[data-group="samples"]';
+      const focused = () => page.evaluate<string | null>(`document.activeElement?.closest('[data-sample]')?.dataset.sample ?? null`);
+      try {
+        await send(page, found);
+        // With AI features off: the review is the author's own.
+        await page.evaluate(`window.store.setState({ settings: { ai: { enabled: false } } }); window.showHealth()`);
+        await review(page).focus();
+        await page.keyboard.press('Enter');
+        await page.locator(`.modal ${sampled}`).waitFor();
+        expect(await page.evaluate<string>('document.activeElement.textContent')).toBe(`Sample content ${found.length}`);
+        // Closed without going anywhere: back on the way to it, not on the status bar's Project health count.
+        await page.evaluate(
+          `document.body.insertAdjacentHTML('beforeend', '<div class="status-bar"><button class="problems">No problems</button></div>')`
+        );
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.evaluate(`!!document.activeElement.closest('.gs-samples')`)).toBe(true);
+        // A photo well down the home page's list, which draws 20 at first.
+        await review(page).click();
+        const area = page.locator(`.modal ${sampled} [data-area="page:${pictured.site.homePageId}"]`);
+        const toggle = area.locator('.sample-area-toggle');
+        if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+        while (await area.getByRole('button', { name: /^Show .*more/ }).count())
+          await area
+            .getByRole('button', { name: /^Show .*more/ })
+            .first()
+            .click();
+        const row = area.locator('.health-row').filter({ hasText: 'a sample photo' }).last();
+        const key = await row.getAttribute('data-sample');
+        const order = await page.evaluate<string[]>(
+          `[...document.querySelectorAll('[data-area="page:${pictured.site.homePageId}"] .health-row')].map((r) => r.dataset.sample)`
+        );
+        expect(order.indexOf(key!)).toBeGreaterThanOrEqual(20);
+        await row.locator('.sample-go').click();
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        // Back to the list, as the author comes back to it, and on from that photo.
+        await page.evaluate(`window.store.setState({ leftTab: 'pages' })`);
+        await review(page).click();
+        await expect.poll(focused).toBe(key);
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        // By a key held a moment: it opens the review there, and doesn't go on to the photo's field.
+        await review(page).focus();
+        await page.keyboard.down('Enter');
+        await expect.poll(focused).toBe(key);
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+        expect(await focused()).toBe(key);
+        // Replaced meanwhile: on to the item that took its place, never back to the top.
+        await page.keyboard.press('Escape');
+        await page.locator('.modal').waitFor({ state: 'detached' });
+        await send(
+          page,
+          found.filter((d) => keptSampleKey(d) !== key)
+        );
+        await review(page).click();
+        const at = order.indexOf(key!);
+        await expect.poll(focused).toBe(order[at + 1] ?? order[at - 1]);
+      } finally {
+        await page.context().close();
+      }
+    });
   });
 });

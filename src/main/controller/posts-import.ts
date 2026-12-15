@@ -54,6 +54,7 @@ import type { SiteKeeping } from '../posts-import/wxr';
 import { isParkedRedirect, redirectRecords } from '@shared/redirects';
 import {
   checkPlan,
+  commentThreads,
   fileLinks,
   comparePageHere,
   keptPagesOf,
@@ -72,7 +73,9 @@ import {
   type PostImportPlan
 } from '../posts-import/plan';
 import type { FieldKindChoice } from '../posts-import/custom-fields';
-import { menuOperations, type MenuOffer } from '../posts-import/menus';
+import { shellMenu } from '@engine/tree';
+import { menuOperations, type MenuOffer, type MenuPart, type MenuRows } from '../posts-import/menus';
+import { oldAddressesOf, redirectionOffers, redirectionRows, type RedirectionOffer } from '../posts-import/redirections';
 import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
 import { offeredDownloads, pageDifferences, postImportPreview, updateSummary } from '../posts-import/preview';
 import {
@@ -141,7 +144,12 @@ function unreadable(path: string, e: unknown): string {
 }
 
 /** Where an imported post or page opens from the import's result (#3779). */
-const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
+const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({
+  kind: 'post',
+  id: p.entryId,
+  ...(p.collectionId ? { collectionId: p.collectionId } : {}),
+  title: p.title
+});
 
 /**
  * A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's
@@ -229,6 +237,13 @@ interface PostReviewRead {
   unsureTypes: string[];
   typeBases: Record<string, string>;
   /**
+   * The WordPress site's own taxonomies whose archives' folder the review offers to say (#6198), by key, and the folders the
+   * author gave (PostImportChoices.archiveFolders), refused ones too: kept through every read again, whether or not its
+   * review shows them.
+   */
+  unsureFolders: string[];
+  archiveFolders: Record<string, string>;
+  /**
    * False when the author left the pages a translation plugin made versions of each other unlinked (#6173): kept by
    * every read of the review after that doesn't link them again.
    */
@@ -276,6 +291,8 @@ interface PendingPostImport {
   offer: Record<PostImportExisting, string[]>;
   /** The old site's menus as each way of importing leaves them (#3706): what the header or footer takes of each. */
   menus: Record<PostImportExisting, MenuOffer[]>;
+  /** The old site's Redirection rules as each way of importing leaves what they lead to (#6157). */
+  redirections: Record<PostImportExisting, RedirectionOffer[]>;
   /**
    * The starter's sample content each way of importing can take away with it (#6130), in a project just made from this
    * site, and what it was worked out from: the import that commits works it out again from what it actually brings.
@@ -575,7 +592,7 @@ export class PostsImport {
   ): Promise<ContentImportResult> {
     const r = await this.reviewContentImportNow(opening, target, source, requestId);
     // A project made from a WordPress site that then can't be read may be deleted again (#4106); one read since may not.
-    if ('path' in source && (r.ok || r.message)) this.peers.lifecycle.wordpressStartRead(opening, source.path, !r.ok);
+    if ('path' in source && (r.ok || r.message)) this.peers.creation.wordpressStartRead(opening, source.path, !r.ok);
     return r;
   }
 
@@ -1006,6 +1023,15 @@ export class PostsImport {
     if (choices.typeBases && Object.keys(choices.typeBases).some((t) => !unsure.has(t)))
       return { ok: false, message: 'Those addresses can’t be used for those post types.' };
     const typeBases = choices.typeBases ?? pending.read.typeBases;
+    // The folders given for the site's own taxonomies' archives (#6198), among those the review offers; one it doesn't show
+    // now stays as it was, and left out, every one does.
+    const { archiveFolders: given } = choices;
+    const unsureFolders = new Set(pending.read.unsureFolders);
+    if (given && Object.keys(given).some((key) => !unsureFolders.has(key)))
+      return { ok: false, message: 'Those folders can’t be used for those groupings.' };
+    const archiveFolders = given
+      ? { ...Object.fromEntries(Object.entries(pending.read.archiveFolders).filter(([key]) => !unsureFolders.has(key))), ...given }
+      : pending.read.archiveFolders;
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
@@ -1085,6 +1111,7 @@ export class PostsImport {
         ...(settings ? { settings } : {}),
         postsPage: postsPage ?? null,
         typeBases,
+        archiveFolders,
         translations,
         editions,
         linkFields,
@@ -1451,10 +1478,11 @@ export class PostsImport {
         ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
         ...(choices.linkFields?.length ? { linkFields: choices.linkFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
-        starting: this.peers.lifecycle.starterSettings(file),
+        starting: this.peers.creation.starterSettings(file),
         ...(choices.content === false ? { content: false } : {}),
         ...(choices.translations === false ? { translations: false } : {}),
         ...(choices.editions === false ? { editions: false } : {}),
+        ...(choices.archiveFolders ? { archiveFolders: choices.archiveFolders } : {}),
         ...(into ? { into } : {})
       });
       const id = randomUUID();
@@ -1494,12 +1522,24 @@ export class PostsImport {
       // And, in a project just made from this WordPress site, the starter's sample content it can take away (#6130),
       // worked out from the project as the import leaves it too. Read of each plan before the engine spends it.
       const cleanup: PendingPostImport['starterContent'] = { skip: null, update: null };
+      // The old site's Redirection rules (#6157), from that project too: their old addresses are read of the plan before
+      // the engine spends it.
+      const redirections: Record<PostImportExisting, RedirectionOffer[]> = { skip: [], update: [] };
+      const old = oldAddressesOf(plan);
+      const rules = { source: plan.source, mount: plan.mount, redirections: plan.redirections };
+      const settle = (p: PostImportPlan, way: PostImportExisting) => {
+        const clean = cleans(p, way);
+        return (after: ProjectState) => {
+          clean?.(after);
+          redirections[way] = redirectionOffers(s.state, after, rules, old, cleanup[way]?.offer.pageIds);
+        };
+      };
       const cleans = (p: PostImportPlan, way: PostImportExisting) => {
-        if (kind !== 'wordpress' || !this.peers.lifecycle.isWordPressStart(file) || (!p.pages.length && !p.posts.length)) return undefined;
+        if (kind !== 'wordpress' || !this.peers.creation.isWordPressStart(file) || (!p.pages.length && !p.posts.length)) return undefined;
         const options = {
           offered: (p.starterPages ?? []).map((o) => o.key.slice(o.key.indexOf('>') + 1)),
           menus: p.menus ?? [],
-          starterDescription: this.peers.lifecycle.starterDescription(file)
+          starterDescription: this.peers.creation.starterDescription(file)
         };
         return (after: ProjectState) => {
           const offer = starterContent(s.state, after, options);
@@ -1508,11 +1548,13 @@ export class PostsImport {
       };
       if (stored) {
         // With nothing to update, the one way of importing is skipping: its offer is the only one there is.
-        const cleansSkip = cleans(skip, 'skip');
-        const cleansUpdate = update ? cleans(update, 'update') : cleansSkip;
-        if (update) menus.skip = checkPlan(s.state, skip, { after: cleansSkip });
-        menus.update = checkPlan(s.state, update ?? skip, { spend: true, after: cleansUpdate });
+        const settleSkip = settle(skip, 'skip');
+        const settleUpdate = update ? settle(update, 'update') : settleSkip;
+        if (update) menus.skip = checkPlan(s.state, skip, { after: settleSkip });
+        menus.update = checkPlan(s.state, update ?? skip, { spend: true, after: settleUpdate });
         if (!update) menus.skip = menus.update;
+        if (redirections.skip.length) preview.redirections = redirections.skip.map((r) => r.preview);
+        if (update && preview.update && redirections.update.length) preview.update.redirections = redirections.update.map((r) => r.preview);
         if (menus.skip.length) preview.menus = menus.skip.map((m) => m.preview);
         if (update && preview.update && menus.update.length) preview.update.menus = menus.update.map((m) => m.preview);
         if (cleanup.skip) preview.starterContent = cleanup.skip.offer.preview;
@@ -1586,6 +1628,8 @@ export class PostsImport {
           linkFields: choices.linkFields ?? [],
           unsureTypes: (source.postTypes ?? []).flatMap((t) => (t.address ? [t.type] : [])),
           typeBases: choices.typeBases ?? {},
+          unsureFolders: (preview.archiveFolders ?? []).map((f) => f.taxonomy),
+          archiveFolders: choices.archiveFolders ?? {},
           ...(into ? { into } : {})
         },
         own,
@@ -1594,6 +1638,7 @@ export class PostsImport {
         downloads,
         offer,
         menus,
+        redirections,
         starterContent: cleanup,
         ...(password !== undefined && (source.pictures.kind === 'wpress' || source.pictures.kind === 'zip') && source.pictures.encrypted
           ? { password }
@@ -1682,6 +1727,7 @@ export class PostsImport {
           keepPosts: existing === 'update' ? (choices.keepPosts ?? []) : [],
           keepPages: existing === 'update' ? (choices.keepPages ?? []) : [],
           removeStarterContent: choices.removeStarterContent === true,
+          redirections: choices.redirections ?? [],
           shownFields: choices.shownFields ?? []
         }),
       (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0, keptPages: r?.keptPages ?? 0 })
@@ -1696,7 +1742,7 @@ export class PostsImport {
   async reviewPostImportKeep(id: string, opening: string, keepPosts: string[], keepPages: string[] = []): Promise<PostImportKeepResult> {
     const chosen = await this.keptChoice(id, opening, keepPosts, keepPages);
     if (!chosen.ok) return chosen;
-    const { plan, reviewed, offers } = chosen;
+    const { plan, reviewed, offers, redirections } = chosen;
     const update = updateSummary(plan);
     // The posts it updates otherwise than updating them all would, which the review shows again (#5708); and each post
     // kept that links to such an archive as updating it, with the rest of this choice, would write it, so its row says
@@ -1721,7 +1767,11 @@ export class PostsImport {
     if (chosen.keep.size) pages.push(...this.pagesChosen(selectPlan(reviewed, 'update', chosen.keep), updateAll, reviewed, state));
     return {
       ok: true,
-      update: { ...update, ...(offers.length ? { menus: offers.map((m) => m.preview) } : {}) },
+      update: {
+        ...update,
+        ...(offers.length ? { menus: offers.map((m) => m.preview) } : {}),
+        ...(redirections.length ? { redirections: redirections.map((r) => r.preview) } : {})
+      },
       ...(posts.length ? { posts } : {}),
       ...(pages.length ? { pages } : {})
     };
@@ -1766,6 +1816,21 @@ export class PostsImport {
     };
   }
 
+  /** checkPlan of `plan`, chosen from `reviewed`, with the old site's menus and Redirection rules (#6157) as it leaves them. */
+  private checkChoice(
+    state: ProjectState,
+    plan: PostImportPlan,
+    reviewed: PostImportPlan
+  ): { offers: MenuOffer[]; redirections: RedirectionOffer[] } {
+    let redirections: RedirectionOffer[] = [];
+    const offers = checkPlan(state, plan, {
+      after: (after) => {
+        redirections = redirectionOffers(state, after, reviewed, oldAddressesOf(reviewed));
+      }
+    });
+    return { offers, redirections };
+  }
+
   /**
    * Review `id`'s plan chosen to update the posts already here but those of `keepPosts`, which it offers to update, and
    * checked as importing it would be: what stops it among its problems, and the old site's menus as it leaves them.
@@ -1777,7 +1842,15 @@ export class PostsImport {
     keepPosts: readonly string[],
     keepPages: readonly string[] = []
   ): Promise<
-    | { ok: true; reviewed: PostImportPlan; plan: PostImportPlan; keep: Set<string>; keepPages: Set<string>; offers: MenuOffer[] }
+    | {
+        ok: true;
+        reviewed: PostImportPlan;
+        plan: PostImportPlan;
+        keep: Set<string>;
+        keepPages: Set<string>;
+        offers: MenuOffer[];
+        redirections: RedirectionOffer[];
+      }
     | { ok: false; message?: string }
   > {
     const pending = this.postImport;
@@ -1803,8 +1876,8 @@ export class PostsImport {
     const keep = keptPostsOf(reviewed, keepPosts);
     const pagesKept = keptPagesOf(reviewed, keepPages);
     const plan = selectPlan(reviewed, 'update', keep, pagesKept);
-    const offers = checkPlan(s!.state, plan);
-    return { ok: true, reviewed, plan, keep, keepPages: pagesKept, offers };
+    const { offers, redirections } = this.checkChoice(s!.state, plan, reviewed);
+    return { ok: true, reviewed, plan, keep, keepPages: pagesKept, offers, redirections };
   }
 
   /**
@@ -1887,7 +1960,14 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menus: MenuChoice,
-    also: { brandTokens: boolean; keepPosts: string[]; keepPages: string[]; removeStarterContent: boolean; shownFields: string[] }
+    also: {
+      brandTokens: boolean;
+      keepPosts: string[];
+      keepPages: string[];
+      removeStarterContent: boolean;
+      redirections: string[];
+      shownFields: string[];
+    }
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1923,12 +2003,14 @@ export class PostsImport {
       keepPosts,
       keepPages,
       removeStarterContent,
+      redirections: confirmed,
       shownFields
     }: {
       brandTokens: boolean;
       keepPosts: readonly string[];
       keepPages: readonly string[];
       removeStarterContent: boolean;
+      redirections: readonly string[];
       shownFields: readonly string[];
     },
     password?: string
@@ -1986,26 +2068,43 @@ export class PostsImport {
     // The menus as this way of importing leaves their links (#3706): the review's for skipping or updating them all, or
     // found again for the posts kept, with what would stop that, before anything is written.
     let offers = pending.menus[existing];
+    let redirectionOffered = pending.redirections[existing];
     if (keep.size || pagesKept.size) {
-      offers = checkPlan(s.state, plan);
+      ({ offers, redirections: redirectionOffered } = this.checkChoice(s.state, plan, reviewed));
       if (plan.problems.length) return { ok: false, message: plan.problems[0] };
     }
     // The menus chosen for the header and footer, as the review offered them for this way of importing: one menu for
-    // each part, and only where it could go.
-    const chosen: Partial<Record<'header' | 'footer', { nodeId: string; links: Array<Record<string, unknown>> }>> = {};
-    const chosenNames: MenuChoice = {};
-    for (const part of ['header', 'footer'] as const) {
-      const id = menuChoice[part];
-      if (id === undefined) continue;
-      const offer = offers.find((m) => m.preview.id === id);
-      // Its links to the old site's shop kept going there (#6177), when the author chose so and it has any.
-      const rows = (offer?.storeRows && menuChoice.store?.includes(id) ? offer.storeRows : offer?.rows)?.[part];
-      if (!offer || !rows)
-        return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
-      chosen[part] = rows;
-      chosenNames[part] = offer.preview.name;
+    // each part, and one for each language's own (#6312), and only where it could go.
+    const chosen: Array<{ part: MenuPart; rows: MenuRows }> = [];
+    const chosenNames: NonNullable<PostImportResult['menus']> = {};
+    const languageMenus = menuChoice.languages ?? [];
+    if (new Set(languageMenus.map((l) => l.language)).size !== languageMenus.length)
+      return { ok: false, message: 'A language can have one menu in each part, so nothing was imported. Choose Import… again.' };
+    for (const { language, ...parts } of [{ ...menuChoice, language: undefined }, ...languageMenus]) {
+      const names: { header?: string; footer?: string } = {};
+      for (const part of ['header', 'footer'] as const) {
+        const id = parts[part];
+        if (id === undefined) continue;
+        const offer = offers.find((m) => m.preview.id === id);
+        // Its links to the old site's shop kept going there (#6177), when the author chose so and it has any.
+        const set = offer?.storeRows && menuChoice.store?.includes(id) ? offer.storeRows : offer?.rows;
+        const own = set?.languages ?? {};
+        const rows = language === undefined ? set?.[part] : Object.hasOwn(own, language) ? own[language][part] : undefined;
+        if (!offer || !rows)
+          return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
+        chosen.push({ part, rows });
+        names[part] = offer.preview.name;
+      }
+      if (language === undefined) Object.assign(chosenNames, names);
+      else if (names.header !== undefined || names.footer !== undefined) (chosenNames.languages ??= []).push({ language, ...names });
     }
-    const withMenus = !!(chosen.header || chosen.footer);
+    const withMenus = chosen.length > 0;
+    // The old site's Redirection rules the author confirmed (#6157), each as the review offered it for this way of importing.
+    const confirmedRules = new Set(confirmed);
+    const redirectionOps = redirectionOffered.flatMap((r) => (r.op && confirmedRules.has(r.preview.id) ? [r.op] : []));
+    if (redirectionOps.length !== confirmedRules.size)
+      return { ok: false, message: 'Those redirects can’t all be kept, so nothing was imported. Choose Import… again.' };
+    const withRedirections = redirectionOps.length > 0;
     // The old site's declared colors and fonts, when the author chose to apply them (#5513): one `token.applyPreset` in the import's batch.
     const withTokens = brandTokens && !!plan.brandTokens;
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
@@ -2037,7 +2136,7 @@ export class PostsImport {
             };
     // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
     // could come at all.
-    if (!withMenus && !withTokens && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
+    if (!withMenus && !withTokens && !withRedirections && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.peers.assets.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -2248,15 +2347,19 @@ export class PostsImport {
         const relabels = plan.customFields?.changes?.some((c) => c.relabel);
         const fieldsAlone =
           fieldChanges > 0 && !brings && !updates && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site) && !added.length;
-        if (menusAlone && !withMenus && !withTokens) return { ...none(), ...(notes.length ? { notes } : {}) };
-        const menuWords = chosen.header && chosen.footer ? 'the WordPress menus' : 'the WordPress menu';
+        if (menusAlone && !withMenus && !withTokens && !withRedirections) return { ...none(), ...(notes.length ? { notes } : {}) };
+        const menuWords = chosen.length > 1 ? 'the WordPress menus' : 'the WordPress menu';
         const label =
           !brings && !updates
             ? menusAlone
               ? withMenus
                 ? `Import ${menuWords}`
-                : 'Apply the site’s colors and fonts'
-              : fieldsAlone && !withMenus && !withTokens
+                : withTokens
+                  ? 'Apply the site’s colors and fonts'
+                  : redirectionOps.length === 1
+                    ? 'Import a redirect'
+                    : `Import ${redirectionOps.length} redirects`
+              : fieldsAlone && !withMenus && !withTokens && !withRedirections
                 ? relabels
                   ? fieldChanges === 1
                     ? 'Update a field from the export'
@@ -2272,17 +2375,18 @@ export class PostsImport {
                 : newPages || updatedPages
                   ? `Import ${brings}, and update ${updates}`
                   : `Import ${brings} and update ${updated}`;
-        // The chosen menus go in last, in place of each part's links: a Blog link added to a part one replaces is
+        // The chosen menus go in after it, in place of each part's links: a Blog link added to a part one replaces is
         // superseded by it.
-        const operations = [
-          ...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site, shownFields }),
-          ...menuOperations(s.state, chosen),
-          ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : [])
-        ];
-        // The starter's sample content the author chose to let go of (#6130) goes after them, in the same change.
+        const operations = [...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site, shownFields })];
+        // The starter's sample content the author chose to let go of (#6130) goes after what the import brings, and before
+        // the menus, so a language's own copy of the header or footer (#6312) is made without it.
         const samples = removeStarterContent ? pending.starterContent[existing] : null;
         const importing = operations.length;
         if (samples) operations.push(...structuredClone(samples.offer.operations));
+        operations.push(...menuOperations(s.state, chosen));
+        if (withTokens) operations.push({ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation);
+        // After every old address of the posts, pages and archives, which they were checked against (#6157).
+        operations.push(...redirectionOps);
         // What a WordPress import found and kept goes into the project's migration record (#5770), last, in the same
         // step: undoing the import takes it away, and redoing it brings it back as it was.
         const batch = migrationBatch({
@@ -2292,7 +2396,8 @@ export class PostsImport {
           reviewed,
           assetIds,
           refused: [...refused.values()].map((r) => r.keys),
-          before: s.state
+          before: s.state,
+          redirections: redirectionRows(redirectionOffered, confirmedRules)
         });
         if (batch) operations.push({ type: 'wordpressMigration.record', batch } as EditOperation);
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
@@ -2300,7 +2405,7 @@ export class PostsImport {
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.oldUrl ?? x.from));
         let r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         // Worked out from the project as the review checked the import, the sample content's removal may be refused after
-        // what this one brings (a WordPress menu chosen for the header, say): worked out again from that, it never refuses
+        // what this one brings: worked out again from that, it never refuses
         // it. Only the engine's refusal of the batch, not of one of the import's own operations, nor the project's of a save.
         const refusedAt = Number(/^Operation (\d+) /.exec(r.error?.message ?? '')?.[1] ?? 0) - 1;
         const engine = r.error?.code === 'INVALID_ARGUMENT' || r.error?.code === 'VALIDATION_FAILED';
@@ -2320,11 +2425,13 @@ export class PostsImport {
             message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}`
           };
         }
-        this.peers.lifecycle.wordpressStartImported();
+        this.peers.creation.wordpressStartImported();
         // Whether the blog's link joined the header menu, when one was asked for.
         const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
-        const joined = chosen.header ? undefined : made?.addedToNavigation;
-        const footer = chosen.footer ? undefined : made?.addedToFooter;
+        // It joins the menu of the site's own language, which is the one to ask whether a WordPress menu replaced (#6312).
+        const replaced = (part: MenuPart) => chosen.some((c) => c.part === part && c.rows.nodeId === shellMenu(s.state, part)?.node.id);
+        const joined = replaced('header') ? undefined : made?.addedToNavigation;
+        const footer = replaced('footer') ? undefined : made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
         // The redirects this import added to Site settings (#3779): some start working only once their post is published.
         // One set aside for another Public URL (#5961) is none yet.
@@ -2353,6 +2460,16 @@ export class PostsImport {
               }))
             ].filter((c) => c.notes.length);
             return checks.length ? { checks } : {};
+          })(),
+          // Whose readers' comments stayed on the old site (#6284), to go back for.
+          ...(() => {
+            const readerComments = commentThreads(plan).map(({ title, comments, oldPath, post, page }) => ({
+              title,
+              comments,
+              ...(oldPath ? { was: oldPath } : {}),
+              ...(post ? { at: postDestination(post) } : page ? { at: pageDestination(page, plan.mount) } : {})
+            }));
+            return readerComments.length ? { readerComments } : {};
           })(),
           redirects,
           entryId: r.entryId,

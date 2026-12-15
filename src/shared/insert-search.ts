@@ -1,7 +1,7 @@
 /**
  * The Insert panel's basic elements, and how its search finds and orders what it offers.
  */
-import type { ComponentDefinition, DividerShape, ProjectState } from '@shared/types';
+import type { ComponentDefinition, DividerShape, ListFieldSchema, ProjectState } from '@shared/types';
 
 /** A basic element Insert adds. */
 export type Primitive =
@@ -44,10 +44,18 @@ export type InsertSpec = {
   /** A collection list: a Stack holding a loop over this collection's entries, each showing its title. */ loop?: string;
   /** Another slide for a carousel's list, named this: a Stack made a list item, as wide as a content carousel's slides start. */
   slide?: string;
-  /** In a collection's layout, a Stack repeating each row of the entry's list field (`field.<name>`), each showing its `title` cell when it has one. */ rows?: {
+  /**
+   * In a collection's layout, one of the entry's lists (a list field, `field.<name>`, or its credits): laid out as the
+   * shared recipe first lays a list out (shared/entry-list-recipe.ts), from `list`, the field as the collection
+   * declares it. `tokens`: the site styles the site declares, so the list starts with only those; `player`: the
+   * theme's audio player that plays a recording cell, when it has one, and whether it has a title and an artist to
+   * set as the record default layout sets them (the cell's name, and none).
+   */
+  rows?: {
     field: string;
-    title?: string;
-    image?: string;
+    list: ListFieldSchema;
+    tokens?: string[];
+    player?: { componentId: string; packId?: string; title?: boolean; artist?: boolean };
   };
 };
 

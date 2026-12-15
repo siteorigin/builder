@@ -159,6 +159,7 @@ export const VISITOR_TEXT_KEYS = [
   'browseMin',
   'browseMax',
   'browseRange',
+  'browseUnavailable',
   'browseClear',
   'browseLoading',
   'browseFailed',
@@ -167,6 +168,7 @@ export const VISITOR_TEXT_KEYS = [
   'browseOne',
   'browseMany',
   'browseMore',
+  'browsePrinted',
   'shopAdd',
   'shopAdding',
   'shopAdded',
@@ -730,6 +732,11 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMin', label: 'Minimum', hint: 'The lowest number a number filter lets through.' },
       { key: 'browseMax', label: 'Maximum', hint: 'The highest number a number filter lets through.' },
       { key: 'browseRange', label: 'Reversed range', hint: 'Shown on a number filter whose minimum is above its maximum.' },
+      {
+        key: 'browseUnavailable',
+        label: 'Options no longer offered',
+        hint: 'Shown when a shared link to the index asks for a filter, option or sort it no longer offers.'
+      },
       { key: 'browseClear', label: 'Clear all', hint: 'The button that clears the search, filters and sorting.' },
       {
         key: 'browseLoading',
@@ -741,7 +748,13 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseNone', label: 'Nothing matches', hint: 'Shown when no entry matches.' },
       { key: 'browseOne', label: 'One match', hint: 'Announced when one entry matches.' },
       { key: 'browseMany', label: 'Several matches', hint: 'Announced when several entries match.', fills: ['count'] },
-      { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' }
+      { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' },
+      {
+        key: 'browsePrinted',
+        label: 'Matches on paper',
+        hint: 'Printed in place of the controls while more entries match than the page lists.',
+        fills: ['shown', 'count']
+      }
     ]
   },
   {
@@ -954,7 +967,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       {
         key: 'consentMarketing',
         label: 'Marketing choice',
-        hint: 'The banner’s checkbox for advertising services, on a site with one (such as Google Ads, the Pinterest Tag or the TikTok Pixel).'
+        hint: 'The banner’s checkbox for advertising services, on a site with one (such as Google Ads, the Meta Pixel, the Pinterest Tag, the TikTok Pixel or the LinkedIn Insight Tag).'
       },
       { key: 'consentMarketingInfo', label: 'Marketing description', hint: 'What the banner says under Marketing.' },
       {
@@ -1110,6 +1123,7 @@ const EN: VisitorText = {
   browseMin: 'Minimum',
   browseMax: 'Maximum',
   browseRange: 'The minimum must be at or below the maximum.',
+  browseUnavailable: 'This link includes options that are no longer available.',
   browseClear: 'Clear all',
   browseLoading: 'Loading…',
   browseFailed: 'The list could not load.',
@@ -1118,6 +1132,7 @@ const EN: VisitorText = {
   browseOne: '1 match',
   browseMany: '{count} matches',
   browseMore: 'Show more',
+  browsePrinted: '{shown} of {count} matches shown',
   shopAdd: 'Add to cart',
   shopAdding: 'Adding…',
   shopAdded: 'Added to cart.',
@@ -1362,6 +1377,7 @@ const AR: VisitorText = {
   browseMin: 'الحد الأدنى',
   browseMax: 'الحد الأقصى',
   browseRange: 'يجب ألا يتجاوز الحد الأدنى الحد الأقصى.',
+  browseUnavailable: 'يتضمن هذا الرابط خيارات لم تعد متاحة.',
   browseClear: 'مسح الكل',
   browseLoading: 'جارٍ التحميل…',
   browseFailed: 'تعذّر تحميل القائمة.',
@@ -1370,6 +1386,7 @@ const AR: VisitorText = {
   browseOne: 'نتيجة واحدة مطابقة',
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
+  browsePrinted: 'النتائج المعروضة: {shown} من {count}',
   shopAdd: 'أضف إلى السلة',
   shopAdding: 'جارٍ الإضافة…',
   shopAdded: 'تمت الإضافة إلى السلة.',
@@ -1612,6 +1629,7 @@ const HE: VisitorText = {
   browseMin: 'מינימום',
   browseMax: 'מקסימום',
   browseRange: 'המינימום חייב להיות קטן מהמקסימום או שווה לו.',
+  browseUnavailable: 'הקישור הזה כולל אפשרויות שכבר אינן זמינות.',
   browseClear: 'ניקוי הכול',
   browseLoading: 'בטעינה…',
   browseFailed: 'לא ניתן היה לטעון את הרשימה.',
@@ -1620,6 +1638,7 @@ const HE: VisitorText = {
   browseOne: 'התאמה אחת',
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
+  browsePrinted: 'תוצאות מוצגות: {shown} מתוך {count}',
   shopAdd: 'הוספה לסל',
   shopAdding: 'מתבצעת הוספה…',
   shopAdded: 'נוסף לסל.',

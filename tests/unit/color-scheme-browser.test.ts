@@ -22,6 +22,7 @@ import { themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { contrastBetween } from '@shared/contrast';
 import { parseColor } from '@shared/color';
 import { routeCss } from './fixtures/route-css';
+import { IDLE_STATE } from './helpers/app-state';
 
 const ENGINES = (
   [
@@ -59,7 +60,7 @@ async function renderHome(files: Map<string, string>, route: string): Promise<{ 
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
+          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') }; " + IDLE_STATE;
           if (id === '\0$app/navigation')
             return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;

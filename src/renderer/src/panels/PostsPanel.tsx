@@ -83,6 +83,8 @@ import {
   contentBulk,
   contentListSort,
   contentSortNote,
+  chosenTerms,
+  clearScopeTerms,
   groupKeyOf,
   mainView,
   pickAnchor,
@@ -90,10 +92,10 @@ import {
   scopesInSidebar,
   setContentSort,
   setPicked,
-  setScopeGroup,
+  setScopeTerm,
   setScopeQuery,
   setScopeStatus,
-  showScopeDrafts,
+  showScopeOnly,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -918,11 +920,10 @@ export function PostsPanel() {
    * explanation and actions are its own there, and the sidebar keeps a quiet status, as with no collection (#5230).
    */
   const centreLists = useStore((s) => !!s.snapshot && s.entryListShown === s.snapshot.workspaceKey);
-  // The working set's words, status and term (#5910): one for the sidebar and the main list (lib/content-scope).
-  const { query, status, group } = useContentScope();
+  // The working set's words, status and terms (#5910): one for the sidebar and the main list (lib/content-scope).
+  const { query, status, terms } = useContentScope();
   const setQuery = setScopeQuery;
   const setStatus = setScopeStatus;
-  const setGroup = setScopeGroup;
   /** The main list shows the collection's entries, and this sidebar the working set's scopes beside it (#5910). */
   const scopesHere = useStore(scopesInSidebar);
   // The order both of Content's lists share, for the window (store contentSort, #5910); under Scheduled that filter's
@@ -980,7 +981,7 @@ export function PostsPanel() {
     shown: string[];
     query: string;
     sort: PostSort;
-    filter: { status: PostStatus; grouping?: PostGrouping };
+    filter: { status: PostStatus; groupings?: readonly PostGrouping[] };
   }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all' } });
   /** The picked posts' categories and tags being changed, in a dialog. */
   const [filing, setFiling] = useState<string[] | null>(null);
@@ -1103,7 +1104,7 @@ export function PostsPanel() {
     // Its words and filters were the last collection's, and are let go of with it (lib/content-scope).
   }, [listedId]);
   // What a jump from a section on the page asks of the list once it shows that collection (#3018), taken once: its
-  // drafts. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
+  // drafts or scheduled entries. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
   const request = useStore((s) => s.contentRequest);
   useEffect(() => {
     const now = getState().snapshot?.workspaceKey;
@@ -1111,7 +1112,7 @@ export function PostsPanel() {
     if (request.opening !== now) return void setState({ contentRequest: null });
     if (request.collectionId !== listedId) return;
     setState({ contentRequest: null });
-    showScopeDrafts();
+    showScopeOnly(request.kind);
   }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The date dialog goes with the collection it was opened for: with none shown, it is not kept to come back later.
   useEffect(() => {
@@ -1122,21 +1123,9 @@ export function PostsPanel() {
     .map((g) => ({ ...g, terms: termsOf(collection, g.id) }))
     .filter((g) => g.terms.length > 0);
   // A term renamed, deleted or undone away, or one of another collection, filters nothing.
-  const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
-  const grouping = groupKeyToFilter(groupKey);
-  // What the filter is called, by the groupings it offers ("categories and tags").
-  const filterNames = filterGroups.map((g) => g.label);
-  const filterTitle = (
-    filterNames.length > 1 ? `${filterNames.slice(0, -1).join(', ')} and ${filterNames.at(-1)}` : (filterNames[0] ?? '')
-  ).toLowerCase();
-  // Forgotten once gone (deleted, undone away), so a later category given the same address is never chosen on its own;
-  // one renamed to is kept while the project's copy with it is on its way.
-  const known = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const ids = new Set(filterGroups.flatMap((g) => g.terms.map((t) => groupKeyOf(g.id, t.id))));
-    if (group && !ids.has(group) && known.current.has(group)) setGroup('');
-    known.current = ids;
-  });
+  const filed = chosenTerms(filterGroups, terms);
+  /** The terms chosen as one value, for what follows a change to them. */
+  const filedKey = filed.map((f) => f.key).join(' ');
   const projectCollections = state?.collections;
   const projectAuthors = state?.authors;
   // Made again once a scheduled post's time comes (#5504): it leaves Scheduled for Published.
@@ -1144,11 +1133,11 @@ export function PostsPanel() {
   const rows = useMemo(
     () =>
       collection
-        ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections, {
+        ? postRows(collection, query, sort, { status, groupings: filed }, projectCollections, {
             authors: projectAuthors
           })
         : [],
-    [collection, projectCollections, projectAuthors, query, sort, status, groupKey, scheduleTick]
+    [collection, projectCollections, projectAuthors, query, sort, status, filedKey, scheduleTick] // eslint-disable-line react-hooks/exhaustive-deps
   );
   /** Each listed post's place in the list. */
   const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
@@ -1254,12 +1243,12 @@ export function PostsPanel() {
   }, [adding]);
   /** Said once when the last filter goes, whichever control cleared it; the polite region is otherwise quiet then. */
   const [restored, setRestored] = useState(false);
-  const isFiltered = !!query.trim() || status !== 'all' || !!groupKey;
+  const isFiltered = !!query.trim() || status !== 'all' || filed.length > 0;
   const wasFiltered = useRef(false);
   useEffect(() => {
     setRestored(wasFiltered.current && !isFiltered);
     wasFiltered.current = isFiltered;
-  }, [isFiltered, query, status, groupKey]);
+  }, [isFiltered, query, status, filedKey]);
   // Said for that moment only: another collection, or a post added or deleted, is not the filter coming off.
   const total = collection ? Object.keys(collection.entries).length : 0;
   const shownKey = collection?.settings.id;
@@ -1289,14 +1278,14 @@ export function PostsPanel() {
   const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
   if (!snap || !state) return null;
   const all = collection ? Object.keys(collection.entries).length : 0;
-  // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
+  // The status filter counts what the other filters leave (the words found, the terms chosen), so a pill never
   // promises more rows than choosing it shows.
   const counts = !collection
     ? { all: 0, published: 0, scheduled: 0, drafts: 0 }
-    : query.trim() || grouping
-      ? rowCounts(postRows(collection, query, sort, { grouping }, state.collections, state))
+    : query.trim() || filed.length
+      ? rowCounts(postRows(collection, query, sort, { groupings: filed }, state.collections, state))
       : postCounts(collection);
-  const filtered = !!query.trim() || status !== 'all' || !!groupKey;
+  const filtered = !!query.trim() || status !== 'all' || filed.length > 0;
   const collections = contentRows(state);
   const language = state.site.language;
   const isBlog = collection?.settings.id === POSTS_COLLECTION_ID;
@@ -1358,7 +1347,7 @@ export function PostsPanel() {
       // Let go of the entry and show the collection in one change, so nothing names the old one in between.
       setState({ post: null, postView: 'write', postReveal: null, contentCollection: id, contentIndex: false });
     } else setState({ contentCollection: id, contentIndex: false });
-    setGroup('');
+    clearScopeTerms();
     setStatus('all');
     setQuery('');
     // A form with a title typed keeps it, still for the collection it was opened for (its heading says which).
@@ -1533,7 +1522,7 @@ export function PostsPanel() {
     shown: rows.map((r) => r.id),
     query,
     sort,
-    filter: { status, ...(grouping ? { grouping } : {}) }
+    filter: { status, groupings: filed }
   };
   /**
    * Pick with Shift (the range from the anchor) or Cmd/Ctrl (one more, or one less), as in a file manager. The first
@@ -2475,18 +2464,21 @@ export function PostsPanel() {
   const kinds = [totals.published, totals.scheduled, totals.drafts].filter((n) => n > 0).length;
   // Scheduled posts (#5504) are always worth finding, however few the posts.
   const showStatus = (all >= 4 && kinds > 1) || totals.scheduled > 0 || status !== 'all';
-  const showGroups = filterGroups.length > 0 && (all >= 4 || !!groupKey);
+  const showGroups = filterGroups.length > 0 && (all >= 4 || filed.length > 0);
 
   /**
-   * The working set's scopes (#5910), shown here while the main list shows the entries: its status, then the one category
-   * or tag it is filed under, each a group of radio rows (one tab stop, the arrows choose, APG radio group) with how many
-   * entries each leaves of what the find and the other choice leave. Any status, and Any category or tag, are the whole
-   * collection's; choosing one narrows the main list at once, in place of the last.
+   * The working set's scopes (#5910), shown here while the main list shows the entries: its status, then the terms it is
+   * filed under, one of each grouping (#6199). Each is a group of radio rows (one tab stop, the arrows choose, APG radio
+   * group) with how many entries each leaves of what the find and the other choices leave. Any status, and a grouping's
+   * Any, let go of that one choice; choosing one narrows the main list at once, in place of the same group's last.
    */
   const scopeNav = () => {
     const ofStatus = postRows(collection, query, sort, { status }, state.collections, state);
-    const termCount = (taxonomyId: string, termId: string) =>
-      ofStatus.reduce((n, r) => n + (filedUnder(collection.entries[r.id], { taxonomyId, termId }) ? 1 : 0), 0);
+    /** What the other groupings' choices leave of those: what one grouping's rows count, so each says what it shows. */
+    const leftFor = (taxonomyId: string) => {
+      const others = filed.filter((f) => f.taxonomyId !== taxonomyId);
+      return ofStatus.map((r) => collection.entries[r.id]).filter((e) => others.every((g) => filedUnder(e, g)));
+    };
     const statusRows = postStatuses(totals, status);
     const hasStatus = totals.drafts > 0 || totals.scheduled > 0 || status !== 'all';
     const radioKeys = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -2522,14 +2514,12 @@ export function PostsPanel() {
       any?: boolean;
       onPick: () => void;
       data: Record<string, string>;
-      about?: string;
     }) => (
       <button
         key={o.key}
         type="button"
         role="radio"
         aria-checked={o.on}
-        aria-description={o.about}
         tabIndex={o.on ? 0 : -1}
         className={`list-item posts-scope${o.on ? (o.any ? ' resting' : ' selected') : ''}${o.n || o.on ? '' : ' none'}`}
         onClick={o.onPick}
@@ -2538,10 +2528,8 @@ export function PostsPanel() {
         <span className="grow ellipsis">{o.label}</span> <span className="posts-scope-count">{o.n}</span>
       </button>
     );
-    const anyTerm =
-      filterGroups.length === 1
-        ? `Any ${filterGroups[0].label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`
-        : 'Any category or tag';
+    const anyTerm = (label: string) => `Any ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`;
+    const several = filterGroups.length > 1;
     // Nothing to narrow by (no drafts, no categories or tags): the collection's count, said once, no empty landmark.
     if (!hasStatus && !filterGroups.length) return <p className="posts-note">{entryListCountLine(collection, totals)}</p>;
     return (
@@ -2565,40 +2553,48 @@ export function PostsPanel() {
           </div>
         )}
         {filterGroups.length > 0 && (
-          <div className="posts-scope-group" role="radiogroup" aria-labelledby={`${uid}-scope-filed`} onKeyDown={radioKeys}>
+          <div
+            className="posts-scope-group"
+            role={several ? 'group' : undefined}
+            aria-labelledby={several ? `${uid}-scope-filed` : undefined}
+          >
             <h4 className="posts-scope-heading" id={`${uid}-scope-filed`}>
               Filed under
             </h4>
-            {row({
-              key: 'any',
-              label: anyTerm,
-              n: ofStatus.length,
-              on: !groupKey,
-              any: true,
-              onPick: () => setGroup(''),
-              data: { 'data-scope-term': '' }
+            {filterGroups.map((g) => {
+              const on = filed.find((f) => f.taxonomyId === g.id)?.termId;
+              const left = leftFor(g.id);
+              const named = several ? `${uid}-scope-filed-${g.id}` : `${uid}-scope-filed`;
+              return (
+                <div key={g.id} className="posts-scope-sub" role="radiogroup" aria-labelledby={named} onKeyDown={radioKeys}>
+                  {several && (
+                    <div className="posts-scope-subheading" id={named} aria-hidden="true">
+                      {g.label}
+                    </div>
+                  )}
+                  {row({
+                    key: 'any',
+                    label: anyTerm(g.label),
+                    n: left.length,
+                    on: !on,
+                    any: true,
+                    onPick: () => setScopeTerm(g.id, ''),
+                    data: { 'data-scope-term': '', 'data-scope-any': g.id }
+                  })}
+                  {g.terms.map((t) => {
+                    const key = groupKeyOf(g.id, t.id);
+                    return row({
+                      key,
+                      label: t.label,
+                      n: left.filter((e) => filedUnder(e, { taxonomyId: g.id, termId: t.id })).length,
+                      on: on === t.id,
+                      onPick: () => setScopeTerm(g.id, t.id),
+                      data: { 'data-scope-term': key }
+                    });
+                  })}
+                </div>
+              );
             })}
-            {filterGroups.map((g) => (
-              <div key={g.id} className="posts-scope-sub" role="presentation">
-                {filterGroups.length > 1 && (
-                  <div className="posts-scope-subheading" aria-hidden="true">
-                    {g.label}
-                  </div>
-                )}
-                {g.terms.map((t) => {
-                  const key = groupKeyOf(g.id, t.id);
-                  return row({
-                    key,
-                    label: t.label,
-                    n: termCount(g.id, t.id),
-                    on: groupKey === key,
-                    onPick: () => setGroup(key),
-                    data: { 'data-scope-term': key },
-                    about: filterGroups.length > 1 ? g.label : undefined
-                  });
-                })}
-              </div>
-            ))}
           </div>
         )}
       </nav>
@@ -2757,34 +2753,26 @@ export function PostsPanel() {
                   }))}
                 />
               )}
-              {showGroups && (
-                // One term of any grouping: each grouping a group of options when there are several.
-                <select
-                  className="select sm posts-category"
-                  aria-label={`Filter by ${filterTitle}`}
-                  value={groupKey}
-                  // Closed, its Escape steps back or leaves Content, as the find beside it does once empty.
-                  data-escape-exits
-                  onChange={(e) => setGroup(e.target.value)}
-                >
-                  <option value="">All {filterTitle}</option>
-                  {filterGroups.length === 1
-                    ? filterGroups[0].terms.map((t) => (
-                        <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>
-                          {t.label}
-                        </option>
-                      ))
-                    : filterGroups.map((g) => (
-                        <optgroup key={g.id} label={g.label}>
-                          {g.terms.map((t) => (
-                            <option key={t.id} value={groupKeyOf(g.id, t.id)}>
-                              {t.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                </select>
-              )}
+              {showGroups &&
+                // One term of each grouping, each from a menu of its own.
+                filterGroups.map((g) => (
+                  <select
+                    key={g.id}
+                    className="select sm posts-category"
+                    aria-label={`Filter by ${g.label.toLowerCase()}`}
+                    value={filed.find((f) => f.taxonomyId === g.id)?.key ?? ''}
+                    // Closed, its Escape steps back or leaves Content, as the find beside it does once empty.
+                    data-escape-exits
+                    onChange={(e) => setScopeTerm(g.id, groupKeyToFilter(e.target.value)?.termId ?? '')}
+                  >
+                    <option value="">All {g.label.toLowerCase()}</option>
+                    {g.terms.map((t) => (
+                      <option key={t.id} value={groupKeyOf(g.id, t.id)}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                ))}
             </div>
           )}
         </div>
@@ -2915,16 +2903,16 @@ export function PostsPanel() {
         {!scopesHere && all > 0 && filtered && !rows.length && (
           <div className="posts-none">
             <p>
-              {query.trim() && status === 'all' && !groupKey
+              {query.trim() && status === 'all' && !filed.length
                 ? `No ${noun} has “${query.trim()}” in its words, groupings or fields.`
                 : `No ${noun} matches these filters.`}
             </p>
-            {(status !== 'all' || groupKey || query.trim()) && (
+            {(status !== 'all' || filed.length > 0 || query.trim()) && (
               <button
                 className="btn btn-sm"
                 onClick={() => {
                   setStatus('all');
-                  setGroup('');
+                  clearScopeTerms();
                   setQuery('');
                   // Back to the find, or (a list too short for one) to the list it shows again.
                   if (findInput.current) findInput.current.focus();
@@ -2936,13 +2924,13 @@ export function PostsPanel() {
             )}
           </div>
         )}
-        {!scopesHere && rows.length > 0 && (finding || !!groupKey || !!sortNote) && (
+        {!scopesHere && rows.length > 0 && (finding || filed.length > 0 || !!sortNote) && (
           // What narrows or orders the list beyond what the filter row shows: the count found, and a sort other than
           // newest first (chosen in the options menu, or the Scheduled view's).
           <p className="posts-count" aria-hidden="true">
             {[
-              (finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`,
-              sortNote && `${finding || groupKey ? 'sorted' : 'Sorted'} by ${sortNote}`
+              (finding || filed.length > 0) && `${rows.length} of ${all} ${plural(all)}`,
+              sortNote && `${finding || filed.length > 0 ? 'sorted' : 'Sorted'} by ${sortNote}`
             ]
               .filter(Boolean)
               .join(', ')}

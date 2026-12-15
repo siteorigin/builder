@@ -53,7 +53,7 @@ export function CanvasSkeleton({ leaving = false, caption = true }: { leaving?: 
   const phase = useRef<number | null>(null);
   if (live && phase.current === null)
     phase.current = Number.isFinite(sign.began) ? Math.max(0, Math.round(performance.now() - sign.began)) : 0;
-  // The frame's width as the canvas will draw it (Canvas.tsx zoom): at Fit the page's own width, narrowed to the
+  // The frame's width as the canvas will draw it (useCanvasSize zoom): at Fit the page's own width, narrowed to the
   // pasteboard; at a set zoom, scaled. Its height is the pasteboard's, under the strip (EditorSkeleton.css).
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);

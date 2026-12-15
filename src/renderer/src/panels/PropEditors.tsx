@@ -8,6 +8,7 @@ export type {
   FieldAction,
   LinkPairs,
   ListFill,
+  ListItemHidden,
   ListItemNote,
   ListItemNotes,
   ListOp,

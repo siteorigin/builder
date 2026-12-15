@@ -2,9 +2,10 @@
  * The Controller (src/main/controller.ts) delegates the Shopify connection, the project's API endpoints and source
  * secrets, and the code workspace to coordinators of their own (#3715), as it does export and publishing (#3714), and
  * snapshots, pinned notes, the project's lifecycle and preview, external changes, editing, assets, the libraries, posts
- * import and sources (#3716). None of them may import controller.ts, even for a type, or the Controller and its parts
- * would load in a circle; and every method of theirs the Controller still has stays a delegate that forwards each of its
- * parameters, in order, so its signature and the IPC calls through it are what they were.
+ * import and sources (#3716), and the lifecycle's own parts: making and opening projects, conflicts, copies, the
+ * preview, the website tools and packages (#5714). None of them may import controller.ts, even for a type, or the
+ * Controller and its parts would load in a circle; and every method of theirs the Controller still has stays a delegate
+ * that forwards each of its parameters, in order, so its signature and the IPC calls through it are what they were.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -104,22 +105,53 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     cls: 'ProjectLifecycle',
     field: 'lifecycle',
     delegated: [
-      'create',
-      'stopCreating',
-      'cancelCreate',
-      'websiteTools',
-      'releaseWebsiteTools',
-      'open',
-      'cancelUnpacking',
-      'cancelDownload',
-      'cancelOpen',
-      'repairDamaged',
-      'trustAndOpen',
-      'unlock',
-      'reopenWithTheme',
       'setEditingMode',
       'setPublishPostsLive',
       'setProjectName',
+      'mayLeave',
+      'takeStartupBrief',
+      'dismissStartupBrief',
+      'closeProject',
+      'close',
+      'keptDraftsOf',
+      'keepDraft',
+      'dropDraft',
+      'saveLocalState',
+      'forgetConversation',
+      'flush',
+      'flushLocalState'
+    ]
+  },
+  {
+    file: 'src/main/controller/creation.ts',
+    cls: 'ProjectCreation',
+    field: 'creation',
+    delegated: ['create', 'stopCreating', 'cancelCreate', 'checkCreateDestination', 'suggestRedesignFolder', 'discardWordPressStart']
+  },
+  {
+    file: 'src/main/controller/opening.ts',
+    cls: 'ProjectOpening',
+    field: 'opener',
+    delegated: ['open', 'cancelOpen', 'trustAndOpen', 'unlock', 'reopenWithTheme']
+  },
+  {
+    file: 'src/main/controller/unpacking.ts',
+    cls: 'ProjectUnpacking',
+    field: 'unpacker',
+    delegated: ['cancelUnpacking', 'cancelDownload', 'interruptedUnpacks', 'clearUnpack', 'dismissUnpack']
+  },
+  {
+    file: 'src/main/controller/damaged.ts',
+    cls: 'DamagedProjects',
+    field: 'damaged',
+    delegated: ['repairDamaged']
+  },
+  {
+    file: 'src/main/controller/conflicts.ts',
+    cls: 'SaveConflicts',
+    field: 'conflicts',
+    delegated: [
+      'unfinishedSave',
       'compareConflict',
       'compareCloudCopy',
       'resolveCloudCopy',
@@ -129,41 +161,71 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'retrySave',
       'settlePartialSave',
       'reloadFromDisk',
-      'resolveConflict',
-      'startRuntime',
-      'retryPreview',
-      'warm',
-      'dropWarm',
-      'previewRevision',
-      'keepPages',
-      'keepPage',
-      'starterPicture',
-      'keepPlace',
-      'keptPicture',
-      'recentPicture',
-      'previewPublished',
-      'previewServerUrl',
-      'previewRouteReady',
-      'warmPreviewRoute',
-      'windowClosed',
-      'windowOpened',
-      'settlePreview',
+      'resolveConflict'
+    ]
+  },
+  {
+    file: 'src/main/controller/duplication.ts',
+    cls: 'ProjectDuplication',
+    field: 'duplication',
+    delegated: ['duplicate', 'settleDuplicates']
+  },
+  {
+    file: 'src/main/controller/preview-runtime.ts',
+    cls: 'PreviewRuntime',
+    field: 'runtime',
+    delegated: ['startRuntime', 'retryPreview', 'windowClosed', 'windowOpened', 'settlePreview']
+  },
+  {
+    file: 'src/main/controller/early-previews.ts',
+    cls: 'EarlyPreviews',
+    field: 'earlyStarts',
+    delegated: ['warm', 'dropWarm']
+  },
+  {
+    file: 'src/main/controller/preview-stage.ts',
+    cls: 'PreviewStage',
+    field: 'previewStage',
+    delegated: ['previewRevision', 'previewPublished', 'previewServerUrl', 'previewRouteReady', 'warmPreviewRoute', 'setPreviewShopView']
+  },
+  {
+    file: 'src/main/controller/page-pictures.ts',
+    cls: 'PagePictures',
+    field: 'pictures',
+    delegated: ['keepPages', 'keepPage', 'starterPicture', 'keepPlace', 'keptPicture', 'recentPicture']
+  },
+  {
+    file: 'src/main/controller/page-previews.ts',
+    cls: 'PagePreviews',
+    field: 'pagePreviews',
+    delegated: [
       'prepareComponentPreview',
       'releaseComponentPreview',
       'hasComponentPreview',
       'prepareDraftPage',
       'prepareSavedVersionPage',
       'prepareBranchPagePreview',
-      'releaseBranchPagePreview',
-      'repairDependencies',
-      'ensureHostTools',
+      'releaseBranchPagePreview'
+    ]
+  },
+  {
+    file: 'src/main/controller/website-tools.ts',
+    cls: 'ToolSetup',
+    field: 'tools',
+    delegated: ['websiteTools', 'releaseWebsiteTools', 'repairDependencies', 'ensureHostTools']
+  },
+  {
+    file: 'src/main/controller/package-changes.ts',
+    cls: 'PackageChanges',
+    field: 'packages',
+    delegated: ['reviewPackageChange', 'applyPackageChange', 'rollbackPackageChange', 'cancelPackageChange']
+  },
+  {
+    file: 'src/main/controller/package-lookups.ts',
+    cls: 'PackageLookups',
+    field: 'packageLookups',
+    delegated: [
       'projectPackages',
-      'reviewPackageChange',
-      'applyPackageChange',
-      'rollbackPackageChange',
-      'cancelPackageChange',
-      'checkCreateDestination',
-      'suggestRedesignFolder',
       'setPackageRegistryConsent',
       'searchPackages',
       'packageDetails',
@@ -172,22 +234,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'checkPackageAdvisories',
       'setPackageAdvisoryConsent',
       'cancelPackageChecks',
-      'packageUsage',
-      'mayLeave',
-      'discardWordPressStart',
-      'takeStartupBrief',
-      'dismissStartupBrief',
-      'closeProject',
-      'close',
-      'duplicate',
-      'settleDuplicates',
-      'keptDraftsOf',
-      'keepDraft',
-      'dropDraft',
-      'saveLocalState',
-      'forgetConversation',
-      'flush',
-      'flushLocalState'
+      'packageUsage'
     ]
   },
   {

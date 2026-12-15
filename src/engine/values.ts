@@ -46,6 +46,7 @@ import {
   MAX_LINK_QUERY,
   isImageBlock,
   AUTHOR_LINK_FOLDER,
+  HEADING_ID_RE,
   isListBlock,
   isRichBlock,
   isTelephone,
@@ -231,7 +232,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       if (!to) fail(`${label}: a document link's query and fragment are at most ${MAX_LINK_QUERY} characters each.`);
       return normalizeLink({ type: 'document', ...to! }, state, label);
     }
-    // An entry's page by the entry's ID, with an optional ?query.
+    // An entry's page by the entry's ID, with an optional ?query and #place in its text.
     if (v.startsWith(ENTRY_LINK_PREFIX))
       return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
     // A page of the store's storefront (#3219): storefront:shop, storefront:products/<handle>.
@@ -393,9 +394,10 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     }
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
-      // An entry has no sections to jump to yet.
+      // A place in its text to go to (#6187): whether its page has it is Project health's to say, as a page's section is.
+      const anchor = l.anchor ? anchorOf(String(l.anchor).replace(/^#/, ''), label) : '';
       const query = queryOf(l.query, 'an entry', label);
-      return { type, target, ...(query ? { query } : {}), ...(l.newTab ? { newTab: true } : {}) };
+      return { type, target, ...(anchor ? { anchor } : {}), ...(query ? { query } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
     default:
       fail(`${label}: unknown link type "${type}".`);
@@ -627,6 +629,12 @@ export function normalizeRichText(
     if (s.strong) out.strong = true;
     if (s.em) out.em = true;
     if (s.code) out.code = true;
+    // A place links go to (#6187), named as a heading's ID is: where it begins is cleanSpans' to say.
+    if (s.id !== undefined) {
+      if (typeof s.id !== 'string' || !HEADING_ID_RE.test(s.id))
+        fail(`${label}: "${String(s.id).slice(0, 40)}" is not an ID a link can go to: a letter, then letters, digits, "-" or "_".`);
+      out.id = s.id;
+    }
     const gone = s.link ? heldGoneLink(s.link, state, textScope.held) : undefined;
     if (gone) out.link = gone;
     else if (s.link) {
