@@ -216,9 +216,12 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
     return { status: 'cancelled', exitCode: null, summary: notStarted };
   }
   const pathKey = platform === 'win32' ? (Object.keys(opts.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH') : 'PATH';
+  // cmd.exe treats a semicolon as the end of a Path entry unless the folder is quoted. The inherited Path is
+  // already a list, so quote only the individual folders we add.
+  const pathEntry = (dir?: string) => (platform === 'win32' && dir?.includes(';') ? `"${dir}"` : dir);
   const env: Record<string, string> = {
     ...opts.env,
-    [pathKey]: [shim.dir, opts.toolsBin, opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
+    [pathKey]: [pathEntry(shim.dir), pathEntry(opts.toolsBin), opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
     ...(platform === 'win32' ? { SITEORIGIN_TEST_NODE: opts.execPath } : {}),
     ELECTRON_RUN_AS_NODE: '1',
     CI: '1',

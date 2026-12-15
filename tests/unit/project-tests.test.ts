@@ -355,10 +355,12 @@ describe('runProjectTests on Windows', () => {
     }) as unknown as ProjectTestOptions['spawn'];
     const abort = new AbortController();
     const execPath = 'C:\\Users\\Zoë 50% 例\\Studio\\SiteOrigin Studio.exe';
+    const toolsBin = 'C:\\Users\\Studio; Design\\Tools\\.bin';
     const done = runProjectTests({
       dir,
       npmCli: 'C:\\app\\npm-cli.js',
       execPath,
+      toolsBin,
       env: { Path: 'C:\\Windows\\system32', ComSpec: 'C:\\Windows\\system32\\cmd.exe' },
       onOutput: () => undefined,
       signal: abort.signal,
@@ -373,6 +375,7 @@ describe('runProjectTests on Windows', () => {
     });
     expect(calls[0].env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
     expect(calls[0].env?.PATH).toBeUndefined();
+    expect(calls[0].env?.Path).toBe(`${shim};"${toolsBin}";C:\\Windows\\system32`);
     expect(calls[0].env?.SITEORIGIN_TEST_NODE).toBe(execPath);
     expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe('@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%SITEORIGIN_TEST_NODE%" %*\r\n');
     abort.abort();

@@ -2,16 +2,21 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { runProjectTests } from '../../src/main/runtime/project-tests';
 
 // Exercise both Windows process launches. npm must start in the project, and cmd.exe must then
 // find the app's own Node even when its name can't be written in the console's code page.
 it.runIf(process.platform === 'win32')(
-  'runs a deep site’s tests with a Unicode app path and no system Node',
+  'runs a deep site’s tests with a Unicode app path, a semicolon in TEMP and no system Node',
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'so-test-script-'));
     try {
+      // The folder containing node.cmd has to reach cmd.exe as a single Path entry.
+      const temp = join(root, 'Studio; temporary files');
+      mkdirSync(temp);
+      vi.stubEnv('TEMP', temp);
+      vi.stubEnv('TMP', temp);
       const execPath = join(root, 'Zoë 50% 例', 'SiteOrigin Studio.exe');
       mkdirSync(dirname(execPath));
       copyFileSync(process.execPath, execPath);
@@ -37,8 +42,8 @@ it.runIf(process.platform === 'win32')(
           PATH: bin,
           HOME: root,
           USERPROFILE: root,
-          TEMP: root,
-          TMP: root,
+          TEMP: temp,
+          TMP: temp,
           APPDATA: root,
           LOCALAPPDATA: root,
           npm_config_offline: 'true'
@@ -53,6 +58,7 @@ it.runIf(process.platform === 'win32')(
       expect(output).toContain('PASS site checks');
       expect(JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))).toEqual([realpathSync(dir), realpathSync(execPath)]);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     }
   },
