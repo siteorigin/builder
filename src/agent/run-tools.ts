@@ -2,6 +2,7 @@
  * The tools a run is offered (toolsForRun): chosen by what is selected or open, what the request asks for and what the
  * model can take.
  */
+import type { FrontierLevel } from './frontier-consult';
 import { z } from 'zod';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { OperationType } from '@shared/ops';
@@ -39,6 +40,7 @@ import {
   WEBSITE_TOOLS,
   VARIATION_TOOLS,
   DESCRIBE_TOOLS,
+  CONSULT_TOOLS,
   ENDPOINT_TOOLS,
   ENDPOINT_READS,
   SHOPIFY_TOOLS,
@@ -112,6 +114,8 @@ export interface RunTools {
   focused: boolean;
   /** The run builds a new component, asked for from the Create component dialog. */
   task?: 'component' | 'rebuild';
+  /** The run may consult a frontier model (frontier-consult.ts), this much: its guidance says so. */
+  consult?: FrontierLevel;
   /** Make it my own (#3478): the theme component the run rebuilds, and the original as its instructions give it. */
   rebuild?: RebuildBrief;
   /** The request asks how to stop or recover (asksAboutStopping): a focused run is told only then. */
@@ -193,6 +197,11 @@ export function toolsForRun(
      * write_component_code is offered beside the code tools the run has (withCodeWriter).
      */
     codeWriter?: string;
+    /**
+     * The run has frontier access (frontier-consult.ts): consult_frontier is offered to an Edit run, whatever its reach,
+     * never to a question or a collaborator's run. Absent, the tool and its guidance are not sent at all.
+     */
+    consult?: FrontierLevel;
   }
 ): RunTools {
   const notes = opts.notesRequest;
@@ -292,9 +301,12 @@ export function toolsForRun(
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
   const run = {
-    ...withCodeWriter(
-      withShopifyTools(
-        withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts),
+    ...withConsult(
+      withCodeWriter(
+        withShopifyTools(
+          withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts),
+          opts
+        ),
         opts
       ),
       opts
@@ -335,6 +347,12 @@ function withCodeWriter(run: RunTools, opts: { codeWriter?: string; delegated?: 
     tools: [...run.tools, codeWriterTool(!!patch, create, typeof pinned === 'string' ? pinned : undefined)],
     codeWriter: opts.codeWriter
   };
+}
+
+/** consult_frontier beside an Edit run's tools, last, when the run has frontier access (frontier-consult.ts). */
+function withConsult(run: RunTools, opts: { consult?: FrontierLevel; delegated?: boolean; ask?: boolean }): RunTools {
+  if (!opts.consult || opts.delegated || opts.ask || run.mode === 'ask') return run;
+  return { ...run, tools: [...run.tools, ...CONSULT_TOOLS.map(plainTool)], consult: opts.consult };
 }
 
 /**

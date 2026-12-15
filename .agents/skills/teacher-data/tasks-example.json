@@ -1,0 +1,42 @@
+[
+  {
+    "id": "services-page-low",
+    "situation": "design-page",
+    "text": "Could you add a Services page for visitors who want more detail than the home page grid? Open with \"Everything your project needs, in one place\", then give Planning & layout, Materials & color, and Project delivery their own sections without adding services we don't already offer. Include a section on getting started that covers the two-hour first visit at a fixed fee, the written list of priorities, and working with the same designer throughout. Add a short section explaining that the studio works on both homes and small business spaces, then close with \"Let's make your space work better\" and a link to Contact. Please choose the layout and pacing, and don't add prices or invented project examples.",
+    "mode": "strong",
+    "fixture": "business-v1",
+    "frontier": "low"
+  },
+  {
+    "id": "hero-high",
+    "situation": "redesign-section",
+    "text": "Make the hero feel warmer and more lived-in\u2014less polished showroom, more the quiet pleasure of being in a well-designed home\u2014with \u201cCalm, considered spaces for everyday life\u201d still front and centre.",
+    "mode": "strong",
+    "fixture": "business-v1",
+    "frontier": "high"
+  },
+  {
+    "id": "hero-low",
+    "situation": "redesign-section",
+    "text": "Make the hero feel warmer and more lived-in\u2014less polished showroom, more the quiet pleasure of being in a well-designed home\u2014with \u201cCalm, considered spaces for everyday life\u201d still front and centre.",
+    "mode": "strong",
+    "fixture": "business-v1",
+    "frontier": "low"
+  },
+  {
+    "id": "process-high",
+    "situation": "reusable-component",
+    "text": "Can you make a reusable \u201cOur process\u201d section I can place on the Home and Contact pages? It needs an editable heading, introduction and steps that I can add, remove and reorder. Start with \u201cFirst visit\u201d (a two-hour visit at a fixed fee), \u201cPriorities in writing\u201d and \u201cOne designer throughout\u201d, each with a short description. Please choose a layout and styling that suit the calm feel of the site.",
+    "mode": "strong",
+    "fixture": "business-v1",
+    "frontier": "high"
+  },
+  {
+    "id": "heading-high",
+    "situation": "simple-edit",
+    "text": "On the home page, replace the hero heading \u201cCalm, considered spaces for everyday life\u201d with \u201cThoughtful interiors, designed around the way you live.\u201d Keep the rest of the hero exactly as it is.",
+    "mode": "fast",
+    "fixture": "business-v1",
+    "frontier": "high"
+  }
+]

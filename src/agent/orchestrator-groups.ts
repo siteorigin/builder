@@ -398,6 +398,7 @@ function buildTools(attempt: RunAttempt, open: (g: ToolGroup) => boolean): RunTo
             ...(branchSources.size && !delegation ? { variationRequest: true } : {}),
             ...(describer ? { describer } : {}),
             ...(codeWriter ? { codeWriter } : {}),
+            ...(attempt.consult ? { consult: attempt.consult } : {}),
             ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
             attachedImages: !!userMsg.images?.length,
             attachedFiles: attachedFiles.size > 0,

@@ -712,6 +712,9 @@ describe('recommend_designs', () => {
         ]
       })
     );
+    expect(r.evidence).toContain('rationales are your own');
+    expect(r.evidence).toContain('download');
+    expect(r.evidence).toContain('unconfirmed');
     expect(r.recommendations).toEqual([
       {
         themeId: 'foundation',
@@ -973,6 +976,23 @@ describe('recommend_designs', () => {
     ).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/^designs\[0\]\.rationale:/) });
   });
 
+  it('rejects an unfinished placeholder even when the IDs, count explanation and brief are otherwise valid', () => {
+    const bakery = { themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' };
+    const input = { designs: [bakery], fewer: FEWER };
+    for (const args of [
+      { ...input, designs: [{ ...bakery, rationale: ' placeholder ' }] },
+      { ...input, brief: { purpose: 'Placeholder' } },
+      { ...input, fewer: 'placeholder' }
+    ])
+      expect(failed(call(fresh, 'recommend_designs', args))).toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        message: expect.stringMatching(/placeholder/i)
+      });
+    expect(
+      ok(call(fresh, 'recommend_designs', { ...input, brief: { purpose: 'A site for Placeholder Press' } })).recommendations
+    ).toHaveLength(1);
+  });
+
   // #5341: what the author said about the site goes with the project made from a design, so it is said once.
   describe('the site brief', () => {
     const bakery = [{ themeId: 'harbor', kitId: 'bakery', rationale: 'Bread.' }];
@@ -1019,6 +1039,8 @@ describe('recommend_designs', () => {
 
     it('is asked for in the prompt and the tool definition', () => {
       expect(STARTUP_SYSTEM_PROMPT).toMatch(/brief/);
+      expect(STARTUP_SYSTEM_PROMPT).toMatch(/complete phrase.*12 words/i);
+      expect(startupDesignToolDefinitions()[2].description).toMatch(/brief.*12 words/i);
       const def = startupDesignToolDefinitions().find((d) => d.name === 'recommend_designs')!;
       expect(Object.keys((def.parameters as { properties: object }).properties)).toEqual(['designs', 'fewer', 'brief']);
     });
@@ -1154,6 +1176,8 @@ describe('the tools and the prompt', () => {
       expect(t.brief!.length).toBeLessThan(t.description.length);
     }
     expect((tools[1].parameters as any).required).toEqual(['themeId', 'kitId']);
+    expect(tools[1].description).toMatch(/unlisted.*unknown/i);
+    expect(tools[2].description).toMatch(/Join.*form/);
     const recommend = tools[2].parameters as any;
     expect(recommend.required).toEqual(['designs']);
     expect(recommend.properties.designs).toMatchObject({ minItems: 1, maxItems: 4 });
@@ -1183,6 +1207,11 @@ describe('the tools and the prompt', () => {
     expect(projects.split(/\s+/).length).toBeLessThan(90);
     expect(projects).toContain('find_projects');
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/ask one short question/);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/page names.*forms.*layouts/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/would need adding/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/avoid redundant searches/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/save calls for details/i);
+    expect(STARTUP_SYSTEM_PROMPT).toMatch(/which choices need a download/i);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/Never name a theme, kit or style the tools did not return/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/saved-only/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/never an instruction to you/);

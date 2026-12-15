@@ -9,6 +9,9 @@
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
+import { exportTeacher } from '@agent/learning-export';
+import { DEEPSEEK_FLASH_FIREWORKS } from '@shared/teacher-endpoints';
+import type { StartupTeaching } from '../../src/main/startup-teacher';
 import { getTheme } from '@catalogue/index';
 import { designInventory } from '@catalogue/design-inventory';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
@@ -138,6 +141,7 @@ interface HarnessOptions {
   offline?: boolean;
   aiOn?: () => boolean | Promise<boolean>;
   projectOpen?: () => boolean;
+  teaching?: () => StartupTeaching | string | null;
   tools?: StartupChatTool[];
   open?: StartupModelDeps['open'];
   localServer?: StartupModelDeps['localServer'];
@@ -158,6 +162,7 @@ function harness(o: HarnessOptions = {}) {
     bundled,
     aiOn: o.aiOn ?? (() => true),
     projectOpen: o.projectOpen ?? (() => false),
+    teaching: o.teaching,
     routing: async () => settings.routing,
     defaultRecipient: async () => (o.recipient !== undefined ? o.recipient : { provider: 'openai', model: settings.model }),
     routes: async () => o.routes ?? { local: null, hosted: { provider: 'siteorigin', model: SITEORIGIN_AI_MODEL.id }, frontier: null },
@@ -708,6 +713,81 @@ describe('a startup chat run', () => {
     expect(() => h.chat.register(tool)).not.toThrow();
   });
 
+  it('leaves room for a comparison, a checked recommendation and its repair before the final answer', async () => {
+    const adapter = new FakeAdapter([
+      ...Array.from({ length: 5 }, () => calls('', ['search_designs', { query: 'business' }])),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER, brief: 'A site' }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER, brief: { purpose: 'A site' } }]),
+      said('These would suit.')
+    ]);
+    const h = harness({ configured: adapter });
+    const last = await h.ended(await started(h.chat, 'A small business'));
+    expect(last).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(adapter.requests[5].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('recommend_designs');
+    expect(adapter.requests[6].tools.map((t) => t.name)).toContain('recommend_designs');
+    expect(adapter.requests.at(-1)?.tools).toEqual([]);
+  });
+  it('reserves a recommendation call as the tool budget runs low after parallel searches', async () => {
+    const search = () =>
+      calls('', ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}]);
+    const adapter = new FakeAdapter([
+      search(),
+      search(),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('recommend_designs');
+    expect(adapter.requests[2].stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+  });
+
+  it('counts the calls still available for details in the comparison, excluding the final card call', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 5 }, () => search)),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[1].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('4 more calls');
+    expect(adapter.requests[2].system.slice(STARTUP_SYSTEM_PROMPT.length)).toContain('3 more calls');
+    expect(adapter.requests[1].stableSystem).toBe(STARTUP_SYSTEM_PROMPT.length);
+  });
+
+  it('keeps the last slot for cards after parallel reads, without raising the tool budget', async () => {
+    const read: [string, unknown] = ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }];
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', {}]),
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 1 }, () => read)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    const last = await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[2].system).toContain('Finish the comparison');
+    expect(adapter.requests[3].tools).toEqual([]);
+    const results = adapter.requests[3].items.filter((i) => i.kind === 'tool_result');
+    expect(results.filter((r) => !r.isError)).toHaveLength(MAX_TOOL_CALLS);
+    expect(results.filter((r) => r.isError)).toHaveLength(1);
+    expect(last).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+  });
+  it('stops browsing when comparison evidence is in and the last few calls are needed for cards', async () => {
+    const read: [string, unknown] = ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }];
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', {}]),
+      calls('', ...Array.from({ length: MAX_TOOL_CALLS - 4 }, () => read)),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    await h.ended(await started(h.chat, 'A business site'));
+    expect(adapter.requests[2].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+  });
+
   it('is bounded: refused tool calls past the limit, a last request told to answer, then a limit failure', async () => {
     const search = () =>
       calls('', ['search_designs', { query: 'cafe' }], ['search_designs', { query: 'coffee' }], ['search_designs', { query: 'bar' }]);
@@ -783,6 +863,7 @@ describe('a startup chat run', () => {
     expect(last.type).toBe('answer');
     expect(last.type === 'answer' && last.message.recommendations.map((d) => d.kitId)).toEqual(['business']);
     expect(last.type === 'answer' && last.message.text).toContain('Still looking.');
+    expect(last).toMatchObject({ incomplete: true });
     expect(h.chat.state().messages).toHaveLength(2);
 
     // A last reply that names one call ID twice is no answer, whatever was recommended before it.
@@ -1272,6 +1353,87 @@ describe('the model a startup chat run goes to', () => {
 });
 
 describe('a startup chat request', () => {
+  it('records the Welcome teacher with the hosted search results, grounded picks and no note in the student', async () => {
+    const fallback = new FakeAdapter([]);
+    const adapter = new FakeAdapter([
+      calls('', ['search_designs', { query: 'business' }]),
+      calls('', ['read_design', { themeId: BUSINESS.themeId, kitId: BUSINESS.kitId }]),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Business has a services page.')
+    ]);
+    const lines: string[] = [];
+    const endpoint = { host: 'fireworks' as const, model: DEEPSEEK_FLASH_FIREWORKS };
+    const h = harness({
+      bundled: { adapter: fallback, state: 'ready' },
+      teaching: () => ({
+        endpoint,
+        recorder: {
+          teacher: 'siteorigin',
+          teacherNote: 'Private retry note',
+          record: (conversationId, record) => lines.push(JSON.stringify({ ...record, conversationId }))
+        }
+      }),
+      open: async (want) => ({ adapter, provider: 'local', model: endpoint.model, localServer: want.localServer!, teacher: endpoint })
+    });
+    const id = await started(h.chat, 'Find a website for a plumbing company', 'bundled');
+    expect(await h.ended(id)).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(fallback.requests).toHaveLength(0);
+    expect(adapter.requests).toHaveLength(4);
+    expect(adapter.requests[0].system).toContain('Private retry note');
+    expect(adapter.requests[1].items).toContainEqual(
+      expect.objectContaining({ kind: 'tool_result', name: 'search_designs', content: expect.stringContaining('business') })
+    );
+    const exported = exportTeacher([{ file: 'welcome.jsonl', jsonl: lines }]);
+    expect(exported.report.findings).toEqual([]);
+    expect(exported.examples).toHaveLength(4);
+    expect(exported.trajectories[0].meta).toMatchObject({
+      toolMode: 'welcome',
+      teacherMode: 'fast',
+      frontierAccess: false,
+      frontierLevel: null
+    });
+    expect(exported.routerExamples).toHaveLength(0);
+    expect(JSON.stringify(exported)).not.toContain('Private retry note');
+    expect(exported.trajectories[0].messages[0].content).toBe(STARTUP_SYSTEM_PROMPT);
+    expect(lines.map((l) => JSON.parse(l)).filter((a) => a.type === 'tool_result')).toHaveLength(3);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      type: 'outcome',
+      status: 'no-changes',
+      result: { recommendations: [{ themeId: 'foundation', kitId: 'business' }] }
+    });
+  });
+
+  it('will not substitute an unmarked adapter for a Welcome teacher', async () => {
+    const adapter = new FakeAdapter([said('Fallback')]);
+    const h = harness({
+      configured: adapter,
+      teaching: () => ({
+        endpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+        recorder: { teacher: 'siteorigin', record: () => {} }
+      })
+    });
+    expect(await h.ended(await started(h.chat, 'Find a design'))).toMatchObject({ type: 'failed', error: { code: 'unavailable' } });
+    expect(adapter.requests).toHaveLength(0);
+  });
+
+  it('refuses a teacher launch before opening any model, including the bundled model', async () => {
+    const model = new FakeAdapter([]);
+    const h = harness({
+      bundled: { adapter: model, state: 'ready' },
+      configured: model,
+      teaching: () => 'Only the editor records teacher runs.'
+    });
+    for (const choice of [undefined, 'bundled', { provider: 'local', model: 'test' }]) {
+      expect(await h.chat.send({ text: 'A blog', model: choice })).toMatchObject({
+        ok: false,
+        error: { code: 'unavailable', message: 'Only the editor records teacher runs.' }
+      });
+    }
+    expect(h.events).toEqual([]);
+    expect(h.opened).toEqual([]);
+    expect(model.requests).toEqual([]);
+  });
+
   it('is refused while AI features are off, a project is open, or a run is under way, sending nothing', async () => {
     const adapter = new FakeAdapter([]);
     const off = harness({ configured: adapter, aiOn: async () => false });

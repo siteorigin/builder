@@ -177,6 +177,18 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
 });
 
 describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)', () => {
+  it('refuses a section index that would silently land in a different place, before writing', async () => {
+    const s = createStarterState('business', 'Test', false);
+    const { host, applied } = hostFor(s, { kind: 'site' });
+    const wrong = await upsert(host, { slug: 'contact', sections: [{ componentId: 'features.grid', index: 1 }] }, 'c1');
+    expect(wrong.ok).toBe(false);
+    expect(fieldsOf(wrong)).toEqual(['sections[0].index']);
+    expect(JSON.stringify(wrong.content)).toMatch(/node\.insert/);
+    expect(applied).toHaveLength(0);
+    const normal = await upsert(host, { slug: 'contact', sections: [{ componentId: 'features.grid' }] }, 'c2');
+    expect(normal.ok).toBe(true);
+  });
+
   it('sets them on new sections in the same batch, and on sections it updates in place', async () => {
     const s = createStarterState('business', 'Test', false);
     const { host, state, applied } = hostFor(s, { kind: 'site' });
@@ -287,6 +299,11 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
       'c1'
     );
     expect(fieldsOf(out).sort()).toEqual(['placements[0].appear', 'placements[0].webmcpToolName']);
+    expect(out.content).toMatchObject({
+      error: {
+        message: expect.stringContaining('For section index 1, send "" to withdraw a placement field. Omitted fields stay in the draft.')
+      }
+    });
     // The repair fixes the entrance and withdraws the tool name; the anchor sent before stays.
     const done = await upsert(
       host,

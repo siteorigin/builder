@@ -2178,6 +2178,9 @@ describe('a model fine-tuned for SiteOrigin Studio (#3862)', () => {
     const full = await pageRun({ toolMode: 'native', contextWindow: 12_288 }, {});
     const lean = await pageRun({ toolMode: 'native', contextWindow: 12_288 }, minimal);
     expect(estimateTokens(lean.system)).toBeLessThanOrEqual(256);
+    expect(lean.system).toContain('samplePrices');
+    expect(lean.system).toContain('Mark each example visibly as a sample on the page');
+    expect(lean.system).toContain('tell the author to replace them');
     for (const text of GENERIC) {
       expect(full.system).toContain(text);
       expect(lean.system).not.toContain(text);

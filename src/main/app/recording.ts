@@ -14,7 +14,7 @@ import { logging, mainLog } from './log';
 /** Why teacher mode was asked for at launch and could not start (learning.ts): then no request is sent anywhere. */
 let teacherRefused: string | null = null;
 export const TEACHER_ONLY =
-  'This launch records teaching chats, so it sends only the open project’s chats, and only to its teacher. Quit and open SiteOrigin Studio without --learning-teacher for anything else.';
+  'This launch records teaching chats, so it sends only the selected chats to the teacher. Quit and open SiteOrigin Studio without --learning-teacher for anything else.';
 
 /**
  * Teacher mode (#4919, @agent/teacher): the recipient every author request in this launch goes to, the open model that

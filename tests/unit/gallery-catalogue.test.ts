@@ -55,6 +55,31 @@ const decodedSize = (bytes: Uint8Array) => {
 };
 
 describe('the gallery catalogue fixture', () => {
+  it('signs a varied catalogue for Welcome and repeats the same selection for a retry', async () => {
+    const first = writeGalleryCatalogue(tempDir(), NOW, 'sample-a');
+    const again = writeGalleryCatalogue(tempDir(), new Date(NOW.getTime() + DAY), 'sample-a');
+    const other = writeGalleryCatalogue(tempDir(), NOW, 'sample-b');
+    const ids = (sample: typeof first) => sample.index.themes.map((t) => t.id);
+    expect(ids(first).length).toBeGreaterThanOrEqual(2);
+    expect(ids(first).length).toBeLessThan(8);
+    expect(ids(first)).toEqual(ids(again));
+    expect(ids(first)).not.toEqual(ids(other));
+    expect(first.index.featured?.every((f) => ids(first).includes(f.theme))).toBe(true);
+    const catalogue = createThemeCatalogue({
+      source: { kind: 'fixture', dir: first.dir },
+      fetch: testNetwork().fetch,
+      store: memoryCatalogueStore(),
+      app: APP,
+      loaded: () => ({ packs: [], committed: new Set() }),
+      keys: () => ({}),
+      now: () => NOW,
+      setTimeout: () => null,
+      clearTimeout: () => undefined
+    });
+    const view = await catalogue.view();
+    expect(view.state).toBe('fresh');
+    expect(view.themes.map((t) => t.id)).toEqual(ids(first));
+  });
   it('is a fixture launch’s catalogue: fresh, with every design it lists offered and every picture served from its folder', async () => {
     const dir = tempDir();
     const written = writeGalleryCatalogue(dir, NOW);

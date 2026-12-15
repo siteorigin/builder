@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { matchWelcomeCards, welcomeLimit } from '../driver/welcome.ts';
 import { parseLearningLabels } from '../../src/main/learning';
 import type { Failure, Reply } from '../driver/protocol.ts';
 import { Session, TEACHER_ENV_PASSED, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
@@ -96,6 +97,22 @@ describe("a teacher session's open model (#4919)", () => {
   };
   const teacher = { dir: '/data/t' };
 
+  it('passes the separate adviser key only to an explicit live frontier budget and redacts it', () => {
+    const base = { ...keyed, SITEORIGIN_DRIVER_LIVE: '1', OPENAI_API_KEY: 'astra-secret', SITEORIGIN_FRONTIER_API_KEY: 'ambient-secret' };
+    const capture = { ...teacher, frontier: 'low' as const };
+    const on = sessionLaunch(paths, { teacher: parseTeacher(capture), base });
+    expect(on.env.SITEORIGIN_FRONTIER_API_KEY).toBe('astra-secret');
+    expect(on.keys).toContain('astra-secret');
+    expect(on.env.OPENAI_API_KEY).toBe('');
+    for (const off of [
+      sessionLaunch(paths, { teacher, base }),
+      sessionLaunch(paths, { teacher: capture, base: { ...base, SITEORIGIN_DRIVER_LIVE: '' } })
+    ]) {
+      expect(off.env.SITEORIGIN_FRONTIER_API_KEY).toBeUndefined();
+      expect(off.keys).not.toContain('astra-secret');
+    }
+  });
+
   it('passes the teacher and its key to the app only with the live opt-in, and names the key as a secret', () => {
     const off = sessionLaunch(paths, { teacher, base: keyed });
     for (const name of TEACHER_ENV_PASSED) expect(off.env[name] || undefined, name).toBeUndefined();
@@ -129,6 +146,22 @@ describe("a teacher session's open model (#4919)", () => {
     ).toBeUndefined();
     expect(() => parseTeacher({ ...teacher, note: 'x'.repeat(2001) })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
     expect(parseTeacher({ ...teacher, note: 'x'.repeat(2000) }).note).toHaveLength(2000);
+  });
+
+  it('records the hosted model with frontier access only when the session asks, never from the shell', () => {
+    const on = sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, frontier: 'high' }), base: ambient });
+    expect(on.env.SITEORIGIN_TEACHER_FRONTIER).toBe('high');
+    expect(
+      sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, frontier: 'low' }), base: ambient }).env.SITEORIGIN_TEACHER_FRONTIER
+    ).toBe('low');
+    // A shell that exports it passes nothing on: the session's own option alone asks for it.
+    const shell = { ...ambient, SITEORIGIN_DRIVER_LIVE: '1', SITEORIGIN_TEACHER_FRONTIER: 'high' };
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher }), base: shell }).env.SITEORIGIN_TEACHER_FRONTIER).toBeUndefined();
+    // Only the hosted model has it.
+    for (const target of ['local-2b', 'local-0.8b'] as const)
+      expect(() => parseTeacher({ ...teacher, target, frontier: 'low' }), target).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(() => parseTeacher({ ...teacher, frontier: true as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
 
   it('teaches in the mode the session chooses, and in no mode it does not know', () => {
@@ -289,5 +322,22 @@ describe('a teacher session starting', () => {
     await session.call(req('session.close'));
     await starting;
     expect(existsSync(dir)).toBe(false);
+  });
+});
+
+describe('Welcome attempt reporting', () => {
+  it('compares the actual theme and kit pair even when two cards have identical titles', () => {
+    const picks = ['foundation', 'harbor'].map((themeId) => ({ themeId, kitId: 'studio', kitName: 'Studio' }));
+    const cards = picks.map(({ themeId, kitId, kitName }) => ({ id: themeId + '/' + kitId, name: kitName }));
+    expect(matchWelcomeCards(picks, cards)).toBe(true);
+    expect(matchWelcomeCards(picks, [...cards].reverse())).toBe(false);
+    expect(matchWelcomeCards(picks, cards.slice(1))).toBe(false);
+    expect(matchWelcomeCards(picks, [cards[0], { ...cards[1], name: 'Other' }])).toBe(false);
+  });
+  it('reports a model exhausting the comparison budget as a failed attempt with evidence, and keeps provider errors fatal', () => {
+    const failed = { type: 'failed' as const, sequence: 3, runId: 'run', error: { code: 'limit' as const, message: 'No steps left.' } };
+    expect(welcomeLimit(failed, 'teacher')).toEqual({ model: 'teacher', recommendations: [], error: 'No steps left.' });
+    expect(welcomeLimit(failed, undefined)).toBeUndefined();
+    expect(welcomeLimit({ ...failed, error: { code: 'model', message: 'Host unavailable' } }, 'teacher')).toBeUndefined();
   });
 });

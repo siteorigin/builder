@@ -26,6 +26,7 @@ import type {
 } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
+import { openReasoning, reportedThinkingTokens, splitOpenContent } from './open-reasoning';
 import {
   afterThinking,
   envelopeInstructions,
@@ -89,6 +90,8 @@ export interface LocalContext {
 }
 
 export interface LocalAdapterOptions {
+  /** Only a teacher launch shares host refusals across its teacher and consultant adapters. */
+  teacherLimits?: import('@shared/teacher-limits').TeacherLimits;
   fetch?: typeof globalThis.fetch;
   firstTokenTimeoutMs?: number;
   idleTimeoutMs?: number;
@@ -334,7 +337,15 @@ export function contextOverflow(body: string): ContextOverflow & { server?: Loca
   return { ...(windowTokens ? { windowTokens } : {}), ...(promptTokens ? { promptTokens } : {}), ...(server ? { server } : {}) };
 }
 
-function httpError(status: number, body: string, model: string, retryAfterMs?: number, apiKey?: string | null): LocalError {
+function httpError(
+  status: number,
+  body: string,
+  model: string,
+  retryAfterMs?: number,
+  apiKey?: string | null,
+  teacher = false
+): LocalError {
+  if (teacher && status >= 500) return { code: 'overloaded', message: `The teacher host is unavailable (HTTP ${status}).`, retryAfterMs };
   const message = serverMessage(body, apiKey);
   if (status === 401 || status === 403) return { code: 'auth', message: 'The local server rejected the API key. Check it in Settings.' };
   if (CONTEXT_FULL.test(message)) return { code: 'invalid_request', message: contextMessage, context: contextOverflow(body) };
@@ -357,7 +368,7 @@ function httpError(status: number, body: string, model: string, retryAfterMs?: n
 }
 
 /** Errors with no HTTP response. A server that is not running will not start during a retry, so that fails at once. */
-function connectionError(e: unknown, url: string): LocalError {
+function connectionError(e: unknown, url: string, teacher = false): LocalError {
   const err = e as { message?: string; cause?: { code?: string; message?: string } };
   const text = `${err?.cause?.code ?? ''} ${err?.cause?.message ?? ''} ${err?.message ?? ''}`;
   if (/redirect/i.test(text))
@@ -366,6 +377,10 @@ function connectionError(e: unknown, url: string): LocalError {
       message: `The server at ${url} tried to redirect the request, so nothing was sent on.`,
       setup: 'server'
     };
+  // A teacher is reached over the network. Let the orchestrator's bounded provider retries
+  // handle a temporary outage at this step. An HTTP refusal (including a rate or credit limit)
+  // never comes through this no-response path.
+  if (teacher) return { code: 'network', message: 'Lost the connection to the teacher host.' };
   // A connection that was made and then lost can come back, unlike a server that is not there.
   if (/ECONNRESET|EPIPE|UND_ERR_SOCKET/.test(err?.cause?.code ?? ''))
     return { code: 'network', message: 'The local server closed the connection before the response finished.' };
@@ -453,7 +468,7 @@ class ToolCallAssembler {
 /**
  * Keeps a leading `<think>` block out of the live chat text. A model whose chat template opens the block in the prompt
  * (`implicit`) starts its reply inside it, so its text is held until `</think>`; a reply that never closes one comes
- * whole with the done event instead.
+ * whole with the done event only if there was no explicit opening tag.
  */
 class ThinkFilter {
   private mode: 'start' | 'inside' | 'after' | 'text' = 'start';
@@ -463,34 +478,29 @@ class ThinkFilter {
 
   push(delta: string): string {
     if (this.mode === 'text') return delta;
-    // The blank lines after the block can arrive in a later chunk.
-    if (this.mode === 'after') {
-      const rest = delta.trimStart();
-      if (rest) this.mode = 'text';
-      return rest;
-    }
     this.held += delta;
-    if (this.mode === 'start') {
-      const t = this.held.trimStart();
-      if ('<think>'.startsWith(t)) return '';
-      if (!t.startsWith('<think>') && !this.implicit) {
-        this.mode = 'text';
-        const out = this.held;
-        this.held = '';
-        return out;
+    for (;;) {
+      if (this.mode !== 'inside') {
+        const t = this.held.trimStart();
+        const prefix = t.slice(0, '<think>'.length).toLowerCase();
+        if (t.length < '<think>'.length && '<think>'.startsWith(prefix)) return '';
+        if (prefix !== '<think>' && (this.mode === 'after' || !this.implicit)) {
+          const out = this.mode === 'after' ? t : this.held;
+          this.mode = 'text';
+          this.held = '';
+          return out;
+        }
+        this.mode = 'inside';
+        this.held = prefix === '<think>' ? t.slice('<think>'.length) : t;
       }
-      this.mode = 'inside';
-      this.held = t.startsWith('<think>') ? t.slice('<think>'.length) : t;
+      const end = this.held.search(/<\/think>/i);
+      if (end < 0) {
+        this.held = this.held.slice(-'</think>'.length);
+        return '';
+      }
+      this.held = this.held.slice(end + '</think>'.length);
+      this.mode = 'after';
     }
-    const end = this.held.indexOf('</think>');
-    if (end < 0) {
-      this.held = this.held.slice(-'</think>'.length);
-      return '';
-    }
-    const rest = this.held.slice(end + '</think>'.length);
-    this.held = '';
-    this.mode = 'after';
-    return this.push(rest);
   }
 }
 
@@ -883,6 +893,10 @@ export class LocalAdapter implements AgentModelAdapter {
     let shownStatus = false;
     let replyCap = Infinity;
     for (;;) {
+      if (this.opts.teacherLimits?.stopped) {
+        yield fail(this.opts.teacherLimits.stopped);
+        return;
+      }
       const body = this.body(req, constrained, corrections, replyCap);
       const result: TurnResult = yield* this.readTurn(
         `${this.url.url}/chat/completions`,
@@ -890,7 +904,8 @@ export class LocalAdapter implements AgentModelAdapter {
         req.model,
         signal,
         constrained,
-        !shownStatus
+        !shownStatus,
+        this.opts.teacherLimits ? note : undefined
       );
       if (constrained) shownStatus = true;
       if (result.kind === 'done') {
@@ -936,6 +951,11 @@ export class LocalAdapter implements AgentModelAdapter {
         return;
       }
       if (result.kind === 'http') {
+        const stop = this.opts.teacherLimits?.refusal(result.status, result.body);
+        if (stop) {
+          yield fail(stop);
+          return;
+        }
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
         // A request that is only about the picture (#4261) learns whether the model can see one at all.
         const refusal = this.pictureRefusal(result.status, result.body, body.messages as ChatMessage[], req.model);
@@ -953,7 +973,14 @@ export class LocalAdapter implements AgentModelAdapter {
           });
           continue;
         }
-        const error = httpError(result.status, result.body, req.model, result.retryAfterMs, this.endpoint.apiKey);
+        const error = httpError(
+          result.status,
+          result.body,
+          req.model,
+          result.retryAfterMs,
+          this.endpoint.apiKey,
+          !!this.opts.teacherLimits
+        );
         // Once per turn, and only for the turn's own prompt: after a correction it is no longer the prompt measured.
         if (replyCap === Infinity && !corrections.length && !signal.aborted) {
           const room = this.shorterReply(error, Number(body.max_tokens));
@@ -1035,8 +1062,10 @@ export class LocalAdapter implements AgentModelAdapter {
   private streamError(error: unknown, model: string): LocalError {
     const body = JSON.stringify({ error });
     const status = (error as { code?: unknown } | null)?.code;
+    const stop = this.opts.teacherLimits?.refusal(Number(status), body);
+    if (stop) return stop;
     if (typeof status === 'number' && status >= 400) {
-      const refused = httpError(status, body, model, undefined, this.endpoint.apiKey);
+      const refused = httpError(status, body, model, undefined, this.endpoint.apiKey, !!this.opts.teacherLimits);
       return { ...refused, setup: setupStage(status, refused) };
     }
     const message = serverMessage(body, this.endpoint.apiKey);
@@ -1059,7 +1088,8 @@ export class LocalAdapter implements AgentModelAdapter {
     model: string,
     signal: AbortSignal,
     constrained: boolean,
-    showStatus: boolean
+    showStatus: boolean,
+    record?: (note: AdapterNote) => void
   ): AsyncGenerator<ModelEvent, TurnResult> {
     if (signal.aborted) return { kind: 'error', error: CANCELLED };
     const ctl = new AbortController();
@@ -1107,8 +1137,11 @@ export class LocalAdapter implements AgentModelAdapter {
     let opening = true;
     let head = '';
     let reasoned = false;
-    // Kept only for a model that must be sent it back (replayReasoning).
-    let reasoning = '';
+    // Only the model's original tool-call field is replayed. The recorder separately sees each
+    // teacher generation, including final replies and partial streams, without changing the chat.
+    let reasoning = '',
+      alternate = '';
+    let thinkingTokens: number | undefined;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -1175,6 +1208,7 @@ export class LocalAdapter implements AgentModelAdapter {
               streamed: !!raw,
               errorBody: JSON.stringify({ error: chunk.error })
             };
+          if (record && chunk.usage) thinkingTokens = reportedThinkingTokens(chunk.usage) ?? thinkingTokens;
           if (typeof chunk.usage?.prompt_tokens === 'number' && typeof chunk.usage?.completion_tokens === 'number') {
             // A server that reuses the prompt it kept from the last request (llama.cpp, vLLM) may say how much.
             const cached = chunk.usage.prompt_tokens_details?.cached_tokens;
@@ -1198,7 +1232,8 @@ export class LocalAdapter implements AgentModelAdapter {
             fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
           if (!finish && progress) arm(idleMs, 'idle');
           if (delta.reasoning_content || delta.reasoning) reasoned = true;
-          if (this.profile.replayReasoning && typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
+          if ((record || this.profile.replayReasoning) && typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
+          if (record && typeof delta.reasoning === 'string') alternate += delta.reasoning;
           if (content) {
             raw += content;
             if (!constrained) {
@@ -1242,6 +1277,13 @@ export class LocalAdapter implements AgentModelAdapter {
       }
     } catch (e) {
       if (signal.aborted) return { kind: 'error', error: CANCELLED };
+      if (this.opts.teacherLimits && (expired === 'first' || expired === 'idle')) {
+        const message =
+          expired === 'first'
+            ? `The teacher host did not start responding within ${Math.round(firstMs / 1000)} seconds.`
+            : `The teacher host stopped responding for ${Math.round(idleMs / 1000)} seconds in the middle of a reply.`;
+        return { kind: 'error', error: { code: 'network', message, stalled: true } };
+      }
       if (expired === 'first')
         return {
           kind: 'error',
@@ -1260,16 +1302,27 @@ export class LocalAdapter implements AgentModelAdapter {
             stalled: true
           }
         };
-      if (expired !== 'grace') return { kind: 'error', error: connectionError(e, this.url.ok ? this.url.url : url) };
+      if (expired !== 'grace')
+        return { kind: 'error', error: connectionError(e, this.url.ok ? this.url.url : url, !!this.opts.teacherLimits) };
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
       // Also ends generation on the server when the consumer stops reading early.
       ctl.abort();
       void reader?.cancel().catch(() => undefined);
+      if (record && (reader || reasoning || alternate || finish)) {
+        const trace = openReasoning(
+          { reasoning_content: reasoning, reasoning: alternate, content: raw },
+          this.endpoint.apiKey,
+          thinkingTokens
+        );
+        record({ kind: 'reasoning', trace, finish });
+      }
     }
 
     if (signal.aborted) return { kind: 'error', error: CANCELLED };
+    // The private recorder above saw the original. Keep tagged drafts out of replies and correction turns.
+    raw = splitOpenContent(raw).answer;
     // Without a finish reason there is no evidence the reply, or any call in it, is complete.
     if (!finish)
       return { kind: 'error', error: { code: 'network', message: 'The local server closed the connection before the response finished.' } };
@@ -1294,7 +1347,7 @@ export class LocalAdapter implements AgentModelAdapter {
     const toolCalls = calls.calls();
     if (!toolCalls) return { kind: 'unusable', problem: 'a tool call in it was incomplete or contradictory', raw };
     const text = stripThinking(raw).trim();
-    if (toolCalls.length) return stop('tool_use', text, toolCalls, reasoning ? { reasoning } : undefined);
+    if (toolCalls.length) return stop('tool_use', text, toolCalls, this.profile.replayReasoning && reasoning ? { reasoning } : undefined);
     if (finish === 'tool_calls') return { kind: 'unusable', problem: 'it announced a tool call but sent none', raw };
     // An empty answer must not read as "finished, nothing to change".
     if (!text) return { kind: 'error', error: { code: 'unknown', message: 'The local model returned an empty response.' } };

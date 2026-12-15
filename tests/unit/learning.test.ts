@@ -8,6 +8,9 @@ import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AdapterNote, AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { recordedAdapter, recordedStream, type ChatRecord } from '@agent/learning';
 import { fixComponentSource } from '@agent/fixer';
+import { openReasoning, reportedThinkingTokens, hitReplyLimit } from '@agent/open-reasoning';
+import { teacherNote } from '@agent/teacher';
+import { DEEPSEEK_FLASH_FIREWORKS } from '@shared/teacher-endpoints';
 import { ProjectSession } from '../../src/main/project/session';
 import {
   LearningRecorder,
@@ -229,6 +232,8 @@ describe('learning mode recording a chat (#1566)', () => {
       item: { kind: 'tool_result', callId: 'c1', name: 'read_project' }
     });
     expect(second.request.items.at(-1)).toEqual(result.item);
+    // Even with unshared tool schemas, the full menu must leave room to answer after reading the project.
+    expect(second.request.maxOutputTokens).toBeGreaterThanOrEqual(1024);
     expect(secondReply.reply).toMatchObject({ stopReason: 'end', text: 'Read it.', usage: { inputTokens: 10, outputTokens: 2 } });
     expect(outcome).toMatchObject({
       status: 'no-changes',
@@ -607,6 +612,39 @@ describe('learning mode recording model calls outside a chat turn (#1566)', () =
     expect(got[1]).toMatchObject({ type: 'response', error: { code: 'network' }, partial: { text: 'Before' } });
   });
 
+  it('links raw teacher reasoning to its request without replaying it, or labeling it as a resend', async () => {
+    const request: CanonicalModelRequest = { model: 'm', system: 'S', items: [], tools: [], maxOutputTokens: 100 };
+    async function* open(note: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
+      note({ kind: 'reasoning', trace: { text: 'raw only', source: 'reasoning_content' }, finish: 'stop' });
+      yield { type: 'done', stopReason: 'end', text: 'Answer', toolCalls: [] };
+    }
+    const note = teacherNote(
+      'siteorigin',
+      { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+      false,
+      { text: 'S', stable: 1, tools: [] },
+      { mode: 'site', focused: false },
+      [],
+      { wordsOpenedGroups: [], branchGroups: [], viewGroups: [], requestedGroups: [], initialMenu: [], initialGroupTools: {} },
+      []
+    );
+    for (const teaching of [true, false]) {
+      const got: ChatRecord[] = [];
+      for await (const ev of recordedStream(
+        (r) => got.push(r),
+        { call: 'turn', provider: 'local', requestIndex: 9, attempt: 2, step: 3 },
+        request,
+        open,
+        teaching ? note : null
+      ))
+        expect(JSON.stringify(ev)).not.toContain('raw only');
+      expect(got.map((r) => r.type)).toEqual(teaching ? ['request', 'teacher_reasoning', 'response'] : ['request', 'response']);
+      if (teaching)
+        expect(got[1]).toMatchObject({ requestIndex: 9, attempt: 2, step: 3, model: 'm', trace: { text: 'raw only' }, rawOnly: true });
+      else expect(JSON.stringify(got)).not.toContain('raw only');
+    }
+  });
+
   it('records each time an adapter sends a request again, changed, with the reply it could not use', async () => {
     const got: ChatRecord[] = [];
     const request: CanonicalModelRequest = {
@@ -667,5 +705,26 @@ describe('learning mode reading a change of History (#1566)', () => {
       { type: 'redo', runId: 'run_a' },
       { type: 'undo', runId: 'run_b' }
     ]);
+  });
+});
+
+describe('private open model reasoning', () => {
+  it('recognizes a capped writer or judge even if it returned usable-looking JSON or no finish reason', () => {
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'length' }] }, 16000)).toBe(true);
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'max_tokens' }] }, 16000)).toBe(true);
+    expect(hitReplyLimit({ usage: { completion_tokens: 16000 } }, 16000)).toBe(true);
+    expect(hitReplyLimit({ choices: [{ finish_reason: 'stop' }], usage: { completion_tokens: 16000 } }, 16000)).toBe(false);
+    expect(hitReplyLimit({ usage: { completion_tokens: 15999 } }, 16000)).toBe(false);
+    expect(hitReplyLimit(null, 16000)).toBe(false);
+  });
+
+  it('keeps explicit text and reported counts without inferring either from visible output', () => {
+    expect(openReasoning({ content: 'Ordinary answer' }, undefined)).toEqual({ text: '', source: null });
+    expect(openReasoning({ content: '<think>raw</think>Answer' }, undefined)).toEqual({ text: 'raw', source: 'think' });
+    expect(openReasoning({ reasoning_content: '', reasoning: 'Only this' }, undefined)).toEqual({ text: 'Only this', source: 'reasoning' });
+    expect(openReasoning({ reasoning_content: 'abc sk-123456789xyz' }, undefined).text).not.toContain('123456789');
+    expect(reportedThinkingTokens({ completion_tokens: 12 })).toBeUndefined();
+    expect(reportedThinkingTokens({ completion_tokens_details: { reasoning_tokens: -1 } })).toBeUndefined();
+    expect(reportedThinkingTokens({ completion_tokens_details: { reasoning_tokens: 0 } })).toBe(0);
   });
 });

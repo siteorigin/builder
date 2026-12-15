@@ -1093,13 +1093,17 @@ describe('contact links in the shipped theme', () => {
           ])
         )
       }) as PropSchema;
-    const code = (lines: string[]) =>
-      ({
-        ...release().components[details(release()).definitionId],
+    // Resolve the placement in its own starter. Building two independent projects per source
+    // dominated the CPU time of the markup scan below, even when the component ID matched.
+    const code = (lines: string[]): ComponentDefinition => {
+      const state = release();
+      return {
+        ...state.components[details(state).definitionId],
         owner: 'project',
         properties: { ways: list(['text', 'link', 'alt', 'note']), rows: list(['text', 'link']) },
         source: lines.join('\n')
-      }) as ComponentDefinition;
+      };
+    };
     const pairs = (lines: string[]) => [itemLinkPairs(code(lines), 'ways'), itemLinkPairs(code(lines), 'rows')];
     const marked = (attrs: string, content = '{way.text}') => [`{#each ways as way (way.id)}<SoLink ${attrs}>${content}</SoLink>{/each}`];
     // The marker names the list and field; the link and the text are the same item's.

@@ -212,6 +212,8 @@ export type StartupChatEvent =
       | {
           type: 'answer';
           message: StartupChatAssistantMessage;
+          /** Cards survived the request limit, but there was no finished answer. */
+          incomplete?: true;
           /**
            * The project the author asked this answer to open (#6720), which Welcome opens as its card does: the one
            * project the lookup found, its folder there. Only on the event, never in the conversation, so it is acted on

@@ -304,7 +304,7 @@ function holdCall(attempt: RunAttempt, batch: CallBatch, asked: AskedCall): 'ski
     // Every call of the turn still needs a result before the next request; none is sent.
     return stopAtLimit(attempt, `the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
   }
-  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args));
+  const assignmentKey = (asked.assignmentKey = assignmentKeyFor(call.name, args, readRevision(attempt)));
   if (
     assignmentKey &&
     attempt.assignment?.key === assignmentKey &&

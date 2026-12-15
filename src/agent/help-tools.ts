@@ -99,7 +99,7 @@ export const SEARCH_ARGS = z.strictObject({
 });
 const SECTION = z.string().trim().min(1).max(24).describe(`A section's ID, exactly as ${SEARCH_HELP} gave it in this request.`);
 const PART = z.number().int().min(1).optional().describe('A long section’s next part: the nextPart its last read gave.');
-const SECTION_ARGS = z.strictObject({ section: SECTION, part: PART });
+export const SECTION_ARGS = z.strictObject({ section: SECTION, part: PART });
 
 /**
  * read_builder_help's arguments. With topics it is one object of optional fields, checked here to name exactly one of

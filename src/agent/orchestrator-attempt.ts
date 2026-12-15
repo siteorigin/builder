@@ -1,4 +1,5 @@
 /** The state of one attempt at a request, which every part of the run reads and changes (orchestrator-loop.ts). */
+import type { FrontierLevel } from './frontier-consult';
 import type { Diagnostic } from '@pipeline/validate';
 import type {
   ChatActivity,
@@ -383,6 +384,14 @@ export class RunAttempt {
    */
   codeWriterTarget!: RouteTarget | null;
   codeWriter!: string | null;
+  /**
+   * Frontier access (frontier-consult.ts): only a teacher's attempt (#4919) for the hosted model, in a launch recorded
+   * with it, whose questions go to the adviser the launch opened
+   * (OrchestratorDeps.consultant), at the launch's level. Null: the attempt is never offered consult_frontier.
+   */
+  consult!: FrontierLevel | null;
+  /** How many questions this attempt has sent to it (MAX_CONSULTS). */
+  consults = 0;
   /** What the describer made of each library picture this run had described, for the result card. */
   readonly described = new Map<string, Described>();
 
@@ -554,6 +563,11 @@ export class RunAttempt {
   /** The run's requests to the model, counted from 1, for learning mode: a step asked again keeps its step. */
   // Counted across a handoff (#3866), so learning mode never records two requests with one index in a turn.
   requests!: number;
+  /**
+   * The request index of the run's latest turn, whose reply the tools now running came from: the parent of each side
+   * call they make (sideCall), however many side calls before it in that reply took their own index.
+   */
+  turnRequest = 0;
   /** The frontier tier was confirmed still offered as its first request went out (#3866). */
   frontierCleared = false;
   toolCalls = 0;

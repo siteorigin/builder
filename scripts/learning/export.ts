@@ -6,11 +6,19 @@
  * they are in, or inside it, so the app writing its next recording there never sees an export, and the next export never
  * reads one.
  */
-import { createReadStream, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { constants, createReadStream, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { applyVerdicts, exportTeacher, formatExportReport, type ExportReport, type VerdictSummary } from '@agent/learning-export';
+import {
+  applyVerdicts,
+  streamTeacher,
+  formatExportReport,
+  type ExportReport,
+  type VerdictExclusion,
+  type VerdictSummary
+} from '@agent/learning-export';
 import type { VerdictRecord } from '@agent/learning-judge';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 
@@ -82,10 +90,13 @@ const within = (folder: string, path: string) => {
  * A file's lines, read a piece at a time: a recording only ever grows, and may be more than one string, or one read,
  * can hold. The text after the last newline is a line of its own (one cut off part way).
  */
+export function lineReader(file: string) {
+  return createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+}
+
 export async function readLines(file: string): Promise<string[]> {
   const lines: string[] = [];
-  const reader = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
-  for await (const line of reader) lines.push(line);
+  for await (const line of lineReader(file)) lines.push(line);
   return lines;
 }
 
@@ -125,39 +136,89 @@ export async function runLearningExport(
   if (existsSync(out) && (!statSync(out).isDirectory() || readdirSync(out).length))
     throw new Error(`${out} already exists and is not an empty folder. Name a new one, so no earlier export is overwritten.`);
 
-  const inputs = [];
-  for (const file of unique) inputs.push({ file, jsonl: await readLines(file) });
-  const exported = exportTeacher(inputs, args.target);
-  const { report } = exported;
-  // Read before anything is written, so a verdicts file that can't be read leaves no export behind.
-  const judged = args.verdicts ? applyVerdicts(exported, await readVerdicts(args.verdicts)) : null;
-  const { examples, routerExamples, trajectories } = judged ?? exported;
-  // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
-  // recordings are (src/main/learning.ts): the examples hold whole chats.
+  // Check the verdict file before writing anything. Index it once for the whole queue.
+  const byConversation = new Map<string, VerdictRecord[]>();
+  if (args.verdicts)
+    for (const v of await readVerdicts(args.verdicts)) {
+      const group = byConversation.get(v.conversationId) ?? [];
+      group.push(v);
+      byConversation.set(v.conversationId, group);
+    }
+  // As private as the recordings. Only expose complete files once every recording has
+  // passed both reads, including the check for runs split across different files.
   if (!existsSync(out)) {
     await mkdir(dirname(out), { recursive: true });
     await mkdir(out, { mode: 0o700 });
   } else await chmod(out, 0o700);
-  if (real(out) !== out) throw new Error(`${out} changed while the export was being made.`);
-  // `wx`: never overwrite, should something else have written there meanwhile.
-  const write = (name: string, text: string) => writeFile(join(out, name), text, { flag: 'wx', mode: 0o600 });
-  // One record at a time: a large export is more than one string can hold.
-  const lines = async (name: string, records: readonly unknown[]) => {
-    const file = await open(join(out, name), 'wx', 0o600);
-    try {
-      // appendFile writes every byte, where one write may write only some.
-      for (const r of records) await file.appendFile(JSON.stringify(r) + '\n');
-    } finally {
-      await file.close();
-    }
+  if (real(out) !== out) throw new Error(out + ' changed while the export was being made.');
+  const stage = await mkdtemp(join(out, '.writing-'));
+  const filesOut = new Map<string, FileHandle>();
+  const append = async (name: string, records: readonly unknown[]) => {
+    const stream = filesOut.get(name)!;
+    for (const r of records) await stream.appendFile(JSON.stringify(r) + '\n');
   };
-  await lines(EXPORT_FILES.examples, examples);
-  await lines(EXPORT_FILES.router, routerExamples);
-  await lines(EXPORT_FILES.trajectories, trajectories);
-  if (judged) await lines(EXPORT_FILES.reruns, judged.reruns);
-  await write(EXPORT_FILES.report, JSON.stringify(judged ? { ...report, verdicts: judged.summary } : report, null, 2) + '\n');
-  await write(EXPORT_FILES.summary, formatExportReport(report) + (judged ? formatVerdictSummary(judged.summary) : ''));
-  return { report, files: unique, out, ...(judged ? { verdicts: judged.summary } : {}) };
+  const judged = args.verdicts ? applyVerdicts({ examples: [], trajectories: [], routerExamples: [] }, []) : null;
+  const training = { examples: 0, routerExamples: 0, trajectories: 0 };
+  try {
+    let report: ExportReport;
+    try {
+      const names: string[] = [EXPORT_FILES.examples, EXPORT_FILES.router, EXPORT_FILES.trajectories];
+      if (judged) names.push(EXPORT_FILES.reruns);
+      for (const name of names) filesOut.set(name, await open(join(stage, name), 'wx', 0o600));
+      report = await streamTeacher(
+        unique,
+        args.target ?? 'siteorigin',
+        async (file) => {
+          const jsonl = await readLines(file);
+          const hash = createHash('sha256');
+          for (const line of jsonl) hash.update(line).update('\n');
+          return { jsonl, digest: hash.digest('hex') };
+        },
+        async (part) => {
+          let rows = part;
+          if (judged) {
+            const conversations = new Set(part.trajectories.map((t) => t.meta.conversationId));
+            const decision = applyVerdicts(
+              part,
+              [...conversations].flatMap((id) => byConversation.get(id) ?? [])
+            );
+            for (const k of Object.keys(decision.summary) as (keyof VerdictSummary)[]) judged.summary[k] += decision.summary[k];
+            for (const item of decision.exclusions) judged.exclusions.push(item);
+            await append(EXPORT_FILES.reruns, decision.reruns);
+            rows = decision;
+          }
+          training.examples += rows.examples.length;
+          training.routerExamples += rows.routerExamples.length;
+          training.trajectories += rows.trajectories.length;
+          await append(EXPORT_FILES.examples, rows.examples);
+          await append(EXPORT_FILES.router, rows.routerExamples);
+          await append(EXPORT_FILES.trajectories, rows.trajectories);
+        }
+      );
+    } finally {
+      await Promise.all([...filesOut.values()].map((f) => f.close()));
+    }
+    // As in applyVerdicts across the entire export, list missing trajectories after verdicts.
+    judged?.exclusions.sort((a, b) => Number(a.reason === 'no_trajectory') - Number(b.reason === 'no_trajectory'));
+    const data = judged ? { ...report, verdicts: judged.summary, training, exclusions: judged.exclusions } : report;
+    const write = (name: string, text: string) => writeFile(join(stage, name), text, { flag: 'wx', mode: 0o600 });
+    await write(EXPORT_FILES.report, JSON.stringify(data, null, 2) + '\n');
+    const before = judged ? 'Candidates before judging\n\n' : '';
+    await write(
+      EXPORT_FILES.summary,
+      before +
+        formatExportReport(report) +
+        (judged ? formatVerdictSummary(judged.summary, { training, exclusions: judged.exclusions }) : '')
+    );
+    for (const name of [...filesOut.keys(), EXPORT_FILES.report, EXPORT_FILES.summary]) {
+      // Never overwrite a file that appeared during export. On copy-on-write filesystems
+      // this shares the bytes until the private staging directory is removed.
+      await copyFile(join(stage, name), join(out, name), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    }
+    return { report, files: unique, out, ...(judged ? { verdicts: judged.summary } : {}) };
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
 }
 
 /** A verdicts file (learning:judge): one verdict a line, the last for a run winning. A line that can't be read stops the export. */
@@ -195,12 +256,28 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
   return out;
 }
 
-export function formatVerdictSummary(s: VerdictSummary): string {
+export function formatVerdictSummary(
+  s: VerdictSummary,
+  output?:
+    | ReturnType<typeof applyVerdicts>
+    | { training: { examples: number; routerExamples: number; trajectories: number }; exclusions: VerdictExclusion[] }
+): string {
+  const training =
+    output &&
+    ('training' in output
+      ? output.training
+      : { examples: output.examples.length, routerExamples: output.routerExamples.length, trajectories: output.trajectories.length });
   return [
     '',
     'Judged (--verdicts):',
     `  ${s.kept} of ${s.runs} runs kept, ${s.maskedSteps} wasted steps kept with no weight; ${s.rerun} to teach again (reruns.jsonl), ${s.dropped} dropped.`,
     `  Left out unjudged: ${s.unjudged} with no verdict, ${s.stale} judged on another export or rubric, ${s.withoutTrajectory} with no trajectory to judge.`,
+    ...(output && training
+      ? [
+          `  Training examples: ${training.examples}. Router examples: ${training.routerExamples}. Trajectories: ${training.trajectories}.`,
+          ...output.exclusions.map((e) => `  [${e.reason}] ${e.conversationId}, run ${e.runId}: ${e.detail.replace(/\s+/g, ' ')}`)
+        ]
+      : []),
     ''
   ].join('\n');
 }

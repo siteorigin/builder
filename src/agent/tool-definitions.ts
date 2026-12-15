@@ -3,6 +3,7 @@
  */
 import { z } from 'zod';
 import { fixedJsonSchema } from './schema-cache';
+import { PROJECT_SECTIONS } from './budget';
 import type { OperationType } from '@shared/ops';
 import type { ToolDefinition } from './types';
 import { withoutDescriptions } from './wire-schema';
@@ -14,6 +15,14 @@ import { offeredOperations } from './tool-operations';
 
 /** Each tool's arguments as JSON Schema, by tool (and apply_operations by what it offers): toolDefinitions. */
 const schemaCache = new Map<string, Record<string, unknown>>();
+
+// The other sections are long, paginated or have their own arguments. Offer exactly the combinations
+// readProject accepts. Keep its specific recovery messages for calls that ignore the schema.
+const together = ['tokens', 'catalogue', 'components'] as const satisfies readonly (typeof PROJECT_SECTIONS)[number][];
+const alone = PROJECT_SECTIONS.filter((s) => !together.some((name) => name === s));
+const projectRead = TOOL_ARGS.read_project.extend({
+  sections: z.union([z.array(z.enum(together)), z.array(z.enum(alone)).length(1)]).optional()
+});
 
 /**
  * Tool definitions for one run. Without Developer mode, code tools and code operations are left out. Component
@@ -61,7 +70,9 @@ export function toolDefinitions(
                   .min(1)
                   .max(MAX_BATCH_OPERATIONS)
               })
-            : TOOL_ARGS[name];
+            : name === 'read_project'
+              ? projectRead
+              : TOOL_ARGS[name];
         schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
         delete schema.$schema;
         schemaCache.set(key, schema);

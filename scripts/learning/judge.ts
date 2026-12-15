@@ -5,41 +5,58 @@
  * rubric and judge, is not asked again, so a stopped run resumes where it left off; one whose requests kept failing is
  * left for the next.
  */
-import { existsSync } from 'node:fs';
-import { open, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { appendFileSync, existsSync } from 'node:fs';
+import { appendFile, open, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { openReasoning, reportedThinkingTokens, hitReplyLimit, type OpenReply, type OpenReasoning } from '@agent/open-reasoning';
 import type { TrajectoryExample } from '@agent/learning-export';
 import {
   codedChecks,
   combineVerdict,
   judgeDigest,
-  JUDGE_RUBRIC,
+  reviewPrompt,
+  reviewConsensus,
+  readOpinion,
+  type FirstReview,
+  type ModelVerdict,
   JUDGE_RUBRIC_VERSION,
+  latestVerdict,
   parseVerdict,
   trajectoryDigest,
   type VerdictRecord
 } from '@agent/learning-judge';
 import { localModelProfile } from '@shared/local-models';
-import { isApprovedEndpoint, type TeacherEndpoint } from '@shared/teacher-endpoints';
-import { readLines } from './export';
+import { refusedTeachingRequest, teachingStop } from '@shared/teacher-limits';
+import type { TeacherEndpoint } from '@shared/teacher-endpoints';
+import { lineReader } from './export';
+import { driveQueue } from './workers';
+import { hostCharge, type Charge } from './usage';
 
 export const JUDGE_USAGE =
-  'Usage: npm run learning:judge -- [--concurrency <n>] --out <verdicts.jsonl> <export folder or trajectories.jsonl>';
+  'Usage: npm run learning:judge -- [--live] [--stop-after-usd <amount>] [--concurrency <n>] --out <verdicts.jsonl> <export folder or trajectories.jsonl>';
 
 export interface JudgeArgs {
+  live: boolean;
+  stopAfterUsd?: number;
   input: string;
   out: string;
   concurrency: number;
 }
 
 export function parseJudgeArgs(argv: readonly string[]): JudgeArgs | { error: string } {
+  let live = false;
+  let stopAfterUsd: number | undefined;
   let out: string | undefined;
   let concurrency = 4;
   const inputs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = (name: string) => (a === name ? argv[++i] : a.slice(name.length + 1));
-    if (a === '--out' || a.startsWith('--out=')) out = value('--out');
+    if (a === '--live') live = true;
+    else if (a === '--stop-after-usd' || a.startsWith('--stop-after-usd=')) {
+      stopAfterUsd = Number(value('--stop-after-usd'));
+      if (!Number.isFinite(stopAfterUsd) || stopAfterUsd <= 0) return { error: '--stop-after-usd takes a positive dollar amount.' };
+    } else if (a === '--out' || a.startsWith('--out=')) out = value('--out');
     else if (a === '--concurrency' || a.startsWith('--concurrency=')) {
       concurrency = Number(value('--concurrency'));
       if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 32)
@@ -49,22 +66,31 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs | { error: st
   }
   if (!out || out.startsWith('--')) return { error: `Name the verdicts file with --out. ${JUDGE_USAGE}` };
   if (inputs.length !== 1) return { error: `Name one export folder or trajectories file. ${JUDGE_USAGE}` };
-  return { input: inputs[0], out, concurrency };
+  return { input: inputs[0], out, concurrency, live, ...(stopAfterUsd === undefined ? {} : { stopAfterUsd }) };
 }
 
 /** The trajectories of an export folder (its trajectories.jsonl) or of a trajectories file. */
-export async function readTrajectories(input: string): Promise<TrajectoryExample[]> {
+export async function* trajectoryRows(input: string): AsyncGenerator<TrajectoryExample> {
   const file = existsSync(join(input, 'trajectories.jsonl')) ? join(input, 'trajectories.jsonl') : input;
   if (!existsSync(file)) throw new Error(`${input} is neither an export folder nor a trajectories file.`);
-  return (await readLines(file))
-    .filter((l) => l.trim())
-    .map((l, i) => {
-      try {
-        return JSON.parse(l) as TrajectoryExample;
-      } catch {
-        throw new Error(`Line ${i + 1} of ${file} is not JSON.`);
-      }
-    });
+  let no = 0;
+  for await (const line of lineReader(file)) {
+    no++;
+    if (!line.trim()) continue;
+    let parsed: TrajectoryExample;
+    try {
+      parsed = JSON.parse(line) as TrajectoryExample;
+    } catch {
+      throw new Error(`Line ${no} of ${file} is not JSON.`);
+    }
+    yield parsed;
+  }
+}
+
+export async function readTrajectories(input: string): Promise<TrajectoryExample[]> {
+  const rows: TrajectoryExample[] = [];
+  for await (const t of trajectoryRows(input)) rows.push(t);
+  return rows;
 }
 
 /**
@@ -72,8 +98,13 @@ export async function readTrajectories(input: string): Promise<TrajectoryExample
  * break, so what is appended next starts a line of its own. One judge writes to a file at a time.
  */
 export async function readExistingVerdicts(file: string): Promise<VerdictRecord[]> {
+  // The reader checks the record identity. latestVerdict validates both answers for this trajectory.
+  return (await readExistingReviews(file)) as VerdictRecord[];
+}
+
+async function readExistingReviews(file: string): Promise<FirstReview[]> {
   if (!existsSync(file)) return [];
-  const kept: VerdictRecord[] = [];
+  const kept: FirstReview[] = [];
   const text = await readFile(file, 'utf8');
   let torn = text.length > 0 && !text.endsWith('\n');
   const lines = text.split('\n');
@@ -107,8 +138,8 @@ export async function readExistingVerdicts(file: string): Promise<VerdictRecord[
  * A row that says which run of which trajectory it judged, and by which judge: the mark of a verdicts file. Whether its
  * answer reads as one is decided when a verdict is picked for a run, as the export decides it.
  */
-function isVerdictRow(v: unknown): v is VerdictRecord {
-  const r = v as Partial<VerdictRecord> | null;
+function isVerdictRow(v: unknown): v is FirstReview {
+  const r = v as Partial<FirstReview> | null;
   return (
     !!r &&
     typeof r === 'object' &&
@@ -123,13 +154,11 @@ function isVerdictRow(v: unknown): v is VerdictRecord {
   );
 }
 
-/** A verdict's recorded answer read as the judge's reply is, or what is wrong with it. */
-function readModelVerdict(m: unknown, steps = Number.MAX_SAFE_INTEGER) {
-  const r = (m ?? {}) as Partial<VerdictRecord['model']>;
-  return parseVerdict(JSON.stringify({ verdict: r.verdict, issues: r.issues, wasted_steps: r.wastedSteps, hint: r.hint }), steps);
-}
-
 export interface JudgeOptions {
+  /** Batches preserve approved verdicts on the same trajectory and rubric even when the default judge changes. */
+  preserveCurrent?: boolean;
+  /** A batch checkpoints a valid first answer before paying for verification. */
+  checkpoint?: { existing: readonly FirstReview[]; write(review: FirstReview): Promise<void> };
   endpoint: TeacherEndpoint;
   concurrency: number;
   signal: AbortSignal;
@@ -140,6 +169,13 @@ export interface JudgeOptions {
   /** Waits between attempts; tests pass a quick one. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   attempts?: number;
+  /** Account for every reply, even one the judge must be asked to correct. */
+  onCharge?: (charge: Charge, meta: TrajectoryExample['meta'], review: 'task' | 'evidence') => void;
+  /** Raw judge traces belong to the private collection, never verdicts or the next review. */
+  onReasoning?: (
+    row: Omit<FirstReview, 'model'> & { review: 'task' | 'evidence'; attempt: number; trace: OpenReasoning; rawOnly: true; cutoff?: true }
+  ) => void;
+  pause?: () => string | undefined;
 }
 
 export interface JudgeRunSummary {
@@ -149,6 +185,7 @@ export interface JudgeRunSummary {
   keep: number;
   rerun: number;
   drop: number;
+  paused?: string;
 }
 
 const wait = (ms: number, signal: AbortSignal) =>
@@ -164,10 +201,6 @@ const wait = (ms: number, signal: AbortSignal) =>
       { once: true }
     );
   });
-
-/** Whether `v` is a verdict of `t` as it is now, by this rubric and judge: then it is not asked again. */
-const current = (v: VerdictRecord | undefined, t: TrajectoryExample, digest: string, endpoint: TeacherEndpoint) =>
-  !!v && v.v === JUDGE_RUBRIC_VERSION && v.digest === digest && v.judge.host === endpoint.host && v.judge.model === endpoint.model;
 
 /** Asks the judge about every trajectory not judged yet, `concurrency` at a time, and writes each verdict as it comes. */
 export async function judgeRuns(
@@ -185,124 +218,209 @@ export async function judgeRuns(
   const summary: JudgeRunSummary = { judged: 0, skipped: 0, pending: 0, keep: 0, rerun: 0, drop: 0 };
   const queue = trajectories.filter((t) => {
     // The verdict the export would take (the latest on this very trajectory, by this rubric) is this judge's.
-    const digest = trajectoryDigest(t);
-    const latest = (had.get(runKey(t.meta)) ?? []).findLast(
-      (v) =>
-        v.v === JUDGE_RUBRIC_VERSION &&
-        v.digest === digest &&
-        isApprovedEndpoint(v.judge, 'judge') &&
-        !('error' in readModelVerdict(v.model, t.turns.length))
-    );
-    const skip = current(latest, t, digest, opts.endpoint);
+    const latest = latestVerdict(t, had.get(runKey(t.meta)) ?? []);
+    const skip =
+      !!latest && (opts.preserveCurrent || (latest.judge.host === opts.endpoint.host && latest.judge.model === opts.endpoint.model));
     if (skip) summary.skipped++;
     return !skip;
   });
   const fields = localModelProfile(opts.endpoint.model).requestFields ?? {};
-  /** Set when the judge refuses the key or does not know the model: no run is asked again. */
+  /** Set when the host refuses the key, model or further requests: no run is asked again. */
   let fatal = '';
 
-  const ask = async (t: TrajectoryExample): Promise<VerdictRecord | string> => {
-    const coded = codedChecks(t);
-    const body = JSON.stringify({
-      model: opts.endpoint.model,
-      messages: [
-        { role: 'system', content: JUDGE_RUBRIC },
-        { role: 'user', content: judgeDigest(t, coded) }
-      ],
-      response_format: { type: 'json_object' },
-      // A reasoning model spends much of it thinking: less, and the answer can come back empty.
-      max_tokens: 16_000,
-      temperature: 0.2,
-      ...fields
-    });
+  const judge = { host: opts.endpoint.host, model: opts.endpoint.model };
+  const saved = new Map<string, FirstReview>();
+  for (const r of opts.checkpoint?.existing ?? []) {
+    if (r.v === JUDGE_RUBRIC_VERSION && r.judge.host === judge.host && r.judge.model === judge.model) saved.set(r.digest, r);
+  }
+  // Each review gets a new two-message request. No previous verdict, hint or rationale is shared.
+  const ask = async (
+    t: TrajectoryExample,
+    evidence: string,
+    digest: string,
+    review: 'task' | 'evidence'
+  ): Promise<ModelVerdict | string> => {
+    let limit = 16_000;
+    const numbers = `wasted_steps must be an array of integers from 1 through ${t.turns.length}, or [] if none. Use the bracketed assistant step numbers. Parallel calls share a step. Do not put strings, call numbers, objects or reasons in this array.`;
+    let formatReminder = t.meta.toolMode === 'welcome' ? '\n' + numbers : '';
+    const body = () =>
+      JSON.stringify({
+        model: opts.endpoint.model,
+        messages: [
+          { role: 'system', content: reviewPrompt(t.meta.toolMode, review) + formatReminder },
+          { role: 'user', content: evidence }
+        ],
+        response_format: { type: 'json_object' },
+        // A reasoning model spends much of it thinking: less, and the answer can come back empty.
+        max_tokens: limit,
+        temperature: 0.2,
+        ...fields
+      });
     let problem = '';
     for (let attempt = 0; attempt < attempts && !opts.signal.aborted && !fatal; attempt++) {
-      if (attempt) await sleep(Math.min(60_000, 2_000 * 2 ** attempt), opts.signal);
+      if (attempt) {
+        opts.log(`${t.meta.runId} ${review} review, ${problem.replace(/\.$/, '')}. Retrying with attempt ${attempt + 1} of ${attempts}.`);
+        await sleep(Math.min(60_000, 2_000 * 2 ** attempt), opts.signal);
+      }
       // Another run may have found the key refused while this one waited.
       if (opts.signal.aborted || fatal) break;
+      const pause = opts.pause?.();
+      if (pause) return (fatal = pause);
       let res: Response;
       try {
         res = await send(`${opts.endpoint.baseURL}/chat/completions`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.endpoint.key}` },
-          body,
+          body: body(),
           // A judge that never answers is given up on, as one that fails is.
           signal: AbortSignal.any([opts.signal, AbortSignal.timeout(10 * 60_000)]),
           redirect: 'error'
         });
-      } catch (e) {
-        problem = opts.signal.aborted ? 'stopped' : `the request failed (${e instanceof Error ? e.name : 'error'})`;
+      } catch {
+        problem = opts.signal.aborted ? 'stopped' : 'the request failed';
+        if (attempt + 1 === attempts && !opts.signal.aborted) fatal ||= 'The judge host remained unreachable after retries.';
         continue;
       }
       if (!res.ok) {
         // The body is the host's, and is never logged: it may repeat the request.
         problem = `the judge answered ${res.status}`;
         const after = Number(res.headers.get('retry-after'));
-        await res.body?.cancel().catch(() => undefined);
-        if (res.status === 401 || res.status === 403 || res.status === 404) {
-          fatal = `${problem}: check the judge's key and model`;
-          return fatal;
-        }
+        const stop = await refusedTeachingRequest(res);
+        if (stop) return (fatal = stop);
+        // A host outage affects the whole queue. Leave the remaining requests for recovery.
+        if (res.status >= 500 && attempt + 1 === attempts)
+          fatal ||= `The judge host remained unavailable (HTTP ${res.status}) after retries.`;
         if (after > 0 && attempt < attempts - 1) await sleep(Math.min(120_000, after * 1000), opts.signal);
         continue;
       }
-      let text = '';
+      let json: OpenReply;
       try {
-        const json = (await res.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
-        text = typeof json.choices?.[0]?.message?.content === 'string' ? json.choices[0].message.content : '';
+        json = (await res.json()) ?? {};
       } catch {
+        opts.onCharge?.(hostCharge('judge', opts.endpoint.model, undefined), t.meta, review);
         problem = 'the judge’s answer was not JSON';
         continue;
       }
-      const model = parseVerdict(text, t.turns.length);
-      if ('error' in model) {
-        problem = text.trim() ? model.error : 'the judge’s answer was empty';
-        continue;
-      }
-      return {
+      const stop = json.error ? teachingStop(0, JSON.stringify(json.error)) : undefined;
+      if (stop) return (fatal = stop.message);
+      opts.onCharge?.(hostCharge('judge', opts.endpoint.model, json.usage), t.meta, review);
+      const cutoff = hitReplyLimit(json, limit);
+      opts.onReasoning?.({
+        ...(cutoff ? { cutoff: true as const } : {}),
         v: JUDGE_RUBRIC_VERSION,
+        judge,
+        review,
+        digest,
         runId: t.meta.runId,
         conversationId: t.meta.conversationId,
-        digest: trajectoryDigest(t),
-        judge: { host: opts.endpoint.host, model: opts.endpoint.model },
-        model,
-        coded,
-        ...combineVerdict(t, model, coded)
-      };
+        attempt: attempt + 1,
+        rawOnly: true,
+        trace: openReasoning(json.choices?.[0]?.message, opts.endpoint.key, reportedThinkingTokens(json.usage))
+      });
+      if (cutoff) {
+        problem = `the judge hit its ${limit} token output limit`;
+        // One larger response is cheaper than repeatedly paying for incomplete judgments.
+        if (limit === 24_000) return problem;
+        limit = 24_000;
+        continue;
+      }
+      const text = typeof json.choices?.[0]?.message?.content === 'string' ? json.choices[0].message.content : '';
+      const model = parseVerdict(text, t.turns.length, t.meta.frontierAccess);
+      if ('error' in model) {
+        problem = text.trim() ? model.error : 'the judge’s answer was empty';
+        // The parser supplies fixed validation messages. Never feed a reviewer's failed draft to another request.
+        if (text.trim())
+          formatReminder = `\nCheck the JSON format before returning it. ${model.error} ${numbers} Include issues, wasted_steps, hint and frontier_review.`;
+        continue;
+      }
+      return model;
     }
     return fatal || problem || 'stopped';
   };
 
-  let next = 0;
-  const worker = async () => {
-    while (next < queue.length && !opts.signal.aborted && !fatal) {
-      const t = queue[next++];
-      const got = await ask(t);
-      if (typeof got === 'string') {
-        summary.pending++;
-        if (got !== 'stopped' && got !== fatal) opts.log(`${t.meta.runId}: left for the next run, ${got}.`);
-        continue;
-      }
-      await opts.write(got);
-      summary.judged++;
-      summary[got.final]++;
-    }
+  const pair = async (t: TrajectoryExample): Promise<VerdictRecord | string> => {
+    const coded = codedChecks(t);
+    const digest = trajectoryDigest(t);
+    const evidence = judgeDigest(t, coded);
+    const prior = saved.get(digest);
+    const cached =
+      prior && prior.runId === t.meta.runId && prior.conversationId === t.meta.conversationId ? readOpinion(t, prior.model) : undefined;
+    const model = cached ?? (await ask(t, evidence, digest, 'task'));
+    if (typeof model === 'string') return model;
+    const first: FirstReview = {
+      v: JUDGE_RUBRIC_VERSION,
+      runId: t.meta.runId,
+      conversationId: t.meta.conversationId,
+      digest,
+      judge,
+      model
+    };
+    if (!cached) await opts.checkpoint?.write(first);
+    const verification = await ask(t, evidence, digest, 'evidence');
+    if (typeof verification === 'string') return verification;
+    return { ...first, verification, coded, ...combineVerdict(t, reviewConsensus(model, verification), coded) };
   };
-  await Promise.all(Array.from({ length: Math.min(opts.concurrency, queue.length) }, worker));
-  if (fatal) opts.log(`Stopped: ${fatal}.`);
-  summary.pending += queue.length - Math.min(next, queue.length);
+
+  // A write failure must not close the shared writer while another reply is still in flight.
+  await driveQueue(
+    queue,
+    opts.concurrency,
+    () => opts.signal.aborted || !!fatal,
+    async (t) => {
+      try {
+        const got = await pair(t);
+        if (typeof got === 'string') {
+          if (got !== 'stopped' && got !== fatal) opts.log(`${t.meta.runId}: left for the next run, ${got}.`);
+          return;
+        }
+        await opts.write(got);
+        summary.judged++;
+        summary[got.final]++;
+      } catch (error) {
+        fatal ||= 'A judgment could not be recorded.';
+        throw error;
+      }
+    }
+  );
+  if (fatal) {
+    summary.paused = fatal;
+    opts.log(`Stopped: ${fatal}`);
+  }
+  summary.pending = queue.length - summary.judged;
   return summary;
 }
 
-/** Appends verdicts to `file` one at a time, each whole, private as the recordings are. */
-export async function verdictWriter(file: string): Promise<{ write(record: VerdictRecord): Promise<void>; close(): Promise<void> }> {
+/** Standalone outputs each have their own ledgers, even when they share a folder. */
+export function reviewFiles(file: string, kind: 'standalone' | 'batch' = 'standalone') {
+  const prefix = kind === 'batch' ? join(dirname(file), 'judge-') : file + '.';
+  return { first: prefix + 'first.jsonl', usage: prefix + 'usage.jsonl', reasoning: prefix + 'reasoning.jsonl' };
+}
+
+/** Store private reasoning outside verdicts. The two CLI paths checkpoint and meter the same calls. */
+export async function verdictWriter(
+  file: string,
+  files = reviewFiles(file)
+): Promise<Required<Pick<JudgeOptions, 'write' | 'checkpoint' | 'onCharge' | 'onReasoning'>> & { close(): Promise<void> }> {
+  const existing = await readExistingReviews(files.first);
   const handle = await open(file, 'a', 0o600);
   let chain = Promise.resolve();
   return {
+    checkpoint: {
+      existing,
+      write: (record) => (chain = chain.then(() => appendFile(files.first, JSON.stringify(record) + '\n', { mode: 0o600 })))
+    },
+    onCharge: (charge, { runId, conversationId }, review) => {
+      const row = { v: JUDGE_RUBRIC_VERSION, runId, conversationId, review, ...charge };
+      appendFileSync(files.usage, JSON.stringify(row) + '\n', { mode: 0o600 });
+    },
+    onReasoning: (row) => appendFileSync(files.reasoning, JSON.stringify(row) + '\n', { mode: 0o600 }),
     write: (record) => (chain = chain.then(() => handle.appendFile(JSON.stringify(record) + '\n'))),
     close: async () => {
-      await chain;
-      await handle.close();
+      try {
+        await chain;
+      } finally {
+        await handle.close();
+      }
     }
   };
 }

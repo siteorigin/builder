@@ -1,6 +1,6 @@
 /** The hindsight judge (learning-judge.ts, scripts/learning/judge.ts) and the export's use of its verdicts. No live calls. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { briefIn, withBrief } from '@agent/brief';
@@ -9,10 +9,13 @@ import {
   combineVerdict,
   judgeDigest,
   JUDGE_RUBRIC,
+  VERIFICATION_RUBRIC,
   JUDGE_RUBRIC_VERSION,
+  latestVerdict,
   parseVerdict,
   suppliedText,
   trajectoryDigest,
+  themeDiscoveryTrace,
   runRequest,
   splitRequest,
   type ModelVerdict,
@@ -20,9 +23,28 @@ import {
 } from '@agent/learning-judge';
 import { applyVerdicts, briefsOf, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
-import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
+import {
+  judgeRuns,
+  parseJudgeArgs,
+  readExistingVerdicts,
+  readTrajectories,
+  reviewFiles,
+  verdictWriter
+} from '../../scripts/learning/judge';
+import { formatVerdictSummary } from '../../scripts/learning/export';
+import { pauseForSpend, type Charge } from '../../scripts/learning/usage';
 import { localKeyProblem } from '@shared/local';
-import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, readTeacherEndpoint, teacherModeOf } from '@shared/teacher-endpoints';
+import {
+  DEEPSEEK_FLASH,
+  DEEPSEEK_FLASH_1017_FIREWORKS,
+  DEEPSEEK_FLASH_FIREWORKS,
+  isApprovedEndpoint,
+  KIMI_FIREWORKS,
+  KIMI_TOGETHER,
+  MODE_TEACHERS,
+  readTeacherEndpoint,
+  teacherModeOf
+} from '@shared/teacher-endpoints';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -87,13 +109,16 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
     toolSets: [[]],
     turns,
     meta: {
-      v: 5,
+      v: 6,
       source: { file: 'f.jsonl', firstLine: 1, lastLine: 9 },
       conversationId: 'c_one',
       runId,
       studentModel: 'siteorigin-qwen4-35b-a3b',
       toolMode: 'page',
       focused: false,
+      frontierAccess: false,
+      frontierLevel: null,
+      frontierStandIn: null,
       teacher: { host: 'fireworks', model: KIMI_FIREWORKS },
       teacherMode: 'strong',
       outcome: 'completed',
@@ -106,6 +131,81 @@ const ok = { ok: true, revision: 2 };
 const keep: ModelVerdict = { verdict: 'keep', issues: [], wastedSteps: [], hint: '' };
 
 describe('the judge’s view of a run', () => {
+  it('shows the judge facts at the end of a page the teacher read, even beside a clipped catalogue', () => {
+    const about = { ...ok, route: '/about/', intro: 'x'.repeat(3200), fee: '$350', reply: 'two working days' };
+    const t = trajectory('Add a pricing page.', [
+      {
+        calls: [
+          { name: 'read_page', args: { pageId: 'about' }, result: about },
+          { name: 'read_project', args: { sections: ['catalogue'] }, result: { ...ok, catalogue: 'y'.repeat(5000) } }
+        ]
+      }
+    ]);
+    const digest = judgeDigest(t);
+    expect(digest).toContain(`result of read_page: ${JSON.stringify(about)}`);
+    expect(digest).toMatch(/result of read_project: .*more characters\)/);
+  });
+
+  it('preserves measured preview coverage beyond long warnings, including failures and unmeasured pages', () => {
+    const measured = {
+      ...ok,
+      profile: 'preview',
+      warnings: [{ message: 'Existing warning.'.repeat(345) }],
+      preview: {
+        viewport: 'phone',
+        width: 390,
+        pages: [
+          { pageId: 'home', ok: true, previewRevision: 2, issues: [] },
+          { pageId: 'about', ok: true, previewRevision: 2, issues: [] },
+          { pageId: 'contact', ok: false, error: 'Preview did not load' }
+        ],
+        unmeasuredPages: 2
+      }
+    };
+    const inspection = { ...ok, report: { context: 'A'.repeat(4000), issues: [{ kind: 'clipped-text' }] } };
+    const reply = 'Summary. '.repeat(330) + 'The Contact preview did not load.';
+    const t = trajectory(
+      'Change the site fonts.',
+      [
+        {
+          calls: [
+            { name: 'validate_project', args: { profile: 'preview', pageIds: ['home', 'about', 'contact'] }, result: measured },
+            { name: 'inspect_layout', args: { pageId: 'home', viewport: 'desktop' }, result: inspection }
+          ]
+        }
+      ],
+      reply
+    );
+    const shown = judgeDigest(t);
+    expect(shown).toContain(JSON.stringify(measured));
+    expect(shown).toContain(JSON.stringify(inspection));
+    expect(shown).toContain(reply);
+    expect(JUDGE_RUBRIC).toMatch(/validate_project[\s\S]*preview\.pages[\s\S]*unmeasuredPages/);
+  });
+
+  it('says whether the run had a frontier model to ask, and judges its consultations as part of the run', () => {
+    const t = trajectory('Plan a services section.', [
+      { calls: [{ name: 'consult_frontier', args: { question: 'Which layout?' }, result: { ...ok, answer: 'Three cards.' } }] }
+    ]);
+    expect(judgeDigest(t)).toContain('NO FRONTIER ACCESS');
+    const access = judgeDigest({ ...t, meta: { ...t.meta, frontierAccess: true, frontierLevel: 'low' } });
+    expect(access).toContain('FRONTIER ACCESS (low budget): this run could ask a stronger model');
+    expect(access).toContain('call consult_frontier {"question":"Which layout?"}');
+    expect(JUDGE_RUBRIC).toMatch(/roles alone.*duties/i);
+    expect(JUDGE_RUBRIC).toMatch(/contrast.*inspect_layout.*each page/);
+    expect(JUDGE_RUBRIC).toContain("Judge consult_frontier against the run's frontier budget");
+    expect(JUDGE_RUBRIC).toMatch(/comparable components[\s\S]*initial design[\s\S]*refine/);
+  });
+
+  it('shows the complete consultation, including constraints and advice near the end', () => {
+    const args = { question: 'q'.repeat(6200), files: ['siteorigin/site.json'] };
+    const result = { ...ok, answer: 'a'.repeat(4700) + ' Check the navigation.' };
+    const t = trajectory('Plan a services page.', [{ calls: [{ name: 'consult_frontier', args, result }] }]);
+    const digest = judgeDigest(t);
+    expect(digest.includes(JSON.stringify(args))).toBe(true);
+    expect(digest.includes(JSON.stringify(result))).toBe(true);
+  });
+
   it('shows the request, each numbered step with its calls and results, and the final reply, with no schemas', () => {
     const t = trajectory('Change the heading to Fresh bread daily.', [
       { calls: [{ name: 'read_page', args: { pageId: 'p_home' }, result: ok }] },
@@ -321,6 +421,113 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
     ]);
     expect(vetoes(marked)).toEqual([]);
+    // A heading the author quotes to have it replaced is already in the site, as the run read it: it isn't copy to write.
+    const replace = trajectory(
+      'Replace the hero heading “Calm, considered spaces for everyday life” with “Thoughtful interiors, designed around the way you live”.',
+      [
+        {
+          calls: [
+            { name: 'read_page', args: { pageId: 'pg_home' }, result: { ok: true, heading: 'Calm, considered spaces for everyday life' } }
+          ]
+        },
+        {
+          calls: [
+            {
+              name: 'apply_operations',
+              args: { operations: [{ value: 'Thoughtful interiors, designed around the way you live' }] },
+              result: ok
+            }
+          ]
+        }
+      ]
+    );
+    expect(vetoes(replace)).toEqual([]);
+    expect(codedChecks(replace)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
+    // A consultant repeating the author's words is no read of the site: unwritten, they are still vetoed.
+    const echoed = trajectory('Make the hero heading “Thoughtful interiors, designed around the way you live”.', [
+      {
+        calls: [
+          {
+            name: 'consult_frontier',
+            args: { question: 'Which heading?' },
+            result: { ok: true, answer: 'Use “Thoughtful interiors, designed around the way you live”.' }
+          }
+        ]
+      },
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Interiors around you' }] }, result: ok }] }
+    ]);
+    expect(vetoes(echoed)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // The new heading is still held to its words.
+    const replacedBadly = trajectory(
+      'Replace the hero heading “Calm, considered spaces for everyday life” with “Thoughtful interiors, designed around the way you live”.',
+      [
+        {
+          calls: [
+            { name: 'read_page', args: { pageId: 'pg_home' }, result: { ok: true, heading: 'Calm, considered spaces for everyday life' } }
+          ]
+        },
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Thoughtful interiors for you' }] }, result: ok }] }
+      ]
+    );
+    expect(vetoes(replacedBadly)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // A page written whole, refused for one section and finished by a repair that sends only that section: written.
+    const failedOnce = { ok: false, error: { code: 'VALIDATION_FAILED', message: 'sections[1].props.icon is not an icon.' } };
+    const repairedPage = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: {
+              slug: 'services',
+              sections: [{ props: { heading: 'Everything your project needs, in one place' } }, { props: { icon: 'home' } }]
+            },
+            result: failedOnce
+          }
+        ]
+      },
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { slug: 'services', repair: true, sections: [{ index: 1, props: { icon: 'house' } }] },
+            result: ok
+          }
+        ]
+      }
+    ]);
+    expect(vetoes(repairedPage)).toEqual([]);
+    // A repair of another page finishes nothing of this one.
+    const otherPage = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { slug: 'services', sections: [{ props: { heading: 'Everything your project needs, in one place' } }] },
+            result: failedOnce
+          }
+        ]
+      },
+      {
+        calls: [
+          { name: 'upsert_page_with_sections', args: { slug: 'about', repair: true, sections: [{ index: 0, props: {} }] }, result: ok }
+        ]
+      }
+    ]);
+    expect(vetoes(otherPage)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // Without the repair, the refused write made nothing.
+    const abandoned = trajectory('Add a Services page that opens with “Everything your project needs, in one place”.', [
+      {
+        calls: [
+          {
+            name: 'upsert_page_with_sections',
+            args: { sections: [{ props: { heading: 'Everything your project needs, in one place' } }] },
+            result: failedOnce
+          }
+        ]
+      },
+      { calls: [{ name: 'upsert_page_with_sections', args: { sections: [{ props: { heading: 'Our services' } }] }, result: ok }] }
+    ]);
+    expect(vetoes(abandoned)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
     // A page named "As written" asks for nothing word for word.
     const named = trajectory('Shorten the intro on the "As written" page: "We bake every loaf by hand before dawn."', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
@@ -421,6 +628,99 @@ describe("the judge's answer", () => {
     expect(JSON.stringify(quoted)).not.toContain('SECRET');
   });
 
+  it('treats a wasted step named in the issues as an exclusion even if the list omits it', () => {
+    expect(
+      parseVerdict('{"verdict":"keep","issues":[{"code":"wasted_steps","step":2,"note":"Repeated read."}],"wasted_steps":[3],"hint":""}', 4)
+    ).toMatchObject({ wastedSteps: [2, 3] });
+  });
+
+  it('reports where each final card appeared in Welcome searches and earlier detail reads without crediting parallel calls', () => {
+    const first = { themeId: 'one', kitId: 'studio' };
+    const second = { themeId: 'two', kitId: 'studio' };
+    const search = { name: 'search_designs', args: {}, result: { ok: true, designs: [first, second] } };
+    const read = (design: typeof first) => ({ name: 'read_design', args: design, result: { ok: true, design } });
+    const pick = (recommendations: (typeof first)[]) => ({ name: 'recommend_designs', args: {}, result: { ok: true, recommendations } });
+    const t = trajectory('Compare designs', [
+      { calls: [search] },
+      { calls: [search, read(first)] },
+      { calls: [pick([first])] },
+      { calls: [read(second), pick([second, first])] }
+    ]);
+    expect(themeDiscoveryTrace(t)).toBeUndefined();
+    t.meta.toolMode = 'welcome';
+    expect(themeDiscoveryTrace(t)).toEqual({
+      found: 2,
+      inspected: 2,
+      choiceStep: 4,
+      cards: [
+        { ...second, searchStep: 1, detailStep: null },
+        { ...first, searchStep: 1, detailStep: 2 }
+      ]
+    });
+    expect(codedChecks(t)).toEqual([]);
+  });
+
+  it('uses only earlier search results for Welcome picks, matching both IDs and preserving both actions as targets', () => {
+    const pick = { themeId: 'different', kitId: 'studio' };
+    const search = (themeId: string) => ({
+      name: 'search_designs',
+      args: {},
+      result: { ok: true, designs: [{ themeId, kitId: 'studio' }] }
+    });
+    const choose = { name: 'recommend_designs', args: { designs: [pick] }, result: { ok: true, recommendations: [pick] } };
+    const demo = (steps: Step[]) => {
+      const r = trajectory('Compare designs', steps);
+      r.meta.toolMode = 'welcome';
+      return r;
+    };
+    for (const bad of [
+      demo([{ calls: [choose] }]),
+      demo([{ calls: [search('different'), choose] }]),
+      demo([{ calls: [search('another')] }, { calls: [choose] }])
+    ]) {
+      expect(codedChecks(bad)).toContainEqual(expect.objectContaining({ severity: 'veto', code: 'incomplete' }));
+      expect(combineVerdict(bad, keep, codedChecks(bad)).final).toBe('rerun');
+    }
+    const good = demo([{ calls: [search('another')] }, { calls: [search('different')] }, { calls: [choose] }]);
+    expect(codedChecks(good)).toEqual([]);
+    expect(combineVerdict(good, keep, []).final).toBe('keep');
+    expect(combineVerdict(good, { ...keep, wastedSteps: [3] }, []).final).toBe('rerun');
+    expect(combineVerdict(good, { ...keep, wastedSteps: [1, 2] }, []).final).toBe('rerun');
+    expect(judgeDigest(good)).toContain('recommend_designs');
+    expect(judgeDigest(good)).not.toContain('Edits outside the scope');
+  });
+
+  it('checks who wrote a claim and whether a starter default survived the last measured edit', () => {
+    const run = trajectory('Replace the example note', [
+      { calls: [{ name: 'read_page', args: {}, result: { ok: true, revision: 1, note: 'Starter' } }] },
+      { calls: [{ name: 'apply_operations', args: {}, result: { ok: true, revision: 2 } }] },
+      { calls: [{ name: 'read_page', args: {}, result: { ok: true, revision: 2, note: 'Replacement' } }] }
+    ]);
+    run.turns[1].changedSite = true;
+    expect(judgeDigest(run)).toContain('Last recorded site edit: [2]');
+    expect(JUDGE_RUBRIC).toMatch(/starter default[\s\S]*replaced/i);
+    expect(JUDGE_RUBRIC).toContain('new purpose');
+    expect(JUDGE_RUBRIC).toMatch(/skipped a required consultation[\s\S]*incomplete/i);
+    expect(VERIFICATION_RUBRIC).toMatch(/latest successful edit/);
+  });
+
+  it('identifies a mixed step as one indivisible edit and never keeps only its confirmation', () => {
+    const edit = { name: 'apply_operations', args: {}, result: ok };
+    const menu = { name: 'request_tools', args: {}, result: ok };
+    const t = trajectory('Change the address', [{ calls: [menu] }, { calls: [edit, menu] }]);
+    t.turns[1].changedSite = true;
+    expect(judgeDigest(t)).toContain('Site edits landed at [2]');
+    expect(JUDGE_RUBRIC).toContain('whole assistant response');
+    expect(combineVerdict(t, { ...keep, wastedSteps: [2] }, [])).toMatchObject({
+      final: 'rerun',
+      hint: expect.stringContaining('no site edit')
+    });
+    expect(combineVerdict(t, { ...keep, wastedSteps: [1] }, [])).toEqual({ final: 'keep', mask: [1], hint: '' });
+    // A recorded failure can hide an edit made by a sibling tool. Never unmask either call.
+    t.turns[1].lossWeight = 0;
+    expect(combineVerdict(t, keep, [])).toMatchObject({ final: 'rerun' });
+  });
+
   it('is overruled by a veto from the checks, and never leaves a kept run with nothing to train', () => {
     const t = trajectory('Say hi', [{ calls: [{ name: 'read_page', args: {}, result: ok }] }]);
     const veto = [{ code: 'copy_fidelity' as const, step: null, note: 'Copy missing.', severity: 'veto' as const }];
@@ -456,11 +756,30 @@ describe('the export, judged', () => {
     digest: trajectoryDigest(t),
     judge: { host: 'fireworks', model: KIMI_FIREWORKS },
     model: keep,
+    verification: keep,
     coded: [],
     final: 'keep',
     mask: [],
     hint: '',
     ...over
+  });
+
+  it('rechecks the union of both masks against actual edits and explains an empty edit demonstration', () => {
+    const tool = { name: 'apply_operations', args: {}, result: ok };
+    const t = trajectory('Update the address', [{ calls: [tool] }, { calls: [tool] }]);
+    t.turns[0].changedSite = t.turns[1].changedSite = true;
+    const data = { trajectories: [t], examples: [1, 2, 3].map((i) => example(t.meta.runId, i)), routerExamples: [] };
+    const task = { ...keep, wastedSteps: [1] },
+      evidence = { ...keep, wastedSteps: [2] };
+    const both = applyVerdicts(data, [verdict(t, { model: task, verification: evidence })]);
+    expect(both.examples).toEqual([]);
+    expect(both.trajectories).toEqual([]);
+    expect(both.reruns[0].hint).toContain('no site edit');
+    expect(both.exclusions[0].detail).toContain(both.reruns[0].hint);
+    const one = applyVerdicts(data, [verdict(t, { model: task })]);
+    expect(one.examples.map((e) => e.meta.requestIndex)).toEqual([2, 3]);
+    expect(one.trajectories[0].turns.map((s) => s.lossWeight)).toEqual([0, 1, 1]);
+    expect(one.trajectories[0].messages).toEqual(t.messages);
   });
 
   it('keeps only runs judged keep, with wasted steps trained with no weight, and lists the runs to teach again', () => {
@@ -486,6 +805,12 @@ describe('the export, judged', () => {
     expect(out.routerExamples).toEqual([]);
     expect(out.reruns).toEqual([{ runId: 'r_again', conversationId: 'c_one', request: 'Two', hint: 'Ask first.' }]);
     expect(out.summary).toEqual({ runs: 4, kept: 1, rerun: 1, dropped: 0, unjudged: 1, stale: 1, maskedSteps: 1, withoutTrajectory: 1 });
+    const report = formatVerdictSummary(out.summary, out);
+    expect(report).toContain('Training examples: 1. Router examples: 0. Trajectories: 1.');
+    expect(report).toMatch(/\[rerun\].*r_again.*Ask first\./);
+    expect(report).toMatch(/\[stale\].*r_stale/);
+    expect(report).toMatch(/\[unjudged\].*r_unjudged/);
+    expect(report).toMatch(/\[no_trajectory\].*r_alone/);
   });
 
   it('takes a verdict only from an approved open model, whatever the row says it decided', () => {
@@ -532,8 +857,25 @@ describe('the export, judged', () => {
     const edited = applyVerdicts(result, [verdict(mine, { model: { ...keep, verdict: 'rerun', hint: 'Ask.' }, final: 'keep' })]);
     expect(edited.trajectories).toEqual([]);
     expect(edited.summary.rerun).toBe(1);
+    // An incomplete pair cannot authorize training. The export recomputes from both independent answers.
+    expect(applyVerdicts(result, [verdict(mine, { verification: undefined })]).summary.stale).toBe(1);
+    expect(applyVerdicts(result, [verdict(mine, { verification: { ...keep, wastedSteps: [8] } })]).summary.stale).toBe(1);
+    const refused = applyVerdicts(result, [verdict(mine, { verification: { ...keep, verdict: 'rerun', hint: 'Use the original.' } })]);
+    expect(refused.examples).toEqual([]);
+    expect(refused.reruns[0].hint).toBe('Use the original.');
+    expect(applyVerdicts(result, [verdict(mine, { verification: { ...keep, verdict: 'drop' } })]).summary.dropped).toBe(1);
+    expect(
+      applyVerdicts(result, [verdict(mine, { verification: { ...keep, issues: [{ code: 'invented_fact', step: 1, note: 'Price.' }] } })])
+        .summary.rerun
+    ).toBe(1);
+    const exhausted = applyVerdicts(result, [
+      verdict(mine, { model: { ...keep, wastedSteps: [1] }, verification: { ...keep, wastedSteps: [2] } })
+    ]);
+    expect(exhausted.summary.dropped).toBe(1);
+    expect(exhausted.examples).toEqual([]);
     // The latest verdict on the very trajectory counts.
     const later = applyVerdicts(result, [verdict(mine), verdict(mine, { model: { ...keep, verdict: 'drop' } })]);
+    expect(formatVerdictSummary(later.summary, later)).toContain('[drop]');
     expect(later.trajectories).toEqual([]);
     // A verdict under another rubric is stale.
     expect(applyVerdicts(result, [verdict(mine, { v: (JUDGE_RUBRIC_VERSION - 1) as never })]).summary.stale).toBe(1);
@@ -561,9 +903,93 @@ describe('judging an export', () => {
     new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status, headers: { 'content-type': 'application/json' } });
   const KEEP = '{"verdict":"keep","issues":[],"wasted_steps":[],"hint":""}';
 
-  it('asks once a run with the rubric, retries an empty or failed answer, and skips what is already judged', async () => {
+  it('requires the frontier review even for working alone with access and never turns it into a teacher hint', async () => {
+    const t = trajectory('Change the button label.', []);
+    t.meta.frontierAccess = true;
+    t.meta.frontierLevel = 'high';
+    const review = 'This specified edit needed no advice.';
+    const written: VerdictRecord[] = [];
+    let calls = 0;
+    const opts = {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async (v: VerdictRecord) => void written.push(v),
+      log: () => undefined,
+      sleep: async () => undefined,
+      fetch: (async () =>
+        reply(++calls === 1 ? KEEP : JSON.stringify({ ...JSON.parse(KEEP), frontier_review: review }))) as typeof globalThis.fetch
+    };
+    await judgeRuns([t], [], opts);
+    expect(calls).toBe(3);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ model: { frontierReview: review }, verification: { frontierReview: review }, hint: '' });
+    expect(latestVerdict(t, [{ ...written[0], verification: keep }])).toBeUndefined();
+    expect(latestVerdict(t, [{ ...written[0], model: keep }])).toBeUndefined();
+    expect(latestVerdict(t, [{ ...written[0], v: (JUDGE_RUBRIC_VERSION - 1) as never }])).toBeUndefined();
+    expect((await judgeRuns([t], written, opts)).skipped).toBe(1);
+    expect(calls).toBe(3);
+  });
+
+  it('tells each Welcome reviewer which numeric workflow steps exist when calls are parallel', async () => {
+    const t = trajectory('Choose a design', [
+      {
+        calls: [
+          { name: 'search_designs', args: {}, result: { ok: true, designs: [] } },
+          { name: 'search_designs', args: {}, result: { ok: true, designs: [] } }
+        ]
+      }
+    ]);
+    t.meta.toolMode = 'welcome';
+    const prompts: string[] = [];
+    await judgeRuns([t], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => {},
+      log: () => {},
+      sleep: async () => {},
+      fetch: (async (_url, init) => {
+        prompts.push(JSON.parse(String(init?.body)).messages[0].content);
+        return reply(KEEP);
+      }) as typeof fetch
+    });
+    expect(prompts).toHaveLength(2);
+    for (const system of prompts) {
+      expect(system).toContain('integers from 1 through 2');
+      expect(system).toContain('Parallel calls');
+    }
+  });
+
+  it('corrects malformed step numbers on a fresh attempt without sharing a rejected answer or biasing the other review', async () => {
+    const t = trajectory('Say hi', [], 'Hi.', 'r_bounds');
+    const malformed = JSON.stringify({ ...JSON.parse(KEEP), wasted_steps: [2], hint: 'Private bad draft' });
+    const prompts: string[][] = [];
+    const result = await judgeRuns([t], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => {},
+      log: () => {},
+      sleep: async () => {},
+      fetch: (async (_url, init) => {
+        prompts.push(JSON.parse(String(init?.body)).messages.map((m: { content: string }) => m.content));
+        return reply(prompts.length === 1 ? malformed : KEEP);
+      }) as typeof fetch
+    });
+    expect(result.judged).toBe(1);
+    expect(prompts.map((p) => p.length)).toEqual([2, 2, 2]);
+    expect(prompts[0][0]).toBe(JUDGE_RUBRIC);
+    expect(prompts[1][0]).toContain('wasted_steps must list step numbers');
+    expect(prompts[1][0]).toContain('1 through 1');
+    expect(prompts[2][0]).toBe(VERIFICATION_RUBRIC);
+    expect(new Set(prompts.map((p) => p[1])).size).toBe(1);
+    expect(JSON.stringify(prompts)).not.toContain('Private bad draft');
+  });
+
+  it('asks twice per run with the rubric, retries an empty or failed answer, and skips what is already judged', async () => {
     const runs = ['r_a', 'r_b', 'r_c'].map((id) => trajectory('Say hi', [], 'Hi.', id));
-    const answers = [reply('', 200), reply('busy', 503), reply(KEEP), reply(KEEP)];
+    const answers = [reply('', 200), reply('busy', 503), reply(KEEP), reply(KEEP), reply(KEEP), reply(KEEP)];
     const bodies: Array<Record<string, unknown>> = [];
     const written: VerdictRecord[] = [];
     const fetch = async (url: string | URL | Request, init?: RequestInit) => {
@@ -580,6 +1006,7 @@ describe('judging an export', () => {
         digest: trajectoryDigest(runs[2]),
         judge: { host: 'fireworks', model: KIMI_FIREWORKS },
         model: keep,
+        verification: keep,
         coded: [],
         final: 'keep',
         mask: [],
@@ -597,7 +1024,14 @@ describe('judging an export', () => {
     });
     expect(summary).toEqual({ judged: 2, skipped: 1, pending: 0, keep: 2, rerun: 0, drop: 0 });
     expect(written.map((w) => w.runId)).toEqual(['r_a', 'r_b']);
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(6);
+    const first = bodies[2].messages as { content: string }[];
+    const second = bodies[3].messages as { content: string }[];
+    expect(first[0].content).toBe(JUDGE_RUBRIC);
+    expect(second[0].content).toBe(VERIFICATION_RUBRIC);
+    expect(second[0].content).toContain('BEFORE');
+    expect(second[1]).toEqual(first[1]);
+    expect(second).toHaveLength(2);
     expect(bodies[0]).toMatchObject({
       model: KIMI_FIREWORKS,
       max_tokens: 16_000,
@@ -605,6 +1039,305 @@ describe('judging an export', () => {
       reasoning_effort: 'high'
     });
     expect((bodies[0].messages as Array<{ role: string }>).map((m) => m.role)).toEqual(['system', 'user']);
+  });
+
+  it('uses one precise rejecting hint and never leaks either review into the other request', async () => {
+    const t = trajectory('Say hi', []);
+    const written: VerdictRecord[] = [];
+    const bodies: string[] = [];
+    const bad = { ...JSON.parse(KEEP), verdict: 'rerun', hint: 'Only the judge knows this.' };
+    const s = await judgeRuns([t], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async (r) => void written.push(r),
+      log: () => undefined,
+      fetch: (async (_url, init) => {
+        bodies.push(String(init?.body));
+        return reply(bodies.length === 1 ? JSON.stringify(bad) : KEEP);
+      }) as typeof fetch
+    });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).not.toContain(bad.hint);
+    expect(s).toMatchObject({ judged: 1, rerun: 1, keep: 0 });
+    expect(written[0]).toMatchObject({ final: 'rerun', hint: bad.hint, model: { verdict: 'rerun' }, verification: { verdict: 'keep' } });
+  });
+
+  it('resumes only the unpaid second review after a budget stop and ignores a checkpoint from another digest', async () => {
+    const dir = scratch();
+    const t = trajectory('Say hi', [], 'Hi.', 'r_a');
+    const out = join(dir, 'verdicts.jsonl');
+    const progress = reviewFiles(out, 'batch');
+    expect(progress.first).toBe(join(dir, 'judge-first.jsonl'));
+    const calls: string[] = [];
+    const run = async (ts: TrajectoryExample[], limit = Infinity) => {
+      const writer = await verdictWriter(out, progress);
+      try {
+        return await judgeRuns(ts, [], {
+          endpoint,
+          concurrency: 1,
+          signal: new AbortController().signal,
+          write: writer.write,
+          checkpoint: writer.checkpoint,
+          log: () => undefined,
+          fetch: (async (_url, init) => {
+            calls.push(JSON.parse(String(init?.body)).messages[0].content);
+            return reply(KEEP);
+          }) as typeof fetch,
+          pause: () => (calls.length >= limit ? 'threshold' : undefined)
+        });
+      } finally {
+        await writer.close();
+      }
+    };
+    expect(await run([t], 1)).toMatchObject({ pending: 1, judged: 0, paused: 'threshold' });
+    expect(await readExistingVerdicts(out)).toHaveLength(0);
+    expect(calls).toEqual([JUDGE_RUBRIC]);
+    expect(await run([t])).toMatchObject({ judged: 1, keep: 1 });
+    expect(calls).toEqual([JUDGE_RUBRIC, VERIFICATION_RUBRIC]);
+    expect(await readExistingVerdicts(out)).toHaveLength(1);
+    await run([trajectory('Different request', [], 'Hi.', 'r_a')]);
+    expect(calls).toEqual([JUDGE_RUBRIC, VERIFICATION_RUBRIC, JUDGE_RUBRIC, VERIFICATION_RUBRIC]);
+  });
+
+  it('saves private traces and charges for standalone reviews and resumes only the unpaid review', async () => {
+    const out = join(scratch(), 'opinions.jsonl');
+    const t = trajectory('Say hi', [], 'Hi.', 'r_saved');
+    const calls: string[] = [];
+    const run = async (limit: number) => {
+      const writer = await verdictWriter(out);
+      try {
+        return await judgeRuns([t], await readExistingVerdicts(out), {
+          ...writer,
+          endpoint,
+          concurrency: 1,
+          signal: new AbortController().signal,
+          log: () => undefined,
+          pause: () => (calls.length >= limit ? 'threshold' : undefined),
+          fetch: (async (_url, init) => {
+            calls.push(JSON.parse(String(init?.body)).messages[0].content);
+            return new Response(
+              JSON.stringify({
+                choices: [{ message: { content: KEEP, reasoning_content: 'private trace ' + endpoint.key } }],
+                usage: { prompt_tokens: 500, completion_tokens: 60, completion_tokens_details: { reasoning_tokens: 12 } }
+              })
+            );
+          }) as typeof fetch
+        });
+      } finally {
+        await writer.close();
+      }
+    };
+    expect(await run(1)).toMatchObject({ pending: 1, judged: 0 });
+    expect(await readExistingVerdicts(out)).toHaveLength(0);
+    expect(await run(2)).toMatchObject({ pending: 0, judged: 1, keep: 1 });
+    expect(await run(2)).toMatchObject({ skipped: 1, judged: 0 });
+    expect(calls).toEqual([JUDGE_RUBRIC, VERIFICATION_RUBRIC]);
+    const rows = (role: string) => {
+      const file = out + '.' + role + '.jsonl';
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o077).toBe(0);
+      const text = readFileSync(file, 'utf8');
+      expect(text).not.toContain(endpoint.key);
+      return text
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+    };
+    const pair = ['task', 'evidence'];
+    expect(rows('reasoning')).toMatchObject(
+      pair.map((review) => ({
+        review,
+        rawOnly: true,
+        runId: t.meta.runId,
+        trace: { text: 'private trace [REDACTED]', tokens: 12 }
+      }))
+    );
+    expect(rows('usage')).toMatchObject(
+      pair.map((review) => ({
+        review,
+        runId: t.meta.runId,
+        inputTokens: 500,
+        outputTokens: 60
+      }))
+    );
+    expect(rows('first')).toHaveLength(1);
+    expect(JSON.stringify(rows('first')) + JSON.stringify(rows('usage')) + readFileSync(out, 'utf8')).not.toContain('private trace');
+  });
+
+  it('never counts a cut-off review even if parseable, meters both tries and retries with room for a verdict', async () => {
+    const t = trajectory('Say hi', [], 'Hi.', 'r_limit');
+    const capped = () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: 'length', message: { content: KEEP, reasoning_content: 'partial' } }],
+          usage: { prompt_tokens: 600, completion_tokens: 16000 }
+        })
+      );
+    for (const recovered of [true, false]) {
+      const replies = [reply(KEEP), capped(), recovered ? reply(KEEP) : capped()];
+      const limits: number[] = [];
+      const written: VerdictRecord[] = [];
+      const raw: unknown[] = [];
+      const phases: string[] = [];
+      const logs: string[] = [];
+      const result = await judgeRuns([t], [], {
+        endpoint,
+        concurrency: 1,
+        signal: new AbortController().signal,
+        write: async (record) => void written.push(record),
+        log: (m) => logs.push(m),
+        sleep: async () => undefined,
+        onCharge: (_u, _m, k) => phases.push(k),
+        onReasoning: (row) => raw.push(row),
+        fetch: (async (_url, init) => {
+          limits.push(JSON.parse(String(init?.body)).max_tokens);
+          return replies.shift()!;
+        }) as typeof fetch
+      });
+      expect(limits).toEqual([16000, 16000, 24000]);
+      expect(phases).toEqual(['task', 'evidence', 'evidence']);
+      expect(raw[1]).toMatchObject({ review: 'evidence', rawOnly: true, cutoff: true, trace: { text: 'partial' } });
+      expect(logs.join(' ')).toMatch(/evidence.*output limit/i);
+      expect(result.judged).toBe(recovered ? 1 : 0);
+      expect(result.pending).toBe(recovered ? 0 : 1);
+      expect(written).toHaveLength(recovered ? 1 : 0);
+    }
+  });
+
+  it('reports the affected review and bounded retry on a service outage without disclosing the response', async () => {
+    const t = trajectory('Say hi', [], 'Hi.', 'r_retry');
+    const log: string[] = [];
+    const answers = [reply(KEEP), reply('PRIVATE', 503), reply(KEEP)];
+    const result = await judgeRuns([t], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      attempts: 2,
+      write: async () => undefined,
+      log: (line) => log.push(line),
+      sleep: async () => undefined,
+      fetch: (async () => answers.shift()!) as typeof fetch
+    });
+    expect(result).toMatchObject({ judged: 1, keep: 1 });
+    expect(log.join('\n')).toMatch(/r_retry.*evidence.*503.*2 of 2/);
+    expect(log.join('\n')).not.toContain('PRIVATE');
+  });
+
+  it('records the two reviews’ returned reasoning outside the evidence, verdict and log', async () => {
+    const t = trajectory('Say hi', [], 'Hi.', 'r_private');
+    const raw: unknown[] = [],
+      rows: VerdictRecord[] = [],
+      log: string[] = [],
+      bodies: string[] = [];
+    await judgeRuns([t], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async (r) => void rows.push(r),
+      log: (s) => log.push(s),
+      onReasoning: (r) => raw.push(r),
+      fetch: (async (_url, init) => {
+        bodies.push(String(init?.body));
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: KEEP, reasoning_content: 'private trace ' + endpoint.key } }],
+            usage: { completion_tokens_details: { reasoning_tokens: 12 } }
+          })
+        );
+      }) as typeof fetch
+    });
+    expect(raw).toMatchObject(
+      ['task', 'evidence'].map((review) => ({
+        review,
+        runId: t.meta.runId,
+        digest: trajectoryDigest(t),
+        trace: { text: 'private trace [REDACTED]', tokens: 12 }
+      }))
+    );
+    expect(JSON.stringify([rows, log, bodies])).not.toContain('private trace');
+    expect(JSON.stringify(raw)).not.toContain(endpoint.key);
+  });
+
+  it('reads long trajectories in order and reports a torn row by physical line number', async () => {
+    const dir = scratch();
+    const file = join(dir, 'trajectories.jsonl');
+    const first = trajectory('a'.repeat(160_000), []);
+    const last = trajectory('Second', []);
+    const lines = [JSON.stringify(first), '', JSON.stringify(last)];
+    writeFileSync(file, lines.join('\r\n'));
+    expect(await readTrajectories(dir)).toEqual([first, last]);
+    writeFileSync(file, [...lines, '{"bad"'].join('\n'));
+    await expect(readTrajectories(file)).rejects.toThrow(/Line 4/);
+  });
+
+  it('waits for in-flight judge replies on a failed write before the caller closes the file', async () => {
+    const runs = ['r_a', 'r_b', 'r_c'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    const finished: string[] = [];
+    let n = 0;
+    await expect(
+      judgeRuns(runs, [], {
+        endpoint,
+        concurrency: 2,
+        signal: new AbortController().signal,
+        log: () => undefined,
+        fetch: (async () => {
+          if (++n === 4) await new Promise((resolve) => setTimeout(resolve, 15));
+          return reply(KEEP);
+        }) as typeof globalThis.fetch,
+        write: async (r) => {
+          if (r.runId === 'r_a') throw new Error('write failed');
+          finished.push(r.runId);
+        }
+      })
+    ).rejects.toThrow(/write failed/);
+    expect(finished).toEqual(['r_b']);
+    expect(n).toBe(4);
+  });
+
+  it('stops assigning judgments once the threshold is reached and accounts for both in-flight replies', async () => {
+    const runs = ['r_a', 'r_b', 'r_c', 'r_d'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    const bills: Charge[] = [];
+    let calls = 0;
+    const result = await judgeRuns(runs, [], {
+      endpoint,
+      concurrency: 2,
+      signal: new AbortController().signal,
+      log: () => undefined,
+      fetch: (async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: KEEP } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } })
+        );
+      }) as typeof globalThis.fetch,
+      pause: () => pauseForSpend(bills, 0.001),
+      onCharge: (c) => bills.push(c),
+      write: async () => {}
+    });
+    expect(result).toMatchObject({ judged: 0, pending: 4, paused: expect.stringContaining('threshold') });
+    expect(bills).toHaveLength(2);
+    expect(calls).toBe(2);
+  });
+
+  it('meters an unusable reply and pauses before spending on another try', async () => {
+    let calls = 0;
+    const charges: Charge[] = [];
+    const summary = await judgeRuns([trajectory('Say hi', [])], [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      sleep: async () => undefined,
+      onCharge: (c) => charges.push(c),
+      pause: () => pauseForSpend(charges, 0.001),
+      fetch: (async () => {
+        calls++;
+        return new Response(JSON.stringify({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 100 } }));
+      }) as typeof globalThis.fetch
+    });
+    expect(calls).toBe(1);
+    expect(summary).toMatchObject({ judged: 0, pending: 1, paused: expect.stringContaining('threshold') });
+    expect(charges[0]).toMatchObject({ role: 'judge', estimatedUsd: 0.003 });
   });
 
   it('leaves a run whose answers keep failing for the next run, and stops when told to', async () => {
@@ -647,6 +1380,7 @@ describe('judging an export', () => {
         digest: 'd',
         judge: { host: 'fireworks', model: KIMI_FIREWORKS },
         model: keep,
+        verification: keep,
         coded: [],
         final: 'keep',
         mask: [],
@@ -682,6 +1416,7 @@ describe('judging an export', () => {
       digest: trajectoryDigest(t),
       judge: { host: 'fireworks', model: KIMI_FIREWORKS },
       model: keep,
+      verification: keep,
       coded: [],
       final: 'keep',
       mask: [],
@@ -716,8 +1451,62 @@ describe('judging an export', () => {
       }) as typeof globalThis.fetch,
       sleep: async () => undefined
     });
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(again.judged).toBe(1);
+    // A batch append preserves the approved judgment on the exact same trajectory and rubric.
+    const mixed = await judgeRuns([a, b], [other], {
+      endpoint,
+      concurrency: 1,
+      preserveCurrent: true,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      fetch: (async () => {
+        calls++;
+        return reply(KEEP);
+      }) as typeof globalThis.fetch
+    });
+    expect(calls).toBe(4);
+    expect(mixed).toMatchObject({ skipped: 1, judged: 1, pending: 0 });
+  });
+
+  it('stops the queue after exhausting retries on a host outage, preserving pending reviews', async () => {
+    const runs = ['r_a', 'r_b'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    let calls = 0;
+    const summary = await judgeRuns(runs, [], {
+      endpoint,
+      concurrency: 1,
+      attempts: 2,
+      signal: new AbortController().signal,
+      write: async () => {
+        throw new Error('A host error is never a verdict');
+      },
+      log: () => undefined,
+      fetch: (async () => {
+        calls++;
+        return reply('no healthy upstream PRIVATE', 503);
+      }) as typeof globalThis.fetch,
+      sleep: async () => undefined
+    });
+    expect(calls).toBe(2);
+    expect(summary).toMatchObject({ judged: 0, pending: 2, paused: expect.stringMatching(/503/) });
+    expect(summary.paused).not.toContain('PRIVATE');
+  });
+
+  it.each([402, 429])('leaves all outstanding work pending after a host limit (%i)', async (status) => {
+    const runs = ['r_a', 'r_b'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    let calls = 0;
+    const summary = await judgeRuns(runs, [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      fetch: (async () => (++calls === 1 ? reply('', status) : reply(KEEP))) as typeof globalThis.fetch,
+      sleep: async () => undefined
+    });
+    expect(calls).toBe(1);
+    expect(summary).toMatchObject({ judged: 0, pending: 2 });
   });
 
   it('sends nothing more from a run waiting to retry once another finds the key refused', async () => {
@@ -736,36 +1525,85 @@ describe('judging an export', () => {
     expect(summary).toMatchObject({ judged: 0, pending: 2 });
   });
 
-  it('teaches with the strong model or the fast one, as the launch chooses, and judges with the strong one', () => {
-    const key = { FIREWORKS_API_KEY: 'fw_test_value' };
-    expect(readTeacherEndpoint(key, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
+  it('defaults to Flash 1214 for both teaching and judging and keeps model identities distinct', () => {
+    const key = { FIREWORKS_API_KEY: 'fw_test_value', DEEPSEEK_API_KEY: 'ds_test_value' };
+    // A strong teacher is an explicit choice. The judge has its own default.
+    expect(readTeacherEndpoint(key, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
+      model: DEEPSEEK_FLASH_FIREWORKS,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
+      key: 'fw_test_value'
+    });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' }, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
       model: KIMI_FIREWORKS
     });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
+      model: DEEPSEEK_FLASH_FIREWORKS,
+      baseURL: 'https://api.fireworks.ai/inference/v1',
+      key: 'fw_test_value'
+    });
+    expect(MODE_TEACHERS).toEqual({
+      strong: { host: 'fireworks', model: KIMI_FIREWORKS },
+      fast: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS }
+    });
+    // Each mode needs its host's key.
+    expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks' });
+    expect(
+      readTeacherEndpoint({ DEEPSEEK_API_KEY: 'ds_test_value', SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)
+    ).toHaveProperty('refused', expect.stringContaining('no key for Fireworks'));
+    expect(teacherModeOf({ host: 'together', model: KIMI_TOGETHER })).toBe('strong');
+    expect(teacherModeOf({ host: 'deepseek', model: DEEPSEEK_FLASH })).toBe('fast');
+    // Together serves Kimi alone.
+    expect(isApprovedEndpoint({ host: 'together', model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' })).toBe(false);
+    // A named host teaches with its own model for the mode: Fireworks' fast teacher is DeepSeek V4.1 Flash 1214, and the
+    // 1017 release it replaced still teaches and judges when named.
+    const fireworks = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.fireworks.ai/inference/v1', FIREWORKS_API_KEY: 'fw_test_value' };
+    expect(readTeacherEndpoint(fireworks, 'teacher', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
       model: DEEPSEEK_FLASH_FIREWORKS
     });
+    expect(readTeacherEndpoint({ ...fireworks, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
+      model: DEEPSEEK_FLASH_FIREWORKS
+    });
+    expect(DEEPSEEK_FLASH_FIREWORKS).toBe('accounts/fireworks/models/deepseek-v4p1-flash-1214');
     expect(teacherModeOf({ host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS })).toBe('fast');
-    expect(teacherModeOf({ host: 'fireworks', model: KIMI_FIREWORKS })).toBe('strong');
+    for (const role of ['teacher', 'judge'] as const)
+      expect(isApprovedEndpoint({ host: 'fireworks', model: DEEPSEEK_FLASH_1017_FIREWORKS }, role), role).toBe(true);
     // A model named outright wins over the mode; a mode the host has no model for, or no mode at all, is refused.
     expect(
-      readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS }, 'teacher', localKeyProblem)
-    ).toMatchObject({
-      model: KIMI_FIREWORKS
-    });
+      readTeacherEndpoint(
+        { ...fireworks, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS },
+        'teacher',
+        localKeyProblem
+      )
+    ).toMatchObject({ model: KIMI_FIREWORKS });
     expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'quick' }, 'teacher', localKeyProblem)).toHaveProperty('refused');
     const deepseek = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1', DEEPSEEK_API_KEY: 'ds_test_value' };
-    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
-      model: 'deepseek-flash'
-    });
-    expect(readTeacherEndpoint(deepseek, 'teacher', localKeyProblem)).toHaveProperty(
+    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'strong' }, 'teacher', localKeyProblem)).toHaveProperty(
       'refused',
       expect.stringContaining('no strong teacher')
     );
-    // The judge is the strong model whatever mode the launch teaches in.
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'judge', localKeyProblem)).toMatchObject({
-      model: KIMI_FIREWORKS
+    // The judge defaults to Flash even when another teacher is explicitly selected.
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' }, 'judge', localKeyProblem)).toMatchObject({
+      host: 'fireworks',
+      model: DEEPSEEK_FLASH_FIREWORKS
     });
+  });
+
+  it('sends a role’s own key only to the host it names, never to the host a mode picks', () => {
+    // A key set for DeepSeek, with a launch whose mode picks Fireworks: Fireworks' own key goes, never the other.
+    const env = { SITEORIGIN_TEACHER_API_KEY: 'ds-own', FIREWORKS_API_KEY: 'fw_test_value', SITEORIGIN_TEACHER_MODE: 'fast' };
+    expect(readTeacherEndpoint(env, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', key: 'fw_test_value' });
+    expect(readTeacherEndpoint({ ...env, FIREWORKS_API_KEY: '' }, 'teacher', localKeyProblem)).toHaveProperty(
+      'refused',
+      expect.stringContaining('no key for Fireworks')
+    );
+    // Named with its host, it is that host's key.
+    expect(
+      readTeacherEndpoint({ ...env, SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1' }, 'teacher', localKeyProblem)
+    ).toMatchObject({ host: 'deepseek', key: 'ds-own' });
   });
 
   it('imports nothing, so the test driver and teacher scripts load it under plain Node', () => {
@@ -776,7 +1614,11 @@ describe('judging an export', () => {
 
   it('never sends an OpenAI or Anthropic key to an open model’s host', () => {
     const pasted = `sk-proj-${'x'.repeat(40)}`;
-    const r = readTeacherEndpoint({ SITEORIGIN_JUDGE_API_KEY: pasted }, 'judge', localKeyProblem);
+    const r = readTeacherEndpoint(
+      { SITEORIGIN_JUDGE_BASE_URL: 'https://api.fireworks.ai/inference/v1', SITEORIGIN_JUDGE_API_KEY: pasted },
+      'judge',
+      localKeyProblem
+    );
     expect(r).toHaveProperty('refused', expect.stringContaining('OpenAI or Anthropic'));
     expect(JSON.stringify(r)).not.toContain(pasted);
     expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'judge', localKeyProblem)).toMatchObject({ host: 'fireworks' });
@@ -806,9 +1648,24 @@ describe('judging an export', () => {
   });
 
   it('reads its command line', () => {
-    expect(parseJudgeArgs(['--out', 'v.jsonl', 'export'])).toEqual({ input: 'export', out: 'v.jsonl', concurrency: 4 });
-    expect(parseJudgeArgs(['--out=v.jsonl', '--concurrency', '8', 'export'])).toEqual({ input: 'export', out: 'v.jsonl', concurrency: 8 });
+    expect(parseJudgeArgs(['--out', 'v.jsonl', 'export'])).toEqual({ input: 'export', out: 'v.jsonl', concurrency: 4, live: false });
+    expect(parseJudgeArgs(['--out=v.jsonl', '--concurrency', '8', 'export'])).toEqual({
+      input: 'export',
+      out: 'v.jsonl',
+      concurrency: 8,
+      live: false
+    });
     expect(parseJudgeArgs(['export'])).toHaveProperty('error');
+    expect(parseJudgeArgs(['--out', 'v.jsonl', '--live', '--stop-after-usd', '1.25', 'export'])).toEqual({
+      input: 'export',
+      out: 'v.jsonl',
+      concurrency: 4,
+      live: true,
+      stopAfterUsd: 1.25
+    });
+    for (const amount of ['-1', '0', 'NaN', 'Infinity', ''])
+      expect(parseJudgeArgs(['--out=v.jsonl', 'export', '--stop-after-usd=' + amount])).toHaveProperty('error');
+    expect(parseJudgeArgs(['--out=v.jsonl', 'export', '--live=false'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '0', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '33', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '32', 'export'])).toMatchObject({ concurrency: 32 });

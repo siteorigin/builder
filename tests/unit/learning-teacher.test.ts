@@ -12,7 +12,7 @@ import { applyOperations } from '@pipeline/apply';
 import { placeSplitHero } from './fixtures/definition-tools-designs';
 import { Orchestrator } from '@agent/orchestrator';
 import { siteOriginCapabilities } from '@agent/siteorigin';
-import { KIMI_FIREWORKS, teacherServerKey } from '@shared/teacher-endpoints';
+import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, teacherServerKey } from '@shared/teacher-endpoints';
 import { wireTools } from '@agent/student-wire';
 import { exportTeacher } from '@agent/learning-export';
 import { applyContextBudget, estimateRequestTokens } from '@agent/budget';
@@ -501,12 +501,14 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 4,
+        v: 6,
         target: 'siteorigin',
         endpoint: TEACHER_ID,
         studentModel: 'siteorigin-qwen4-35b-a3b',
         toolMode: 'site',
         focused: false,
+        frontierAccess: false,
+        frontierLevel: null,
         groups: i === 0 ? [] : ['collection_schema'],
         operationGroups: expect.objectContaining({ 'node.setStyle': 'advanced_styles', 'node.rename': 'structure' }),
         toolsDigest: toolsDigest(t.tools),
@@ -648,6 +650,38 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(requestTools(r.student.tools).groups.description).toBeUndefined();
       expect(requestTools(taught[i].tools).tool.description).toBe(REQUEST_TOOLS_DESCRIPTION);
     }
+  });
+
+  it('bounds paid output cutoffs even if the teacher interleaves normal reads', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-cutoffs'), 'learning');
+    const cut: Turn = () => [{ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [] }];
+    const turns: Turn[] = [
+      cut,
+      () => call('a', 'read_project', {}),
+      cut,
+      () => call('b', 'read_page', { pageId: state.site.homePageId }),
+      cut,
+      () => finish('Unreachable.')
+    ];
+    const { requests, outcome } = await runOn(state, 'teacher', FRONTIER, turns, 'Check this page', {
+      learning: recorder(dir, 'siteorigin')
+    });
+    expect(outcome).toMatchObject({ status: 'failed', error: 'truncated' });
+    expect(requests).toHaveLength(5);
+    expect(lines(dir).filter((r) => r.type === 'response' && r.reply?.stopReason === 'max_tokens')).toHaveLength(3);
+  });
+
+  it('retries a stalled teaching request once, then leaves both errors in the recording', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const dir = join(scratch('so-teacher-timeout'), 'learning');
+    const stall: Turn = () => [{ type: 'error', code: 'network', stalled: true, message: 'The teacher host stopped responding.' }];
+    const { requests, outcome } = await runOn(state, 'teacher', FRONTIER, [stall, stall, () => finish('Done.')], 'Read the title', {
+      learning: recorder(dir, 'siteorigin')
+    });
+    expect(requests).toHaveLength(2);
+    expect(outcome?.status).toBe('failed');
+    expect(lines(dir).filter((r) => r.type === 'response' && r.error?.stalled)).toHaveLength(2);
   });
 
   it('refuses a message that shows pictures before the frontier model is sent anything, and records the refusal', async () => {
@@ -866,7 +900,12 @@ describe('teacher mode at launch (#4919)', () => {
         labels: { run: '1' },
         problems: [],
         teacher: 'siteorigin',
-        endpoint: { ...TEACHER_ID, baseURL: 'https://api.fireworks.ai/inference/v1', key: 'fw-test-key' }
+        endpoint: {
+          host: 'fireworks',
+          model: DEEPSEEK_FLASH_FIREWORKS,
+          baseURL: 'https://api.fireworks.ai/inference/v1',
+          key: 'fw-test-key'
+        }
       } satisfies LearningConfig);
       const { recorder, said } = launch(env, [SWITCH], automated);
       expect(recorder).toMatchObject({ dir: resolve(dir), teacher: 'siteorigin' });
@@ -879,7 +918,12 @@ describe('teacher mode at launch (#4919)', () => {
       learning: recorder
     });
     const records = lines(dir);
-    expect(records[0]).toMatchObject({ type: 'header', teacher: 'siteorigin', teacherEndpoint: TEACHER_ID, labels: { run: '1' } });
+    expect(records[0]).toMatchObject({
+      type: 'header',
+      teacher: 'siteorigin',
+      teacherEndpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS },
+      labels: { run: '1' }
+    });
     expect(records.find((r) => r.type === 'request')).toMatchObject({ teacher: { target: 'siteorigin', endpoint: TEACHER_ID } });
     expect(records.find((r) => r.type === 'user')?.message?.text).toBe('Say hello to [REDACTED]');
     // The key is the main process's alone: it is in no record.

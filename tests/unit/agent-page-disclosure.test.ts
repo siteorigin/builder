@@ -45,6 +45,7 @@ describe('Page tools for compact models', () => {
     expect(names(first)).not.toContain('apply_source_patch');
     expect(options.system).not.toContain('page_options');
     expect(options.system).toContain('samplePrices');
+    expect(options.system).toContain('Mark each example visibly as a sample on the page');
     expect(fields(options)).toHaveProperty('samplePrices');
     expect(names(source)).toEqual(expect.arrayContaining(['read_source', 'apply_source_patch']));
     expect(names(source)).not.toContain('upsert_managed_component');

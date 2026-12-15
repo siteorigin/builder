@@ -5,6 +5,17 @@ const tones = 'default, muted, brand, inverse, accent, outline, soft, contrast, 
 const spaces = 'space.none, space.xs, space.sm, space.md, space.lg, space.xl, space.2xl, space.3xl';
 
 describe('field problems that name the same choices (#2072)', () => {
+  it('keeps one sentence ending before repair guidance and preserves the original field detail', () => {
+    const issue = { field: 'nodes[10]', message: 'Rich text takes no tag.' };
+    const outcome = fieldError([issue], 'Nothing was applied.');
+    expect(outcome.content).toMatchObject({
+      error: { message: 'nodes[10]: Rich text takes no tag. Nothing was applied.', details: { fields: [issue] } }
+    });
+    expect(fieldError([{ field: 'nodes[0]', message: 'Use gridTemplate' }], 'Try again.').content).toMatchObject({
+      error: { message: 'nodes[0]: Use gridTemplate. Try again.' }
+    });
+  });
+
   it('writes each list of choices once, the later problems naming the field that has it', () => {
     const issues = [
       { field: 'sections[0].props.tone', message: `Tone: must be one of ${tones}.` },

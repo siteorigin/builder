@@ -42,8 +42,9 @@ import type { WebsiteInspectionAnswer } from './website-tools';
 import type { DescribeToolHost } from './describe-tool';
 import type { VariationToolHost } from './variation-tool';
 import type { CodeWriterHost } from './code-writer';
+import type { ConsultToolHost } from './frontier-consult';
 
-export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWriterHost {
+export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWriterHost, ConsultToolHost {
   state(): ProjectState;
   revision(): number;
   diagnostics(): Diagnostic[];

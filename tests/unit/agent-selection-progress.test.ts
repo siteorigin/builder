@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { assignmentKeyFor } from '@agent/orchestrator-prompts';
 import type { ProjectState } from '@shared/types';
 import type { CanonicalModelRequest } from '@agent/types';
 import { call, calls, finish, setup, useTempDirs } from './helpers/agent-harness';
@@ -32,6 +33,40 @@ describe('Progress after editing the selection', () => {
     expect(lastResult(env.adapter.requests[2])).toMatchObject({ ok: true, revision: 1, alreadyApplied: true });
     expect(result).toMatchObject({ status: 'completed', canUndo: true });
     expect(env.session.revision).toBe(2);
+  });
+
+  it('does not write the same scalar property twice when only expectedRevision changes', async () => {
+    const edit = (id: string) => {
+      const { session } = env;
+      const { owner, nodeId } = hero(session.state).selection;
+      return [
+        call(id, 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value: 'Summer' }]
+        })
+      ];
+    };
+    const env: Awaited<ReturnType<typeof setup>> = await setup([
+      () => edit('first'),
+      () => edit('repeat'),
+      () => finish('Updated the heading.')
+    ]);
+    const { result } = await env.run('Change the hero heading to Summer.');
+    expect(lastResult(env.adapter.requests[2])).toMatchObject({ ok: true, revision: 1, alreadyApplied: true });
+    expect(env.session.revision).toBe(1);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+  });
+
+  it('keeps stale revisions, inserts, structured values and changed scope out of the repeat shortcut', () => {
+    const op = { type: 'instance.setProp', owner: { kind: 'page', id: 'p' }, nodeId: 'hero', prop: 'heading', value: 'Summer' };
+    const key = (patch: Record<string, unknown>) =>
+      assignmentKeyFor('apply_operations', JSON.stringify({ expectedRevision: 7, operations: [op], ...patch }), 7);
+    expect(key({})).toBeTruthy();
+    expect(key({ expectedRevision: 6 })).toBeNull();
+    expect(key({ operations: [] })).toBeNull();
+    expect(key({ operations: [op, { type: 'node.insert' }] })).toBeNull();
+    expect(key({ operations: [{ ...op, value: [] }] })).toBeNull();
+    expect(key({ scope: { kind: 'page', targetIds: ['p'] } })).not.toEqual(key({}));
   });
 
   it('stops a selection loop promptly and keeps the checked change undoable', async () => {

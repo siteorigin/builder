@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   exportTeacher,
+  streamTeacher,
   fewestGroups,
   formatExportReport,
   type ExportResult,
@@ -123,6 +124,8 @@ class Run {
               studentModel: SITEORIGIN_AI_MODEL.id,
               toolMode: 'site',
               focused: true,
+              frontierAccess: false,
+              frontierLevel: null,
               groups: opts.groups ?? [],
               toolsDigest: toolsDigest(sent),
               wordsOpenedGroups: [],
@@ -312,7 +315,21 @@ describe('hosted teacher export (#4922)', () => {
   it("exports each step with the student system message, that step's exact tools and its history", () => {
     const rec = new Recording('c_groups');
     const { items2, items3 } = requestToolsRun(rec);
-    const { examples, report } = exportTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
+    rec.lines.splice(
+      3,
+      0,
+      JSON.stringify({
+        type: 'teacher_reasoning',
+        rawOnly: true,
+        conversationId: rec.conversationId,
+        runId: 'run_groups',
+        requestIndex: 1,
+        trace: { text: 'reasoning only in the raw log' }
+      })
+    );
+    const exported = exportTeacher([{ file: 'groups.jsonl', jsonl: rec.jsonl }]);
+    expect(JSON.stringify(exported)).not.toContain('reasoning only in the raw log');
+    const { examples, report } = exported;
     expect(report.totals).toMatchObject({ teacherRequests: 3, exported: 3, firstPass: 3, repaired: 0, rejected: 0 });
     const [one, two, three] = examples;
     for (const ex of examples) {
@@ -438,6 +455,14 @@ describe('hosted teacher export (#4922)', () => {
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 1 } }))).toEqual(['unsupported_teacher_record']);
     // Nor one of the second, whose student tools kept their parameters' descriptions (#5499).
     expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 2 } }))).toEqual(['unsupported_teacher_record']);
+    // Nor one of the fourth, which never said whether the run could consult a frontier model.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, v: 4, frontierAccess: undefined } }))).toEqual(['unsupported_teacher_record']);
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierAccess: 'no' } }))).toEqual(['unsupported_teacher_record']);
+    // A level its system message doesn't carry, and a run of two budgets.
+    expect(changed((r) => ({ ...r, teacher: { ...r.teacher, frontierLevel: 'high' } }))).toEqual([
+      'unapproved_teacher',
+      'unsupported_teacher_record'
+    ]);
     for (const k of ['wordsOpenedGroups', 'branchGroups', 'viewGroups', 'requestedGroups'])
       expect(
         changed((r) => ({ ...r, teacher: { ...r.teacher, [k]: undefined } })),
@@ -902,6 +927,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     rec.lines[rec.lines.length - 1] = JSON.stringify({ ...JSON.parse(rec.lines.at(-1)!), mutated: true, ops: [{ type: 'task.update' }] });
     run.end('no-changes');
     expect(exported(rec).report.rejectedBy).toEqual({});
+    expect(exported(rec).trajectories[0].turns[0].changedSite).toBeFalsy();
 
     // An edit recorded with no ops of its own (an external source synced) did land: taken back, the run goes.
     const sync = new Recording('c_sync');
@@ -947,6 +973,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     const keptSync = exported(kept);
     expect(keptSync.report.rejectedBy).toEqual({});
     expect(keptSync.examples).toHaveLength(1);
+    expect(keptSync.trajectories[0].turns[0].changedSite).toBe(true);
 
     // Ended completed, an edit of the site's own that left no change was put back: the run goes.
     const back = new Recording('c_back');
@@ -1199,6 +1226,57 @@ describe('learning:export files', () => {
     expect(parseExportArgs(['--force', '--out', 'x', 'a'])).toHaveProperty('error');
     // A missing folder never takes the next option as its name.
     expect(parseExportArgs(['--out', '--force', 'a'])).toHaveProperty('error');
+  });
+
+  it('streams files without losing cross-file vetoes, finding order, or valid examples elsewhere', async () => {
+    const one = new Recording('c_across');
+    one.run('run_across', 'Hi.').turn({ step: 1, items: [{ kind: 'user', text: 'Hi.' }], reply: { text: 'Hello.' } });
+    const two = new Recording('c_across');
+    new Run(two, 'run_across').end();
+    const middle = new Recording('c_middle');
+    requestToolsRun(middle);
+    const inputs = [
+      { file: 'one', jsonl: one.jsonl },
+      { file: 'two', jsonl: middle.jsonl },
+      { file: 'three', jsonl: two.jsonl + '\n{' }
+    ];
+    const expected = exportTeacher(inputs);
+    expect(expected.report.rejectedBy.ambiguous_run).toBe(1);
+    const groups: Omit<ExportResult, 'report'>[] = [];
+    const order: string[] = [];
+    const report = await streamTeacher(
+      inputs.map((f) => f.file),
+      'siteorigin',
+      async (file) => {
+        order.push(file);
+        const jsonl = inputs.find((f) => f.file === file)!.jsonl;
+        return { jsonl, digest: file };
+      },
+      async (rows) => {
+        order.push('write');
+        groups.push(rows);
+      }
+    );
+    expect(order).toEqual(['one', 'two', 'three', 'one', 'write', 'two', 'write', 'three', 'write']);
+    expect(report).toEqual(expected.report);
+    for (const key of ['examples', 'trajectories', 'routerExamples'] as const)
+      expect(groups.map((g) => g[key]).flat()).toEqual(expected[key]);
+  });
+
+  it('does not export an input changed since the check for runs split across files', async () => {
+    let n = 0;
+    const emitted: unknown[] = [];
+    await expect(
+      streamTeacher(
+        ['a'],
+        'siteorigin',
+        async () => ({ jsonl: '', digest: String(++n) }),
+        async (part) => {
+          emitted.push(part);
+        }
+      )
+    ).rejects.toThrow(/changed during export/);
+    expect(emitted).toEqual([]);
   });
 
   it('exports a folder of recordings to a new folder and never changes the recordings', async () => {

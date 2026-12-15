@@ -166,6 +166,18 @@ describe('composer headroom for a local model', () => {
     expect(LOCAL_OVERHEAD_TOKENS.compactPage - page).toBeLessThan(1536);
   });
 
+  it('reserves the whole-site schemas at the wide-window cutoff before promising draft space', () => {
+    const window = FOCUSED_WINDOW_TOKENS;
+    const room = window - SITE_OVERHEAD_TOKENS - 1024;
+    expect(room).toBeGreaterThan(0);
+    expect(messageRoom(window, 'native', true, false, false, true)).toBe(room);
+    expect(warn(a(room + 1), { contextWindow: window, site: true, toolMode: 'native' })).toMatchObject({ kind: 'draft', roomTokens: room });
+    // The smaller menus still leave half the window free.
+    expect(messageRoom(window, 'native', true, false, false, true, 'minimal')).toBe(window / 2);
+    expect(messageRoom(window, 'native', true, false, false, true, 'full', 'progressive')).toBe(window / 2);
+    expect(messageRoom(200_000, 'native', true, false, false, true)).toBe(100_000);
+  });
+
   it('gives the messages half the window, or less where the instructions leave less', () => {
     // Constrained JSON is what "auto" runs for a model with no profile of its own.
     expect(messageRoom(32_768, 'auto')).toBe(16_384);

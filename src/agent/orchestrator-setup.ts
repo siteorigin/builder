@@ -404,6 +404,10 @@ export async function setUpAttempt(attempt: RunAttempt) {
       ? ctl.next
       : null;
   attempt.codeWriter = attempt.codeWriterTarget ? codeWriterName(attempt.codeWriterTarget.recipient) : null;
+  // Frontier access (frontier-consult.ts): a teacher's Edit attempt for the hosted model, in a launch recorded with it;
+  // its questions go to the launch's designated adviser. SiteOrigin's AI backend will later answer
+  // the same call for an author with AI credits.
+  attempt.consult = !attempt.delegation && !ask && teacher === 'siteorigin' && !!deps.consultant ? (run.teacherFrontier ?? null) : null;
 
   readModel(attempt);
 

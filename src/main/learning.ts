@@ -1,3 +1,4 @@
+import { FRONTIER_LEVELS, type FrontierLevel } from '@agent/frontier-consult';
 import { realpathSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -5,8 +6,13 @@ import { redact } from '@agent/types';
 import type { ChatRecorder, ChatRecord } from '@agent/learning';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 import { readTeacherEndpoint, TEACHER_ENV, teacherHostName, type TeacherEndpoint } from '@shared/teacher-endpoints';
+import { TeacherLimits } from '@shared/teacher-limits';
+import { batchTeacherLimits } from './teacher-batch';
 import { stableHash } from '@shared/ids';
 import { localKeyProblem } from '@shared/local';
+import { astraEndpoint, type AstraEndpoint } from '@shared/frontier-endpoint';
+
+type Consultant = TeacherEndpoint | AstraEndpoint;
 
 /**
  * Learning mode (#1566): an opt-in recorder that writes every AI chat, step by step, to JSONL files on this computer,
@@ -71,6 +77,10 @@ export interface LearningConfig {
   endpoint?: TeacherEndpoint;
   /** Teacher mode: a note for the teacher alone, added to its system message (TEACHER_ENV.note). */
   note?: string;
+  /** Separate adviser, never used as an editor teacher or judge. */
+  consultant?: Consultant;
+  /** With a consultant: how much runs may ask it, as their guidance says (TEACHER_ENV.frontier, `low` or `high`). */
+  frontierLevel?: FrontierLevel;
 }
 
 const ON = /^(1|true|yes|on)$/i;
@@ -147,7 +157,25 @@ export function readLearningConfig(
   const endpoint = readTeacherEndpoint(env, 'teacher', localKeyProblem);
   if ('refused' in endpoint) return off(`the teacher can't be reached: ${endpoint.refused}`);
   const note = env[TEACHER_ENV.note]?.trim();
-  return { ...ordinaryConfig(env, dir), teacher: asked, endpoint, ...(note ? { note } : {}) };
+  // Frontier access is the hosted model's alone (@agent/frontier-consult): the models on this computer never have it.
+  let consultant: Consultant | undefined;
+  const level = env[TEACHER_ENV.frontier]?.trim().toLowerCase() ?? '';
+  if (level && !FRONTIER_LEVELS.includes(level as FrontierLevel))
+    return off(`${TEACHER_ENV.frontier} is the frontier budget runs are recorded with: ${FRONTIER_LEVELS.join(' or ')}.`);
+  if (level) {
+    if (asked !== 'siteorigin')
+      return off(`${TEACHER_ENV.frontier} records the hosted model with frontier access; ${asked} runs on this computer and never has it.`);
+    const adviser = astraEndpoint(env.SITEORIGIN_FRONTIER_API_KEY, endpoint.key);
+    if ('refused' in adviser) return off(adviser.refused);
+    consultant = adviser;
+  }
+  return {
+    ...ordinaryConfig(env, dir),
+    teacher: asked,
+    endpoint,
+    ...(note ? { note } : {}),
+    ...(consultant ? { consultant, frontierLevel: level as FrontierLevel } : {})
+  };
 }
 
 /**
@@ -196,15 +224,20 @@ export function openLearning(opts: {
     dir: config.dir,
     labels: config.labels,
     teacher: config.teacher,
+    automated: opts.automated,
+    ...(opts.automated && config.teacher && config.labels['teacher-batch'] ? { batch: config.labels['teacher-batch'] } : {}),
     ...(config.endpoint ? { teacherEndpoint: config.endpoint } : {}),
     ...(config.note ? { teacherNote: config.note } : {}),
+    ...(config.consultant && config.frontierLevel
+      ? { teacherConsultant: config.consultant, teacherFrontierLevel: config.frontierLevel }
+      : {}),
     app: opts.app,
     warn: (m) => opts.log('warn', m)
   });
   const labels = Object.entries(config.labels).map(([k, v]) => `${k}=${v}`);
   const teaching =
     config.teacher && config.endpoint
-      ? `, in teacher mode: every chat goes to ${config.endpoint.model} on ${teacherHostName(config.endpoint.host)}, held to the ${config.teacher} model's tools and limits${config.note ? ', with a note for the teacher' : ''}`
+      ? `, in teacher mode: every chat goes to ${config.endpoint.model} on ${teacherHostName(config.endpoint.host)}, held to the ${config.teacher} model's tools and limits${config.consultant ? `, with ${config.frontierLevel} frontier access answered by ${config.consultant.model} on ${config.consultant.host === 'openai' ? 'OpenAI' : teacherHostName(config.consultant.host)}` : ''}${config.note ? ', with a note for the teacher' : ''}`
       : '';
   opts.log(
     'start',
@@ -215,14 +248,21 @@ export function openLearning(opts: {
 }
 
 export interface LearningRecorderOptions {
+  automated?: boolean;
   dir: string;
   labels: Record<string, string>;
   /** Teacher mode (#4919): the student teaching runs are held to the contract of, named in each file's header. */
   teacher?: TeacherTarget | null;
   /** Teacher mode: the open model that teaches, named (never its key) in each file's header. */
   teacherEndpoint?: TeacherEndpoint;
+  /** An automated teacher launch can share a host stop with other sessions of this batch. */
+  batch?: string;
   /** Teacher mode: a note for the teacher alone (TEACHER_ENV.note). */
   teacherNote?: string;
+  /** Teacher mode with frontier access: the adviser, named (never its key) in each header. */
+  teacherConsultant?: Consultant;
+  /** With teacherConsultant: how much runs may ask it. */
+  teacherFrontierLevel?: FrontierLevel;
   app: { name: string; version: string; commit: string | null };
   /** Where a file that cannot be written is reported, once. */
   warn: (message: string) => void;
@@ -295,7 +335,9 @@ export class LearningRecorder implements ChatRecorder {
   private warned = new Set<string>();
   private readonly now: () => Date;
 
+  readonly teacherLimits: TeacherLimits;
   constructor(private readonly opts: LearningRecorderOptions) {
+    this.teacherLimits = opts.teacher && opts.batch ? batchTeacherLimits(opts.dir, opts.batch) : new TeacherLimits();
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -312,8 +354,29 @@ export class LearningRecorder implements ChatRecorder {
     return this.opts.teacher ? (this.opts.teacherEndpoint ?? null) : null;
   }
 
+  /** Only a driver's isolated Welcome fixture can teach discovery. A regular launch can contain the author's recent projects. */
+  get teachesWelcome(): boolean {
+    return (
+      !!this.opts.automated &&
+      this.opts.labels.fixture === 'welcome' &&
+      this.opts.labels.situation === 'theme-discovery' &&
+      this.teacher === 'siteorigin' &&
+      !this.frontierLevel
+    );
+  }
+
   get teacherNote(): string | null {
     return this.opts.teacher ? (this.opts.teacherNote ?? null) : null;
+  }
+
+  /** The adviser, with its key: for the main process to send to, never to be recorded whole. */
+  get teacherConsultant(): Consultant | null {
+    return this.opts.teacher ? (this.opts.teacherConsultant ?? null) : null;
+  }
+
+  /** Teacher mode records runs with frontier access at this level (@agent/frontier-consult), or null without. */
+  get frontierLevel(): FrontierLevel | null {
+    return this.teacherConsultant ? (this.opts.teacherFrontierLevel ?? null) : null;
   }
 
   /** Records written or being written: none means nothing would be lost by quitting now. */
@@ -397,11 +460,12 @@ export class LearningRecorder implements ChatRecorder {
     return this.scrub(line);
   }
 
-  /** `text` with every API key taken out: those that look like one, and the teacher's own, whatever its shape. */
+  /** `text` with every API key taken out: those that look like one, and the teacher's and adviser's own, whatever their shape. */
   private scrub(text: string): string {
-    const key = this.opts.teacherEndpoint?.key;
-    const out = redact(text);
-    return key && key.length >= 8 ? out.split(key).join('[REDACTED]') : out;
+    let out = redact(text);
+    for (const key of [this.opts.teacherEndpoint?.key, this.opts.teacherConsultant?.key])
+      if (key && key.length >= 8) out = out.split(key).join('[REDACTED]');
+    return out;
   }
 
   private enqueue(work: () => Promise<void>) {
@@ -490,6 +554,18 @@ export class LearningRecorder implements ChatRecorder {
           ? { teacherEndpoint: { host: this.opts.teacherEndpoint.host, model: this.opts.teacherEndpoint.model } }
           : {}),
         ...(this.opts.teacher && this.opts.teacherNote ? { teacherNoted: true } : {}),
+        // Whether the launch records runs with frontier access, and the adviser that answers consultations.
+        ...(this.opts.teacher
+          ? {
+              frontierAccess: !!this.frontierLevel,
+              frontierLevel: this.frontierLevel,
+              ...(this.opts.teacherConsultant?.host === 'openai'
+                ? { frontierModel: { host: 'openai', model: this.opts.teacherConsultant.model } }
+                : this.opts.teacherConsultant
+                  ? { frontierStandIn: { host: this.opts.teacherConsultant.host, model: this.opts.teacherConsultant.model } }
+                  : {})
+            }
+          : {}),
         app: { name, version, commit }
       };
       await this.append(file, this.scrub(JSON.stringify(header)));

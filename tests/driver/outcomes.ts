@@ -578,6 +578,9 @@ export const DOC_LIMITS = {
   fileBytes: 4 * 1024 * 1024,
   totalBytes: 64 * 1024 * 1024,
   pages: 200,
+  sections: 500,
+  collections: 100,
+  menuItems: 100,
   matches: 50,
   excerpt: 60,
   text: 200
@@ -594,7 +597,34 @@ export interface DocMatch {
 export interface ProjectDocs {
   name: string | null;
   site: { name: string | null; language: string | null; homePageId: string | null };
-  pages: { id: string; title: string; route: string; home: boolean; draft: boolean }[];
+  pages: {
+    id: string;
+    title: string;
+    route: string;
+    home: boolean;
+    draft: boolean;
+    /** A teacher session also reports the saved root nodes, in page order. */
+    sections?: {
+      id: string;
+      definitionId: string | null;
+      heading: string | null;
+      variants?: Record<string, string>;
+      itemCount?: number;
+    }[];
+    moreSections?: number;
+  }[];
+  /** Teacher audit only. Direct menu entries stored on the header, without external destinations. */
+  headerLinks?: { label: string | null; type: string | null; target?: string }[];
+  moreHeaderLinks?: boolean;
+  collections?: {
+    id: string;
+    name: string | null;
+    route: string | null;
+    fields: string[];
+    entrySections: number;
+    archiveSections: number;
+  }[];
+  collectionsComplete?: boolean;
   /** More pages than the summary lists. */
   morePages?: number;
   /** Whether every page document was read. */
@@ -604,6 +634,31 @@ export interface ProjectDocs {
 
 const cut = (v: string, max = DOC_LIMITS.text) => (v.length > max ? `${v.slice(0, max)}…` : v);
 const str = (v: unknown) => (typeof v === 'string' ? cut(v) : null);
+
+const objectValue = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+
+/** Only explicit, saved links. A menu deriving its links from a definition has no placement list. */
+function savedMenu(site: Record<string, unknown> | undefined, out: ProjectDocs) {
+  const header = objectValue(objectValue(site?.shell).header);
+  const links: NonNullable<ProjectDocs['headerLinks']> = [];
+  for (const node of Object.values(objectValue(header.nodes))) {
+    const list = objectValue(objectValue(node).props).links;
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (links.length === DOC_LIMITS.menuItems) {
+        out.moreHeaderLinks = true;
+        break;
+      }
+      const link = objectValue(item?.link);
+      const type = str(link.type);
+      const target = type === 'page' || type === 'collection' ? str(link.target) : null;
+      links.push({ label: str(item?.label), type, ...(target ? { target } : {}) });
+    }
+    out.headerLinks = links;
+    if (out.moreHeaderLinks) break;
+  }
+}
 
 function excerptAround(text: string, at: number, len: number, room = DOC_LIMITS.excerpt): string {
   const start = Math.max(0, at - room);
@@ -633,7 +688,10 @@ function findInJson(v: unknown, text: string, file: string, out: DocMatch[], lim
  * every document string that contains the text. Never through the app, and never through a link: what this reads is
  * what the next opening of the project, or an export, starts from. One byte budget covers everything it reads.
  */
-export async function readProjectDocs(dir: string, opts: { find?: string; signal?: AbortSignal } = {}): Promise<ProjectDocs> {
+export async function readProjectDocs(
+  dir: string,
+  opts: { find?: string; sections?: boolean; signal?: AbortSignal } = {}
+): Promise<ProjectDocs> {
   let budget = DOC_LIMITS.totalBytes;
   /** Each document read once, for the summary and the search alike. */
   const read = new Map<string, { doc?: unknown; why?: string }>();
@@ -663,6 +721,7 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
   const listed = await walkFiles(dir, 'siteorigin/pages', (n) => n.endsWith('.json'), DOC_LIMITS.files, opts.signal);
   const pageFiles = listed.files.filter((f) => !f.file.slice('siteorigin/pages/'.length).includes('/'));
   const pages: ProjectDocs['pages'] = [];
+  let sectionsLeft = DOC_LIMITS.sections;
   let pagesComplete = listed.complete;
   for (const f of pageFiles.slice(0, DOC_LIMITS.pages)) {
     const { doc } = await readJson(f.file);
@@ -673,13 +732,34 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
     }
     const id = typeof p.id === 'string' ? p.id : f.file.slice('siteorigin/pages/'.length).replace(/\.json$/, '');
     // A route is kept whole (to the length any page could have): it is what a client hands back to preview.ready.
-    pages.push({
+    const page: ProjectDocs['pages'][number] = {
       id: cut(id),
       title: str(p.title) ?? '',
       route: typeof p.route === 'string' ? cut(p.route, 2000) : '',
       home: id === homePageId,
       draft: p.draft === true
-    });
+    };
+    if (opts.sections && Array.isArray(p.rootIds)) {
+      const nodes = objectValue(p.nodes);
+      page.sections = p.rootIds.slice(0, sectionsLeft).map((root: unknown) => {
+        const id = typeof root === 'string' ? root : '';
+        const node = objectValue(nodes[id]);
+        const props = objectValue(node.props);
+        const variants = Object.entries(objectValue(node.variants))
+          .slice(0, 12)
+          .flatMap(([key, value]) => (typeof value === 'string' ? [[cut(key), cut(value)]] : []));
+        return {
+          id: cut(id),
+          definitionId: str(node.definitionId),
+          heading: str(props.heading),
+          ...(variants.length ? { variants: Object.fromEntries(variants) } : {}),
+          ...(Array.isArray(props.items) ? { itemCount: props.items.length } : {})
+        };
+      });
+      sectionsLeft -= page.sections.length;
+      if (p.rootIds.length > page.sections.length) page.moreSections = p.rootIds.length - page.sections.length;
+    }
+    pages.push(page);
   }
   pages.sort((a, b) => (a.home === b.home ? (a.route < b.route ? -1 : a.route > b.route ? 1 : 0) : a.home ? -1 : 1));
   const out: ProjectDocs = {
@@ -689,6 +769,36 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
     ...(pageFiles.length > DOC_LIMITS.pages ? { morePages: pageFiles.length - DOC_LIMITS.pages } : {}),
     pagesComplete: pagesComplete && pageFiles.length <= DOC_LIMITS.pages
   };
+  if (opts.sections) {
+    savedMenu(site, out);
+    // A site with no collections can omit the folder entirely. Walk from the required site document root.
+    const collections = await walkFiles(dir, 'siteorigin', (n) => n === 'collection.json', DOC_LIMITS.collections, opts.signal);
+    out.collections = [];
+    out.collectionsComplete = collections.complete;
+    for (const f of collections.files) {
+      if (!/^siteorigin\/collections\/[^/]+\/collection\.json$/.test(f.file)) continue;
+      const doc = objectValue((await readJson(f.file)).doc);
+      const id = str(doc.id);
+      if (!id) {
+        out.collectionsComplete = false;
+        continue;
+      }
+      const count = (tree: unknown) => {
+        const roots = objectValue(tree).rootIds;
+        return Array.isArray(roots) ? roots.length : 0;
+      };
+      const fields = Object.keys(objectValue(doc.fields));
+      if (fields.length > 100) out.collectionsComplete = false;
+      out.collections.push({
+        id,
+        name: str(doc.name),
+        route: str(doc.route),
+        fields: fields.slice(0, 100).map((key) => cut(key)),
+        entrySections: count(doc.template),
+        archiveSections: count(doc.archiveTemplate)
+      });
+    }
+  }
   if (opts.find !== undefined) {
     const docs = await walkFiles(dir, 'siteorigin', (n) => n.endsWith('.json'), DOC_LIMITS.files, opts.signal);
     const manifest = await lstat(join(dir, 'siteorigin.project.json')).catch(() => null);

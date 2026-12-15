@@ -20,6 +20,7 @@ import { createStarterState } from '@catalogue/starters';
 import { FONT_LIBRARY, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { projectFontStack } from '@shared/fonts';
 import { MAX_RESULT_CHARS } from '@agent/result';
+import { fontsourceHint } from '@agent/brand';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
@@ -2063,6 +2064,35 @@ describe('update_site_brand', () => {
         .map((a) => a.font!.family)
         .sort();
 
+    it('installs a font for a local style without changing the site typography, undoable in one step', async () => {
+      const { session, adapter, before, result } = await brand({ installFont: 'Montserrat' });
+      expect(asked.added).toEqual(['fontsource:montserrat']);
+      expect(result).toMatchObject({ ok: true, fontsAdded: ['Montserrat'], fontStack: "'Montserrat', system-ui, sans-serif" });
+      expect(fontAssets(session.state)).toEqual(['Montserrat']);
+      expect(session.state.tokens).toEqual(before.tokens);
+      expect(session.state.pages).toEqual(before.pages);
+      expect(adapter.requests[0].tools.find((t) => t.name === 'update_site_brand')!.description).toContain('installFont');
+      await session.undo();
+      expect(fontAssets(session.state)).toEqual([]);
+      expect(session.state.tokens).toEqual(before.tokens);
+    });
+
+    it('uses a theme font without a download or any change for a local style', async () => {
+      const { session, before, result } = await brand({ installFont: 'Fraunces' });
+      expect(asked).toMatchObject({ lookups: 0, added: [] });
+      expect(result).toMatchObject({ ok: true, fontStack: expect.stringContaining('Fraunces') });
+      expect(session.state).toEqual(before);
+    });
+
+    it('checks the rest of the request before installing a font and shares downloads with site choices', async () => {
+      const invalid = await brand({ siteName: '   ', installFont: 'Montserrat' });
+      expect(invalid.result.ok).toBe(false);
+      expect(asked.added).toEqual([]);
+      const { result, session } = await brand({ bodyFont: 'Montserrat', installFont: 'montserrat' });
+      expect(asked.added).toEqual(['fontsource:montserrat']);
+      expect(result.fontStack).toBe(session.state.tokens.overrides['font.body']);
+    });
+
     it('adds a family Fontsource lists, named in any case, quotes or spacing, and sets both fonts from it, undone in one step', async () => {
       const { session, adapter, result } = await brand({ headingFont: "  'montserrat' ", bodyFont: 'Libre   Baskerville' });
       // Fontsource's list is asked for once a call, and each family is added by the ID Fontsource lists it under.
@@ -2116,6 +2146,8 @@ describe('update_site_brand', () => {
       const schema = opened.tools.find((t) => t.name === 'update_site_brand')!;
       expect(schema.description).toContain('Fontsource');
       expect(schema.parameters.properties).toHaveProperty('headingFont');
+      expect(schema.description).toContain('installFont');
+      expect(schema.parameters.properties).toHaveProperty('installFont');
       expect(JSON.stringify(env.adapter.requests)).not.toContain('Montserrat Alternates');
       expect(asked.lookups).toBe(1);
       expect(asked.added).toEqual(['fontsource:montserrat']);
@@ -2395,6 +2427,30 @@ describe('update_site_brand', () => {
       const r = lastResult(adapter.requests[1]);
       expect(r.error.message).toContain('choose it by its exact name with update_site_brand (headingFont, bodyFont)');
       // Nothing is asked of Fontsource for a font style's choice.
+      expect(asked).toMatchObject({ lookups: 0, added: [] });
+    });
+
+    it('explains how to install a missing placement font without a site-wide change', () => {
+      const state = createStarterState('business', 'Test', false);
+      const host = {
+        state: () => state,
+        fontsourceFamilies: withFontsource().fontLibrary().fontsource,
+        addLibraryFont: async () => {
+          throw new Error('A hint must not install anything');
+        }
+      };
+      const ops = [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: 'about' },
+          nodeId: 'intro',
+          scope: 'base',
+          property: 'fontFamily',
+          value: "'Source Sans 3', Arial, sans-serif"
+        }
+      ] as const;
+      expect(fontsourceHint([...ops], host)).toContain('installFont');
+      expect(fontsourceHint([...ops], host, { code: 'STALE_REVISION' })).toBeUndefined();
       expect(asked).toMatchObject({ lookups: 0, added: [] });
     });
 
@@ -5717,6 +5773,24 @@ describe('the header notice (#269)', () => {
     await run('Tell visitors on every page that the studio is closed on Friday');
     expect(adapter.requests[0].system).toContain('is the header\'s "notice" text');
     expect(adapter.requests[0].system).not.toContain('noticeEndDate');
+  });
+
+  it('explains how to address the header after a model uses the shell definition as owner, without guessing a location', async () => {
+    let nodeId = '';
+    const read = (callId: string, id: string) =>
+      call(callId, 'locate_field', { target: { kind: 'prop', owner: { kind: 'shell', id }, nodeId, prop: 'ctaLabel' } });
+    const { session, adapter, run } = await setup([
+      () => [read('q1', 'shell.header')],
+      () => [read('q2', 'header')],
+      () => finish('Found the button label.')
+    ]);
+    nodeId = session.state.site.shell.header.rootIds[0];
+    await run('Where do I change the header button label?', null, { mode: 'ask' });
+    expect(lastResult(adapter.requests[1])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/kind.*shell.*id.*header.*footer/) }
+    });
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true, path: expect.stringContaining('Header') });
   });
 
   it.each([

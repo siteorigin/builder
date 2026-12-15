@@ -1,4 +1,7 @@
 import OpenAI from 'openai';
+import { ASTRA } from '@shared/frontier-endpoint';
+import type { TeacherLimits } from '@shared/teacher-limits';
+import { CONSULT_SYSTEM, CONSULT_TIMEOUT_MS } from './frontier-consult';
 import type {
   AdapterNote,
   AdapterOptions,
@@ -43,6 +46,14 @@ function client(apiKey: string, timeout: number, opts: AdapterOptions): OpenAI {
 }
 
 /**
+ * A consultant can only take the question and its files. The SDK gets the official API address, never a
+ * teacher's base URL, no replay state and no adapter retries. A billing stop ends the teacher's run too.
+ */
+export function openAstraConsultant(apiKey: string, limits: TeacherLimits, fetch?: typeof globalThis.fetch): AgentModelAdapter {
+  return new OpenAIAdapter(apiKey, ASTRA.model, { fetch }, limits);
+}
+
+/**
  * OpenAI Responses API adapter. Stateless (store: false); reasoning items are carried forward encrypted.
  *
  * Some request features are not accepted by every model a user can type in as a custom ID (encrypted
@@ -58,9 +69,20 @@ export class OpenAIAdapter implements AgentModelAdapter {
   constructor(
     apiKey: string,
     private model: string,
-    opts: AdapterOptions = {}
+    opts: AdapterOptions = {},
+    private readonly adviserLimits?: TeacherLimits
   ) {
-    this.client = client(apiKey, 120_000, opts);
+    this.client = adviserLimits ? client(apiKey, CONSULT_TIMEOUT_MS, { fetch: opts.fetch }) : client(apiKey, 120_000, opts);
+    if (adviserLimits) this.encryptedReasoning = false;
+  }
+
+  private failure(e: unknown, signal: AbortSignal): ModelEvent {
+    if (signal.aborted) return { type: 'error', code: 'cancelled', message: 'Canceled' };
+    if (!this.adviserLimits) return { type: 'error', ...classifyHttpError(e) };
+    const err = e as { status?: number; code?: string; message?: string };
+    const stop = this.adviserLimits.refusal(err?.status ?? 0, [err?.code, err?.message].join(' '));
+    if (stop) return { type: 'error', ...stop };
+    return { type: 'error', code: 'unknown', message: 'The frontier adviser could not answer this question.' };
   }
 
   capabilities(): ModelCapabilities {
@@ -136,6 +158,8 @@ export class OpenAIAdapter implements AgentModelAdapter {
       store: false,
       stream: true
     };
+    // Keep design advice short, leaving room for reasoning without cutting off the answer.
+    if (this.adviserLimits) p.text = { verbosity: 'low' };
     // The API rejects tool options without tools (the code fixer sends none).
     if (req.tools.length) {
       p.tools = req.tools.map((t) => ({
@@ -182,6 +206,25 @@ export class OpenAIAdapter implements AgentModelAdapter {
   }
 
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
+    if (this.adviserLimits) {
+      if (this.adviserLimits.stopped) {
+        yield { type: 'error', ...this.adviserLimits.stopped };
+        return;
+      }
+      const [question] = req.items;
+      if (
+        req.model !== ASTRA.model ||
+        !req.once ||
+        req.system !== CONSULT_SYSTEM ||
+        req.tools.length ||
+        req.items.length !== 1 ||
+        question?.kind !== 'user' ||
+        question.images?.length
+      ) {
+        yield { type: 'error', code: 'invalid_request', message: 'The adviser accepts only one text question with no tools.' };
+        return;
+      }
+    }
     // A picture the message shows is refused, never sent as its text alone, to a model the app can't tell sees it (#4261).
     if (req.items.some((it) => it.kind === 'user' && it.images?.length) && !modelSees('openai', req.model)) {
       yield { type: 'error', code: 'invalid_request', message: noVisionMessage('openai', req.model), noVision: true };
@@ -193,11 +236,11 @@ export class OpenAIAdapter implements AgentModelAdapter {
       try {
         stream = (await this.client.responses.create(params as never, { signal })) as unknown as AsyncIterable<unknown>;
       } catch (e) {
-        if (!signal.aborted && attempt < 5 && this.fallBack(e, Number(params.max_output_tokens))) {
+        if (!this.adviserLimits && !signal.aborted && attempt < 5 && this.fallBack(e, Number(params.max_output_tokens))) {
           note?.({ kind: 'resend', reason: 'server fallback', error: classifyHttpError(e) });
           continue;
         }
-        yield signal.aborted ? { type: 'error', code: 'cancelled', message: 'Canceled' } : { type: 'error', ...classifyHttpError(e) };
+        yield this.failure(e, signal);
         return;
       }
     }
@@ -262,12 +305,16 @@ export class OpenAIAdapter implements AgentModelAdapter {
             stopReason: refusal ? 'refusal' : calls.length ? 'tool_use' : 'end',
             text,
             toolCalls: calls,
-            providerData: resp.output,
+            ...(!this.adviserLimits ? { providerData: resp.output } : {}),
             usage
           };
           return;
         } else if (ev.type === 'response.failed' || ev.type === 'error') {
           const err = (ev.response as { error?: unknown } | undefined)?.error ?? ev;
+          if (this.adviserLimits) {
+            yield this.failure(err, signal);
+            return;
+          }
           const message = (err as { message?: string })?.message ?? 'The provider reported an error.';
           yield { type: 'error', ...(classifyProviderCode(errorCodes(err), message) ?? { code: 'unknown' as const, message }) };
           return;
@@ -277,7 +324,7 @@ export class OpenAIAdapter implements AgentModelAdapter {
         ? { type: 'error', code: 'cancelled', message: 'Canceled' }
         : { type: 'error', code: 'network', message: 'The response ended unexpectedly.' };
     } catch (e) {
-      yield signal.aborted ? { type: 'error', code: 'cancelled', message: 'Canceled' } : { type: 'error', ...classifyHttpError(e) };
+      yield this.failure(e, signal);
     }
   }
 }

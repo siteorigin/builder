@@ -34,10 +34,10 @@ export const VALIDATE_ARGS = z
 export type ValidateArgs = z.infer<typeof VALIDATE_ARGS>;
 
 export const VALIDATE_DESCRIPTION =
-  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, and the route inventory. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
+  'Validate the current revision. Profiles: "schema" (default) checks types, IDs, references, nesting, token cycles and routes; "component" also compiles every Svelte component; "preview" measures pages in the live preview at phone width (390px): whether it shows the current revision, runtime errors and geometry (overflow, overlaps, cut-off text, small tap targets, use inspect_layout for contrast), for the pages named in pageIds (or showing nodeIds or componentIds), or else the pages that show this request’s changes, 3 a call; "project" does everything "component" does, plus image files missing from the project folder, site and page images the library does not have, and the route inventory. pageIds, nodeIds and componentIds (any mix) narrow the result to the problems owned by or located in them (compile results: only the named components); outsideNarrowing then counts the rest, so a narrowed clean result never means a clean project. A capped list says how many it left out and how to see them (more): call again with the list and offset nextOffset names, or narrow by ID.';
 
 export const VALIDATE_BRIEF =
-  '"schema" (default) structure and references; "component" compiles; "preview" phone check of named or changed pages; "project" adds missing images and routes. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
+  '"schema" (default) structure and references; "component" compiles; "preview" phone runtime and geometry of named or changed pages (inspect_layout for contrast); "project" adds missing images and routes. pageIds, nodeIds, componentIds narrow it; outsideNarrowing counts the rest. More: list and offset from nextOffset.';
 
 /** What a small model reads of it, as description and brief: it is offered the schema and component profiles alone. */
 export const VALIDATE_FOCUSED_BRIEF = '"schema" checks references, routes and structure; "component" also compiles every component.';
@@ -591,6 +591,7 @@ export async function runValidateProject(a: ValidateArgs, host: ValidationHost):
         ? {
             preview: {
               viewport: 'phone',
+              coverage: 'Runtime errors and geometry only. Use inspect_layout for contrast on each page after the final edit.',
               width: PREVIEW_WIDTH,
               pages: pagesShown,
               ...(pageWindow.omitted ? { unmeasuredPages: pageWindow.omitted } : {})

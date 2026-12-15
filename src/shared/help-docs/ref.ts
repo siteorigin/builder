@@ -24,7 +24,7 @@ export function parseHelpRef(ref: string): { article: string; section: string | 
   return { article, section };
 }
 
-/** The longest reference an answer cites, in characters: any reference there can be. */
+/** A citation must fit the same reference the reader can open, section included. */
 export const HELP_SOURCE_REF_MAX = HELP_REF_MAX;
 
 /**

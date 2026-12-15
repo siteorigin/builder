@@ -344,8 +344,18 @@ export interface GalleryCatalogue {
   pictures: Map<string, Buffer>;
 }
 
+// A Welcome teacher can see a different subset for each request. Use the same catalogue for its
+// retries. Preserve publication order and every theme's metadata, including its archived releases.
+function sampleThemes(seed: string) {
+  const size = 2 + (createHash('sha256').update(seed).digest()[0] % (THEMES.length - 2));
+  const ordered = THEMES.map(({id})=>({id, rank:sha256(Buffer.from(JSON.stringify([seed,id])))}));
+  ordered.sort((a,b)=>a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
+  return new Set(ordered.slice(0,size).map(t=>t.id));
+}
+
 /** The catalogue as of `now`: the index and the pictures it lists. */
-export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
+export function galleryCatalogue(now: Date = new Date(), sampleSeed?:string): GalleryCatalogue {
+  const selected = sampleSeed === undefined ? undefined : sampleThemes(sampleSeed);
   const at = (daysAgo: number) => new Date(now.getTime() - daysAgo * DAY).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const pictures = new Map<string, Buffer>();
   const listed = (theme: string, name: string, bytes: Buffer) => {
@@ -375,7 +385,8 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
   };
   const digest = (theme: string, version: string) => sha256(Buffer.from(`gallery-catalogue ${theme}@${version}`));
 
-  const themes: CatalogueTheme[] = THEMES.map((t, themeIndex) => {
+  const themes = THEMES.flatMap<CatalogueTheme>((t, themeIndex) => {
+    if(selected && !selected.has(t.id)) return [];
     const variations = [
       { id: 'day', name: 'Day', swatches: [`hsl(${t.hue} 60% 50%)`, '#ffffff', '#1b1b1b'] },
       { id: 'night', name: 'Night', swatches: [`hsl(${t.hue} 50% 30%)`, '#101418', '#f4f4f4'] }
@@ -477,7 +488,7 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
     // Atlas's 1.2.0 was withdrawn: never offered, and named here only.
     revoked: [{ theme: 'atlas', version: '1.2.0', digest: digest('atlas', '1.2.0'), reason: 'A fixture withdrawal.' }],
     themes,
-    featured: FEATURED.map((f) => ({ ...f }))
+    featured: FEATURED.filter(f=> !selected || selected.has(f.theme)).map((f) => ({ ...f }))
   };
   return { index, pictures };
 }
@@ -516,8 +527,8 @@ export interface WrittenGalleryCatalogue extends GalleryCatalogue {
  * Write the catalogue into `dir` as a fixture launch reads it: the signed index, the public key beside it, and every
  * picture and previews file in FIXTURE_IMAGES_DIR, named by its SHA-256.
  */
-export function writeGalleryCatalogue(dir: string, now: Date = new Date()): WrittenGalleryCatalogue {
-  const { pictures, index: whole } = galleryCatalogue(now);
+export function writeGalleryCatalogue(dir: string, now: Date = new Date(), sampleSeed?: string): WrittenGalleryCatalogue {
+  const { pictures, index: whole } = galleryCatalogue(now,sampleSeed);
   const { index, previews } = splitGalleryCatalogue(whole);
   const keys = newPackKeyPair();
   mkdirSync(join(dir, FIXTURE_IMAGES_DIR), { recursive: true });

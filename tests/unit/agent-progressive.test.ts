@@ -169,6 +169,11 @@ describe('Frontier tool disclosure', () => {
     expect(menu(first)).not.toContain('site_settings');
     expect(first.system).not.toMatch(/update_site_brand|edit_selected_list|node\.insert|component\.createCode|upsert_page_with_sections/);
     expect(first.system.length).toBeLessThan(3600);
+    expect(first.system).toContain('Label missing facts on the page');
+    expect(first.system).toContain('only for pages and widths verified after the last relevant edit');
+    expect(first.system).toContain('report remaining warnings accurately');
+    expect(first.system).toContain('These edits stay in the project. Never claim they are live on the web.');
+    expect(first.system).toContain('Omit internal IDs, token keys and tool names unless asked.');
     expect(JSON.stringify(first.tools).length).toBeLessThan(17500);
     expect(menu(more)).not.toContain('advanced_styles');
     expect(operations(more.tools)).toEqual(['node.resetStyles', 'node.setHoverPreset', 'node.setStyle']);
@@ -211,6 +216,17 @@ describe('Frontier tool disclosure', () => {
         expect(menu(edit)).not.toContain('component_source');
       } else expect(edit).toBeUndefined();
     }
+  });
+
+  it('checks new pages on both phone and desktop after the last edit, before and after disclosing the checks', async () => {
+    const env = await setup([() => [group('verify', 'checks')], () => finish('Ready.')], frontier);
+    await env.run('Create a page.', { scope: 'site' });
+    const [first, opened] = env.adapter.requests;
+    expect(names(first)).not.toContain('inspect_layout');
+    expect(first.system).toMatch(/new page.*request the checks group.*phone and desktop/);
+    expect(names(opened)).toContain('inspect_layout');
+    expect(opened.system).toMatch(/inspect_layout.*last layout edit.*phone and desktop/);
+    for (const request of [first, opened]) expect(request.system).toContain('every requested width');
   });
 
   it('makes all authorized site tools and operations reachable, including with Developer mode off', async () => {
@@ -442,6 +458,7 @@ describe('Frontier tool disclosure', () => {
     expect(names(more)).toEqual(expect.arrayContaining(['audit_seo', 'audit_performance', 'inspect_layout', 'validate_project']));
     for (const req of [first, more]) expect(names(req).filter((n) => MUTATING_TOOLS.has(n as never))).toEqual([]);
     expect(first.system).toMatch(/read.only/i);
+    expect(first.system).toContain('Omit internal IDs, token keys and tool names unless asked.');
     for (const step of [first, more]) expect(step.system).not.toMatch(/after structural edits|successful edit|after layout edits/);
   });
 

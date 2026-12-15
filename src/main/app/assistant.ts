@@ -22,6 +22,7 @@ import { describeTarget, SETTINGS_CHANGED } from '../image-describer';
 import { codeIntelClient } from '../code-intel/process';
 import { variationRunHost } from '../variation-host';
 import { DraftSession } from '../project/isolated-draft';
+import { stateToDocs } from '../project/documents';
 import { INSPECT_COMPONENT_BUDGET_MS } from '../component-inspection-batch';
 import { createResponsiveChecks } from '../responsive-check';
 import { previewedEntry } from '@shared/inspect-target';
@@ -41,6 +42,7 @@ import {
   markedAdapter,
   orchestratorDeps,
   routeOptions,
+  teacherConsultant,
   defaultRecipient,
   describerDestinationNow,
   fixAbort,
@@ -313,6 +315,9 @@ export const projectAssistant = projectChat(() => controller.openingKey, {
   // right model and never goes to another.
   defaultRecipient,
   teacher: teacherRecipient,
+  // A teacher with frontier access can ask the adviser a question with selected project files.
+  consultant: teacherConsultant,
+  projectFiles: stateToDocs,
   automated,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {

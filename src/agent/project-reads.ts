@@ -23,6 +23,7 @@ import {
   catalogueIndex,
   compactNode,
   componentDetail,
+  missingNodeMessage,
   pageDetail,
   pageIdFor,
   pageIndex,
@@ -271,7 +272,8 @@ export function readPage(a: z.infer<(typeof TOOL_ARGS)['read_page']>, state: Pro
   if (!detail) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
   if (a.nodeId) {
     const page = state.pages[a.pageId];
-    if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
+    if (!Object.hasOwn(page.nodes, a.nodeId))
+      return toolError('INVALID_ARGUMENT', missingNodeMessage(page, { kind: 'page', id: page.id }, a.nodeId));
     return {
       ok: true,
       content: {
@@ -298,6 +300,15 @@ export function inspectElement(
       'SCOPE_MISMATCH',
       `This request is about ${layout.label}: read its nodes with owner { "kind": "${layout.owner.kind}", "id": "${layout.owner.id}" }.`
     );
+  // A theme's released source is a design reference. Its internal markup has no editable node IDs.
+  if (a.owner.kind === 'component' && Object.hasOwn(state.components, a.owner.id)) {
+    const def = state.components[a.owner.id];
+    if (def.kind === 'code' && def.owner === 'theme')
+      return toolError(
+        'INVALID_ARGUMENT',
+        `"${def.name}" has no editable internal nodes. Use read_component with definitionId "${def.id}" for its parts. Inspect a placement with its containing owner and nodeId.`
+      );
+  }
   if (a.prop !== undefined) {
     const read = readField(state, {
       owner: a.owner,
@@ -314,8 +325,8 @@ export function inspectElement(
     return toolError('INVALID_ARGUMENT', 'itemId, field and offset read one field: name its prop too.');
   try {
     const tree = getTree(state, a.owner);
-    const n = tree.nodes[a.nodeId];
-    if (!n) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}".`);
+    const n = Object.hasOwn(tree.nodes, a.nodeId) ? tree.nodes[a.nodeId] : undefined;
+    if (!n) return toolError('INVALID_ARGUMENT', missingNodeMessage(tree, a.owner, a.nodeId));
     const parent = findParent(tree, a.nodeId);
     const out: Record<string, unknown> = {
       revision: host.revision(),

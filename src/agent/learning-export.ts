@@ -12,21 +12,16 @@
  * Nothing here reads or writes a file: the caller hands in each file's text (scripts/learning/export.ts), so the
  * recordings are never touched and the same files can be exported again as prompts or formats change.
  */
+import { ASTRA } from '@shared/frontier-endpoint';
+import { CONSULT_SYSTEM, FRONTIER_LEVELS, MAX_CONSULTS, frontierLevelOf, type FrontierLevel } from './frontier-consult';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import { canonicalJson } from '@catalogue/starter-mark';
+import { serializeResult } from './result';
 import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import { isApprovedEndpoint, teacherModeOf, type TeacherEndpointId, type TeacherMode } from '@shared/teacher-endpoints';
-import {
-  codedChecks,
-  combineVerdict,
-  JUDGE_RUBRIC_VERSION,
-  parseVerdict,
-  runRequest,
-  trajectoryDigest,
-  type VerdictRecord
-} from './learning-judge';
+import { codedChecks, combineVerdict, latestVerdict, runRequest, type VerdictRecord } from './learning-judge';
 import { briefIn } from './brief';
 import {
   ASK_LOCATE_NUDGE,
@@ -43,7 +38,7 @@ import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 5;
+export const LEARNING_EXPORT_VERSION = 6;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -85,10 +80,12 @@ export interface LearningInput {
  * - `unresolved_compile_error`: the run's last source patch left components that do not build, and its end does not
  *   say the build passed.
  * - `ambiguous_run`: the run's records are in more than one file.
+ * - `frontier_copy`: an editor target reproduced a passage of the adviser's answer. Keep it only as context.
  * - `unapproved_teacher`: a request of the run went to a model that may not teach (@shared/teacher-endpoints), or the
  *   run's requests went to more than one.
  */
 export type RejectReason =
+  | 'frontier_copy'
   | 'unreadable_line'
   | 'unreadable_record'
   | 'unsupported_teacher_record'
@@ -142,11 +139,12 @@ export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_er
  * - `history_changed`: a later request does not carry the earlier ones' replies and results as they were (the app
  *   folded the history, or a reply changed), so the steps are no one conversation.
  * - `unreadable_run`: the run datasets could not be made from records the steps' checks passed.
+ * - `welcome` (router only): discovery has a fixed set of tools and never uses the editor's tool groups.
  * - `masked_turns` (router examples only): a step of the run made a call that failed, which its trajectory keeps with
  *   no weight; the run's tools are not all a router's choice to label.
  */
 export type DatasetSkipReason =
-  'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed' | 'unreadable_run' | 'masked_turns';
+  'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed' | 'unreadable_run' | 'masked_turns' | 'welcome';
 
 /** Something the exporter found: where, and what. */
 export interface ExportFinding {
@@ -172,6 +170,8 @@ export interface StudentExampleMeta {
   step: number | null;
   attempt: number;
   guest?: string;
+  /** The only message with training weight. All earlier messages, including earlier assistant turns, are input. */
+  targetMessageIndex: number;
   /** The teacher that answered. */
   provider: string;
   model: string;
@@ -180,6 +180,10 @@ export interface StudentExampleMeta {
   target: TeacherTarget;
   toolMode: string;
   focused: boolean;
+  /** The student had consult_frontier, a frontier model to ask (@agent/frontier-consult): training conditions on it. */
+  frontierAccess: boolean;
+  /** How much it was told it may ask, or null without access. */
+  frontierLevel: FrontierLevel | null;
   groups: string[];
   /** toolsDigest of the student's tools, which the example offers. */
   toolsDigest: string;
@@ -236,6 +240,9 @@ export interface RouterExample {
     conversationId: string;
     runId: string;
     studentModel: string;
+    /** The run had a frontier model to ask (@agent/frontier-consult), and how much it was told it may. */
+    frontierAccess: boolean;
+    frontierLevel: FrontierLevel | null;
     /** toolsDigest of the first request's student tools. */
     toolsDigest: string;
     outcome: string;
@@ -263,6 +270,8 @@ export interface TrajectoryTurn {
   overrides: Array<{ index: number; message: WireMessage }>;
   repaired: boolean;
   repairReasons: RepairReason[];
+  /** A successful tool in this step actually changed the site. Task-list bookkeeping does not count. */
+  changedSite?: true;
   /**
    * Whether this step's reply is trained: 0 for a step whose call failed (a mistake the next step recovered from) or
    * one a hindsight judge found wasted (applyVerdicts), which stays in the conversation as context; 1 otherwise.
@@ -287,12 +296,26 @@ export interface TrajectoryExample {
   turns: TrajectoryTurn[];
   meta: {
     v: typeof LEARNING_EXPORT_VERSION;
-    source: { file: string; firstLine: number; lastLine: number };
+    source: {
+      file: string;
+      firstLine: number;
+      lastLine: number;
+      /** The adviser's records, linked to the turn that asked. Never assistant targets. */
+      consultations?: { requestIndex: number; parentRequestIndex: number; toolCallId: string; requestLine: number; responseLine: number }[];
+    };
     conversationId: string;
     runId: string;
     studentModel: string;
     toolMode: string;
     focused: boolean;
+    /**
+     * Training conditions on the tool offer and budget. Most runs have neither.
+     */
+    frontierAccess: boolean;
+    frontierLevel: FrontierLevel | null;
+    frontierStandIn: TeacherEndpointId | null;
+    /** The real adviser, only when consulted. Its answer is a tool result and can never be a target. */
+    frontierModel?: typeof ASTRA;
     /** The open model that taught the run, and the mode that model is listed for on its host (null for one listed for none). */
     teacher: TeacherEndpointId | null;
     teacherMode: TeacherMode | null;
@@ -478,22 +501,67 @@ class SchemaCheck {
   }
 }
 
-/**
- * Validates every recording and exports the examples that pass, with a report of everything left out and why.
- * Records are read in each file's order; a run's later records (its outcome, an undo) decide its earlier requests.
- */
-export function exportTeacher(inputs: readonly LearningInput[], target: TeacherTarget = 'siteorigin'): ExportResult {
+type ExportRows = Omit<ExportResult, 'report'>;
+
+/** Parse one recording. Keep line findings separate until every file has been indexed. */
+function parseRecording(input: LearningInput) {
+  const p = { file: input.file, lines: 0, skippedFixer: 0, findings: [] as ExportFinding[], runs: new Map<string, Line[]>() };
+  const raw = typeof input.jsonl === 'string' ? input.jsonl.split('\n') : [...input.jsonl];
+  // A file ends with a newline: the empty text after it is no line.
+  if (raw.at(-1) === '') raw.pop();
+  p.lines = raw.length;
+  raw.forEach((text, i) => {
+    const no = i + 1;
+    if (!text.trim()) return;
+    let record: unknown;
+    try {
+      record = JSON.parse(text);
+    } catch {
+      p.findings.push({
+        code: 'unreadable_line',
+        scope: 'line',
+        file: input.file,
+        line: no,
+        message: 'The line is not JSON (cut off part way?).'
+      });
+      return;
+    }
+    if (!isObj(record) || typeof record.type !== 'string' || typeof record.conversationId !== 'string') {
+      p.findings.push({
+        code: 'unreadable_record',
+        scope: 'line',
+        file: input.file,
+        line: no,
+        message: 'The line is not a learning record.'
+      });
+      return;
+    }
+    const runId = str(record.runId);
+    if (!runId) {
+      // A header, or a code fix's lines, which belong to no chat run: a code fix's requests are only counted.
+      if (record.type === 'request' && record.call === 'fixer') p.skippedFixer++;
+      return;
+    }
+    const key = `${record.conversationId}\u0000${runId}`;
+    let run = p.runs.get(key);
+    if (!run) p.runs.set(key, (run = []));
+    run.push({ no, record: record as Rec });
+  });
+  return p;
+}
+
+type ParsedRecording = ReturnType<typeof parseRecording>;
+
+/** One shared validator and report. Only file names, run keys and counts survive from one recording to the next. */
+function teacherExporter(target: TeacherTarget) {
   const findings: ExportFinding[] = [];
-  const examples: StudentExample[] = [];
-  const routerExamples: RouterExample[] = [];
-  const trajectories: TrajectoryExample[] = [];
   const rejectedBy: ExportReport['rejectedBy'] = {};
   const repairedBy: ExportReport['repairedBy'] = {};
   const routerSkippedBy: ExportReport['routerSkippedBy'] = {};
   const trajectorySkippedBy: ExportReport['trajectorySkippedBy'] = {};
   const skipped = (by: Partial<Record<DatasetSkipReason, number>>, reason: DatasetSkipReason) => (by[reason] = (by[reason] ?? 0) + 1);
   const totals: ExportReport['totals'] = {
-    files: inputs.length,
+    files: 0,
     lines: 0,
     unreadableLines: 0,
     runs: 0,
@@ -510,67 +578,30 @@ export function exportTeacher(inputs: readonly LearningInput[], target: TeacherT
   };
   const schemas = new SchemaCheck();
 
-  // Every file's runs, keyed by conversation and run, in the order their first record appears.
-  const parsed = inputs.map((input) => ({ input, lines: 0, runs: new Map<string, Line[]>() }));
   const filesOfRun = new Map<string, Set<string>>();
-  for (const p of parsed) {
-    const raw = typeof p.input.jsonl === 'string' ? p.input.jsonl.split('\n') : [...p.input.jsonl];
-    // A file ends with a newline: the empty text after it is no line.
-    if (raw.at(-1) === '') raw.pop();
-    p.lines = raw.length;
-    totals.lines += raw.length;
-    raw.forEach((text, i) => {
-      const no = i + 1;
-      if (!text.trim()) return;
-      let record: unknown;
-      try {
-        record = JSON.parse(text);
-      } catch {
-        totals.unreadableLines++;
-        findings.push({
-          code: 'unreadable_line',
-          scope: 'line',
-          file: p.input.file,
-          line: no,
-          message: 'The line is not JSON (cut off part way?).'
-        });
-        return;
-      }
-      if (!isObj(record) || typeof record.type !== 'string' || typeof record.conversationId !== 'string') {
-        totals.unreadableLines++;
-        findings.push({
-          code: 'unreadable_record',
-          scope: 'line',
-          file: p.input.file,
-          line: no,
-          message: 'The line is not a learning record.'
-        });
-        return;
-      }
-      const runId = str(record.runId);
-      if (!runId) {
-        // A header, or a code fix's lines, which belong to no chat run: a code fix's requests are only counted.
-        if (record.type === 'request' && record.call === 'fixer') totals.skippedFixer++;
-        return;
-      }
-      const key = `${record.conversationId}\u0000${runId}`;
-      let run = p.runs.get(key);
-      if (!run) p.runs.set(key, (run = []));
-      run.push({ no, record: record as Rec });
-      let files = filesOfRun.get(key);
-      if (!filesOfRun.has(key)) filesOfRun.set(key, (files = new Set()));
-      files!.add(p.input.file);
-    });
-  }
-
   const fileStats: ExportReport['files'] = [];
-  for (const p of parsed) {
-    const stat = { file: p.input.file, lines: p.lines, teacherRequests: 0, exported: 0, rejected: 0 };
+  function index(p: ParsedRecording) {
+    totals.files++;
+    totals.lines += p.lines;
+    totals.skippedFixer += p.skippedFixer;
+    totals.unreadableLines += p.findings.length;
+    for (const item of p.findings) findings.push(item);
+    for (const key of p.runs.keys()) {
+      const files = filesOfRun.get(key) ?? new Set<string>();
+      files.add(p.file);
+      filesOfRun.set(key, files);
+    }
+  }
+  function convert(p: ParsedRecording): ExportRows {
+    const examples: StudentExample[] = [];
+    const routerExamples: RouterExample[] = [];
+    const trajectories: TrajectoryExample[] = [];
+    const stat = { file: p.file, lines: p.lines, teacherRequests: 0, exported: 0, rejected: 0 };
     fileStats.push(stat);
     for (const [key, lines] of p.runs) {
       let out: RunExport;
       try {
-        out = exportRun(p.input.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas, target);
+        out = exportRun(p.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas, target);
       } catch (e) {
         // One damaged run never stops the rest of the export.
         totals.runs++;
@@ -580,7 +611,7 @@ export function exportTeacher(inputs: readonly LearningInput[], target: TeacherT
         findings.push({
           code: 'unreadable_record',
           scope: 'run',
-          file: p.input.file,
+          file: p.file,
           line: lines[0].no,
           conversationId: lines[0].record.conversationId,
           runId: str(lines[0].record.runId),
@@ -615,14 +646,13 @@ export function exportTeacher(inputs: readonly LearningInput[], target: TeacherT
     totals.teacherRequests += stat.teacherRequests;
     totals.exported += stat.exported;
     totals.rejected += stat.rejected;
+
+    totals.routerExamples += routerExamples.length;
+    totals.trajectories += trajectories.length;
+    return { examples, routerExamples, trajectories };
   }
-  totals.routerExamples = routerExamples.length;
-  totals.trajectories = trajectories.length;
-  return {
-    examples,
-    routerExamples,
-    trajectories,
-    report: {
+  function report(): ExportReport {
+    return {
       v: LEARNING_EXPORT_VERSION,
       target,
       studentModel: studentModel(target),
@@ -633,8 +663,47 @@ export function exportTeacher(inputs: readonly LearningInput[], target: TeacherT
       trajectorySkippedBy,
       files: fileStats,
       findings
-    }
+    };
+  }
+  return { index, convert, report };
+}
+
+/** Validate every recording and export the examples that pass, with a report of everything left out and why. */
+export function exportTeacher(inputs: readonly LearningInput[], target: TeacherTarget = 'siteorigin'): ExportResult {
+  const exporter = teacherExporter(target);
+  const parsed = inputs.map(parseRecording);
+  parsed.forEach(exporter.index);
+  const parts = parsed.map(exporter.convert);
+  return {
+    examples: parts.flatMap((p) => p.examples),
+    routerExamples: parts.flatMap((p) => p.routerExamples),
+    trajectories: parts.flatMap((p) => p.trajectories),
+    report: exporter.report()
   };
+}
+
+/** First index every run, so even a duplicate in the last file vetoes a run in the first.
+ * Then export one unchanged recording at a time, releasing it before opening the next.
+ * The caller stages output until both passes have completed successfully. */
+export async function streamTeacher(
+  files: readonly string[],
+  target: TeacherTarget,
+  read: (file: string) => Promise<{ jsonl: LearningInput['jsonl']; digest: string }>,
+  write: (rows: ExportRows) => Promise<void>
+): Promise<ExportReport> {
+  const exporter = teacherExporter(target);
+  const digests = new Map<string, string>();
+  for (const file of files) {
+    const { jsonl, digest } = await read(file);
+    digests.set(file, digest);
+    exporter.index(parseRecording({ file, jsonl }));
+  }
+  for (const file of files) {
+    const { jsonl, digest } = await read(file);
+    if (digest !== digests.get(file)) throw new Error(file + ' changed during export. Run the export again once recording has stopped.');
+    await write(exporter.convert(parseRecording({ file, jsonl })));
+  }
+  return exporter.report();
 }
 
 interface RunExport {
@@ -684,6 +753,65 @@ export function briefsOf(kept: readonly { brief: string | null }[]): { brief?: s
   return { brief: seen.join('\n\nLater in the run, the brief read:\n') };
 }
 
+/** The frontier level a teacher block names, or null. */
+const levelOf = (teacher: Record<string, unknown>): FrontierLevel | null =>
+  FRONTIER_LEVELS.includes(teacher.frontierLevel as FrontierLevel) ? (teacher.frontierLevel as FrontierLevel) : null;
+
+/** Whether a consult_frontier result is an answer: the consultant was asked, and replied. */
+function consultAnswered(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as { ok?: unknown };
+    return parsed.ok === true;
+  } catch {
+    // A result too long to send whole is cut and no longer parses: only an answer is that long.
+    return !/^\s*\{\s*"ok"\s*:\s*false/.test(content);
+  }
+}
+
+/** The open model that answered a run's consultations in the frontier model's place, or null when it asked none. */
+function standInOf(consults: Line[]): TeacherEndpointId | null {
+  const standIn = consults.map((l) => l.record.standIn).find((e) => isApprovedEndpoint(e));
+  return standIn ? { host: standIn.host, model: standIn.model } : null;
+}
+
+/**
+ * Catch direct copies in text and inside tool arguments without hiding the work from the judge. Ignore
+ * passages the question or attached project already supplied. A short answer copied whole also counts.
+ * This is a backstop for literal overlap, not a measure of the usefulness or originality of an edit.
+ */
+export function frontierCopyCheck(answer: string, supplied: string) {
+  const words = (s: string) =>
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+  function* phrases(w: string[]) {
+    for (let i = 8; i <= w.length; i++) yield w.slice(i - 8, i).join(' ');
+  }
+  const sequence = words(answer);
+  const fragments = new Set(phrases(sequence));
+  const original = words(supplied);
+  for (const phrase of phrases(original)) fragments.delete(phrase);
+  const short = sequence.length < 8 && !original.join(' ').includes(sequence.join(' ')) ? sequence.join(' ') : '';
+  function matches(value: unknown): boolean {
+    if (typeof value === 'string') {
+      const w = words(value);
+      if (short && w.join(' ') === short) return true;
+      for (const phrase of phrases(w)) if (fragments.has(phrase)) return true;
+    } else if (value && typeof value === 'object') return Object.values(value).some(matches);
+    return false;
+  }
+  return (text: string, calls: ToolCall[]) =>
+    matches(text) ||
+    calls.some((call) => {
+      try {
+        return matches(JSON.parse(call.arguments));
+      } catch {
+        return false; // The normal invalid_tool_call check rejects malformed arguments.
+      }
+    });
+}
+
 function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck, target: TeacherTarget): RunExport {
   const first = lines[0].record;
   const conversationId = first.conversationId;
@@ -691,7 +819,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const findings: ExportFinding[] = [];
   const at = (line: number) => ({ file, line, conversationId, runId });
 
-  const requests = lines.filter((l) => l.record.type === 'request');
+  // A question the run asked the frontier model, or the open model standing in for it (@agent/frontier-consult), is no
+  // turn of the run's: its answer is the tool result the next turn reads. It is checked on its own (below).
+  const consults = lines.filter((l) => l.record.type === 'request' && l.record.call === 'frontier_consult');
+  const requests = lines.filter((l) => l.record.type === 'request' && l.record.call !== 'frontier_consult');
   const taught = (l: Line) => l.record.call !== 'fixer' && (isObj(l.record.teacher) || isObj(l.record.student));
   // A run with no teacher request (recorded without teacher mode, or a code fix's) is no training data: only counted.
   if (!requests.some(taught))
@@ -729,7 +860,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const untaught = requests.find((l) => {
     if (l.record.call === 'fixer') return false;
     const e = endpointOf(l);
-    if (!taught(l) || !isApprovedEndpoint(e) || !firstEndpoint) return true;
+    if (l.record.contextOnly || !taught(l) || !isApprovedEndpoint(e) || !firstEndpoint) return true;
     // The stamp must agree with where the request was sent: the teacher runs through the open-model adapter.
     const sentTo =
       l.record.provider === 'local' &&
@@ -743,6 +874,154 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       'unapproved_teacher',
       untaught.no,
       'Every request of the run must go to one open model that teaches (an OpenAI or Anthropic answer never trains a student).'
+    );
+  // Advisers are a separate role. An Astra response is only eligible as context for a verified tool
+  // call. It must never answer a teacher request or masquerade as the open stand-in.
+  const strayReply = lines.find(
+    ({ record: r }) =>
+      r.type === 'response' &&
+      r.call !== 'frontier_consult' &&
+      r.call !== 'fixer' &&
+      (r.contextOnly || r.provider === 'openai' || r.provider === 'anthropic')
+  );
+  if (strayReply) runFinding('unapproved_teacher', strayReply.no, 'The teacher must answer every editor turn.');
+  const usesAstra = consults.some((l) => l.record.provider === 'openai');
+  const byIndex = new Map(requests.filter(taught).map((l) => [num(l.record.requestIndex), l]));
+  const strayConsult = consults.find((l) => {
+    const standIn = l.record.standIn;
+    const parent = byIndex.get(num(l.record.parentRequestIndex));
+    const request = isObj(l.record.request) ? l.record.request : {};
+    const correctAdviser = usesAstra
+      ? l.record.provider === ASTRA.host &&
+        l.record.model === ASTRA.model &&
+        request.model === ASTRA.model &&
+        l.record.contextOnly === true &&
+        !standIn &&
+        request.once === true &&
+        // Pin each experiment to its exact system message. The framework-only control has no role.
+        (l.record.consultRole === 'adviser'
+          ? request.system === CONSULT_SYSTEM
+          : l.record.consultRole === undefined && request.system === 'This request is for a SvelteKit site built with Svelte 5.')
+      : isApprovedEndpoint(standIn) && l.record.provider === 'local' && l.record.model === standIn.model && request.model === standIn.model;
+    return (
+      !correctAdviser ||
+      !!l.record.teacher ||
+      !!l.record.student ||
+      !Array.isArray(request.tools) ||
+      request.tools.length > 0 ||
+      !Array.isArray(request.items) ||
+      request.items.length !== 1 ||
+      request.items[0]?.kind !== 'user' ||
+      typeof request.items[0].text !== 'string' ||
+      !request.items[0].text.trim() ||
+      request.items[0].images?.length ||
+      !str(l.record.toolCallId) ||
+      !parent ||
+      !isObj(parent.record.teacher) ||
+      parent.record.teacher.frontierAccess !== true
+    );
+  });
+  if (strayConsult)
+    runFinding(
+      'unapproved_teacher',
+      strayConsult.no,
+      'A consultation must go to the named adviser with no tools, from a request that offered consult_frontier. Only the teacher supplies targets.'
+    );
+  // Each consultation answers a consult_frontier call of the turn it names, and each answer a run read was recorded
+  // as a consultation: an answer with no record of where it came from (a record lost, or a recording edited) is no
+  // training data.
+  const askedBy = new Map<string, number>();
+  for (const l of lines)
+    if (l.record.type === 'response' && l.record.call === 'turn' && isObj(l.record.reply) && Array.isArray(l.record.reply.toolCalls))
+      for (const c of l.record.reply.toolCalls)
+        if (isCall(c) && c.name === 'consult_frontier') {
+          const index = num(l.record.requestIndex);
+          if (index !== undefined) askedBy.set(c.id, index);
+        }
+  const answered = new Map<string, Set<string>>();
+  for (const l of requests) {
+    const items = isObj(l.record.request) ? readItems(l.record.request.items) : null;
+    for (const it of items ?? []) {
+      if (it.kind !== 'tool_result' || !askedBy.has(it.callId) || !consultAnswered(it.content)) continue;
+      const seen = answered.get(it.callId) ?? new Set<string>();
+      seen.add(it.content);
+      answered.set(it.callId, seen);
+    }
+  }
+  // Tie each response to the exact consultation, not just an approved model with the same request number.
+  const responses = lines.filter((l) => l.record.type === 'response' && l.record.call === 'frontier_consult');
+  const consultations: NonNullable<TrajectoryExample['meta']['source']['consultations']> = [];
+  const advice: Array<{ line: number; copied: (reply: string, calls: ToolCall[]) => boolean }> = [];
+  const unmatched = consults.find(({ record: sent, no }) => {
+    const requestIndex = num(sent.requestIndex);
+    const parentRequestIndex = num(sent.parentRequestIndex);
+    const toolCallId = str(sent.toolCallId);
+    if (
+      !toolCallId ||
+      !requestIndex ||
+      !parentRequestIndex ||
+      askedBy.get(toolCallId) !== parentRequestIndex ||
+      byIndex.has(requestIndex) ||
+      consultations.some((c) => c.requestIndex === requestIndex || c.toolCallId === toolCallId)
+    )
+      return true;
+    const pair = responses.filter((l) => l.record.requestIndex === requestIndex);
+    if (pair.length !== 1 || pair[0].no <= no) return true;
+    const received = pair[0].record;
+    if (
+      received.toolCallId !== toolCallId ||
+      received.parentRequestIndex !== parentRequestIndex ||
+      received.provider !== sent.provider ||
+      received.consultRole !== sent.consultRole ||
+      received.attempt !== sent.attempt ||
+      !!received.teacher ||
+      !!received.student ||
+      (usesAstra
+        ? received.contextOnly !== true || !!received.standIn || received.provider !== ASTRA.host
+        : !isApprovedEndpoint(received.standIn) ||
+          !isApprovedEndpoint(sent.standIn) ||
+          received.standIn.host !== sent.standIn.host ||
+          received.standIn.model !== sent.standIn.model)
+    )
+      return true;
+    consultations.push({ requestIndex, parentRequestIndex, toolCallId, requestLine: no, responseLine: pair[0].no });
+    const seen = answered.get(toolCallId);
+    if (!seen) return false;
+    const reply = received.reply;
+    if (
+      !isObj(reply) ||
+      reply.type !== 'done' ||
+      reply.stopReason !== 'end' ||
+      !Array.isArray(reply.toolCalls) ||
+      reply.toolCalls.length ||
+      typeof reply.text !== 'string' ||
+      !reply.text.trim()
+    )
+      return true;
+    if (usesAstra && isObj(sent.request) && Array.isArray(sent.request.items)) {
+      advice.push({ line: pair[0].no, copied: frontierCopyCheck(reply.text, sent.request.items[0].text) });
+    }
+    // Serialize exactly as the tool did. This also handles long replies with quotes or line breaks:
+    // a truncated result holds a JSON prefix inside another JSON string, escaped twice.
+    for (const content of seen) {
+      const revision = num(resultContent({ content })?.revision);
+      if (revision === undefined || serializeResult({ ok: true, revision, answer: reply.text.trim() }, 'consult_frontier') !== content)
+        return true;
+    }
+    return false;
+  });
+  const unrecorded = [...answered.keys()].some((id) => !consultations.some((c) => c.toolCallId === id));
+  // One budget a run: the launch names it, so two in one recording is no run the app made.
+  const budgets = new Set(
+    requests.filter((l) => taught(l) && isObj(l.record.teacher)).map((l) => levelOf(l.record.teacher as Record<string, unknown>))
+  );
+  if (budgets.size > 1) runFinding('unapproved_teacher', lines[0].no, 'Every request of a run must have the same frontier budget.');
+  const budget = [...budgets][0];
+  if (unmatched || unrecorded || consults.length !== responses.length || consults.length > (budget ? MAX_CONSULTS[budget] : 0))
+    runFinding(
+      'unapproved_teacher',
+      unmatched?.no ?? lines[0].no,
+      'Every answer to consult_frontier must be recorded as a consultation of the call that asked it, and every consultation must answer such a call.'
     );
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
   const resultOf = (l: Line) => (isObj(l.record.message) && isObj(l.record.message.result) ? l.record.message.result : {});
@@ -778,16 +1057,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   // Edits that landed, with an end that lists no change: the run took them back itself (#2838, a kept file).
   // A to-do list batch is no site edit: one that put a note back as it was is mutated, and changes nothing. An
   // edit with no ops of its own (an external source synced) is.
-  const landed = results.find(
-    (l) =>
-      after(l) &&
-      l.record.mutated === true &&
-      !(
-        Array.isArray(l.record.ops) &&
-        l.record.ops.length > 0 &&
-        l.record.ops.every((o) => isObj(o) && typeof o.type === 'string' && o.type.startsWith('task.'))
-      )
-  );
+  const changedSite = (l: Line) =>
+    after(l) &&
+    l.record.mutated === true &&
+    !(
+      Array.isArray(l.record.ops) &&
+      l.record.ops.length > 0 &&
+      l.record.ops.every((o) => isObj(o) && typeof o.type === 'string' && o.type.startsWith('task.'))
+    );
+  const landed = results.find(changedSite);
   // Ended completed, an edit with ops of its own that left no change was put back too (a sync lists none, so is not).
   const edited = results.some(
     (l) =>
@@ -941,8 +1219,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       t.step !== null &&
       t.reasons.every((r) => r === 'model_error') &&
       exported.some((k) => k.line.no > t.line.no && k.step === t.step);
-    // A step whose only fault is a call that failed, with a trained step after it: the mistake and its recovery.
-    // Kept in the trajectory with no weight, so the student learns from what followed it and never from it.
+    // A failed call requires a later recovery. A copied passage is always context only, even in the last turn.
     const mistake = (t: Turn) =>
       !t.example &&
       !!t.reply &&
@@ -950,14 +1227,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       !!t.tools &&
       !!t.system &&
       t.reasons.length > 0 &&
-      t.reasons.every((r) => r === 'tool_error') &&
-      exported.some((k) => k.line.no > t.line.no);
+      t.reasons.every((r) => r === 'tool_error' || r === 'frontier_copy') &&
+      (!t.reasons.includes('tool_error') || exported.some((k) => k.line.no > t.line.no));
     if (out.runRejected || !exported.length || !turns.every((t) => t.example || retried(t) || mistake(t))) {
       out.routerSkip = out.trajectorySkip = 'unclean_run';
       return;
     }
     const kept = turns.filter((t) => t.example || mistake(t));
-    if (kept.length > exported.length) out.routerSkip = 'masked_turns';
+    if (kept[0].teacher.toolMode === 'welcome') out.routerSkip = 'welcome';
+    else if (kept.length > exported.length) out.routerSkip = 'masked_turns';
     else {
       const routed = routerExample(turns[0], kept);
       if (typeof routed === 'string') out.routerSkip = routed;
@@ -1072,6 +1350,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         conversationId,
         runId,
         studentModel: str(first.teacher.studentModel) ?? studentModel(target),
+        frontierAccess: first.teacher.frontierAccess === true,
+        frontierLevel: levelOf(first.teacher),
         toolsDigest: first.toolsDigest,
         outcome,
         steps: kept.length,
@@ -1139,6 +1419,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         overrides,
         repaired: meta.repaired,
         repairReasons: meta.repairReasons,
+        ...([...t.succeeded.values()].some(changedSite) ? { changedSite: true as const } : {}),
         lossWeight: t.example ? 1 : 0
       });
     }
@@ -1158,12 +1439,17 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       turns: steps,
       meta: {
         v: LEARNING_EXPORT_VERSION,
-        source: { file, firstLine: kept[0].line.no, lastLine: last.line.no },
+        source: { file, firstLine: kept[0].line.no, lastLine: last.line.no, ...(consultations.length ? { consultations } : {}) },
         conversationId,
         runId,
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
+        // The budget and the actual source of the advice are separate from the teacher.
+        frontierAccess: kept.some((t) => t.teacher.frontierAccess === true),
+        frontierLevel: kept.map((t) => levelOf(t.teacher)).find((l) => l !== null) ?? null,
+        frontierStandIn: standInOf(consults),
+        ...(usesAstra ? { frontierModel: ASTRA } : {}),
         // The open model that taught, and the mode its model is listed for: a strong model's runs and a fast one's apart.
         teacher: isApprovedEndpoint(kept[0].teacher.endpoint)
           ? { host: kept[0].teacher.endpoint.host, model: kept[0].teacher.endpoint.model }
@@ -1221,6 +1507,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       !items ||
       !sent ||
       !tools ||
+      typeof teacher.frontierAccess !== 'boolean' ||
+      // The flag says what the request offered: consult_frontier, to both models, and only to the hosted student.
+      teacher.frontierAccess !== tools.some((t) => t.name === 'consult_frontier') ||
+      teacher.frontierAccess !== sent.some((t) => t.name === 'consult_frontier') ||
+      (teacher.frontierAccess && target !== 'siteorigin') ||
+      // The level is the one the student's own system message told it, and only with access.
+      (teacher.frontierAccess ? !FRONTIER_LEVELS.includes(teacher.frontierLevel as FrontierLevel) : teacher.frontierLevel !== null) ||
+      teacher.frontierLevel !== frontierLevelOf(studentSystem ?? '') ||
       !validGroupTools(teacher) ||
       !PROVENANCE.every((k) => Array.isArray(teacher[k]) && teacher[k].every((g) => typeof g === 'string'))
     )
@@ -1255,6 +1549,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     turn.errored = !!response && isObj(response.record.error);
     if (reply) turn.reply = { text: replyText, calls };
     if (reply && response) {
+      if (advice.some((a) => a.line < req.no && a.copied(replyText, calls)))
+        reject('frontier_copy', response.no, 'An editor reply reproduced frontier advice. It is context only.');
       if (!Array.isArray(reply.toolCalls) || calls.length !== reply.toolCalls.length)
         reject('invalid_tool_call', response.no, "The reply's tool calls are not a list of calls with an ID, name and arguments.");
       if (stopReason === 'max_tokens') reject('truncated_reply', response.no, 'The reply was cut off at its output cap.');
@@ -1373,11 +1669,13 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       repairReasons.push('after_compile_error');
     if (nudgesIn(items, req.no).length) repairReasons.push('app_nudge');
 
+    const messages = wireMessages(studentSystem, [...items, { kind: 'assistant', text: replyText, toolCalls: calls }], target);
     return {
-      messages: wireMessages(studentSystem, [...items, { kind: 'assistant', text: replyText, toolCalls: calls }], target),
+      messages,
       tools: wireTools(tools, target),
       meta: {
         v: LEARNING_EXPORT_VERSION,
+        targetMessageIndex: messages.length - 1,
         source: { file, requestLine: req.no, responseLine: response.no },
         conversationId,
         runId,
@@ -1391,6 +1689,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         target,
         toolMode: str(teacher.toolMode) ?? '',
         focused: teacher.focused === true,
+        frontierAccess: teacher.frontierAccess === true,
+        frontierLevel: levelOf(teacher),
         groups: strings(teacher.groups),
         toolsDigest: str(student.toolsDigest) ?? '',
         teacherToolsDigest: str(teacher.toolsDigest) ?? '',
@@ -1527,6 +1827,14 @@ export interface VerdictSummary {
   withoutTrajectory: number;
 }
 
+/** Why a candidate run is absent from the training files, using the export's effective verdict. */
+export interface VerdictExclusion {
+  conversationId: string;
+  runId: string;
+  reason: 'unjudged' | 'stale' | 'rerun' | 'drop' | 'no_trajectory';
+  detail: string;
+}
+
 /** A run to teach again: its request and the hint for the teacher's next attempt (TEACHER_ENV.note). */
 export interface RerunRequest {
   runId: string;
@@ -1541,15 +1849,25 @@ export interface RerunRequest {
  * those steps. Every run not judged, judged on another export of it, or not kept is left out.
  */
 export function applyVerdicts(
-  result: ExportResult,
+  result: ExportRows,
   verdicts: readonly VerdictRecord[]
-): Pick<ExportResult, 'examples' | 'routerExamples' | 'trajectories'> & { summary: VerdictSummary; reruns: RerunRequest[] } {
+): Pick<ExportResult, 'examples' | 'routerExamples' | 'trajectories'> & {
+  summary: VerdictSummary;
+  reruns: RerunRequest[];
+  exclusions: VerdictExclusion[];
+} {
   // A run is its conversation's: the same run ID in two recordings is two runs.
   const key = (m: { conversationId: string; runId: string }) => `${m.conversationId}\u0000${m.runId}`;
   const byRun = new Map<string, VerdictRecord[]>();
   for (const v of verdicts) byRun.set(key(v), [...(byRun.get(key(v)) ?? []), v]);
   const summary: VerdictSummary = { runs: 0, kept: 0, rerun: 0, dropped: 0, unjudged: 0, stale: 0, maskedSteps: 0, withoutTrajectory: 0 };
   const reruns: RerunRequest[] = [];
+  const exclusions: VerdictExclusion[] = [];
+  const exclude = (
+    { conversationId, runId }: Pick<VerdictExclusion, 'conversationId' | 'runId'>,
+    reason: VerdictExclusion['reason'],
+    detail: string
+  ) => exclusions.push({ conversationId, runId, reason, detail });
   const trajectories: TrajectoryExample[] = [];
   /** The requests of each kept run that are trained, by run. */
   const trained = new Map<string, Set<number>>();
@@ -1559,27 +1877,23 @@ export function applyVerdicts(
     const all = byRun.get(key(t.meta));
     if (!all) {
       summary.unjudged++;
+      exclude(t.meta, 'unjudged', 'No verdict yet.');
       continue;
     }
     // The latest verdict on this very trajectory, under this rubric, whose answer reads as the judge's reply does: the
     // run is decided again from that answer and the checks made in code, never from the file's decision as written.
-    const digest = trajectoryDigest(t);
-    const answer = (r: VerdictRecord) =>
-      parseVerdict(
-        JSON.stringify({ verdict: r.model?.verdict, issues: r.model?.issues, wasted_steps: r.model?.wastedSteps, hint: r.model?.hint }),
-        t.turns.length
-      );
-    // Only an approved open model's verdict counts: no other model selects training data.
-    const v = all.findLast(
-      (r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest && isApprovedEndpoint(r.judge, 'judge') && !('error' in answer(r))
-    );
-    const model = v ? answer(v) : null;
-    if (!model || 'error' in model) {
+    const model = latestVerdict(t, all)?.consensus;
+    if (!model) {
       summary.stale++;
+      exclude(t.meta, 'stale', 'No valid pair of reviews for this trajectory and rubric from an approved judge.');
       continue;
     }
     const decided = combineVerdict(t, model, codedChecks(t));
     if (decided.final !== 'keep') {
+      const issues = model.issues.map((i) => `${i.code}: ${i.note}`);
+      if (decided.hint) issues.push(decided.hint);
+      if (decided.final === 'drop' && model.verdict === 'keep') issues.push('All trainable steps were marked wasted.');
+      exclude(t.meta, decided.final, issues.join(' ') || 'The judge gave no explanation.');
       if (decided.final === 'rerun') {
         summary.rerun++;
         reruns.push({ runId: t.meta.runId, conversationId: t.meta.conversationId, request: runRequest(t), hint: decided.hint });
@@ -1596,12 +1910,15 @@ export function applyVerdicts(
     trajectories.push({ ...t, turns, meta: { ...t.meta, masked: turns.filter((s) => s.lossWeight === 0).length } });
   }
   const judged = new Set(result.trajectories.map((t) => key(t.meta)));
-  summary.withoutTrajectory = new Set(result.examples.map((e) => key(e.meta)).filter((id) => !judged.has(id))).size;
+  const missing = new Map(result.examples.filter((e) => !judged.has(key(e.meta))).map((e) => [key(e.meta), e.meta]));
+  summary.withoutTrajectory = missing.size;
+  for (const meta of missing.values()) exclude(meta, 'no_trajectory', 'No complete trajectory to judge. See the recording findings.');
   return {
     examples: result.examples.filter((e) => trained.get(key(e.meta))?.has(e.meta.requestIndex)),
     routerExamples: result.routerExamples.filter((r) => trained.has(key(r.meta)) && !masked.has(key(r.meta))),
     trajectories,
     summary,
+    exclusions,
     reruns
   };
 }

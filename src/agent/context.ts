@@ -1599,6 +1599,12 @@ export function componentDetail(def: ComponentDefinition) {
     kind: def.kind,
     owner: def.owner,
     properties: propSchemaSummary(def.properties),
+    ...(def.kind === 'code'
+      ? {
+          styleLimit:
+            'Use only the listed part IDs for placement styles. A property may have no part. Nested text can override inherited styles.'
+        }
+      : {}),
     parts: Object.fromEntries(
       Object.entries(def.parts).map(([k, p]) => {
         const list = repeatedPartList(def, k);
@@ -1904,6 +1910,15 @@ export function selectionAbridged(state: ProjectState, target: { owner: OwnerRef
 /** A field read whole, a part at a time: the most characters (as they are escaped in a tool result) in one part. */
 const FIELD_PART_CHARS = 8000;
 
+/** A page owns sections directly. Guessing a DOM root repeatedly cannot find a style target. */
+export function missingNodeMessage(tree: NodeTree, owner: OwnerRef, nodeId: string): string {
+  const missing = `No node "${nodeId}".`;
+  if (owner.kind !== 'page') return missing;
+  const roots = tree.rootIds.slice(0, 8);
+  const sections = roots.length ? `Section IDs include ${roots.join(', ')}.` : 'This page has no sections yet.';
+  return `${missing} There is no editable page or body node. ${sections} Use read_page without nodeId to find the page's elements. Style sections individually. Site tokens affect other pages too.`;
+}
+
 export interface FieldRef {
   owner: OwnerRef;
   nodeId: string;
@@ -1930,7 +1945,7 @@ export function readField(
     return { ok: false, message: (e as Error).message };
   }
   const node = Object.hasOwn(tree.nodes, ref.nodeId) ? tree.nodes[ref.nodeId] : undefined;
-  if (!node) return { ok: false, message: `No node "${ref.nodeId}".` };
+  if (!node) return { ok: false, message: missingNodeMessage(tree, ref.owner, ref.nodeId) };
   let value: unknown;
   let schema: PropSchema | undefined;
   if (node.kind === 'instance') {

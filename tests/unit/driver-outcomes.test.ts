@@ -383,6 +383,79 @@ describe('the project on disk', () => {
     });
   });
 
+  it('includes bounded section headings in reading order for a teacher project summary', async () => {
+    const dir = project();
+    write(dir, 'siteorigin/pages/about.json', {
+      id: 'about',
+      title: 'About',
+      route: '/about/',
+      rootIds: ['b', 'a', 'unresolved'],
+      nodes: {
+        a: { kind: 'instance', definitionId: 'feature', props: { heading: 'a'.repeat(600) } },
+        b: { kind: 'instance', definitionId: 'intro', props: { heading: 'Our story', text: 'other content' } }
+      }
+    });
+    const docs = await readProjectDocs(dir, { sections: true });
+    expect(docs.pages[0].sections).toEqual([{ id: 'n1', definitionId: null, heading: 'Rooms that work beautifully' }]);
+    expect(docs.pages[1].sections).toEqual([
+      { id: 'b', definitionId: 'intro', heading: 'Our story' },
+      { id: 'a', definitionId: 'feature', heading: 'a'.repeat(200) + '…' },
+      { id: 'unresolved', definitionId: null, heading: null }
+    ]);
+  });
+
+  it('captures the saved menu, layout choices, list counts and collection structure for a teacher without exposing unrelated values', async () => {
+    const dir = project();
+    expect(await readProjectDocs(dir, { sections: true })).toMatchObject({ collections: [], collectionsComplete: true });
+    const menu = {
+      rootIds: ['nav'],
+      nodes: {
+        nav: {
+          props: {
+            links: [
+              { label: 'Our work', link: { type: 'page', target: 'work' } },
+              { label: 'Contact', link: { type: 'url', target: 'https://private.invalid' } }
+            ]
+          }
+        }
+      }
+    };
+    write(dir, 'siteorigin/site.json', { homePageId: 'home', shell: { header: menu } });
+    write(dir, 'siteorigin/pages/work.json', {
+      id: 'work',
+      rootIds: ['stats'],
+      route: '/work/',
+      nodes: {
+        stats: { definitionId: 'proj.stats', variants: { layout: 'stacked', tone: { $prop: 'tone' } }, props: { items: ['one', 'two'] } }
+      }
+    });
+    write(dir, 'siteorigin/collections/ideas/collection.json', {
+      id: 'ideas',
+      name: 'Ideas',
+      route: '/ideas/',
+      fields: { city: { type: 'text' } },
+      template: { rootIds: ['a', 'b'] },
+      archiveTemplate: { rootIds: ['list'] }
+    });
+    const info = await readProjectDocs(dir, { sections: true });
+    expect(info.headerLinks).toEqual([
+      { label: 'Our work', type: 'page', target: 'work' },
+      { label: 'Contact', type: 'url' }
+    ]);
+    expect(info.pages.find((p) => p.id === 'work')?.sections?.[0]).toMatchObject({ variants: { layout: 'stacked' }, itemCount: 2 });
+    expect(info.collections).toEqual([
+      { id: 'ideas', name: 'Ideas', route: '/ideas/', fields: ['city'], entrySections: 2, archiveSections: 1 }
+    ]);
+    expect(info.collectionsComplete).toBe(true);
+    expect(JSON.stringify(info)).not.toContain('private.invalid');
+    const ordinary = await readProjectDocs(dir);
+    expect(ordinary.headerLinks).toBeUndefined();
+    expect(ordinary.collections).toBeUndefined();
+    expect(ordinary.pages[0].sections).toBeUndefined();
+    write(dir, 'siteorigin/collections/bad/collection.json', 'bad');
+    expect((await readProjectDocs(dir, { sections: true })).collectionsComplete).toBe(false);
+  });
+
   it('finds text in the documents with the file and JSON path it is at', async () => {
     const docs = await readProjectDocs(project(), { find: 'work beautifully' });
     expect(docs.find).toEqual({

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { newId } from '@shared/ids';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
+import { customizeServices } from '../driver/custom-fixture.ts';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
@@ -384,6 +385,130 @@ describe('search_components finds project components (#172)', () => {
     expect(names('pricing comparison', 1)).toHaveLength(1);
     expect(names('photo')).toEqual(['Team member']);
     expect(names('zzz')).toEqual([]);
+  });
+
+  it('prefers an in-use project design to the identically named theme hit and reads its exact placement', async () => {
+    let s = createStarterState('business', 'Fixture Custom', false);
+    // An unused component on the shelf with the same name would win a per-source limit of one.
+    s = applyOperations(s, [{ type: 'component.create', name: 'Services grid' }]).state;
+    await customizeServices(
+      async () => s,
+      async (ops) => {
+        s = applyOperations(s, ops).state;
+      }
+    );
+    let consulted = false;
+    const host = { state: () => s, revision: () => 3, consultFrontier: vi.fn(), firstConsultAvailable: () => !consulted } as never;
+    const home = s.pages[s.site.homePageId];
+    const placed = home.nodes[home.rootIds[2]] as InstanceNode;
+    const found = await executeTool('search_components', JSON.stringify({ query: 'services grid', limit: 1 }), host, 'find');
+    expect(found.content).toMatchObject({
+      results: [
+        {
+          projectComponent: true,
+          definitionId: placed.definitionId,
+          placement: placed.id,
+          styled: true,
+          usedOn: { kind: 'page', id: home.id }
+        }
+      ]
+    });
+    // A catalogue ID and a project definition ID do not address the same design.
+    const mistaken = await executeTool(
+      'read_component',
+      JSON.stringify({ componentId: placed.definitionId, placement: placed.id, structure: true }),
+      host,
+      'wrong-key'
+    );
+    expect(mistaken.ok).toBe(false);
+    expect(mistaken.content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('definitionId "' + placed.definitionId + '"') }
+    });
+    const read = await executeTool(
+      'read_component',
+      JSON.stringify({ definitionId: placed.definitionId, placement: placed.id, structure: true }),
+      host,
+      'ref'
+    );
+    expect(read.content).toMatchObject({
+      structure: { placement: { nodeId: placed.id, styleOverrides: { root: { base: { paddingBlock: '3.25rem' } } } } }
+    });
+    expect(read.content).toMatchObject({
+      referenceFiles: [
+        'siteorigin/tokens.json',
+        'siteorigin/pages/' + home.id + '.json',
+        'siteorigin/components/' + placed.definitionId + '/component.json'
+      ]
+    });
+    expect(read.content).toMatchObject({
+      designAdvice: expect.stringMatching(/new reusable component.*consult_frontier.*referenceFiles.*before.*build/i)
+    });
+    expect(JSON.stringify(read.content)).toMatch(/skip.*edits.*specified design/i);
+    consulted = true;
+    const followUp = await executeTool(
+      'read_component',
+      JSON.stringify({ definitionId: placed.definitionId, placement: placed.id, structure: true }),
+      host,
+      'again'
+    );
+    expect(followUp.content).not.toHaveProperty('designAdvice');
+    expect(followUp.content).toHaveProperty('referenceFiles');
+    const other = await executeTool(
+      'read_component',
+      JSON.stringify({ componentId: 'features.grid', placement: placed.id, structure: true }),
+      host,
+      'theme-placement'
+    );
+    expect(other.ok).toBe(false);
+    expect(other.content).toMatchObject({ error: { message: expect.stringContaining('definitionId "' + placed.definitionId + '"') } });
+    expect(JSON.stringify(other.content)).not.toContain('Services grid, not Services grid');
+    expect(JSON.stringify(read.content)).toContain('"radius":"27px"');
+    expect(JSON.stringify(read.content)).toContain('"tone":"muted"');
+    // Editing a layout must never offer placements from the pages behind it.
+    const limited = await executeTool(
+      'search_components',
+      JSON.stringify({ query: 'services grid' }),
+      { ...(host as object), layoutLimit: () => ({ owner: { kind: 'template', id: 'journal' } }) } as never,
+      'limit'
+    );
+    expect(JSON.stringify(limited.content)).not.toContain(placed.id);
+    // A node ID duplicated in a second tree cannot be resolved by read_component alone.
+    const about = s.pages[s.site.pageOrder[1]];
+    about.nodes[placed.id] = structuredClone(placed);
+    about.rootIds.push(placed.id);
+    const ambiguous = await executeTool('search_components', JSON.stringify({ query: 'services grid' }), host, 'ambiguous');
+    expect(JSON.stringify(ambiguous.content)).not.toContain(placed.id);
+  });
+
+  it('distinguishes catalogue-only designs from attachable files and tells the builder to use componentId', async () => {
+    const s = createStarterState('business', 'Studio', false);
+    const host = { state: () => s, revision: () => 1, consultFrontier: vi.fn() } as never;
+    const args = JSON.stringify({ componentId: 'pricing.plans', structure: true });
+    const read = await executeTool('read_component', args, host, 'ref');
+    expect(read.content).toMatchObject({ catalogueOnly: expect.stringMatching(/componentId.*pricing.plans.*no project file/i) });
+    expect(read.content).not.toHaveProperty('referenceFiles');
+    const alone = await executeTool(
+      'read_component',
+      JSON.stringify({ componentId: 'stats.row', structure: true }),
+      { state: () => s, revision: () => 1 } as never,
+      'read'
+    );
+    expect(alone.content).not.toHaveProperty('referenceFiles');
+    expect(alone.content).not.toHaveProperty('designAdvice');
+    expect(alone.content).not.toHaveProperty('catalogueOnly');
+  });
+
+  it('ranks a placed theme section before equal unused hits even at limit one, keeping stronger matches first', async () => {
+    const s = createStarterState('business', 'Studio', false);
+    const host = { state: () => s, revision: () => 1 } as never;
+    const search = async (query: string) =>
+      (await executeTool('search_components', JSON.stringify({ query, limit: 1 }), host, 'find')).content;
+    const home = s.pages[s.site.homePageId];
+    expect(await search('statistics')).toMatchObject({
+      results: [{ componentId: 'stats.row', placement: home.rootIds[4], usedOn: { kind: 'page', id: home.id } }]
+    });
+    expect(await search('pricing table')).toMatchObject({ results: [{ name: expect.stringMatching(/pricing/i) }] });
+    expect(await search('no-such-component')).toEqual({ ok: true, revision: 1, results: [] });
   });
 
   it('returns one list within the limit, theme and project components ranked together', async () => {

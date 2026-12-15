@@ -430,7 +430,11 @@ describe('validate_project preview profile (#756)', () => {
     const { ok, content } = await validate({ profile: 'preview' });
     expect(ok).toBe(true);
     expect(calls.inspected).toEqual([['pg_vcontact', 390]]);
-    expect(content.preview).toMatchObject({ viewport: 'phone', width: 390 });
+    expect(content.preview).toMatchObject({
+      viewport: 'phone',
+      width: 390,
+      coverage: expect.stringMatching(/geometry.*inspect_layout.*contrast/)
+    });
     const page = content.preview!.pages[0];
     expect(page).toMatchObject({ pageId: 'pg_vcontact', ok: true, previewRevision: 7, runtimeErrors: ['TypeError: x is undefined'] });
     // Geometry only: the missing alt text is the schema's and inspect_layout's.
