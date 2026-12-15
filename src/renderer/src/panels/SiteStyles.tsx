@@ -1316,15 +1316,15 @@ function StyleVariations({
 /**
  * A look's own background and text color, as the CSS variables its row is painted with; the editor's where it sets
  * none. A scheme of the author's own may pair a text color with a background it can't be read on: its row's name and
- * menu then take whichever plain ink reads best there, while its swatches still show the colors it has.
+ * menu then take the first plain ink that reads there, while its swatches still show the colors it has.
  */
 function lookPaint(paint: StyleColors): React.CSSProperties {
   const bg = paint.background && parseColor(paint.background);
   const ink = paint.text && parseColor(paint.text);
   let text = paint.text;
   if (bg && ink && contrastBetween(ink, bg) < TEXT_CONTRAST) {
-    const readable = (c: string) => contrastBetween(parseColor(c)!, bg);
-    text = [...READABLE_TEXT_COLORS].sort((a, b) => readable(b) - readable(a))[0];
+    // In the order the palette prefers them (white, the site's ink, black), as a brand's text color is chosen.
+    text = READABLE_TEXT_COLORS.find((c) => contrastBetween(parseColor(c)!, bg) >= TEXT_CONTRAST) ?? '#000000';
   }
   return { '--look-bg': paint.background, '--look-ink': text } as React.CSSProperties;
 }
