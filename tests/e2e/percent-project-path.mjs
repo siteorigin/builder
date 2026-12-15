@@ -77,6 +77,22 @@ try {
   const result = await second.win.evaluate(() => window.builder.project.exportStatic());
   assert.equal(result.ok, true, result.message);
   assert.ok(readFileSync(join(result.path, 'index.html'), 'utf8').includes(heading), 'exported the page that was previewed');
+
+  step('check a Node.js export even when Windows cannot start a worker in the temporary folder');
+  const deep = join(temp, 'Client projects/Website drafts/'.repeat(10), 'Scratch');
+  mkdirSync(deep, { recursive: true });
+  await second.app.evaluate((_, dir) => {
+    process.env.TEMP = process.env.TMP = process.env.TMPDIR = dir;
+  }, deep);
+  const changed = await second.win.evaluate(() =>
+    window.builder.project.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })
+  );
+  assert.equal(changed.ok, true, changed.error?.message);
+  await answerChoosers(second.app, [{ dialog: 'open', selection: 'folder', paths: [out] }]);
+  const server = await second.win.evaluate(() => window.builder.project.exportStatic());
+  assert.equal(server.ok, true, server.message);
+  assert.match(server.message, /Node\.js server/);
+  assert.ok(readFileSync(join(server.path, 'prerendered/index.html'), 'utf8').includes(heading));
   assert.deepEqual(second.errors, []);
 } finally {
   await second.app.close();

@@ -1653,7 +1653,7 @@ export class ExportCoordinator {
         const base = built.basePath ?? '';
         let served: ServedBuild;
         try {
-          served = await this.serveBuild(site, base, built.nodeServer === true, job.signal);
+          served = await this.serveBuild(staging, site, base, built.nodeServer === true, job.signal);
         } catch {
           return gone() ? closed() : { ok: false, message: 'The review build could not be served to be captured.' };
         }
@@ -3119,7 +3119,7 @@ export class ExportCoordinator {
     let browserCheck: ExportBrowserCheck | undefined;
     const openPages = async () => {
       const opened = await timed('export.verify.browser', () =>
-        this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey, pagesGuarded)
+        this.openBuiltPages(s, staging, out, live, node, job, unavailable, sessionKey, pagesGuarded)
       )();
       const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length
         ? {
@@ -3505,6 +3505,7 @@ export class ExportCoordinator {
    */
   private async openBuiltPages(
     s: ProjectSession,
+    staging: string,
     out: string,
     live: ProjectState,
     node = false,
@@ -3535,7 +3536,7 @@ export class ExportCoordinator {
     let served: ServedBuild | undefined;
     try {
       try {
-        served = await this.serveBuild(out, basePath(live), node, job.signal);
+        served = await this.serveBuild(staging, out, basePath(live), node, job.signal);
       } catch (e) {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
@@ -3849,14 +3850,16 @@ export class ExportCoordinator {
    * folder (StaticPreviews), a Node.js server by starting it (serveBuiltServer), so its API endpoints answer as they
    * will where it is published.
    */
-  private async serveBuild(out: string, base: string, node: boolean, signal?: AbortSignal): Promise<ServedBuild> {
+  private async serveBuild(staging: string, out: string, base: string, node: boolean, signal?: AbortSignal): Promise<ServedBuild> {
     if (!node) {
       const url = await this.previews.serve(out, base);
       return { url, stop: async () => this.previews.stop(url) };
     }
     // The server runs in a folder of its own: whatever its endpoints write where they run (a visit counter's database,
     // say) lands there, never in the build that is delivered. Removed once the server has gone.
-    const cwd = await fs.mkdtemp(join(tmpdir(), 'siteorigin-check-'));
+    // The system temporary folder can be too long for Windows to start the worker in. With mkdtemp's six
+    // extra characters this path is as short as the staging folder's "project" subfolder, where the build ran.
+    const cwd = await fs.mkdtemp(join(staging, 's'));
     const drop = () => fs.rm(cwd, { recursive: true, force: true }).catch(() => undefined);
     let server: Awaited<ReturnType<typeof serveBuiltServer>>;
     try {
