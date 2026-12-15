@@ -1049,6 +1049,9 @@ export class ProjectSession extends EventEmitter {
     // would have been had it been the first to ask.
     this.siteIcons.retry((await this.siteIcons.input(this.dir, this.state)).key);
     await this.ensureLocalDirs();
+    // Record the empty History before the manifest makes the project openable. Otherwise reopening before the first
+    // edit looks like a missing list, and Free up space has to keep even images imported and removed after reopening.
+    await this.installHistory(this.history);
     const writing = perf.span('session.create.writeDocs');
     await this.writeAllDocs();
     writing();

@@ -128,6 +128,19 @@ const write = (dir: string, rel: string, content: string | Buffer) => {
 };
 
 describe('project storage', () => {
+  it('frees all sizes of an image after reopening a new site before its first edit', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    const again = await reopen(dir);
+    expect(labels(again)).toEqual([]);
+    const { asset, files } = image(dir, 'photo', '1a2b3c4d');
+    await add(again, [asset], 'Import image');
+    await remove(again, [asset], 'Remove image');
+    const plan = (await again.storageInfo()).reclaim!;
+    expect(await again.reclaimStorage(plan.key)).toMatchObject({ ok: true, freed: plan.historyBytes + 3000 });
+    for (const file of files) expect(has(dir, file)).toBe(false);
+  });
+
   it('counts removed images as kept for Undo, across a reopen, and as media again once undone', async () => {
     const { dir, s } = await make();
     const { asset } = image(dir, 'photo', '1a2b3c4d');
