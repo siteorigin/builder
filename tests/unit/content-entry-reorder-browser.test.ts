@@ -212,7 +212,10 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
   });
 
   it('moves to first over the whole collection while a find shows only some, with no up or down', async () => {
-    await mount(blog());
+    // Six, so the list offers its find.
+    await mount(
+      run(blog(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_six', title: 'Six', publishedAt: '2025-12-01', draft: false })
+    );
     await so('setSort', 'order');
     await page.getByRole('textbox', { name: /^Find a post/ }).fill('Four');
     await expect.poll(shown).toEqual(['en_four']);
@@ -221,7 +224,7 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
     await menu.getByRole('menuitem', { name: /^Move to first/ }).click();
     await expect
       .poll(async () => (await project()).collections.posts.settings.entryOrder)
-      .toEqual(['en_four', 'en_one', 'en_two', 'en_three', 'en_five']);
+      .toEqual(['en_four', 'en_one', 'en_two', 'en_three', 'en_five', 'en_six']);
   });
 
   it('puts the collection back in date order from its options, offered only once it has an order of its own', async () => {
