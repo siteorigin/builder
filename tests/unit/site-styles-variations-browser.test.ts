@@ -1,7 +1,8 @@
 /**
  * Site styles' style variations in a real browser (#4064): the look the site's values match is marked as Font pairings
  * mark theirs, the theme's own look is offered beside the variations, and a variation's own values are not counted as
- * the author's changes.
+ * the author's changes. Each look is a row that samples it (#6723): "Aa" in its heading font, on its own background,
+ * beside its colors, one height whatever its state.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -160,6 +161,74 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     expect(await pressed()).toEqual(['Foundation default']);
   });
 
+  /** A row's box, its sample's, and the computed paint and font of its parts. */
+  const rowOf = (name: string | RegExp) =>
+    group()
+      .getByRole('button', { name })
+      .evaluate((row) => {
+        type Box = { top: number; bottom: number; height: number; width: number };
+        type El = { getBoundingClientRect(): Box; querySelector(s: string): El | null };
+        const view = (row as unknown as { ownerDocument: { defaultView: { getComputedStyle(e: unknown): Record<string, string> } } })
+          .ownerDocument.defaultView;
+        const el = row as unknown as El;
+        const box = (e: El | null) => {
+          const r = e!.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, height: r.height, width: r.width };
+        };
+        return {
+          row: box(el),
+          sample: box(el.querySelector('.ss-variation-sample')),
+          dots: box(el.querySelector('.ss-variation-dots')),
+          background: view.getComputedStyle(el).backgroundColor,
+          ink: view.getComputedStyle(el.querySelector('.ss-variation-name')).color,
+          font: view.getComputedStyle(el.querySelector('.ss-variation-aa')).fontFamily
+        };
+      });
+
+  it('shows each look as a row on its own background, with "Aa" in its heading font beside its colors', async () => {
+    await call('mount', created());
+    await expect.poll(pressed).toEqual(['Foundation default']);
+    const theme = listThemes().find((t) => t.id === 'foundation')!;
+    const night = await rowOf(/^Night/);
+    // Night reads as dark: its own background, in its own text color.
+    expect(night.background).toBe('rgb(17, 22, 20)');
+    expect(night.ink).toBe('rgb(236, 235, 229)');
+    expect(night.font).toMatch(/^"?Fraunces Variable/);
+    // Monochrome's "Aa" is sans-serif, Harbour's in Lora.
+    expect((await rowOf(/^Monochrome/)).font).toMatch(/^"?Inter Variable.*sans-serif$/);
+    expect((await rowOf(/^Harbour/)).font).toMatch(/^"?Lora Variable/);
+    // Every row is one height, with its content centred: as much room above it as below.
+    const rows = await Promise.all(
+      ['Foundation default', ...theme.styleVariations!.map((v) => v.name)].map((n) => rowOf(new RegExp(`^${n}`)))
+    );
+    expect(new Set(rows.map((r) => Math.round(r.row.height)))).toEqual(new Set([48]));
+    for (const r of rows) {
+      expect(r.sample.top - r.row.top).toBeCloseTo(r.row.bottom - r.sample.bottom, 0);
+      expect(Math.round(r.dots.width)).toBe(52);
+    }
+    // The space between rows is narrower than the gap above Brand color, and the heading sits nearer its rows than the
+    // theme card above it.
+    const gaps = await page.evaluate(() => {
+      const top = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const rows = [...document.querySelectorAll('.ss-variation')].map((r) => r.getBoundingClientRect());
+      const head = top('.ss-variations-head');
+      const card = top('.ss-intro > :first-child');
+      const intro = top('.ss-intro');
+      const body = top('.ss-intro + .ss-pane-body > :first-child');
+      return {
+        between: rows[1].top - rows[0].bottom,
+        aboveHead: head.top - card.bottom,
+        belowHead: rows[0].top - head.bottom,
+        aboveDivider: intro.bottom - rows.at(-1)!.bottom,
+        belowDivider: body.top - intro.bottom
+      };
+    });
+    expect(gaps.between).toBeCloseTo(8, 0);
+    expect(gaps.aboveHead).toBeGreaterThan(gaps.belowHead);
+    expect(gaps.aboveDivider).toBeGreaterThan(gaps.between);
+    expect(gaps.belowDivider).toBeGreaterThan(gaps.between);
+  });
+
   it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
     const state = edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
     // The tiles' height before the change, which the change keeps.
@@ -187,6 +256,10 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     const heights = await tileHeights();
     expect(new Set(heights).size).toBe(1);
     expect(heights).toEqual(before);
+    // The badge takes the check's place between the name and the colors: the colors keep their width.
+    const dotsWidth = async (name: string | RegExp) =>
+      (await group().getByRole('button', { name }).locator('.ss-variation-dots').boundingBox())!.width;
+    expect(await dotsWidth('Restore Terracotta')).toBeCloseTo(await dotsWidth(/^Night/), 0);
     const lines = await group()
       .locator('.ss-variation-name')
       .evaluateAll((names) =>
@@ -260,7 +333,9 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await expect.poll(pressed).toEqual(['Foundation default']);
       await tile('Foundation default').focus();
       await page.keyboard.press('Tab');
-      await expect.poll(() => page.evaluate<string | null>('document.activeElement?.textContent ?? null')).toMatch(/^Night/);
+      await expect
+        .poll(() => page.evaluate<string | null>("document.activeElement?.querySelector('.ss-variation-name')?.textContent ?? null"))
+        .toBe('Night');
       await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
       // The first Escape is the one that puts it back, a tooltip open over the tile or not.
       await page.keyboard.press('Escape');
@@ -369,9 +444,12 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
     const withLibrary = (list: unknown[]) => page.evaluate(`window.library = ${JSON.stringify(list)}`);
     const ops = () => page.evaluate<{ operations: EditOperation[] }[]>('window.applied');
 
-    it('lists the theme’s schemes after its variations, then the add card, and leaves out saved styles and other themes’', async () => {
+    it('lists the theme’s schemes after its variations, with Add scheme by the heading, and leaves out saved styles and other themes’', async () => {
+      const faint = scheme('Faint', '#0a7a8f', 'ss_cccccccccccccccc');
+      faint.colors['color.text'] = '#f4f4f0';
       await withLibrary([
         scheme('Coast', '#0a7a8f'),
+        faint,
         { ...scheme('Elsewhere', '#000000', 'ss_aaaaaaaaaaaaaaaa'), theme: { id: 'other', name: 'Other' } },
         {
           id: 'ss_bbbbbbbbbbbbbbbb',
@@ -384,7 +462,7 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await call('mount', created());
       await expect
         .poll(() => group().locator('.ss-variation-name').allTextContents())
-        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Add scheme']);
+        .toEqual(['Foundation default', ...theme.styleVariations!.map((v) => v.name), 'Coast', 'Faint']);
       // Its samples are its colors, as a variation's are; it keeps the tiles' one height.
       const dots = await tile('Coast')
         .locator('.ss-variation-dots > span')
@@ -397,10 +475,59 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
         );
       expect(new Set(heights).size).toBe(1);
       expect(await group().getByRole('button', { name: 'Manage Coast' }).getAttribute('aria-haspopup')).toBe('menu');
-      // The add card asks for a name, showing the site's colors it keeps.
+      // A scheme whose text can't be read on its background names itself in a plain ink that can, keeping its colors.
+      expect((await rowOf(/^Faint/)).ink).toBe('rgb(20, 24, 26)');
+      // A scheme sets colors alone, so its "Aa" is the site's heading font now.
+      expect((await rowOf(/^Coast/)).font).toMatch(/^"?Fraunces Variable/);
+      // Add scheme is a + on the heading's line, outside the list of looks, reached and pressed by the keys.
+      const add = group().getByRole('button', { name: 'Add scheme', exact: true });
+      expect(await add.evaluate((b) => !!b.closest('.ss-variations-head'))).toBe(true);
+      expect(await group().locator('.ss-variation-list [data-variation-add]').count()).toBe(0);
+      await add.focus();
+      await page.keyboard.press('Enter');
+      await page.locator('[data-testid="color-scheme-dialog"] [data-scheme-name]').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('[data-testid="color-scheme-dialog"]').waitFor({ state: 'detached' });
+      // It asks for a name, showing the site's colors it keeps.
       await group().locator('[data-variation-add]').click();
       await page.locator('[data-testid="color-scheme-dialog"] [data-scheme-name]').waitFor();
       expect(await page.locator('[data-testid="color-scheme-dialog"] .ss-scheme-colors > span').count()).toBe(4);
+    });
+
+    it('ends a long name in an ellipsis at the narrowest panel, keeping every row one height, changed, own or in use', async () => {
+      await page.setViewportSize({ width: 300, height: 900 });
+      const long = 'A scheme with a name far too long for its row in Site styles';
+      await withLibrary([scheme(long, '#0a7a8f')]);
+      await call('mount', edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]));
+      await expect.poll(() => group().locator('[data-own-scheme]').count()).toBe(1);
+      const name = group().locator('[data-own-scheme] .ss-variation-name');
+      expect(await name.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+      expect(await name.textContent()).toBe(long);
+      const heights = await group()
+        .locator('.ss-variation')
+        .evaluateAll((tiles) =>
+          tiles.map((t) => Math.round((t as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
+        );
+      expect(new Set(heights)).toEqual(new Set([48]));
+      // The changed look's badge and the menu at the end of the scheme's row fit inside their rows.
+      const fits = await page.evaluate(() =>
+        ['.ss-variation-badge', '.ss-own-menu'].map((s) => {
+          const el = document.querySelector(s)!;
+          const row = (el.closest('.ss-own-variation') ?? el.closest('.ss-variation'))!.getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          return r.left >= row.left && r.right <= row.right && r.top >= row.top && r.bottom <= row.bottom;
+        })
+      );
+      expect(fits).toEqual([true, true]);
+      // The menu is drawn in the row's own text color.
+      const menuInk = await group()
+        .getByRole('button', { name: `Manage ${long}` })
+        .evaluate(
+          (b) =>
+            (b as unknown as { ownerDocument: { defaultView: Window } }).ownerDocument.defaultView.getComputedStyle(b as unknown as Element)
+              .color
+        );
+      expect(menuInk).toBe((await rowOf(new RegExp(`^${long}`))).ink);
     });
 
     it('marks a scheme in use over the theme’s own look when they differ only in a color no variation sets', async () => {

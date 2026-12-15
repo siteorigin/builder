@@ -171,32 +171,59 @@
     line-height: 1.4;
     color: var(--text-2);
   }
-  /* The theme's style variations: a row of small tiles, each its thumbnail (or its colours) and name. */
+  /* The theme's style variations: one look to a row, each a sample of it on its own background. The heading sits
+     closer to its rows (8px) than to the theme card above (24px, with the intro's gap), and the divider under the
+     last row has 20px on each side, more than the 8px between rows. */
   .ss-variations {
     display: grid;
-    gap: 6px;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .ss-intro:has(> .ss-variations) {
+    padding-bottom: 20px;
+  }
+  .ss-intro:has(> .ss-variations) + .ss-pane-body {
+    padding-top: 20px;
+  }
+  /* The heading's line, with the + that adds a scheme at its end. The line keeps the label's height, so the button
+     never pushes the label away from the card above or the rows below. */
+  .ss-variations-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 16px;
+  }
+  .ss-variation-add {
+    margin-block: -4px;
+    margin-inline-end: -4px;
   }
   .ss-variation-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
     gap: 8px;
   }
+  /* A look's row: "Aa" in its heading font (or its picture), its name, its state, and its colors at a fixed width, on
+     the look's own background in its own text color. Even padding all round, and every part a fixed height inside it,
+     so every row is the same height whatever it shows. The ring is its edge where its background is the panel's. */
   .ss-variation {
+    --ss-sample: 32px;
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 5px;
-    padding: 6px;
+    grid-template-columns: var(--ss-sample) minmax(0, 1fr) auto 52px;
+    align-items: center;
+    column-gap: 10px;
+    width: 100%;
+    height: 48px;
+    padding: 10px 12px;
     border: 0;
     border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
-    color: var(--text);
-    font-size: 12px;
+    background: var(--look-bg, var(--raised));
+    box-shadow: 0 0 0 1px var(--border-control);
+    color: var(--look-ink, var(--text));
+    font-size: 13px;
     text-align: start;
   }
-  .ss-variation:hover:not(:disabled) {
+  .ss-variation:hover:not(:disabled, [aria-disabled='true']) {
     box-shadow: var(--card-ring-hover);
   }
   .ss-variation:focus-visible {
@@ -204,67 +231,66 @@
     outline-offset: 2px;
   }
   /* Unavailable is drawn, not faded: the neutral disabled face and edge with the name in --disabled-ink, while the
-     samples keep their true colours, since they still say what each look is. */
-  .ss-variation:disabled {
+     samples keep their true colours, since they still say what each look is. The tooltip keeps an unavailable row
+     focusable with aria-disabled in place of disabled. */
+  .ss-variation:is(:disabled, [aria-disabled='true']) {
     cursor: default;
     background: var(--disabled-fill);
     box-shadow: 0 0 0 1px var(--border-strong);
     color: var(--disabled-ink);
   }
-  /* The samples' line: the colours (or the picture), then the check. */
-  .ss-variation-art {
-    position: relative;
+  .ss-variation-sample {
     display: flex;
     align-items: center;
-    gap: 4px;
+    height: 28px;
     min-width: 0;
   }
-  .ss-variation img {
-    width: 100%;
-    aspect-ratio: 16 / 10;
+  .ss-variation-aa {
+    font-size: 20px;
+    line-height: 28px;
+    white-space: nowrap;
+  }
+  /* A look's picture stands in for its "Aa" at the same size, so the row keeps its height. */
+  .ss-variation-sample img {
+    width: var(--ss-sample);
+    height: 28px;
     object-fit: cover;
-    border-radius: calc(var(--r-md) - 2px);
+    border-radius: var(--r-xs);
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
-  /* Over a picture, the check sits on its top corner, on a face of its own so it holds on any picture. */
-  .ss-variation-art[data-shot] > .ss-variation-mark {
-    position: absolute;
-    top: 4px;
-    inset-inline-end: 4px;
-  }
-  /* The name on a line of its own, and the status's line, which every tile keeps a badge tall whether it shows one or
-     not: a look that changes, or is put back, keeps its tile's height, and the row of tiles keeps one height. */
-  .ss-variation-foot {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 18px 18px;
-    gap: 2px;
+  /* One line, broken nowhere: a name too long for the row ends in an ellipsis, and its tooltip says it whole. */
+  .ss-variation-name {
     min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 500;
+    line-height: 18px;
   }
+  /* The check on the look in use, or the badge on a changed one: never both, in one place between name and colors. */
   .ss-variation-status {
     display: flex;
+    align-items: center;
     min-width: 0;
   }
-  /* A changed look says so before its name, which an ellipsis may cut: the status takes the first line. */
-  .ss-variation-foot.is-changed > .ss-variation-status {
-    grid-row: 1;
-  }
-  .ss-variation-foot.is-changed > .ss-variation-name {
-    grid-row: 2;
-  }
+  /* The badge keeps the editor's own face on any look's background, so it reads on a dark look as on a pale one. */
   .ss-variation-badge {
     flex: none;
     display: inline-grid;
     height: 18px;
     padding: 0 5px;
+    background: var(--raised);
+    color: var(--text-2);
+    box-shadow: 0 0 0 1px var(--border-strong);
   }
   .ss-variation-badge > span {
     grid-area: 1 / 1;
   }
   .ss-variation-badge-act,
-  .ss-variation:is(:hover:not(:disabled), :focus-visible) .ss-variation-badge-said {
+  .ss-variation:not(:disabled, [aria-disabled='true']):is(:hover, :focus-visible) .ss-variation-badge-said {
     visibility: hidden;
   }
-  .ss-variation:is(:hover:not(:disabled), :focus-visible) .ss-variation-badge-act {
+  .ss-variation:not(:disabled, [aria-disabled='true']):is(:hover, :focus-visible) .ss-variation-badge-act {
     visibility: visible;
   }
   .ss-variation-dots {
@@ -279,18 +305,18 @@
     border-radius: var(--r-xs);
     box-shadow: inset 0 0 0 1px var(--swatch-edge);
   }
-  /* One line, broken nowhere: a name too long for the tile ends in an ellipsis, and its tooltip says it whole. */
-  .ss-variation-name {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    line-height: 16px;
-    padding: 1px 2px;
+  /* In a row the colors keep one fixed width, whether a look shows three or four or its state changes. */
+  .ss-variation > .ss-variation-dots {
+    grid-column: 4;
+    width: 52px;
+    height: 20px;
+  }
+  .ss-variation > .ss-variation-dots > span {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--look-ink, var(--text)) 28%, transparent);
   }
   /* The look in use is marked as Font pairings mark theirs: a ring and a check, never the fill alone. */
   .ss-variation[aria-pressed='true'],
-  .ss-variation[aria-pressed='true']:hover:not(:disabled) {
+  .ss-variation[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
     box-shadow: inset 0 0 0 1.5px var(--accent);
   }
   /* The look the site is on: choosing it again does nothing. */
@@ -301,48 +327,38 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
     background: var(--accent-fill);
     color: var(--on-accent);
     box-shadow: 0 0 0 1.5px var(--raised);
   }
   .ss-variation-mark svg {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
     stroke-width: 3;
   }
-  /* An author's own color scheme (#5601): its tile, with the menu that renames, updates or removes it in the corner of
-     the status line, which the tile keeps clear for it. */
+  /* An author's own color scheme (#5601): its row, with the menu that renames, updates or removes it at the row's end,
+     in the row's own text color. The row keeps the menu's place clear. */
   .ss-own-variation {
     position: relative;
     display: grid;
     min-width: 0;
   }
-  .ss-own-variation .ss-variation-foot {
-    padding-inline-end: 20px;
+  .ss-own-variation[data-managed] > .ss-variation {
+    padding-inline-end: 40px;
   }
   .ss-own-menu {
     position: absolute;
-    inset-inline-end: 4px;
-    bottom: 4px;
-    width: 22px;
-    height: 22px;
+    inset-inline-end: 8px;
+    top: 12px;
+    color: var(--look-ink, var(--text-2));
   }
-  /* The add card: the same tile, its samples' line a dashed frame with a plus where a look's colours would be. */
-  .ss-variation-add .ss-variation-plus {
-    flex: 1;
-    display: grid;
-    place-items: center;
-    height: 24px;
-    border-radius: var(--r-xs);
-    border: 1px dashed var(--border-control);
-    color: var(--text-2);
-  }
-  .ss-variation-add .ss-variation-plus svg {
-    width: 14px;
-    height: 14px;
+  .ss-own-menu:hover:not(:disabled),
+  .ss-own-menu[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--look-ink, var(--text)) 12%, transparent);
+    color: var(--look-ink, var(--text));
   }
   .ss-variation-held {
     margin: 0;

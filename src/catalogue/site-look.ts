@@ -64,6 +64,11 @@ export function variationColors(tokens: Tokens, variation?: Pick<StyleVariation,
   };
 }
 
+/** The CSS stack a style sets its headings in: the theme's `font.display`, with the variation's laid over it. */
+export function variationHeadingStack(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): string | undefined {
+  return resolve(tokens, variation, 'font.display')?.trim() || undefined;
+}
+
 /** A font a style sets some of its text in: what for, the font's name as a person reads it, and its CSS stack. */
 export interface StyleFont {
   role: 'display' | 'body' | 'both';
