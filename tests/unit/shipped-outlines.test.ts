@@ -9,7 +9,17 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parse } from 'svelte/compiler';
-import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState, SectionOutline } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  OutlineElement,
+  OutlineNode,
+  OutlineSlot,
+  OwnerRef,
+  ProjectState,
+  SectionOutline
+} from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
@@ -22,9 +32,12 @@ import {
   shippedOutline
 } from '@generator/shipped-outlines';
 import { documentMarkdown } from '@generator/llms';
+import { pageHeadings, unlinkedButtons } from '@generator/checks';
+import { makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { repeatedPartList } from '@shared/item-styles';
 import { outlineProblems } from '@shared/section-outline';
+import { slotIdent } from '@shared/component-names';
 import { bundledRendering, rendersAsShipped } from '@engine/shipped-copy';
 import { releaseAs, restorePacks, type ReleaseKind } from './fixtures/packs';
 
@@ -126,7 +139,12 @@ type Sense = { heading: boolean; list: boolean; quote: boolean; link?: string };
 type Marked = { path: string; parts: Set<string>; sense: Sense };
 const NO_SENSE: Sense = { heading: false, list: false, quote: false };
 
-/** The texts a section's markup marks, in source order, each with the parts styled on it and around it. */
+/**
+ * The texts a section's markup marks, in source order, each with the parts styled on it and around it, and the places
+ * it renders a slot's content (`{@render slot_x?.()}`, or `{@render slot_x()}` inside `{#if slot_x}`), each named by the
+ * snippet it renders (`@slot_x`, slotIdent). One rendered inside an `{#each}` or a snippet of the section's own, as often
+ * as that renders, is named `@slot_x (repeated)`, which no outline places.
+ */
 function markedInMarkup(source: string): Marked[] {
   const ast = parse(source, { modern: true }) as unknown as { fragment: AstNode };
   const out: Marked[] = [];
@@ -165,12 +183,22 @@ function markedInMarkup(source: string): Marked[] {
     quote: outer.quote || (n.type === 'RegularElement' && n.name === 'blockquote'),
     link: ((l) => (l === undefined ? outer.link : (l ?? undefined)))(linkOf(n))
   });
-  const walk = (n: unknown, parts: string[], sense: Sense) => {
+  /** The slot snippet a `{@render}` calls (`slot_x`, optionally or not), if it calls one. */
+  const rendered = (n: AstNode): string | undefined => {
+    let call = n.expression as AstNode | undefined;
+    if (call?.type === 'ChainExpression') call = call.expression as AstNode;
+    const callee = call?.type === 'CallExpression' ? (call.callee as AstNode) : undefined;
+    return callee?.type === 'Identifier' && String(callee.name).startsWith('slot_') ? String(callee.name) : undefined;
+  };
+  const walk = (n: unknown, parts: string[], sense: Sense, repeated = false) => {
     if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) return void n.forEach((c) => walk(c, parts, sense));
+    if (Array.isArray(n)) return void n.forEach((c) => walk(c, parts, sense, repeated));
     const node = n as AstNode;
     let inner = parts;
     let within = sense;
+    const slot = node.type === 'RenderTag' ? rendered(node) : undefined;
+    if (slot) out.push({ path: `@${slot}${repeated ? ' (repeated)' : ''}`, parts: new Set(parts), sense });
+    const repeats = repeated || node.type === 'EachBlock' || node.type === 'SnippetBlock';
     if (Array.isArray(node.attributes)) {
       inner = [...parts, ...partsOf(node)];
       within = senseOf(node, sense);
@@ -178,15 +206,16 @@ function markedInMarkup(source: string): Marked[] {
       if (path) out.push({ path, parts: new Set(inner), sense: within });
     }
     for (const [k, v] of Object.entries(node))
-      if (k !== 'attributes' && k !== 'metadata' && v && typeof v === 'object') walk(v, inner, within);
+      if (k !== 'attributes' && k !== 'metadata' && v && typeof v === 'object') walk(v, inner, within, repeats);
   };
   walk(ast.fragment, [], NO_SENSE);
   // The same text marked on each branch of a choice of tags (a heading's level) is one text the section shows.
   const same = (a: Marked, b: Marked) => a.path === b.path && a.parts.size === b.parts.size && [...a.parts].every((p) => b.parts.has(p));
-  return out.filter((m, i) => i === 0 || !same(m, out[i - 1]));
+  // A slot rendered twice is not: an outline places it once.
+  return out.filter((m, i) => i === 0 || m.path.startsWith('@') || !same(m, out[i - 1]));
 }
 
-/** The texts a design shows, in tree order, each named as a marker names it, with the parts it sits in. */
+/** The texts a design shows, in tree order, each named as a marker names it, with the parts it sits in, and its slots as the markup's renders are (`@slot_x`). */
 function shownInOutline(def: ComponentDefinition): Marked[] {
   const tree = def.tree!;
   const partOf = new Map(Object.entries(def.parts).map(([name, p]) => [p.nodeId, name]));
@@ -218,6 +247,7 @@ function shownInOutline(def: ComponentDefinition): Marked[] {
     };
     const path = n.kind === 'text' ? named(n.text, list) : n.kind === 'link' ? named(n.label, list) : undefined;
     if (path) out.push({ path, parts: new Set(here), sense: within });
+    if (n.kind === 'slot') out.push({ path: `@${slotIdent(n.slot)}`, parts: new Set(here), sense: within });
     if (n.kind === 'element') for (const c of n.children) walk(c, here, list, within);
     if (n.kind === 'repeat') for (const c of n.children) walk(c, here, '$prop' in n.list ? n.list.$prop : list, within);
   };
@@ -246,6 +276,17 @@ function senseDifferences(marked: Marked[], shown: Marked[]): string[] {
   }
   return out;
 }
+
+/**
+ * The slots a section declares that its markup does not render exactly once, outside every `{#each}` and snippet of
+ * its own: what its outline places once would not be what the page shows.
+ */
+const unrenderedSlots = (def: ComponentDefinition): string[] => {
+  const marked = markedInMarkup(def.source ?? '').map((m) => m.path);
+  return Object.keys(def.slots ?? {}).filter(
+    (s) => marked.filter((p) => p === `@${slotIdent(s)}`).length !== 1 || marked.includes(`@${slotIdent(s)} (repeated)`)
+  );
+};
 
 /** The parts styled on and around each path, over every place it shows. */
 const partsByPath = (marked: Marked[]) => {
@@ -282,11 +323,12 @@ describe('the outlines bundled themes’ sections are read through for their Mar
     expect(components.filter((c) => !outlined(c) && !Object.hasOwn(elsewhere, c.componentId)).map((c) => c.componentId)).toEqual([]);
     expect(components.filter((c) => outlined(c) && Object.hasOwn(elsewhere, c.componentId)).map((c) => c.componentId)).toEqual([]);
     expect(Object.keys(elsewhere).filter((c) => !ids.includes(c))).toEqual([]);
-    // Each bundled section is read through its outline, and none of them has slots an outline would have to show.
+    // Each bundled section is read through its outline, which places every slot it declares (outlineProblems), each
+    // rendered once by its markup, where that renders it (below), an outline of its buttons alone included.
     for (const def of components) {
       expect(!!bundledOutline(untracked, def), def.componentId).toBe(outlined(def));
-      if (def.outline) expect(Object.keys(def.slots ?? {}), def.componentId).toEqual([]);
       expect(outlineProblems(def), def.componentId).toEqual([]);
+      if (def.outline) expect(unrenderedSlots(def), `${def.componentId} declares slots its markup does not render once`).toEqual([]);
     }
   });
 
@@ -514,5 +556,247 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
       acme('committed', {}, (d) => (d.source = `${d.source}\n<p>{lead}</p>`)),
       () => expect(bundledOutline(untracked, def)).toBeUndefined()
     );
+  });
+});
+
+describe('a section whose outline places its slot (#6714)', () => {
+  const SUPPLEMENT: OutlineNode = { kind: 'slot', id: 'supporting-block', slot: 'supplement' };
+  /** The Split hero's copy column: its outline's `content` element. */
+  const contentOf = (o: SectionOutline) => ((o.root as OutlineElement).children[0] as OutlineElement).children[0] as OutlineElement;
+  const foundationHero = () => findTheme('foundation')!.components.find((c) => c.componentId === 'hero.split')!;
+  const OUTLET = '{#if slot_supplement}{@render slot_supplement()}{/if}';
+  /**
+   * Foundation's Split hero as the release that adds its Supporting block gives it: the `supplement` slot rendered in
+   * the copy column after the buttons (or, `before`, between its lead and its buttons), and placed there by its outline.
+   */
+  const slotted = (def: ComponentDefinition, before = false): ComponentDefinition => {
+    const out = structuredClone(def);
+    const end = '\t\t\t\t\t</div>\n\t\t\t\t{/if}\n\t\t\t</div>';
+    const actions = '\t\t\t\t{#if hasActions}';
+    if (!out.source?.includes(end) || !out.source.includes(actions) || !out.source.includes('\t\tso_text,\n'))
+      throw new Error('The Split hero’s markup has changed: render its Supporting block where the release does.');
+    out.source = out.source.replace('\t\tso_text,\n', '\t\tso_text,\n\t\tslot_supplement = undefined,\n');
+    out.source = before
+      ? out.source.replace(actions, `\t\t\t\t${OUTLET}\n${actions}`)
+      : out.source.replace(end, `\t\t\t\t\t</div>\n\t\t\t\t{/if}\n\t\t\t\t${OUTLET}\n\t\t\t</div>`);
+    out.slots = { supplement: { label: 'Supporting block' } } as ComponentDefinition['slots'];
+    const copy = contentOf(out.outline!).children;
+    copy.splice(before ? copy.findIndex((n) => n.id === 'actions') : copy.length, 0, structuredClone(SUPPLEMENT));
+    return out;
+  };
+
+  it('holds the slot to where the markup renders it, in order and inside the same parts', () => {
+    const hero = slotted(foundationHero());
+    expect(outlineProblems(hero)).toEqual([]);
+    const audit = (d: ComponentDefinition) => {
+      const marked = markedInMarkup(d.source!);
+      const shown = shownInOutline(outlineOf(d)!);
+      const markedParts = partsByPath(marked);
+      const shownParts = partsByPath(shown.filter((s) => Object.hasOwn(markedParts, s.path)));
+      return [...senseDifferences(marked, shown), ...(JSON.stringify(shownParts) === JSON.stringify(markedParts) ? [] : ['parts differ'])];
+    };
+    expect(
+      markedInMarkup(hero.source!)
+        .map((m) => m.path)
+        .slice(-3)
+    ).toEqual(['primaryLabel', 'secondaryLabel', '@slot_supplement']);
+    expect(audit(hero)).toEqual([]);
+    expect(unrenderedSlots(hero)).toEqual([]);
+    // Rendered unguarded, optionally, as well; and before the buttons, where its outline places it there too.
+    const optional = { ...hero, source: hero.source!.replace(OUTLET, '{@render slot_supplement?.()}') };
+    expect([...audit(optional), ...unrenderedSlots(optional)]).toEqual([]);
+    expect(audit(slotted(foundationHero(), true))).toEqual([]);
+    // A slot whose name is no identifier, rendered by the snippet the generator names for it.
+    const dashed = structuredClone(hero);
+    dashed.slots = { 'supporting-block': { label: 'Supporting block' } } as ComponentDefinition['slots'];
+    (contentOf(dashed.outline!).children.at(-1) as OutlineSlot).slot = 'supporting-block';
+    dashed.source = dashed.source!.replaceAll('slot_supplement', 'slot__supporting_block');
+    expect(outlineProblems(dashed)).toEqual([]);
+    expect([...audit(dashed), ...unrenderedSlots(dashed)]).toEqual([]);
+    // Declared but not rendered, or rendered inside a list or a snippet of its own, as often as those render.
+    expect(unrenderedSlots({ ...hero, source: hero.source!.replace(OUTLET, '') })).toEqual(['supplement']);
+    for (const wrapped of [`{#each [1, 2] as _}${OUTLET}{/each}`, `{#snippet aside()}${OUTLET}{/snippet}`]) {
+      const inside = { ...hero, source: hero.source!.replace(OUTLET, wrapped) };
+      expect(unrenderedSlots(inside), wrapped).toEqual(['supplement']);
+      expect(audit(inside), wrapped).toContain('@slot_supplement (repeated) is not shown');
+    }
+    // Placed before the heading: the markup renders it after the buttons.
+    const early = structuredClone(hero);
+    const copy = contentOf(early.outline!).children;
+    copy.unshift(copy.pop()!);
+    expect(audit(early)).toContain('@slot_supplement is not shown');
+    // Placed beside the copy column rather than in it.
+    const outside = structuredClone(hero);
+    contentOf(outside.outline!).children.pop();
+    ((outside.outline!.root as OutlineElement).children[0] as OutlineElement).children.push(structuredClone(SUPPLEMENT));
+    expect(audit(outside)).toEqual(['parts differ']);
+    // Rendered twice by the markup, which an outline cannot place.
+    const twice = structuredClone(hero);
+    twice.source = twice.source!.replace(OUTLET, `${OUTLET}${OUTLET}`);
+    expect(audit(twice)).toContain('@slot_supplement is not shown');
+    expect(unrenderedSlots(twice)).toEqual(['supplement']);
+  });
+
+  type Fill = 'none' | 'empty' | 'filled' | 'hidden';
+  /**
+   * A home page with a title, the Split hero (a heading at Heading 2, a linked button and one going nowhere) and a
+   * paragraph after it. `fill` is what its Supporting block holds: nothing, as the hero is today (`none`, the slot not
+   * declared), nothing as a slot (`empty`), a note with a Heading 4, words and a button going nowhere (`filled`), or
+   * that note hidden at every size by its placement (`hidden`).
+   */
+  const page = (fill: Fill) => {
+    const state = createStarterState('blank', 'Slots', false);
+    const def = structuredClone(foundationHero());
+    state.components = { ...state.components, [def.id]: def };
+    const home = state.pages[state.site.homePageId];
+    const hero: InstanceNode = {
+      ...makeInstance(def, {
+        eyebrow: '',
+        heading: 'Rooms that work',
+        headingLevel: 'h2',
+        lead: 'We plan and furnish homes.',
+        primaryLabel: 'Book a visit',
+        primaryLink: { type: 'url', target: 'https://example.com/book' },
+        secondaryLabel: 'See our rooms',
+        secondaryLink: { type: 'none', target: '' }
+      }),
+      id: 'n_hero',
+      ...(fill === 'filled' || fill === 'hidden' ? { slots: { supplement: ['n_note'] } } : {})
+    };
+    const nodes: Record<string, GraphNode> = {
+      n_title: { id: 'n_title', kind: 'text', tag: 'h1', text: 'Studio' },
+      n_hero: hero,
+      n_after: { id: 'n_after', kind: 'text', tag: 'p', text: 'After the hero.' }
+    };
+    if (fill === 'filled' || fill === 'hidden')
+      Object.assign(nodes, {
+        n_note: {
+          id: 'n_note',
+          kind: 'element',
+          tag: 'div',
+          children: ['n_note_h', 'n_note_p', 'n_note_btn'],
+          ...(fill === 'hidden' ? { styles: { base: { hidden: true } } } : {})
+        },
+        n_note_h: { id: 'n_note_h', kind: 'text', tag: 'h4', text: 'Opening hours' },
+        n_note_p: { id: 'n_note_p', kind: 'text', tag: 'p', text: 'Open every weekday.' },
+        n_note_btn: { id: 'n_note_btn', kind: 'link', link: { type: 'none', target: '' }, label: 'Call us', appearance: 'primary' }
+      });
+    home.nodes = nodes;
+    home.rootIds = ['n_title', 'n_hero', 'n_after'];
+    return state;
+  };
+  /** What the three readers make of the page: its Markdown, its own headings and their skips, and its buttons going nowhere. */
+  const read = (state: ProjectState) => {
+    const home = state.site.homePageId;
+    const { outline, review } = pageHeadings(state, home);
+    return {
+      markdown: documentMarkdown(state, { kind: 'page', pageId: home }, '/'),
+      headings: outline.filter((h) => h.owner.kind === 'page').map((h) => [h.level, h.text]),
+      skips: review.skips,
+      buttons: unlinkedButtons(state, state.pages[home]).map((b) => [b.nodeId, b.label])
+    };
+  };
+  /** Foundation registered with its Split hero slotted, as the release adding the Supporting block will be. */
+  const withSlottedFoundation = async (run: () => void, before = false) => {
+    try {
+      registerPacks(
+        listThemes().map((t) =>
+          t.id === 'foundation'
+            ? { ...t, components: t.components.map((c) => (c.componentId === 'hero.split' ? slotted(c, before) : c)) }
+            : t
+        )
+      );
+      run();
+    } finally {
+      await restorePacks();
+    }
+  };
+
+  /** Whether each of `order` is in `markdown` once, in that order. */
+  const inOrder = (markdown: string, order: string[]) => {
+    let at = -1;
+    for (const words of order) {
+      expect(markdown.split(words).length - 1, `${words} once`).toBe(1);
+      const found = markdown.indexOf(words);
+      expect(found, `${words} after ${markdown.slice(Math.max(0, at - 40), at + 1)}`).toBeGreaterThan(at);
+      at = found;
+    }
+  };
+
+  it('reads the slot’s content in place for the Markdown copies, the heading outline and the buttons going nowhere', async () => {
+    const today = read(page('none'));
+    expect(today.headings).toEqual([
+      [1, 'Studio'],
+      [2, 'Rooms that work']
+    ]);
+    expect(today.buttons).toEqual([['n_hero', 'See our rooms']]);
+    await withSlottedFoundation(() => {
+      const empty = page('empty');
+      // Read through the outline, slot and all: not as code whose slots are walked after it.
+      const def = empty.components[foundationHero().id];
+      expect(bundledOutline(empty, def)?.tree?.nodes['supporting-block']).toEqual({
+        id: 'supporting-block',
+        kind: 'slot',
+        slot: 'supplement'
+      });
+      expect(shippedButtonsOutline(empty, def)?.tree?.nodes['supporting-block']?.kind).toBe('slot');
+      // Left empty: the section's own words exactly as today, nothing added.
+      expect(read(empty)).toEqual(today);
+
+      // Filled: the section's words and the note's, in the markup's order, each once, before what follows the section.
+      const filled = read(page('filled'));
+      inOrder(filled.markdown, [
+        'Rooms that work',
+        'We plan and furnish homes.',
+        '[Book a visit](https://example.com/book)',
+        'Opening hours',
+        'Open every weekday.',
+        'After the hero.'
+      ]);
+      // The note's heading at its own level under the section's, which skips one.
+      expect(filled.headings).toEqual([
+        [1, 'Studio'],
+        [2, 'Rooms that work'],
+        [4, 'Opening hours']
+      ]);
+      expect(filled.skips).toEqual([{ index: 2, after: 2, suggest: 3 }]);
+      expect(filled.buttons).toEqual([
+        ['n_hero', 'See our rooms'],
+        ['n_note_btn', 'Call us']
+      ]);
+
+      // Hidden by its placement: the section's words and headings alone. Its button is still one going nowhere, as the
+      // same button hidden anywhere on the page is: that check reads no visibility.
+      const hidden = read(page('hidden'));
+      expect(hidden.markdown).toBe(today.markdown);
+      expect(hidden.headings).toEqual(today.headings);
+      expect(hidden.skips).toEqual([]);
+      expect(hidden.buttons).toEqual(filled.buttons);
+    });
+  });
+
+  it('reads the slot where the markup renders it inside the section, not after the section’s own words', async () => {
+    // The outlet between the lead and the buttons: the note's words and its button come before the hero's buttons.
+    await withSlottedFoundation(() => {
+      const filled = read(page('filled'));
+      inOrder(filled.markdown, [
+        'Rooms that work',
+        'We plan and furnish homes.',
+        'Opening hours',
+        'Open every weekday.',
+        '[Book a visit](https://example.com/book)',
+        'After the hero.'
+      ]);
+      expect(filled.headings).toEqual([
+        [1, 'Studio'],
+        [2, 'Rooms that work'],
+        [4, 'Opening hours']
+      ]);
+      expect(filled.buttons).toEqual([
+        ['n_note_btn', 'Call us'],
+        ['n_hero', 'See our rooms']
+      ]);
+      expect(read(page('empty'))).toEqual(read(page('none')));
+    }, true);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * A code section's `outline` (ComponentDefinition.outline, docs/themes.md): what its markup shows, as the Markdown
  * copies read it, written in its manifest as a nested tree of the few node kinds that carry words (elements, text,
- * rich text, links and repeats over a list property) and the conditions that decide whether they show. Nothing else of
+ * rich text, links and repeats over a list property), the places its slots show what a placement puts in them, and
+ * the conditions that decide whether they show. Nothing else of
  * the markup: no styles, pictures, icons, controls or decoration. The loader refuses a release whose outline is not
  * one this reads (outlineProblems); generator/shipped-outlines.ts reads it as a managed design (outlineTree), and only
  * from a definition a bundled theme ships.
@@ -34,7 +35,8 @@ const KEYS: Record<OutlineNode['kind'], readonly string[]> = {
   text: ['kind', 'id', 'tag', 'text', 'when', 'unless', 'itemHeading', 'headingInMarkdownOnly'],
   rich: ['kind', 'id', 'text', 'when', 'unless'],
   link: ['kind', 'id', 'link', 'label', 'appearance', 'when', 'unless', 'itemHeading'],
-  repeat: ['kind', 'id', 'list', 'when', 'unless', 'children']
+  repeat: ['kind', 'id', 'list', 'when', 'unless', 'children'],
+  slot: ['kind', 'id', 'slot', 'when', 'unless']
 };
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
@@ -46,8 +48,6 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   const outline = def.outline;
   if (outline === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares an outline; a managed design is read as it is.'];
-  if (Object.keys(def.slots ?? {}).length)
-    return ['a component with slots shows what is placed in them, which an outline cannot stand for.'];
   if (!isRecord(outline)) return ['outline must be an object with a root node.'];
   const extra = Object.keys(outline).filter((k) => k !== 'root' && k !== 'buttonsOnly');
   if (extra.length) return [`outline has an unknown key “${short(extra[0])}”.`];
@@ -61,6 +61,10 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   const ids = new Set<string>();
   let count = 0;
   const props = def.properties ?? {};
+  // A component shows what is placed in each of its slots: an outline says where, once for each, or the walk would
+  // read the section without it.
+  const declared = def.slots ?? {};
+  const placed = new Set<string>();
 
   /**
    * What `b` reads here (the schema of the property or field, or `id` for an item's own), or why it is not a binding a
@@ -96,7 +100,7 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     if (!isRecord(n)) return void out.push(`outline: ${where} is not a node.`);
     const kind = n.kind as OutlineNode['kind'];
     const keys = typeof kind === 'string' ? own(KEYS, kind) : undefined;
-    if (!keys) return void out.push(`outline: ${where} is of no kind an outline has (element, text, rich, link or repeat).`);
+    if (!keys) return void out.push(`outline: ${where} is of no kind an outline has (element, text, rich, link, repeat or slot).`);
     if (typeof n.id !== 'string' || !ID.test(n.id))
       return void out.push(`outline: ${where} has no usable ID (a letter, then letters, digits, “-” or “_”).`);
     const at = `the node “${n.id}”`;
@@ -152,6 +156,18 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       words('label');
       if (!APPEARANCES.includes(n.appearance as string)) out.push(`outline: ${at}’s appearance is not one a link has.`);
       flag('itemHeading');
+    } else if (kind === 'slot') {
+      const slot = n.slot;
+      if (list)
+        return void out.push(
+          `outline: ${at} places ${typeof slot === 'string' ? `the slot “${short(slot)}”` : 'a slot'} inside a repeat; a slot is placed outside every repeat, where it shows once.`
+        );
+      if (typeof slot !== 'string' || !own(declared, slot))
+        return void out.push(
+          `outline: ${at} places ${typeof slot === 'string' ? `the slot “${short(slot)}”, which the component does not declare` : 'no slot'}.`
+        );
+      if (placed.has(slot)) return void out.push(`outline: the slot “${slot}” is placed twice.`);
+      placed.add(slot);
     } else {
       if (list) return void out.push(`outline: ${at} repeats inside another repeat.`);
       const schema = typeof n.list === 'string' ? own(props, n.list) : undefined;
@@ -164,6 +180,9 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     for (let i = 0; i < children.length && !out.length; i++) walk(children[i], depth + 1, inner, `child ${i + 1} of “${n.id}”`);
   };
   walk(outline.root, 1, undefined, 'the root');
+  const missing = Object.keys(declared).find((s) => !placed.has(s));
+  if (!out.length && missing)
+    out.push(`outline: no node places the slot “${short(missing)}”, so what a placement puts in it would go unread.`);
   return out;
 }
 
@@ -205,6 +224,9 @@ export function outlineTree(outline: SectionOutline): { tree: NodeTree; flags: M
     } else if (n.kind === 'repeat') {
       const children = n.children.map((c) => add(c, n.list));
       node = { id: n.id, kind: 'repeat', list: { $prop: n.list }, children, ...conditions(n) } as GraphNode;
+    } else if (n.kind === 'slot') {
+      // No fallback of its own: left empty, the slot adds nothing to what the section shows.
+      node = { id: n.id, kind: 'slot', slot: n.slot, ...conditions(n) } as GraphNode;
     } else if (n.kind === 'rich') {
       node = { id: n.id, kind: 'text', tag: 'div', text: copy(n.text), rich: true, ...conditions(n) } as GraphNode;
     } else if (n.kind === 'text') {

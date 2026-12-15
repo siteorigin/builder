@@ -19,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, sep } from 'node:path';
 import sharp from 'sharp';
-import type { ComponentDefinition, SplitHandle } from '@shared/types';
+import type { ComponentDefinition, OutlineNode, SplitHandle } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
 import { COVER_SCALE, COVER_VIEWPORTS, SITE_TYPES, coverFile, coverPixels } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
@@ -1733,6 +1733,46 @@ describe('loading every installed pack', () => {
     for (const [what, change, reason] of cases) {
       const copy = foundationCopy();
       edit(copy.dir, (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
+      await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), what).rejects.toThrow(reason);
+    }
+  });
+
+  it('keeps an outline that places each of a section’s slots, and refuses one that misses, invents or repeats one (#6714)', async () => {
+    /** The Split hero with a Supporting block after its buttons, its outline placing it with `place`. */
+    const slotted = (place: (content: OutlineNode[]) => void) => (m: { components: ComponentDefinition[] }) => {
+      const def = m.components.find((c) => c.componentId === 'hero.split')!;
+      def.slots = { supplement: { label: 'Supporting block' } } as ComponentDefinition['slots'];
+      const root = def.outline!.root as { children: Array<{ children: Array<{ children: OutlineNode[] }> }> };
+      const content = root.children[0].children[0].children;
+      place(content);
+    };
+    const supplement: OutlineNode = { kind: 'slot', id: 'supporting-block', slot: 'supplement' };
+    const kept = foundationCopy();
+    edit(
+      kept.dir,
+      slotted((content) => content.push(supplement))
+    );
+    const { pack } = await loadPackDir(kept.dir, { dir: kept.root, source: 'bundled' });
+    // Kept whole, slot node and all, as the release declares it.
+    const hero = pack.components.find((c) => c.componentId === 'hero.split')!;
+    const declared = JSON.parse(readFileSync(join(kept.dir, 'pack.json'), 'utf8')).components.find(
+      (c: ComponentDefinition) => c.componentId === 'hero.split'
+    );
+    expect(hero.slots).toEqual({ supplement: { label: 'Supporting block' } });
+    expect(hero.outline).toEqual(declared.outline);
+    expect(JSON.stringify(hero.outline)).toContain('"kind":"slot","id":"supporting-block","slot":"supplement"');
+    const cases: Array<[string, (content: OutlineNode[]) => void, RegExp]> = [
+      ['a slot left out', () => {}, /hero\.split.*no node places the slot “supplement”/],
+      [
+        'a slot it does not declare',
+        (content) => content.push(supplement, { kind: 'slot', id: 'aside', slot: 'aside' }),
+        /places the slot “aside”, which the component does not declare/
+      ],
+      ['a slot named twice', (content) => content.push(supplement, { ...supplement, id: 'again' }), /the slot “supplement” is placed twice/]
+    ];
+    for (const [what, place, reason] of cases) {
+      const copy = foundationCopy();
+      edit(copy.dir, slotted(place));
       await expect(loadPackDir(copy.dir, { dir: copy.root, source: 'bundled' }), what).rejects.toThrow(reason);
     }
   });
