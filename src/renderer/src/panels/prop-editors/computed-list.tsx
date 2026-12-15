@@ -8,6 +8,7 @@ import { announcementText } from '../../lib/announce';
 import {
   feedLimit,
   entryQuery,
+  choosesEntries,
   ENTRY_QUERY_PROPS,
   entriesLackPages,
   feedCollection,
@@ -232,7 +233,7 @@ export function ComputedList({
     const shown = layoutId && sample?.entryId ? sampleQuery(state, layoutId, sample.entryId, sample.nodeId, properties) : undefined;
     const chosen = shown ?? entryQuery(properties, props);
     // A layout read of the entry with no entry to read it on: the rows are every entry's, so no count is given.
-    const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => isEntryBinding(props[k]));
+    const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => choosesEntries(properties, k) && isEntryBinding(props[k]));
     const where = layoutId ? { entry: { collectionId: layoutId, entryId: sample?.entryId ?? '' } } : {};
     // Less what the feeds placed above it list, where it asks to and its page is known (#5748): the count, the fixes
     // and the summary all read it so.
@@ -341,9 +342,11 @@ export function ComputedList({
       !query.entry &&
       !!collection &&
       listedEntries(state, { ...query, leaveOut: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
+    // One it must leave out (a required link) can only be changed to another, never cleared.
+    const leaveOutRequired = Object.hasOwn(properties, LEAVE_OUT_PROP) && properties[LEAVE_OUT_PROP]?.required === true;
     const leftOutEmpty: ComputedEmpty = {
       text: `The only entry it could show${leaveOutTitle ? `, “${leaveOutTitle}”,` : ''} is the one it leaves out.`,
-      ...(setProps && !locked && !bound(LEAVE_OUT_PROP)
+      ...(setProps && !locked && !bound(LEAVE_OUT_PROP) && !leaveOutRequired
         ? {
             action: {
               label: 'Show it here too',
@@ -352,7 +355,8 @@ export function ComputedList({
           }
         : {})
     };
-    if (locked && !bound(LEAVE_OUT_PROP)) leftOutEmpty.text = `${leftOutEmpty.text} Unlock design editing to show it here too.`;
+    if (leaveOutRequired) leftOutEmpty.text = `${leftOutEmpty.text} Choose another entry for it to leave out, or publish another entry.`;
+    else if (locked && !bound(LEAVE_OUT_PROP)) leftOutEmpty.text = `${leftOutEmpty.text} Unlock design editing to show it here too.`;
     // Entries are ready, but with no pages of their own no pin, filter or publishing brings one here. A pin or filter
     // that would keep the list empty even with them is named too.
     const pagesOff = !!collection && pin !== 'elsewhere' && entriesLackPages(collection);

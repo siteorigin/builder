@@ -10,7 +10,7 @@ import { TABLE_LIMITS } from '@engine/table';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { requiredHint } from '@shared/required';
 import { MAX_FILE_URL } from '@shared/video';
-import { LEAVE_OUT_PROP, listsEntries, SKIP_SHOWN_PROP } from '@shared/entry-feed';
+import { choosesEntries, LEAVE_OUT_PROP, listsEntries, SKIP_SHOWN_PROP } from '@shared/entry-feed';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -362,6 +362,8 @@ export function compactPropsSchema(def: Pick<ComponentDefinition, 'properties'>,
     if (!writableProp(s) || (first?.omitImages && s.type === 'image' && !s.required)) continue;
     // These controls change the presentation, not the copy. Restore them with the full section grammar.
     if (first && !s.required && ['enum', 'token', 'boolean', 'number'].includes(s.type)) continue;
+    // The entry a feed leaves out names an entry, which a grammar of page routes cannot (#6717): the full grammar has it.
+    if (first && !s.required && k === LEAVE_OUT_PROP && choosesEntries(def.properties, k)) continue;
     if (s.type === 'table') {
       properties[k] = requiring(s, tableSchema(), true);
       continue;

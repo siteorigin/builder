@@ -68,10 +68,12 @@ import { resolveArchivePreset } from '@shared/archive-presets';
 import { listCellLabel, listCellText, listFieldRows } from '@shared/list-field';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import {
+  choosesEntries,
   ENTRY_QUERY_PROPS,
   entryQuery,
   entriesLackPages,
   feedCollection,
+  feedLimit,
   feedRows,
   listedEntries,
   listsEntries,
@@ -1930,22 +1932,26 @@ function listFix(
   const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
   const unshown = def ? (pinFix(state, def, n.props, entry) ?? pagesOffFix(state, def, n.props, entry)) : undefined;
   if (unshown) return { what, fix: unshown };
-  // The only entries it could show are the one it leaves out by its link (#6717), as it is placed: clearing it brings
-  // one back only when no section above it lists that entry too.
+  // The only entries it could show are the one it leaves out by its link (#6717), as it is placed and as many as the
+  // list holds: clearing it brings one back only when no section above it lists that entry too.
   if (def) {
     const at = entry ? { entry } : {};
+    const limit = feedLimit(schema);
+    const max = Number.isFinite(limit) ? limit : undefined;
     const base = entryQuery(def.properties, n.props);
     const placed = tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n ? placedQuery(state, tree, n.id, base, at) : base;
     if (
       placed.leaveOut &&
-      !listedEntries(state, placed, at).entries.length &&
-      listedEntries(state, { ...placed, leaveOut: undefined }, at).entries.length
+      !listedEntries(state, placed, at, max).entries.length &&
+      listedEntries(state, { ...placed, leaveOut: undefined }, at, max).entries.length
     ) {
       const title = findEntry(state, placed.leaveOut)?.entry.title;
       const named = typeof title === 'string' && title.trim() ? `, “${title.trim()}”,` : '';
+      // One it must leave out (a required link) can only be changed to another.
+      const change = def.properties[LEAVE_OUT_PROP]?.required ? 'choose another entry for' : 'clear';
       return {
         what,
-        fix: `The only entry it could show${named} is the one it leaves out: clear ${leaveOutLabel(def)}, or publish another entry`
+        fix: `The only entry it could show${named} is the one it leaves out: ${change} ${leaveOutLabel(def)}, or publish another entry`
       };
     }
   }
@@ -5139,6 +5145,8 @@ function codeLinks(
   };
   for (const [key, schema] of Object.entries(def.properties)) {
     if (which === 'shell.header' && key === 'noticeLink' && !headerNoticeLinkNamed(props)) continue;
+    // A setting that chooses a feed's entries (the one it leaves out by its link, #6717) is read, never shown.
+    if (choosesEntries(def.properties, key)) continue;
     take(def.properties, props, key, { text: schema.label, shown: false }, `${placement}:${key}`);
     // An object's fields, each named by the label field beside it, else by the object's name. The comparison's third
     // and fourth plans show nothing without a name.

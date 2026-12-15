@@ -16,7 +16,7 @@ import { pageMarkdown } from '@generator/markdown';
 import { publishedState } from '@engine/published-state';
 import { choosesEntries, codeEntryQueries, entryQuery, entryQueryKey, listedEntries } from '@shared/entry-feed';
 import { placedFeedRows } from '@shared/model';
-import { propsJsonSchema } from '@agent/propschema';
+import { compactPropsSchema, propsJsonSchema } from '@agent/propschema';
 import { projectDesign } from './fixtures/packs';
 import { entryListSpec } from './fixtures/entry-list-design';
 
@@ -125,6 +125,9 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: NONE })))).toEqual(['New kiln', 'Glaze night']);
     const elsewhere = { type: 'url', target: 'https://example.com/' };
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: elsewhere })))).toEqual(['New kiln', 'Glaze night']);
+    const site = blog();
+    const toPage = { type: 'page', target: site.site.homePageId };
+    expect(shown(...at(onHome(site, { count: 2, leaveOut: toPage })))).toEqual(['New kiln', 'Glaze night']);
     // An entry removed since (a hand edit: the editor never stores a link to one) leaves out nothing.
     const q = { collection: 'posts', category: '', tag: '', count: 2 };
     expect(listedEntries(blog(), { ...q, leaveOut: 'en_missing' }).entries.map((e) => e.id)).toEqual(['en_kiln', 'en_glaze']);
@@ -267,10 +270,58 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     s.manifest.editingMode = 'content';
     const set = (prop: string, value: unknown) => ({ type: 'instance.setProp', owner: page(id), nodeId, prop, value }) as EditOperation;
     expect(contentModeChecker(s)(set('leaveOut', link('en_glaze')))).toBeTruthy();
+    expect(contentModeChecker(s)(set('leaveOut', NONE))).toBeTruthy();
+    const reset = { type: 'instance.resetProp', owner: page(id), nodeId, prop: 'leaveOut' } as EditOperation;
+    expect(contentModeChecker(s)(reset)).toBeTruthy();
     expect(contentModeChecker(s)(set('heading', 'Also by'))).toBeNull();
+    // The model writes it as entry:en_… (a link field takes that shorthand), not with the label the theme gives it.
     const posts = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     const schema = propsJsonSchema(posts) as { properties: Record<string, { description?: string }> };
-    expect(schema.properties.leaveOut.description).toContain('Leave out this entry');
+    expect(schema.properties.leaveOut.description).toContain('as entry:en_…');
+    // A first grammar of page routes cannot name an entry: it leaves the choice to the full section grammar.
+    const first = compactPropsSchema(posts, { routes: ['/'], omitImages: true }) as { properties: Record<string, unknown> };
+    expect(first.properties).not.toHaveProperty('leaveOut');
+    expect((compactPropsSchema(posts) as { properties: Record<string, unknown> }).properties).toHaveProperty('leaveOut');
+  });
+
+  it('is never a link the page shows: one to a draft holds up no export', () => {
+    const { s } = onHome(blog(), { leaveOut: link('en_kiln') });
+    const held = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', draft: true } as EditOperation);
+    expect(validateState(held).filter((d) => d.code === 'LINK_TO_DRAFT')).toEqual([]);
+  });
+
+  it('keeps an entry left out on every page out of a layout’s rows when another choice is read from each entry', () => {
+    let s = run(blog(), {
+      type: 'node.insert',
+      owner: POSTS,
+      parentId: null,
+      componentId: 'blog.posts',
+      props: { count: 2 }
+    } as EditOperation);
+    const n = Object.values(s.collections.posts.settings.template.nodes).find(
+      (x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.posts'
+    ) as InstanceNode;
+    s = withLeaveOut(s);
+    s = run(
+      s,
+      { type: 'instance.setProp', owner: POSTS, nodeId: n.id, prop: 'leaveOut', value: link('en_open') } as EditOperation,
+      {
+        type: 'node.setBinding',
+        owner: POSTS,
+        nodeId: n.id,
+        field: 'prop',
+        prop: 'category',
+        binding: { $entry: 'categories' }
+      } as EditOperation
+    );
+    const def = s.components[n.definitionId];
+    const props = (s.collections.posts.settings.template.nodes[n.id] as InstanceNode).props;
+    expect(placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, props).map((r) => r.id)).toEqual([
+      'en_kiln',
+      'en_glaze',
+      'en_wheel',
+      'en_first'
+    ]);
   });
 });
 

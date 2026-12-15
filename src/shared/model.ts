@@ -11,7 +11,7 @@ import type {
   PropSchema
 } from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
-import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows, placedQuery, rowsShownAbove } from '@shared/entry-feed';
+import { choosesEntries, ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows, placedQuery, rowsShownAbove } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
@@ -229,19 +229,22 @@ export function placedFeedRows(
     const shown = sample?.entryId ? sampleQuery(state, owner.id, sample.entryId, sample.nodeId, properties) : undefined;
     if (shown) {
       const here = { ...entry, entryId: sample!.entryId! };
-      const tree = query.skipShown ? sampleTree(state, owner.id, here.entryId) : undefined;
+      // As the page reads it: a choice to leave out what is above it may itself be read from the entry.
+      const tree = shown.skipShown ? sampleTree(state, owner.id, here.entryId) : undefined;
       return feedRows(state, schema, { entry: here, query: placedQuery(state, tree, sample!.nodeId, shown, { entry: here }) });
     }
     // A filter read from each entry can show any of the collection's entries on one page or another (and a collection
     // read from each entry, any collection's).
-    const bound = (k: string) => isEntryBinding(props[k]);
+    // Only a setting the feed chooses its entries with (a text field that happens to be called leaveOut is not one).
+    const bound = (k: string) => choosesEntries(properties, k) && isEntryBinding(props[k]);
     if (ENTRY_QUERY_PROPS.some(bound)) {
       // A pin read from each entry can be any of its entries, whatever the category and tag.
       const pinRead = bound('entry');
       const widened = {
         category: bound('category') || pinRead ? '' : query.category,
         tag: bound('tag') || pinRead ? '' : query.tag,
-        ...(query.entry ? { entry: query.entry } : {}),
+        // A pin read from each entry can be any of its entries, its default among them.
+        ...(query.entry && !pinRead ? { entry: query.entry } : {}),
         // An entry left out on every page stays out; one read from each entry may be any (#6717).
         ...(query.leaveOut && !bound('leaveOut') && !pinRead ? { leaveOut: query.leaveOut } : {})
       };
