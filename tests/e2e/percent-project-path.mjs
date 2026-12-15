@@ -10,10 +10,13 @@ const { WORK, cleanup } = scratch('percent-project-path');
 const { app, win, errors } = await launch(WORK, { SITEORIGIN_USER_DATA: join(WORK, 'Zoë 50%', 'userdata') });
 
 try {
-  for (const folder of ['Fieldwork 50% café', 'Fieldwork 50%20']) {
+  const folders = ['Fieldwork 50% café', 'Fieldwork 50%20'];
+  // A long Windows project stays put while the preview runs in a shorter folder. New routes must reach it too.
+  if (process.platform === 'win32') folders.push(join('Client work/Active websites/Autumn photography/'.repeat(6), '50% proofs'));
+  for (const folder of folders) {
     step(`create and preview a project under ${folder}`);
     const parentDir = join(WORK, folder);
-    mkdirSync(parentDir);
+    mkdirSync(parentDir, { recursive: true });
     const frame = await createProject(win, { name: 'Widewater Studio', parentDir, starter: 'business', sampleImages: false });
     const toolbar = win.locator('.toolbar');
     await toolbar.getByRole('radio', { name: 'Preview', exact: true }).click();
@@ -39,9 +42,11 @@ try {
     const pages = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });
     if ((await pages.getAttribute('aria-pressed')) !== 'true') await pages.click();
     await win.locator('.side-panel-view:not([hidden]) [data-page]').filter({ hasText: 'Workshop details' }).click();
-    await frame.getByRole('heading', { name: 'Workshop details' }).waitFor({ timeout: 20000 });
-    await frame.locator('html[data-so-editing]').waitFor();
-    assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/a-workshop/');
+    // The new route can reload as the client modules change. Check the heading, bridge and address together in
+    // the document that takes the edit, even when a reload replaces the first one between the checks.
+    const heading = frame.locator('html[data-so-editing]').getByRole('heading', { name: 'Workshop details' });
+    await heading.waitFor({ timeout: 20000 });
+    await eventually(async () => assert.equal(await heading.evaluate(() => location.pathname), '/a-workshop/'));
     await chooseMenu(app, ['File', 'Close Project']);
     await win.locator('.welcome').waitFor();
   }

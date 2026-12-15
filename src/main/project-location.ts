@@ -54,8 +54,18 @@ export function unservableLocation(parent: string): string | null {
   return `The preview can’t run from a folder whose path contains ${quoted(bad.chars)}, and “${bad.folder}” does. Choose a folder with no ${ALL} anywhere in its path, or rename that folder.`;
 }
 
-/** Why the preview of the project in `dir` cannot run there, or null when it can: the way back is another location. */
+/**
+ * Windows needs room for both a trailing separator and a terminator in the preview process's working directory.
+ * Even when every file opens, a 259-character folder fails both at launch and with process.chdir. The project
+ * stays where it is: only the preview runs from a shorter copy.
+ */
+export function previewPathTooLong(dir: string): boolean {
+  return process.platform === 'win32' && dir.length >= 259;
+}
+
+/** Why the preview cannot run directly in `dir`, or null when it can. */
 export function unservableProject(dir: string): string | null {
+  if (previewPathTooLong(dir)) return 'Windows needs a shorter folder path to start the preview.';
   const bad = unservableFolder(dir);
   if (!bad) return null;
   return `The preview can’t run from this project’s location, because the folder “${bad.folder}” has ${quoted(bad.chars)} in its name. Close the project, rename that folder or move the project to a folder with no ${ALL} in its path, then open it again.`;

@@ -8,7 +8,7 @@ import type { ProjectSession } from '../project/session';
 import { DevServer, dependenciesReady, previewOutputReady, type RuntimeStatus } from '../runtime/manager';
 import { removePreviewStage } from '../runtime/stage';
 import { clearComponentPreviews } from '../runtime/component-preview';
-import { unservableProject } from '../project-location';
+import { previewPathTooLong, unservableProject } from '../project-location';
 import { isTrusted } from '../settings';
 import { timed } from '../perf';
 import { trace } from '../trace';
@@ -207,7 +207,8 @@ export class PreviewRuntime {
     trace('preview', ready ? 'website tools are set up' : 'website tools need setting up');
     // A project in a folder the preview cannot run from (#1366) still gets its tools (an export copies them), but a
     // setup that fails there says what would stop the preview anyway, not that the tools need reinstalling.
-    const unservableHere = session.readOnly ? null : unservableProject(session.dir);
+    const longPath = previewPathTooLong(session.dir);
+    const unservableHere = session.readOnly || longPath ? null : unservableProject(session.dir);
     // Closed or taken over meanwhile: never start an install into a folder that may be someone else's.
     if (this.context.session !== session) return;
     // Found set up; tools that are not are looked at once the install below has ended, and until then are being set up.
@@ -224,10 +225,11 @@ export class PreviewRuntime {
     // otherwise get a live preview. A takeover found here has already queued a preview from a copy.
     if (!session.readOnly && !(await session.stillOwner())) return;
     if (this.context.session !== session) return;
-    // A project this app may not write to runs from a private copy, so its tools write nothing into the folder.
+    // A project this app may not write to runs from a private copy. So does one too deep for Windows to start a
+    // worker in: edits still land in the project's own folder and syncStage mirrors each save into the preview.
     // Decided with no wait before the fork: a takeover after this point stops the worker and queues a staged restart.
-    const stage = session.readOnly ? await this.peers.previewStage.stagePreview(session) : null;
-    if (session.readOnly && !stage) return;
+    const stage = session.readOnly || longPath ? await this.peers.previewStage.stagePreview(session) : null;
+    if ((session.readOnly || longPath) && !stage) return;
     // Judged where it would run, after the tools are set up (an export copies them): a project in a folder whose path
     // the preview cannot run under is told how to move it, not offered a reinstall of tools that are fine (#1366).
     const unservable = unservableProject(stage ?? session.dir);
@@ -362,7 +364,7 @@ export class PreviewRuntime {
       this.previewForked(session);
       await starting;
     }
-    // Anything the other app wrote between the copy and the watches.
+    // Anything written between the copy and the watches.
     if (stage) this.peers.previewStage.syncStage(session);
   }
 

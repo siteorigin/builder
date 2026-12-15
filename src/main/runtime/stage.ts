@@ -42,6 +42,11 @@ const STAGE_RE = /^preview-(\d+)-/;
 /** Every copy carries this mark: only a folder with it is ever cleared as a copy. */
 const STAGE_MARK = ['.siteorigin', 'preview-copy.json'];
 
+/** The prefix given to mkdtemp, so the caller can check the length of the resulting working directory. */
+export function previewStagePrefix(root: string): string {
+  return join(root, `preview-${process.pid}-`);
+}
+
 /** The copies served by tools kept outside their project (placeTools), by folder, with what ends that. */
 const placedStages = new Map<string, () => void>();
 
@@ -53,7 +58,7 @@ const placedStages = new Map<string, () => void>();
  */
 export async function createPreviewStage(project: string, root: string, natives: string | null = null): Promise<string> {
   await fs.mkdir(root, { recursive: true });
-  const stage = mkdtempSync(join(root, `preview-${process.pid}-`));
+  const stage = mkdtempSync(previewStagePrefix(root));
   try {
     await fs.mkdir(join(stage, '.siteorigin'));
     await fs.writeFile(join(stage, ...STAGE_MARK), JSON.stringify({ pid: process.pid }));

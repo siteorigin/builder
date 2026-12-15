@@ -224,6 +224,31 @@ const inside = (dir: string, p: string) => {
 const stagingRoot = () => join(env.userData, 'preview-staging');
 const stages = () => (existsSync(stagingRoot()) ? readdirSync(stagingRoot()) : []);
 
+it.runIf(process.platform === 'win32')(
+  'previews a deeply nested Windows site from a short copy and saves edits in place',
+  async () => {
+    const dir = await makeProject(join(temp('projects'), 'Client work/Active websites/Autumn photography/'.repeat(6), 'Portfolio'));
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(c.session?.readOnly).toBeNull();
+    expect(c.session?.dir).toBe(dir);
+    expect(workers).toHaveLength(1);
+    const stage = workers[0].cwd;
+    expect(inside(stagingRoot(), stage)).toBe(true);
+    expect(stage.length).toBeLessThan(259);
+    const name = 'Autumn portfolio';
+    const edit = await c.session!.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename the site' });
+    expect(edit.ok).toBe(true);
+    const title = (folder: string) => JSON.parse(readFileSync(join(folder, 'siteorigin/site.json'), 'utf8')).name;
+    await until(() => title(stage) === name, 'the preview to catch up with the edit');
+    await c.close();
+    expect(existsSync(stage)).toBe(false);
+    expect(title(dir)).toBe(name);
+  },
+  60_000
+);
+
 describe('a project another app is editing', () => {
   it('keeps the read-only preview out of a profile with # and removes only its private copy', async () => {
     env.userData = temp('user #1');
