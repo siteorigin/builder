@@ -12,7 +12,7 @@
  */
 import type { BindingRef, ComponentDefinition, ConditionalDefault, InstanceNode, PropCondition, PropRule, PropSchema } from './types';
 import { isBindingRef, PROP_RULE_EFFECTS } from './types';
-import { ENTRY_QUERY_PROPS, listsEntries } from './entry-feed';
+import { choosesEntries, ENTRY_QUERY_PROPS } from './entry-feed';
 import { isFormDefinition } from './form-contract';
 
 /** A value a rule cannot decide where it is read: a binding whose value is known only on the site. */
@@ -419,7 +419,10 @@ export function propRuleProblems(def: Def & Partial<Pick<ComponentDefinition, 'c
   // Settings SiteOrigin Studio reads itself, as it builds the site, keep one default: which entries a feed lists, and where a
   // form sends visitors' messages.
   const fixed = new Map<string, string>([
-    ...(listsEntries(def) ? ENTRY_QUERY_PROPS.map((p): [string, string] => [p, 'it chooses the entries the feed lists']) : []),
+    ...ENTRY_QUERY_PROPS.filter((p) => choosesEntries(def.properties, p)).map((p): [string, string] => [
+      p,
+      'it chooses the entries the feed lists'
+    ]),
     ...(isFormDefinition({ componentId: def.componentId ?? '', provenance: def.provenance })
       ? [['provider', 'it chooses where the form sends visitors’ messages'] as [string, string]]
       : [])

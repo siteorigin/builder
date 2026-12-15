@@ -7,6 +7,7 @@ import { structuralTarget, liveGroup } from '../../lib/actions';
 import { selectionLock } from '../../lib/locks';
 import { addPoints, type AddPoint } from '../../lib/inline-insert';
 import { placeAdds, type AddBox } from '../../lib/add-place';
+import { HANDLE_ZOOM, marginWords } from '../../lib/layout-drag';
 import { inHeader, shownTop } from '../../lib/header-clip';
 import { gripOffered, siblings } from './SelectionChrome';
 import type { OverlayState } from '../../store';
@@ -23,8 +24,6 @@ import type { FrameResize } from './useFrameResize';
 import type { ChromeBasis } from './chromeBasis';
 import type { OverlayOutlines } from './overlayOutlines';
 
-/** Below this zoom, a selected box shorter on screen than HANDLE_MIN_H pixels draws no spacing handles or move grip (#5922). */
-const HANDLE_ZOOM = 0.75;
 const HANDLE_MIN_H = 64;
 /** The room on screen a spacing handle needs between the selected box and the words beside it, below HANDLE_ZOOM. */
 const HANDLE_CLEAR = 16;
@@ -71,7 +70,7 @@ export function overlayControls(canvas: {
   const { styleStepShown } = canvas.updates;
   const { resizing } = canvas.resize;
   const { spaceDesc, toBox, z, selPad, measuredFor, addReady, addOwner, frameW, canMoveSelection } = canvas.basis;
-  const { firstSel, spaceFor, selNear, selBoxes, selRtl, hovering, selShown, selHair, selWords } = canvas.outlines;
+  const { firstSel, spaceFor, selNear, marginNear, selBoxes, selRtl, hovering, selShown, selHair, selWords } = canvas.outlines;
 
   // The selection's chip is parked in the strip above the page (see chipLeft). A collection layout's band is a row of
   // its own above that strip, so the chip always has the strip's whole width.
@@ -109,6 +108,7 @@ export function overlayControls(canvas: {
   // would end the change unsaved.
   const handleHeld = dragging || !!document.activeElement?.closest('.ov-space-group');
   const handlesCrowd = !handleHeld && (boxSmall || (z < HANDLE_ZOOM && selBoxes.length > 0 && tightNeighbours));
+  const marginText = marginWords(z, marginNear);
   const spaceShown =
     selBoxes.length > 0 &&
     !handlesCrowd &&
@@ -260,6 +260,7 @@ export function overlayControls(canvas: {
 
   return {
     chipShown,
+    marginText,
     splitParts,
     splitRows,
     componentOnly,

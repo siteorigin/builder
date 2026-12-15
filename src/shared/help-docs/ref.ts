@@ -24,8 +24,8 @@ export function parseHelpRef(ref: string): { article: string; section: string | 
   return { article, section };
 }
 
-/** The longest reference an answer cites, in characters. */
-export const HELP_SOURCE_REF_MAX = 256;
+/** The longest reference an answer cites, in characters: any reference there can be. */
+export const HELP_SOURCE_REF_MAX = HELP_REF_MAX;
 
 /**
  * A Help section an answer cites (#5806): the reference of one that was read for it, and nothing else. Its title, its
@@ -35,7 +35,30 @@ export interface HelpSource {
   ref: string;
 }
 
+/** The most sections one answer cites. */
+export const HELP_SOURCES_MAX = 3;
+
 /** `ref` as a source, or null when it isn't a reference or is longer than an answer may cite. */
 export function helpSource(ref: string): HelpSource | null {
   return ref.length <= HELP_SOURCE_REF_MAX && parseHelpRef(ref) ? { ref } : null;
+}
+
+/**
+ * The sources a stored answer cites (#5815), as they may be shown: whatever was read back from a conversation's file,
+ * a fork or a copy, kept only where it is a list of references. Anything else in it (a link, an object of another
+ * shape, a reference too long or malformed) is left out, each section once, and no more than an answer may cite.
+ */
+export function storedHelpSources(raw: unknown): HelpSource[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const kept: HelpSource[] = [];
+  for (const item of raw.slice(0, HELP_SOURCES_MAX * 4)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const ref = (item as { ref?: unknown }).ref;
+    if (typeof ref !== 'string' || seen.has(ref) || !helpSource(ref)) continue;
+    seen.add(ref);
+    kept.push({ ref });
+    if (kept.length === HELP_SOURCES_MAX) break;
+  }
+  return kept;
 }

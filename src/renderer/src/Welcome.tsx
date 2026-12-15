@@ -1921,6 +1921,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             over={finderOver}
             opening={!!opening}
             onStart={(design) => !opening && openCreating({ design })}
+            help={helpHere}
           />
         </Suspense>
       )}

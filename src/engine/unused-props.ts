@@ -9,7 +9,7 @@
  * count without one (a FAQ's structured data, an entry feed's count, a UI state's list), so those are always in use.
  */
 import { isEmbedContract } from '@shared/embed';
-import { ENTRY_QUERY_PROPS, listsEntries } from '@shared/entry-feed';
+import { choosesEntries } from '@shared/entry-feed';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { ruleReaders } from '@shared/prop-rules';
 import type { ComponentDefinition, ProjectState, PropSchema } from '@shared/types';
@@ -28,7 +28,7 @@ function readByName(state: ProjectState, def: ComponentDefinition, prop: string)
   if (contracts.some((id) => id === 'shell.header' || id === 'shell.footer' || isEmbedContract(id))) return true;
   const inHeader = () => Object.values(state.site.shell.header.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id);
   if (prop === 'logo' && def.properties.logo.type === 'image' && inHeader()) return true;
-  return listsEntries(def) && (ENTRY_QUERY_PROPS as readonly string[]).includes(prop);
+  return choosesEntries(def.properties, prop);
 }
 
 export function unusedProps(

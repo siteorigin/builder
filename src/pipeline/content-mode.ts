@@ -15,7 +15,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState, PropSchema } from '@shared/types';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { isBinding } from '@shared/types';
-import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
+import { choosesEntries } from '@shared/entry-feed';
 import { carriesBinding } from '@shared/live/copy-editor';
 import { toRichText } from '@shared/richtext';
 import { sameValue } from '@shared/same';
@@ -225,11 +225,7 @@ function operationProblem(
         return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
       if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
       // A list filled from a collection chooses its entries by these.
-      if (
-        (ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) &&
-        Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')
-      )
-        return STRUCTURE;
+      if (choosesEntries(def.properties, op.prop)) return STRUCTURE;
       return null;
     }
     case 'instance.resetProp': {

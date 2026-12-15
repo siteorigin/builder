@@ -17,6 +17,7 @@ import { compactionPoint, planReplay, readCompactions } from '@shared/earlier-su
 import { byRecentActivity, cleanTitle, CONVERSATION_ID, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { forkOf, forkPoint, readForkOptions, settledReplies } from '@shared/conversation-fork';
 import { newId } from '@shared/ids';
+import { storedHelpSources } from '@shared/help-docs/ref';
 import { normalizeOrganization, type ConversationOrganization } from '@shared/conversation-organization';
 import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, storedGeneratedFiles } from '@shared/chat-downloads';
 import { type ActiveRun, type ForkStart, type OrchestratorDeps, type RunSession, type RunTranscript } from './orchestrator-shared';
@@ -214,6 +215,16 @@ export abstract class ConversationStore {
     // The storage name is the identity; a file claiming another ID is not this conversation.
     if (c?.id !== id || !Array.isArray(c.messages)) throw new Error('Unknown conversation.');
     c.title = storedTitle(c);
+    // The Help an answer cites (#5815) is read back as references alone, each valid and no more than an answer cites:
+    // whatever else the file holds there never reaches the editor or a fork.
+    // Only an assistant's answer cites any, whatever role a message claims.
+    for (const m of c.messages) {
+      const r: unknown = m && typeof m === 'object' ? m.result : undefined;
+      if (!r || typeof r !== 'object' || !('helpSources' in r)) continue;
+      const kept = m.role === 'assistant' ? storedHelpSources(r.helpSources) : [];
+      if (kept.length) (r as { helpSources: unknown }).helpSources = kept;
+      else delete (r as { helpSources?: unknown }).helpSources;
+    }
     return c;
   }
 

@@ -8,6 +8,7 @@ import { announcementText } from '../../lib/announce';
 import {
   feedLimit,
   entryQuery,
+  choosesEntries,
   ENTRY_QUERY_PROPS,
   entriesLackPages,
   feedCollection,
@@ -18,6 +19,7 @@ import {
   pinState,
   type PinState,
   hasCollections,
+  LEAVE_OUT_PROP,
   placedQuery,
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
@@ -27,6 +29,7 @@ import { collectionDesignOffered, openPost } from '../../lib/actions';
 import { openEditorDestination } from '../../lib/open-destination';
 import { contentMode } from '../../lib/content-mode';
 import { resolveRef, placedFeedRows, sampleQuery, sampleTree, treeFor } from '@shared/model';
+import { propRuleState } from '@shared/prop-rules';
 
 /** Open the Content panel, where a blog or other collection is started. */
 function openContentPanel() {
@@ -231,7 +234,7 @@ export function ComputedList({
     const shown = layoutId && sample?.entryId ? sampleQuery(state, layoutId, sample.entryId, sample.nodeId, properties) : undefined;
     const chosen = shown ?? entryQuery(properties, props);
     // A layout read of the entry with no entry to read it on: the rows are every entry's, so no count is given.
-    const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => isEntryBinding(props[k]));
+    const unread = !!layoutId && !shown && ENTRY_QUERY_PROPS.some((k) => choosesEntries(properties, k) && isEntryBinding(props[k]));
     const where = layoutId ? { entry: { collectionId: layoutId, entryId: sample?.entryId ?? '' } } : {};
     // Less what the feeds placed above it list, where it asks to and its page is known (#5748): the count, the fixes
     // and the summary all read it so.
@@ -333,6 +336,31 @@ export function ComputedList({
         : {})
     };
     if (locked && !bound(SKIP_SHOWN_PROP)) skippedEmpty.text = `${skippedEmpty.text} Unlock design editing to show them here too.`;
+    // The one entry it leaves out by its link is the only one it could show (#6717): clearing that fills it.
+    const leaveOutTitle = query.leaveOut && !query.entry ? findEntry(state, query.leaveOut)?.entry.title?.trim() : undefined;
+    const leftOutAll =
+      !!query.leaveOut &&
+      !query.entry &&
+      !!collection &&
+      listedEntries(state, { ...query, leaveOut: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
+    // One it must leave out (a required link) can only be changed to another, never cleared.
+    const placedDef = instance ? state.components[instance.definitionId] : undefined;
+    const leaveOutRequired =
+      (Object.hasOwn(properties, LEAVE_OUT_PROP) && properties[LEAVE_OUT_PROP]?.required === true) ||
+      (!!placedDef && propRuleState(placedDef, { props, variants: instance?.variants }).requiredByRule(LEAVE_OUT_PROP) === true);
+    const leftOutEmpty: ComputedEmpty = {
+      text: `The only entry it could show${leaveOutTitle ? `, “${leaveOutTitle}”,` : ''} is the one it leaves out.`,
+      ...(setProps && !locked && !bound(LEAVE_OUT_PROP) && !leaveOutRequired
+        ? {
+            action: {
+              label: 'Show it here too',
+              run: () => setProps({ [LEAVE_OUT_PROP]: { type: 'none', target: '' } }, 'Show the entry left out')
+            }
+          }
+        : {})
+    };
+    if (leaveOutRequired) leftOutEmpty.text = `${leftOutEmpty.text} Choose another entry for it to leave out, or publish another entry.`;
+    else if (locked && !bound(LEAVE_OUT_PROP)) leftOutEmpty.text = `${leftOutEmpty.text} Unlock design editing to show it here too.`;
     // Entries are ready, but with no pages of their own no pin, filter or publishing brings one here. A pin or filter
     // that would keep the list empty even with them is named too.
     const pagesOff = !!collection && pin !== 'elsewhere' && entriesLackPages(collection);
@@ -350,7 +378,8 @@ export function ComputedList({
     const skips = !!query.skipShown && !query.entry;
     const leftOut = [
       ...(inLayout ? ['the entry whose page shows the list'] : []),
-      ...(skips ? ['the entries listed by sections above it'] : [])
+      ...(skips ? ['the entries listed by sections above it'] : []),
+      ...(leaveOutTitle ? [`“${leaveOutTitle}”, which it is set to leave out`] : [])
     ];
     const empty: ComputedEmpty = !hasCollections(state)
       ? locked
@@ -401,36 +430,38 @@ export function ComputedList({
                 ? missingTermFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
                 : skippedAll
                   ? skippedEmpty
-                  : !published
-                    ? {
-                        text: Object.keys(collection.entries).length
-                          ? `Nothing in ${named} is published yet. Drafts don’t show.`
-                          : `${named} has no entries yet.`,
-                        action: openCollection
-                      }
-                    : withHere > 0 &&
-                        (query.category || query.tag) &&
-                        fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
-                      ? filterFix(
-                          both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                          both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                          `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
-                        )
-                      : withHere > 0
-                        ? {
-                            text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
-                            action: openCollection
-                          }
-                        : query.category || query.tag
-                          ? filterFix(
-                              both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
-                              both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
-                              `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
-                            )
-                          : {
-                              text: `Nothing in ${named} can show here. ${another}`,
+                  : leftOutAll
+                    ? leftOutEmpty
+                    : !published
+                      ? {
+                          text: Object.keys(collection.entries).length
+                            ? `Nothing in ${named} is published yet. Drafts don’t show.`
+                            : `${named} has no entries yet.`,
+                          action: openCollection
+                        }
+                      : withHere > 0 &&
+                          (query.category || query.tag) &&
+                          fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
+                        ? filterFix(
+                            both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                            both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                            `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
+                          )
+                        : withHere > 0
+                          ? {
+                              text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
                               action: openCollection
-                            };
+                            }
+                          : query.category || query.tag
+                            ? filterFix(
+                                both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                                both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                                `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
+                              )
+                            : {
+                                text: `Nothing in ${named} can show here. ${another}`,
+                                action: openCollection
+                              };
     const filters = [inWords, taggedWords].filter(Boolean).join(', ');
     // A layout with no entry to show it on: which entries appear depends on that entry, so none are listed as if they did.
     const unresolved = !!layoutId && !shown;
@@ -471,7 +502,7 @@ export function ComputedList({
                     : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`
           }
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
-          rule={`Drafts are left out${leftOut.length ? `, and so ${skips ? 'are' : 'is'} ${leftOut.join(' and ')}` : ''}.`}
+          rule={`Drafts are left out${leftOut.length ? `, and so ${skips || leftOut.length > 1 ? 'are' : 'is'} ${leftOut.join(' and ')}` : ''}.`}
           empty={empty}
         />
       </div>

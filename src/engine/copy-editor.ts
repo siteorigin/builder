@@ -27,7 +27,7 @@ import type {
 import { priceText } from '@shared/sample-prices';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
-import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
+import { choosesEntries } from '@shared/entry-feed';
 import { sameValue } from '@shared/same';
 import { cellSpans } from '@shared/table-cells';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
@@ -109,16 +109,8 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     }
     const kind = kindOf(schema);
     let ok = false;
-    const choosesEntries = () =>
-      (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) &&
-      Object.values(def!.properties).some((p) => p.type === 'list' && p.feed === 'entries');
-    if (
-      def &&
-      kind &&
-      isCopySchema(schema) &&
-      !choosesEntries() &&
-      !(destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)
-    ) {
+    const queried = () => choosesEntries(def!.properties, prop);
+    if (def && kind && isCopySchema(schema) && !queried() && !(destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)) {
       if (def.kind === 'managed' && def.tree && schema.copyEditable === true) {
         visiting.add(key);
         const uses = bindingSites(def).filter((s) => isBinding(s.binding) && '$prop' in s.binding && s.binding.$prop === prop);

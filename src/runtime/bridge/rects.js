@@ -10,7 +10,7 @@ import { placeGhost } from './ghost.js';
 import { handlePartsReport, handleRowsReport, layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
-import { nearbyBoxes, ownBoxes } from './nearby.js';
+import { marginNearby, nearbyBoxes, ownBoxes } from './nearby.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
 import { reconcileHidden } from './hidden-reveal.js';
@@ -245,6 +245,10 @@ export function sendRects() {
   // picture still leaves it seen. Measured on its first box, as the grip and the spacing handles are.
   const selWords = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined;
   const selNearby = selWords ? nearbyBoxes(selEls[first], selBoxes[first], false) : [];
+  // The lines its margin handles keep off (#6725): as far out as they reach, around the box they are drawn on (a code
+  // placement's root, from which its other roots are beside it too).
+  const rootBox = boxEl && boxEl !== selEls[first] ? rectOf(boxEl, true) : null;
+  const marginNear = selWords && box ? marginNearby(rootBox ? boxEl : selEls[first], rootBox || selBoxes[first], box.margin) : [];
   const selWithin = selWords ? ownBoxes(selEls[first], selBoxes[first], false) : [];
   const report = {
     selected: [...sel, ...anchors],
@@ -255,6 +259,7 @@ export function sendRects() {
     ...(nearby.length ? { nearby } : {}),
     ...(within.length ? { within } : {}),
     ...(selNearby.length ? { selNearby } : {}),
+    ...(marginNear.length ? { marginNearby: marginNear } : {}),
     ...(selWithin.length ? { selWithin } : {}),
     revealed: rev,
     spacing,

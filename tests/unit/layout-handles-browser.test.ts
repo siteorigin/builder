@@ -7,7 +7,8 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { gutters } from '../../src/renderer/src/lib/layout-drag';
+import { gutters, hitHalves, marginsOffWords } from '../../src/renderer/src/lib/layout-drag';
+import { marginGripAt, paddingGripAt } from '../../src/renderer/src/lib/spacing-drag';
 import { layoutOf, spacingOf } from '../../src/renderer/src/lib/payload';
 import { bridge } from './bridge-script';
 
@@ -149,6 +150,10 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div style="display:flex"><form data-so-ctx="page:p" data-so-node="form1" style="width:200px"><input name="querySelector"><input name="contains"></form></div>
 <div data-so-ctx="page:p" data-so-node="cq" style="container-type:inline-size;width:300px"><span class="cqchild" style="display:block;transition:opacity 2s">c</span></div>
 <div style="display:flex;justify-content:center;width:600px"><div data-so-ctx="page:p" data-so-node="card" data-so-items="0" style="width:100px">a</div><div data-so-ctx="page:p" data-so-node="card" data-so-items="1" style="width:100px">b</div></div>
+<div id="stacked" style="display:flex;flex-direction:column;align-items:flex-start;row-gap:4px;width:400px"><a data-so-ctx="page:p" data-so-node="btn1" id="btn1" style="display:block;box-sizing:border-box;width:340px;padding:10px 20px;text-align:center">See the project</a><a data-so-ctx="page:p" data-so-node="btn2" id="btn2" style="display:block;box-sizing:border-box;width:340px;padding:10px 20px;text-align:center">Book a consultation</a></div>
+<div id="readmore" style="width:300px;text-align:center"><p data-so-ctx="page:p" data-so-node="readmore" style="margin:0">Read more</p><div id="further" style="padding-top:32px">Further down</div></div>
+<div id="shortp" style="width:300px"><p data-so-ctx="page:p" data-so-node="shortp" style="margin:0;width:200px">Short</p><p id="across" style="margin:0;text-align:justify">Words that run across the whole line below the short one, and on over a second line, a third line and a fourth line, each of them justified to the full width of the paragraph</p></div>
+<div id="marginbox" style="width:300px;text-align:center"><p data-so-ctx="page:p" data-so-node="marginp" style="margin:0 0 60px">Spaced</p><p id="afterm" style="margin:0">Right after its margin</p></div>
 </div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -1079,5 +1084,108 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     } finally {
       await inFrame(`win.Element.prototype.getBoundingClientRect = win.__orig;`);
     }
+  });
+  describe('a margin handle keeps off the words beside the selection (#6725)', () => {
+    type Box = { left: number; top: number; width: number; height: number };
+    const half = hitHalves({ kind: 'margin', axis: 'y' });
+    /** A handle's press target, centred on `at`. */
+    const target = (at: { x: number; y: number }): Box => ({
+      left: at.x - half.hx,
+      top: at.y - half.hy,
+      width: half.hx * 2,
+      height: half.hy * 2
+    });
+    const overlap = (a: Box, b: Box) =>
+      Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 0.5 &&
+      Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 0.5;
+    /** The lines of `id`'s text as the page lays them out, on screen at zoom `z` (not as the bridge reports them). */
+    const lines = (id: string, z: number) =>
+      inFrame<Box[]>(
+        `const r = doc.createRange(); r.selectNodeContents(doc.getElementById(${JSON.stringify(id)})); return [...r.getClientRects()].map((b) => ({ left: b.left * ${z}, top: b.top * ${z}, width: b.width * ${z}, height: b.height * ${z} }));`
+      );
+    /**
+     * Selects `node` at zoom `z` and places its margin handle on `side` as the canvas does: where SpacingHandles puts it
+     * (beside the padding handle on that side, or on its margin's outer edge), then off the words the page reports
+     * around the selection (marginsOffWords, as SpacingHandles' last placement pass).
+     */
+    const marginHandle = async (node: string, side: 'top' | 'bottom', z: number) => {
+      await send('chromeScale', { scale: z });
+      await send('track', { selected: sel(node), hovered: null });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const report: any = await lastReply('rects');
+      const spacing = spacingOf(report.spacing)!;
+      const toBox = (b: { x: number; y: number; width: number; height: number }): Box => ({
+        left: b.x * z,
+        top: b.y * z,
+        width: b.width * z,
+        height: b.height * z
+      });
+      const box = toBox(report.selected[0]);
+      const size = await inFrame<{ w: number; h: number }>(`return { w: win.innerWidth, h: win.innerHeight };`);
+      const view = { left: 0, top: 0, right: size.w * z, bottom: size.h * z, covers: [] };
+      const pad = paddingGripAt(box, spacing.border, spacing.padding, side, z);
+      const at = marginGripAt(box, spacing.margin[side], side, z, pad);
+      const m = side === 'top' ? spacing.margin.top * z : spacing.margin.bottom * z;
+      const band = { left: box.left, width: box.width, top: side === 'top' ? box.top - m : box.top + box.height, height: m };
+      const grip = { id: `spacing-margin-${side}`, kind: 'margin' as const, axis: 'y' as const, at, bands: [band] };
+      const placed = marginsOffWords([grip], (report.marginNearby ?? []).map(toBox), view, [], box)[0]?.at ?? null;
+      return { at, placed, box };
+    };
+    const scrollTo = (id: string) => inFrame(`doc.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'center' });`);
+
+    afterAll(async () => {
+      await send('chromeScale', { scale: 1 });
+      await inFrame(`win.scrollTo(0, 0);`);
+    });
+
+    it.each([0.75, 1, 1.5])('slides the handle between two stacked buttons off the other’s label, at %sx', async (z) => {
+      await scrollTo('stacked');
+      for (const [node, side, other] of [
+        ['btn1', 'bottom', 'btn2'],
+        ['btn2', 'top', 'btn1']
+      ] as const) {
+        const label = await lines(other, z);
+        const { at, placed, box } = await marginHandle(node, side, z);
+        // Where it stood before, in the middle of its edge, it covered the label.
+        expect(label.some((l) => overlap(target(at), l))).toBe(true);
+        // Slid along its edge, still level with it and over the box, clear of every line of the label.
+        expect(placed).not.toBeNull();
+        expect(placed!.y).toBe(at.y);
+        expect(placed!.x).toBeGreaterThanOrEqual(box.left);
+        expect(placed!.x).toBeLessThanOrEqual(box.left + box.width);
+        expect(label.filter((l) => overlap(target(placed!), l))).toEqual([]);
+      }
+    });
+
+    it('keeps off words further below than the outline looks, as far as the handle reaches', async () => {
+      await scrollTo('readmore');
+      // The outline and the grip on it still read only the words within its own reach.
+      await send('chromeScale', { scale: 1 });
+      await send('track', { selected: sel('readmore'), hovered: null });
+      const outlineWords: Array<{ y: number }> = (await lastReply('rects')).selNearby ?? [];
+      const sel0 = (await lastReply('rects')).selected[0];
+      expect(outlineWords.every((b) => b.y < sel0.y + sel0.height + 30)).toBe(true);
+      const further = await lines('further', 1);
+      const { at, placed } = await marginHandle('readmore', 'bottom', 1);
+      expect(further.some((l) => overlap(target(at), l))).toBe(true);
+      expect(placed).not.toBeNull();
+      expect(further.filter((l) => overlap(target(placed!), l))).toEqual([]);
+    });
+
+    it('keeps off words just past a wide margin, which the handle stands on the outer edge of', async () => {
+      await scrollTo('marginbox');
+      const after = await lines('afterm', 1);
+      const { at, placed, box } = await marginHandle('marginp', 'bottom', 1);
+      expect(at.y).toBeCloseTo(box.top + box.height + 60, 0);
+      expect(after.some((l) => overlap(target(at), l))).toBe(true);
+      expect(placed).not.toBeNull();
+      expect(after.filter((l) => overlap(target(placed!), l))).toEqual([]);
+    });
+
+    it('leaves the handle out where the words cover the whole of its edge', async () => {
+      await scrollTo('shortp');
+      const { placed } = await marginHandle('shortp', 'bottom', 1);
+      expect(placed).toBeNull();
+    });
   });
 });

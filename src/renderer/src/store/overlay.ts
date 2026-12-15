@@ -22,7 +22,8 @@ export interface OverlayState {
    *  text and pictures above and below the hovered element, which its name keeps off (#4940). `within`: its own text and
    *  pictures near the top and foot of what shows of it, which the name a tall container carries inside keeps off.
    *  `selNearby` and `selWithin`: the same for the first selected box, text alone, which the grip on its outline and the
-   *  outline of a thin design root keep off. */
+   *  outline of a thin design root keep off. `marginNearby`: the text its margin handles keep off, as far out as they
+   *  reach (#6725). */
   rects: {
     selected: Rect[];
     hovered: Rect[];
@@ -32,6 +33,7 @@ export interface OverlayState {
     within?: Rect[];
     selNearby?: Rect[];
     selWithin?: Rect[];
+    marginNearby?: Rect[];
     front?: boolean;
   };
   /** What else the page measures with its outlines, each kept only when it changes (the page reports every frame while

@@ -52,6 +52,7 @@ import {
   hintNames,
   paddingFollow,
   paddingGripAt,
+  marginGripAt,
   planHandle,
   previewDecls,
   previewMedia,
@@ -89,6 +90,8 @@ import {
   hitHalves,
   LONG_HALF,
   reachableClearOf,
+  handleSlide,
+  marginsOffWords,
   type HandleView,
   planCorner,
   planGap,
@@ -142,8 +145,6 @@ const DRAG_START = 3;
 const altName = api.platform === 'darwin' ? 'Option' : 'Alt';
 /** The readout's inset from the page's edge. */
 const HUD_INSET = 4;
-/** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
-const STACK = 26;
 /** The readout's hint on the value's line: the gap and margin before its rule, and the rule and space after it. */
 const HINT_GAP = 6 + 2 + 9;
 const HINT_RULE = 9;
@@ -340,6 +341,7 @@ export function SpacingHandles({
   componentOnly = false,
   tryEdge,
   view,
+  nearbyText,
   pasteboard
 }: {
   state: ProjectState;
@@ -388,6 +390,9 @@ export function SpacingHandles({
   /** Where a handle can be pressed: what the canvas shows of the page, less a header that stays in view over the
    *  selection (whose outline it hides too). A handle outside it slides along its edge into it, or is not drawn. */
   view?: HandleView;
+  /** The lines of the page's text above and below the selection, on screen inside the overlay: a margin handle slides
+   *  along its edge off them, or is not drawn where they cover the whole of it, so it never hides the words (#6725). */
+  nearbyText: HandleView['covers'];
   /** What the canvas shows across, from the page's left on screen, the pasteboard beside the page included (short of
    *  the open panels' seams): where a readout too wide for the page goes instead, so it never covers its own handle. */
   pasteboard?: { left: number; right: number };
@@ -415,6 +420,8 @@ export function SpacingHandles({
   });
   /** A pointed-at handle's readout stays while the pointer crosses to it (WCAG 1.4.13): leaving clears it after this. */
   const leaving = useRef(0);
+  /** The handle with focus, and where along its edge it was drawn when focus came to it. */
+  const focusAlong = useRef<{ id: string; at: number } | null>(null);
   const descId = useId();
   /** The readout's size as last drawn, so it can be kept on the page and off what it measures. */
   const [hudSize, setHudSize] = useState({ w: 0, h: 0, hint: 0 });
@@ -826,22 +833,22 @@ export function SpacingHandles({
     /** The largest a slider goes: the scale's largest stop, or the value now if that is larger. */
     const top = (px: number, scale: Scale) => Math.round(Math.max(px, ...(current(scale) ?? []).map((x) => x.px)));
     const { padding: pd, border: bd, margin: mg } = spacing;
-    const midX = box.left + box.width / 2;
     const dragged = drag.current?.grip;
     // Kept inside the page only where the box's own edge is on it, as padding handles are (see paddingGripAt).
     const inside = (v: number, edge: number, size: number | undefined) =>
       size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
     const padAt: Partial<Record<SpacingHandle['side'], { x: number; y: number }>> = {};
     const spaceAt = (h: SpacingHandle) => {
-      if (h.box === 'margin') {
-        // On the margin's outer edge, in line with the padding handle on that side, and always outside it: margin is
-        // drawn outside padding, as the box model has it, however thin either is.
-        const pad = padAt[h.side];
-        const edge = h.side === 'top' ? box.top : box.top + box.height;
-        const outer = h.side === 'top' ? box.top - mg.top * z : edge + mg.bottom * z;
-        const y = pad ? (h.side === 'top' ? Math.min(outer, pad.y - STACK) : Math.max(outer, pad.y + STACK)) : outer;
-        return { x: midX, y: inside(y, edge, frame?.height) };
-      }
+      // On the margin's outer edge, in line with the padding handle on that side, and always outside it.
+      if (h.box === 'margin')
+        return marginGripAt(
+          box,
+          h.side === 'top' ? mg.top : mg.bottom,
+          h.side === 'top' ? 'top' : 'bottom',
+          z,
+          padAt[h.side],
+          frame?.height
+        );
       // The padding being dragged keeps its grip by its content's edge, as the pointer moves it, rather than in the
       // middle of the new band, which would leave the pointer behind.
       const at = paddingGripAt(
@@ -911,6 +918,9 @@ export function SpacingHandles({
         // room anywhere is not drawn.
         const isPinned = h === heldH && pinned !== null;
         let at = isPinned && pinned ? pinned : spaceAt(h);
+        // A margin being dragged stays along its edge where it was pressed, which may have slid off the page's words
+        // (#6725), where nothing drawn already is in its way, and follows its outer edge across it.
+        if (h === heldH && dragged && h.box === 'margin') at = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
         if (!isPinned) {
           const alongX = h.axis === 'y';
           const got = edgeSpot(
@@ -2084,18 +2094,11 @@ export function SpacingHandles({
   const addCovers = adds.map((a) => targetOf({ at: { x: a.left, y: a.top }, kind: 'add', axis: 'x' }));
   // The one the pointer holds stays where it is, so the rest keep off it from the start.
   const taken = dragged && !drag.current?.keyboard ? grips.filter((g) => g.id === dragged.id).map(targetOf) : [];
-  const reachable = !view
+  const inSight = !view
     ? grips
     : grips.flatMap((g) => {
         if (g.id === dragged?.id && !drag.current?.keyboard) return [g];
-        const ys = g.bands.length ? g.bands : [box];
-        const slide =
-          g.kind === 'corner'
-            ? null
-            : g.axis === 'x'
-              ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
-              : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
-        const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken], g.kind);
+        const at = reachableClearOf(g.at, hitHalves(g), view, handleSlide(g, box), [...addCovers, ...taken], g.kind);
         // An edge with no clear place in sight is left out rather than drawn over another handle's target.
         // Within half a pixel, as the placement allows.
         const covers = (r: Rect) =>
@@ -2115,6 +2118,15 @@ export function SpacingHandles({
         if (g.id !== focusedGrip && g.id !== dragged?.id) return [];
         if (g.id === focusedGrip) focusLost = true;
         return [g];
+      });
+  // A margin handle also keeps off the words beside the selection, where it would otherwise stand on the next element's
+  // text (#6725), placed after the rest, which stay where they are.
+  const reachable = !view
+    ? inSight
+    : marginsOffWords(inSight, nearbyText, view, addCovers, box, {
+        pointer: dragged && !drag.current?.keyboard ? dragged.id : null,
+        focused: focusedGrip,
+        focusAt: focusAlong.current
       });
   const shownDragged = dragged ? (reachable.find((g) => g.id === dragged.id) ?? dragged) : null;
   // From the keyboard the handles keep their order, so Tab goes on from the one adjusted; a pointer holds no capture there.
@@ -2435,10 +2447,13 @@ export function SpacingHandles({
               onPointerLeave={() => leave(g.id)}
               onKeyDown={(e) => keyDown(e, g)}
               onFocus={(e) => {
+                // Where along its edge it was when focus came to it, which it keeps until focus leaves (#6725).
+                focusAlong.current = { id: g.id, at: g.axis === 'y' ? g.at.x : g.at.y };
                 setQuiet(false);
                 if (e.currentTarget.matches(':focus-visible')) setFocused(g.id);
               }}
               onBlur={() => {
+                if (focusAlong.current?.id === g.id) focusAlong.current = null;
                 if (drag.current?.keyboard && drag.current.grip.id === g.id) saveKeys();
                 setFocused((v) => (v === g.id ? null : v));
               }}

@@ -7,7 +7,7 @@
  * (ENTRY_QUERY_PROPS), which the copy editor never grants whatever the code shows (engine/copy-editor.ts).
  */
 import type { ComponentDefinition, PropSchema } from './types';
-import { ENTRY_QUERY_PROPS } from './entry-feed';
+import { choosesEntries } from './entry-feed';
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
@@ -26,11 +26,7 @@ export function copyFieldProblem(properties: ComponentDefinition['properties'], 
   if (!schema) return `“${prop.slice(0, 60)}” is not one of the component’s properties.`;
   if (field === undefined) {
     if (schema.type === 'list') return `“${prop}” is a list: name each field of its items as “${prop}.field”.`;
-    if (
-      (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) &&
-      Object.values(properties).some((p) => p.type === 'list' && p.feed === 'entries')
-    )
-      return `“${prop}” chooses the entries the component’s list shows.`;
+    if (choosesEntries(properties, prop)) return `“${prop}” chooses the entries the component’s list shows.`;
     return copyTypeProblem(schema, `“${prop}”`);
   }
   if (schema.type !== 'list') return `“${prop}” is not a list, so it has no “${field.slice(0, 60)}” field.`;

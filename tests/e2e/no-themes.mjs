@@ -10,7 +10,9 @@
 // (#5812): Welcome's import guide at WordPress, or in the project Import at WordPress and History's Saved versions, each
 // focused, with nothing chosen, imported or restored, and a project open read-only saying why it can't. Welcome's assistant answers from it too (#5814): a local
 // OpenAI-compatible server in this process is the model, scripted reply by reply, and asked how to bring in a
-// WordPress site it reads the manual's section and changes nothing.
+// WordPress site it reads the manual's section and changes nothing. Each answer, there and in a project's chat, cites
+// that section (#5815): it opens Help at its heading, and the place the section is about, and the project's citation is
+// kept with its conversation.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -160,6 +162,17 @@ async function followHelp(where, opener, section, action, place, at) {
   await win.keyboard.press('Enter');
   await help.waitFor({ state: 'detached' });
   const dialog = win.getByRole('dialog', { name: place, exact: true });
+  await placeAt(dialog, where, place, at);
+  await win.screenshot({ path: join(SHOTS, `help-destination-${where.replaceAll(' ', '-')}.png`) });
+  await win.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await eventually(async () => assert.ok(await opener.evaluate((o) => o === document.activeElement), `${where}: focus is back`));
+  assert.deepEqual(await choosersShown(app, cursor), [], `${where}: no file was asked for`);
+  assert.deepEqual(await desktopIntents(app, cursor), [], `${where}: nothing was opened outside the app`);
+  assert.deepEqual(await state(), before, `${where}: following Help changed nothing`);
+}
+/** Waits for `dialog` (`place`) to open with focus on what `at` names: the WordPress row, expanded and in sight, or the Saved versions tab. */
+async function placeAt(dialog, where, place, at) {
   await dialog.waitFor();
   await eventually(async () => {
     const focused = await dialog.evaluate((d) => {
@@ -185,13 +198,40 @@ async function followHelp(where, opener, section, action, place, at) {
     );
     if (at === 'wordpress') assert.match(focused.name, /^WordPress/, `${where}: the row is WordPress's`);
   });
-  await win.screenshot({ path: join(SHOTS, `help-destination-${where.replaceAll(' ', '-')}.png`) });
+}
+/**
+ * An assistant's answer citing the Help it was given from (#5815): in `sources`, the row for `section`, pressed from the
+ * keyboard, opens Studio Help at its heading, and Escape brings focus back to it; then the answer's `action`, when it
+ * offers one, opens `place` at `at` as Help's own button does, and Escape brings focus back to the action. Nothing is
+ * chosen, opened outside, asked of the model (`posts`, its requests so far) or changed.
+ */
+async function followSource(where, sources, section, action, place, at, posts) {
+  const before = await state();
+  const asked = posts();
+  const cursor = await desktopCursor(app);
+  const row = sources.getByRole('button', { name: new RegExp(`^${section}`) });
+  await row.focus();
+  await win.keyboard.press('Enter');
+  const help = win.getByRole('dialog', { name: 'Studio Help' });
+  await landedAt(help, where, section, false);
+  await win.screenshot({ path: join(SHOTS, `help-source-${where.replaceAll(' ', '-')}.png`) });
   await win.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'detached' });
-  await eventually(async () => assert.ok(await opener.evaluate((o) => o === document.activeElement), `${where}: focus is back`));
+  await help.waitFor({ state: 'detached' });
+  await eventually(async () => assert.ok(await hasFocus(row), `${where}: focus is back on the source`));
+  if (action) {
+    const button = sources.getByRole('button', { name: action, exact: true });
+    await button.focus();
+    await win.keyboard.press('Enter');
+    const dialog = win.getByRole('dialog', { name: place, exact: true });
+    await placeAt(dialog, where, place, at);
+    await win.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await eventually(async () => assert.ok(await hasFocus(button), `${where}: focus is back on the action`));
+  }
   assert.deepEqual(await choosersShown(app, cursor), [], `${where}: no file was asked for`);
   assert.deepEqual(await desktopIntents(app, cursor), [], `${where}: nothing was opened outside the app`);
-  assert.deepEqual(await state(), before, `${where}: following Help changed nothing`);
+  assert.equal(posts(), asked, `${where}: the model was asked nothing`);
+  assert.deepEqual(await state(), before, `${where}: following the answer's sources changed nothing`);
 }
 /** In a project that can't follow it, the section says why in place of its action, and Help stays as it was. */
 async function helpSays(where, section, action, note) {
@@ -367,6 +407,27 @@ assert.equal(await win.getByRole('dialog').count(), 0, 'no dialog opened');
 assert.equal(await win.evaluate(() => window.builder.project.snapshot()), null, 'no project was made');
 assert.deepEqual((await desktopEvents(app, before)).entries, [], 'no file chooser, link or folder was opened');
 await win.screenshot({ path: join(SHOTS, 'no-themes-welcome-help.png') });
+
+step('each Welcome answer cites the section it was given from: it opens Help there, and Welcome’s guide at WordPress');
+/** The requests the model has been sent so far. */
+const posted = (mock) => () => mock.requests.filter((r) => r.method === 'POST').length;
+const cited = finder.getByRole('list', { name: 'From Studio Help' });
+await eventually(async () => assert.equal(await cited.count(), 2, 'both answers cite Help'));
+assert.deepEqual(await cited.nth(0).locator('.location-path').allInnerTexts(), ['Start a new project from WordPress']);
+assert.deepEqual(await cited.nth(1).locator('.location-path').allInnerTexts(), ['Import into this project']);
+// Welcome offers its own guide, never a project's Import, and nothing names a destination.
+assert.equal(await finder.getByRole('button', { name: 'Open WordPress import' }).count(), 0, 'no Import on Welcome');
+assert.doesNotMatch(await finder.innerText(), /importing\.wordpress|import\.wordpress|help:/, 'no reference is shown');
+await followSource(
+  'Welcome answer',
+  cited.nth(0),
+  'Start a new project from WordPress',
+  'Show the WordPress import guide',
+  'More ways to import',
+  'wordpress',
+  posted(server)
+);
+await followSource('Welcome answer about a project', cited.nth(1), 'Import into this project', null, null, null, posted(server));
 await finder.getByRole('button', { name: 'Clear conversation' }).click();
 await eventually(async () => assert.deepEqual((await win.evaluate(() => window.builder.ai.startupChatState())).messages, [], 'cleared'));
 await win.evaluate((ai) => window.builder.app.setSettings({ ai: { provider: ai.provider, models: ai.models, local: ai.local } }), aiBefore);
@@ -488,6 +549,91 @@ const parentDir = join(WORK, 'sites');
 await createProject(win, { name: 'Studio Site', parentDir, themeId: 'studio', starter: 'blank' });
 const dir = join(parentDir, 'studio-site');
 await checkHelp('a project open to edit');
+
+step('asked in a project how to import from WordPress, the answer cites Help, which opens there, and Import at WordPress');
+const projectServer = await new MockOpenAIServer().start();
+const projectAi = (await win.evaluate(() => window.builder.app.getSettings())).ai;
+await win.evaluate(
+  (baseURL) =>
+    window.builder.app.setSettings({
+      ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'native' } }
+    }),
+  projectServer.baseURL
+);
+await win.reload();
+await win.waitForSelector('.editor');
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
+const chatLog = win.locator('.chat-log');
+const composer = win.getByRole('textbox', { name: 'Message' });
+await composer.waitFor().catch(async (e) => {
+  await win.screenshot({ path: join(SHOTS, 'no-themes-project-chat-missing.png') });
+  throw e;
+});
+await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
+await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
+const revisionBefore = (await win.evaluate(() => window.builder.project.snapshot())).state.revision;
+const projectReply = 'Choose Import from the command menu, then WordPress site, and pick the export file.';
+projectServer.script(
+  toolCallReply('search_builder_help', { query: 'import wordpress' }),
+  readHeaded('Import into this project'),
+  textReply(projectReply)
+);
+await composer.fill('Hey, how do I import my old site from WordPress?');
+await composer.press('Enter');
+await chatLog.getByText(projectReply).waitFor({ timeout: 60000 });
+const projectCited = chatLog.getByRole('list', { name: 'From Studio Help' });
+await projectCited.waitFor();
+assert.deepEqual(await projectCited.locator('.location-path').allInnerTexts(), ['Import into this project']);
+assert.equal(await win.getByRole('dialog').count(), 0, 'the answer opened no dialog');
+assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.revision, revisionBefore, 'the answer changed nothing');
+await win.locator('.chat').screenshot({ path: join(SHOTS, 'no-themes-project-help-answer.png') });
+await followSource(
+  'project answer',
+  projectCited,
+  'Import into this project',
+  'Open WordPress import',
+  'Import',
+  'wordpress',
+  posted(projectServer)
+);
+
+step('the project answer’s source is kept with the conversation: reopened, it opens Help and Import again, asking nothing');
+const askedBefore = posted(projectServer)();
+const chatDir = join(dir, '.siteorigin', 'sessions', 'chat');
+await eventually(async () => {
+  const saved = readdirSync(chatDir)
+    .filter((f) => f.endsWith('.json'))
+    .flatMap((f) => JSON.parse(readFileSync(join(chatDir, f), 'utf8')).messages ?? []);
+  assert.deepEqual(
+    saved.filter((m) => m.text === projectReply).map((m) => m.result?.helpSources),
+    [[{ ref: 'importing.wordpress#existing-project' }]],
+    'the saved conversation cites the section'
+  );
+});
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+const reopenedProject = await win.evaluate((d) => window.builder.projects.open(d), dir);
+assert.ok(reopenedProject.ok, `the project opens again: ${JSON.stringify(reopenedProject)}`);
+await win.waitForSelector('.editor');
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
+await chatLog.getByText(projectReply).waitFor();
+assert.equal(posted(projectServer)(), askedBefore, 'reopening asked the model nothing');
+await followSource(
+  'reopened project answer',
+  chatLog.getByRole('list', { name: 'From Studio Help' }),
+  'Import into this project',
+  'Open WordPress import',
+  'Import',
+  'wordpress',
+  posted(projectServer)
+);
+await win.evaluate(
+  (ai) => window.builder.app.setSettings({ ai: { provider: ai.provider, models: ai.models, local: ai.local } }),
+  projectAi
+);
+await projectServer.stop();
 
 step('Help > Studio Help is the same reader over an open project with AI off, which stays as it was');
 await setAi(false);

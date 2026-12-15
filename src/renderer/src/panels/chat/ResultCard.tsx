@@ -49,6 +49,7 @@ import { useFindOpens, useRevealOnOpen } from './layout';
 import { plainMarkdown } from './transcript';
 import { Md } from './Markdown';
 import { Locations, openChange } from './Locations';
+import { AnswerSources } from './AnswerSources';
 import { GeneratedFiles } from './GeneratedFiles';
 import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet } from './TurnParts';
 import { TurnChanges } from './TurnChanges';
@@ -340,6 +341,7 @@ export function ResultCard({
               </p>
             )}
             {locations.length > 0 && <Locations list={locations} />}
+            <AnswerSources m={m} reverted={reverted} />
             <DesignDirections m={m} />
             {issues.length + unverified.length > 0 && (
               <ul className="checks" aria-label="Checks that need attention">
