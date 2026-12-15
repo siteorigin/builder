@@ -77,6 +77,7 @@ import {
   listsEntries,
   pinState,
   pinnedAlone,
+  LEAVE_OUT_PROP,
   placedQuery,
   SKIP_SHOWN_PROP
 } from '@shared/entry-feed';
@@ -1906,6 +1907,13 @@ function skipLabel(def: ComponentDefinition): string {
   return typeof label === 'string' && label.trim() ? label.trim() : 'Leave out entries shown above';
 }
 
+/** What a feed calls the one entry it leaves out by its link (#6717). */
+function leaveOutLabel(def: ComponentDefinition): string {
+  const prop = Object.hasOwn(def.properties, LEAVE_OUT_PROP) ? def.properties[LEAVE_OUT_PROP] : undefined;
+  const label: unknown = prop?.label;
+  return typeof label === 'string' && label.trim() ? label.trim() : 'Leave out this entry';
+}
+
 /** What fills a design's content list, for a finding about it being empty. */
 function listFix(
   state: ProjectState,
@@ -1922,6 +1930,25 @@ function listFix(
   const def = schema.feed === 'entries' ? state.components[n.definitionId] : undefined;
   const unshown = def ? (pinFix(state, def, n.props, entry) ?? pagesOffFix(state, def, n.props, entry)) : undefined;
   if (unshown) return { what, fix: unshown };
+  // The only entries it could show are the one it leaves out by its link (#6717), as it is placed: clearing it brings
+  // one back only when no section above it lists that entry too.
+  if (def) {
+    const at = entry ? { entry } : {};
+    const base = entryQuery(def.properties, n.props);
+    const placed = tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n ? placedQuery(state, tree, n.id, base, at) : base;
+    if (
+      placed.leaveOut &&
+      !listedEntries(state, placed, at).entries.length &&
+      listedEntries(state, { ...placed, leaveOut: undefined }, at).entries.length
+    ) {
+      const title = findEntry(state, placed.leaveOut)?.entry.title;
+      const named = typeof title === 'string' && title.trim() ? `, “${title.trim()}”,` : '';
+      return {
+        what,
+        fix: `The only entry it could show${named} is the one it leaves out: clear ${leaveOutLabel(def)}, or publish another entry`
+      };
+    }
+  }
   // Every entry it could show is one a section above it lists, which it leaves out (#5748).
   if (def && tree && Object.hasOwn(tree.nodes, n.id) && tree.nodes[n.id] === n) {
     const query = entryQuery(def.properties, n.props);
@@ -2174,8 +2201,9 @@ export function layoutPinProblems(state: ProjectState, tree: NodeTree, entry?: {
   };
   for (const n of Object.values(tree.nodes)) {
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
-    if (n.kind !== 'instance' || !def || !listsEntries(def) || ENTRY_QUERY_PROPS.some((k) => isBinding(n.props[k])) || hidden(n.id))
-      continue;
+    // An entry left out by a link read from each entry changes nothing about a pin, which shows whatever it says (#6717).
+    const reads = ENTRY_QUERY_PROPS.some((k) => k !== LEAVE_OUT_PROP && isBinding(n.props[k]));
+    if (n.kind !== 'instance' || !def || !listsEntries(def) || reads || hidden(n.id)) continue;
     const fix = pinFix(state, def, n.props, entry);
     const list = Object.values(def.properties).find((p) => p.type === 'list' && p.feed);
     if (fix)

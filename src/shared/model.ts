@@ -241,7 +241,9 @@ export function placedFeedRows(
       const widened = {
         category: bound('category') || pinRead ? '' : query.category,
         tag: bound('tag') || pinRead ? '' : query.tag,
-        ...(query.entry ? { entry: query.entry } : {})
+        ...(query.entry ? { entry: query.entry } : {}),
+        // An entry left out on every page stays out; one read from each entry may be any (#6717).
+        ...(query.leaveOut && !bound('leaveOut') && !pinRead ? { leaveOut: query.leaveOut } : {})
       };
       const ids = bound('collection') ? Object.keys(state.collections ?? {}).sort() : [query.collection];
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
