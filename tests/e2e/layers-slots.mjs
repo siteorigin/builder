@@ -96,8 +96,8 @@ const listed = await tree
   .locator(`[data-placement="${split}"][data-slot]`)
   .evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('role'), r.getAttribute('aria-label'), r.textContent.trim()]));
 assert.deepEqual(listed, [
-  ['main', 'treeitem', 'Main, slot of Split, empty', 'MainEmpty'],
-  ['sidebar', 'treeitem', 'Sidebar, slot of Split, empty', 'SidebarEmpty']
+  ['main', 'treeitem', 'Main, place for content in Split, empty', 'MainAdd hereEmpty'],
+  ['sidebar', 'treeitem', 'Sidebar, place for content in Split, empty', 'SidebarAdd hereEmpty']
 ]);
 const splitLevel = Number(await row(split).getAttribute('aria-level'));
 assert.equal(Number(await slotRow('sidebar').getAttribute('aria-level')), splitLevel + 1, 'a slot row sits one level inside its component');
@@ -106,6 +106,8 @@ await win.screenshot({ path: join(SHOTS, 'layers-slots-empty.png') });
 step('clicking the empty Sidebar row picks it, and a Paragraph tile clicked in Insert goes into it');
 await slotRow('sidebar').click();
 await eventually(async () => assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'true', 'the Sidebar row is picked'));
+assert.equal(await slotRow('sidebar').locator('.layer-slot-note').innerText(), 'Adding here');
+assert.equal(await slotRow('sidebar').getAttribute('aria-description'), 'Adding here: what you add from Insert goes here.');
 assert.equal(await tree.locator('[role="treeitem"][aria-selected="true"]').count(), 1, 'nothing else is selected');
 assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1, 'one tab stop');
 assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').getAttribute('data-slot'), 'sidebar', 'the picked slot holds it');
@@ -199,7 +201,7 @@ await eventually(async () => assert.deepEqual((await slots()).main, [two, three,
 assert.deepEqual((await snapshot()).pages[pageId].nodes[section].slots.content, [split], 'and are gone from beside the Split');
 assert.equal((await history()).length, applied + 1, 'one change');
 
-step('the slot rows are tree items the keys reach: Up/Down pick them, Left goes back to the Split');
+step('Up and Down pick slot rows, Left collapses a filled slot and Left again goes back to the Split');
 // Main's rows, then the Sidebar's: Down from Main's last layer picks the Sidebar row, Up goes back to that layer.
 await row(four).click();
 await eventually(async () => assert.equal(await row(four).getAttribute('aria-selected'), 'true'));
@@ -213,6 +215,11 @@ await eventually(async () => assert.equal(await row(four).getAttribute('aria-sel
 assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'false', 'and lets the slot go');
 await win.keyboard.press('ArrowDown');
 await eventually(async () => assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'true'));
+assert.equal(await slotRow('sidebar').getAttribute('aria-expanded'), 'true', 'the Sidebar shows its paragraph');
+await win.keyboard.press('ArrowLeft');
+await eventually(async () => assert.equal(await slotRow('sidebar').getAttribute('aria-expanded'), 'false', 'Left collapses it'));
+assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'true', 'the collapsed Sidebar stays selected');
+assert.ok(await slotRow('sidebar').evaluate((el) => el === document.activeElement), 'it keeps focus');
 await win.keyboard.press('ArrowLeft');
 await eventually(async () => assert.equal(await row(split).getAttribute('aria-selected'), 'true', 'Left selects the Split'));
 assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'false', 'and lets the slot go');

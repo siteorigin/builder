@@ -253,6 +253,10 @@ try {
   await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Columns' }).first().click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Columns/));
+  // Below 75%, the canvas hides handles on short selections (#5922), including these empty columns.
+  await win.locator('.toolbar .zoom-btn').click();
+  await win.getByRole('menuitemradio', { name: '75%' }).click();
+  await eventually(async () => assert.ok(Math.abs((await zoom()) - 0.75) < 0.001));
   // The divider needs room in the visible canvas to sit on the gutter.
   await grid.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const divider = win.getByTestId('layout-split-0');
