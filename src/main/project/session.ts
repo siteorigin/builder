@@ -1536,19 +1536,23 @@ export class ProjectSession extends EventEmitter {
   /**
    * Record the site's documents as saved (saved-documents.ts), each one's text stored first, as History's are. Not while
    * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
-   * Once a list came back (#6424) it still is, as the session closes: the next opening reads that list, which knows
-   * nothing of what this session saved or removed.
+   * Once a list came back (#6424) they are recorded as they were then, as the session closes: the next opening reads that
+   * list, which knows nothing of what this session saved or removed.
    */
   private async keepSavedDocuments(): Promise<void> {
-    if ((this.readOnly && !this.ownList?.returned) || this.recordUnread || this.unsettled || this.activeRun) return;
-    if (!(this.readOnly ? await this.lockStillMine() : await this.stillOwner()) || (await this.checkFolder())) return;
-    const hashes = this.designCache.leaves(this.docs);
+    if (this.recordUnread || this.unsettled) return;
+    // Asked first: it may find the list back only now.
+    const mine = await this.stillOwner();
+    const docs = this.docsAtReturn ?? this.docs;
+    if (this.docsAtReturn ? !(await this.lockStillMine()) : !mine || this.activeRun) return;
+    if (await this.checkFolder()) return;
+    const hashes = this.designCache.leaves(docs);
     const stored = this.designCache.stored;
     const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
     if (unknown.length) {
       const there = new Set(await fs.readdir(this.local('history', 'blobs')).catch(() => [] as string[]));
       const blobs = new Map<string, string>();
-      for (const [path, hash] of unknown) if (!there.has(`${hash}.json`)) blobs.set(hash, this.docs.get(path)!);
+      for (const [path, hash] of unknown) if (!there.has(`${hash}.json`)) blobs.set(hash, docs.get(path)!);
       await this.storeBlobs(blobs);
       for (const [, hash] of unknown) stored.add(hash);
     }
@@ -1666,6 +1670,14 @@ export class ProjectSession extends EventEmitter {
   }
   private listStillOwn(): Promise<boolean> {
     return projectLocking.listStillOwn(this.host);
+  }
+  /**
+   * The documents as they were saved when a list came back (#6424), or null: what an AI request at work had changed is put
+   * back by the next opening, and one gone from the folder since is missing.
+   */
+  private docsAtReturn: ReadonlyMap<string, string> | null = null;
+  private keepAtReturn(): void {
+    this.docsAtReturn = new Map(this.activeRun?.before ?? this.docs);
   }
   private lockStillMine(): Promise<boolean> {
     return projectLocking.lockStillMine(this.host);
@@ -4761,6 +4773,7 @@ type SessionSees = {
   listedRevision: ProjectSession['listedRevision'];
   listStillOwn: ProjectSession['listStillOwn'];
   lockStillMine: ProjectSession['lockStillMine'];
+  keepAtReturn: ProjectSession['keepAtReturn'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];

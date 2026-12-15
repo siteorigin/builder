@@ -562,6 +562,51 @@ describe('opening while History can’t be read', () => {
     expect(again.missingHeld()).toEqual([]);
   });
 
+  it.each([
+    ['found back only as the session closes', false],
+    ['found back by an AI request that had added a page', true]
+  ])('records the documents as they were saved when a list came back (%s)', async (_when, run) => {
+    const { dir, list } = await project();
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    await s.collectGarbage();
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    if (run) {
+      expect(await s.beginRun('run_page1')).toBeNull();
+      const opts = { label: 'AI', source: 'ai', runId: 'run_page1', history: false } as const;
+      expect((await s.apply({ operations: [{ type: 'page.create', title: 'AI page' }] }, opts)).ok).toBe(true);
+    }
+    restore();
+    if (run) await s.abortRun().catch(() => undefined);
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(Object.values(again.state.pages).map((p) => p.title)).not.toContain('AI page');
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.conflicts).toEqual([]);
+  });
+
+  it('still tells a document a sync removed as it put the list back, though it was read again meanwhile', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_new1', 'New')).ok).toBe(true);
+    const path = entryDocPath('posts', 'en_new1');
+    restore();
+    rmSync(join(dir, path));
+    await s.reloadChanged([path]);
+    await s.reloadChanged([path]);
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED });
+    await close(s);
+    const again = await open(dir);
+    expect(again.state.collections.posts?.entries.en_new1?.title).toBe('New');
+    expect(again.missingHeld()).toEqual([path]);
+  });
+
   it('waits for the list lost last when a second one is lost, and brings back nothing deleted meanwhile', async () => {
     const { dir, list } = await project();
     lose(list, 'removed');

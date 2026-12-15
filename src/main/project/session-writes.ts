@@ -799,7 +799,8 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
           ? []
           : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
-      if (listed !== null) session.listedRevision = session.revision;
+      // Read-only since, a list came back and this one was never written.
+      if (listed !== null && !session.readOnly) session.listedRevision = session.revision;
       if (!journaled) announce();
     } finally {
       await Promise.all(staged.map((f) => f.discard()));

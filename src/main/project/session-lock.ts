@@ -90,7 +90,8 @@ export interface LockHost {
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
   listStillOwn: () => Promise<boolean>;
-  lockStillMine(): Promise<boolean>;
+  lockStillMine: () => Promise<boolean>;
+  keepAtReturn: () => void;
   local: (...parts: string[]) => string;
   noteReplaced: (other: string, claimed?: boolean) => Promise<void>;
   lockOwner: string | null;
@@ -287,6 +288,7 @@ export async function listStillOwn(session: LockHost): Promise<boolean> {
   if (session.ownList && session.readOnly) return false;
   if (look === 'unknown') throw new Error(LIST_UNREAD);
   if (look === 'back') {
+    session.keepAtReturn();
     session.readOnly = { reason: HISTORY_RETURNED, preview: HISTORY_RETURNED, canUnlock: false };
     session.emit('lock-lost');
     session.emit('history');

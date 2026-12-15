@@ -30,8 +30,6 @@ export class OwnList {
     private readonly awaited: number | null
   ) {}
 
-  /** Whether a list was found back: the session is read-only from then on, and its record is still written as it closes. */
-  returned = false;
   private returnedAt: number | null = null;
 
   /**
@@ -67,7 +65,6 @@ export class OwnList {
     if (!read.bytes.toString('utf8').trim()) return 'unknown';
     const hash = sha(read.bytes);
     if (!this.hashes.includes(hash)) {
-      this.returned = true;
       this.returnedAt = revisionOf(read.bytes);
       return 'back';
     }
