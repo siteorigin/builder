@@ -302,7 +302,7 @@ describe('a colour’s picker in Colors (#6742)', () => {
     expect([...owners.keys()]).toEqual(['color.error']);
     expect(owners.get('color.error')!.length).toBe(6);
     const t = fix(m, 'color.error');
-    expect(t).toMatch(/linked to Background, the color behind it/i);
+    expect(t).toMatch(/It and Background come to the same color through a link/);
     expect(t).toContain('Choose its own color in Link to');
   });
 
@@ -323,6 +323,32 @@ describe('a colour’s picker in Colors (#6742)', () => {
     expect(owners.size).toBe(1);
     expect(owners.has('border.stroke')).toBe(false);
     expect([...owners.keys()][0]).toMatch(/^color\./);
+    // Its picker says what to do, not the problem alone.
+    expect(fix(m, [...owners.keys()][0])).toMatch(/Darken|Lighten|Move .* further from/);
+  });
+
+  it('sends a background that follows the text on it to its own link, naming the text', () => {
+    const m = model({ 'color.background': { token: 'color.text' } as unknown as string });
+    const owners = contrastOwners(m);
+    expect(owners.get('color.background')!.map((r) => r.pair.id)).toContain('text-background');
+    expect(owners.get('color.text')?.some((r) => r.pair.id === 'text-background') ?? false).toBe(false);
+    expect(fix(m, 'color.background')).toMatch(/It and Primary text come to the same color through a link/);
+  });
+
+  it('says nothing in Colors of a pair drawn with no colour it lists', () => {
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const stroke = { ...base, id: 'border.stroke', group: 'border', label: 'Stroke', value: '#f4f4f4' } as TokenDef;
+    const ground = { ...base, id: 'border.ground', group: 'border', label: 'Ground', value: '#ffffff' } as TokenDef;
+    const pair: ContrastPair = {
+      id: 'stroke-ground',
+      use: 'Strokes on the ground',
+      fg: 'border.stroke',
+      bg: 'border.ground',
+      state: 'rest',
+      group: 'stroke'
+    };
+    expect(contrastOwners(buildContrastModel([...foundation.tokens, stroke, ground], [pair])).size).toBe(0);
   });
 
   it('still says what to do about a pair a text offer leaves failing', () => {

@@ -271,6 +271,26 @@ export function ColorPick({
     return () => el.removeEventListener(OPEN_PICK_EVENT, onAsk);
   }, [canOpen]);
 
+  /**
+   * A typed colour, saved through `onType` rather than as a pick. Until it lands it is what the next pick starts from
+   * (an opacity moved after typing blue is blue's), as a pick in flight is, and the swatch shows it.
+   */
+  const typed = (text: string) => {
+    if (!onType) return;
+    setDraft(text);
+    const mine = { text };
+    inflight.current.push(mine);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(settle, SAVE_WAIT_MS);
+    const retire = () => {
+      inflight.current = inflight.current.filter((p) => p !== mine);
+      if (!inflight.current.length) settle();
+    };
+    const saved = Promise.resolve(onType(text));
+    saved.then((r) => (r === null || r === false ? retire() : void setTimeout(retire, LANDED_MS)), retire);
+    return saved;
+  };
+
   /** Send a colour, worked out from the last one sent (or the saved value) so a drag never snaps back. */
   const pick = (next: Hsva | string, withAlpha = false) => {
     if (!onPick) return;
@@ -416,7 +436,7 @@ export function ColorPick({
           extras={extras}
           compactPresets={!!compactPresets}
           onLiveText={onLiveText}
-          onType={onType}
+          onType={onType && typed}
           asked={asked}
           ask={ask}
           onClose={(refocus) => {
@@ -648,7 +668,9 @@ function ColorPopover({
     const el =
       (want
         ?.split('||')
-        .map((sel) => box.current?.querySelector<HTMLElement>(sel.trim()))
+        .map((sel) => sel.trim())
+        .filter(Boolean)
+        .map((sel) => box.current?.querySelector<HTMLElement>(sel))
         .find(Boolean) ??
         null) ||
       box.current?.querySelector<HTMLElement>('[data-autofocus]') ||
@@ -684,8 +706,8 @@ function ColorPopover({
     if (!frame.current) frame.current = requestAnimationFrame(flush);
   };
   /** Take a colour given as CSS (a site colour, a sample), opacity included. */
-  const take = (text: string) => {
-    flush();
+  /** Put a typed colour in the controls, so the next drag or step starts from it. */
+  const place = (text: string) => {
     // What the picker cannot place (currentcolor, a gradient) is still saved: it only leaves the controls where they are.
     const c = isTransparent(text) ? null : resolveCssColor(text);
     if (c) {
@@ -698,7 +720,17 @@ function ColorPopover({
       setHsv(now.current);
     }
     setPlaced(!!c);
+  };
+  const take = (text: string) => {
+    flush();
+    place(text);
     pick(text);
+  };
+  /** A typed colour saved through `onType`, after any pick still waiting, and placed in the controls as a pick is. */
+  const typeIn = (text: string, save: (css: string) => unknown) => {
+    flush();
+    place(text);
+    return save(text);
   };
 
   const hueCss = toHex6(hsvToRgb({ h: hsv.h, s: 1, v: 1, a: 1 }));
@@ -933,12 +965,7 @@ function ColorPopover({
             errorClassName="color-pop-error"
             value={text ?? shown}
             ariaLabel={`${label} value`}
-            onSave={(v) => {
-              if (!onType) return take(v);
-              // Saved as typed, after any pick still waiting, so the picks never land on top of it.
-              flush();
-              return onType(v);
-            }}
+            onSave={(v) => (onType ? typeIn(v, onType) : take(v))}
             onLive={onLiveText}
           />
           {extras?.fix}
