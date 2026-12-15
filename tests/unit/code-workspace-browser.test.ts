@@ -19,6 +19,7 @@ import '../../src/renderer/src/panels/AiCodeFix.tsx?raw';
 import '../../src/renderer/src/lib/code.ts?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
+const moveToTrash = process.platform === 'win32' ? 'Move to Recycle Bin' : 'Move to Trash';
 const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
@@ -159,7 +160,7 @@ const BRIDGE = `
     cancelFix: async () => void window.__calls.push(['cancelFix'])
   };
   const ai = new Proxy({}, { get: (_, key) => aiAnswers[key] ?? any('ai.' + String(key)) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? 'darwin' : key === 'then' ? undefined : any(String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'ai' ? ai : key === 'on' ? on : key === 'platform' ? ${JSON.stringify(process.platform)} : key === 'then' ? undefined : any(String(key))) });
 `;
 
 /** A page of the preview's server: it says it is ready as the editor's bridge does, then throws. */
@@ -353,7 +354,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page
       .getByRole('alertdialog')
       .or(page.getByRole('dialog', { name: 'Delete this file?' }))
-      .getByRole('button', { name: 'Move to Trash' })
+      .getByRole('button', { name: moveToTrash })
       .click();
     await page.getByText('Nothing is open yet.').waitFor();
     await page.evaluate(`window.__files['src/lib/later.js'] = { text: '', hash: 'h-later' }`);
@@ -872,7 +873,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await ask.getByRole('button', { name: 'Keep the file' }).click();
     expect((await calls()).some((c) => c[0] === 'delete')).toBe(false);
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await ask.getByRole('button', { name: 'Move to Trash' }).click();
+    await ask.getByRole('button', { name: moveToTrash }).click();
     await page.getByText('Nothing is open yet.').waitFor();
     expect((await calls()).filter((c) => c[0] === 'delete')).toEqual([['delete', 'src/lib/format/date.test.ts', 'saved-1']]);
     await list.getByRole('group', { name: 'src/lib/format/' }).waitFor({ state: 'detached' });
