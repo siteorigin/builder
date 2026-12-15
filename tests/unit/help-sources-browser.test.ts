@@ -22,7 +22,7 @@ import ${src('renderer/src/styles/index.css')};
 import ${src('renderer/src/panels/Chat.css')};
 import { createElement as h, Fragment, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { readHelpSection } from ${src('shared/help-docs/reader')};
+import { listHelpSections, readHelpSection } from ${src('shared/help-docs/reader')};
 import { HelpReader } from ${src('renderer/src/components/StudioHelp')};
 import { HelpSources } from ${src('renderer/src/components/HelpSources')};
 import { Md } from ${src('renderer/src/panels/chat/Markdown')};
@@ -51,6 +51,7 @@ const content = { locales: [
   ] }
 ] };
 window.calls = [];
+answers['help.list'] = async (locale) => ({ status: 'ok', sections: listHelpSections(content, locale) });
 answers['help.read'] = async (ref, locale) => {
   const r = readHelpSection(content, ref, locale);
   return r.status === 'ok' ? r : { status: 'unavailable', ref, reason: 'unknown' };
@@ -204,14 +205,15 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await page.waitForFunction('window.ready === true');
   });
   afterEach(async () => {
-    // Showing and following a source only ever reads Help: no search, no model, nothing else of the app's.
+    // Showing and following a source only ever reads Help (the reader lists it as well): no search, no model, nothing
+    // else of the app's.
     let asked: string[][];
     try {
       asked = await page.evaluate<string[][]>('window.calls');
     } finally {
       await context.close();
     }
-    expect(asked.map(([path]) => path).filter((p) => !/^(help\.read|project\.draftCopies)$/.test(p))).toEqual([]);
+    expect(asked.map(([path]) => path).filter((p) => !/^(help\.(list|read)|project\.draftCopies)$/.test(p))).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -226,7 +228,9 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     page.evaluate<string>(
       '((e) => { if (!e) return ""; const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return (/^H[1-6]$/.test(e.tagName) ? "# " : "") + c.textContent; })(document.activeElement)'
     );
-  const reads = () => page.evaluate<string[]>(`window.calls.filter((c) => c[0] === 'help.read').map((c) => c[1])`);
+  /** The sections read, each once: StrictMode reads an answer's twice as it mounts it twice. */
+  const reads = () =>
+    page.evaluate<string[]>(`[...new Set(window.calls.filter((c) => c[0] === 'help.read').map((c) => c[1]))].sort()`);
 
   it('in a project, lists each cited section still in Help once, with the place it can take the person offered once', async () => {
     await show(
@@ -247,7 +251,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       'Which file to choose\nRead in Studio Help'
     ]);
     // Only the first three references an answer may cite are read, each once; a forged one is never asked for.
-    expect((await reads()).sort()).toEqual([EXISTING, FILES, 'importing.wordpress#gone'].sort());
+    expect(await reads()).toEqual([EXISTING, FILES, 'importing.wordpress#gone'].sort());
     // Both sections lead to Import: one button, under the first; Welcome's guide is never offered in a project.
     expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(1);
     expect(await sources().locator('li').first().getByRole('button', { name: 'Open WordPress import' }).count()).toBe(1);
