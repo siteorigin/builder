@@ -129,6 +129,9 @@ await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 await showStylesSection(win, 'tok-color');
 await pause(500);
+// Make a palette from brand is folded under the colour cards (#6742): opened, as a person does to use it.
+await win.locator(`${PANEL} [data-testid="ss-harmony-fold"]:not([open]) > summary`).click();
+await win.locator(HARMONY).waitFor();
 
 // ---- One palette, as most sites start: the palette from brand previewing its first mood ----
 await shot('single', HARMONY);
@@ -138,12 +141,13 @@ await shot('single-harmony', `${HARMONY} .ss-harmony-chips`, { at: HARMONY, offs
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], 'Design capture: pale brand');
 await chooseMood('Warm');
 await shot('adjusted', HARMONY, { at: HARMONY, offset: 110 });
-// The site's own verdict goes to the first pair that is hard to read, opened at its contrast details.
+// The site's own verdict goes to the colour that owns the fix, its picker opened at the fix (#6742).
 await win.locator(`${SCHEMES} .ss-verdict.fail .link-btn`).first().click();
 await pause(700);
-if (!(await win.evaluate(() => !!document.activeElement?.closest('.ss-contrast-block'))))
-  throw new Error('"Show the first" did not land on contrast details');
-await shot('jump', `${PANEL} .ss-color.open .ss-contrast-block`, { themes: ['light'], at: `${PANEL} .ss-color.open`, offset: 160 });
+if (!(await win.evaluate(() => !!document.activeElement?.closest('.color-pop .ss-contrast-fix'))))
+  throw new Error('"Show the fix" did not land on the fix in the picker');
+await shot('jump', '.color-pop .ss-contrast-fix', { themes: ['light'], at: `${PANEL} .color-pick-row.open`, offset: 160 });
+await win.keyboard.press('Escape');
 
 // ---- The palette used: what it says, and the button once the palette is in use ----
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#2b5d8a' }], 'Design capture: readable brand');
@@ -169,7 +173,7 @@ await shot('toggle-on', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 
 await choosePalette('Dark');
 await shot('toggle-dark', `${SCHEMES} :is(button, [role="radio"])`, { offset: 150 });
 // The colour rows below, which belong to the palette shown.
-await shot('dark-rows', '#site-styles-panel-tok-color .ss-color', { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
+await shot('dark-rows', '#site-styles-panel-tok-color .ss-color-row', { at: `${SCHEMES} ~ .ss-group:not(.ss-harmony)`, offset: 200 });
 
 // ---- Light and dark from the visitor's device, the light palette shown with the palette from brand ----
 await choosePalette('Light');

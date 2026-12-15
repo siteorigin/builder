@@ -613,30 +613,15 @@ await attempt('ss-packs-refused', async () => {
   await openInspector();
 });
 
-// ---- 19. Site styles: whole-row folds, a colour's details and a text style ----
+// ---- 19. Site styles: a text style's whole-row fold (a colour's details are in its picker, #6742) ----
 /** Open the Styles section whose head reads `name` when it is closed, so its rows are on screen. */
 async function openStylesSection(name) {
   const head = win.locator('#dock-panel-styles .section-head', { hasText: name }).first();
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   await pause(300);
 }
-await attempt(['ss-color-row', 'ss-text-row'], async () => {
+await attempt(['ss-text-row'], async () => {
   await showRightPanel(win, 'styles');
-  await openStylesSection(/^Colou?rs/);
-  const color = win
-    .locator('#dock-panel-styles .ss-color[data-token-id]')
-    .filter({ has: win.locator('.ss-disclose') })
-    .first();
-  await color.waitFor({ timeout: 20000 });
-  const colorToggle = color.locator('.ss-disclose');
-  await fold('ss-color-row', {
-    fold: color,
-    toggle: colorToggle,
-    isOpen: async () => (await colorToggle.getAttribute('aria-expanded')) === 'true',
-    content: win.locator(`[id="${await colorToggle.getAttribute('aria-controls')}"]`),
-    context: color.locator('xpath=..')
-  });
-  await colorToggle.click();
   await openStylesSection(/^Text/);
   const text = win.locator('#dock-panel-styles .ss-text-head').first();
   await text.waitFor({ timeout: 20000 });

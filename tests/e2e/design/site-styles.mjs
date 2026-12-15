@@ -213,21 +213,25 @@ if (await h1.count()) {
   await shot('text-open', `${PANEL} .ss-text.open`, { before: () => scrollTo(top) });
   await h1.click();
 }
-const linked = win.locator(`${PANEL} .ss-disclose[aria-label^="Keyboard focus outline"]`).first();
-if (await linked.count()) {
+// A colour's picker in Colors (#6742): what it is for, its value, the site's colours, linking, and the fold with its
+// contrast and where it is used.
+{
   await showTab('Colors');
-  await linked.click();
-  await pause(300);
+  const focusRow = `${PANEL} .ss-color-row[data-token-id="color.focus"]`;
   const top = await win.evaluate(
     ([sel, scr]) => {
       const el = document.querySelector(sel);
       const s = document.querySelector(scr);
       return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 200;
     },
-    [`${PANEL} .ss-color.open`, SCROLLER]
+    [focusRow, SCROLLER]
   );
-  await shot('color-detail', `${PANEL} .ss-detail:not([hidden])`, { themes: ['light'], before: () => scrollTo(top) });
-  await linked.click();
+  await scrollTo(top);
+  await win.locator(`${focusRow} [data-color-pick]`).click();
+  await win.locator('.color-pop .ss-pick-fold > summary').click();
+  await pause(300);
+  await shot('color-detail', '.color-pop .ss-pick-foot', { themes: ['light'] });
+  await win.keyboard.press('Escape');
 }
 
 // ---- Keyboard focus on a control in the panel ----
@@ -267,20 +271,21 @@ await shot('changed-context', PANEL, { whole: true, themes: ['light'], before: (
 // ---- A brand colour the button text cannot be read on: where it is set, and on the colour's own row ----
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], 'Design capture: low contrast brand');
 await shot('contrast-fail', `${PANEL} .ss-contrast .ss-pair.fail`, { before: () => scrollToEl(`${PANEL} .ss-contrast`, 220) });
-await shot('contrast-flag', `${PANEL} .ss-color .ss-flag`, {
+// In Colors, one warning, on the colour whose picker holds the fix (#6742).
+await shot('contrast-flag', `${PANEL} .ss-color-row .ss-color-warn`, {
   themes: ['light'],
-  before: () => scrollToEl(`${PANEL} .ss-color:has(.ss-flag)`, 160)
+  before: () => scrollToEl(`${PANEL} .ss-color-row:has(.ss-color-warn)`, 160)
 });
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#2b5d8a' }], 'Design capture: readable brand');
 
 // ---- Colour rows side by side: a see-through colour, and one that follows another ----
 await mustApply([{ type: 'token.set', tokenId: 'color.border', value: 'rgb(25 26 24 / 0.14)' }], 'Design capture: see-through border');
-await shot('color-rows', `${PANEL} .ss-color[data-token-id="color.border"]`, {
-  before: () => scrollToEl(`${PANEL} .ss-color[data-token-id="color.border"]`, 160)
+await shot('color-rows', `${PANEL} .ss-color-row[data-token-id="color.border"]`, {
+  before: () => scrollToEl(`${PANEL} .ss-color-row[data-token-id="color.border"]`, 160)
 });
 await mustApply([{ type: 'token.set', tokenId: 'color.border', value: null }], 'Design capture: plain border');
 
-// ---- Palette from brand, opened from its fold at the top of Colors ----
+// ---- Palette from brand, opened from its fold under the colours ----
 await reveal(`${PANEL} [data-testid="ss-harmony-fold"]`);
 await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
 await pause(300);
