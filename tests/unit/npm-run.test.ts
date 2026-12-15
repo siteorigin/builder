@@ -287,5 +287,8 @@ describe('an npm run (#3835)', () => {
     const p = run();
     child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }));
     await expect(p).rejects.toThrow('spawn ENOENT');
+    // On Windows the two still-opening pipes can each report a second error after the spawn failed.
+    child.stdout.emit('error', new Error('read ENOTCONN'));
+    child.stderr.emit('error', new Error('read ENOTCONN'));
   });
 });

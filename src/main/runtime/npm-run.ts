@@ -12,7 +12,7 @@ import { win32 } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { workingDirectoryTooLong } from '../project-location';
 import { LineTail } from './line-tail';
-import { endTree, type SpawnFn } from './process-tree';
+import { endTree, recordPipeErrors, type SpawnFn } from './process-tree';
 import { npmErrorCode } from './availability';
 
 /** A failed npm run, with the code npm printed for it (`ENOTCACHED`, `ENOTFOUND`, …), or NPM_STALLED. */
@@ -199,6 +199,7 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     }
     const onAbort = () => stop('cancel');
     signal?.addEventListener('abort', onAbort);
+    recordPipeErrors(child, tail);
     child.stdout?.on('data', (d: string | Buffer) => out.write(d));
     child.stderr?.on('data', (d: string | Buffer) => err.write(d));
     // One that never started fails; a stopping one that cannot be signalled is still given up on by the limits above.

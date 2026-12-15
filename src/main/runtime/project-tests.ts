@@ -17,8 +17,9 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { temporaryProjectRoot, workingDirectoryTooLong } from '../project-location';
 import { LineTail } from './line-tail';
-import { endTree } from './process-tree';
+import { endTree, recordPipeErrors } from './process-tree';
 
 export type TestOutcome =
   | { status: 'passed' | 'failed' | 'cancelled' | 'timed-out'; exitCode: number | null; summary: string }
@@ -146,22 +147,38 @@ export const NO_TEST_FILES = 'No test files were found. Create one, such as src/
 const important = (line: string) => /\b(FAIL|failed|Error|ERR!|AssertionError|Expected|Received)\b|✗|×/.test(line);
 
 /** A folder holding a `node` that is Electron's Node, for the script's commands to find first on the PATH. */
-async function nodeShim(execPath: string, platform: NodeJS.Platform): Promise<string> {
-  const dir = join(tmpdir(), `siteorigin-node-${randomBytes(6).toString('hex')}`);
-  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+async function nodeShim(execPath: string, project: string, platform: NodeJS.Platform) {
+  const name = `siteorigin-node-${randomBytes(6).toString('hex')}`;
+  const deep = workingDirectoryTooLong(project, platform);
+  const root = deep ? temporaryProjectRoot((p) => !workingDirectoryTooLong(join(p, name, 'project'), platform)) : tmpdir();
+  if (!root) throw new Error('Choose a shorter system temporary folder and restart SiteOrigin Studio.');
+  const dir = join(root, name);
+  const file = join(dir, platform === 'win32' ? 'node.cmd' : 'node');
+  const cwd = deep ? join(dir, 'project') : project;
+  const remove = async () => {
+    // Unlink the junction itself. Never walk the tree it points to, even on a failed start.
+    if (deep) await fs.unlink(cwd).catch(() => undefined);
+    await fs.unlink(file).catch(() => undefined);
+    await fs.rmdir(dir).catch(() => undefined);
+  };
+  await fs.mkdir(dir, { mode: 0o700 });
   try {
+    // npm starts the project's commands in this folder too. A short junction lets those processes
+    // start on Windows and still read and write the project's own files.
+    if (deep) await fs.symlink(project, cwd, 'junction');
     if (platform === 'win32') {
-      // A batch file reads `%` as the start of a variable: one in the app's own path is doubled to stay itself.
-      await fs.writeFile(join(dir, 'node.cmd'), `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${execPath.replace(/%/g, '%%')}" %*\r\n`);
+      // cmd reads batch files in the console code page. Keep the file ASCII and pass the full Unicode
+      // path (including any literal percent signs) through the environment.
+      await fs.writeFile(file, '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%SITEORIGIN_TEST_NODE%" %*\r\n');
     } else {
       const quoted = `'${execPath.replace(/'/g, `'\\''`)}'`;
-      await fs.writeFile(join(dir, 'node'), `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${quoted} "$@"\n`, { mode: 0o755 });
+      await fs.writeFile(file, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${quoted} "$@"\n`, { mode: 0o755 });
     }
   } catch (e) {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await remove();
     throw e;
   }
-  return dir;
+  return { dir, cwd, remove };
 }
 
 /** Run the project's `npm test` (or `opts.script`) once, to its end, a stop (`signal`) or its deadline. Never rejects. */
@@ -186,21 +203,22 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
     tail.write(chunk);
     open = chunk[chunk.length - 1] === 0x0a ? null : from;
   };
-  let shim: string;
+  let shim: Awaited<ReturnType<typeof nodeShim>>;
   try {
-    shim = await nodeShim(opts.execPath, platform);
+    shim = await nodeShim(opts.execPath, opts.dir, platform);
   } catch (e) {
     return { status: 'not-started', exitCode: null, summary: `The ${what} could not be started: ${(e as Error).message}` };
   }
   // Stopped while that was being made: nothing is started.
   if (opts.signal.aborted) {
-    await fs.rm(shim, { recursive: true, force: true }).catch(() => undefined);
+    await shim.remove();
     return { status: 'cancelled', exitCode: null, summary: notStarted };
   }
   const pathKey = platform === 'win32' ? (Object.keys(opts.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH') : 'PATH';
   const env: Record<string, string> = {
     ...opts.env,
-    [pathKey]: [shim, opts.toolsBin, opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
+    [pathKey]: [shim.dir, opts.toolsBin, opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
+    ...(platform === 'win32' ? { SITEORIGIN_TEST_NODE: opts.execPath } : {}),
     ELECTRON_RUN_AS_NODE: '1',
     CI: '1',
     FORCE_COLOR: '0',
@@ -230,7 +248,7 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
         // `--ignore-scripts` keeps npm to the script named: its `pre` and `post` scripts are not run with it.
         const args = script === undefined ? [opts.npmCli, 'test'] : [opts.npmCli, 'run', script, '--ignore-scripts'];
         child = spawn(opts.execPath, args, {
-          cwd: opts.dir,
+          cwd: shim.cwd,
           env,
           stdio: ['ignore', 'pipe', 'pipe'],
           detached: platform !== 'win32',
@@ -306,6 +324,7 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
       const overflowed = () => {
         if (opts.maxOutputBytes !== undefined && written > opts.maxOutputBytes) stop('output');
       };
+      recordPipeErrors(child, tail);
       child.stdout?.on('data', (d: Buffer) => (take('out', d), overflowed(), soon()));
       child.stderr?.on('data', (d: Buffer) => (take('err', d), overflowed(), soon()));
       child.on('error', (e) =>
@@ -322,6 +341,6 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
     // The last of the output, said once, after which nothing more is told.
     flush();
     if (flushTimer) clearTimeout(flushTimer);
-    await fs.rm(shim, { recursive: true, force: true }).catch(() => undefined);
+    await shim.remove();
   }
 }

@@ -4,7 +4,9 @@
  * masked; and stopped, with every process it started, at its deadline or when asked.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -295,11 +297,40 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
 });
 
 describe('runProjectTests on Windows', () => {
+  it('runs in the original project through a short working directory and removes only the link', async () => {
+    const dir = join(project('node check.mjs'), 'Current work/Client sites/'.repeat(12), 'Site');
+    mkdirSync(dir, { recursive: true });
+    let cwd = '';
+    const spawn: ProjectTestOptions['spawn'] = (_command, _args, options) => {
+      cwd = String(options.cwd);
+      writeFileSync(join(cwd, 'result.txt'), realpathSync(cwd));
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0));
+      return child as ChildProcess;
+    };
+    const r = run(dir, { platform: 'win32', spawn });
+    expect(await r.done).toMatchObject({ status: 'passed' });
+    expect(cwd.length).toBeLessThan(259);
+    expect(existsSync(cwd)).toBe(false);
+    expect(readFileSync(join(dir, 'result.txt'), 'utf8')).toBe(realpathSync(dir));
+  });
+
+  it('reports a failed start even when the output pipes also fail to open', async () => {
+    const npm = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+    const spawn: ProjectTestOptions['spawn'] = () => {
+      queueMicrotask(() => npm.emit('error', new Error('spawn ENOENT')));
+      return npm as unknown as ChildProcess;
+    };
+    const r = run(project('node check.mjs'), { platform: 'win32', spawn });
+    expect(await r.done).toMatchObject({ status: 'not-started', summary: expect.stringContaining('spawn ENOENT') });
+    npm.stdout.emit('error', new Error('read ENOTCONN'));
+    npm.stderr.emit('error', new Error('read ENOTCONN'));
+  });
+
   it('gives the script a node.cmd on its own Path, and ends the whole tree with taskkill', async () => {
     const dir = project('vitest run');
     const calls: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];
     let shim = '';
-    const { EventEmitter } = await import('node:events');
     let killed = 0;
     const npm = Object.assign(new EventEmitter(), {
       pid: 4242,
@@ -319,10 +350,11 @@ describe('runProjectTests on Windows', () => {
       return npm;
     }) as unknown as ProjectTestOptions['spawn'];
     const abort = new AbortController();
+    const execPath = 'C:\\Users\\Zoë 50% 例\\Studio\\SiteOrigin Studio.exe';
     const done = runProjectTests({
       dir,
       npmCli: 'C:\\app\\npm-cli.js',
-      execPath: 'C:\\Program Files\\100% SiteOrigin Studio\\SiteOrigin Studio.exe',
+      execPath,
       env: { Path: 'C:\\Windows\\system32', ComSpec: 'C:\\Windows\\system32\\cmd.exe' },
       onOutput: () => undefined,
       signal: abort.signal,
@@ -332,14 +364,13 @@ describe('runProjectTests on Windows', () => {
     });
     for (let i = 0; i < 100 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
     expect(calls[0]).toMatchObject({
-      command: 'C:\\Program Files\\100% SiteOrigin Studio\\SiteOrigin Studio.exe',
+      command: execPath,
       args: ['C:\\app\\npm-cli.js', 'test']
     });
     expect(calls[0].env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
     expect(calls[0].env?.PATH).toBeUndefined();
-    expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe(
-      '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\100%% SiteOrigin Studio\\SiteOrigin Studio.exe" %*\r\n'
-    );
+    expect(calls[0].env?.SITEORIGIN_TEST_NODE).toBe(execPath);
+    expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe('@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%SITEORIGIN_TEST_NODE%" %*\r\n');
     abort.abort();
     expect(await done).toMatchObject({ status: 'cancelled' });
     expect(calls[1]).toMatchObject({ args: ['/pid', '4242', '/T', '/F'] });
