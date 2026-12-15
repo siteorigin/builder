@@ -838,7 +838,14 @@ export function SpacingHandles({
     const spaceAt = (h: SpacingHandle) => {
       // On the margin's outer edge, in line with the padding handle on that side, and always outside it.
       if (h.box === 'margin')
-        return marginGripAt(box, h.side === 'top' ? mg.top : mg.bottom, h.side === 'top' ? 'top' : 'bottom', z, padAt[h.side], frame?.height);
+        return marginGripAt(
+          box,
+          h.side === 'top' ? mg.top : mg.bottom,
+          h.side === 'top' ? 'top' : 'bottom',
+          z,
+          padAt[h.side],
+          frame?.height
+        );
       // The padding being dragged keeps its grip by its content's edge, as the pointer moves it, rather than in the
       // middle of the new band, which would leave the pointer behind.
       const at = paddingGripAt(

@@ -1088,7 +1088,12 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     type Box = { left: number; top: number; width: number; height: number };
     const half = hitHalves({ kind: 'margin', axis: 'y' });
     /** A handle's press target, centred on `at`. */
-    const target = (at: { x: number; y: number }): Box => ({ left: at.x - half.hx, top: at.y - half.hy, width: half.hx * 2, height: half.hy * 2 });
+    const target = (at: { x: number; y: number }): Box => ({
+      left: at.x - half.hx,
+      top: at.y - half.hy,
+      width: half.hx * 2,
+      height: half.hy * 2
+    });
     const overlap = (a: Box, b: Box) =>
       Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left) > 0.5 &&
       Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top) > 0.5;
