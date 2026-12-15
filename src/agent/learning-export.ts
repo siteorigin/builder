@@ -12,6 +12,7 @@
  * Nothing here reads or writes a file: the caller hands in each file's text (scripts/learning/export.ts), so the
  * recordings are never touched and the same files can be exported again as prompts or formats change.
  */
+import { trainingTaskFor, type TrainingTask } from '@shared/welcome-tasks';
 import { ASTRA } from '@shared/frontier-endpoint';
 import { CONSULT_SYSTEM, FRONTIER_LEVELS, MAX_CONSULTS, frontierLevelOf, type FrontierLevel } from './frontier-consult';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
@@ -19,7 +20,7 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { serializeResult } from './result';
 import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
-import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
+import { REVIEW_NOTE_PREFIX, TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import { isApprovedEndpoint, teacherModeOf, type TeacherEndpointId, type TeacherMode } from '@shared/teacher-endpoints';
 import { codedChecks, combineVerdict, latestVerdict, runRequest, type VerdictRecord } from './learning-judge';
 import { briefIn } from './brief';
@@ -80,11 +81,13 @@ export interface LearningInput {
  * - `unresolved_compile_error`: the run's last source patch left components that do not build, and its end does not
  *   say the build passed.
  * - `ambiguous_run`: the run's records are in more than one file.
+ * - `private_guidance`: a private teacher instruction was echoed into the student context or an assistant response.
  * - `frontier_copy`: an editor target reproduced a passage of the adviser's answer. Keep it only as context.
  * - `unapproved_teacher`: a request of the run went to a model that may not teach (@shared/teacher-endpoints), or the
  *   run's requests went to more than one.
  */
 export type RejectReason =
+  | 'private_guidance'
   | 'frontier_copy'
   | 'unreadable_line'
   | 'unreadable_record'
@@ -179,6 +182,7 @@ export interface StudentExampleMeta {
   studentModel: string;
   target: TeacherTarget;
   toolMode: string;
+  trainingTask?: TrainingTask;
   focused: boolean;
   /** The student had consult_frontier, a frontier model to ask (@agent/frontier-consult): training conditions on it. */
   frontierAccess: boolean;
@@ -307,6 +311,7 @@ export interface TrajectoryExample {
     runId: string;
     studentModel: string;
     toolMode: string;
+    trainingTask?: TrainingTask;
     focused: boolean;
     /**
      * Training conditions on the tool offer and budget. Most runs have neither.
@@ -812,6 +817,52 @@ export function frontierCopyCheck(answer: string, supplied: string) {
     });
 }
 
+/**
+ * A teacher can repeat its private guidance in an answer or call. Masking that step is insufficient:
+ * the next step would still read it. Only match explicit markers, whole guide lines or a complete,
+ * substantial retry note. No fuzzy matches on the tool names or project facts the teacher should use.
+ */
+function guidanceLeak(lines: Line[], requests: Line[]): Line | undefined {
+  const privateText = new Set<string>();
+  for (const { record } of requests) {
+    if (!isObj(record.request)) continue;
+    const system = str(record.request.system) ?? '';
+    const note = isObj(record.teacher) && record.teacher.noted === true;
+    const suffix = note ? system.lastIndexOf('\n\n<teacher_note>\n' + REVIEW_NOTE_PREFIX) : -1;
+    if (suffix >= 0 && system.endsWith('\n</teacher_note>')) {
+      const hint = system.slice(suffix + '\n\n<teacher_note>\n'.length + REVIEW_NOTE_PREFIX.length, -'\n</teacher_note>'.length);
+      privateText.add(REVIEW_NOTE_PREFIX);
+      if (hint.length >= 64) privateText.add(hint);
+    }
+    const base = suffix >= 0 ? system.slice(0, suffix) : system;
+    const guide = base.lastIndexOf('\n\n<teacher_runbook>\n');
+    if (guide >= 0 && base.endsWith('\n</teacher_runbook>')) {
+      const body = base.slice(guide + '\n\n<teacher_runbook>\n'.length, -'\n</teacher_runbook>'.length);
+      for (const line of body.split('\n')) if (line.length >= 40) privateText.add(line);
+    }
+  }
+  if (!privateText.size) return;
+  const quoted = (s: string) => JSON.stringify(s).slice(1, -1);
+  // A call's arguments or a tool result can themselves be JSON strings.
+  const fragments = [...new Set([...privateText].flatMap((s) => [quoted(s), quoted(quoted(s))]))];
+  return lines.find(({ record }) => {
+    let visible: unknown;
+    if (record.type === 'request' && isObj(record.request)) {
+      // The teacher's transport can replay its private reasoning on later turns. student-wire
+      // never sends assistant.providerData. Leave tool arguments and results intact, including
+      // any identically named keys inside them. A malformed history still gets the full check.
+      const items = readItems(record.request.items);
+      const history = items?.map((item) => (item.kind === 'assistant' ? { ...item, providerData: undefined } : item));
+      visible = [record.student, history ?? record.request.items];
+    } else if (record.type === 'tool_result') visible = record.item;
+    else if (record.type === 'response' && record.call === 'turn' && isObj(record.reply))
+      visible = [record.reply.text, record.reply.toolCalls];
+    else return false;
+    const data = JSON.stringify(visible);
+    return /<\/?teacher_(?:runbook|note)>/.test(data) || fragments.some((s) => data.includes(s));
+  });
+}
+
 function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: SchemaCheck, target: TeacherTarget): RunExport {
   const first = lines[0].record;
   const conversationId = first.conversationId;
@@ -841,6 +892,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (!runReasons.includes(code)) runReasons.push(code);
     findings.push({ code, scope: 'run', ...at(line), message });
   };
+  const leak = guidanceLeak(lines, requests);
+  if (leak) runFinding('private_guidance', leak.no, 'A student input or assistant message repeated private teacher guidance.');
   if (ambiguous) runFinding('ambiguous_run', lines[0].no, 'This run has records in more than one file, so they cannot be put in order.');
   // Each request contains previous steps. Even one step for another student makes the whole run unsuitable.
   const mismatch = requests.find((l) => {
@@ -1096,6 +1149,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   };
   const steps = new Set<number>();
   const asked = lines.find((l) => l.record.type === 'user' && isObj(l.record.message) && typeof l.record.message.text === 'string');
+  const trainingMeta = (mode: unknown) => {
+    const trainingTask = trainingTaskFor(mode, asked?.record.trainingTask);
+    return trainingTask ? { trainingTask } : {};
+  };
   const askedText = asked ? String((asked.record.message as Record<string, unknown>).text) : '';
   /**
    * The messages the app added to the conversation a request sends, by index: the user messages after the run's own
@@ -1444,6 +1501,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         runId,
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
+        ...trainingMeta(kept[0].teacher.toolMode),
         focused: kept[0].teacher.focused === true,
         // The budget and the actual source of the advice are separate from the teacher.
         frontierAccess: kept.some((t) => t.teacher.frontierAccess === true),
@@ -1688,6 +1746,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         studentModel: studentModel(target),
         target,
         toolMode: str(teacher.toolMode) ?? '',
+        ...trainingMeta(teacher.toolMode),
         focused: teacher.focused === true,
         frontierAccess: teacher.frontierAccess === true,
         frontierLevel: levelOf(teacher),

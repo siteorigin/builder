@@ -10,7 +10,7 @@ aliases:
 
 You can change a page by hand: click it on the canvas, then use the toolbar that appears or the **Inspector**, the panel on the right. If that panel is hidden, choose **Inspect** on the toolbar.
 
-## Edit the text {#edit-text}
+## Edit page content {#edit-text}
 
 To change the words on a page, double-click them and type. Then:
 
@@ -21,6 +21,12 @@ You can also click the words to select them and type in the **Inspector**, the p
 
 To take back a change you already kept, choose **Undo** (Cmd+Z, or Ctrl+Z).
 If the words will not open for typing, they may [come from an entry](help:editing.first-edits#named-entry).
+
+## Change prices or update pricing on a page {#prices}
+
+To change the price in a list of packages, select the section and open **Content** in the **Inspector**. Find the package in the list and edit its price. If the price is part of a sentence, [edit the text](help:editing.first-edits#edit-text). When the price comes from a collection, [change the entry](help:editing.first-edits#named-entry) and check every page that shows it.
+
+Changing the words on the page leaves the amount charged at checkout alone. Check the price with [Shopify or your payment provider](help:editing.shop) before publishing.
 
 ## Replace a picture {#replace-picture}
 
@@ -61,3 +67,39 @@ Some cards and rows show an entry: one record kept in a collection, such as a po
 To change those words or that picture, choose **Edit** followed by the entry's name. Every list that shows the entry changes with it.
 
 If the button says **View** instead, the collection is synced from another source. Make the change at that source.
+
+## Insert a section or add a component to a page {#insert}
+
+Hover over a section on the canvas. Choose **+** at its top or bottom to add a section above or below it. Search and choose a design that fits there. A **+** inside a container adds something inside it instead.
+
+You can also open **Insert** on the left, search for a section and drag it to a gap on the page. Look here for sections from the current theme even if no page uses them yet. For example, search for video to see what the theme offers.
+
+## Add another item to a list or remove one {#items}
+
+Select the whole section, using **Layers** if needed. In the **Inspector**, open the named list under **Content**. Use the **Add** button named for the item, then expand its row and fill in its fields. To remove one, open its row and choose **Remove** for that item. If a button is unavailable, check for a limit on how many items that list can have.
+
+If a collection fills the list, [check its source](help:editing.collections#list). Removing a record from the collection can affect other pages that use it.
+
+## Find and replace text across the site {#replace-words}
+
+Open **Edit** and choose **Find and Replace…**. You can also press Cmd+Shift+F on Mac or Ctrl+Shift+F on Windows or Linux. Enter the words under **Find**. Use **Match case** or **Whole word** to narrow down the results.
+
+Choose **Replace…** if needed. Enter the new text under **Replace with** and check which matches are selected. When changing a phone number, check **Link address** as well as the visible text so the link calls the right number. Review the previews, then choose **Replace** with the number of selected changes. Search for the old words again to check what remains.
+
+## Create a reusable component and make one placement unique {#component}
+
+Right-click a section or group on the canvas or in **Layers**. When **Create component…** is offered, enter a **Component name** and choose **Create component**. The selection becomes the first placement. Read what the dialog says will be shared, especially for a theme section that already has text or list items.
+
+Use **Edit everywhere** to change the shared design. Choose **Make unique…** to separate one placement before changing its design independently.
+
+## Review alt text or mark a decorative image {#alt}
+
+Open **Assets**, then **Review alt text** and **No alt text**. Use **Show on page** to see what a picture conveys in that spot. Choose **Edit**, describe what the reader needs from the picture and choose **Save and next** or **Save**.
+
+For a picture that adds no information, open its picture field in the **Inspector** and choose **Decorative image**. This hides the **Alt text** field. If the picture is the only label for a link, describe the destination instead.
+
+## Add an FAQ section with questions that open and close {#faq}
+
+Open **Insert** and search for **FAQ**. The Foundation FAQ component works like an accordion. Select the section and open **Content** in the **Inspector**. Under **Items**, expand a row and put the question in **Heading** and the answer in **Content**. Replace or remove the sample questions. Choose **Add item** for another, up to 30 in this design.
+
+In Preview, choose each question to check its answer. The answers start closed. This design has no setting to start with one open. **Include in FAQ structured data** controls information for search engines.

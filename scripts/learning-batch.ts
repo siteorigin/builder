@@ -44,6 +44,7 @@ const { archiveFolder, archiveCollection, trainingStorage, inTrainingFolder } = 
 const { driveQueue, freeSpaceLimit, pauseForSpace, workerCount } = await import('./learning/workers.ts');
 const { batchGuardDir, batchTeacherLimits } = await import('../src/main/teacher-batch.ts');
 const { isTeachingStop } = await import('@shared/teacher-limits');
+const { TEACHER_RUNBOOK } = await import('@agent/teacher-runbook');
 const { usageSummary, pauseForSpend, recordingUsage, ReasoningCounts } = await import('./learning/usage.ts');
 const { toolContractDigest, compatibilitySummary } = await import('./learning/compatibility.ts');
 const { componentDesignTrace } = await import('./learning/references.ts');
@@ -69,6 +70,7 @@ const {
   retryQueue,
   unjudgedNote
 } = await import('./learning/batch.ts');
+const { isWelcomeReply, isBaseReply } = await import('@shared/welcome-tasks');
 const { latestVerdict, JUDGE_RUBRIC_VERSION, themeDiscoveryTrace } = await import('@agent/learning-judge');
 
 const USAGE =
@@ -247,6 +249,8 @@ for (const t of planned)
   console.log(
     `${t.id}: ${t.mode} on ${t.teacher.model} (${t.teacher.host}) for ${t.target}${isWelcomeFixture(t.fixture) ? (t.fixture === 'welcome-sample' ? ', Welcome with a signed sample of the gallery' : ', Welcome with the signed gallery catalogue') : t.ask ? ', Ask' : chooseSiteScope(t) ? ', select Whole site before sending' : ''}${t.frontier ? `, ${t.frontier} frontier access` : ''}${t.answers.length ? `, ${t.answers.length} answer(s)` : ''}${t.note ? ', with the judge’s hint' : ''}`
   );
+if (planned.some((t) => t.target === 'siteorigin'))
+  console.log(`Hosted teacher requests include the private ${TEACHER_RUNBOOK} guide. Student prompts do not.`);
 if (workers > 1 && planned.length)
   console.log(
     'Up to ' +
@@ -388,6 +392,7 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
       ...(task.note ? { note: task.note } : {}),
       labels: {
         experiment: opts.name,
+        ...(task.target === 'siteorigin' ? { runbook: TEACHER_RUNBOOK } : {}),
         ...(isWelcomeFixture(task.fixture) ? { catalogue: task.fixture } : {}),
         ...(group ? { 'teacher-batch': group } : {}),
         task: task.id,
@@ -402,8 +407,9 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
     if (!reply.ok) throw new Error(`${op}: ${reply.error.code} ${reply.error.message}`);
     return reply.result as T;
   };
+  // A new panel can still be rendering. Wait on the lookup only, never replay a click, fill or submission.
   const locate = async (role: string, name: string, exact = true) =>
-    ({ ref: (await call<{ node: { ref: string } }>('ui.locate', { role, name, exact, scope: 'editor' })).node.ref }) as const;
+    ({ ref: (await call<{ node: { ref: string } }>('ui.waitFor', { role, name, exact, scope: 'editor' })).node.ref }) as const;
   const click = async (role: string, name: string, exact = true) => call('ui.click', { target: await locate(role, name, exact) });
   const observe = (after?: number) => call<{ next: number; entries: Entry[] }>('assistant.observe', after === undefined ? {} : { after });
   let failed = true;
@@ -704,6 +710,13 @@ try {
       const t = exportedRuns.get(key(r));
       const trace = t && themeDiscoveryTrace(t);
       return trace ? [{ task: r.task, attempt: r.attempt, ...trace }] : [];
+    });
+    summary.directReplies = runs.flatMap((r) => {
+      const t = exportedRuns.get(key(r));
+      const task = t?.meta.trainingTask;
+      return t && (isWelcomeReply(task) || isBaseReply(task))
+        ? [{ task: r.task, attempt: r.attempt, situation: task, mode: t.meta.toolMode, steps: t.turns.length }]
+        : [];
     });
     summary.notExported = runs.filter((r) => !r.exported).map((r) => `${r.task} (attempt ${r.attempt})`);
     const verdicts = join(out, 'verdicts.jsonl');

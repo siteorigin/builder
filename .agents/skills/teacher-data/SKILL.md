@@ -27,6 +27,11 @@ Check for `.tmp/teacher-storage` in this checkout. When present, it names the ab
 new work goes into `.tmp/` under that folder. Check that the drive is mounted. Use the full task and
 collection paths printed by the commands throughout this procedure. Existing local inputs still work.
 
+Hosted batches automatically select the built-in `studio-tools` workflow guide. It uses only the current
+mode, tools, remaining budget and repeated call patterns. The raw teacher system records it in `<teacher_runbook>`. Check that the block is absent
+from student messages and exports. Never supply runbook prose, amend a retry hint or use a change in
+the guide to repeat a goal. Finish and archive open collections before deploying a new review rubric.
+
 ## 1. Get requests
 
 ```sh
@@ -45,10 +50,34 @@ The writer generates `count` author requests per situation for the fixture, into
 | `reusable-component` | A new reusable component with items or layout options     | `fast`       | `low` and `high`  |
 | `plan-pages`         | Several pages planned or reorganised together             | `fast`       | `high` only       |
 | `collection-design`  | A new collection with fields, listing and entry layout    | `fast`       | `high` only       |
+| `site-wording`       | Replace words in a specified scope on an existing site    | `fast`       | never             |
+| `link-edit`          | Repair an existing link, menu or redirect                 | `fast`       | never             |
+| `page-maintenance`   | Change a page address, title, parent or draft state       | `fast`       | never             |
+| `search-preview`     | Edit search results and link preview settings             | `fast`       | never             |
+| `versioned-edit`     | Save a named version before or after a small edit         | `fast`       | never             |
+| `page-limits`        | Page changes with a permitted fallback for a blocked route or draft | `fast` | never |
+| `menu-edit`          | Add a page with a full header menu on `menu-v1`         | `fast`       | never             |
+| `locked-edit`        | Change Home around protected sections on `locked-v1`      | `fast`       | never             |
+| `conflict-edit`      | Work around a conflict with a permitted alternative       | `fast`       | never             |
+| `missing-input`      | Handle missing details without guessing                   | `fast`       | never             |
+| `feature-limits`     | How a feature behaves at its limits (Ask mode)            | `fast`       | never             |
+| `image-edit`         | Update one use of a library picture on `media-v1`          | `fast`       | never             |
+| `journal-edit`       | Update an existing article on `journal-v1`                | `fast`       | never             |
 | `simple-edit`        | One small, fully specified change                         | `fast`       | never             |
 | `specified-style`    | An exactly specified style change                         | `fast`       | never             |
 | `question`           | A question that needs no change (run it with `ask: true`) | `fast`       | never             |
+| `studio-help`        | How to do something in Studio (Ask mode)                  | `fast`       | never             |
 | `theme-discovery`    | Recommend site kits from the Welcome search results       | `fast`       | never             |
+| `theme-mixed`        | Select kits for a brief with technical or mixed needs     | `fast`       | never             |
+| `theme-clarify`      | Ask what an underspecified new site is for                | `fast`       | never             |
+| `welcome-editor`     | Refer actual changes of an existing site to its editor    | `fast`       | never             |
+| `welcome-help`       | Refer product support or project lookup on Welcome        | `fast`       | never             |
+| `welcome-off-topic`  | Redirect unrelated tasks on Welcome                       | `fast`       | never             |
+| `base-off-topic`     | Redirect wholly unrelated tasks in Edit                   | `fast`       | never             |
+| `base-off-topic-ask` | Redirect wholly unrelated tasks in Ask                    | `fast`       | never             |
+| `website-content`    | Handle legitimate website content on varied topics       | `fast`       | never             |
+
+Use a populated project for maintenance work. Check the requested scope, old and new values, draft or publication state, and any links or earlier versions affected. A queued save can still be pending. For Help, distinguish a missing field on one placement from a missing feature in Studio.
 
 For theme search use `--fixture welcome --situations theme-discovery` on the writer. Use `--fixture welcome-sample`
 with the same situation to vary the themes on offer while keeping each retry’s catalogue fixed. Run the tasks by reference
@@ -56,6 +85,19 @@ on `siteorigin` without frontier access. The driver opens the real Welcome chat 
 an isolated profile. Review the catalogue, recommended cards and brief in the attempt’s `projects/` file, and
 check the recommendations against earlier `search_designs` results in the recording. A successful answer is
 `no-changes`. Expect no editor router examples from Welcome.
+
+Use those same fixtures for `theme-mixed`, `theme-clarify` and the three `welcome-*` situations.
+Only the first requires cards. The hosted finder has three tools, `search_designs`, `read_design`
+and `recommend_designs`. Confirm that direct answers in `summary.directReplies` have no calls,
+cards or edits when approved. A clarification seeks useful information without turning the author away.
+A technical requirement or an extra unrelated question must not block a real theme search.
+
+Use a project fixture for `base-off-topic`, `base-off-topic-ask` and `website-content`.
+Check against real edits and web development questions before interpreting the refusal results.
+These are separate surfaces. The editor supports project changes, Help and content work that the
+finder correctly refers elsewhere. Keep the categories in `meta.trainingTask` out of the model's
+messages. A judged referral is a positive example of an appropriate response. Never turn a failed
+attempt into an example of what the model should say.
 
 When archiving a collection, give `learning:tasks` the same `--archive <label>` you will use on the final batch. This also preserves the private writer traces and original task file. Use the original `.tmp/teacher-tasks/` file for task references and duplicate checks.
 
@@ -117,6 +159,9 @@ What makes good data:
 - **The same request at both budgets, and without access.** `high`-only situations are the most valuable: the same request should consult at `high` and not at `low`.
 - **New components.** Check for similar components in use first, especially customized placements or project definitions. Look for a structure read and relevant definition, page or design details in the consultation. Check phone and desktop results and any follow-up repairs.
 - Use `--fixture blank-v1` with `learning:tasks` for sites outside the starter examples. The writer supplies the facts for a fresh site with only a header, empty Home page and footer.
+- For `menu-edit`, use `--fixture menu-v1`. Check where the new link sits, the saved page address and the original destinations. The runner selects Whole site before submitting the request.
+- For `locked-edit`, use `--fixture locked-v1`. Check both protected Home sections. For conditional edits look for evidence that the obstacle exists and the owner allowed the alternative. Report unanswered clarifications separately from successful recoveries.
+- For `image-edit`, use `--fixture media-v1`. Compare the chosen library ID and alt text on the saved placement and check other uses. Only this fixture includes sample pictures.
 - Use `--fixture custom-v1` with `learning:tasks` and `reusable-component` for a project design and a catalogue option with the same name. The batch selects Whole site before composing these project-wide edits. Check the actual reference files and the answer. The adviser is told to focus on the hardest decision for another capable model. The caller requests up to 120 words of guidance, then implements and checks it.
 - **Design work first.** New page layouts, new components and restyles are where a second opinion pays.
 - **Some simple requests with access.** The student should learn that access doesn't mean asking.
@@ -133,7 +178,7 @@ What makes good data:
 - Either reviewer can remove a whole numbered response from the targets. Check `mask` against `turns` and `lossWeight` in the trajectories. The response stays in later prompts. If a run changed the site but the combined exclusions hide every edit, the judge sends it back when other targets remain. Never trim or rewrite history by hand.
 - Keep the private `teacher_reasoning` rows, `judge-reasoning.jsonl` and `<tasks-file>.reasoning.jsonl` with their originals. Report coverage from `summary.reasoning` and the writer's summary. Never turn reasoning into requests, notes or training targets. Its tokens already count toward completion usage.
 - `judged/`: **the training data**: only the runs the judge kept.
-- Check `themeDiscovery` against the Welcome catalogue and the ordered cards. Each exact theme and kit must occur in a prior search. Check that card claims about pages and features have evidence in the results.
+- Check `themeDiscovery` against the Welcome catalogue and the ordered cards. Each exact theme and kit must occur in a prior search. Check that card claims about pages and features have evidence in the results. A shop tag, sample storefront data and a live payment setup are different. A Shopify checkout needs live setup, and a hosted payment link needs the provider’s address.
 - `summary.json` reports coverage, usage, recovery, consultations and `componentDesigns`, including which placements were read and attached. Check `compatibility` for calls whose arguments today's editor refuses or ignores. These diagnostics never select examples.
 
 An `error` status is the machinery failing (a session that didn't start, a host down, a key missing): find the cause in the command's output and fix the environment, then run the goal again with `--append`. Never edit the recordings to fix it. Don't move, merge or delete collections: training sets are assembled from the `judged/` folders by the person training.
@@ -150,5 +195,5 @@ A run that fails with a host's credit or rate error (`402`, `Credit limit exceed
 
 ## Checking the machinery
 
-- The judge reads complete page, layout, component, collection, inspection, validation and consultation evidence. Other tool results are clipped at 2,500 characters.
+- The judge reads complete page, layout, component, collection, inspection, validation, Studio Help and consultation evidence. It also sees complete site text search and replacement, entry, author read, version list and review, SEO audit, field location and unresolved Shopify binding results. In Ask mode both reviews also see the full `read_project` results. Edit reviews retain page and shared header and footer lists from project reads even when the catalogue is clipped. Other tool results are clipped at 2,500 characters.
 - `npm run eval:agent` benchmarks a teacher model against the 23 cases without recording anything; never train on those cases.

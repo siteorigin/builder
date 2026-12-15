@@ -118,7 +118,8 @@ import type {
   StartProject,
   WindowRef
 } from './protocol.ts';
-import { customizeServices } from './custom-fixture.ts';
+import { isWelcomeTask } from '../../src/shared/welcome-tasks.ts';
+import { checkSamplePictures, customizeServices, fillHeaderMenu, lockHomeSections, type PrepareFixture } from './custom-fixture.ts';
 import { DEFAULT_STARTUP_MS, OPERATIONS, capabilities } from './operations.ts';
 import type { OpSpec } from './operations.ts';
 import { RefRegistry, scrubDeep, scrubber } from './snapshot.ts';
@@ -2931,7 +2932,7 @@ export class Session {
       labels: this.teacherLabels()
     });
     if (this.options.welcomeCatalogue) {
-      if (this.args.fixture !== 'welcome' || !this.teacher || this.teacher.labels?.situation !== 'theme-discovery' || this.args.project)
+      if (this.args.fixture !== 'welcome' || !this.teacher || !isWelcomeTask(this.teacher.labels?.situation) || this.args.project)
         throw new DriverError('BAD_REQUEST', 'A discovery catalogue requires a Welcome teacher session.');
       const dir = join(this.paths.root, 'welcome-catalogue');
       await this.options.welcomeCatalogue(dir);
@@ -3133,20 +3134,28 @@ export class Session {
     const made = (await readdir(parentDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => join(parentDir, e.name));
     this.fixtureProject = made.length === 1 ? made[0] : null;
     await page.waitForSelector('.editor', { timeout: left() });
-    if (name === 'custom-v1') {
-      await customizeServices(
+    const setup = {
+      'custom-v1': { prepare: customizeServices, label: 'Customize services' },
+      'locked-v1': { prepare: lockHomeSections, label: 'Lock Home sections' },
+      'menu-v1': { prepare: fillHeaderMenu, label: 'Fill header menu' },
+      'media-v1': {
+        prepare: async (read) => checkSamplePictures(await read()),
+        label: 'Check library pictures'
+      }
+    } satisfies Partial<Record<FixtureName, { prepare: PrepareFixture; label: string }>>;
+    if (Object.hasOwn(setup, name)) {
+      const { prepare, label } = setup[name as keyof typeof setup];
+      await prepare(
         () => page.evaluate(async () => (await (globalThis as any).builder.project.snapshot()).state),
         async (operations) => {
           const applied = await page.evaluate(
-            (ops) => (globalThis as any).builder.project.apply({ operations: ops }, { label: 'Customize services' }),
-            operations
+            ({ ops, label }) => (globalThis as any).builder.project.apply({ operations: ops }, { label }),
+            { ops: operations, label }
           );
           if (!applied.ok)
-            throw new DriverError(
-              'LAUNCH_FAILED',
-              'The custom services grid could not be prepared: ' + (applied.error?.message ?? 'no reason given'),
-              { details: { phase: 'fixture.created' } }
-            );
+            throw new DriverError('LAUNCH_FAILED', label + ' failed. ' + (applied.error?.message ?? 'no reason given'), {
+              details: { phase: 'fixture.created' }
+            });
         }
       );
     }

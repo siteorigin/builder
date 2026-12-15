@@ -192,6 +192,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // An index without a summary cannot supersede the page list. A mixed read can still contain both.
+    if (Array.isArray(body?.catalogue) && !Array.isArray(body.pages)) return { ...base, target: 'project:catalogue', extras: [] };
     // The icon names are read alone as well: they stand in only for another read of them.
     if (Array.isArray(args.sections) && args.sections.includes('icons')) return { ...base, target: 'project:icons', extras: [] };
     // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.

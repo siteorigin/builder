@@ -140,12 +140,25 @@ export function findStubPages(before: ProjectState, after: ProjectState, request
   const stubClauses = clauses.filter((c) => WANTS_STUB.test(c));
   const wantedBlank = (page: PageDoc) => stubClauses.some((c) => named(c, page)) || (stubClauses.length > 0 && !named(request, page));
   const build = asksToBuild(request, Object.values(after.pages));
+  // A request to build a component can name the page where the author will place it themselves.
+  // Remove only that mention. A separate page request or any page we created still needs checking.
+  const pagesRequested = request.replace(
+    /\b(?:i|we)(?:['’]ll|\s+will)\s+(?:place|put|insert|add|drop|use)\s+(?:it|this|them|the (?:block|section|component))\s+(?:on|onto|in|into|to)\s+[^,.;!?\n]+/gi,
+    (clause) => (BUILD_INTENT.test(clause) || /\b(?:you|please)\b/i.test(clause) ? clause : '')
+  );
+  // "Home" also occurs in business names and in copy about a residence. Those references
+  // do not ask for work on the front page. Keep explicit page references and other titles.
+  const homeReferences = pagesRequested.replace(
+    /\b(?:(?:funeral|nursing|retirement|care)\s+|(?:lose|losing|lost|leave|leaving|left|sell|selling|sold)\s+(?:their|his|her|my|our|your|a|the)\s+)home\b(?![ -]page\b)/gi,
+    ''
+  );
   const out: StubPage[] = [];
   for (const id of after.site.pageOrder) {
     const page = after.pages[id];
     if (!page || !isStub(after, page) || wantedBlank(page)) continue;
     const created = !Object.hasOwn(before.pages, id);
-    if (created || (build && named(request, page)))
+    const mentions = page.title.toLowerCase() === 'home' && page.route === '/' ? homeReferences : pagesRequested;
+    if (created || (build && named(mentions, page)))
       out.push({
         pageId: id,
         title: page.title,

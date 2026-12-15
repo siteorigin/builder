@@ -290,6 +290,16 @@ describe('upsert_managed_component: its schema (#359)', () => {
     expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).toMatch(/required.*field.*default/i);
   });
 
+  it('explains the base grid exception with and without parameter descriptions', () => {
+    for (const focused of [true, false]) {
+      const schema = JSON.stringify(managedComponentSchema(focused));
+      expect(schema).toContain('Base gridTemplate and gridTemplateAreas apply from tablet up');
+      expect(schema).not.toContain('(the default) is every size');
+    }
+    for (const text of [MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF])
+      expect(text).toContain('Base gridTemplate applies from tablet up');
+  });
+
   it('compiles to the strict subset with no forbidden shape and no value carried as encoded JSON', () => {
     const schema = managedComponentSchema();
     const strict = toStrictSchema(schema);
@@ -1803,6 +1813,30 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(fields(shell.content)).toContain('nodes[1].definitionId');
     expect(applies()).toBe(before);
     expect(Object.keys(s.state.components[badgeId].tree!.nodes)).toEqual(['pill', 'label']);
+  });
+
+  it('locates JSON text sent for a nested list and lets a repair use the form defaults', async () => {
+    const { s, call, applies } = await session('business');
+    const form = { kind: 'instance', id: 'form', componentId: 'block.signup' };
+    const name = 'Sign up panel';
+    const first = await call({
+      name,
+      nodes: [
+        { id: 'root', kind: 'element', tag: 'section', children: ['form'] },
+        { ...form, props: [{ name: 'fields', value: '[{"type":"email","name":"email"}]' }] }
+      ]
+    });
+    expect(first.ok).toBe(false);
+    expect(applies()).toBe(0);
+    expect(fields(first.content)).toEqual(['nodes[1].props[0].value']);
+    expect(first.content.error.details.fields[0].message).toMatch(/fields.*list.*omit.*default/i);
+    const corrected = await call({ name, repair: true, nodes: [form] });
+    expect(corrected.ok, JSON.stringify(corrected.content)).toBe(true);
+    expect(errors(s.state)).toEqual([]);
+    expect(s.state.components[corrected.content.definitionId].tree!.nodes.form).toMatchObject({
+      kind: 'instance',
+      definitionId: 'foundation.block.signup'
+    });
   });
 
   it('names a property, an option or a binding the placed component cannot take by its row', async () => {

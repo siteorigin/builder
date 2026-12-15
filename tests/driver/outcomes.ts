@@ -579,6 +579,7 @@ export const DOC_LIMITS = {
   totalBytes: 64 * 1024 * 1024,
   pages: 200,
   sections: 500,
+  pictures: 100,
   collections: 100,
   menuItems: 100,
   matches: 50,
@@ -594,6 +595,17 @@ export interface DocMatch {
   excerpt: string;
 }
 
+interface SavedPicture {
+  prop: string;
+  index?: number;
+  itemId?: string;
+  field?: string;
+  assetId: string;
+  alt: string;
+  decorative?: boolean;
+  caption?: string;
+}
+
 export interface ProjectDocs {
   name: string | null;
   site: { name: string | null; language: string | null; homePageId: string | null };
@@ -603,18 +615,28 @@ export interface ProjectDocs {
     route: string;
     home: boolean;
     draft: boolean;
+    /** Explicit page overrides only, without external destinations. */
+    seo?: Partial<
+      Record<'title' | 'description' | 'socialTitle' | 'socialDescription', string> &
+        Record<'noindex' | 'nofollow' | 'searchHidden', boolean>
+    >;
     /** A teacher session also reports the saved root nodes, in page order. */
     sections?: {
       id: string;
       definitionId: string | null;
       heading: string | null;
+      locked?: true;
+      anchor?: string;
       variants?: Record<string, string>;
       itemCount?: number;
+      /** Images saved in the placement's own properties and list rows, in order. */
+      pictures?: SavedPicture[];
+      morePictures?: boolean;
     }[];
     moreSections?: number;
   }[];
   /** Teacher audit only. Direct menu entries stored on the header, without external destinations. */
-  headerLinks?: { label: string | null; type: string | null; target?: string }[];
+  headerLinks?: { label: string | null; type: string | null; target?: string; anchor?: string; sub?: true }[];
   moreHeaderLinks?: boolean;
   collections?: {
     id: string;
@@ -638,6 +660,44 @@ const str = (v: unknown) => (typeof v === 'string' ? cut(v) : null);
 const objectValue = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
+/** Inspect explicit image values only. Never include arbitrary row content, media URLs or library notes. */
+function savedPictures(props: Record<string, unknown>, limit: number): { pictures?: SavedPicture[]; morePictures?: boolean } {
+  const pictures: SavedPicture[] = [];
+  const add = (prop: string, value: unknown, parent: Record<string, unknown>, index?: number, field?: string) => {
+    const image = objectValue(value);
+    const assetId = str(image.assetId);
+    const alt = str(image.alt);
+    if (!assetId || alt === null) return true;
+    if (pictures.length >= limit) return false;
+    const itemId = index !== undefined ? str(parent.id) : null;
+    const caption = str(parent.caption);
+    pictures.push({
+      prop: cut(prop),
+      assetId,
+      alt,
+      ...(index !== undefined ? { index } : {}),
+      ...(itemId ? { itemId } : {}),
+      ...(field ? { field: cut(field) } : {}),
+      ...(image.decorative === true ? { decorative: true } : {}),
+      ...(caption ? { caption } : {})
+    });
+    return true;
+  };
+  for (const [key, value] of Object.entries(props)) {
+    if (!Array.isArray(value)) {
+      if (!add(key, value, props)) return { pictures, morePictures: true };
+      continue;
+    }
+    for (const [index, item] of value.entries()) {
+      const row = objectValue(item);
+      for (const [field, v] of Object.entries(row)) {
+        if (!add(key, v, row, index, field)) return { pictures, morePictures: true };
+      }
+    }
+  }
+  return pictures.length ? { pictures } : {};
+}
+
 /** Only explicit, saved links. A menu deriving its links from a definition has no placement list. */
 function savedMenu(site: Record<string, unknown> | undefined, out: ProjectDocs) {
   const header = objectValue(objectValue(site?.shell).header);
@@ -653,7 +713,14 @@ function savedMenu(site: Record<string, unknown> | undefined, out: ProjectDocs) 
       const link = objectValue(item?.link);
       const type = str(link.type);
       const target = type === 'page' || type === 'collection' ? str(link.target) : null;
-      links.push({ label: str(item?.label), type, ...(target ? { target } : {}) });
+      const anchor = type === 'page' ? str(link.anchor) : null;
+      links.push({
+        label: str(item?.label),
+        type,
+        ...(item?.sub === true ? { sub: true as const } : {}),
+        ...(target ? { target } : {}),
+        ...(anchor ? { anchor } : {})
+      });
     }
     out.headerLinks = links;
     if (out.moreHeaderLinks) break;
@@ -722,6 +789,7 @@ export async function readProjectDocs(
   const pageFiles = listed.files.filter((f) => !f.file.slice('siteorigin/pages/'.length).includes('/'));
   const pages: ProjectDocs['pages'] = [];
   let sectionsLeft = DOC_LIMITS.sections;
+  let picturesLeft = DOC_LIMITS.pictures;
   let pagesComplete = listed.complete;
   for (const f of pageFiles.slice(0, DOC_LIMITS.pages)) {
     const { doc } = await readJson(f.file);
@@ -739,12 +807,27 @@ export async function readProjectDocs(
       home: id === homePageId,
       draft: p.draft === true
     };
+    if (opts.sections && p.seo) {
+      const fields = objectValue(p.seo);
+      const seo: NonNullable<typeof page.seo> = {};
+      for (const key of ['title', 'description', 'socialTitle', 'socialDescription'] as const) {
+        const text = str(fields[key]);
+        if (text !== null) seo[key] = text;
+      }
+      for (const key of ['noindex', 'nofollow', 'searchHidden'] as const) {
+        const value = fields[key];
+        if (typeof value === 'boolean') seo[key] = value;
+      }
+      if (Object.keys(seo).length) page.seo = seo;
+    }
     if (opts.sections && Array.isArray(p.rootIds)) {
       const nodes = objectValue(p.nodes);
       page.sections = p.rootIds.slice(0, sectionsLeft).map((root: unknown) => {
         const id = typeof root === 'string' ? root : '';
         const node = objectValue(nodes[id]);
         const props = objectValue(node.props);
+        const images = savedPictures(props, picturesLeft);
+        picturesLeft -= images.pictures?.length ?? 0;
         const variants = Object.entries(objectValue(node.variants))
           .slice(0, 12)
           .flatMap(([key, value]) => (typeof value === 'string' ? [[cut(key), cut(value)]] : []));
@@ -752,6 +835,9 @@ export async function readProjectDocs(
           id: cut(id),
           definitionId: str(node.definitionId),
           heading: str(props.heading),
+          ...(node.locked === true ? { locked: true as const } : {}),
+          ...(typeof node.anchor === 'string' && node.anchor ? { anchor: cut(node.anchor) } : {}),
+          ...images,
           ...(variants.length ? { variants: Object.fromEntries(variants) } : {}),
           ...(Array.isArray(props.items) ? { itemCount: props.items.length } : {})
         };

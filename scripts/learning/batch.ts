@@ -8,6 +8,8 @@
 import { ASTRA, astraEndpoint } from '@shared/frontier-endpoint';
 import { FRONTIER_LEVELS, type FrontierLevel } from '@agent/frontier-consult';
 import type { RerunRequest } from '@agent/learning-export';
+import { redactRecording } from '@agent/types';
+import { isWelcomeTask, isBaseReply } from '@shared/welcome-tasks';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
 import { TEACHER_TARGETS, isTeacherTarget, type TeacherTarget } from '@shared/ai-students';
 import { sha256Hex } from '@shared/sha256';
@@ -53,12 +55,16 @@ export interface BatchTask {
 }
 
 /**
- * Untouched starters already open at Whole site. Preparing a customized grid counts as a prior
- * edit, so the composer opens on Home alone. A new project component needs Whole site up front.
+ * Untouched starters already open at Whole site. Preparing the grid, locks or menu is a prior
+ * edit, which opens the composer on Home alone. The new component and the new page with its
+ * header link need Whole site up front. Edits around the Home locks stay on that page.
  * No question or permission prompt during a run is answered here.
  */
 export function chooseSiteScope(t: Pick<BatchTask, 'fixture' | 'ask' | 'situation'>): boolean {
-  return !t.ask && t.fixture === 'custom-v1' && t.situation === 'reusable-component';
+  return (
+    !t.ask &&
+    ((t.fixture === 'custom-v1' && t.situation === 'reusable-component') || (t.fixture === 'menu-v1' && t.situation === 'menu-edit'))
+  );
 }
 
 export interface PlannedTask extends BatchTask {
@@ -156,16 +162,18 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
       return { error: `${named}'s frontier is the frontier budget: ${FRONTIER_LEVELS.join(' or ')} (leave it out for none).` };
     if (t.frontier && target !== 'siteorigin') return { error: `${named}: only the hosted model (siteorigin) has frontier access.` };
     if (t.frontier && t.ask) return { error: `${named}: an Ask request is never offered consult_frontier, so it has no frontier access.` };
-    if (isWelcomeFixture(fixture) !== (t.situation === 'theme-discovery'))
-      return { error: `${named}: theme-discovery and the welcome fixture must be used together.` };
+    if (isWelcomeFixture(fixture) !== isWelcomeTask(t.situation))
+      return { error: `${named}: a Welcome situation needs a Welcome fixture and vice versa.` };
     if (isWelcomeFixture(fixture) && (t.ask || t.frontier || target !== 'siteorigin' || t.text.length > STARTUP_CHAT_TEXT_MAX))
       return {
         error: `${named}: Welcome takes a hosted discovery request of at most ${STARTUP_CHAT_TEXT_MAX} characters without Ask or frontier access.`
       };
+    if (isBaseReply(t.situation) && (target !== 'siteorigin' || t.frontier || !!t.ask !== (t.situation === 'base-off-topic-ask')))
+      return { error: `${named}: use the matching hosted editor mode without frontier access for a base model refusal.` };
     const answers = t.answers ?? [];
     if (
       !Array.isArray(answers) ||
-      (isWelcomeFixture(fixture) && answers.length > 0) ||
+      ((isWelcomeFixture(fixture) || isBaseReply(t.situation)) && answers.length > 0) ||
       answers.length > ANSWERS_MAX ||
       answers.some((a) => typeof a !== 'string' || !a.trim() || a.length > TEXT_MAX)
     )
@@ -282,6 +290,21 @@ export function attemptsUsed(runs: readonly BatchRun[], goal: string): number {
   return runs.filter((r) => r.task === goal && r.status !== 'error').length;
 }
 
+/** A session error leaves the preceding review in force. Queueing and validating its hint must agree. */
+function latestAttempt(runs: readonly BatchRun[], goal: string): BatchRun | undefined {
+  let latest: BatchRun | undefined;
+  let number = 0;
+  for (const [index, run] of runs.entries()) {
+    if (run.task !== goal || run.status === 'error') continue;
+    const attempt = run.attempt ?? index + 1;
+    if (attempt > number) {
+      latest = run;
+      number = attempt;
+    }
+  }
+  return latest;
+}
+
 export const noteDigest = (task: BatchTask) => (task.note ? sha256Hex(task.note) : undefined);
 
 /** Counts only. A comparison at several budgets can teach several trajectories for one author request. */
@@ -367,6 +390,8 @@ export function pendingTasks<T extends BatchTask>(
     if (k && k.text !== t.text) throw new Error(`Goal ${t.id} is in this collection with other words: give the new one another id.`);
     if (k && (k.fixture !== t.fixture || k.ask !== t.ask || JSON.stringify(k.answers) !== JSON.stringify(t.answers)))
       throw new Error(`Goal ${t.id} has a different fixture, Ask mode or answers in this collection.`);
+    if (k && (isWelcomeFixture(k.fixture) || isBaseReply(k.situation) || isBaseReply(t.situation)) && k.situation !== t.situation)
+      throw new Error(`Goal ${t.id} has a different training situation in this collection.`);
     const repeat = alreadyAttempted(t, known, runs);
     if (repeat && resume) continue;
     if (repeat || pending.some((g) => samePlan(g, t)))
@@ -390,21 +415,22 @@ export function retryQueue(tasks: readonly BatchTask[], runs: readonly BatchRun[
   for (const r of reruns) {
     const run = runs.find((x) => x.runId === r.runId && x.conversationId === r.conversationId);
     const task = tasks.find((t) => t.id === run?.task);
-    if (!task || task.text.trim() !== r.request.trim()) throw new Error(`A rerun of ${r.runId} matches no task of this batch.`);
+    // The judge saw the recorder's JSON, which can mask even part of a word such as "risk-assessed".
+    // Project the original one way only. Never redact the verdict to make it fit, or use its text in
+    // the retry. pendingTasks still checks a submitted task against the unmodified original.
+    if (!task || redactRecording(JSON.stringify(task.text.trim())) !== JSON.stringify(r.request.trim()))
+      throw new Error(`A rerun of ${r.runId} matches no task of this batch.`);
   }
   const out: BatchTask[] = [];
   const unchanged: string[] = [];
   for (const task of tasks) {
-    const attempts = runs
-      .map((run, i) => ({ run, n: run.attempt ?? i + 1 }))
-      .filter((a) => a.run.task === task.id)
-      .sort((a, b) => a.n - b.n);
-    const latest = attempts.at(-1)?.run;
+    const latest = latestAttempt(runs, task.id);
     if (!latest || attemptsUsed(runs, task.id) >= MAX_ATTEMPTS) continue;
     const rerun = reruns.find((r) => r.runId === latest.runId && r.conversationId === latest.conversationId);
     if (!rerun) continue;
     // Retry with Flash on the same request and access, using only the latest judge hint.
-    const { id, text, target, fixture, ask, frontier, answers, situation } = task;
+    const { id, text, target, fixture, ask, answers, situation } = task;
+    const { frontier = task.frontier } = latest;
     const note = rerun.hint.trim().slice(0, NOTE_MAX);
     const next: BatchTask = {
       id,
@@ -469,7 +495,7 @@ export function unjudgedNote(
 ): string | null {
   for (const t of tasks) {
     if (!t.note) continue;
-    const latest = runs.findLast((r) => r.task === t.id && r.status !== 'error');
+    const latest = latestAttempt(runs, t.id);
     const hints = reruns
       .filter((v) => latest && v.runId === latest.runId && v.conversationId === latest.conversationId)
       .map((v) => (typeof v.hint === 'string' ? v.hint.trim().slice(0, NOTE_MAX) : ''))

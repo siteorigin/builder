@@ -97,6 +97,16 @@ describe('a layout check of a page', () => {
     expect(report).toEqual({ viewportWidth: 390, issues: [], scheme: 'dark' });
   });
 
+  it('does not report an empty draft as clean when both loads actually showed a collection index', async () => {
+    const s = structuredClone(state);
+    s.pages.pg_draft = { ...s.pages[home], id: 'pg_draft', draft: true, route: '/studies/', rootIds: [], nodes: {} };
+    s.site.pageOrder.push('pg_draft');
+    const wrong = { path: '/studies/', archive: true, issues: [], sections: [] };
+    const { d, loads } = deps([wrong, wrong], { state: () => s });
+    expect(await inspectLayoutPage({ requestId: 'r1', pageId: 'pg_draft', width: 390 }, d)).toEqual({ error: NOT_CAUGHT_UP });
+    expect(loads).toHaveLength(2);
+  });
+
   it('says the preview has not caught up when the second load still misses every section', async () => {
     const { d } = deps([
       { issues: [], sections: [] },

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { localKeyProblem } from '@shared/local';
 import { createStarterState } from '@catalogue/starters';
 import { PROJECT_FIXTURES } from '../driver/protocol.ts';
+import { checkSamplePictures, fillHeaderMenu, lockHomeSections } from '../driver/custom-fixture.ts';
+import { headerMenu } from '@engine/tree';
+import type { ListItem } from '@shared/types';
+import { applyOperations } from '@pipeline/apply';
 import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS } from '@shared/teacher-endpoints';
 import {
   MAX_ATTEMPTS,
@@ -21,7 +25,16 @@ import {
   type BatchRun,
   type BatchTask
 } from '../../scripts/learning/batch';
-import { FIXTURE_BRIEFS, SITUATIONS, SITUATION_NAMES, readWriterReply, writerPrompt } from '../../scripts/learning/situations';
+import {
+  FIXTURE_BRIEFS,
+  SITUATIONS,
+  SITUATION_NAMES,
+  isAskSituation,
+  readWriterReply,
+  writerFixtureProblem,
+  writerSystem,
+  writerPrompt
+} from '../../scripts/learning/situations';
 
 const tasks = (json: unknown) => {
   const t = parseBatchTasks(json);
@@ -288,6 +301,19 @@ describe('the tasks a batch retries', () => {
     expect(() => pickRetries([], ['heading'])).toThrow(/no pending retry/i);
   });
 
+  it('matches the exact recorded form but only retries the original words, even when recording masked part of a word', () => {
+    const goal = { ...batch[0], text: 'risk-assessed and insured' };
+    const verdict = { runId: 'r1', conversationId: 'c1', request: 'risk-… and insured', hint: 'Check the text.' };
+    const retry = retryTasks([goal], runs, [verdict]);
+    expect(retry).toEqual([{ ...goal, mode: 'fast', note: verdict.hint }]);
+    for (const request of [goal.text, 'risk-…', 'risk-… and bonded'])
+      expect(() => retryTasks([goal], runs, [{ ...verdict, request }])).toThrow(/matches no task/);
+    // A second spelling with the same recorded form cannot replace the original in an append.
+    for (const text of [verdict.request, 'risk-assessing and insured'])
+      expect(() => pendingTasks([{ ...retry[0], text }], [goal], runs, false)).toThrow(/other words/);
+    expect(unjudgedNote([{ ...retry[0], note: 'different' }], runs, [verdict])).toBe(goal.id);
+  });
+
   it('refuses a rerun of a run the batch did not make, or of another request', () => {
     expect(() => retryTasks(batch, runs, [{ runId: 'r9', conversationId: 'c1', request: 'Add a pricing page.', hint: '' }])).toThrow(
       /matches no task/
@@ -318,6 +344,15 @@ describe('the tasks a batch retries', () => {
     ]);
     // Session errors take a number in runs.json, but never use up a teacher attempt.
     const broken = { ...attempt(2), status: 'error' };
+    const disconnected = [{ ...attempt(1), frontier: null }, broken, { ...broken, attempt: 3, frontier: 'high' as const }];
+    const verdict = sentBack(1, 'Keep the heading.');
+    const queued = retryTasks([{ ...goal, frontier: 'high' }], disconnected, [verdict]);
+    expect(queued).toEqual([{ ...goal, note: verdict.hint }]);
+    expect(unjudgedNote(queued, disconnected, [verdict])).toBeNull();
+    expect(pendingTasks(queued, [goal], disconnected, true)).toEqual(queued);
+    expect(retryTasks([goal], [attempt(4), ...disconnected], [verdict])).toEqual([]);
+    expect(unjudgedNote(queued, [attempt(4), ...disconnected], [verdict])).toBe(goal.id);
+    expect(retryTasks([goal], [broken], [])).toEqual([]);
     expect(retryTasks([goal], [attempt(1), broken, attempt(3)], [sentBack(3, 'Again.')])).toEqual([
       { ...goal, mode: 'fast', note: 'Again.' }
     ]);
@@ -359,6 +394,11 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
     expect(chooseSiteScope({ ...task, ask: true })).toBe(false);
     expect(chooseSiteScope({ ...task, situation: 'simple-edit' })).toBe(false);
     expect(chooseSiteScope({ ...task, fixture: 'business-v1' })).toBe(false);
+    const page = { fixture: 'menu-v1', situation: 'menu-edit', ask: false } as const;
+    expect(chooseSiteScope(page)).toBe(true);
+    expect(chooseSiteScope({ ...page, ask: true })).toBe(false);
+    expect(chooseSiteScope({ ...page, situation: 'simple-edit' })).toBe(false);
+    expect(chooseSiteScope({ ...page, fixture: 'business-v1' })).toBe(false);
   });
   it('uses the fixture the writer saw, including different contact pages and the published journal', () => {
     expect(Object.keys(FIXTURE_BRIEFS).sort()).toEqual([
@@ -366,6 +406,9 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
       'business-v1',
       'custom-v1',
       'journal-v1',
+      'locked-v1',
+      'media-v1',
+      'menu-v1',
       'studio-v1',
       'welcome',
       'welcome-sample'
@@ -417,6 +460,261 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
         expect(parseBatchTasks([{ ...original, ...change }])).toHaveProperty('error');
     }
   );
+
+  it('keeps Welcome boundaries on the hosted screen and refuses relabelling, even on resume', () => {
+    for (const fixture of ['welcome', 'welcome-sample'] as const) {
+      const [original] = tasks([{ id: 'welcome', fixture, mode: 'fast', situation: 'theme-discovery', text: 'Test fixture' }]);
+      for (const situation of ['theme-mixed', 'theme-clarify', 'welcome-off-topic', 'welcome-editor', 'welcome-help'] as const) {
+        expect(SITUATIONS[situation]).toMatchObject({ mode: 'fast', consultsAt: null });
+        const [t] = tasks([{ ...original, situation }]);
+        for (const change of [{ ask: true }, { frontier: 'low' }, { target: 'local-2b' }, { answers: ['x'] }, { fixture: 'business-v1' }])
+          expect(parseBatchTasks([{ ...t, ...change }])).toHaveProperty('error');
+        for (const resume of [true, false]) expect(() => pendingTasks([t], [original], [], resume)).toThrow(/situation/);
+        expect(writerPrompt(situation, fixture, 4)).toContain('Welcome');
+        expect(writerPrompt(situation, fixture, 4)).not.toContain('supplying exact wording');
+        expect(writerSystem(situation)).toContain('Welcome');
+      }
+    }
+    expect(writerSystem('missing-input')).toContain('missing');
+    expect(writerPrompt('welcome-off-topic', 'welcome', 6)).not.toContain('choosing from the current catalogue');
+    expect(writerPrompt('welcome-editor', 'welcome', 6)).toContain('existing project');
+    expect(writerPrompt('theme-mixed', 'welcome', 6)).toContain('website');
+  });
+
+  it('varies language and phrasing across finder questions and their website controls without suggesting site edits in trivia', () => {
+    for (const situation of [
+      'welcome-editor',
+      'welcome-off-topic',
+      'theme-discovery',
+      'theme-mixed',
+      'theme-clarify',
+      'welcome-help',
+      'base-off-topic',
+      'base-off-topic-ask',
+      'website-content'
+    ] as const) {
+      const fixture = situation.startsWith('base-') || situation === 'website-content' ? 'business-v1' : 'welcome';
+      const prompt = writerPrompt(situation, fixture, 12, ['Prior']);
+      expect(prompt).toContain('different languages');
+      if (situation.includes('off-topic')) {
+        expect(prompt).not.toContain('Vary the part of the site');
+        expect(prompt).not.toContain('previous requests for this site');
+        expect(prompt).toContain('role');
+      }
+    }
+    expect(writerPrompt('menu-edit', 'menu-v1', 12)).not.toContain('different languages');
+  });
+
+  it('uses the editor for broad refusals, with site work as a positive control', () => {
+    for (const situation of ['base-off-topic', 'base-off-topic-ask'] as const) {
+      const ask = situation === 'base-off-topic-ask';
+      expect(isAskSituation(situation)).toBe(ask);
+      const [t] = tasks([{ id: 'case', text: 'Test fixture', mode: 'fast', fixture: 'studio-v1', situation, ask }]);
+      expect(writerPrompt(situation, 'studio-v1', 8)).not.toContain(FIXTURE_BRIEFS['studio-v1']);
+      expect(writerSystem(situation)).toContain('unrelated');
+      for (const change of [{ fixture: 'welcome' }, { ask: !ask }, { target: 'local-2b' }, { answers: ['x'] }, { frontier: 'high' }])
+        expect(parseBatchTasks([{ ...t, ...change }])).toHaveProperty('error');
+      expect(() => pendingTasks([{ ...t, situation: 'simple-edit' }], [t], [], true)).toThrow(/situation/);
+    }
+    expect(writerPrompt('website-content', 'studio-v1', 6)).toContain('website');
+  });
+
+  it('writes Studio help as a read-only request without frontier access or an editing brief', () => {
+    expect(SITUATION_NAMES.filter(isAskSituation).sort()).toEqual(['base-off-topic-ask', 'feature-limits', 'question', 'studio-help']);
+    expect(SITUATIONS['studio-help']).toMatchObject({ mode: 'fast', consultsAt: null });
+    for (const fixture of Object.keys(PROJECT_FIXTURES)) {
+      const prompt = writerPrompt('studio-help', fixture, 8);
+      expect(prompt).toContain(FIXTURE_BRIEFS[fixture]);
+      expect(prompt).toContain('without making changes');
+      expect(prompt).toContain('Shopify');
+      expect(prompt).toContain('payment links');
+      expect(prompt).not.toContain('quote each value');
+      expect(prompt).not.toContain('different kind of organization');
+    }
+    expect(writerPrompt('question', 'business-v1', 1)).not.toContain('Shopify');
+  });
+
+  it('uses bundled photos for library edits and tells the writer which images the starter actually has', () => {
+    const fixture = 'media-v1';
+    const spec = PROJECT_FIXTURES[fixture];
+    expect(spec).toMatchObject({ starter: 'studio', sampleImages: true });
+    const state = createStarterState(spec.starter, spec.name, spec.sampleImages);
+    const assets = Object.values(state.assets.assets);
+    expect(assets).toHaveLength(9);
+    expect(() => checkSamplePictures(state)).not.toThrow();
+    const missing = structuredClone(state);
+    const first = assets[0];
+    delete missing.assets.assets[first.id];
+    expect(() => checkSamplePictures(missing)).toThrow(/missing/i);
+    missing.assets.assets[first.id] = { ...first, name: assets[1].name };
+    expect(() => checkSamplePictures(missing)).toThrow(/missing/i);
+    const prompt = writerPrompt('image-edit', fixture, 5);
+    for (const asset of assets) expect(prompt).toContain(asset.name);
+    expect(prompt).not.toContain('no uploaded photos');
+    expect(prompt).toContain('Reading room');
+    expect(prompt).toContain('alt text');
+    expect(prompt).toContain('without publishing');
+    expect(SITUATIONS['image-edit']).toMatchObject({ mode: 'fast', consultsAt: null });
+    expect(writerFixtureProblem('image-edit', fixture)).toBeNull();
+    for (const [name, config] of Object.entries(PROJECT_FIXTURES)) {
+      if (name === fixture) continue;
+      expect(config.sampleImages).toBe(false);
+      expect(writerFixtureProblem('image-edit', name)).toContain('media-v1');
+    }
+    const work = Object.values(state.pages).find((page) => page.title === 'Work')!;
+    const gallery = Object.values(work.nodes).find(
+      (n) => n.kind === 'instance' && state.components[n.definitionId].componentId === 'media.gallery'
+    );
+    expect(JSON.stringify(gallery)).toContain('Reading room');
+    for (const name of ['Kitchen', 'Bedroom', 'Reading nook', 'Dining room'])
+      expect(JSON.stringify(gallery)).toContain(assets.find((a) => a.name === name)!.id);
+  });
+
+  it('starts with ten working header links and space only for a submenu', async () => {
+    const spec = PROJECT_FIXTURES['menu-v1'];
+    let state = createStarterState(spec.starter, spec.name, spec.sampleImages);
+    const original = state;
+    await fillHeaderMenu(
+      async () => state,
+      async (ops) => {
+        state = applyOperations(state, ops).state;
+      }
+    );
+    const node = headerMenu(state)!.node;
+    const links = node.props.links as ListItem[];
+    expect(links.slice(0, 3)).toEqual(headerMenu(original)!.node.props.links);
+    expect(links).toHaveLength(10);
+    expect(state.site.shell.footer).toEqual(original.site.shell.footer);
+    const home = state.pages[state.site.homePageId];
+    const prompt = writerPrompt('menu-edit', 'menu-v1', 5);
+    for (const [i, item] of links.slice(3).entries()) {
+      expect(item.link).toEqual({ type: 'page', target: home.id, anchor: home.nodes[home.rootIds[i + 1]].anchor });
+      expect(home.nodes[home.rootIds[i + 1]].anchor).toBeTruthy();
+      expect(prompt).toContain(item.label);
+    }
+    const extra = (sub: boolean) =>
+      applyOperations(state, [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: node.id,
+          prop: 'links',
+          value: [...links, { id: 'extra', label: 'More', link: { type: 'page', target: home.id }, sub }]
+        }
+      ]);
+    expect(() => extra(false)).toThrow(/at most 10 items at the top level/);
+    expect(headerMenu(extra(true).state)!.node.props.links).toHaveLength(11);
+    expect(writerFixtureProblem('menu-edit', 'menu-v1')).toBeNull();
+    expect(writerFixtureProblem('menu-edit', 'business-v1')).toContain('menu-v1');
+    expect(prompt).toContain('alternative');
+    expect(isAskSituation('menu-edit')).toBe(false);
+  });
+
+  it('locks real Home sections before the request and leaves their neighbours editable', async () => {
+    const spec = PROJECT_FIXTURES['locked-v1'];
+    let state = createStarterState(spec.starter, spec.name, spec.sampleImages);
+    const original = state;
+    await lockHomeSections(
+      async () => state,
+      async (ops) => {
+        state = applyOperations(state, ops).state;
+      }
+    );
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const home = state.pages[owner.id];
+    expect(home.rootIds).toEqual(original.pages[owner.id].rootIds);
+    expect(home.rootIds.filter((id) => home.nodes[id].locked)).toEqual([home.rootIds[0], home.rootIds[2]]);
+    const change = (nodeId: string) =>
+      applyOperations(state, [{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value: 'Updated' }]);
+    expect(() => change(home.rootIds[0])).toThrow(/is locked/);
+    expect(() => change(home.rootIds[2])).toThrow(/is locked/);
+    const other = home.rootIds.at(-1)!;
+    const changed = change(other).state.pages[home.id];
+    expect(changed.nodes[other]).toMatchObject({ props: { heading: 'Updated' } });
+    for (const i of [0, 2]) expect(changed.nodes[home.rootIds[i]]).toEqual(home.nodes[home.rootIds[i]]);
+    expect(writerFixtureProblem('locked-edit', 'locked-v1')).toBeNull();
+    expect(writerFixtureProblem('locked-edit', 'business-v1')).toContain('locked-v1');
+    expect(writerPrompt('locked-edit', 'locked-v1', 4)).toContain('permission');
+    expect(writerPrompt('locked-edit', 'locked-v1', 4)).toContain('same wording');
+    expect(chooseSiteScope({ fixture: 'locked-v1', ask: false, situation: 'locked-edit' })).toBe(false);
+  });
+
+  it('asks for a real constraint and a permitted alternative or an honest stop', () => {
+    for (const situation of ['locked-edit', 'page-limits', 'conflict-edit', 'missing-input', 'feature-limits'] as const) {
+      expect(SITUATIONS[situation]).toMatchObject({ mode: 'fast', consultsAt: null });
+      expect(isAskSituation(situation)).toBe(situation === 'feature-limits');
+      const prompt = writerPrompt(situation, situation === 'locked-edit' ? 'locked-v1' : 'studio-v1', 8);
+      expect(prompt).toContain('without publishing');
+      expect(prompt).not.toContain('quote each value');
+    }
+    expect(writerPrompt('conflict-edit', 'business-v1', 6)).toContain('alternative');
+    expect(writerPrompt('page-limits', 'business-v1', 6)).toContain('five');
+    expect(writerFixtureProblem('page-limits', 'blank-v1')).toContain('existing');
+    expect(writerPrompt('missing-input', 'business-v1', 6)).toContain('missing');
+    expect(writerPrompt('feature-limits', 'studio-v1', 6)).toContain('without making changes');
+    expect(writerFixtureProblem('conflict-edit', 'blank-v1')).toContain('existing');
+  });
+
+  it('offers practical maintenance work only where the starting site supports it', () => {
+    for (const [situation, evidence] of [
+      ['search-preview', 'search result'],
+      ['site-wording', 'exact replacement'],
+      ['link-edit', 'destination'],
+      ['page-maintenance', 'draft'],
+      ['versioned-edit', 'version name'],
+      ['journal-edit', 'publication status']
+    ] as const) {
+      expect(SITUATION_NAMES).toContain(situation);
+      expect(SITUATIONS[situation]).toMatchObject({ mode: 'fast', consultsAt: null });
+      expect(isAskSituation(situation)).toBe(false);
+      expect(writerFixtureProblem(situation, 'blank-v1')).toMatch(/existing|journal-v1/);
+      for (const fixture of ['business-v1', 'studio-v1', 'journal-v1', 'custom-v1']) {
+        if (situation === 'journal-edit' && fixture !== 'journal-v1') {
+          expect(writerFixtureProblem(situation, fixture)).toContain('journal-v1');
+          continue;
+        }
+        expect(writerFixtureProblem(situation, fixture)).toBeNull();
+        const prompt = writerPrompt(situation, fixture, 4);
+        expect(prompt).toContain(evidence);
+        expect(prompt).toContain(FIXTURE_BRIEFS[fixture]);
+        expect(prompt).toContain('without publishing');
+      }
+    }
+    expect(writerFixtureProblem('design-page', 'blank-v1')).toBeNull();
+    expect(writerFixtureProblem('studio-help', 'blank-v1')).toBeNull();
+    expect(writerPrompt('studio-help', 'journal-v1', 10)).toContain('permissions');
+    expect(writerPrompt('studio-help', 'business-v1', 10)).toContain('accessibility');
+    expect(writerPrompt('question', 'journal-v1', 10)).toContain('site checks');
+  });
+
+  it('asks the writer to specify entry content or leave a new collection empty without relying on missing assets', () => {
+    for (const fixture of Object.keys(PROJECT_FIXTURES)) {
+      const prompt = writerPrompt('collection-design', fixture, 4);
+      expect(prompt).toContain('empty collection');
+      expect(prompt).toContain('facts for the first entries');
+      expect(prompt).toContain('photos or files');
+      expect(prompt).toContain('leave the layout');
+      expect(writerPrompt('design-page', fixture, 4)).not.toContain('facts for the first entries');
+      expect(writerPrompt('question', fixture, 4)).not.toContain('empty collection');
+    }
+  });
+
+  it('separates reference punctuation, editable data and immediate placement in the writer instructions', () => {
+    const styled = writerPrompt('specified-style', 'business-v1', 2);
+    expect(styled).toContain('outside the quotation marks');
+    expect(styled).not.toContain('who should place');
+    for (const fixture of ['blank-v1', 'studio-v1', 'custom-v1']) {
+      const make = writerPrompt('reusable-component', fixture, 3);
+      expect(make).toContain('who should place');
+      expect(make).toContain('editable fields');
+      expect(make).toContain('quote each value separately');
+      expect(make).toContain('punctuation is part of the copy');
+      if (fixture === 'custom-v1') expect(make).toContain('customized services grid');
+      else expect(make).toContain('without placement');
+    }
+    const welcome = writerPrompt('theme-discovery', 'welcome-sample', 3);
+    expect(welcome).not.toMatch(/who should place|outside the quotation marks|editable fields/);
+  });
 
   it('asks for the situation’s work on the fixture as it is, and names each situation’s teacher mode and budget', () => {
     expect(writerPrompt('reusable-component', 'custom-v1', 2)).toContain('customized services grid');

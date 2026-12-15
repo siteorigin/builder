@@ -269,7 +269,7 @@ export function themeDesignReference(
   const readOnly =
     'A read-only reference of how this theme section is built, for a design of your own like it: theme code cannot be changed here.';
   const paging =
-    'A section whose next is a number goes on: read_component again with structure, section ("markup", "css" or "tokens") and offset = that next.';
+    'If next is a number, call read_component again with the same ID, structure: true, section ("markup", "css" or "tokens") and offset = next. Always omit placement on later reads.';
   const older = released.newer
     ? ' The copy this project has installed comes from a newer release of the theme than the one installed now: this shows the installed, older release.'
     : released.differs

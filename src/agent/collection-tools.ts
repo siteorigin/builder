@@ -2052,17 +2052,16 @@ function fieldSchema(
 ): Record<string, unknown> | null {
   if (row.options !== undefined && row.type !== 'enum') issues.push({ field: `${at}.options`, message: 'only an enum field has options' });
   if (row.time !== undefined && row.type !== 'date') issues.push({ field: `${at}.time`, message: 'only a date field has a time of day' });
-  if ((row.collection !== undefined || row.multiple !== undefined) && row.type !== 'reference')
-    issues.push({ field: `${at}.collection`, message: 'only a reference field names a collection' });
-  if (
-    (row.itemLabel !== undefined ||
-      row.titleField !== undefined ||
-      row.min !== undefined ||
-      row.max !== undefined ||
-      row.cells !== undefined) &&
-    row.type !== 'list'
-  )
-    issues.push({ field: `${at}.cells`, message: 'only a list field has itemLabel, titleField, min, max and cells' });
+  if (row.type !== 'reference') {
+    if (row.collection !== undefined) issues.push({ field: `${at}.collection`, message: 'only a reference field names a collection' });
+    if (row.multiple !== undefined)
+      issues.push({ field: `${at}.multiple`, message: 'omit multiple entirely unless this is a reference field' });
+  }
+  if (row.type !== 'list') {
+    for (const key of ['itemLabel', 'titleField', 'min', 'max', 'cells'] as const)
+      if (row[key] !== undefined)
+        issues.push({ field: `${at}.${key}`, message: 'only a list field has itemLabel, titleField, min, max and cells' });
+  }
   if (!was) {
     if (row.type === 'enum' && !row.options?.length) issues.push({ field: `${at}.options`, message: 'an enum field needs its options' });
     if (row.type === 'reference' && !row.collection)
@@ -2094,15 +2093,20 @@ function fieldSchema(
     issues.push({ field: `${at}.type`, message: `“${row.name}” is a ${was.type} field, and its type stays: add a new field instead` });
     return null;
   }
-  if (
-    was.type === 'reference' &&
-    ((row.collection !== undefined && row.collection !== was.collection) || (row.multiple !== undefined && row.multiple !== !!was.multiple))
-  ) {
-    issues.push({
-      field: `${at}.collection`,
-      message: `“${row.name}” names entries of ${was.collection}${was.multiple ? ', several at a time' : ''}, and that stays: add a new field instead`
-    });
-    return null;
+  if (was.type === 'reference') {
+    const changedCollection = row.collection !== undefined && row.collection !== was.collection;
+    const changedMultiple = row.multiple !== undefined && row.multiple !== !!was.multiple;
+    if (changedCollection)
+      issues.push({
+        field: `${at}.collection`,
+        message: `“${row.name}” names entries of ${was.collection}. Add a new field to change the collection`
+      });
+    if (changedMultiple)
+      issues.push({
+        field: `${at}.multiple`,
+        message: `“${row.name}” takes ${was.multiple ? 'several entries' : 'one entry'} at a time. Add a new field to change this`
+      });
+    if (changedCollection || changedMultiple) return null;
   }
   // Whether a saved date includes a time is the author's to change, in the collection's settings, where entries are seen.
   if (was.type === 'date' && row.time !== undefined && row.time !== !!was.time) {

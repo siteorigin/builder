@@ -512,6 +512,31 @@ describe('what a model is offered', () => {
   });
 });
 
+describe('Shopify status in the project overview', () => {
+  it('shows just the configured mode when the host offers the shop, without querying the store', async () => {
+    for (const [connection, mode] of [
+      [undefined, 'none'],
+      [CANDLES, 'demo'],
+      [LIVE, 'live']
+    ] as const) {
+      const { s } = await project({ connection });
+      const { sh, calls } = fakeShop(s);
+      const { host } = toolHost(s, sh);
+      const result = await call(host, 'read_project', {});
+      expect(result.content).toMatchObject({ shopifyConfiguration: mode });
+      const text = JSON.stringify(result.content);
+      if (connection) {
+        expect(text).not.toContain(connection.shopDomain);
+        expect(text).not.toContain(connection.connectionId);
+      }
+      expect(text).not.toContain(LIVE.publicToken!);
+      expect((await call(toolHost(s, undefined).host, 'read_project', {})).content).not.toHaveProperty('shopifyConfiguration');
+      expect((await call(host, 'read_project', { sections: ['catalogue'] })).content).not.toHaveProperty('shopifyConfiguration');
+      expect(calls).toHaveLength(0);
+    }
+  });
+});
+
 describe('connecting a demo store', () => {
   it('asks the author in the app’s words, tests the demo, and connects it as the run’s change', async () => {
     const { s } = await project();

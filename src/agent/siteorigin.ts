@@ -307,7 +307,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
         yield { type: 'error', code: 'cancelled', message: 'Canceled' };
         return;
       }
-      const result: Attempt = yield* this.attempt(body, token, signal);
+      const result: Attempt = yield* this.attempt(body, token, signal, req.themeFinder);
       if (result.kind === 'done') {
         this.opts.onCheck?.({ ok: true });
         yield result.event;
@@ -325,7 +325,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
     }
   }
 
-  private async *attempt(body: string, token: string, signal: AbortSignal): AsyncGenerator<ModelEvent, Attempt> {
+  private async *attempt(body: string, token: string, signal: AbortSignal, themeFinder?: true): AsyncGenerator<ModelEvent, Attempt> {
     const firstMs = this.opts.timeouts?.firstTokenMs ?? FIRST_TOKEN_TIMEOUT_MS;
     const idleMs = this.opts.timeouts?.idleMs ?? IDLE_TIMEOUT_MS;
     const stop = new AbortController();
@@ -356,7 +356,12 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       try {
         res = await this.fetchImpl(`${this.opts.origin}/v1/chat/completions`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${token}` },
+          headers: {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+            authorization: `Bearer ${token}`,
+            ...(themeFinder ? { 'x-siteorigin-task': 'theme-finder' } : {})
+          },
           body,
           signal: stop.signal,
           redirect: 'error'

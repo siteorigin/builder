@@ -332,6 +332,80 @@ describe('learning mode recording a chat (#1566)', () => {
     expect(readFileSync(join(root, 'blocked'), 'utf8')).toBe('not a folder');
   });
 
+  it('recognises Welcome tasks only for isolated hosted fixtures and labels the record outside the message', async () => {
+    const dir = scratch('so-welcome');
+    const opts = {
+      dir,
+      app: APP,
+      labels: { fixture: 'welcome', situation: 'welcome-editor' },
+      teacher: 'siteorigin' as const,
+      automated: true,
+      warn: () => {}
+    };
+    for (const situation of ['theme-discovery', 'theme-mixed', 'theme-clarify', 'welcome-off-topic', 'welcome-editor', 'welcome-help'])
+      expect(new LearningRecorder({ ...opts, labels: { ...opts.labels, situation } }).teachesWelcome).toBe(true);
+    for (const change of [
+      { automated: false },
+      { teacher: 'local-2b' as const },
+      { teacherFrontierLevel: 'high' as const },
+      { labels: { fixture: 'welcome', situation: 'unknown' } },
+      { labels: { fixture: 'business-v1', situation: 'welcome-editor' } }
+    ])
+      expect(new LearningRecorder({ ...opts, ...change }).teachesWelcome).toBe(false);
+    const recorder = new LearningRecorder(opts);
+    const message = { text: 'Test fixture' };
+    recorder.record('c_welcome', { type: 'user', message, runId: 'r_welcome' });
+    await recorder.flush();
+    const log = lines(join(dir, files(dir)[0]));
+    const user = log.find((x) => x.type === 'user');
+    if (!user) throw new Error('No recorded request');
+    expect(user.trainingTask).toBe('welcome-editor');
+    expect(user.message).toEqual({ text: 'Test fixture' });
+  });
+
+  it('preserves ordinary route words ending in sk while masking credentials in the same recording', async () => {
+    const dir = scratch('so-learning');
+    const teacher = 'fw-test-teacher-key';
+    const adviser = 'sk-ordinary-secret-words';
+    const learning = new LearningRecorder({
+      dir,
+      app: APP,
+      labels: {},
+      teacher: 'siteorigin',
+      warn: (message) => {
+        throw new Error(message);
+      },
+      teacherEndpoint: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS, baseURL: 'https://example.org', key: teacher },
+      teacherConsultant: { host: 'openai', model: 'gpt-6.3-astra', key: adviser }
+    });
+    const slug = 'ask-about-an-estimate';
+    const route = '/news/questions-to-ask-before-you-start/';
+    const args = JSON.stringify({ slug, route, other: '/task-planning-guide/' });
+    learning.record('c_routes', { type: 'response', args });
+    learning.record('c_routes', { type: 'tool_result', content: args });
+    learning.record('c_routes', {
+      type: 'user',
+      text: [
+        route,
+        teacher,
+        'a' + adviser,
+        'sk-standalone-test',
+        'prefixsk-proj-example-secret',
+        'ask-ABCD0123456',
+        'ask-about-sk-standalone-secret'
+      ].join(' ')
+    });
+    await learning.flush();
+    const file = join(dir, files(dir)[0]);
+    const raw = readFileSync(file, 'utf8');
+    const rows = lines(file);
+    expect(rows.find((r) => r.type === 'response')).toMatchObject({ args });
+    expect(rows.find((r) => r.type === 'tool_result')).toMatchObject({ content: args });
+    expect(rows.find((r) => r.type === 'user')).toMatchObject({ text: expect.stringContaining(route) });
+    for (const hidden of [teacher, adviser, 'standalone-test', 'example-secret', 'ABCD0123456', 'standalone-secret'])
+      expect(raw).not.toContain(hidden);
+  });
+
   it('never writes an API key into a file', async () => {
     const dir = scratch('so-learning');
     const env = await setup(

@@ -19,7 +19,7 @@ import { asksForCollection, executeTool, toolsForRun, type ToolHost } from '@age
 import { checkAuthority, requestAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { envelopeSchema } from '@agent/constrained';
-import { collectionsSummary, layoutGlance, projectSummary } from '@agent/context';
+import { collectionsSummary, compactNode, layoutGlance, projectSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -266,6 +266,72 @@ describe('define_collection', () => {
       }).tools.filter((t) => downstream.includes(t.name));
     expect(populated(now())).toEqual(populated(s));
     expect(populated(team())).toEqual(populated(s));
+  });
+
+  it('names the actual invalid field settings, including false and zero, so a correction can omit them', async () => {
+    const { h, now } = host(studio());
+    const before = now();
+    const define = (settings: Record<string, unknown>) =>
+      tool(h, 'define_collection', {
+        action: 'create',
+        collectionId: 'team',
+        name: 'Team',
+        singularName: 'Member',
+        kind: 'structured',
+        pages: { detail: false, archive: false },
+        fields: [
+          { name: 'role', type: 'string' },
+          { name: 'notes', type: 'string', ...settings }
+        ]
+      });
+    const extras = {
+      collection: 'team',
+      multiple: false,
+      min: 0,
+      max: 3,
+      titleField: 'title',
+      itemLabel: 'Note',
+      cells: [{ name: 'title', type: 'string' }]
+    };
+    for (const [key, value] of Object.entries(extras)) {
+      const result = await define({ [key]: value });
+      const field = `fields[1].${key}`;
+      expect(result.content).toMatchObject({
+        ok: false,
+        error: { code: 'VALIDATION_FAILED', message: expect.stringContaining(field), details: { fields: [{ field }] } }
+      });
+      expect(now()).toBe(before);
+    }
+    const both = await define({ collection: 'team', multiple: false });
+    expect(both.content).toMatchObject({
+      error: { details: { fields: [{ field: 'fields[1].collection' }, { field: 'fields[1].multiple' }] } }
+    });
+    expect(now()).toBe(before);
+    expect((await define({})).ok).toBe(true);
+    expect(now().collections.team.settings.fields.notes.type).toBe('string');
+  });
+
+  it('points to multiple when changing the number of entries in an existing reference', async () => {
+    const { h, now } = host(team());
+    const update = (settings: Record<string, unknown>) =>
+      tool(h, 'define_collection', {
+        action: 'update',
+        collectionId: 'team',
+        fields: [{ name: 'manager', type: 'reference', ...settings }]
+      });
+    expect((await update({ collection: 'team' })).ok).toBe(true);
+    const before = now();
+    const change = await update({ multiple: true });
+    expect(change.content).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('fields[0].multiple'), details: { fields: [{ field: 'fields[0].multiple' }] } }
+    });
+    expect(now()).toBe(before);
+    expect((await update({ collection: 'other' })).content).toMatchObject({
+      ok: false,
+      error: { details: { fields: [{ field: 'fields[0].collection' }] } }
+    });
+    expect(now()).toBe(before);
   });
 
   it('creates a structured collection with custom fields and groupings, and refuses a mistyped action', async () => {
@@ -2171,6 +2237,93 @@ describe("a whole-site request and a collection's own layouts (#1408)", () => {
       ok: false,
       error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/no entry pages of its own/) }
     });
+  });
+
+  it('points from pageIndex to collection routes without miscounting them as ordinary pages', async () => {
+    const { h } = host(listings());
+    const search = { sections: ['pageIndex'], pageQuery: '/properties/' };
+    const scope = expect.stringMatching(/ordinary pages only.*read_project.*read_collection_entry/i);
+    for (const args of [search, { sections: ['pageIndex'] }]) {
+      const index = await tool(h, 'read_project', args);
+      expect(index.content).toMatchObject({ pageIndex: { scope } });
+    }
+    expect((await tool(h, 'read_project', search)).content).toMatchObject({ pageIndex: { total: 0, items: [] } });
+    expect((await tool(h, 'read_project', {})).content).toMatchObject({ collections: [{ id: 'listings', route: '/properties/' }] });
+    expect((await tool(h, 'read_collection_entry', { collectionId: 'listings', entryId: 'en_loft' })).content).toMatchObject({
+      route: '/properties/harbour-loft/'
+    });
+    expect((await tool(host(studio()).h, 'read_project', search)).content).not.toHaveProperty('pageIndex.scope');
+  });
+
+  it('shows icon, divider and button settings in full and focused layout reads', async () => {
+    const state = listings();
+    const owner = { kind: 'template', id: 'listings' } as const;
+    const styles = { base: { color: '#294278' } };
+    state.collections.listings.settings.template = {
+      rootIds: ['section'],
+      nodes: {
+        section: { id: 'section', kind: 'element', tag: 'section', children: ['symbol', 'rule', 'cta'] },
+        symbol: { id: 'symbol', kind: 'icon', icon: 'home', ariaLabel: 'Home', styles },
+        rule: { id: 'rule', kind: 'divider', shape: 'icon', icon: 'star', styles },
+        cta: {
+          id: 'cta',
+          kind: 'link',
+          link: { type: 'none', target: '' },
+          label: 'Visit',
+          appearance: 'primary',
+          icon: 'arrow-right',
+          iconPosition: 'end',
+          ariaLabel: { $entry: 'title' },
+          styles
+        }
+      }
+    };
+    const expected = [
+      { id: 'symbol', kind: 'icon', icon: 'home', ariaLabel: 'Home', styles },
+      { id: 'rule', kind: 'divider', shape: 'icon', icon: 'star', styles },
+      { id: 'cta', kind: 'button', icon: 'arrow-right', iconPosition: 'end', ariaLabel: { $entry: 'title' }, styles }
+    ];
+    const h: ToolHost = { ...host(state).h, siteWide: () => true };
+    const result = await tool(h, 'read_layout', { owner });
+    expect(result.content).toHaveProperty('ok', true);
+    expect(result.content).toMatchObject({ ok: true, sections: [{ children: expected }] });
+    for (const node of expected)
+      expect((await tool(h, 'read_layout', { owner, nodeId: node.id })).content).toMatchObject({ ok: true, node });
+  });
+
+  it('returns the index loop, card and row bindings on start and on whole and focused layout reads', async () => {
+    const session = await open(listings());
+    const h = sessionHost(session);
+    const owner = { kind: 'archive', id: 'listings' } as const;
+    const started = await tool(h, 'edit_collection_layout', { owner, expectedRevision: h.revision(), action: 'start' });
+    const tree = session.state.collections.listings.settings.archiveTemplate!;
+    const loop = Object.values(tree.nodes).find((n) => n.kind === 'repeat')!;
+    const title = expect.objectContaining({ kind: 'text', text: { $item: 'title' }, link: { $item: 'entryLink' } });
+    const card = expect.objectContaining({ id: loop.children[0], tag: 'article', children: expect.arrayContaining([title]) });
+    const expected = { id: loop.id, kind: 'repeat', list: { $archive: true }, children: [card] };
+    const whole = {
+      owner,
+      layout: expect.stringMatching(
+        /supplies the H1 and any enabled browse controls above.*Controls require entries and usable options.*custom loop renders nothing.*ready-made index adds the archiveEmpty message/
+      ),
+      sections: [{ children: [{ children: [expected] }] }]
+    };
+    expect(started.content).toMatchObject(whole);
+    expect((await tool(h, 'read_layout', { owner })).content).toMatchObject(whole);
+    const entry = await tool(h, 'read_layout', { owner: { kind: 'template', id: 'listings' } });
+    expect(entry.content).toMatchObject({ ok: true, layout: expect.not.stringMatching(/supplies the H1/) });
+    const focused = await tool(h, 'read_layout', { owner, nodeId: loop.id });
+    expect(focused.content).toMatchObject({ owner, node: expected });
+    expect(JSON.stringify(focused.content)).toContain('"when":{"$item":"field.price"}');
+    expect(JSON.stringify(focused.content)).toContain('"text":{"$item":"field.price"}');
+    // At the depth limit, every omitted subtree can still be requested by ID.
+    for (const id of [loop.id, loop.children[0]]) {
+      const node = tree.nodes[id];
+      if (node.kind !== 'element' && node.kind !== 'repeat') throw new Error('Expected a card or loop');
+      const limited = compactNode(session.state, tree, id, 5);
+      expect(limited).not.toHaveProperty('children');
+      expect(limited.childIds).toEqual(node.children);
+    }
   });
 
   it('starts the index layout of a collection, changes it, and never starts it twice', async () => {

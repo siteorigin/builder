@@ -95,8 +95,14 @@ export async function archiveWriterFiles(file: string, root: string, label: stri
 export async function archiveCollection(source: string, root: string, label: string): Promise<string> {
   const dest = await archiveFolder(root, label);
   await mkdir(dest, { recursive: true, mode: 0o700 });
-  if ((await readdir(join(source, 'work'))).length)
-    throw new Error('The session work folder is not empty. Check that every app closed before archiving.');
+  // Opening the batch in Finder can leave a .DS_Store even after all sessions closed.
+  // Only a regular metadata file can be skipped. Never follow a link of that name.
+  const busy = 'The session work folder is not empty. Check that every app closed before archiving.';
+  const work = join(source, 'work');
+  if (!(await lstat(work)).isDirectory()) throw new Error('Expected a session work directory.');
+  for (const name of await readdir(work)) {
+    if (name !== '.DS_Store' || !(await lstat(join(work, name))).isFile()) throw new Error(busy);
+  }
   const stage = await mkdtemp(join(dest, '.copy-'));
   const checksums: string[] = [];
   const copy = async (path: string) => {
@@ -107,6 +113,8 @@ export async function archiveCollection(source: string, root: string, label: str
       const from = join(source, rel);
       const to = join(stage, 'collection', rel);
       const info = await lstat(from);
+      if (name === '.DS_Store' && info.isFile()) continue;
+      if (path === 'work') throw new Error(busy);
       if (info.isDirectory()) await copy(rel);
       else if (info.isFile() && !/[\r\n]/.test(rel)) {
         const digest = await verifiedCopy(from, to);

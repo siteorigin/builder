@@ -1311,7 +1311,31 @@ describe('ui.waitFor', () => {
     expect(WAIT_LIMITS).toEqual({ intervalMs: 250, marginMs: 300 });
   });
 
-  it('waits out a preview still loading, but answers anything else at once', async () => {
+  it('tries a changing observation again without treating an incomplete match as present or absent', async () => {
+    const changed = new DriverError('OP_FAILED', 'Not every match could be placed', { retryable: true });
+    const target = { role: 'textbox', name: 'Message', scope: 'editor' };
+    let n = 0;
+    const found = await run(async () => (++n === 1 ? Promise.reject(changed) : located('Message')), target);
+    expect(found).toMatchObject({ state: 'present', checks: 2, node: { name: 'Message' } });
+    n = 0;
+    const gone = await run(async () => Promise.reject(++n === 1 ? changed : notFound()), { ...target, state: 'absent' });
+    expect(gone).toMatchObject({ state: 'absent', checks: 2 });
+  });
+
+  it('fails fast on a permanent observation error, and keeps the deadline on repeated changes', async () => {
+    const target = { role: 'button', name: 'AI' };
+    const permanent = new DriverError('OP_FAILED', 'Too many matches');
+    let n = 0;
+    await expect(run(async () => (n++, Promise.reject(permanent)), target)).rejects.toBe(permanent);
+    expect(n).toBe(1);
+    const transient = new DriverError('OP_FAILED', 'Changed while reading', { retryable: true });
+    await expect(run(async () => Promise.reject(transient), target, WAIT_LIMITS.marginMs)).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      details: { phase: 'ui.waitFor', last: { code: 'OP_FAILED' } }
+    });
+  });
+
+  it('waits out a preview still loading, but reports ambiguous targets and stale refs at once', async () => {
     let n = 0;
     const loading = new DriverError('STALE_REF', 'loading', { details: { reason: 'loading' } });
     expect((await run(async () => (++n < 3 ? Promise.reject(loading) : located('x')), { role: 'dialog', within: 'a1b2c3:9' })).checks).toBe(

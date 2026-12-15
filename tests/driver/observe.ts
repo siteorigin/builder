@@ -1052,8 +1052,8 @@ const GONE = new Set(['gone', 'changed', 'document', 'project', 'window']);
 
 /**
  * Look again and again until the search matches (`present`) or matches nothing (`absent`), with `locate` as
- * `ui.locate` runs it. Only "not there yet" (or a preview still loading) is waited out: anything else, such as an
- * ambiguous search, a ref that is no longer good to search within, or a replaced window, is answered at once. One that
+ * `ui.locate` runs it. Wait out a loading preview or an observation that changed while being read.
+ * An ambiguous target, an invalid ref to search within or a replaced window fails a present search at once. One that
  * runs out of time is TIMEOUT, and since it only reads, the session goes on.
  */
 export async function waitFor(
@@ -1080,8 +1080,11 @@ export async function waitFor(
       last = null;
     } catch (e) {
       if (!(e instanceof DriverError)) throw e;
+      // The match list and the accessibility tree can come from different frames of a render.
+      // A retryable read failure establishes neither presence nor absence.
+      const changingPage = e.code === 'OP_FAILED' && e.retryable;
       if (args.state === 'present') {
-        if (e.code !== 'TARGET_NOT_FOUND' && !loading(e)) throw e;
+        if (e.code !== 'TARGET_NOT_FOUND' && !loading(e) && !changingPage) throw e;
       } else {
         if (settled(e)) return { state: 'absent', waitedMs: now() - began, checks };
         const reason = e.details?.reason;
@@ -1093,7 +1096,7 @@ export async function waitFor(
         )
           return { state: 'absent', reason: reason === 'loading' ? 'gone' : reason, waitedMs: now() - began, checks };
         // Several matches are still there, or the preview they may be in is still loading.
-        if (e.code !== 'AMBIGUOUS_TARGET' && e.code !== 'TARGET_NOT_FOUND' && !loading(e)) throw e;
+        if (e.code !== 'AMBIGUOUS_TARGET' && e.code !== 'TARGET_NOT_FOUND' && !loading(e) && !changingPage) throw e;
       }
       last = e;
     }

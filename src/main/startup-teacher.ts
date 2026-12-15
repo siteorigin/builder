@@ -1,6 +1,7 @@
 /** Welcome has no document, edit history or editor tool groups. Use the same open teacher, request
  * recorder and hosted profile, with the Welcome tool set and no access to the frontier adviser. */
 import { recordedStream, type ChatRecorder, type LearnSink } from '@agent/learning';
+import { LIMITS, RETRY_WAIT_CAP_MS, sleep } from '@agent/orchestrator-shared';
 import { teacherFor, teacherNote, teacherRefusal, teacherTools, withTeacherNote } from '@agent/teacher';
 import { teacherServerKey, type TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { AgentModelAdapter, CanonicalModelRequest, ToolDefinition, ModelEvent } from '@agent/types';
@@ -55,14 +56,16 @@ export function welcomeTeacher(
   const { recorder, endpoint } = teaching;
   // The batch starts a fresh chat for every brief. Its unique run ID is also the recording key.
   const learn: LearnSink = (record) => recorder.record(runId, { ...record, runId });
+  let requests = 0;
   return {
     learn,
-    turn(adapter, request, full, step, signal) {
+    async *turn(adapter, request, full, step, signal) {
       const refusal = teacherRefusal('siteorigin', request);
       if (refusal) throw new Error(refusal.message);
       const student = { text: request.system, stable: request.stableSystem ?? 0, tools: request.tools };
       const tools = teacherTools(request.tools, full);
-      const sent = { ...request, tools, system: withTeacherNote(student, recorder.teacherNote).text };
+      const guide = recorder.teacherRunbook ? { mode: 'welcome' as const, tools } : undefined;
+      const sent = { ...request, tools, system: withTeacherNote(student, recorder.teacherNote, guide).text };
       const meta = teacherNote(
         'siteorigin',
         endpoint,
@@ -80,13 +83,35 @@ export function welcomeTeacher(
         },
         tools
       );
-      return recordedStream(
-        learn,
-        { call: 'turn', provider: 'local', requestIndex: step, step: step - 1, attempt: 0 },
-        sent,
-        (note) => adapter.streamTurn(sent, signal, note),
-        meta
-      );
+      // A dropped connection before the first event can retry this request. Never repeat a search or
+      // a card selection already made, or send a second answer after anything has reached the caller.
+      for (let attempt = 0; !signal.aborted; attempt++) {
+        const stream = recordedStream(
+          learn,
+          { call: 'turn', provider: 'local', requestIndex: ++requests, step: step - 1, attempt },
+          sent,
+          (note) => adapter.streamTurn(sent, signal, note),
+          meta
+        );
+        let started = false;
+        let wait: number | undefined;
+        for await (const event of stream) {
+          if (
+            !started &&
+            event.type === 'error' &&
+            (event.code === 'network' || event.code === 'overloaded') &&
+            !event.billing &&
+            attempt < (event.stalled ? 1 : LIMITS.providerRetries)
+          ) {
+            wait = Math.min(event.retryAfterMs ?? 1000 * 3 ** attempt, RETRY_WAIT_CAP_MS);
+            break;
+          }
+          started = true;
+          yield event;
+        }
+        if (wait === undefined) return;
+        await sleep(wait, signal);
+      }
     }
   };
 }

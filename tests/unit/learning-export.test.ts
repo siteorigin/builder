@@ -14,7 +14,8 @@ import {
   type TrajectoryTurn
 } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/student-wire';
-import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
+import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest, withTeacherNote } from '@agent/teacher';
+import { teacherRunbook } from '@agent/teacher-runbook';
 import { KIMI_FIREWORKS } from '@shared/teacher-endpoints';
 
 /** The open model the launch taught with. */
@@ -101,6 +102,8 @@ class Run {
     resend?: boolean;
     results?: Array<{ id: string; ok: boolean; content: unknown; error?: Record<string, unknown> }>;
     teacher?: boolean;
+    guide?: boolean;
+    note?: string;
     /** The student's system message, when the step's differs. */
     system?: string;
     /** The model that taught: the launch's open model, unless given. */
@@ -111,7 +114,8 @@ class Run {
     const tools = opts.tools ?? BASE_TOOLS;
     const sent = teacherTools(tools, opts.full ?? tools);
     const initialMenu = (this.initialMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools')));
-    const request = { model: endpoint.model, system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
+    const system = withTeacherNote({ text: TEACHER_SYSTEM }, opts.note, opts.guide ? { mode: 'edit', tools: sent } : undefined).text;
+    const request = { model: endpoint.model, system, items: opts.items, tools: sent, maxOutputTokens: 4096 };
     const teacher =
       opts.teacher === false
         ? {}
@@ -119,6 +123,7 @@ class Run {
             student: { system: opts.system ?? STUDENT_SYSTEM, stableSystem: 10, tools, toolsDigest: toolsDigest(tools) },
             teacher: {
               v: TEACHER_RECORD_VERSION,
+              ...(opts.note ? { noted: true } : {}),
               target: 'siteorigin',
               endpoint,
               studentModel: SITEORIGIN_AI_MODEL.id,
@@ -581,6 +586,63 @@ describe('hosted teacher export (#4922)', () => {
     // A router example labels every tool the run used: not one with a step it does not train.
     expect(r.routerExamples).toHaveLength(0);
     expect(r.report.routerSkippedBy).toEqual({ masked_turns: 1 });
+  });
+
+  it('keeps private guidance out of replies, JSON arguments, earlier history and the student system', () => {
+    const note = 'Check the saved "About" title on the page before reporting that it has changed.';
+    const guide = teacherRunbook({ mode: 'edit', tools: BASE_TOOLS }).split('\n')[2];
+    const user: CanonicalItem = { kind: 'user', text: 'Check the title.' };
+    for (const source of ['clean', 'private transport', 'reply', 'history', 'call', 'system', 'tag', 'note', 'tool data']) {
+      const rec = new Recording('c_private');
+      const run = rec.run('r_private', 'Check the title.');
+      const first = run.turn({
+        step: 1,
+        items: [user],
+        note,
+        guide: true,
+        reply: { calls: [{ id: 'my_call', name: 'read_page', args: { pageId: source === 'call' ? note : 'pg_about' } }] },
+        results: [
+          { id: 'my_call', ok: true, content: source === 'tool data' ? { ok: true, providerData: { reasoning: note } } : { ok: true } }
+        ]
+      });
+      const previous = assistant(source === 'history' ? guide : '', first.calls);
+      if (previous.kind === 'assistant' && source !== 'clean')
+        previous.providerData = { reasoning: note + '\n' + guide + '<teacher_note>' };
+      run.turn({
+        step: 2,
+        guide: true,
+        note,
+        items: [user, previous, result('my_call', 'read_page', { ok: true })],
+        system: source === 'system' ? STUDENT_SYSTEM + '\n' + guide : STUDENT_SYSTEM,
+        reply: {
+          text:
+            source === 'reply'
+              ? guide
+              : source === 'tag'
+                ? '<teacher_note>Keep this in mind</teacher_note>'
+                : source === 'note'
+                  ? note
+                  : 'The title is About.'
+        }
+      });
+      run.end();
+      const r = exportTeacher([{ file: 'private.jsonl', jsonl: rec.jsonl }]);
+      if (source === 'clean' || source === 'private transport') {
+        const training = JSON.stringify([r.examples, r.trajectories, r.routerExamples]);
+        expect(training).not.toContain('providerData');
+        expect(training).not.toContain('<teacher_note>');
+        expect(training).not.toContain(guide);
+        expect(training).not.toContain(JSON.stringify(note).slice(1, -1));
+        expect(r.examples).toHaveLength(2);
+        expect(r.trajectories).toHaveLength(1);
+        continue;
+      }
+      expect(findings(r, 'r_private')).toContainEqual(expect.objectContaining({ code: 'private_guidance', scope: 'run' }));
+      expect(r.examples).toEqual([]);
+      expect(r.trajectories).toEqual([]);
+      expect(r.routerExamples).toEqual([]);
+      expect(JSON.stringify(r.report)).not.toContain(note);
+    }
   });
 
   it('keeps no run that any model but one open teacher answered', () => {

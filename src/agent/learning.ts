@@ -22,6 +22,8 @@ export interface ChatRecorder {
   readonly teacher?: TeacherTarget | null;
   /** Teacher mode: a note for the teacher alone, added to its system message (teacher.ts withTeacherNote). */
   readonly teacherNote?: string | null;
+  /** Opt in to the fixed private workflow guide on hosted batch sessions. */
+  readonly teacherRunbook?: boolean;
   /**
    * Teacher mode: runs are recorded with frontier access at this level (frontier-consult.ts), with an adviser available through
    * consult_frontier. Null or absent means no access.

@@ -1,4 +1,5 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
@@ -535,6 +536,21 @@ export function pageIdFor(state: ProjectState, ref: string): string | null {
 }
 
 /**
+ * The page a preview tool can measure. A published entry or index uses its public route for
+ * measurements and the collection's layout for diagnostics. Where an index occupies a draft
+ * page's route, the address means the index and the page ID still means the draft.
+ */
+export function previewTargetFor(state: ProjectState, ref: string): { pageId: string; owner: OwnerRef; entryId?: string } | null {
+  const index = collectionIndexAt(state, ref);
+  const page = pageIdFor(state, ref);
+  if (page && !(index && state.pages[page].route.toLowerCase() === index.route.toLowerCase()))
+    return { pageId: page, owner: { kind: 'page', id: page } };
+  const entry = publishedEntryAt(state, ref);
+  if (entry) return { pageId: entry.route, owner: { kind: 'template', id: entry.collection.settings.id }, entryId: entry.entry.id };
+  return index ? { pageId: index.route, owner: { kind: 'archive', id: index.collectionId } } : null;
+}
+
+/**
  * The not-found page's search box and recovery links, once the author has set either: whether the box was asked for
  * and the page it sends words to (null while no published page runs the site's search, so the box is left out), and
  * each link's label and target.
@@ -674,7 +690,19 @@ export function pageIndex(state: ProjectState, offset = 0, query = '') {
     items.push(page);
   }
   const next = offset + items.length;
-  return { total: ids.length, offset, items, ...(next < ids.length ? { nextOffset: next } : {}) };
+  // Collection routes are outside pageOrder. Repeating this search can never find them.
+  return {
+    total: ids.length,
+    offset,
+    items,
+    ...(next < ids.length ? { nextOffset: next } : {}),
+    ...(hasCollections(state)
+      ? {
+          scope:
+            'Ordinary pages only. For collection routes use read_project without sections. For an entry’s own route, when available, use read_collection_entry.'
+        }
+      : {})
+  };
 }
 
 export function projectSummary(state: ProjectState, revision: number, current?: string) {
@@ -1072,6 +1100,9 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   if (Array.isArray(n.stylePresets) && n.stylePresets.length) base.stylePresets = n.stylePresets;
   // Its own data-* attributes (#5390), which scripts and tests find it by.
   if (n.dataAttributes && Object.keys(n.dataAttributes).length) base.dataAttributes = n.dataAttributes;
+  // A bound field can also decide whether a card or part of it is shown.
+  if (n.when) base.when = n.when;
+  if (n.unless) base.unless = n.unless;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];
@@ -1117,6 +1148,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
     case 'element':
       base.kind = 'element';
       base.tag = n.tag;
+      if (n.link !== undefined) base.link = n.link;
+      if (n.collapseEmpty) base.collapseEmpty = true;
       if (n.carousel) base.carousel = true;
       if (n.interactionGroup) base.interactionGroup = true;
       if (n.overlay) base.overlay = n.overlay;
@@ -1127,12 +1160,19 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.scrollMotion) base.scrollMotion = n.scrollMotion;
       if (n.appearFrom) base.appearFrom = n.appearFrom;
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
-      if (depth < 5) base.children = n.children.map((c) => compactNode(state, tree, c, depth + 1));
+      break;
+    case 'repeat':
+      base.kind = 'repeat';
+      base.list = n.list;
+      if (n.filter) base.filter = n.filter;
+      if (n.appearStagger === true) base.appearStagger = true;
       break;
     case 'text':
       base.kind = 'text';
       base.tag = n.tag;
       base.text = isBinding(n.text) ? n.text : summarizeValue(n.text, state.pages);
+      if (n.datetime !== undefined) base.datetime = n.datetime;
+      if (n.rich) base.rich = true;
       // Where its words lead as a whole (a linked heading): set or cleared with node.setContent or node.setBinding "link".
       if (n.link !== undefined) base.link = n.link;
       if (n.appear) base.appear = n.appear;
@@ -1147,8 +1187,20 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.appear) base.appear = n.appear;
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       break;
+    case 'icon':
+    case 'divider':
+      base.kind = n.kind;
+      if (n.icon !== undefined) base.icon = n.icon;
+      if (n.kind === 'icon' && n.ariaLabel !== undefined) base.ariaLabel = n.ariaLabel;
+      if (n.kind === 'divider' && n.shape) base.shape = n.shape;
+      if (n.styles) base.styles = n.styles;
+      break;
     case 'link':
       base.kind = 'button';
+      if (n.styles) base.styles = n.styles;
+      if (n.icon !== undefined) base.icon = n.icon;
+      if (n.iconPosition !== undefined) base.iconPosition = n.iconPosition;
+      if (n.ariaLabel !== undefined) base.ariaLabel = n.ariaLabel;
       base.label = n.label;
       base.link = n.link;
       base.appearance = n.appearance;
@@ -1159,8 +1211,12 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       break;
     default:
       base.kind = n.kind;
-      // A list whose items' entrances start one after another.
-      if (n.kind === 'repeat' && n.appearStagger === true) base.appearStagger = true;
+  }
+  // A repeat has one row template, regardless of list size. Follow it just like a container,
+  // keeping the IDs at the depth limit for a focused read_layout or read_page.
+  if (n.kind === 'element' || n.kind === 'repeat') {
+    if (depth < 5) base.children = n.children.map((c) => compactNode(state, tree, c, depth + 1));
+    else if (n.children.length) base.childIds = n.children;
   }
   return owner && depth === 0 ? { ...base, ...entranceSummary(state, owner, n) } : base;
 }
@@ -1235,7 +1291,7 @@ export function layoutDetail(
     // The entry layout shows one entry, which its elements read with { $entry: field }; the index lists entries.
     layout:
       owner.kind === 'archive'
-        ? `the index of ${text(c.settings.name) || owner.id}: a collection loop over { "$archive": true } repeats once for each entry the page lists`
+        ? `The index of ${text(c.settings.name) || owner.id}. Studio supplies the H1 and any enabled browse controls above these sections. Controls require entries and usable options. A collection loop over { "$archive": true } repeats once per listed entry. With no entries a custom loop renders nothing. Only a ready-made index adds the archiveEmpty message.`
         : `every ${text(c.settings.singularName) || text(c.settings.name) || owner.id} entry's page`,
     sections: tree.rootIds.map((id) => compactNode(state, tree, id, 0, owner))
   };
@@ -1914,6 +1970,8 @@ const FIELD_PART_CHARS = 8000;
 export function missingNodeMessage(tree: NodeTree, owner: OwnerRef, nodeId: string): string {
   const missing = `No node "${nodeId}".`;
   if (owner.kind !== 'page') return missing;
+  if (/[.:#]/.test(nodeId))
+    return `${missing} For a component use its placement nodeId from read_page. Read a list field with prop, itemId and field. Only listed parts can be styled by partId. Do not combine IDs.`;
   const roots = tree.rootIds.slice(0, 8);
   const sections = roots.length ? `Section IDs include ${roots.join(', ')}.` : 'This page has no sections yet.';
   return `${missing} There is no editable page or body node. ${sections} Use read_page without nodeId to find the page's elements. Style sections individually. Site tokens affect other pages too.`;
@@ -1946,17 +2004,31 @@ export function readField(
   }
   const node = Object.hasOwn(tree.nodes, ref.nodeId) ? tree.nodes[ref.nodeId] : undefined;
   if (!node) return { ok: false, message: missingNodeMessage(tree, ref.owner, ref.nodeId) };
+  const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  if (ref.prop === 'styles' && !Object.hasOwn(def?.properties ?? {}, 'styles'))
+    return {
+      ok: false,
+      message:
+        'For saved styles, call inspect_element with owner and nodeId alone. Check node.styles where present. This does not include inherited values.'
+    };
   let value: unknown;
   let schema: PropSchema | undefined;
   if (node.kind === 'instance') {
-    const def = state.components[node.definitionId];
     const props = def?.properties ?? {};
     const top = Object.hasOwn(props, ref.prop) ? props[ref.prop] : undefined;
-    if (!top)
+    if (!top) {
+      const [list, field, ...extra] = ref.prop.split('.');
+      const schema = Object.hasOwn(props, list) ? props[list] : undefined;
+      if (!extra.length && field && schema?.type === 'list' && Object.hasOwn(schema.fields, field))
+        return {
+          ok: false,
+          message: `To inspect this field, use prop "${list}", the item's itemId and field "${field}" separately with the placement nodeId. A content field does not imply a style part.`
+        };
       return {
         ok: false,
         message: `"${def?.name ?? 'This component'}" has no property "${ref.prop}". Properties: ${Object.keys(props).join(', ')}`
       };
+    }
     value = Object.hasOwn(node.props, ref.prop) ? node.props[ref.prop] : (top as { default?: unknown }).default;
     schema = top;
     if (ref.itemId !== undefined || ref.field !== undefined) {
@@ -1976,7 +2048,7 @@ export function readField(
     if (!Object.hasOwn(fields, ref.prop))
       return {
         ok: false,
-        message: `This ${node.kind} element has no text field "${ref.prop}".${Object.keys(fields).length ? ` Fields: ${Object.keys(fields).join(', ')}` : ''}`
+        message: `This ${node.kind} has no text field "${ref.prop}".${Object.keys(fields).length ? ` Fields: ${Object.keys(fields).join(', ')}` : ''}`
       };
     value = fields[ref.prop];
   }

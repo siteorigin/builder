@@ -375,6 +375,22 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     }
   });
 
+  it('describes theme selection before an automatic route, and the full assistant for a fixed general provider', async () => {
+    for (const routing of ['automatic', 'fixed'] as const) {
+      const { page, errors, close } = await open({ recents: [project(1)], providers: OPENAI, settings: settings({ routing }) });
+      try {
+        await box(page).waitFor();
+        expect(await box(page).getAttribute('placeholder')).toBe(
+          routing === 'automatic' ? 'A bakery with online orders and a menu page' : 'Ask for a theme, help, or a project to open'
+        );
+        expect((await finder(page).innerText()).includes('get help with Studio')).toBe(routing === 'fixed');
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }
+  });
+
   it('shows beside the recent projects as a column, hidden to a strip that is remembered, and a model chosen in it goes with the next message, never to Settings', async () => {
     sequence = 0;
     const { page, errors, close } = await open({ recents: [project(1), project(2)], providers: OPENAI });
@@ -594,6 +610,9 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await finder(page).getByRole('button', { name: 'Use free SiteOrigin AI', exact: true }).click();
       await box(page).waitFor();
       await finder(page).getByRole('button', { name: 'This chat: SiteOrigin AI. Change this chat’s model', exact: true }).waitFor();
+      expect(await box(page).getAttribute('placeholder')).toBe('A bakery with online orders and a menu page');
+      expect(await finder(page).innerText()).toContain('Describe the site you want');
+      expect(await finder(page).innerText()).not.toMatch(/get help with Studio|open a recent project/);
       await box(page).fill('A site for my choir');
       await box(page).press('Enter');
       await expect

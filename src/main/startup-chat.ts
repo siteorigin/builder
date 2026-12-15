@@ -3,12 +3,13 @@ import { teacherCapabilities } from '@agent/teacher';
 import { openStartupTeacher, welcomeTeacher, type StartupTeaching } from './startup-teacher';
 import type { DesignInventory, RecommendedDesign } from '@catalogue/design-inventory';
 import { dropPicture, dropPictures, estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
-import { citeHelp } from '@agent/help-tools';
+import { citeHelp, READ_HELP, SEARCH_HELP } from '@agent/help-tools';
 import { serializeResult, toolError, type ToolOutcome, type UnrevisedResult } from '@agent/result';
 import {
   runStartupDesignTool,
   STARTUP_DESIGN_TOOLS,
   STARTUP_SYSTEM_PROMPT,
+  THEME_FINDER_PROMPT,
   startupDesignToolDefinitions
 } from '@agent/startup-design-tools';
 import type { CanonicalItem, CanonicalModelRequest, ModelEvent, ToolCall, ToolDefinition } from '@agent/types';
@@ -293,8 +294,12 @@ export function createStartupChat(deps: StartupChatDeps) {
     const caps = teaching ? teacherCapabilities('siteorigin') : adapter.capabilities();
     // A grammar-constrained local model streams its action's status, not its answer, which comes whole when it finishes.
     const constrained = caps.toolCalling === 'constrained-json';
+    // The hosted finder serves only theme selection. The same allowlist controls both the
+    // offered tool definitions and dispatch, including unadvertised calls from a model.
+    const finder = !!teaching || model.source === 'siteorigin';
+    const system = finder ? THEME_FINDER_PROMPT : STARTUP_SYSTEM_PROMPT;
     const offered = new Map<string, StartupChatTool | null>(STARTUP_DESIGN_TOOLS.map((n) => [n, null]));
-    for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
+    if (!finder) for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
     const defined = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
     // A model on the minimal prompt profile is sent its tools' parameters without their descriptions (#5499), as the
     // editor's chat sends them; each tool keeps its own description here, which the welcome chat's prompt leans on.
@@ -322,7 +327,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       asked = null;
       agreed.set(to, messages.length);
     }
-    const items: CanonicalItem[] = [...replayed(tools, room, current, constrained, !!caps.sharedSchemas), current];
+    const items: CanonicalItem[] = [...replayed(system, tools, room, current, constrained, !!caps.sharedSchemas), current];
 
     const said: string[] = [];
     let recommendations: RecommendedDesign[] = [];
@@ -389,30 +394,45 @@ export function createStartupChat(deps: StartupChatDeps) {
       request.maxOutputTokens = Math.min(maxOutputTokens, contextWindowTokens - size());
       return request.maxOutputTokens >= minimum;
     };
+    // A design comparison can include a Help question, for instance about taking bookings later.
+    // Once a search has found a match, keep one slot for cards even within a burst of parallel reads.
+    // Project lookups and other tools do not take part in that comparison.
+    const reserveCard = () =>
+      hasMatches &&
+      !recommendations.length &&
+      run.tools.every(
+        (t) => offered.get(t.name) === null || t.name === 'view_design_cover' || t.name === SEARCH_HELP || t.name === READ_HELP
+      );
     let lastStep = MAX_MODEL_STEPS;
     for (let step = 1; step <= lastStep; step++) {
       const comparing = !recommendations.length && run.tools.some((t) => t.name === 'search_designs');
       if (step === MAX_MODEL_STEPS && comparing && calls < MAX_TOOL_CALLS) lastStep += PICK_STEPS;
       const final = step === lastStep || calls >= MAX_TOOL_CALLS;
-      // A burst of parallel reads can consume every call before the model has a chance to show the
-      // cards. After a useful search reserve the last call for them. Keep Help and project lookups separate.
-      const reserve = comparing && hasMatches && run.tools.every((t) => offered.get(t.name) === null || t.name === 'view_design_cover');
+      const reserve = reserveCard();
       const remaining = MAX_TOOL_CALLS - calls;
       const inspected = run.tools.some((t) => t.name === 'read_design' && t.status === 'done');
-      const pickOnly = reserve && (remaining === 1 || (inspected && remaining <= 3));
+      // Leave room for an outstanding Help lookup until the last slot.
+      const withHelp = run.tools.some((t) => t.name === SEARCH_HELP || t.name === READ_HELP);
+      const pickOnly = reserve && (remaining === 1 || (inspected && !withHelp && remaining <= 3));
       const available = final ? [] : pickOnly ? tools.filter((t) => t.name === 'recommend_designs') : tools;
       const choose = comparing && (pickOnly || lastStep - step <= PICK_STEPS || remaining <= PICK_STEPS);
       let reminder = final ? LAST_STEP : choose ? FINISH_DESIGNS : '';
-      if (!reminder && reserve && remaining <= MAX_TOOL_CALLS / 2)
-        reminder = `Use at most ${remaining - 1} more calls before recommend_designs. Prioritise read_design for your top matches.`;
+      // A comparison can reach the closing reminder with several parallel reads still possible.
+      // Count them explicitly, excluding the card call. Never suggest reading on a card-only turn.
+      if (!final && !pickOnly && reserve && (choose || calls >= 3)) {
+        const left = remaining - 1;
+        const budget = `Use at most ${left} more call${left === 1 ? '' : 's'} before recommend_designs, including parallel calls${finder ? '' : ' and Help'}. Prioritise read_design for each finalist.`;
+        reminder = choose ? `${budget} ${FINISH_DESIGNS}` : `${budget} Search again only for a missing requirement.`;
+      }
       const request: CanonicalModelRequest = {
+        ...(model.source === 'siteorigin' ? { themeFinder: true as const } : {}),
         model: model.id,
-        system: reminder ? `${STARTUP_SYSTEM_PROMPT}\n${reminder}` : STARTUP_SYSTEM_PROMPT,
+        system: reminder ? `${system}\n${reminder}` : system,
         items,
         tools: available,
         maxOutputTokens,
         stableTools: available.length,
-        stableSystem: STARTUP_SYSTEM_PROMPT.length
+        stableSystem: system.length
       };
       if (!fitStep(request, sent)) {
         if (recommendations.length) return answer(false);
@@ -490,7 +510,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         emit(run, { type: 'tool', step: { ...entry } });
         let outcome: ToolOutcome;
         if (calls >= MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
-        else if ((pickOnly || (reserve && calls === MAX_TOOL_CALLS - 1)) && call.name !== 'recommend_designs')
+        else if ((pickOnly || (calls === MAX_TOOL_CALLS - 1 && reserveCard())) && call.name !== 'recommend_designs')
           outcome = toolError('BUSY', 'Time to choose. Use recommend_designs for the matches already found or explain why none fits.', {
             recoverable: false
           });
@@ -561,7 +581,14 @@ export function createStartupChat(deps: StartupChatDeps) {
    * more of the context window than `room` tokens leave beside the instructions, the tools and the `current` message.
    * An answer that recommended designs says which, by ID, so "the second one" can be read.
    */
-  function replayed(tools: ToolDefinition[], room: number, current: CanonicalItem, constrained: boolean, shared: boolean): CanonicalItem[] {
+  function replayed(
+    system: string,
+    tools: ToolDefinition[],
+    room: number,
+    current: CanonicalItem,
+    constrained: boolean,
+    shared: boolean
+  ): CanonicalItem[] {
     const pairs: CanonicalItem[][] = [];
     for (let i = 0; i + 1 < messages.length; i += 2) {
       const user = messages[i];
@@ -573,7 +600,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       ]);
     }
     let from = Math.max(0, pairs.length - REPLAYED_EXCHANGES);
-    const size = () => estimateRequestTokens(STARTUP_SYSTEM_PROMPT, tools, [...pairs.slice(from).flat(), current], constrained, shared);
+    const size = () => estimateRequestTokens(system, tools, [...pairs.slice(from).flat(), current], constrained, shared);
     while (from < pairs.length && size() > room) from++;
     return pairs.slice(from).flat();
   }

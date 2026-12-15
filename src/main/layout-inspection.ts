@@ -16,7 +16,7 @@ import {
   measuredTree,
   missingImages,
   missingSections,
-  notIndex,
+  indexMismatch,
   staleImages
 } from '@shared/inspect-check';
 
@@ -171,7 +171,7 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     (r as { targets: Array<{ elements?: unknown[] } | null> }).targets.some((t) => !t?.elements?.length);
   const behind = (r: unknown) =>
     elsewhere(state(), req.pageId, r) ||
-    notIndex(state(), req.pageId, r) ||
+    indexMismatch(state(), req.pageId, r) ||
     missingSections(state(), req.pageId, r).length ||
     missingImages(state(), req.pageId, r).length ||
     staleImages(state(), req.pageId, r).length ||
@@ -181,7 +181,7 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     const absentOnly =
       !failedImages(report) &&
       !elsewhere(state(), req.pageId, report) &&
-      !notIndex(state(), req.pageId, report) &&
+      !indexMismatch(state(), req.pageId, report) &&
       missingSections(state(), req.pageId, report).length === 0 &&
       missingImages(state(), req.pageId, report).length === 0 &&
       staleImages(state(), req.pageId, report).length === 0;
@@ -199,7 +199,7 @@ export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): P
     (now && routeAt !== undefined && now.route !== routeAt) ||
     (page && missing.length && missing.length === page.rootIds.length) ||
     elsewhere(state(), req.pageId, report) ||
-    notIndex(state(), req.pageId, report) ||
+    indexMismatch(state(), req.pageId, report) ||
     missingImages(state(), req.pageId, report).length ||
     staleImages(state(), req.pageId, report).length
   )

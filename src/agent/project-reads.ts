@@ -2,6 +2,7 @@
  * Reading the project: read_project, read_page and inspect_element.
  */
 import type { z } from 'zod';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
@@ -38,7 +39,7 @@ import { getTree, findParent, displayName } from '@engine/tree';
 import { lockableOwner, lockedAt } from '@engine/locks';
 import { hasCode } from '@shared/site-code';
 import { readTasks } from './task-tools';
-import { toolError, type ResultOutcome, type ToolOutcome } from './result';
+import { MAX_RESULT_CHARS, toolError, type ResultOutcome, type ToolOutcome } from './result';
 import { themeUpdateNote } from './theme-update';
 import { TASK_READ_LIMIT, type TOOL_ARGS } from './tool-args';
 import type { ToolHost } from './tool-host';
@@ -168,6 +169,24 @@ function valueHint(p: StylePropDef): string {
 const ICONS_NOTE =
   'An icon can also be an SVG from Assets: search_assets lists each one that can be an icon with its iconValue ("asset:<assetId>"), to set exactly as given.';
 
+// A theme can fill the whole result before the page summary and style reference even start.
+// Keep complete entries in order. A partial JSON string would hide all components near the end.
+function readCatalogue(state: ProjectState, revision: number) {
+  const catalogue = catalogueIndex(state);
+  const fits = (content: Record<string, unknown>) => JSON.stringify({ ok: true, revision, ...content }).length <= MAX_RESULT_CHARS;
+  if (fits({ catalogue })) return { revision, catalogue };
+  const contracts = {
+    catalogue: catalogue.map(({ parts: _parts, ...entry }) => entry),
+    catalogueNote: 'Use read_component with the componentId for style parts.'
+  };
+  if (fits(contracts)) return { revision, ...contracts };
+  return {
+    revision,
+    catalogue: catalogue.map(({ props: _props, parts: _parts, variants: _variants, ...entry }) => entry),
+    catalogueNote: 'Use read_component for properties, style parts and variants. Supply componentIds alone for up to 8 contracts.'
+  };
+}
+
 /** read_project: the project in brief, with the sections asked for, or one long section read on its own. */
 export function readProject(
   a: z.infer<(typeof TOOL_ARGS)['read_project']>,
@@ -239,7 +258,14 @@ export function readProject(
       return toolError('INVALID_ARGUMENT', 'Read redirects on its own: sections ["redirects"]. Read the other sections in another call.');
     return { ok: true, content: { revision: host.revision(), redirects: redirectsRead(state, a.offset ?? 0) } };
   }
+  if (a.sections?.length === 1 && a.sections[0] === 'catalogue') return { ok: true, content: readCatalogue(state, host.revision()) };
   const out: Record<string, unknown> = projectSummary(state, host.revision());
+  // Only the configured mode, never a store identifier or a claim that checkout was tested.
+  if (host.shopify) {
+    const store = state.site.shopify;
+    if (!store) out.shopifyConfiguration = 'none';
+    else if (isShopifyConnection(store)) out.shopifyConfiguration = store.mode === 'mock' ? 'demo' : 'live';
+  }
   if (a.sections?.includes('tokens')) {
     out.tokens = tokensSummary(state);
     // Which palettes visitors get: "single", or a dark palette beside the light one ("system", "toggle").

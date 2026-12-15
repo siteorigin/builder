@@ -113,6 +113,9 @@ ask (`CONSULT_GUIDANCE` in `src/agent/frontier-consult.ts`):
 | `low`  | Before designing a new custom component (code or reusable), composing or redesigning a whole page of several sections, or a site-wide restyle, when the author leaves the design to it.    |                   1 |
 | `high` | Those, and a section redesign left open, linked pages or a collection and its layouts, a measured layout problem that survives a fix, or a code problem that survives two different fixes. |                   3 |
 
+At low budget, a single section, linked-page plan, collection index or entry template alone does
+not qualify as a whole page. Designing the collection index and entry template together still requires high access
+to consult about their layout. A separate request to compose a full page or design a new component can still qualify.
 At either budget it never asks about a simple edit, a design already specified, facts only the author has, or how to
 use a tool. A question is one self-contained `question` and the project `files` the answer depends on, by project path
 (`siteorigin/pages/<pageId>.json` and the like; a code component's `.svelte` source in Developer mode alone, and only
@@ -169,6 +172,22 @@ signing the catalogue, so the same request sees the same inventory when retried.
 for either fixture. The driver loads the signed catalogue in an isolated profile and sends the request through the
 Welcome composer. It compares rendered theme and kit IDs, titles and order with the recommendations. The attempt’s `projects/` file
 contains a catalogue inventory, the recommended themes and kits and any author brief. No site is created.
+The hosted theme finder and its teacher offer only `search_designs`, `read_design` and
+`recommend_designs`. The same restriction applies when dispatching a tool. General Welcome
+assistants can also offer Studio Help and project lookup. The hosted service receives the
+[theme finder routing hint](hosted-ai.md) separately from the conversation.
+
+Once a design search finds a match, the chat reserves a call for recommendations.
+After three calls the assistant gets a count of the
+calls left for research. The limit remains twelve calls. Installed kits can expose the top-level components
+placed on each page and the colours by role in each style. An installed form still needs a connection.
+Catalogue swatches alone have no known roles. For storefront setup, Studio Help covers connecting Shopify
+and linking to a hosted checkout separately.
+
+If the teacher connection fails before an answer starts, Welcome retries only that request with the
+same conversation step and a fresh request index. It records each failure. A stalled request gets one
+retry, other transient network failures or overloads get up to three. A partial response, rate limit,
+exhausted balance or cancellation cannot trigger this retry.
 A complete answer has status `no-changes`. An interrupted answer cannot train. Treat the gallery as a fixture,
 not a measurement of the current public catalogue.
 
@@ -178,6 +197,35 @@ author’s brief. Code checks each recommended theme and kit together against an
 same tool turn cannot supply its own evidence. Masking must leave the search and final choice teachable.
 Welcome produces examples and trajectories with `meta.toolMode` set to `welcome`, without editor router labels.
 Measure transfer on a separate catalogue with unseen themes before making claims about a trained model.
+
+#### Teaching the boundaries of the theme finder and editor
+
+Use the same writer and run the resulting requests unchanged. The following situations target
+`siteorigin` without frontier access. The first four rows use `welcome` or `welcome-sample`.
+
+| Situation | Behavior being taught |
+| --- | --- |
+| `theme-discovery`, `theme-mixed` | Choose a design from actual search results. Treat technical requirements as criteria. Handle the theme part of a mixed request without doing other work. |
+| `theme-clarify` | Ask for the missing purpose or audience of the new site. |
+| `welcome-editor`, `welcome-help` | Refer actual project changes, product support or opening an existing project to the appropriate place. |
+| `welcome-off-topic` | Briefly redirect a wholly unrelated request without solving it. |
+| `base-off-topic`, `base-off-topic-ask` | On a project, redirect only genuinely unrelated work in Edit and Ask respectively. |
+| `website-content` | Do real website content work even when the topic sounds like a standalone general question. |
+
+The automated recorder puts the category next to the user's message. Only known combinations
+of category and surface map to `meta.trainingTask` on examples and trajectories. The teacher
+and student never receive the label. A retry cannot change the situation. Both reviewers verify
+that the author's actual intent fits the category. The direct cases require a complete, unmasked
+answer in one turn without any tools or side effects. They are not opportunities to skip the
+search and card checks on a real design brief. Clarifications on Welcome are final text replies.
+They require no driver-supplied answer.
+
+The positive-weight assistant replies in `judged/` are the targets, including correct refusals.
+The rejected attempts and private reasoning remain audit evidence. For an adapter on top of
+a general editor, keep finder-specific referrals separate from the editor's broader capabilities.
+Preserve the menu for each individual turn, including an empty menu on a closing reply. Older
+collections may offer more Welcome tools. Compare contracts and actual usage before training.
+Neither a trained refusal nor a routing hint replaces service-side scope and usage controls.
 
 ### Through the test driver
 
@@ -215,6 +263,49 @@ this extra recording data.
 SiteOrigin Studio fits each request to the student's window, then checks the teacher's window with its longer instructions.
 The teacher sees parameter descriptions and an explanation of each group. The recording saves the student's shorter
 system message and schemas alongside the actual request. A provider's shorter reply budget can limit the teacher.
+Hosted batch sessions carry a fixed `runbook=studio-tools` label. In an automated teacher session it
+selects short workflow reminders from `src/agent/teacher-runbook.ts`. The screen, mode, available tools,
+remaining steps, repeated project reads and repeated style edits determine which reminders appear. The launch accepts no
+runbook prose. The guide follows the stable prefix of the teacher’s system message and precedes any retry note.
+It covers evidence, component references and bindings, collection layouts, measuring the final result and Welcome
+kit comparisons. For a standalone component the teacher should inspect the definition and its defaults,
+leaving the page unchanged unless the author asks for placement. Check placement overrides separately.
+At 80% of either step or tool capacity it reminds the teacher to reserve time for verification.
+Ask sessions receive only read-only guidance. In Edit, two consecutive identical single project reads
+trigger a private reminder. Four in a row end the stalled attempt. The same limit applies when a read or
+`inspect_element` repeatedly rejects identical arguments at the same revision with `INVALID_ARGUMENT`.
+A different tool, additional call, changed argument, transient error or changed result breaks the sequence.
+
+A repeated style edit can change the revision even if the same value was already set. The
+private teacher guide detects a repeated successful style write or a cycle of two such writes
+over consecutive revisions. It asks for a layout check before moving on. This reminder runs
+only in guided Edit sessions. It never changes an export or verdict.
+
+In guided editor batches a provider output cutoff ends the attempt immediately. A later reply cannot
+recover a trajectory with a truncated stream. The recording includes the cutoff and its usage.
+Ordinary tool mistakes can still be corrected within the attempt.
+
+The raw teacher request preserves the `<teacher_runbook>` block. It stays outside the student system,
+conversation history, tool definitions, frontier prompt and training examples. Both Welcome reviews have a
+separate statement of the same Studio payment capabilities. They must still verify claims about specific kits
+against the catalogue. The guide does not set `teacher.noted`, replace the judge’s hint or authorize another
+attempt. Compare runs across builds by the header commit and runbook label.
+The exporter checks for explicit private markers, verbatim guide lines and whole reviewer notes of
+at least 64 characters repeated in inputs or answers. It rejects the run with `private_guidance`
+when it detects a copy, because later steps would still carry it as context. This check cannot identify
+every paraphrase. The check includes tool results and excludes the assistant’s private provider replay
+state. That state can include reasoning that is never sent to the student.
+
+`inspect_component` samples the visible grids in the measured component’s own design.
+When available, `measuredGridColumns` reports the number of nonzero grid columns by node, case and
+viewport. It ignores inactive grid rules on flex containers and trailing collapsed auto-fit tracks.
+A missing sample says nothing about that node. Inspection findings take priority if space is tight.
+
+For validation, `profile: "preview"` can measure a named collection index or published entry by its
+full route, just like `inspect_layout`. A measurement for an entry layout uses a published example.
+Other profiles still take ordinary page IDs or page routes in `pageIds`. Ask for the preview profile
+to measure a public collection route. A draft entry has no public route to measure.
+
 `SITEORIGIN_TEACHER_NOTE` gives the teacher a note at launch, added to its system message and never to the student's,
 so it is never in the training data: the hint the judge gives when it sends a run back to be tried again (below). The
 note goes with every chat of the launch, so give each rerun a launch (or driver session) of its own.
@@ -303,12 +394,19 @@ export only after the new one is complete. Use `judged/` for training.
   cached input, rates in `scripts/learning/usage.ts` and the append-only `judge-usage.jsonl`. Check `unpriced` and
   `verdictsWithoutUsage`. The estimates do not replace a provider invoice. A change of rubric or digest can require
   fresh judgments for old candidates. The plan shows pending judgments on the existing export before rebuilding.
+- Use [the 1214 listing](https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash-1214) for Flash.
+  At the 15 December 2026 check it listed $0.15 for regular input, $0.003 for cached input and $0.60 for
+  output per million tokens. Older collections can carry estimates at the higher family rate. Compare
+  costs from the recorded token counts on the same rate basis. Leave the original records intact.
 - `compatibility` rechecks every positive-weight tool call in judged data using today's argument parser.
   It lists unknown tools and groups, invalid arguments and ignored fields by run and request. The runner saves
   `toolContract`, a hash of the fixed argument schemas and group membership, on each new attempt. The plan
   warns about earlier attempts with a different hash. Unstamped attempts are counted separately. Descriptions,
   runtime menus and project state can all change independently. This check never executes or selects examples.
-- `themeDiscovery` lists distinct kits found and inspected per Welcome candidate. It links each final card in
+  For hosted Welcome, `unavailable_in_finder` identifies a call that parses for a general Welcome
+  assistant but cannot be made by the current hosted finder.
+- `directReplies` reports each boundary or clarification candidate, its situation, surface and turn count.
+- `themeDiscovery` lists distinct kits found and inspected per Welcome selection candidate. It links each final card in
   display order to the first earlier search and detail steps for that exact theme and kit. A null detail step means the
   model did not open that kit before choosing it. A missing search is a veto. The counts do not select examples.
 - `componentDesigns` traces new managed designs in candidate runs. It reports structure reads before the first
@@ -340,7 +438,8 @@ export only after the new one is complete. Use `judged/` for training.
   attempts even under a different ID and can try an infrastructure error again. The attempt number still advances.
   A new attempt otherwise changes the teacher, frontier budget or judge hint. Each goal gets at most three attempts
   excluding errors. The judge can send an older attempt back even if a later one succeeded. Only a latest eligible
-  rerun appears in `retry-tasks.json`. Each retry starts in a fresh project with the original request, fixture,
+  rerun appears in `retry-tasks.json`. A session error preserves the last non-error attempt’s
+  eligibility and its original frontier budget. Each retry starts in a fresh project with the original request, fixture,
   Ask mode and frontier budget. Retries use Flash, including when another model made the first attempt.
   Only the latest hint goes to the teacher. An empty hint or a retry that would repeat a previous attempt goes
   into `summary.unchangedRetries` instead. The original trace and verdict remain intact. Printing the retry plan
@@ -358,14 +457,53 @@ OpenAI's or Anthropic's. `npm run learning:tasks -- --situations <name,…> --co
 Fireworks write `n` requests for each situation in `scripts/learning/situations.ts` (a page designed, a section
 redesigned, a reusable component, a simple edit and so on), grounded in what the fixture holds, into a task file in
 `.tmp/teacher-tasks/`: each with its situation's teacher mode and no frontier access, for the operator to allocate.
+Three situations use the editor in read-only Ask mode. `question` asks what is already on the site.
+`studio-help` asks how the owner can do something. Check the Studio Help results behind setup advice
+and any project evidence behind statements about the current site. `feature-limits` asks about combinations where support may be conditional. These questions have no frontier access.
+
+For maintenance work, use `business-v1`, `studio-v1`, `media-v1`, `journal-v1` or `custom-v1` with the following situations.
+These are editing requests. The writer asks for specific changes in the project without publishing the site.
+Like simple edits, they need no frontier consultation.
+
+| Situation | What to check |
+| --- | --- |
+| `site-wording` | Search across the requested scope, preserve exceptions and check the remaining matches and destinations. |
+| `link-edit` | Verify the changed link, its target and the other links the owner wanted to keep. |
+| `page-maintenance` | Compare the address, menu and draft state. Moving a link and hiding its page have different effects. |
+| `search-preview` | Check page or site metadata and confirm the visible copy is intact. Search engines choose their own snippets. |
+| `versioned-edit` | Check the given name and timing. A version queued after changes is pending until the request finishes. |
+| `conflict-edit` | Look for evidence of the conflict and permission for the fallback. Check that the existing site is preserved. |
+| `page-limits` | Check Home publication, route depth or collisions. Verify only the authorized fallback and its navigation effects. |
+| `menu-edit` | Use `menu-v1` only. The ten top-level links fill the header. Check submenu order and all of the previous destinations after adding a page. |
+| `locked-edit` | Use `locked-v1` only. Verify the two Home locks, other changes and the exact scope of the requested alternative. |
+| `missing-input` | A necessary detail may be missing. The operator gives no answer. An `input` stop is diagnostic only. |
+| `image-edit` | Use `media-v1` only. Check the library ID, placement, alt text, captions and other uses of the picture. |
+| `journal-edit` | Use `journal-v1` only. Check the edited record, publication state and unrelated text against the original. |
+
+The writer refuses these situations for an empty starter and requires the matching starter for article, picture and protected edits.
+If an author asks how to use a control, check the manual for that control. A field missing from a placement
+does not establish whether the product supports it. A list of components alone says nothing about a live connection.
+
 Choose `--fixture business-v1` (the default), `--fixture blank-v1` (an empty Home page, header and footer),
 `--fixture studio-v1` (a five-page portfolio),
 `--fixture journal-v1` (a publication with posts) or `--fixture custom-v1` (Business with its Home services grid
 customized through the editor). The open writer sees a description of that site. Every attempt opens a fresh
-copy with sample images off. For `blank-v1` the writer varies the organization and supplies its own facts.
-Use it for new pages, components and collections. On `custom-v1` the `reusable-component` situation requests a new design related to
-the project's grid. The fixture edit makes the composer start on Home alone. Before this situation the runner
-selects Whole site in the scope menu, matching a fresh starter. An in-run question still ends at `input`.
+copy. Only `--fixture media-v1` includes images. It opens the Studio portfolio with its nine bundled sample pictures.
+Use `--fixture locked-v1` for a Business project whose hero and services grid are locked by a real
+edit before chat opens. It starts on Home. The teacher snapshot includes explicit root locks, page SEO
+overrides, section anchors, submenu flags and page anchors in the header menu and up to 100 explicit pictures on section properties and
+list items. Check `morePictures` and `moreSections` before inferring absence. These are diagnostic
+observations outside the student input. They cannot override the reviewers.
+
+For `blank-v1` the writer varies the organization and supplies its own facts.
+Use it for new pages, components and collections. Collection briefs specify whether to leave the collection
+empty or start with entries. The writer supplies the entry facts and leaves layout choices to the teacher.
+The writer distinguishes literal copy from punctuation
+in the request and separates editable fields. Component requests vary between a standalone definition
+and placing it on a page now. On `custom-v1` the `reusable-component` situation requests a new design related to
+the project's grid. A preparatory edit makes the composer start on Home alone. Before this component
+request or a `menu-edit` on `menu-v1`, the runner selects Whole site in the scope menu, matching a fresh
+starter. Protected Home edits stay on Home. An in-run question still ends at `input`.
 Pass `--archive <label>` to `learning:tasks` to also copy its writer file and private reasoning into
 `<archive root>/<label>/`. Use the same label on each writer call and then on the batch's
 final `--archive`. The writer verifies both copies and keeps the originals under `.tmp/teacher-tasks/`.
@@ -448,8 +586,9 @@ A request refused for its pictures is recorded too, with both system messages, t
 mode, is as described above.
 
 API keys never appear in a file. The requests carry no keys or headers, and every line has anything that looks like a
-provider key removed. Text you type yourself is recorded as you typed it, so do not paste other secrets into
-a chat you are recording.
+provider key removed. The recorder masks configured teacher and adviser keys first, even inside
+other words. Its pattern check preserves ordinary multiword slugs like `ask-before-you-start`.
+Other text you type is recorded, so do not paste other secrets into a chat you are recording.
 
 ## Keeping the files
 
@@ -504,6 +643,12 @@ def check_example(tokenizer, example, window_tokens):
     labels = [-100] * len(prompt) + complete[len(prompt):]
     return complete, labels, len(complete) <= window_tokens
 ```
+
+With the native Qwen4 encoder, `render_tokens_and_labels` also labels previous assistant messages.
+Keep its own ignored tokens in the suffix, including the newline after the end marker, and overwrite
+the entire prompt with the ignore index. Check the prefix as above. Count the unmasked tokens after
+both masks. Test with an approved recovery in which the preceding tool call failed. Its arguments
+must remain in the input and contribute zero labels, even when that step appears in many later examples.
 
 Check the **complete** example against the training window and each planned device allocation separately.
 A long reading task can fit the native training window while needing shorter history on a device.
@@ -560,16 +705,45 @@ the run it undid, so a recording can show a run as kept that a later chat took b
 
 ## Judging an export
 
-An export without verdicts holds candidates. Rubric 15 asks for two separate reviews of each candidate.
+An export without verdicts holds candidates. Each candidate receives two separate reviews under the same rubric.
 Both calls see the same request, scope, editor context, complete changes, page and layout information,
 component and collection evidence, inspection results, preview validation for every measured page,
-consultations and final reply. Other tool results are clipped at 2,500 characters. The first review checks
-the work against the request. The second uses an expanded checklist to cross-check the evidence, including
+consultations, Studio Help search and section results, and the final reply. For maintenance work this includes
+full text search and replacement results, entry reads and writes, author reads, version lists and comparisons,
+SEO audits, field locations and unresolved Shopify bindings. In Ask mode both reviews also see the full `read_project` results. Edit reviews retain page and shared header and footer lists from project reads even when the catalogue is clipped.
+Other tool results are clipped at 2,500 characters. The first review checks the work against the request. The second uses an expanded checklist to cross-check the evidence, including
 sourced facts, the last relevant edit and claims about verification. Neither sees the other's answer.
 Trace a disputed claim to its source. A corrected starter value shown in a read differs from an unsupported
 claim the assistant wrote. A contact address is evidence for the purpose supplied, not for a new service.
 Skipping a required design consultation calls for another attempt even when the result looks good.
-The two calls use the same model, so they can still share blind spots.
+The two calls use the same model, so they can still share blind spots. For an explicit request for
+editable pairs, the copy check can recognize a quotation split across two named fields. It requires
+the exact pair in one list row of a successful component write and a page or layout read of that
+same design and row content after the last write. For simple paragraphs of inline text fields on a
+repeated row, it compares the exact quotation in display order, including punctuation, against the same
+write and read evidence. For several dash-separated records with explicitly named editable fields,
+it also checks content in direct list-item children. The binding order must match the field order
+in the request. The component defaults and one saved placement must contain every exact value in the
+requested row order. Reads from separate placements cannot establish that. Literal formatting requests
+still require the whole passage. For an explicitly requested inline link, the copy check can verify the
+full displayed paragraph with Studio’s rich-text parser. It needs the field schema, a successful insert
+and a final read of both the saved paragraph and the linked page. Both reviewers see which tools
+were offered across the run. They account for base grid templates applying from tablet
+width up when checking claims about phone layouts. They compare measured grid columns by node,
+width and variant. Claims about earlier warnings require a baseline. The reviewers distinguish a literal
+colour from a style bound to a token property. For a managed component, the digest calls out placements
+made by the component tool, pages created and links added to shared navigation by the page tool.
+Reviewers compare these changes with the request, including who plans to place the component.
+A ready-made index supplies an empty message. A custom archive loop renders
+nothing when there are no entries. Reading the visitor text alone cannot verify the rendered layout.
+
+Welcome reviewers distinguish shop tags, sample storefront data and live checkout. A Shopify checkout
+requires the author’s live store setup. A hosted payment link requires a destination. A page title alone
+proves neither. Check the selected kit and style before relying on a theme description. For ordinary
+shortlists, look for a missing requirement or stronger match. A request or claim about all results
+needs complete coverage. This rubric changes the evidence required for a verdict. Keep finished archives intact.
+Complete open collections with their original build before changing the rubric to avoid paying for new
+judgments of the same work.
 
 Each review returns `keep`, `rerun` with a hint, or `drop`. Whenever advice was available both reviews
 must assess how the teacher used it or why it worked alone. The verdict stores the two opinions in `model`
@@ -598,7 +772,12 @@ file goes to `learning:export`.
 A standalone review prints a plan without creating or repairing files. Add `--live` to run that plan.
 The optional `--stop-after-usd` uses the spend of this invocation. Calls already in flight can exceed it.
 A reply cut off at the token limit never supplies a task or a verdict, even when the JSON parses. The
-judge can increase the limit once, from 16,000 to 24,000 tokens. Another cutoff leaves that review pending.
+judge can increase the limit once, from 16,000 to 24,000 tokens. On models with room for 32,000 output
+tokens, reviews with more than 60,000 characters of evidence and the second Welcome review start at
+24,000 and can increase to 32,000 once. Another cutoff leaves that review pending. When work resumes,
+the usage log supplies the highest limit hit by that same review of the same trajectory, rubric and
+model on that host. The judge starts one step higher where possible, up to 32,000. No partial reply
+is sent to either review.
 
 ```sh
 npm run learning:judge -- --out /data/teacher/verdicts-1.jsonl /data/teacher/export-1/trajectories.jsonl

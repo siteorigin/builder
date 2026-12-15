@@ -12,6 +12,7 @@
  * own settings (never Settings, and never OpenAI or Anthropic, whose terms forbid training a model that could stand in
  * for theirs on their outputs). A run on any other model, or a code fix, is recorded as usual.
  */
+import { teacherRunbook, type GuideContext } from './teacher-runbook';
 import { frontierLevelOf, type FrontierLevel } from './frontier-consult';
 import { isApprovedEndpoint, type TeacherEndpointId } from '@shared/teacher-endpoints';
 import { canonicalJson } from '@catalogue/starter-mark';
@@ -36,14 +37,15 @@ export function teacherFor(target: TeacherTarget | null | undefined, opened: { t
   return target && isApprovedEndpoint(opened.teacher) ? target : null;
 }
 
-/** A note for the teacher alone (a hindsight note on another attempt), added to its system message, never the student's. */
-export function withTeacherNote<S extends { text: string }>(system: S, note: string | null | undefined): S {
-  return note
-    ? {
-        ...system,
-        text: `${system.text}\n\n<teacher_note>\nAn earlier attempt at this request was reviewed. Keep this in mind: ${note}\n</teacher_note>`
-      }
-    : system;
+export const REVIEW_NOTE_PREFIX = 'An earlier attempt at this request was reviewed. Keep this in mind: ';
+
+/** Append private guidance after the original stable prefix. Only the latest review supplies a retry note. */
+export function withTeacherNote<S extends { text: string }>(system: S, note: string | null | undefined, guide?: GuideContext): S {
+  if (!guide && !note) return system;
+  let text = system.text;
+  if (guide) text += '\n\n' + teacherRunbook(guide);
+  if (note) text += `\n\n<teacher_note>\n${REVIEW_NOTE_PREFIX}${note}\n</teacher_note>`;
+  return { ...system, text };
 }
 
 /** What a teacher run's model is taken to be able to do: its target's capabilities, whatever the teacher's own. */

@@ -165,6 +165,39 @@ describe.skipIf(!browserInstalled)('a component inspection in hidden windows', (
     expect(tabs[0].closed).toBe(true);
   });
 
+  it('measures responsive grid tracks while ignoring flex, hidden grids and collapsed auto-fit columns', async () => {
+    const body = `<style>
+    .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); }
+    .fields { display:grid; }
+    @media(min-width:768px) { .fields { grid-template-columns:repeat(4,1fr); } }
+    </style>
+    <div data-so-ctx="preview:cmp_card|preview" data-so-node="cards" class="cards">
+      <div data-so-ctx="preview:cmp_card|preview" data-so-node="fields" class="fields"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+      <div data-so-ctx="preview:cmp_card|preview" data-so-node="fields" class="fields"><span>E</span><span>F</span></div>
+    </div>
+    <div data-so-ctx="preview:cmp_card|preview" data-so-node="stack" class="fields" style="display:flex"><span>G</span></div>
+    <div data-so-ctx="preview:cmp_card|preview" data-so-node="hidden" class="fields" style="visibility:hidden"><span>H</span></div>`;
+    const { results } = await batch(
+      body,
+      [390, 1280].map((width) => ({ spec: { definitionId: 'cmp_card' }, width })),
+      {
+        readability: true,
+        gaps: true
+      }
+    );
+    const ctx = 'preview:cmp_card|preview';
+    expect(results.map((r) => (r.report as { gridColumns?: unknown }).gridColumns)).toEqual([
+      [
+        { ctx, node: 'cards', columns: 1 },
+        { ctx, node: 'fields', columns: 1 }
+      ],
+      [
+        { ctx, node: 'cards', columns: 2 },
+        { ctx, node: 'fields', columns: 4 }
+      ]
+    ]);
+  });
+
   it('shows the component in the palette asked for, and says so', async () => {
     const dark = await batch('<p>Words.</p>', [{ spec: { definitionId: 'cmp_card' }, width: 390 }], { scheme: 'dark' });
     expect(dark.results[0]).toMatchObject({ state: 'ready', report: { scheme: 'dark' } });

@@ -327,14 +327,19 @@ export function judgeFailure(attempt: RunAttempt, step: SentStep, failed: ModelF
 export function takeReply(attempt: RunAttempt, done: ModelReply): Leave | null {
   const { msg, ask, items } = attempt;
   attempt.usage = addUsage(attempt.usage, done.usage);
-  if (done.stopReason === 'max_tokens' && !done.toolCalls.length) {
+  // A truncated stream disqualifies the entire recording, even after a successful retry.
+  // Preserve the usage and stop billing a guided batch for an unrecoverable attempt.
+  const guidedBatch = attempt.teacher === 'siteorigin' && attempt.run.teacherRunbook;
+  if (done.stopReason === 'max_tokens' && (guidedBatch || !done.toolCalls.length)) {
     // A cut-off turn is dropped from the history (an empty assistant message is invalid for some
     // providers) and the model is asked to redo it in smaller steps.
-    if (++attempt.truncations > LIMITS.truncationRetries) {
+    if (guidedBatch || ++attempt.truncations > LIMITS.truncationRetries) {
       return revertAndFinish(
         attempt,
         'failed',
-        'The model response was cut off before it finished, even in smaller steps.',
+        guidedBatch
+          ? 'The teacher response was cut off before it finished.'
+          : 'The model response was cut off before it finished, even in smaller steps.',
         'truncated',
         undefined,
         [],

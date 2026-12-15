@@ -154,11 +154,37 @@ function isVerdictRow(v: unknown): v is FirstReview {
   );
 }
 
+type ReviewCharge = Charge & { cutoff?: { digest: string; host: string; limit: number } };
+
+function cutoffKey(digest: string, judge: FirstReview['judge'], review: 'task' | 'evidence') {
+  return JSON.stringify([digest, judge.host, judge.model, review]);
+}
+
+/** Reuse only numeric limits. Resuming one review must never show it a partial answer or the other review. */
+async function readCutoffs(file: string): Promise<Map<string, number>> {
+  const limits = new Map<string, number>();
+  if (!existsSync(file)) return limits;
+  for await (const line of lineReader(file)) {
+    if (!line.trim()) continue;
+    const row = JSON.parse(line) as ReviewCharge & { v: number; review: 'task' | 'evidence' };
+    if (row.v !== JUDGE_RUBRIC_VERSION || !row.cutoff) continue;
+    const { digest, host, limit } = row.cutoff;
+    if (limit !== 16_000 && limit !== 24_000 && limit !== 32_000) continue;
+    const key = cutoffKey(digest, { host, model: row.model }, row.review);
+    limits.set(key, Math.max(limits.get(key) ?? 0, limit));
+  }
+  return limits;
+}
+
 export interface JudgeOptions {
   /** Batches preserve approved verdicts on the same trajectory and rubric even when the default judge changes. */
   preserveCurrent?: boolean;
   /** A batch checkpoints a valid first answer before paying for verification. */
-  checkpoint?: { existing: readonly FirstReview[]; write(review: FirstReview): Promise<void> };
+  checkpoint?: {
+    existing: readonly FirstReview[];
+    cutoffs?: ReadonlyMap<string, number>;
+    write(review: FirstReview): Promise<void>;
+  };
   endpoint: TeacherEndpoint;
   concurrency: number;
   signal: AbortSignal;
@@ -170,7 +196,7 @@ export interface JudgeOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   attempts?: number;
   /** Account for every reply, even one the judge must be asked to correct. */
-  onCharge?: (charge: Charge, meta: TrajectoryExample['meta'], review: 'task' | 'evidence') => void;
+  onCharge?: (charge: ReviewCharge, meta: TrajectoryExample['meta'], review: 'task' | 'evidence') => void;
   /** Raw judge traces belong to the private collection, never verdicts or the next review. */
   onReasoning?: (
     row: Omit<FirstReview, 'model'> & { review: 'task' | 'evidence'; attempt: number; trace: OpenReasoning; rawOnly: true; cutoff?: true }
@@ -224,7 +250,8 @@ export async function judgeRuns(
     if (skip) summary.skipped++;
     return !skip;
   });
-  const fields = localModelProfile(opts.endpoint.model).requestFields ?? {};
+  const profile = localModelProfile(opts.endpoint.model);
+  const fields = profile.requestFields ?? {};
   /** Set when the host refuses the key, model or further requests: no run is asked again. */
   let fatal = '';
 
@@ -240,14 +267,20 @@ export async function judgeRuns(
     digest: string,
     review: 'task' | 'evidence'
   ): Promise<ModelVerdict | string> => {
-    let limit = 16_000;
+    // Long editor reviews and cross-checking each Welcome card can spend 16k tokens
+    // on reasoning alone. A cutoff would force another paid read of the entire run.
+    const verifyCards = review === 'evidence' && t.meta.toolMode === 'welcome';
+    const previous = opts.checkpoint?.cutoffs?.get(cutoffKey(digest, judge, review)) ?? 0;
+    const longReview = (verifyCards || evidence.length > 60_000 || previous >= 16_000) && (profile.maxOutput ?? 0) >= 32_000;
+    const retryLimit = longReview ? 32_000 : 24_000;
+    let limit = previous >= 24_000 ? retryLimit : longReview || previous ? 24_000 : 16_000;
     const numbers = `wasted_steps must be an array of integers from 1 through ${t.turns.length}, or [] if none. Use the bracketed assistant step numbers. Parallel calls share a step. Do not put strings, call numbers, objects or reasons in this array.`;
     let formatReminder = t.meta.toolMode === 'welcome' ? '\n' + numbers : '';
     const body = () =>
       JSON.stringify({
         model: opts.endpoint.model,
         messages: [
-          { role: 'system', content: reviewPrompt(t.meta.toolMode, review) + formatReminder },
+          { role: 'system', content: reviewPrompt(t.meta.toolMode, review, t.meta.trainingTask) + formatReminder },
           { role: 'user', content: evidence }
         ],
         response_format: { type: 'json_object' },
@@ -303,8 +336,10 @@ export async function judgeRuns(
       }
       const stop = json.error ? teachingStop(0, JSON.stringify(json.error)) : undefined;
       if (stop) return (fatal = stop.message);
-      opts.onCharge?.(hostCharge('judge', opts.endpoint.model, json.usage), t.meta, review);
       const cutoff = hitReplyLimit(json, limit);
+      const charge: ReviewCharge = hostCharge('judge', opts.endpoint.model, json.usage);
+      if (cutoff) charge.cutoff = { digest, host: judge.host, limit };
+      opts.onCharge?.(charge, t.meta, review);
       opts.onReasoning?.({
         ...(cutoff ? { cutoff: true as const } : {}),
         v: JUDGE_RUBRIC_VERSION,
@@ -320,8 +355,8 @@ export async function judgeRuns(
       if (cutoff) {
         problem = `the judge hit its ${limit} token output limit`;
         // One larger response is cheaper than repeatedly paying for incomplete judgments.
-        if (limit === 24_000) return problem;
-        limit = 24_000;
+        if (limit === retryLimit) return problem;
+        limit = retryLimit;
         continue;
       }
       const text = typeof json.choices?.[0]?.message?.content === 'string' ? json.choices[0].message.content : '';
@@ -402,11 +437,13 @@ export async function verdictWriter(
   files = reviewFiles(file)
 ): Promise<Required<Pick<JudgeOptions, 'write' | 'checkpoint' | 'onCharge' | 'onReasoning'>> & { close(): Promise<void> }> {
   const existing = await readExistingReviews(files.first);
+  const cutoffs = await readCutoffs(files.usage);
   const handle = await open(file, 'a', 0o600);
   let chain = Promise.resolve();
   return {
     checkpoint: {
       existing,
+      cutoffs,
       write: (record) => (chain = chain.then(() => appendFile(files.first, JSON.stringify(record) + '\n', { mode: 0o600 })))
     },
     onCharge: (charge, { runId, conversationId }, review) => {

@@ -2,9 +2,11 @@ import { FRONTIER_LEVELS, type FrontierLevel } from '@agent/frontier-consult';
 import { realpathSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { redact } from '@agent/types';
+import { redactRecording } from '@agent/types';
 import type { ChatRecorder, ChatRecord } from '@agent/learning';
+import { TEACHER_RUNBOOK } from '@agent/teacher-runbook';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
+import { isWelcomeTask, isBaseReply } from '@shared/welcome-tasks';
 import { readTeacherEndpoint, TEACHER_ENV, teacherHostName, type TeacherEndpoint } from '@shared/teacher-endpoints';
 import { TeacherLimits } from '@shared/teacher-limits';
 import { batchTeacherLimits } from './teacher-batch';
@@ -34,7 +36,7 @@ type Consultant = TeacherEndpoint | AstraEndpoint;
  * could carry them or clearing its chat history could delete them.
  *
  * A record is turned into its line as it is recorded, so a request whose items grow afterwards is kept as it was sent,
- * and the line is passed through `redact` so no API key reaches the file. Writes run one after another off the caller's
+ * and the line is passed through `scrub` so no API key reaches the file. Writes run one after another off the caller's
  * path: a run never waits on them, and a file that cannot be written is logged once and the chat goes on.
  */
 
@@ -359,10 +361,16 @@ export class LearningRecorder implements ChatRecorder {
     return (
       !!this.opts.automated &&
       this.opts.labels.fixture === 'welcome' &&
-      this.opts.labels.situation === 'theme-discovery' &&
+      isWelcomeTask(this.opts.labels.situation) &&
       this.teacher === 'siteorigin' &&
-      !this.frontierLevel
+      !this.frontierLevel &&
+      !this.opts.teacherFrontierLevel
     );
+  }
+
+  /** Labels can select the built-in guide. No label text becomes part of a prompt. */
+  get teacherRunbook(): boolean {
+    return !!this.opts.automated && this.teacher === 'siteorigin' && this.opts.labels.runbook === TEACHER_RUNBOOK;
   }
 
   get teacherNote(): string | null {
@@ -400,7 +408,16 @@ export class LearningRecorder implements ChatRecorder {
       }
       if (typeof record.runId === 'string') this.runs.set(record.runId, conversationId);
       const time = this.now();
-      const line = this.line(conversationId, record, time);
+      // Keep the review category out of the user message and model input.
+      const task = this.opts.labels.situation;
+      const base =
+        this.opts.automated &&
+        this.opts.labels.fixture !== 'welcome' &&
+        this.teacher === 'siteorigin' &&
+        !this.frontierLevel &&
+        isBaseReply(task);
+      const entry = record.type === 'user' && (this.teachesWelcome || base) ? { ...record, trainingTask: task } : record;
+      const line = this.line(conversationId, entry, time);
       this.enqueue(() => this.write(conversationId, line, time));
     } catch (e) {
       // Recording never reaches the chat.
@@ -462,10 +479,11 @@ export class LearningRecorder implements ChatRecorder {
 
   /** `text` with every API key taken out: those that look like one, and the teacher's and adviser's own, whatever their shape. */
   private scrub(text: string): string {
-    let out = redact(text);
+    // Match each configured secret even if it is embedded in a perfectly ordinary-looking route.
+    let out = text;
     for (const key of [this.opts.teacherEndpoint?.key, this.opts.teacherConsultant?.key])
       if (key && key.length >= 8) out = out.split(key).join('[REDACTED]');
-    return out;
+    return redactRecording(out);
   }
 
   private enqueue(work: () => Promise<void>) {

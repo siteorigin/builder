@@ -808,6 +808,8 @@ export interface ActiveRun {
   teacher: TeacherTarget | null;
   /** Teacher mode: the note for the teacher alone, as learning mode had it when the run was admitted (withTeacherNote). */
   teacherNote?: string | null;
+  /** Use the built-in private teacher workflow guide for this batch. */
+  teacherRunbook?: boolean;
   /**
    * Teacher mode: the launch records runs with frontier access at this level (frontier-consult.ts),
    * as learning mode had it when the run was admitted.

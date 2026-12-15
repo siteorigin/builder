@@ -45,7 +45,7 @@ describe('development theme folders', () => {
 });
 
 describe('named starter projects', () => {
-  it.each(['business-v1', 'studio-v1', 'journal-v1', 'custom-v1', 'blank-v1'])(
+  it.each(['business-v1', 'studio-v1', 'journal-v1', 'media-v1', 'locked-v1', 'menu-v1', 'custom-v1', 'blank-v1'])(
     'accepts the named project %s without opting into any other starter',
     (fixture) => {
       expect(parseStartArgs({ fixture }).fixture).toBe(fixture);

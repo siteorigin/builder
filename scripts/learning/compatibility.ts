@@ -4,14 +4,14 @@
  * This cannot check rendered behavior, permissions, prerequisite repairs or state-dependent offers.
  */
 import type { ZodType } from 'zod';
-import { SECTION_ARGS, SEARCH_ARGS } from '@agent/help-tools';
+import { READ_HELP, SECTION_ARGS, SEARCH_ARGS } from '@agent/help-tools';
 import { FIND_PROJECTS_ARGS } from '../../src/main/startup-project-tool.ts';
 import { canonicalJson } from '@catalogue/starter-mark';
 import { sha256Hex } from '@shared/sha256';
 import { fixedJsonSchema } from '@agent/schema-cache';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { decodeToolArgs, TOOL_ARGS, type ToolName } from '@agent/tool-args';
-import { SEARCH_DESIGNS_ARGS, READ_DESIGN_ARGS, RECOMMEND_DESIGNS_ARGS } from '@agent/startup-design-tools';
+import { STARTUP_DESIGN_TOOLS, SEARCH_DESIGNS_ARGS, READ_DESIGN_ARGS, RECOMMEND_DESIGNS_ARGS } from '@agent/startup-design-tools';
 import { GROUP_TOOLS, TOOL_GROUPS } from '@agent/tool-groups';
 import type { TrajectoryExample, TrajectoryTurn } from '@agent/learning-export';
 
@@ -26,7 +26,8 @@ const discovery = {
 
 type Track = {
   meta: Pick<TrajectoryExample['meta'], 'conversationId' | 'runId'> & { toolMode?: string };
-  turns: Pick<TrajectoryTurn, 'requestIndex' | 'messageIndex' | 'lossWeight'>[];
+  turns: Pick<TrajectoryTurn, 'requestIndex' | 'messageIndex' | 'lossWeight' | 'tools'>[];
+  toolSets: TrajectoryExample['toolSets'];
   messages: TrajectoryExample['messages'];
 };
 
@@ -35,7 +36,7 @@ export function toolContractDigest() {
   const inputs = Object.fromEntries(
     Object.entries({
       ...TOOL_ARGS,
-      ...Object.fromEntries(Object.entries(discovery).map(([name, schema]) => [`welcome.${name}`, schema]))
+      ...Object.fromEntries(STARTUP_DESIGN_TOOLS.map((name) => [`welcome.${name}`, discovery[name]]))
     }).map(([name, schema]) => [name, withoutDescriptions(fixedJsonSchema(schema, { io: 'input', unrepresentable: 'any', reused: 'ref' }))])
   );
   return 'sha256:' + sha256Hex(canonicalJson({ inputs, groups: GROUP_TOOLS }));
@@ -51,16 +52,36 @@ function ignoredKey(sent: unknown, parsed: unknown): string | undefined {
   }
 }
 
-function inspect(name: string, args: unknown, welcome: boolean) {
+/**
+ * With Studio Help, the editor routes a section read to the manual before its project-topic
+ * parser runs. Both strict shapes are already in the contract. Look at this turn's offer,
+ * since an editor with project topics alone cannot read a manual section.
+ */
+function readsSection(name: string, args: unknown, menu: TrajectoryExample['tools']) {
+  if (name !== READ_HELP || !args || typeof args !== 'object' || !Object.hasOwn(args, 'section')) return false;
+  const parameters = menu.find((tool) => tool.function.name === name)?.function.parameters;
+  if (!parameters || typeof parameters !== 'object' || !('properties' in parameters)) return false;
+  const fields = parameters.properties;
+  return !!fields && typeof fields === 'object' && Object.hasOwn(fields, 'section');
+}
+
+function inspect(name: string, args: unknown, welcome: boolean, menu: TrajectoryExample['tools']) {
   if (welcome ? !Object.hasOwn(discovery, name) : !Object.hasOwn(TOOL_ARGS, name)) return { reason: 'unknown_tool' };
   const decoded = welcome ? args : decodeToolArgs(name, args);
-  const schema: ZodType = welcome ? discovery[name as keyof typeof discovery] : TOOL_ARGS[name as ToolName];
+  const schema: ZodType = welcome
+    ? discovery[name as keyof typeof discovery]
+    : readsSection(name, args, menu)
+      ? SECTION_ARGS
+      : TOOL_ARGS[name as ToolName];
   const r = schema.safeParse(decoded);
   if (!r.success) return { reason: 'invalid_arguments', path: r.error.issues[0]?.path.join('.') };
   if (name === 'request_tools' && (r.data as { groups: string[] }).groups.some((g) => !(TOOL_GROUPS as readonly string[]).includes(g)))
     return { reason: 'unknown_group', path: 'groups' };
   const path = ignoredKey(decoded, r.data);
   if (path !== undefined) return { reason: 'ignored_field', path };
+  // Historical Welcome recordings could offer Help or project lookup. Preserve parser
+  // diagnostics above while reporting the hosted finder's narrower tool menu.
+  if (welcome && !STARTUP_DESIGN_TOOLS.some((t) => t === name)) return { reason: 'unavailable_in_finder' };
 }
 
 export function compatibilitySummary(tracks: readonly Track[]) {
@@ -77,7 +98,7 @@ export function compatibilitySummary(tracks: readonly Track[]) {
       turns++;
       for (const { function: fn } of m.tool_calls ?? []) {
         calls++;
-        const problem = inspect(fn.name, fn.arguments, t.meta.toolMode === 'welcome');
+        const problem = inspect(fn.name, fn.arguments, t.meta.toolMode === 'welcome', t.toolSets[step.tools]);
         if (problem)
           issues.push({
             runId: t.meta.runId,

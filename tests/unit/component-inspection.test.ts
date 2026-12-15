@@ -401,6 +401,41 @@ const resultsFor = (cases: InspectCase[], at: (label: string, width: number) => 
 const plan = () => planComponentInspection(target()).slice(0, MAX_CASES);
 
 describe('the digest (#362)', () => {
+  it('reports only measured grid counts for the component itself, by case and viewport', () => {
+    const cases = plan().slice(0, 2);
+    const results = resultsFor(cases, (label, w) => {
+      const columns = label === cases[0].label && w === 1280 ? 4 : 1;
+      const row = { ctx, node: 'row', columns };
+      return ready(
+        [],
+        {
+          gridColumns: [
+            row,
+            row,
+            { ...row, ctx: 'preview:other|preview', columns: 2 },
+            { ...row, ctx: ctx + '|row', columns: 3 },
+            { ...row, node: 'missing' },
+            { ...row, columns: 0 },
+            { ...row, columns: '2' },
+            { ...row, columns: 1.5 },
+            { ...row, columns: 25 }
+          ]
+        },
+        w
+      );
+    });
+    const check = () => digestComponentInspection(target(), cases, results, { offset: 0, total: cases.length });
+    expect(check().content.measuredGridColumns).toEqual([
+      { nodeId: 'row', columns: 1, in: [`${cases[0].label}: phone`, `${cases[1].label}: phone, desktop`] },
+      { nodeId: 'row', columns: 4, in: [`${cases[0].label}: desktop`] }
+    ]);
+    results[0].state = 'error';
+    results[1] = ready([], { viewportWidth: 390, gridColumns: [{ ctx, node: 'row', columns: 4 }] }, 1280);
+    results[2] = ready([], { gridColumns: 'malformed' });
+    results[3] = ready([], { gridColumns: [{ ctx, node: 'row', columns: 1 }] }, 390);
+    expect(check().content).not.toHaveProperty('measuredGridColumns');
+  });
+
   it('keeps a clean component to one short summary line', () => {
     const cases = plan();
     const d = digestComponentInspection(

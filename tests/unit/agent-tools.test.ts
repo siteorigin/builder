@@ -19,7 +19,9 @@ import type {
 import { createStarterState } from '@catalogue/starters';
 import { FONT_LIBRARY, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { projectFontStack } from '@shared/fonts';
-import { MAX_RESULT_CHARS } from '@agent/result';
+import { MAX_RESULT_CHARS, serializeResult } from '@agent/result';
+import { catalogueIndex } from '@agent/context';
+import { DESCRIPTIONS, BRIEFS } from '@agent/tool-descriptions';
 import { fontsourceHint } from '@agent/brand';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -1593,6 +1595,32 @@ describe('update_site_brand', () => {
     expect(result.icons).toEqual(Object.keys(ICONS));
     expect(result.icons).toEqual(expect.arrayContaining(['tiktok', 'bluesky', 'whatsapp', 'rss']));
     expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
+  });
+
+  it('fits the Foundation catalogue into a dedicated read with every ID, block, slot and property signature', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    const result = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'catalogue')).content;
+    const expected = catalogueIndex(state);
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(result).toMatchObject({
+      ok: true,
+      revision: 7,
+      catalogue: expected.map(({ parts: _parts, ...entry }) => entry),
+      catalogueNote: expect.stringContaining('read_component')
+    });
+    expect(result).not.toHaveProperty('pages');
+    expect(result).not.toHaveProperty('styleProperties');
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['tokens', 'catalogue'] }), host, 'mixed')).content;
+    expect(mixed).toHaveProperty('tokens');
+    expect(mixed).toHaveProperty('catalogue');
+    const cut = JSON.parse(serializeResult(mixed, 'read_project'));
+    expect(cut).toMatchObject({ truncated: true, note: expect.stringContaining('["catalogue"]') });
+    for (const description of [DESCRIPTIONS.read_project, BRIEFS.read_project]) {
+      expect(description).toContain('catalogue');
+      expect(description).toContain('offset');
+      expect(description).toContain('pageIndex, redirects and tasks');
+    }
   });
 
   it('reads the icon names alone, so no project summary beside them can cut them short (#1915)', async () => {
@@ -4586,6 +4614,23 @@ describe('context budget', () => {
       for (const id of ['s2', 's3', 's4', 'e2', 'e3', 'l2', 'l3', 'p3', 'p4']) expect(at(items, id), id).toBe(at(kept, id));
     });
 
+    it('keeps the project summary across dedicated catalogue reads and only replaces an earlier catalogue', () => {
+      const catalogue = JSON.stringify({ revision: 3, catalogue: [{ componentId: 'hero.split', name: pad }] });
+      const items: CanonicalItem[] = [
+        ...read('p1', {}, project(), 'read_project'),
+        ...read('c1', { sections: ['catalogue'] }, catalogue, 'read_project'),
+        ...read('c2', { sections: ['catalogue'] }, catalogue, 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      const r = applyContextBudget(items, optsWith(5000));
+      expect(at(items, 'p1')).toBe(at(kept, 'p1'));
+      expect(at(items, 'c1')).toContain('[Superseded read_project at rev 3 (catalogue).');
+      expect(at(items, 'c2')).toBe(at(kept, 'c2'));
+      expect(r.tombstoned).toBe(1);
+    });
+
     it('never lets a read of the site’s code, which holds that alone, stand in for the project summary (#1485)', () => {
       const code = JSON.stringify({ revision: 3, siteCode: { headCode: '', globalCss: pad } });
       const items: CanonicalItem[] = [
@@ -5251,6 +5296,36 @@ describe('completeness check', () => {
       for (const dropped of page.rootIds.splice(1)) delete page.nodes[dropped];
     }
   };
+
+  it('does not turn a business name or a residence in supplied copy into a request to build Home', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    const stubs = (question: string) => findStubPages(state, state, question).map((page) => page.route);
+    expect(stubs('Build About for Lark Funeral Home.')).toEqual(['/about/']);
+    expect(stubs('Build a support page for families who lost their home.')).toEqual([]);
+    expect(stubs('Finish with an invitation to the residents who are leaving their home.')).toEqual([]);
+    expect(stubs('Finish Home for Rose Care Home.')).toEqual(['/']);
+    expect(stubs('Build the Nursing Home page.')).toEqual(['/']);
+    expect(stubs('Build their home page with a short intro.')).toEqual(['/']);
+    pageAt(state, '/about/')!.title = 'Lark Funeral Home';
+    expect(stubs('Build Lark Funeral Home.')).toEqual(['/about/']);
+  });
+
+  it('leaves an existing empty page alone when the author will place the component there', () => {
+    const state = createStarterState('business', 'Test', false);
+    openingOnly(state);
+    const home = pageAt(state, '/')!;
+    for (const id of home.rootIds.splice(0)) delete home.nodes[id];
+    const placement = 'Build a reusable FAQ block. I’ll place it on Home and future pages.';
+    expect(findStubPages(state, state, placement)).toEqual([]);
+    expect(findStubPages(state, state, 'Build a block, we will put it on About ourselves.')).toEqual([]);
+    expect(findStubPages(state, state, placement + ' Also finish Home.').map((p) => p.route)).toEqual(['/']);
+    expect(findStubPages(state, state, 'Build a block. I will add it to Home after you finish the page.')).toHaveLength(1);
+    expect(findStubPages(state, state, 'Build a block and place it on Home.')).toHaveLength(1);
+    const before = structuredClone(state);
+    delete before.pages[home.id];
+    expect(findStubPages(before, state, placement).map((p) => p.route)).toEqual(['/']);
+  });
 
   it('does not take filling in fields for building a page out (#2749)', () => {
     const state = createStarterState('business', 'Test', false);

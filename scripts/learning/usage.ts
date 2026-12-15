@@ -3,11 +3,13 @@ import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS } from '@shared/teacher-endpoi
 import { isTeachingStop } from '@shared/teacher-limits';
 import { ASTRA } from '@shared/frontier-endpoint';
 
-// USD per million tokens (regular input, cached input, output), https://fireworks.ai/pricing
-// 2026-12-15. The Flash family rate is an estimate for 1214. Never price another model by guessing.
+// Serverless USD per million tokens (regular input, cached input, output), checked 2026-12-15 UTC.
+// Kimi: https://fireworks.ai/pricing
+// Use the exact 1214 listing. The general Flash rate is for another release.
+// https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash-1214
 const RATES: Record<string, readonly [number, number, number]> = {
   [KIMI_FIREWORKS]: [2, 0.2, 10],
-  [DEEPSEEK_FLASH_FIREWORKS]: [0.3, 0.006, 1.2]
+  [DEEPSEEK_FLASH_FIREWORKS]: [0.15, 0.003, 0.6]
 };
 
 export interface Charge {

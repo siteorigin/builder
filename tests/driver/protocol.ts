@@ -309,8 +309,11 @@ export interface StartArgs {
 export const PROJECT_FIXTURES = {
   'blank-v1': { name: 'Fixture Blank', starter: 'blank', sampleImages: false },
   'business-v1': { name: 'Fixture Business', starter: 'business', sampleImages: false },
+  'menu-v1': { name: 'Fixture Menu', starter: 'business', sampleImages: false },
+  'locked-v1': { name: 'Fixture Locked', starter: 'business', sampleImages: false },
   'custom-v1': { name: 'Fixture Custom', starter: 'business', sampleImages: false },
   'studio-v1': { name: 'Fixture Studio', starter: 'studio', sampleImages: false },
+  'media-v1': { name: 'Fixture Media', starter: 'studio', sampleImages: true },
   'journal-v1': { name: 'Fixture Journal', starter: 'journal', sampleImages: false }
 } as const;
 export type FixtureName = 'welcome' | keyof typeof PROJECT_FIXTURES;

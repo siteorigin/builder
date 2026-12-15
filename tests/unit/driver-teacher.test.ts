@@ -329,6 +329,8 @@ describe('Welcome attempt reporting', () => {
   it('compares the actual theme and kit pair even when two cards have identical titles', () => {
     const picks = ['foundation', 'harbor'].map((themeId) => ({ themeId, kitId: 'studio', kitName: 'Studio' }));
     const cards = picks.map(({ themeId, kitId, kitName }) => ({ id: themeId + '/' + kitId, name: kitName }));
+    expect(matchWelcomeCards([], [])).toBe(true);
+    expect(matchWelcomeCards([], cards)).toBe(false);
     expect(matchWelcomeCards(picks, cards)).toBe(true);
     expect(matchWelcomeCards(picks, [...cards].reverse())).toBe(false);
     expect(matchWelcomeCards(picks, cards.slice(1))).toBe(false);

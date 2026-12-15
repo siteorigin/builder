@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { compatibilitySummary, toolContractDigest } from '../../scripts/learning/compatibility';
-import type { WireMessage } from '@agent/student-wire';
+import type { WireMessage, WireTool } from '@agent/student-wire';
+import { helpToolDefinitions } from '@agent/help-tools';
+import { BUILDER_TOPICS } from '@agent/builder-help';
 
 const call = (name: string, args: Record<string, unknown>): WireMessage => ({
   role: 'assistant',
@@ -11,7 +13,13 @@ function track(messages: WireMessage[], masked: number[] = []) {
   return {
     meta: { runId: 'run', conversationId: 'chat' },
     messages,
-    turns: messages.map((_, i) => ({ messageIndex: i, requestIndex: i + 1, lossWeight: masked.includes(i) ? (0 as const) : (1 as const) }))
+    toolSets: [[]] as WireTool[][],
+    turns: messages.map((_, i) => ({
+      messageIndex: i,
+      requestIndex: i + 1,
+      tools: 0,
+      lossWeight: masked.includes(i) ? (0 as const) : (1 as const)
+    }))
   };
 }
 describe('batch compatibility with the current editor', () => {
@@ -35,16 +43,57 @@ describe('batch compatibility with the current editor', () => {
       { reason: 'unknown_tool' }
     ]);
   });
-  it('uses Welcome help sections rather than project topics for the same tool name', () => {
+  it('flags former Welcome capabilities while still checking their original manual-section arguments', () => {
     const row = track([
       call('read_builder_help', { section: 'start' }),
       call('read_builder_help', { topic: 'pages' }),
-      call('search_builder_help', { query: 'themes' })
+      call('search_builder_help', { query: 'themes' }),
+      call('find_projects', {})
     ]);
     expect(compatibilitySummary([{ ...row, meta: { ...row.meta, toolMode: 'welcome' } }])).toMatchObject({
-      compatibleCalls: 2,
-      issues: [{ requestIndex: 2, reason: 'invalid_arguments' }]
+      compatibleCalls: 0,
+      issues: [
+        { requestIndex: 1, reason: 'unavailable_in_finder' },
+        { requestIndex: 2, reason: 'invalid_arguments' },
+        { requestIndex: 3, reason: 'unavailable_in_finder' },
+        { requestIndex: 4, reason: 'unavailable_in_finder' }
+      ]
     });
+  });
+  it('checks manual sections only on the turns where the editor offered them alongside project topics', () => {
+    const available = helpToolDefinitions({ names: BUILDER_TOPICS, answer: () => '' });
+    const row = track([
+      call('read_builder_help', { section: 's-1' }),
+      call('read_builder_help', { section: 's-1', part: 2 }),
+      call('read_builder_help', { topic: 'page_navigation' }),
+      call('read_builder_help', { section: 's-1', topic: 'page_navigation' }),
+      call('read_builder_help', { section: 's-1', part: 0 }),
+      call('read_builder_help', { section: 's-1', extra: 1 }),
+      call('read_builder_help', { topic: 'page_navigation', part: 2 }),
+      call('read_builder_help', { topic: 'not_a_topic' }),
+      call('read_builder_help', { section: 's-1' }),
+      call('read_builder_help', { section: 's-1' })
+    ]);
+    const topicOnly: WireTool = {
+      type: 'function',
+      function: {
+        name: 'read_builder_help',
+        description: '',
+        parameters: { type: 'object', properties: { topic: { type: 'string' } } }
+      }
+    };
+    row.toolSets = [
+      available.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
+      [topicOnly],
+      []
+    ];
+    row.turns[8].tools = 1;
+    row.turns[9].tools = 2;
+    for (const toolMode of ['ask', 'site']) {
+      const report = compatibilitySummary([{ ...row, meta: { ...row.meta, toolMode } }]);
+      expect(report.compatibleCalls).toBe(3);
+      expect(report.issues.map((r) => r.requestIndex)).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    }
   });
   it('checks only supervised calls and accepts a successful recovery, including decoded containers', () => {
     const t = track(

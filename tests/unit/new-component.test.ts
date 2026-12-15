@@ -639,6 +639,9 @@ describe('read_component with structure on a theme code section: a read-only des
     const first = await read(s, { componentId: 'shell.header', structure: true });
     whole(first);
     const st = first.structure;
+    // A continuation keeps the required flag but cannot repeat a placement.
+    expect(st.note).toContain('structure: true');
+    expect(st.note).toContain('omit placement');
     // Its CSS is longer than one part, but the markup comes whole beside it.
     expect(st.markup.next).toBeNull();
     expect(st.markup.text).toContain('<header');

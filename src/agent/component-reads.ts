@@ -151,8 +151,11 @@ function readComponent(
       );
     return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
   }
-  if ((a.section !== undefined || a.placement !== undefined) && !a.structure)
-    return toolError('INVALID_ARGUMENT', 'section and placement go with structure: true.');
+  if ((a.section !== undefined || a.offset !== undefined || a.placement !== undefined) && !a.structure)
+    return toolError(
+      'INVALID_ARGUMENT',
+      'section, offset and placement go with structure: true. Send placement without section or offset.'
+    );
   // A placement named with the design, by its node ID: one of this component, wherever the run may read.
   let placed: { node: InstanceNode; owner: OwnerRef } | undefined;
   if (a.placement !== undefined) {

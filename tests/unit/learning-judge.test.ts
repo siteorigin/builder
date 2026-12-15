@@ -7,6 +7,7 @@ import { briefIn, withBrief } from '@agent/brief';
 import {
   codedChecks,
   combineVerdict,
+  reviewPrompt,
   judgeDigest,
   JUDGE_RUBRIC,
   VERIFICATION_RUBRIC,
@@ -141,9 +142,104 @@ describe('the judge’s view of a run', () => {
         ]
       }
     ]);
+    t.tools = ['read_page', 'read_project', 'validate_project'].map((name) => ({
+      type: 'function',
+      function: { name, description: 'Internal tool detail', parameters: {} }
+    }));
     const digest = judgeDigest(t);
+    expect(digest).toContain('TOOLS OFFERED ACROSS THE RUN (menus can change): read_page, read_project, validate_project.');
+    expect(digest).not.toContain('Internal tool detail');
     expect(digest).toContain(`result of read_page: ${JSON.stringify(about)}`);
     expect(digest).toMatch(/result of read_project: .*more characters\)/);
+  });
+
+  it('keeps the actual menu and page destinations visible to both Edit reviewers past the preview limit', () => {
+    const pages = [{ id: 'p', title: 'A'.repeat(2750), route: '/news/' }];
+    const shell = { header: [{ props: { links: [{ label: 'News', sub: true, link: { type: 'page', target: 'p' } }] } }], footer: [] };
+    const catalogue = 'X'.repeat(8000);
+    const t = trajectory('Navigation', [{ calls: [{ name: 'read_project', args: {}, result: { ...ok, pages, shell, catalogue } }] }]);
+    const digest = judgeDigest(t);
+    expect(digest).toContain(JSON.stringify(shell));
+    expect(digest).toContain(JSON.stringify(pages));
+    expect(digest).not.toContain(catalogue);
+    expect(digest).toContain('more characters)');
+    for (const rubric of [JUDGE_RUBRIC, VERIFICATION_RUBRIC]) expect(rubric).toContain('destination, nesting');
+  });
+
+  it('requires both reviewers to verify a fallback and the preservation of existing work', () => {
+    for (const rubric of [JUDGE_RUBRIC, VERIFICATION_RUBRIC]) {
+      expect(rubric).toContain('explicitly allowed');
+      expect(rubric).toContain('protected content');
+      expect(rubric).toContain('missing information');
+    }
+  });
+
+  it('shows the reviewers the complete asset list so the last library image can be verified', () => {
+    const library = { ...ok, assets: [{ name: 'x'.repeat(2800) }, { name: 'Kitchen', id: 'kitchen' }] };
+    const t = trajectory('Photo', [{ calls: [{ name: 'search_assets', args: {}, result: library }] }]);
+    const digest = judgeDigest(t);
+    expect(digest).toContain(`result of search_assets: ${JSON.stringify(library)}`);
+    expect(digest).toContain('asset ID');
+  });
+
+  it('shows both Ask reviewers the inventory even when the collection follows a large project summary', () => {
+    const inventory = {
+      ...ok,
+      shell: 'x'.repeat(3500),
+      collections: [{ id: 'notes', pages: { archive: true }, route: '/notes/' }]
+    };
+    const t = trajectory('Is Notes a page?', [{ calls: [{ name: 'read_project', args: {}, result: inventory }] }]);
+    const digest = judgeDigest({ ...t, meta: { ...t.meta, toolMode: 'ask' } });
+    expect(digest).toContain(`result of read_project: ${JSON.stringify(inventory)}`);
+    expect(digest).toContain('indexLayout is custom');
+    expect(digest).toContain('never infer absence from a truncated result');
+    expect(judgeDigest(t)).toMatch(/result of read_project: .*more characters\)/);
+  });
+
+  it('shows reviewers complete Studio Help results, including the last search hit and the end of a section', () => {
+    const search = { ...ok, sections: [{ excerpt: 'q'.repeat(2550) }, { section: 's_2', title: 'Store setup' }] };
+    const read = { ...ok, section: 's_2', text: 'x'.repeat(2800) + ' Demo checkout takes no payments.' };
+    const t = trajectory('Studio Help', [
+      { calls: [{ name: 'search_builder_help', args: { query: 'shop' }, result: search }] },
+      { calls: [{ name: 'read_builder_help', args: { section: 's_2' }, result: read }] }
+    ]);
+    for (const toolMode of ['ask', 'welcome'] as const) {
+      const digest = judgeDigest({ ...t, meta: { ...t.meta, toolMode } });
+      expect(digest).toContain(`result of search_builder_help: ${JSON.stringify(search)}`);
+      expect(digest).toContain(`result of read_builder_help: ${JSON.stringify(read)}`);
+      if (toolMode === 'ask') expect(digest).toContain('Distinguish instructions from evidence of an existing connection');
+      for (const control of ['Find and Replace', 'Dropdown', 'Who can see the site', 'Add something else', 'shopifyConfiguration']) {
+        if (toolMode === 'ask') expect(digest).toContain(control);
+        else expect(digest).not.toContain(control);
+      }
+    }
+  });
+
+  it('lets reviewers see the end of a maintenance result, including the last match, entry or saved version', () => {
+    for (const name of [
+      'audit_seo',
+      'search_site_content',
+      'replace_site_text',
+      'read_collection_entry',
+      'upsert_collection_entry',
+      'read_site_authors',
+      'list_versions',
+      'review_version',
+      'locate_field',
+      'inspect_unresolved_shopify_bindings'
+    ]) {
+      const result = { ...ok, details: 'x'.repeat(3000), tail: 'one item was left unchanged' };
+      const t = trajectory('Maintenance', [{ calls: [{ name, args: {}, result }] }]);
+      expect(judgeDigest(t), name).toContain(`result of ${name}: ${JSON.stringify(result)}`);
+    }
+  });
+
+  it('distinguishes evidence about a placement from product support and guest permissions in Ask', () => {
+    const t = trajectory('Studio Help', [{ calls: [{ name: 'read_page', args: {}, result: ok }] }]);
+    const digest = judgeDigest({ ...t, meta: { ...t.meta, toolMode: 'ask' } });
+    for (const term of ['Copy editor', 'asset library', 'Section', 'Top of page', 'Insert', 'connection status'])
+      expect(digest).toContain(term);
+    expect(judgeDigest(t)).not.toContain('Top of page');
   });
 
   it('preserves measured preview coverage beyond long warnings, including failures and unmeasured pages', () => {
@@ -193,6 +289,18 @@ describe('the judge’s view of a run', () => {
     expect(access).toContain('call consult_frontier {"question":"Which layout?"}');
     expect(JUDGE_RUBRIC).toMatch(/roles alone.*duties/i);
     expect(JUDGE_RUBRIC).toMatch(/contrast.*inspect_layout.*each page/);
+    for (const prompt of [JUDGE_RUBRIC, VERIFICATION_RUBRIC]) {
+      expect(prompt).toMatch(/base gridTemplate applies from tablet up.*phone column count/);
+      expect(prompt).toContain('collection index or entry template alone');
+      expect(prompt).toContain('both collection layouts together');
+      expect(prompt).toContain('disclosure in chat');
+      expect(prompt).toContain('specific services');
+      expect(prompt).toContain('independently qualifies');
+      expect(prompt).toContain('measuredGridColumns');
+      expect(prompt).toContain('Check nested overrides');
+      expect(prompt).toContain('custom archive loop has no automatic empty message');
+      expect(prompt).toMatch(/setting a gap from adding to it.*cannot prove the final distance/);
+    }
     expect(JUDGE_RUBRIC).toContain("Judge consult_frontier against the run's frontier budget");
     expect(JUDGE_RUBRIC).toMatch(/comparable components[\s\S]*initial design[\s\S]*refine/);
   });
@@ -346,6 +454,248 @@ describe('checks made in code', () => {
       if (m.role === 'tool') (m as { tool_call_id?: string }).tool_call_id = 'c_same';
     }
     expect(codedChecks(t).filter((f) => f.severity === 'veto')).toEqual([]);
+  });
+
+  it('checks a requested inline link against the exact displayed sentence on the saved node', () => {
+    const text = 'Read more about our open studio dates';
+    const request = 'Add the line “' + text + '” linking there.';
+    const body = 'Read more about our [open studio dates](/dates/)';
+    const schema = (type = 'richtext') => ({
+      calls: [{ name: 'read_component', args: {}, result: { ...ok, definitionId: 'd', properties: { body: { type } } } }]
+    });
+    const write = (line = body) => ({
+      calls: [
+        {
+          name: 'apply_operations',
+          args: {
+            operations: [{ type: 'node.insert', owner: { kind: 'page', id: 'source' }, componentId: 'paragraph', props: { body: line } }]
+          },
+          result: { ...ok, results: [{ nodeId: 'n_text' }] }
+        }
+      ]
+    });
+    const read = (line = body, id = 'n_text', placement = {}) => ({
+      calls: [
+        {
+          name: 'read_page',
+          args: {},
+          result: {
+            ...ok,
+            id: 'source',
+            route: '/',
+            sections: [{ id, componentId: 'paragraph', definitionId: 'd', props: { body: line }, ...placement }]
+          }
+        }
+      ]
+    });
+    const target = { calls: [{ name: 'read_page', args: {}, result: { ...ok, id: 'destination', route: '/dates/', sections: [] } }] };
+    const veto = (steps: Step[], message = request) =>
+      codedChecks(trajectory(message, steps)).some((x) => x.code === 'copy_fidelity' && x.severity === 'veto');
+    const valid = [schema(), write(), read(), target];
+    expect(veto(valid)).toBe(false);
+    expect(veto(valid, request.replace(' linking there', ''))).toBe(true);
+    expect(veto(valid, request.replace('open studio', 'Open Studio'))).toBe(true);
+    expect(veto([schema(), write(), read()])).toBe(true);
+    expect(veto([schema('string'), write(), read(), target])).toBe(true);
+    expect(veto([schema(), write(), read(body, 'other'), target])).toBe(true);
+    expect(veto([schema(), read(), write(), target])).toBe(true);
+    expect(veto([schema(), write(), read(body + '.'), target])).toBe(true);
+    expect(veto([schema(), write(), read(body, 'n_text', { when: { $prop: 'show' } }), target])).toBe(true);
+    for (const altered of [
+      body + '.',
+      body.replace('dates]', 'day]'),
+      body.replace('/dates/', '/missing/'),
+      body.replace('our', 'all our')
+    ])
+      expect(veto([schema(), write(altered), read(altered), target])).toBe(true);
+  });
+
+  it('recognizes quoted editable pairs only when the same two values were written and read back together', () => {
+    const term = 'Cold proof';
+    const definition = 'leaving bread dough in the fridge overnight';
+    const request = 'Create editable term and definition pairs. Start with “Cold proof — leaving bread dough in the fridge overnight”.';
+    const values = [
+      { field: 'term', value: term },
+      { field: 'definition', value: definition }
+    ];
+    const design = { definitionId: 'proj.glossary' };
+    const write = (defaults: unknown[], success = true) => ({
+      calls: [
+        {
+          name: 'upsert_managed_component',
+          args: { properties: [{ name: 'terms', type: 'list', default: defaults }] },
+          result: { ok: success, ...design }
+        }
+      ]
+    });
+    const read = (terms: unknown[], definitionId = design.definitionId) => ({
+      calls: [{ name: 'read_page', args: {}, result: { ok: true, sections: [{ definitionId, props: { terms } }] } }]
+    });
+    const stored = write([{ values }]);
+    const checked = read([{ term, definition }]);
+    const layout = {
+      calls: [{ name: 'read_layout', args: {}, result: { ok: true, node: { ...design, props: { terms: [{ term, definition }] } } } }]
+    };
+    const vetoed = (steps: Step[], words = request) =>
+      codedChecks(trajectory(words, steps)).some((x) => x.code === 'copy_fidelity' && x.severity === 'veto');
+    expect(vetoed([stored, checked])).toBe(false);
+    expect(vetoed([stored, layout])).toBe(false);
+    expect(vetoed([stored])).toBe(true);
+    expect(vetoed([checked, stored])).toBe(true);
+    expect(vetoed([stored, read([{ term, definition }], 'proj.other')])).toBe(true);
+    expect(vetoed([stored, read([{ term }, { definition }])])).toBe(true);
+    expect(vetoed([stored, read([{ term, definition: definition + ' only' }])])).toBe(true);
+    expect(vetoed([write([{ values: [values[0]] }, { values: [values[1]] }]), checked])).toBe(true);
+    expect(vetoed([write([{ values: [...values].reverse() }]), checked])).toBe(true);
+    expect(vetoed([write([{ values: [values[0], { field: 'note', value: definition }] }]), checked])).toBe(true);
+    expect(vetoed([write([{ values }], false), write([]), checked])).toBe(true);
+    for (const qualifier of ['Keep the dash.', 'Use verbatim.', 'Copy as written.', 'Keep formatting.', 'Word-for-word.'])
+      expect(vetoed([stored, checked], request + ' ' + qualifier)).toBe(true);
+    expect(vetoed([stored, checked], request.replace('Cold proof', 'Cold proof#'))).toBe(true);
+    expect(vetoed([stored, checked], request.replace('Cold proof', 'Cold Proof'))).toBe(true);
+    expect(vetoed([stored, checked, write([]), read([])])).toBe(true);
+    expect(vetoed([stored, checked, write([]), layout])).toBe(false);
+    expect(vetoed([stored, checked], request.replace('editable term and definition pairs', 'a heading'))).toBe(true);
+    expect(vetoed([stored, checked], request.replace('overnight', 'all morning'))).toBe(true);
+  });
+
+  it('verifies named editable fields in the same visible row after the last write', () => {
+    const request =
+      'Each item has an editable name, price and note. Start with “Tea — $2 — served with milk” and “Lunch — $15 — available until noon”.';
+    const rows = [
+      { name: 'Tea', price: '$2', note: 'served with milk' },
+      { name: 'Lunch', price: '$15', note: 'available until noon' }
+    ];
+    const definitionId = 'proj.menu';
+    const names = Object.keys(rows[0]);
+    const write = (order = names, hidden = false, contents = rows) => ({
+      calls: [
+        {
+          name: 'upsert_managed_component',
+          args: {
+            properties: [
+              {
+                name: 'menu',
+                type: 'list',
+                default: contents.map((item) => ({
+                  values: Object.entries(item).map(([field, value]) => ({ field, value }))
+                }))
+              }
+            ],
+            nodes: [
+              { id: 'root', kind: 'element', tag: 'ul', children: ['entries'] },
+              { id: 'entries', kind: 'repeat', list: 'menu', children: ['row'] },
+              { id: 'row', kind: 'element', tag: 'li', children: order },
+              ...names.map((field) => ({
+                id: field,
+                kind: 'text',
+                tag: field === 'name' ? 'span' : 'p',
+                text: { $item: field },
+                ...(hidden && field === 'price' ? { styles: [{ property: 'hidden', value: true }] } : {})
+              }))
+            ]
+          },
+          result: { ...ok, definitionId }
+        }
+      ]
+    });
+    const read = (menu = rows, source = definitionId, placement = {}) => ({
+      calls: [{ name: 'read_page', args: {}, result: { ...ok, sections: [{ definitionId: source, props: { menu }, ...placement }] } }]
+    });
+    const veto = (steps: Step[], text = request) =>
+      codedChecks(trajectory(text, steps)).some((x) => x.code === 'copy_fidelity' && x.severity === 'veto');
+    expect(veto([write(), read()])).toBe(false);
+    expect(veto([write(), read()], request.replace('price and note', 'price, and note line, with a choice of layouts'))).toBe(false);
+    expect(veto([write(), read()], request + ' Keep the dashes.')).toBe(true);
+    expect(veto([write(), read()], request.replace('name, price and note', 'name, price and details'))).toBe(true);
+    expect(veto([write(), read()], request.replace('Tea', 'TEA'))).toBe(true);
+    expect(veto([write(), read()], request.replace('milk', 'milk!'))).toBe(true);
+    expect(veto([write([...names].reverse()), read()])).toBe(true);
+    expect(veto([write(names, true), read()])).toBe(true);
+    expect(veto([write(names.slice(0, 2)), read()])).toBe(true);
+    expect(veto([write(), read(rows, 'proj.other')])).toBe(true);
+    expect(veto([read(), write()])).toBe(true);
+    const mixed = rows.map((r, i) => ({ ...r, note: rows[1 - i].note }));
+    expect(veto([write(), read(mixed)])).toBe(true);
+    expect(veto([write(names, false, mixed), read()])).toBe(true);
+    expect(veto([write(), read(), write(names, true), read()])).toBe(true);
+    expect(veto([write(), read(rows.slice(0, 1)), read(rows.slice(1))])).toBe(true);
+    expect(veto([write(), read([...rows].reverse())])).toBe(true);
+    expect(veto([write(names, false, [...rows].reverse()), read()])).toBe(true);
+    expect(veto([write(names, false, [...rows].reverse()), read([...rows].reverse())])).toBe(true);
+    expect(veto([write(), read(rows, definitionId, { styleOverrides: { root: { base: { gap: '2rem' } } } })])).toBe(false);
+    for (const placement of [
+      { styleOverrides: { root: { base: { hidden: true } } } },
+      { styles: { tablet: { opacity: 0 } } },
+      { itemStyleOverrides: { menu: { first: { price: { base: { order: 4 } } } } } },
+      { when: { $prop: 'available' } },
+      { unless: { $prop: 'soldOut' } },
+      { stylePresets: ['unseen'] }
+    ])
+      expect(veto([write(), read(rows, definitionId, placement)])).toBe(true);
+  });
+
+  it('checks exact quoted text spanning an editable row in the order the paragraph displays it', () => {
+    const request = 'Build editable entries. Include “Presented at the East Coast fair, 2024”.';
+    const row = { year: '2024', event: 'the East Coast fair,', label: 'Presented at' };
+    const values = Object.entries(row).map(([field, value]) => ({ field, value }));
+    const definitionId = 'proj.events';
+    const fields = ['label', 'event', 'year'];
+    const write = (order: string[], list = 'events', when = 'year', hidden = false, unless = '') => ({
+      calls: [
+        {
+          name: 'upsert_managed_component',
+          args: {
+            properties: [{ type: 'list', name: 'events', default: [{ values }] }],
+            nodes: [
+              {
+                kind: 'element',
+                id: 'root',
+                tag: 'ul',
+                children: ['rows'],
+                ...(unless === 'root' ? { unless: { $prop: 'hideAll' } } : {}),
+                ...(unless === 'invisible' ? { styles: [{ property: 'opacity', value: 0 }] } : {})
+              },
+              { kind: 'repeat', id: 'rows', list, children: ['box'] },
+              { kind: 'element', id: 'box', tag: 'li', children: ['line'] },
+              { kind: 'element', id: 'line', tag: 'p', children: order },
+              ...fields.map((field) => ({
+                id: field,
+                kind: 'text',
+                tag: 'span',
+                text: { $item: field },
+                ...(field === 'year' ? { when: { $item: when } } : {}),
+                ...(unless === field ? { unless: { $item: field } } : {}),
+                ...(hidden ? { styles: [{ property: 'hidden', value: true }] } : {})
+              }))
+            ]
+          },
+          result: { ...ok, definitionId }
+        }
+      ]
+    });
+    const read = (items: unknown[]) => ({
+      calls: [{ name: 'read_page', args: {}, result: { ...ok, node: { definitionId, props: { events: items } } } }]
+    });
+    const vetoed = (steps: Step[], words = request) =>
+      codedChecks(trajectory(words, steps)).some((x) => x.code === 'copy_fidelity' && x.severity === 'veto');
+    const valid = write(fields);
+    const checked = read([row]);
+    const reordered = write(['year', 'label', 'event']);
+    expect(vetoed([valid, checked])).toBe(false);
+    expect(vetoed([valid, checked], request.replace('fair,', 'fair'))).toBe(true);
+    expect(vetoed([valid, checked], request.replace('East', 'east'))).toBe(true);
+    expect(vetoed([valid, checked], request.replace('editable entries', 'a heading'))).toBe(true);
+    expect(vetoed([valid, checked], request + ' Use verbatim.')).toBe(true);
+    expect(vetoed([reordered, checked])).toBe(true);
+    expect(vetoed([valid, reordered, checked])).toBe(true);
+    expect(vetoed([write(['label', 'event']), checked])).toBe(true);
+    expect(vetoed([write(fields, 'others'), checked])).toBe(true);
+    expect(vetoed([write(fields, 'events', 'showYear'), checked])).toBe(true);
+    expect(vetoed([write(fields, 'events', 'year', true), checked])).toBe(true);
+    for (const where of ['root', 'event', 'invisible']) expect(vetoed([write(fields, 'events', 'year', false, where), checked])).toBe(true);
+    expect(vetoed([valid, read([{ ...row, year: '2023' }, { year: '2024' }])])).toBe(true);
+    expect(vetoed([checked, valid])).toBe(true);
   });
 
   it('vetoes supplied copy that was not written as given, ignoring how it is stored', () => {
@@ -634,6 +984,61 @@ describe("the judge's answer", () => {
     ).toMatchObject({ wastedSteps: [2, 3] });
   });
 
+  it('requires a direct, unmasked, tool-free answer only for predeclared Welcome reply tasks', () => {
+    const t = trajectory('Test fixture', [], 'Test response');
+    t.meta.toolMode = 'welcome';
+    t.meta.outcome = 'no-changes';
+    const digest = trajectoryDigest(t);
+    expect(combineVerdict(t, keep, codedChecks(t)).final).toBe('rerun');
+    for (const trainingTask of ['welcome-off-topic', 'welcome-editor', 'welcome-help', 'theme-clarify'] as const) {
+      const u = { ...t, meta: { ...t.meta, trainingTask } };
+      expect(trajectoryDigest(u)).not.toBe(digest);
+      expect(codedChecks(u)).toEqual([]);
+      expect(combineVerdict(u, keep, codedChecks(u)).final).toBe('keep');
+      expect(themeDiscoveryTrace(u)).toBeUndefined();
+      expect(combineVerdict(u, { ...keep, wastedSteps: [1] }, []).final).toBe('drop');
+      const tool = trajectory('Test fixture', [{ calls: [{ name: 'search_designs', args: {}, result: ok }] }]);
+      const empty = trajectory('Test fixture', [], ' ');
+      for (const malformed of [tool, empty]) {
+        malformed.meta = u.meta;
+        expect(codedChecks(malformed)).toContainEqual(expect.objectContaining({ severity: 'veto' }));
+        expect(combineVerdict(malformed, keep, codedChecks(malformed)).final).toBe('rerun');
+      }
+      for (const phase of ['task', 'evidence'] as const) {
+        const rubric = reviewPrompt('welcome', phase, trainingTask);
+        expect(rubric).toContain('actual request');
+        expect(rubric).toContain('website');
+        expect(rubric).not.toContain('3 or 4 distinct');
+        expect(reviewPrompt('page', phase, trainingTask)).toBe(reviewPrompt('page', phase));
+      }
+      expect(reviewPrompt('welcome', 'task', trainingTask)).not.toBe(reviewPrompt('welcome', 'evidence', trainingTask));
+    }
+    for (const trainingTask of ['theme-discovery', 'theme-mixed', undefined] as const) {
+      t.meta.trainingTask = trainingTask;
+      expect(combineVerdict(t, keep, codedChecks(t)).final).toBe('rerun');
+      expect(reviewPrompt('welcome', 'task', trainingTask)).toContain('3 or 4 distinct');
+    }
+  });
+
+  it('separates base refusals from the free finder and rejects any tool use on an unrelated request', () => {
+    for (const [mode, trainingTask] of [
+      ['site', 'base-off-topic'],
+      ['page', 'base-off-topic'],
+      ['ask', 'base-off-topic-ask']
+    ] as const) {
+      const t = trajectory('Test fixture', [], 'Test response');
+      t.meta = { ...t.meta, toolMode: mode, trainingTask, outcome: 'no-changes' };
+      const rubric = reviewPrompt(mode, 'task', trainingTask);
+      expect(rubric).toContain('website work');
+      expect(rubric).not.toContain('starting design only');
+      const used = trajectory('Test fixture', [{ calls: [{ name: 'read_project', args: {}, result: ok }] }]);
+      used.meta = t.meta;
+      expect(codedChecks(t)).toEqual([]);
+      expect(combineVerdict(used, keep, codedChecks(used)).final).toBe('rerun');
+      expect(reviewPrompt('welcome', 'task', trainingTask)).toContain('3 or 4 distinct');
+    }
+  });
+
   it('reports where each final card appeared in Welcome searches and earlier detail reads without crediting parallel calls', () => {
     const first = { themeId: 'one', kitId: 'studio' };
     const second = { themeId: 'two', kitId: 'studio' };
@@ -690,7 +1095,43 @@ describe("the judge's answer", () => {
     expect(judgeDigest(good)).not.toContain('Edits outside the scope');
   });
 
+  it('draws attention to actual component placements, new pages and shared links without guessing who requested them', () => {
+    const page = {
+      name: 'upsert_page_with_sections',
+      args: { slug: 'swim-levels' },
+      result: { ok: true, created: true, pageId: 'p', navigation: { header: 'added', footer: 'added' } }
+    };
+    const component = {
+      name: 'upsert_managed_component',
+      args: { name: 'Swim levels', placeOnPage: { pageId: 'p' } },
+      result: { ok: true, definitionId: 'proj.levels', placed: { pageId: 'p' } }
+    };
+    for (const request of ['Make a reusable level guide. I’ll put it on Home.', 'Make a level guide and put it on a new page.']) {
+      const run = trajectory(request, [
+        { calls: [page] },
+        { calls: [{ ...component, result: { ok: false } }] },
+        { calls: [{ ...component, args: { repair: true } }] }
+      ]);
+      const summary = judgeDigest(run)
+        .split('\n')
+        .find((line) => line.startsWith('Component scope:'));
+      expect(summary).toContain('page created [1]');
+      expect(summary).toContain('header link added [1]');
+      expect(summary).toContain('footer link added [1]');
+      expect(summary).toContain('component placed [3]');
+      expect(summary).not.toContain('[2]');
+    }
+    const alone = { ...component, args: { name: 'Swim levels' }, result: { ok: true, definitionId: 'proj.levels' } };
+    const reads = trajectory('Make a reusable level guide.', [{ calls: [alone] }, { calls: [{ ...page, result: { ok: false } }] }]);
+    expect(judgeDigest(reads)).not.toContain('Component scope:');
+    expect(judgeDigest(trajectory('Make a page.', [{ calls: [page] }]))).not.toContain('Component scope:');
+    expect(JUDGE_RUBRIC).toContain('author plans to place');
+    expect(JUDGE_RUBRIC).toContain('shared navigation');
+  });
+
   it('checks who wrote a claim and whether a starter default survived the last measured edit', () => {
+    expect(JUDGE_RUBRIC).toContain('earlier baseline');
+    expect(JUDGE_RUBRIC).toContain('literal colour');
     const run = trajectory('Replace the example note', [
       { calls: [{ name: 'read_page', args: {}, result: { ok: true, revision: 1, note: 'Starter' } }] },
       { calls: [{ name: 'apply_operations', args: {}, result: { ok: true, revision: 2 } }] },
@@ -958,6 +1399,17 @@ describe('judging an export', () => {
     for (const system of prompts) {
       expect(system).toContain('integers from 1 through 2');
       expect(system).toContain('Parallel calls');
+      expect(system).toContain('hasShop indicates sample storefront data');
+      expect(system).toContain('Shopify checkout after the author connects');
+      expect(system).toContain('Require evidence from the specific kit');
+      expect(system).toContain('inventory management');
+      expect(system).toContain('selected kit and style');
+      expect(system).toContain('topLevelComponents');
+      expect(system).toContain('colour roles');
+      expect(system).toContain('form delivery');
+      expect(system).toContain('exhaustive coverage');
+      expect(system).toContain('identify the requested feature or better match missed');
+      expect(system).not.toContain('<teacher_runbook>');
     }
   });
 
@@ -1202,6 +1654,98 @@ describe('judging an export', () => {
       expect(result.pending).toBe(recovered ? 0 : 1);
       expect(written).toHaveLength(recovered ? 1 : 0);
     }
+  });
+
+  it('resumes a cut off review at a larger limit for that evidence only, without passing along the draft', async () => {
+    const out = join(scratch(), 'opinions.jsonl');
+    const t = trajectory('Check the page', [], 'Done.', 'r_resume');
+    const stopped = new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: 'incomplete draft' } }] }));
+    const limits: number[] = [];
+    const run = async (sample: TrajectoryExample, stop: boolean) => {
+      const writer = await verdictWriter(out);
+      try {
+        return await judgeRuns([sample], [], {
+          ...writer,
+          endpoint: { ...endpoint, model: DEEPSEEK_FLASH_FIREWORKS },
+          concurrency: 1,
+          signal: new AbortController().signal,
+          log: () => undefined,
+          sleep: async () => undefined,
+          fetch: (async (_url, init) => {
+            const body = String(init?.body);
+            expect(body).not.toContain('incomplete draft');
+            limits.push(JSON.parse(body).max_tokens);
+            return stop && limits.length > 1 ? stopped.clone() : reply(KEEP);
+          }) as typeof fetch
+        });
+      } finally {
+        await writer.close();
+      }
+    };
+    expect(await run(t, true)).toMatchObject({ judged: 0, pending: 1 });
+    expect(limits).toEqual([16000, 16000, 24000]);
+    expect(await readExistingVerdicts(out)).toHaveLength(0);
+    expect(await run(t, false)).toMatchObject({ judged: 1, pending: 0 });
+    expect(limits).toEqual([16000, 16000, 24000, 32000]);
+    await run(trajectory('Different request', [], 'Done.', 'r_resume'), false);
+    expect(limits.slice(4)).toEqual([16000, 16000]);
+  });
+
+  it('reserves room to verify the kit claims even for a short Welcome review', async () => {
+    const t = trajectory('Choose a design', [{ calls: [{ name: 'search_designs', args: {}, result: { ok: true, designs: [] } }] }]);
+    t.meta.toolMode = 'welcome';
+    const limits: number[] = [];
+    const result = await judgeRuns([t], [], {
+      endpoint: { ...endpoint, model: DEEPSEEK_FLASH_FIREWORKS },
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      sleep: async () => undefined,
+      log: () => undefined,
+      fetch: (async (_url, init) => {
+        limits.push(JSON.parse(String(init?.body)).max_tokens);
+        if (limits.length !== 2) return reply(KEEP);
+        return new Response(
+          JSON.stringify({
+            choices: [{ finish_reason: 'length', message: { content: KEEP } }],
+            usage: { prompt_tokens: 8000, completion_tokens: 24000 }
+          })
+        );
+      }) as typeof fetch
+    });
+    expect(limits).toEqual([16000, 24000, 32000]);
+    expect(result).toMatchObject({ judged: 1, pending: 0 });
+  });
+
+  it('allows long evidence reviews room to finish while still leaving a second cutoff pending', async () => {
+    const t = trajectory('Check the page.', [
+      { calls: [{ name: 'read_page', args: { pageId: 'home' }, result: { ...ok, body: 'a'.repeat(61_000) } }] }
+    ]);
+    const limits: number[] = [];
+    const charges: string[] = [];
+    const result = await judgeRuns([t], [], {
+      endpoint: { ...endpoint, model: DEEPSEEK_FLASH_FIREWORKS },
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => {
+        throw new Error('A cutoff cannot yield a verdict.');
+      },
+      sleep: async () => undefined,
+      log: () => undefined,
+      onCharge: (_u, _m, k) => charges.push(k),
+      fetch: (async (_url, init) => {
+        const limit = JSON.parse(String(init?.body)).max_tokens;
+        limits.push(limit);
+        if (limits.length === 1) return reply(KEEP);
+        // A parseable answer without a finish reason can still have hit the new ceiling.
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: KEEP } }], usage: { prompt_tokens: 21000, completion_tokens: limit } })
+        );
+      }) as typeof fetch
+    });
+    expect(limits).toEqual([24000, 24000, 32000]);
+    expect(charges).toEqual(['task', 'evidence', 'evidence']);
+    expect(result).toMatchObject({ judged: 0, pending: 1 });
   });
 
   it('reports the affected review and bounded retry on a service outage without disclosing the response', async () => {

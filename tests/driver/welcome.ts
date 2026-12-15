@@ -77,19 +77,19 @@ export async function driveWelcome(page: Page, text: string, timeoutMs: number, 
           throw new Error(e.type === 'failed' ? e.error.message : 'Welcome stopped without an answer.');
         if (e.type === 'answer') {
           const { recommendations, model, brief } = e.message;
-          if (recommendations.length) {
-            // A correct response must produce the same cards in the UI, in the model's order.
-            const cards = page.locator('.welcome-finder .finder-rec[data-design]');
-            await cards.nth(recommendations.length - 1).waitFor({ state: 'attached', timeout: 10_000 });
-            const visible = await Promise.all(
-              (await cards.all()).map(async (card) => ({
-                id: await card.getAttribute('data-design'),
-                name: (await card.locator('.design-name strong').textContent({ timeout: 10_000 }))?.trim()
-              }))
-            );
-            if (!matchWelcomeCards(recommendations, visible))
-              throw new Error('The Welcome cards differ from the recorded recommendation order.');
-          }
+          // The answer event can precede the React commit. Also check the empty set once
+          // a refusal or clarification has actually appeared on the Welcome screen.
+          await page.locator('.welcome-finder .finder-turn-foot').waitFor({ state: 'attached', timeout: 10_000 });
+          const cards = page.locator('.welcome-finder .finder-rec[data-design]');
+          if (recommendations.length) await cards.nth(recommendations.length - 1).waitFor({ state: 'attached', timeout: 10_000 });
+          const visible = await Promise.all(
+            (await cards.all()).map(async (card) => ({
+              id: await card.getAttribute('data-design'),
+              name: (await card.locator('.design-name strong').textContent({ timeout: 10_000 }))?.trim()
+            }))
+          );
+          if (!matchWelcomeCards(recommendations, visible))
+            throw new Error('The Welcome cards differ from the recorded recommendation order.');
           return {
             steps,
             status: e.incomplete ? ('partial' as const) : ('no-changes' as const),

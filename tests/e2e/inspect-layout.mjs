@@ -283,11 +283,20 @@ try {
   const long = 'Supercalifragilisticexpialidociousantidisestablishmentarianismfloccinaucinihilipilification';
   await apply(
     [
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', singularName: 'Post', route: '/journal/' },
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        kind: 'editorial',
+        singularName: 'Post',
+        route: '/journal/',
+        taxonomies: { categories: { label: 'Categories', terms: { colour: { label: 'Colour' } } }, tags: { label: 'Tags', terms: {} } }
+      },
       {
         type: 'entry.create',
         collectionId: 'journal',
         entryId: 'en_short',
+        terms: { categories: ['colour'] },
         title: 'Short',
         slug: 'short',
         publishedAt: '2026-01-02',
@@ -297,6 +306,14 @@ try {
     ],
     'Add a journal'
   );
+  const archivePath = '/journal/category/colour/';
+  const archive = await withTimeout(
+    win.evaluate((route) => window.builderTest.inspectLayout(route, 390), archivePath),
+    90000,
+    'Journal category inspection'
+  );
+  assert.ok(archive && !archive.error, `the category archive was measured: ${JSON.stringify(archive)}`);
+  assert.equal(archive.path, archivePath);
   const template = { kind: 'template', id: 'journal' };
   const [{ nodeId: band }] = await apply([{ type: 'node.insert', owner: template, primitive: 'container' }], 'Insert band');
   // The entry's own title, on one line: past the edge of a phone for the long one alone.

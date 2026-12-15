@@ -23,6 +23,7 @@ type Result = {
   errors: Shown[];
   warnings: Shown[];
   omittedWarnings?: number;
+  warningCountsByCode?: Record<string, number>;
   omittedErrors?: number;
   componentWarnings?: Array<{ definitionId: string; nodeId?: string }>;
   omittedComponentWarnings?: number;
@@ -123,6 +124,37 @@ describe('validate_project schema profile (#756)', () => {
     const { ok, content } = await validate({ pages: ['/vcontact/'] });
     expect(ok).toBe(false);
     expect(content.error?.code).toBe('INVALID_ARGUMENT');
+  });
+
+  it('counts codes over the whole selected warning list, including warnings beyond the first page', async () => {
+    const page = { kind: 'page' as const, id: pid('blog') };
+    const { validate } = fixture({
+      pages: ['blog', 'vcontact'],
+      diagnostics: [
+        ...Array.from({ length: 22 }, () => warn('IMAGE_UNFILLED', 'Choose a picture.', page)),
+        warn('SAMPLE_STARTER_COPY', 'Replace the sample.', page),
+        warn('SAMPLE_DEFAULT', 'Replace the default.', page),
+        warn('OTHER', 'Elsewhere.', { kind: 'page', id: pid('vcontact') }),
+        { severity: 'error', code: 'ERROR', message: 'Broken.', owner: page }
+      ]
+    });
+    for (const offset of [0, 20]) {
+      const { content } = await validate({ pageIds: ['/blog/'], list: 'warnings', offset });
+      expect(content.warningCountsByCode).toEqual({ IMAGE_UNFILLED: 22, SAMPLE_STARTER_COPY: 1, SAMPLE_DEFAULT: 1 });
+      expect(content.warnings).toHaveLength(offset ? 4 : 20);
+      expect(content.outsideNarrowing).toMatchObject({ warnings: 1 });
+      expect(content.errors).toHaveLength(1);
+    }
+    expect((await validate({ pageIds: ['/vcontact/'] })).content.warningCountsByCode).toBeUndefined();
+  });
+
+  it('leaves out a breakdown that would not fit without shortening the warning list', async () => {
+    const { validate } = fixture({ diagnostics: Array.from({ length: 1400 }, (_, i) => warn('ONE_OFF_CODE_' + i, 'Warning')) });
+    const { content } = await validate();
+    expect(content.warningCountsByCode).toBeUndefined();
+    expect(content.warnings).toHaveLength(20);
+    expect(content.nextOffset).toEqual([{ list: 'warnings', offset: 20 }]);
+    expect(JSON.stringify(content).length).toBeLessThanOrEqual(24000);
   });
 
   it('says how many warnings a long list leaves out, and how to see them', async () => {
@@ -410,6 +442,25 @@ describe('validate_project preview profile (#756)', () => {
   };
   const alt = { kind: 'missing-alt', message: 'No alt.' };
 
+  it('distinguishes current schema diagnostics from phone measurements and counts errors elsewhere', async () => {
+    const request = { pageIds: ['pg_vcontact'] };
+    const { validate, calls } = fixture({
+      pages: ['vcontact'],
+      diagnostics: [
+        warn('IMG_ALT', 'Missing alt.', { kind: 'page', id: 'pg_vcontact' }, 'n1'),
+        { severity: 'error', code: 'X', message: 'Broken.', owner: { kind: 'shell', id: 'header' } }
+      ]
+    });
+    const schema = (await validate({ profile: 'schema', ...request })).content;
+    const preview = (await validate({ profile: 'preview', ...request })).content;
+    expect(preview).toMatchObject({ revision: 7, errors: [], outsideNarrowing: { errors: 1 } });
+    expect(preview.warnings).toEqual(schema.warnings);
+    expect(preview.warnings).toHaveLength(1);
+    expect(preview.outsideNarrowing).toEqual(schema.outsideNarrowing);
+    expect(preview.preview).toMatchObject({ coverage: expect.stringMatching(/schema.*outsideNarrowing.*geometry.*contrast/) });
+    expect(calls.compile).toBe(0);
+  });
+
   it('measures the pages the run changed at phone width, with revision, runtime errors and geometry', async () => {
     const { validate, calls } = fixture({
       pages: ['vcontact', 'about'],
@@ -532,6 +583,140 @@ describe('validate_project preview profile (#756)', () => {
     const { validate, calls } = fixture({ changed: ['/team/hannah-wells/', '/team/gone/'], prepare });
     expect((await validate({ profile: 'preview' })).ok).toBe(true);
     expect(calls.inspected).toEqual([['/team/hannah-wells/', 390]]);
+  });
+
+  function collectionFixture() {
+    return fixture({
+      pages: ['vcontact'],
+      changed: ['/people/'],
+      diagnostics: [
+        warn('INDEX', 'Index layout', { kind: 'archive', id: 'people' }),
+        warn('ENTRY', 'Entry layout', { kind: 'template', id: 'people' }),
+        warn('OTHER', 'Other entry layout', { kind: 'template', id: 'elsewhere' }),
+        warn('RECORD', 'Entry itself', { kind: 'entry', id: 'en_published' }),
+        warn('DRAFT', 'Unpublished entry', { kind: 'entry', id: 'en_draft' }),
+        warn('COLLECTION', 'Index address', { kind: 'collection', id: 'people' }),
+        { ...warn('ROUTE', 'Entry address'), entryId: 'en_published' },
+        { ...warn('SHARED', 'Shared layout', { kind: 'template', id: 'people' }), entryId: 'en_another' }
+      ],
+      prepare(s) {
+        s.collections = applyOperations(s, [
+          {
+            type: 'collection.create',
+            collectionId: 'people',
+            name: 'People',
+            kind: 'structured',
+            hasBody: false,
+            route: '/people/',
+            pages: { detail: true, archive: true }
+          },
+          ...['published', 'draft'].map((slug) => ({
+            type: 'entry.create',
+            collectionId: 'people',
+            entryId: 'en_' + slug,
+            title: slug,
+            slug,
+            publishedAt: '2026-01-02',
+            draft: slug === 'draft'
+          }))
+        ] as EditOperation[]).state.collections;
+      }
+    });
+  }
+
+  it('can preview the same category archive the project profile lists', async () => {
+    const { validate, calls } = fixture({
+      prepare(state) {
+        state.collections = createStarterState('journal', 'Test', false).collections;
+      }
+    });
+    const route = '/journal/category/colour/';
+    expect((await validate({ profile: 'project' })).content.routes).toContainEqual(expect.objectContaining({ route, kind: 'archive' }));
+    const result = await validate({ profile: 'preview', pageIds: [route] });
+    expect(result.ok).toBe(true);
+    expect(calls.inspected).toEqual([[route, 390]]);
+    expect((await validate({ profile: 'preview', pageIds: ['/journal/category/missing/'] })).ok).toBe(false);
+    expect((await validate({ profile: 'schema', pageIds: [route] })).ok).toBe(false);
+    expect(calls.inspected).toHaveLength(1);
+  });
+
+  it('measures named public index and entry routes like inspect_layout and reports their own layout diagnostics', async () => {
+    const { validate, calls } = collectionFixture();
+    const { ok, content } = await validate({
+      profile: 'preview',
+      pageIds: ['/people', '/people/', '/people/published', '/vcontact/']
+    });
+    expect(ok).toBe(true);
+    expect(content.narrowedTo?.pageIds).toEqual(['/people/', '/people/published/', 'pg_vcontact']);
+    expect(calls.inspected).toEqual([
+      ['pg_vcontact', 390],
+      ['/people/', 390],
+      ['/people/published/', 390]
+    ]);
+    expect(content.warnings.map((d) => d.code)).toEqual(['INDEX', 'ENTRY', 'RECORD', 'COLLECTION', 'ROUTE', 'SHARED']);
+    expect(content.warnings.at(-1)).toMatchObject({ code: 'SHARED', entryId: 'en_another' });
+    expect(content.outsideNarrowing?.warnings).toBe(2);
+    expect((await validate({ profile: 'preview' })).content.warnings.map((d) => d.code)).toEqual(['INDEX', 'COLLECTION']);
+    expect((await validate({ profile: 'preview', pageIds: ['/people/published/'] })).content.warnings.map((d) => d.code)).toEqual([
+      'ENTRY',
+      'RECORD',
+      'ROUTE',
+      'SHARED'
+    ]);
+  });
+
+  it('measures elements and components placed only in a collection layout on public routes', async () => {
+    const { s, calls, validate } = collectionFixture();
+    const def = projectDesign(s, {
+      componentId: 'project.person',
+      name: 'Person',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('person', 'section', { name: 'Person' }, [b.text('bio', 'p', 'Bio')])
+    });
+    const placement = makeInstance(def, {});
+    const layout = s.collections.people.settings;
+    layout.archiveTemplate = { rootIds: [placement.id], nodes: { [placement.id]: placement } };
+    layout.template = {
+      rootIds: ['n_person'],
+      nodes: { n_person: { id: 'n_person', kind: 'element', tag: 'section', children: [] } }
+    };
+    expect((await validate({ profile: 'preview', componentIds: [def.id] })).ok).toBe(true);
+    expect((await validate({ profile: 'preview', nodeIds: ['n_person'] })).ok).toBe(true);
+    expect(calls.inspected).toEqual([
+      ['/people/', 390],
+      ['/people/published/', 390]
+    ]);
+    expect(calls.focus[0]).toContain(placement.id);
+    expect(calls.focus[1]).toContain('n_person');
+    s.collections.people.entries.en_published.draft = true;
+    expect((await validate({ profile: 'preview', nodeIds: ['n_person'] })).ok).toBe(false);
+    expect(calls.inspected).toHaveLength(2);
+  });
+
+  it('keeps a shadowed draft ID separate from the public index at its address', async () => {
+    const { s, validate, calls } = collectionFixture();
+    s.pages.pg_vcontact.route = '/people/';
+    s.pages.pg_vcontact.draft = true;
+    expect((await validate({ profile: 'preview', pageIds: ['/people/'] })).ok).toBe(true);
+    expect(calls.inspected).toEqual([['/people/', 390]]);
+    expect((await validate({ profile: 'schema', pageIds: ['/people/'] })).ok).toBe(false);
+    expect((await validate({ profile: 'schema', pageIds: ['pg_vcontact'] })).content.narrowedTo?.pageIds).toEqual(['pg_vcontact']);
+  });
+
+  it('still refuses drafts, unknown routes and collection routes outside preview before measuring anything', async () => {
+    const { validate, calls } = collectionFixture();
+    for (const ref of ['/people/draft/', '/people/unknown/', 'people']) {
+      const result = await validate({ profile: 'preview', pageIds: ['/people/', ref] });
+      expect(result.ok).toBe(false);
+      expect(result.content.error?.code).toBe('INVALID_ARGUMENT');
+    }
+    for (const profile of ['schema', 'component', 'project']) {
+      const result = await validate({ profile, pageIds: ['/people/'] });
+      expect(result.ok).toBe(false);
+      expect(result.content.error?.message).toContain('collection route');
+    }
+    expect(calls.inspected).toEqual([]);
   });
 
   it('measures at most three pages a call, and continues with the same selection', async () => {

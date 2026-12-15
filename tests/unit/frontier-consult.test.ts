@@ -166,6 +166,7 @@ describe('consult_frontier in a teacher run (frontier-consult.ts)', () => {
     expect(outcome?.status).not.toBe('failed');
     expect(names(requests[0])).toContain('consult_frontier');
     expect(requests[0].system).toContain(CONSULT_GUIDANCE.high);
+    expect(requests[0].system).not.toContain('collection index or entry template alone');
     expect(requests[0].system).toContain('A list of required sections still leaves the visual design open');
     expect(requests[0].system).toMatch(/prefer.*already in use.*placement/i);
     expect(requests[0].system).toMatch(/tokens.*page.*project.*definition/i);
@@ -409,7 +410,11 @@ describe('consult_frontier in a teacher run (frontier-consult.ts)', () => {
     const records = lines(dir);
     expect(records[0]).toMatchObject({ frontierAccess: true, frontierLevel: 'low' });
     const turn = records.find((r) => r.type === 'request' && r.call === 'turn')!;
-    for (const system of [requests[0].system, turn.student.system]) expect(system).toMatch(NEW_COMPONENT_FLOW);
+    for (const system of [requests[0].system, turn.student.system]) {
+      expect(system).toMatch(NEW_COMPONENT_FLOW);
+      expect(system).toContain('collection index or entry template alone');
+      expect(system).toContain('both collection layouts together');
+    }
     const { trajectories, examples } = exportTeacher([recording(dir)]);
     expect(trajectories[0].meta).toMatchObject({ frontierAccess: true, frontierLevel: 'low' });
     expect(new Set(examples.map((e) => e.meta.frontierLevel))).toEqual(new Set(['low']));

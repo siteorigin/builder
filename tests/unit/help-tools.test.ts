@@ -422,6 +422,17 @@ describe('the Help tools’ arguments', () => {
     expect(await editor.read({ section: '', topic: 'blog' })).toMatchObject({ ok: true });
   });
 
+  it.each([false, true])('distinguishes a scoped draft assignment from a live editing role (short = %s)', (short) => {
+    const answer = builderHelp(state, 'sharing', short);
+    expect(answer).toMatch(/replace.+existing.+asset library/);
+    expect(answer).toContain('empty slots');
+    expect(answer).toContain('Contributor links…');
+    expect(answer).toContain('What they can write');
+    expect(answer).toMatch(/drafts for review/);
+    expect(answer).toMatch(/live roles apply to the whole project/i);
+    expect(answer).toMatch(/only the host can edit published entries/i);
+  });
+
   it('keep every project topic, answered from the project as it is then, whatever Help finds', async () => {
     let now = state;
     const { search, read } = lookupOf({ ...ten(), search: async () => [] }, { topics: builderHelpTopics(() => now) });

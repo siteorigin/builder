@@ -23,11 +23,21 @@ const { archiveFolder, archiveWriterFiles, trainingStorage, inTrainingFolder } =
 const { refusedTeachingRequest, teachingStop } = await import('@shared/teacher-limits');
 const { localKeyProblem } = await import('@shared/local');
 const { DEFAULT_TEACHER_MODE, readTeacherEndpoint } = await import('@shared/teacher-endpoints');
+const { isWelcomeTask } = await import('@shared/welcome-tasks');
 const { isWelcomeFixture, parseBatchTasks, previousRequests, requestWriter } = await import('./learning/batch.ts');
 const { openReasoning, reportedThinkingTokens, hitReplyLimit } = await import('@agent/open-reasoning');
 const { hostCharge, usageSummary, ReasoningCounts } = await import('./learning/usage.ts');
-const { FIXTURE_BRIEFS, SITUATIONS, SITUATION_NAMES, WRITER_SYSTEM, isSituation, readWriterReply, writerPrompt } =
-  await import('./learning/situations.ts');
+const {
+  FIXTURE_BRIEFS,
+  SITUATIONS,
+  SITUATION_NAMES,
+  writerSystem,
+  isAskSituation,
+  isSituation,
+  readWriterReply,
+  writerFixtureProblem,
+  writerPrompt
+} = await import('./learning/situations.ts');
 
 const { values: opts } = parseArgs({
   options: {
@@ -48,8 +58,12 @@ const asked = (opts.situations ?? '')
 if (!asked.length || !asked.every(isSituation) || new Set(asked).size !== asked.length)
   throw new Error(`--situations is a comma-separated list, each named once, of: ${SITUATION_NAMES.join(', ')}.`);
 const names = asked as SituationName[];
-if (names.some((n) => (n === 'theme-discovery') !== isWelcomeFixture(opts.fixture)))
-  throw new Error('Use --fixture welcome or welcome-sample with --situations theme-discovery alone. Other work needs a project fixture.');
+if (names.some((n) => isWelcomeTask(n) !== isWelcomeFixture(opts.fixture)))
+  throw new Error('Use --fixture welcome or welcome-sample for Welcome situations. Other work needs a project fixture.');
+for (const name of names) {
+  const problem = writerFixtureProblem(name, opts.fixture);
+  if (problem) throw new Error(problem);
+}
 const count = Number(opts.count);
 if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('--count is a whole number from 1 to 20.');
 if (!Object.hasOwn(FIXTURE_BRIEFS, opts.fixture)) throw new Error(`--fixture is one of ${Object.keys(FIXTURE_BRIEFS).join(', ')}.`);
@@ -84,7 +98,9 @@ const env = {
   SITEORIGIN_TEACHER_API_KEY: undefined
 };
 for (const s of names)
-  console.log(`${s}: ${count} request(s), taught ${SITUATIONS[s].mode}, consults at ${SITUATIONS[s].consultsAt ?? 'no budget'}`);
+  console.log(
+    `${s}: ${count} request(s)${isAskSituation(s) ? ' in Ask mode' : ''}, taught ${SITUATIONS[s].mode}, consults at ${SITUATIONS[s].consultsAt ?? 'no budget'}`
+  );
 console.log(`${selected.model} (${selected.host}) writes them.`);
 if (opts.archive !== undefined)
   console.log(`Copy and verify the writer file and private traces in ${await archiveFolder(trainingRoot, opts.archive)}.`);
@@ -117,7 +133,7 @@ async function ask(
       body: JSON.stringify({
         model: writer.model,
         messages: [
-          { role: 'system', content: WRITER_SYSTEM },
+          { role: 'system', content: writerSystem(situation) },
           { role: 'user', content: writerPrompt(situation, opts.fixture, want, avoid) }
         ],
         max_tokens: WRITER_LIMIT
@@ -187,7 +203,7 @@ for (const situation of names) {
       mode: SITUATIONS[situation].mode,
       fixture: opts.fixture,
       // A question changes nothing: it is asked in Ask mode.
-      ...(situation === 'question' ? { ask: true as const } : {})
+      ...(isAskSituation(situation) ? { ask: true as const } : {})
     })
   );
   console.log(`${situation}: ${requests.length} written.`);

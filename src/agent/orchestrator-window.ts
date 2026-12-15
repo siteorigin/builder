@@ -5,6 +5,8 @@ import { attachedFileChars } from './attached-files';
 import { type BudgetResult, MIN_OUTPUT_TOKENS, applyContextBudget, estimateRequestTokens } from './budget';
 import { pageGlance } from './context';
 import { teacherNote, teacherTools, withTeacherNote } from './teacher';
+import { repeatedProjectReads, repeatedStyleEdits } from './teacher-runbook';
+import { LIMITS } from './orchestrator-shared';
 import { TOOL_GROUPS, offeredGroups } from './tool-groups';
 import { MUTATING_TOOLS, type RunTools, decodedArguments } from './tools';
 import type { ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
@@ -339,7 +341,16 @@ export function addressStep(attempt: RunAttempt, step: FittedStep): SentStep {
     ? {
         system: withTeacherNote(
           systemSplit(readState(attempt), attempt.current, destination, constrainedJson, attempt.briefShown, mentioned, false),
-          run.teacherNote
+          run.teacherNote,
+          teacher === 'siteorigin' && run.teacherRunbook
+            ? {
+                mode: attempt.ask ? 'ask' : 'edit',
+                tools: sentTools,
+                nearLimit: attempt.turns >= LIMITS.modelTurns * 0.8 || attempt.toolCalls >= LIMITS.toolCalls * 0.8,
+                repeatedRead: !attempt.ask && repeatedProjectReads(attempt.items) >= 2,
+                repeatedStyle: !attempt.ask && repeatedStyleEdits(attempt.items)
+              }
+            : undefined
         ),
         note: teacherNote(
           teacher,

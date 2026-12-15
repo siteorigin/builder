@@ -45,6 +45,9 @@ export function consultInstructions(level: FrontierLevel): string {
     CONSULT_GUIDANCE[level] +
     ' ' +
     SHORT_ADVICE +
+    (level === 'low'
+      ? ' A section, linked-page plan, collection index or entry template alone does not qualify. Even both collection layouts together require high access.'
+      : '') +
     ' A list of required sections still leaves the visual design open unless the author specifies it. Ask about the layout before assembling a whole page, even with existing components.' +
     ' At either budget, a style reference or choice of layouts still leaves design decisions open. For a new reusable component with design work, compare similar components first. Prefer customized ones already in use. Read their structure by placement. Call consult_frontier for the initial design before you build with upsert_managed_component. Send tokens, the page with overrides and the project component definition. Then inspect phone and desktop and refine locally.'
   );

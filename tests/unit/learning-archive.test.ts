@@ -69,7 +69,7 @@ describe('private storage for batches and author requests', () => {
 });
 
 describe('archiving a finalized teacher collection', () => {
-  it('copies every file byte for byte except the active lock and refuses to overwrite it later', async () => {
+  it('copies every training file byte for byte except the active lock and refuses to overwrite it later', async () => {
     const { root, source } = setup();
     const dest = await archiveFolder(root, 'pilot');
     expect(existsSync(root)).toBe(false);
@@ -87,6 +87,33 @@ describe('archiving a finalized teacher collection', () => {
     }
     expect(readFileSync(join(source, 'collection.lock'), 'utf8')).toBe('111\n');
     await expect(archiveCollection(source, root, 'pilot')).rejects.toThrow(/already/);
+  });
+
+  it('leaves Finder metadata untouched without confusing it with a running session or training data', async () => {
+    const { root, source } = setup();
+    for (const folder of ['', 'work', 'judged', 'recordings']) writeFileSync(join(source, folder, '.DS_Store'), 'Finder');
+    writeFileSync(join(source, 'recordings', '.real.jsonl'), 'real');
+    const dest = await archiveCollection(source, root, 'pilot');
+    for (const folder of ['', 'work', 'judged', 'recordings']) {
+      expect(readFileSync(join(source, folder, '.DS_Store'), 'utf8')).toBe('Finder');
+      expect(existsSync(join(dest, 'collection', folder, '.DS_Store'))).toBe(false);
+    }
+    const sums = readFileSync(join(dest, 'collection.sha256'), 'utf8');
+    expect(sums).not.toContain('.DS_Store');
+    expect(sums).toContain('collection/recordings/.real.jsonl');
+  });
+
+  it('still stops for other hidden files, directories and links in the work folder', async () => {
+    const { root, source } = setup();
+    const marker = join(source, 'work', '.DS_Store');
+    mkdirSync(marker);
+    await expect(archiveCollection(source, root, 'pilot')).rejects.toThrow(/not empty/);
+    rmSync(marker, { recursive: true });
+    symlinkSync(join(source, 'judged'), marker, 'junction');
+    await expect(archiveCollection(source, root, 'pilot')).rejects.toThrow(/not empty/);
+    rmSync(marker);
+    writeFileSync(join(source, 'work', '.session'), 'working');
+    await expect(archiveCollection(source, root, 'pilot')).rejects.toThrow(/not empty/);
   });
 
   it('keeps the verified archive independent if a working collection receives another attempt', async () => {

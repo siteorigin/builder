@@ -49,6 +49,27 @@ describe('paid teaching', () => {
     expect(charge('teacher', 'gpt-6.3-astra', usage).estimatedUsd).toBeNull();
   });
 
+  it('uses the serverless price of the 1214 release for each token class across the writer, teacher and reviews', () => {
+    const million = 1_000_000;
+    const input = hostCharge('writer', DEEPSEEK_FLASH_FIREWORKS, { prompt_tokens: million, completion_tokens: 0 });
+    const cached = hostCharge('judge', DEEPSEEK_FLASH_FIREWORKS, {
+      prompt_tokens: million,
+      prompt_tokens_details: { cached_tokens: million },
+      completion_tokens: 0
+    });
+    const generated = charge('teacher', DEEPSEEK_FLASH_FIREWORKS, { inputTokens: million, outputTokens: million });
+    expect(input.estimatedUsd).toBe(0.15);
+    expect(cached.estimatedUsd).toBe(0.003);
+    expect(generated.estimatedUsd).toBe(0.75);
+    const charges = [input, cached, generated];
+    expect(usageSummary(charges).estimatedUsd).toBe(0.903);
+    expect(pauseForSpend(charges, 0.904)).toBeUndefined();
+    expect(pauseForSpend(charges, 0.903)).toMatch(/command/);
+    expect(
+      pauseForSpend(charges, undefined, { limit: 1, previous: { estimatedUsd: 0.097, unpriced: 0, verdictsWithoutUsage: 0 } })
+    ).toMatch(/collection/);
+  });
+
   it('counts cached inputs once, and pauses after the attempt or judge reply that reaches the estimate', () => {
     const fast = charge('teacher', DEEPSEEK_FLASH_FIREWORKS, { inputTokens: 2000, cachedInputTokens: 1000, outputTokens: 500 });
     const judge = hostCharge('judge', KIMI_FIREWORKS, {
@@ -56,11 +77,11 @@ describe('paid teaching', () => {
       prompt_tokens_details: { cached_tokens: 1000 },
       completion_tokens: 200
     });
-    expect(fast.estimatedUsd).toBe(0.000906);
+    expect(fast.estimatedUsd).toBe(0.000453);
     expect(judge.estimatedUsd).toBe(0.0032);
     const charges = [fast, judge, judge];
     expect(usageSummary(charges)).toMatchObject({
-      estimatedUsd: 0.007306,
+      estimatedUsd: 0.006853,
       unpriced: 0,
       byModel: [
         { calls: 1, role: 'teacher' },
@@ -68,8 +89,9 @@ describe('paid teaching', () => {
       ]
     });
     expect(pauseForSpend(charges, 0.01)).toBeUndefined();
-    expect(pauseForSpend(charges, 0.007306)).toContain('threshold');
-    expect(pauseForSpend(charges, 0.007)).toContain('threshold');
+    expect(pauseForSpend(charges, 0.006853)).toContain('threshold');
+    expect(pauseForSpend(charges, 0.007)).toBeUndefined();
+    expect(pauseForSpend(charges, 0.0068)).toContain('threshold');
   });
 
   it('does not guess another model’s price or assume a missing count is free', () => {

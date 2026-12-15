@@ -141,6 +141,57 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(req.tools.find((t) => t.name === 'apply_operations')!.description).not.toMatch(/only way/);
   });
 
+  it('shows how to read saved styles without treating them as a content field', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const page = state.pages[state.site.homePageId];
+    const id = 'n_styles';
+    const styles = { base: { layout: 'grid' as const, columns: 3 } };
+    page.nodes[id] = { id, kind: 'element', tag: 'section', children: [], styles };
+    page.rootIds.push(id);
+    const inspect = (args: object) =>
+      executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId: id, ...args }), host, 'read');
+    const wrong = await inspect({ prop: 'styles', field: 'base' });
+    expect(wrong.ok).toBe(false);
+    expect(wrong.content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/owner and nodeId alone.*node\.styles/) }
+    });
+    expect((await inspect({})).content).toMatchObject({ node: { id, styles } });
+    const placement = await inspect({ nodeId: page.rootIds[0], prop: 'styles' });
+    expect(placement.content).toMatchObject({ error: { message: expect.stringContaining('owner and nodeId alone') } });
+    const section = page.nodes[page.rootIds[0]];
+    if (section.kind !== 'instance') throw new Error('Expected the first section to be a placement.');
+    const def = state.components[section.definitionId];
+    state.components[def.id] = {
+      ...def,
+      properties: { ...def.properties, styles: { type: 'string', label: 'Styles', default: 'A real field' } }
+    };
+    expect((await inspect({ nodeId: section.id, prop: 'styles' })).content).toMatchObject({ text: 'A real field' });
+  });
+
+  it('keeps list fields separate from node IDs and part IDs when a placement is inspected', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const page = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const team = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.team.grid');
+    if (team?.kind !== 'instance') throw new Error('Expected the team placement.');
+    const [{ id: itemId }] = team.props.people as { id: string }[];
+    const inspect = (args: object) =>
+      executeTool('inspect_element', JSON.stringify({ owner: { kind: 'page', id: page.id }, nodeId: team.id, ...args }), host, 'read');
+    const dotted = await inspect({ prop: 'people.role', itemId });
+    expect(dotted.ok).toBe(false);
+    expect(dotted.content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/prop "people".*itemId.*field "role"/) }
+    });
+    expect((await inspect({ prop: 'people', itemId, field: 'role' })).ok).toBe(true);
+    const absent = await inspect({ prop: 'people.unknown', itemId });
+    expect(absent.ok).toBe(false);
+    expect(JSON.stringify(absent.content)).not.toContain('use prop');
+    const invented = await inspect({ nodeId: team.id + ':people.role:' + itemId });
+    expect(invented.ok).toBe(false);
+    expect(invented.content).toMatchObject({ error: { message: expect.stringMatching(/placement.*itemId.*partId/) } });
+  });
+
   it('redirects inspection of a theme code definition to the placement and its real style targets', async () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
@@ -170,6 +221,22 @@ describe('agent instructions match the tool definitions (#815)', () => {
       expect(description).toMatch(/structure.*one component at a time/i);
       expect(description).toMatch(/project.*definitionId.*theme.*componentId/i);
       expect(description).toMatch(/placement.*node ID/i);
+      expect(description).toMatch(/section, offset (?:or|and) placement.*structure: true/i);
+    }
+  });
+
+  it('requires a design read for section, placement and continuation offsets instead of silently repeating the contract', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
+    const read = (args: object) =>
+      executeTool('read_component', JSON.stringify({ componentId: 'features.grid', ...args }), host, 'c_section');
+    expect((await read({})).ok).toBe(true);
+    for (const args of [{ offset: 200 }, { offset: 0, structure: false }, { section: 'css' }, { placement: 'n_grid' }]) {
+      const answer = await read(args);
+      expect(answer.content).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/structure: true/) }
+      });
     }
   });
 

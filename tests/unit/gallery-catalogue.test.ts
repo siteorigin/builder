@@ -106,6 +106,10 @@ describe('the gallery catalogue fixture', () => {
     const kits = newest.flatMap(({ entry, release }) => release.offers.siteKits.map((k) => ({ entry, release, kit: k })));
     expect(kits.length).toBe(GALLERY_CATALOGUE_KITS);
     expect(kits.length).toBeGreaterThanOrEqual(30);
+    // The signed inventory distinguishes sample store data from a shop audience alone.
+    const shops = kits.filter(({ kit }) => kit.siteTypes.includes('shop'));
+    expect(shops.find(({ kit }) => kit.id === 'boutique')?.kit.hasShop).toBe(true);
+    expect(shops.some(({ kit }) => kit.id === 'bookshop' && !kit.hasShop)).toBe(true);
 
     // Some of each discovery detail, and some without.
     const debut = (k: (typeof kits)[number]) => k.entry.kitDebuts?.find((d) => d.kit === k.kit.id)?.firstPublishedAt;

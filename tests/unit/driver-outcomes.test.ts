@@ -383,6 +383,44 @@ describe('the project on disk', () => {
     });
   });
 
+  it('lists the saved images on a teacher page by property and list position, without including the rest of each item', async () => {
+    const dir = project();
+    const shot = { assetId: 'oak', alt: 'Oak chair', note: 'private field' };
+    const items = [
+      { id: 'a', photo: { assetId: 'room', alt: '', decorative: true }, caption: 'Our room', email: 'private field' },
+      { id: 'b', photo: shot },
+      { id: 'empty', photo: { assetId: null, alt: '' } },
+      { id: 'video', clip: { assetId: 'video' } }
+    ];
+    const save = () =>
+      write(dir, 'siteorigin/pages/work.json', {
+        id: 'work',
+        route: '/work/',
+        rootIds: ['gallery'],
+        seo: { title: 'Portfolio', description: 'What we do', noindex: true, canonical: 'private field' },
+        nodes: { gallery: { definitionId: 'photos', locked: true, props: { cover: shot, items } } }
+      });
+    save();
+    const saved = async () => (await readProjectDocs(dir, { sections: true })).pages.find((p) => p.id === 'work')!;
+    const page = await saved();
+    expect(page.seo).toEqual({ title: 'Portfolio', description: 'What we do', noindex: true });
+    expect(page.sections![0].locked).toBe(true);
+    expect(page.sections![0].pictures).toEqual([
+      { prop: 'cover', assetId: 'oak', alt: 'Oak chair' },
+      { prop: 'items', index: 0, itemId: 'a', field: 'photo', assetId: 'room', alt: '', decorative: true, caption: 'Our room' },
+      { prop: 'items', index: 1, itemId: 'b', field: 'photo', assetId: 'oak', alt: 'Oak chair' }
+    ]);
+    expect(JSON.stringify(page)).not.toContain('private field');
+    const ordinary = (await readProjectDocs(dir)).pages.find((p) => p.id === 'work')!;
+    expect(ordinary).not.toHaveProperty('seo');
+    expect(ordinary).not.toHaveProperty('sections');
+    items.push(...Array.from({ length: DOC_LIMITS.pictures }, (_, i) => ({ id: String(i), photo: shot })));
+    save();
+    const many = (await saved()).sections![0];
+    expect(many.pictures).toHaveLength(DOC_LIMITS.pictures);
+    expect(many.morePictures).toBe(true);
+  });
+
   it('includes bounded section headings in reading order for a teacher project summary', async () => {
     const dir = project();
     write(dir, 'siteorigin/pages/about.json', {
@@ -414,6 +452,7 @@ describe('the project on disk', () => {
           props: {
             links: [
               { label: 'Our work', link: { type: 'page', target: 'work' } },
+              { label: 'Gallery', sub: true, link: { type: 'page', target: 'work', anchor: 'gallery', query: '?private.invalid' } },
               { label: 'Contact', link: { type: 'url', target: 'https://private.invalid' } }
             ]
           }
@@ -426,7 +465,12 @@ describe('the project on disk', () => {
       rootIds: ['stats'],
       route: '/work/',
       nodes: {
-        stats: { definitionId: 'proj.stats', variants: { layout: 'stacked', tone: { $prop: 'tone' } }, props: { items: ['one', 'two'] } }
+        stats: {
+          definitionId: 'proj.stats',
+          anchor: 'gallery',
+          variants: { layout: 'stacked', tone: { $prop: 'tone' } },
+          props: { items: ['one', 'two'] }
+        }
       }
     });
     write(dir, 'siteorigin/collections/ideas/collection.json', {
@@ -438,8 +482,10 @@ describe('the project on disk', () => {
       archiveTemplate: { rootIds: ['list'] }
     });
     const info = await readProjectDocs(dir, { sections: true });
+    expect(info.pages.find((p) => p.id === 'work')?.sections?.[0].anchor).toBe('gallery');
     expect(info.headerLinks).toEqual([
       { label: 'Our work', type: 'page', target: 'work' },
+      { label: 'Gallery', sub: true, type: 'page', target: 'work', anchor: 'gallery' },
       { label: 'Contact', type: 'url' }
     ]);
     expect(info.pages.find((p) => p.id === 'work')?.sections?.[0]).toMatchObject({ variants: { layout: 'stacked' }, itemCount: 2 });

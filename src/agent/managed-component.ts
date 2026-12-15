@@ -155,10 +155,13 @@ const STATE = z.discriminatedUnion('type', [
     })
     .strict()
 ]);
-const SCOPE_HELP = `Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`;
+const SCREEN_SCOPE =
+  'Screen size. "base" (default) usually covers every size. Base gridTemplate and gridTemplateAreas apply from tablet up.';
+const SCOPE_HELP = `${SCREEN_SCOPE} ${CONTAINER_SCOPE_HELP}`;
 /** The scopes in the words a focused run's prompt gives style_selected_element: a small window has no room for the rest. */
 const FOCUSED_SCOPE_HELP =
-  'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
+  SCREEN_SCOPE +
+  ' "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
 // Keep native style IDs in the operation. CSS names should be corrected in a repair, never silently translated.
 const STYLE_HINTS = new Map([
   ['alignItems', 'align'],
@@ -695,7 +698,7 @@ export const TABLE_BLOCK_NOTE =
   'A table property is shown by the theme\'s Table block: an instance with componentId "block.table" and props [{"name": "table", "value": {"$prop": its name}}]; never build a table from divs.';
 const THEME_BLOCKS = ' A theme block goes in by componentId, installed with it; a style row may name one of its parts.';
 const DESIGN_CHECK =
-  'First inspect similar components and tokens. Prefer customized placements. Adapt literal colors and spacing to site tokens. Use read_component with structure:true and placement. Give every required field a nonempty default, even in lists. Use labeled placeholders for missing personal or business facts. Parts target rendered elements, never repeats or slots. Use align, justify and columns or gridTemplate. Check phone and desktop, fix issues and check again.';
+  'First inspect similar components and tokens. Prefer customized placements. Adapt literal colors and spacing to site tokens. Use read_component with structure:true and placement. Give every required field a nonempty default, even in lists. Use labeled placeholders for missing personal or business facts. Parts target rendered elements, never repeats or slots. Use align, justify and columns or gridTemplate. Base gridTemplate applies from tablet up. Check phone and desktop, fix issues and check again.';
 export const MANAGED_COMPONENT_DESCRIPTION = `Create a reusable component or rebuild one by definitionId. Declare editable properties, a flat node list (children by ID), styleable parts, slots, variants and UI state. Bind {"$prop": name}, adding "field" for object fields, or {"$item": field} inside a list repeat. Style with {"token": "space.lg"} and scope for phone/tablet/desktop. For interactions use buttons with stateAction and link "". Tabs: one div of buttons, one per choice, setting {"op": "set", "state": "plan", "value": option}. Show each panel with when {"ref": {"$state": "plan"}, "eq": option}. Toggle a boolean via {"op": "toggle", "state": "open"} and when {"$state": "open"} on content (optional overlay "dialog" or "drawer-end"). Sync text and images across repeats via {"type": "item", "name": "active", "list": "steps"} and a button with {"op": "select", "state": "active"} in one repeat. Use when {"$state": "active"} in both. Reuse installed components via {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} ${DESIGN_CHECK} Rebuilds replace design and UI state, retaining compatible placement values and omitted instance values for matching id and definitionId. placeOnPage adds a placement. Invalid calls change nothing. Retry with repair: true and only corrected nodes (by id) and properties (by name).`;
 /** A focused model's description: its placements are components the site has (FOCUSED_NODE). */
 export const MANAGED_COMPONENT_FOCUSED_DESCRIPTION = MANAGED_COMPONENT_DESCRIPTION.replace(THEME_BLOCKS, '');
@@ -1545,6 +1548,11 @@ function placedComponent(
         message: `"${def.name}" has no property "${r.name}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}`
       });
     if (isBindingValue(r.value)) checkBinding(r.value, `${rat}.value`);
+    else if (schema?.type === 'list' && typeof r.value === 'string')
+      issues.push({
+        field: `${rat}.value`,
+        message: `"${r.name}" is a list. Omit this prop to use its default on a new placement or keep its current value on a matching rebuild. JSON text cannot supply list items.`
+      });
     // A token property names its token as { token } in the operation; a text a read shortened is the whole text it
     // stands for, while the placement is the same component's.
     const stored = prev?.kind === 'instance' && prev.definitionId === id && isRecord(prev.props) ? prev.props[r.name] : undefined;
