@@ -10,11 +10,10 @@
 // differently in the release's font; closing it changes nothing, an edit made meanwhile prepares the pages again, and
 // taken from there, the update leaves the page it showed.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { answerChoosers, createProject, eventually, launch, scratch, step, studioThemeFile } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('theme-update');
 const { app, win, errors } = await launch(WORK);
@@ -101,22 +100,12 @@ assert.equal(readFileSync(pageFile, 'utf8'), page, 'the page is still untouched'
 step('a project made with Studio 1.0.0, installed from a file');
 // Two releases of one theme, the newer with another base stylesheet (its mark), accent default, font and motion.
 const MARK = '/* data-theme newer release */';
-const sopack = (version, look = '') => {
-  const out = join(WORK, `studio-${version}.sopack`);
-  const made = spawnSync(
-    'npx',
-    ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/data-theme.ts', out, 'studio', 'Studio', version, look],
-    { cwd: process.cwd(), encoding: 'utf8', shell: process.platform === 'win32' }
-  );
-  assert.equal(made.status, 0, `Studio ${version} is made: ${made.stderr}`);
-  return out;
-};
 const install = async (file) => {
   await answerChoosers(app, [{ dialog: 'open', paths: [file] }]);
   const r = await win.evaluate(() => window.builder.app.installTheme());
   assert.equal(r.ok, true, `the theme file installs: ${JSON.stringify(r)}`);
 };
-await install(sopack('1.0.0', 'lora'));
+await install(studioThemeFile(WORK, '1.0.0', 'lora'));
 await createProject(win, { name: 'Studio Site', parentDir: join(WORK, 'sites'), themeId: 'studio', starter: 'blank' });
 const site = join(WORK, 'sites', 'studio-site');
 const SITE_LOCK = join(site, 'siteorigin/theme-lock.json');
@@ -135,7 +124,7 @@ await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 
 step('Studio 1.1.0 installs, and the project keeps its look');
-await install(sopack('1.1.0', 'newer'));
+await install(studioThemeFile(WORK, '1.1.0', 'newer'));
 const newer = await win.evaluate(async () => (await window.builder.app.catalogue()).packs.find((p) => p.id === 'studio'));
 assert.equal(newer?.version, '1.1.0', 'Studio 1.1.0 is the release installed under its ID');
 const back = await win.evaluate((d) => window.builder.projects.open(d), site);

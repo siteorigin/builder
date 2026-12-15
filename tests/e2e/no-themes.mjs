@@ -15,7 +15,6 @@
 // kept with its conversation.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -31,21 +30,15 @@ import {
   openAppSettings,
   scratch,
   showRightPanel,
-  step
+  step,
+  studioThemeFile
 } from './harness.mjs';
 import { MockOpenAIServer, textReply, toolCallReply } from '../unit/mock-openai-server.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('no-themes');
-const root = process.cwd();
 
 step('a theme file that brings data only, to install');
-const sopack = join(WORK, 'studio.sopack');
-const made = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/data-theme.ts', sopack], {
-  cwd: root,
-  encoding: 'utf8',
-  shell: process.platform === 'win32'
-});
-assert.equal(made.status, 0, `the theme file is made: ${made.stderr}`);
+const sopack = studioThemeFile(WORK);
 
 step('the app starts as a fresh install does: no theme, and nothing reported as damage');
 const { app, win, errors } = await launch(WORK, { SITEORIGIN_SKIP_BUNDLED_PACKS: '1' });

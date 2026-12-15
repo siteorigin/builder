@@ -12,6 +12,19 @@ import { previewLocatorPoint } from '../driver/act.ts';
 /** The primary shortcut modifier: Cmd on macOS, Ctrl on Windows and Linux. */
 export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+/** Run the local tsx CLI directly. The Windows shell otherwise splits a theme's file name at the first space. */
+export function studioThemeFile(work, version = '1.0.0', look = '') {
+  const file = join(work, `Studio ${version}.sopack`);
+  const cli = join('node_modules', 'tsx', 'dist', 'cli.mjs');
+  const made = spawnSync(
+    process.execPath,
+    [cli, '--tsconfig', 'tsconfig.node.json', 'tests/e2e/fixtures/data-theme.ts', file, 'studio', 'Studio', version, look],
+    { encoding: 'utf8', windowsHide: true, timeout: 120000 }
+  );
+  assert.equal(made.status, 0, `Studio ${version} is made: ${made.error?.message ?? made.stderr}`);
+  return file;
+}
+
 /** Make a ZIP independently of the app. Windows ships bsdtar, which picks ZIP from the extension with -a. */
 export function zipFixture(dir, file) {
   const windows = process.platform === 'win32';
