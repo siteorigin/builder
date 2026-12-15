@@ -143,6 +143,8 @@ describe('project storage', () => {
 
   it('counts removed images as kept for Undo, across a reopen, and as media again once undone', async () => {
     const { dir, s } = await make();
+    // Count History on its own before a sweep also stores the documents as saved in the same folder.
+    s.sweepDelayMs = 60_000;
     const { asset } = image(dir, 'photo', '1a2b3c4d');
     await add(s, [asset], 'Import image');
     let info = await s.storageInfo();
@@ -227,6 +229,8 @@ describe('project storage', () => {
 
   it('lists every part of what Free offers as a row of the footer breakdown, whose total is the rows added up (issue 4222)', async () => {
     const { dir, s } = await make();
+    // Measure both sides of the first sweep explicitly, even when these edits take more than a second.
+    s.sweepDelayMs = 60_000;
     const kept = image(dir, 'logo', 'aaaabbbb', 10);
     const gone = image(dir, 'photo', '1a2b3c4d', 2000);
     await site(s, { name: 'Before' }, 'Rename site');
@@ -257,6 +261,12 @@ describe('project storage', () => {
     // The total is what the rows add up to, Undo history included.
     expect(total).toBe(rows.reduce((n, r) => n + r.bytes, 0));
     expect(total).toBe(info.media.bytes + info.kept.bytes + info.history.bytes + info.versions.bytes);
+
+    await s.collectGarbage();
+    const saved = savedOnlyBytes(dir);
+    expect(saved).toBeGreaterThan(0);
+    expect(blobBytes(dir)).toBe(info.history.bytes + saved);
+    expect((await s.storageInfo()).history).toEqual(info.history);
   });
 
   it('drops the redo steps that would bring a removed image back, keeping the nearer ones', async () => {
