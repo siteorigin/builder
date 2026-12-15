@@ -17,7 +17,7 @@ import { GitError, OID_RE, VERSIONS_BRANCH } from '../git/protocol';
 import { advanceVersions, gitSaveProblem, keptOutOfGit, repositoryBytes, versionsGit } from './versions-git';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import type { HashMemo } from './hash-memo';
-import { stampOf, statTrusted } from './stable-read';
+import { sameStamp, stampOf, statTrusted } from './stable-read';
 import { SETTLE_MS } from './settled-scan';
 
 /** The format of versions.json. A newer one is left alone: nothing is saved, deleted or collected. */
@@ -617,7 +617,7 @@ export class VersionStore {
       const buf = await handle.readFile();
       countMediaRead(buf.length);
       if (sha(buf) !== h) return false;
-      if (stampOf(await handle.stat({ bigint: true })) !== stampOf(before)) return false;
+      if (!sameStamp(await handle.stat({ bigint: true }), before)) return false;
       const stamp = stampOf(st);
       if (stampOf(await fs.stat(this.objectPath(h), { bigint: true })) !== stamp) return false;
       // Where a path's stat and a handle's are taken the same way (everywhere but Windows), they must name the same file.
@@ -693,7 +693,7 @@ export class VersionStore {
       const after = await handle.stat({ bigint: true });
       h = sha(buf);
       if (memo) {
-        if (stampOf(after) === stampOf(before) && BigInt(buf.length) === before.size) memo.keep(abs, before, at, h);
+        if (sameStamp(after, before) && BigInt(buf.length) === before.size) memo.keep(abs, before, at, h);
         else memo.forget(abs);
       }
     } finally {

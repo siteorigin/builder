@@ -1731,6 +1731,8 @@ export class ProjectSession extends EventEmitter {
   private lockState: 'none' | 'held' | 'released' = 'none';
   /** While a serialized command runs: whether it holds the claim on this lock's generation (no: another app does). */
   private fence: { claimed: boolean } | null = null;
+  /** A serialized command is acquiring its claim. Resolves when the claim is known or the attempt failed. */
+  private enteringFence: Promise<void> | null = null;
   /** In this app, one user of this generation's claim at a time: commands, checks made from outside them, heartbeats. */
   private claimMutex: Promise<void> = Promise.resolve();
   /** The last time written by the heartbeat; each beat writes a later one, whatever this computer's clock does. */
@@ -4841,6 +4843,7 @@ type SessionSees = {
   emitNotes: ProjectSession['emitNotes'];
   tickResolutions: ProjectSession['tickResolutions'];
   failedSave: ProjectSession['failedSave'];
+  enteringFence: ProjectSession['enteringFence'];
   fence: ProjectSession['fence'];
   fenced: ProjectSession['fenced'];
   fileMentions: ProjectSession['fileMentions'];

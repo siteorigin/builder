@@ -18,6 +18,11 @@ export function stampOf(st: FileStat): string {
   return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
 }
 
+/** Compare two stats directly. Only a stamp kept beyond this read needs a string. */
+export function sameStamp(a: FileStat, b: FileStat): boolean {
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
 /**
  * Whether a file's stat, taken at `now` (ms), can stand for its bytes later. It must have been last changed more
  * than `settleMs` before, so a later change cannot share its timestamps. A change time that only repeats a

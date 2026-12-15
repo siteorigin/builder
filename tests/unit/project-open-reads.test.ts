@@ -3,24 +3,14 @@
  * while the files are as they were when scanned, and any file changed, added or removed meanwhile is read as it is now.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  cpSync,
-  mkdtempSync,
-  promises as fsp,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync
-} from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import { KeptScan } from '../../src/main/project/settled-scan';
-import { isCanonicalPath } from '../../src/main/project/documents';
+import { isCanonicalPath, stateToDocs } from '../../src/main/project/documents';
+import { watchFileReads } from './helpers/file-reads';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
@@ -44,30 +34,9 @@ async function makeProject(): Promise<string> {
 /** How many times each canonical document's file was read while `fn` ran, by project-relative path. */
 async function documentReads(dir: string, fn: () => Promise<unknown>): Promise<Map<string, number>> {
   const reads = new Map<string, number>();
-  const note = (p: unknown) => {
-    const rel = relative(dir, String(p)).split(sep).join('/');
+  await watchFileReads(dir, (path) => {
+    const rel = relative(dir, path).split(sep).join('/');
     if (isCanonicalPath(rel)) reads.set(rel, (reads.get(rel) ?? 0) + 1);
-  };
-  const readFile = fsp.readFile.bind(fsp);
-  const open = fsp.open.bind(fsp) as typeof fsp.open;
-  vi.spyOn(fsp, 'readFile').mockImplementation(((p: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) => {
-    note(p);
-    return (readFile as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
-  }) as typeof fsp.readFile);
-  // Bytes read through a handle count against the path it was opened on.
-  const opened = new Map<number, string>();
-  vi.spyOn(fsp, 'open').mockImplementation((async (p: Parameters<typeof fsp.open>[0], ...rest: unknown[]) => {
-    const handle = await (open as (...a: unknown[]) => Promise<Awaited<ReturnType<typeof fsp.open>>>)(p, ...rest);
-    opened.set(handle.fd, String(p));
-    return handle;
-  }) as typeof fsp.open);
-  const probe = await open(join(dir, 'siteorigin', 'site.json'), 'r');
-  const proto = Object.getPrototypeOf(probe) as { readFile: (...a: unknown[]) => Promise<unknown> };
-  await probe.close();
-  const handleRead = proto.readFile;
-  vi.spyOn(proto, 'readFile').mockImplementation(function (this: { fd: number }, ...a: unknown[]) {
-    if (opened.has(this.fd)) note(opened.get(this.fd));
-    return handleRead.apply(this, a);
   });
   await fn();
   vi.restoreAllMocks();
@@ -82,6 +51,7 @@ describe('opening a project reads each document once (#959)', () => {
     const [s] = sessions;
     expect(Object.keys(s.state.pages)).toHaveLength(pages);
     expect(reads.size).toBeGreaterThan(pages);
+    expect([...reads.keys()].sort()).toEqual([...stateToDocs(s.state).keys()].sort());
     // On Windows a handle's stat and a path's differ in form, so the open reads each document again there.
     if (process.platform !== 'win32') expect([...reads].filter(([, n]) => n !== 1)).toEqual([]);
   });
@@ -190,8 +160,9 @@ describe('opening a project pointed at on Welcome, its format scanned then (#440
 
   it('reads every document once when the scan kept nothing for passing its cap', async () => {
     const dir = await makeProject();
-    const { reads, kept } = await openAfterWarmScan(dir, undefined, 1024);
+    const { s, reads, kept } = await openAfterWarmScan(dir, undefined, 1024);
     expect(kept).toBe(0);
+    expect([...reads.keys()].sort()).toEqual([...stateToDocs(s.state).keys()].sort());
     if (process.platform !== 'win32') expect([...reads.values()].every((n) => n === 1)).toBe(true);
     expect(reads.get('siteorigin/site.json')).toBeGreaterThan(0);
   });

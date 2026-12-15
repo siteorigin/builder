@@ -1499,6 +1499,98 @@ describe('project lock', () => {
     });
   });
 
+  it('answers a check that arrived while taking the claim once it is held, with a fresh read of the lock', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    const a = await reopen(dir, 'a');
+    const lock = lockFile(dir);
+    const time = statSync(lock).mtimeMs;
+    const open = fsp.open.bind(fsp);
+    let checking: Promise<boolean> | undefined;
+    let reads = 0;
+    let claims = 0;
+    let answer: boolean | undefined;
+    // The preview asks just as the command is taking its claim, before reaching the long part of its work.
+    vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (args[0] === lock && args[1] === 'r') reads++;
+      if (String(args[0]).startsWith(lock + '.') && String(args[0]).includes('.claim.') && args[1] === 'wx' && ++claims === 1)
+        checking = a.stillOwner().then((result) => (answer = result));
+      return open(...args);
+    }) as typeof fsp.open);
+    let finish!: () => void;
+    const pause = new Promise<void>((r) => (finish = r));
+    let began!: () => void;
+    const started = new Promise<void>((r) => (began = r));
+    const writing = a.whileOwner(async () => {
+      began();
+      await pause;
+    });
+    try {
+      await started;
+      await vi.waitFor(() => expect(answer).toBe(true), { timeout: 3000 });
+      expect(reads).toBe(2); // whileOwner and the preview each read it for themselves
+      expect(claims).toBe(1);
+      expect(statSync(lock).mtimeMs).toBe(time);
+    } finally {
+      finish();
+      await writing;
+      await checking;
+    }
+    expect(await a.stillOwner()).toBe(true);
+    expect(claims).toBe(2);
+  });
+
+  it('makes a fresh check when the command failed to take its claim', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    const a = await reopen(dir, 'a');
+    const lock = lockFile(dir);
+    const open = fsp.open.bind(fsp);
+    let checking: Promise<boolean> | undefined;
+    let attempted = 0;
+    vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (String(args[0]).startsWith(lock + '.') && String(args[0]).includes('.claim.') && args[1] === 'wx' && ++attempted === 1) {
+        checking = a.stillOwner();
+        throw Object.assign(new Error('cannot claim'), { code: 'EIO' });
+      }
+      return open(...args);
+    }) as typeof fsp.open);
+    const write = vi.fn();
+    await expect(a.whileOwner(write)).rejects.toThrow('cannot claim');
+    expect(write).not.toHaveBeenCalled();
+    expect(await checking).toBe(true);
+    expect(attempted).toBe(2);
+  });
+
+  it('does not authorize a write or a waiting check when the claimed lock cannot be read', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    const a = await reopen(dir, 'a');
+    const lock = lockFile(dir);
+    const open = fsp.open.bind(fsp);
+    let checking: Promise<boolean> | undefined;
+    let reads = 0;
+    const failed = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (args[0] === lock && args[1] === 'r') {
+        reads++;
+        throw Object.assign(new Error('cannot read'), { code: 'EIO' });
+      }
+      if (!checking && String(args[0]).startsWith(lock + '.') && String(args[0]).includes('.claim.') && args[1] === 'wx')
+        checking = a.stillOwner();
+      return open(...args);
+    }) as typeof fsp.open);
+    const write = vi.fn();
+    try {
+      expect(await a.whileOwner(write)).toBe(false);
+      expect(write).not.toHaveBeenCalled();
+      expect(await checking).toBe(false);
+      expect(reads).toBe(2);
+    } finally {
+      failed.mockRestore();
+    }
+    expect(await a.stillOwner()).toBe(true);
+  });
+
   it('moves its lock time only from the heartbeat, which a long read never holds up', async () => {
     const { dir, s } = await make();
     await s.close();

@@ -1449,6 +1449,67 @@ describe('photos usable before their copies are made (#979)', () => {
   );
 
   it(
+    'flushes a set of pending copies before leaving the fence and spares files returned during a write or retry',
+    async () => {
+      const dir = temp('project');
+      const bytes = await noisy(800, 600, 'jpeg');
+      const { record } = await importAsset(dir, sourceFile('copies.jpg', bytes), [], undefined, { copiesLater: true });
+      const fence = async (write: () => Promise<void>) => (await write(), true);
+      const copies = (await makePendingCopies(dir, record, fence))!;
+      expect(copies.length).toBeGreaterThan(3);
+      const files = copies.map((c) => join(dir, c.file));
+      for (const file of files) unlinkSync(file);
+      const folder = join(dir, 'static', 'assets');
+      const outside = Buffer.from('saved in another app');
+      let started = false;
+      let busy = false;
+      let held = false;
+      const events: string[] = [];
+      const open = promises.open.bind(promises);
+      const rename = promises.rename.bind(promises);
+      const opened = vi.spyOn(promises, 'open').mockImplementation((async (...args: Parameters<typeof promises.open>) => {
+        const [path, flags] = args;
+        if (!started && flags === 'wx' && String(path).startsWith(folder)) {
+          started = true;
+          writeFileSync(files[0], outside);
+        }
+        if (path === folder && flags === 'r') events.push(held ? 'sync' : 'late');
+        return open(...args);
+      }) as typeof promises.open);
+      const renamed = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
+        if (!busy && to === files[1]) {
+          busy = true;
+          writeFileSync(files[1], outside);
+          throw Object.assign(new Error('occupied'), { code: 'EBUSY' });
+        }
+        await rename(from, to);
+        if (String(to).startsWith(folder)) events.push(String(to));
+      });
+      try {
+        const result = await makePendingCopies(dir, record, async (write) => {
+          held = true;
+          try {
+            await write();
+            return true;
+          } finally {
+            held = false;
+          }
+        });
+        expect(result).toEqual(copies);
+        expect(started).toBe(true);
+        expect(busy).toBe(true);
+        for (const p of files.slice(0, 2)) expect(readFileSync(p)).toEqual(outside);
+        expect(events).toEqual([...files.slice(2), 'sync']);
+        expect(readdirSync(folder).some((f) => f.endsWith('.tmp'))).toBe(false);
+      } finally {
+        renamed.mockRestore();
+        opened.mockRestore();
+      }
+    },
+    IMAGE_WORK_MS
+  );
+
+  it(
     'makes no copies of a file that is no longer the picture recorded, and lands no picture that cannot be decoded',
     async () => {
       const dir = temp('project');

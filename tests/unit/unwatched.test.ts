@@ -1,11 +1,54 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
+import { publicationTempPrefix, stageEach } from '../../src/main/project/fsutil';
 import { unwatched } from '../../src/runtime/policy';
 
 describe('what the preview server does not watch', () => {
+  it('ignores only this publisher’s temporary names in this project', () => {
+    const prefix = '.so-0123456789abcdef-';
+    const file = prefix + 'fedcba987654.tmp';
+    const ignored = unwatched('/site', 'linux', prefix);
+    expect(ignored('/site/src/routes/' + file)).toBe(true);
+    expect(ignored('/site/' + file)).toBe(true);
+    expect(unwatched('C:\\One', 'win32', prefix)('c:/ONE/src/' + file.toUpperCase())).toBe(true);
+    for (const name of [
+      '.fedcba987654.tmp',
+      'note.tmp',
+      prefix + '1.tmp',
+      prefix + 'fedcba9876545.tmp',
+      prefix + 'ghijklmnopqr.tmp',
+      file + '.js',
+      'other-' + file,
+      'src/route.svelte'
+    ]) {
+      expect(ignored('/site/src/' + name), name).toBe(false);
+    }
+    expect(ignored('/site-other/src/' + file)).toBe(false);
+    expect(unwatched('/site', 'linux', '.so-1234567890abcdef-')('/site/src/' + file)).toBe(false);
+    expect(unwatched('/site', 'linux')('/site/src/' + file)).toBe(false);
+  });
+
+  it('hands the preview the real output path and never the staged file beside it', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'so-staging-')));
+    try {
+      const target = join(root, '+page.svelte');
+      const ignored = unwatched(root, process.platform, publicationTempPrefix);
+      const [file] = await stageEach([{ path: () => target, data: '<h1>Page</h1>' }], { within: root });
+      if ('error' in file) throw file.error;
+      const staged = readdirSync(root);
+      expect(staged).toHaveLength(1);
+      expect(ignored(join(root, staged[0]))).toBe(true);
+      expect(await file.replace()).toBe(true);
+      expect(readdirSync(root)).toEqual(['+page.svelte']);
+      expect(ignored(target)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('leaves the editor’s data, the build output, node_modules and the build configuration alone, and watches the source', () => {
     const ignored = unwatched('/work/site', 'linux');
     for (const p of [
@@ -106,11 +149,14 @@ describe('what the preview server does not watch', () => {
       writeFileSync(join(root, 'siteorigin', 'site.json'), '{}');
       writeFileSync(join(root, 'src', 'routes', '+page.svelte'), '<h1>Hi</h1>');
       writeFileSync(join(root, 'vite.config.js'), 'export default {};');
+      const temp = join(root, 'src', 'routes', publicationTempPrefix + 'aaaaaaaaaaaa.tmp');
+      writeFileSync(temp, 'not a module');
+      const ignored = unwatched(root, process.platform, publicationTempPrefix);
       const server = await createServer({
         root,
         configFile: false,
         logLevel: 'silent',
-        server: { port: 0, watch: { ignored: unwatched(root) } }
+        server: { port: 0, watch: { ignored } }
       });
       try {
         const list = () =>
@@ -119,7 +165,8 @@ describe('what the preview server does not watch', () => {
         for (let i = 0; i < 100 && !list().some((p) => p.endsWith(join('src', 'routes'))); i++) await new Promise((r) => setTimeout(r, 50));
         await new Promise((r) => setTimeout(r, 300));
         const watched = list();
-        const ignored = unwatched(root);
+        expect(watched).not.toContain(temp);
+        expect(watched).toContain(join(root, 'src', 'routes', '+page.svelte'));
         expect(
           watched.some((p) => p.endsWith(join('src', 'routes'))),
           'the source is watched'

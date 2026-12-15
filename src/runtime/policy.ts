@@ -55,7 +55,11 @@ export const LOCAL_ENV = /^\.env(\..*)?$/i;
  * leave all of these watched there: the editor's own data, the build configuration, and the folder a component
  * preview is prepared in, which a watched folder's open handle keeps from being renamed into place.
  */
-export function unwatched(dir: string, platform: NodeJS.Platform = process.platform): (path: string) => boolean {
+export function unwatched(
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+  publicationTempPrefix?: string
+): (path: string) => boolean {
   const windows = platform === 'win32';
   const norm = (p: string) => {
     const s = (windows ? p.replace(/\\/g, '/') : p).replace(/\/+$/, '');
@@ -69,6 +73,12 @@ export function unwatched(dir: string, platform: NodeJS.Platform = process.platf
   const top = `${root}/`;
   return (path: string) => {
     const p = norm(path);
+    // A staged write's final name is still watched. A large import can otherwise hand Vite several
+    // events per file before a single one takes its name. Do not ignore arbitrary .tmp files.
+    if (publicationTempPrefix && p.endsWith('.tmp') && p.startsWith(top)) {
+      const name = p.slice(p.lastIndexOf('/') + 1);
+      if (name.startsWith(publicationTempPrefix) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(publicationTempPrefix.length))) return true;
+    }
     if (files.has(p) || dirs.some((d) => p === d || p.startsWith(`${d}/`)) || copied.some((d) => copyOf(p, d))) return true;
     // The local environment files Vite reads (.env, .env.local, .env.development, …, and the editor's own temporary
     // copies of one): Vite would restart the server in place when one changed, around the publication gate; the editor

@@ -29,7 +29,7 @@ import {
   type ConvertMime,
   type CopyMime
 } from '@shared/picture-formats';
-import { atomicWrite, safeJoin, sha } from './fsutil';
+import { safeJoin, sha, withSharedSync } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
@@ -51,7 +51,7 @@ import {
 } from './media-client';
 import type { FontInfo } from './media';
 import type { SanitizeResult } from '../editorial/picture';
-import { stampOf } from './stable-read';
+import { sameStamp } from './stable-read';
 import type { SiteIconRenderer } from './site-icons';
 import { DESKTOP_FONT_EXTENSIONS, FONT_COLLECTION_EXTENSIONS, sfntKind } from './woff2';
 
@@ -1055,13 +1055,20 @@ const isFile = (path: string) =>
  */
 async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing = false): Promise<string[]> {
   const written: string[] = [];
-  for (const f of files) {
-    const at = safeJoin(projectDir, f.rel);
-    // Asked again once the new file is ready: what another program saved there meanwhile is left.
-    const free = async () => !onlyMissing || !(await isFile(at)) || !!(await f.replace?.(at));
-    if (!(await free()) || !(await atomicWrite(at, f.data, onlyMissing ? { beforeReplace: free, retryCheck: free } : {}))) continue;
-    written.push(f.rel);
-  }
+  // Write the original and its copies in order inside the fence. Only the final folder flush is shared.
+  await withSharedSync(projectDir, async (put) => {
+    for (const f of files) {
+      // Ask before staging and again before every attempt at the rename. Someone might have put a file back.
+      const free = onlyMissing
+        ? async () => {
+            const at = safeJoin(projectDir, f.rel);
+            return !(await isFile(at)) || !!(await f.replace?.(at));
+          }
+        : undefined;
+      if (free && !(await free())) continue;
+      if (await put(f.rel, f.data, free)) written.push(f.rel);
+    }
+  });
   return written;
 }
 
@@ -2279,7 +2286,7 @@ export async function storeImageConversion(
   const written = await fence(async () => {
     // The old file stays for Undo: it must still be the one the picture was made from.
     const now = await fs.lstat(at, { bigint: true }).catch(() => null);
-    if (!now?.isFile() || stampOf(now) !== stampOf(before)) throw gone;
+    if (!now?.isFile() || !sameStamp(now, before)) throw gone;
     await writeMadePicture(
       projectDir,
       stored,

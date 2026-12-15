@@ -6,10 +6,10 @@
 import { promises as fs, constants as fsConstants, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { stampOf } from '@shared/file-stamp';
+import { sameStamp, stampOf } from '@shared/file-stamp';
 import { perf } from '../perf';
 
-export { stampOf, statTrusted } from '@shared/file-stamp';
+export { sameStamp, stampOf, statTrusted } from '@shared/file-stamp';
 
 const countRead = () => perf.count('files.read');
 
@@ -47,7 +47,7 @@ export async function readFileAt(
     const bytes = await handle.readFile();
     counted(bytes.length);
     const after = await handle.stat({ bigint: true });
-    return stampOf(after) === stampOf(before) ? { bytes, stamp: stampOf(before) } : 'changed';
+    return sameStamp(after, before) ? { bytes, stamp: stampOf(before) } : 'changed';
   } catch {
     return 'failed';
   } finally {
@@ -119,7 +119,7 @@ export async function hashFileAt(
     }
     counted(total);
     const after = await handle.stat({ bigint: true });
-    return stampOf(after) === stampOf(before) ? { hash: hash.digest('hex'), stamp: stampOf(before) } : 'changed';
+    return sameStamp(after, before) ? { hash: hash.digest('hex'), stamp: stampOf(before) } : 'changed';
   } catch {
     return 'failed';
   } finally {
@@ -141,9 +141,18 @@ export async function readTextAt(abs: string): Promise<{ text: string; st: BigIn
   try {
     const before = await handle.stat({ bigint: true });
     if (!before.isFile()) return null;
-    const text = await handle.readFile('utf8');
+    // The format scan opens hundreds of short documents. We already have their size. Reading
+    // that many bytes directly avoids asking the OS for it again in readFile. Use a positional
+    // read so a short read or a file that grew can be read from the beginning as usual.
+    let text: string;
+    if (before.size > 0n && before.size <= 64n * 1024n) {
+      const size = Number(before.size);
+      const bytes = Buffer.allocUnsafe(size + 1);
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+      text = bytesRead === size ? bytes.toString('utf8', 0, size) : await handle.readFile('utf8');
+    } else text = await handle.readFile('utf8');
     const after = await handle.stat({ bigint: true });
-    return { text, st: stampOf(after) === stampOf(before) ? before : null };
+    return { text, st: sameStamp(after, before) ? before : null };
   } catch {
     return null;
   } finally {

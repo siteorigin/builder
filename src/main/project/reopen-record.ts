@@ -19,7 +19,7 @@ import type { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
 import { packFileInfo, readPackFile } from '../packs/files';
 import { atomicWrite, FolderPass, inBatches, safeJoin, safeJoinLooking, sha, syncDir } from './fsutil';
-import { isMissing, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { isMissing, lookAt, readTextAt, sameStamp, stampOf, statTrusted } from './stable-read';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { ownServerHook } from './server-hook';
 import { ownRouteFiles } from './page-module';
@@ -269,7 +269,7 @@ async function readSized(abs: string, size: number): Promise<{ text: string; sta
     if (!before.isFile() || before.size !== BigInt(size)) return null;
     const bytes = await readAtMost(handle, size, size);
     const after = await handle.stat({ bigint: true });
-    return bytes && stampOf(after) === stampOf(before) ? { text: bytes.toString('utf8'), stamp: stampOf(before) } : null;
+    return bytes && sameStamp(after, before) ? { text: bytes.toString('utf8'), stamp: stampOf(before) } : null;
   } catch {
     return null;
   } finally {
@@ -476,10 +476,10 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   if (!kept.every((path) => goneNow(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
   if (yieldedSeen.some(({ path, abs, stamp }) => !within(host.dir, path, abs) || stampNow(abs) !== stamp)) return false;
   const final = look();
-  if (!final || final.some((o, i) => stampOf(o.at.st) !== stampOf(outputs[i].at.st))) return false;
+  if (!final || final.some((o, i) => !sameStamp(o.at.st, outputs[i].at.st))) return false;
   if (unproven.some(({ i }, j) => hashes[j].stamp !== stampOf(final[i].at.st))) return false;
   const recordNow = ownFile(host.dir, cleanHashesAt);
-  if (!recordNow || stampOf(recordNow.st) !== stampOf(recordAt.st)) return false;
+  if (!recordNow || !sameStamp(recordNow.st, recordAt.st)) return false;
   // Taken: the session is as that publication left it. Each file is known by its stat and hash, never its content,
   // but for the font copies, held as the pack's bytes.
   for (const o of final) if (proven(o)) host.seenOnDisk.set(o.at.abs, { stamp: o.e[1]!, hash: o.e[0] });

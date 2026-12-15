@@ -161,7 +161,7 @@ describe('the preview worker’s start (#3439)', () => {
     const startOn = async (os: string, at = dir) => {
       Object.defineProperty(process, 'platform', { ...platform, value: os });
       posted.splice(0);
-      deliver({ data: { type: 'start', dir: at, tools: toolsRun(at) } });
+      deliver({ data: { type: 'start', publicationTempPrefix: '.so-0123456789abcdef-', dir: at, tools: toolsRun(at) } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
       Object.defineProperty(process, 'platform', platform);
       // Each file named by the device and inode macOS remembers its check by.

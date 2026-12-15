@@ -242,8 +242,13 @@ export function createStarterState(
   buildKit(s, pack, kit, { siteName, withSampleImages, variation });
   // The kit's own email and phone links, which the export reviews until they lead somewhere (#6416): only those the
   // theme writes out itself, never one made from the site's name.
-  const themeText = JSON.stringify(pack).toLowerCase();
-  const contacts = starterContacts(s, (d) => [d, encodeURIComponent(d)].some((written) => themeText.includes(written.toLowerCase())));
+  // Most kits have only the catalogue’s samples. Only a destination of the kit’s own needs a
+  // search through the whole theme, including the source of every component.
+  let themeText: string | undefined;
+  const contacts = starterContacts(s, (d) => {
+    const text = (themeText ??= JSON.stringify(pack).toLowerCase());
+    return [d, encodeURIComponent(d)].some((written) => text.includes(written.toLowerCase()));
+  });
   if (contacts.length) s.manifest.starterKit.contacts = contacts;
   markStarterPages(s);
   // Each part as the kit made it, so Personalize with AI knows which still hold only the kit's words (#5507).

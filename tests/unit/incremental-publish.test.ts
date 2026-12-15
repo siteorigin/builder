@@ -28,6 +28,7 @@ import { generateProject, packFileCopies, pageFile } from '@generator/index';
 import { ProjectSession, statTrusted, type SessionEvent } from '../../src/main/project/session';
 import { stateToAuthoredSources } from '../../src/main/project/documents';
 import { packFileInfo, readPackFile } from '../../src/main/packs/files';
+import { watchFileReads } from './helpers/file-reads';
 
 const dirs: string[] = [];
 /** A path relative to a folder as the project names its files, with forward slashes on every platform. */
@@ -70,28 +71,8 @@ async function watchFiles(dir: string, fn: () => Promise<unknown>) {
   };
   const reads: string[] = [];
   const replaced: string[] = [];
-  const readFile = fsp.readFile.bind(fsp);
-  const open = fsp.open.bind(fsp) as typeof fsp.open;
   const rename = fsp.rename.bind(fsp);
-  vi.spyOn(fsp, 'readFile').mockImplementation(((p: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) => {
-    reads.push(name(p));
-    return (readFile as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
-  }) as typeof fsp.readFile);
-  // Bytes read through a handle count against the path it was opened on; a handle only asked for its stat does not.
-  const opened = new Map<number, string>();
-  vi.spyOn(fsp, 'open').mockImplementation((async (p: Parameters<typeof fsp.open>[0], ...rest: unknown[]) => {
-    const handle = await (open as (...a: unknown[]) => Promise<Awaited<ReturnType<typeof fsp.open>>>)(p, ...rest);
-    opened.set(handle.fd, name(p));
-    return handle;
-  }) as typeof fsp.open);
-  const probe = await open(join(dir, 'siteorigin', 'site.json'), 'r');
-  const handleProto = Object.getPrototypeOf(probe) as { readFile: (...a: unknown[]) => Promise<unknown> };
-  await probe.close();
-  const handleRead = handleProto.readFile;
-  vi.spyOn(handleProto, 'readFile').mockImplementation(function (this: { fd: number }, ...a: unknown[]) {
-    reads.push(opened.get(this.fd) ?? '?');
-    return handleRead.apply(this, a);
-  });
+  await watchFileReads(dir, (path) => reads.push(name(path)));
   vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
     replaced.push(name(to));
     return rename(from, to);
@@ -325,6 +306,27 @@ describe('publishing only what an edit changes (#183)', () => {
     }) as typeof fsp.open);
     return () => fired;
   }
+
+  it('gets a regular file’s final stamp from the containment check before replacing it', async () => {
+    const { dir, s, about } = await make();
+    const file = join(dir, pageFile(s.state.pages[about]));
+    const stat = vi.spyOn(fsp, 'stat');
+    const rename = vi.spyOn(fsp, 'rename');
+    let checkedFrom = -1;
+    const fired = whileWriting(file, () => {
+      checkedFrom = stat.mock.calls.length;
+    });
+    const title = 'Heading for a final recheck';
+    expect((await s.apply({ operations: [headingEdit(s.state, about, title)] }, { label: title })).ok).toBe(true);
+    expect(fired()).toBe(true);
+    const at = rename.mock.calls.findIndex(([, to]) => to === file);
+    expect(at).toBeGreaterThanOrEqual(0);
+    const calls = stat.mock.calls.filter(
+      ([name], i) => name === file && i >= checkedFrom && stat.mock.invocationCallOrder[i] < rename.mock.invocationCallOrder[at]
+    );
+    expect(calls).toHaveLength(0);
+    expectFullOutput(dir, s);
+  });
 
   it('keeps a save made while its replacement was being written', async () => {
     const { dir, s, about } = await make();

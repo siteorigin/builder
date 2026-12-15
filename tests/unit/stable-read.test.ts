@@ -3,7 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, promises as fsp, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hashFileAt } from '../../src/main/project/stable-read';
+import { hashFileAt, readTextAt } from '../../src/main/project/stable-read';
+import { sameStamp, stampOf } from '@shared/file-stamp';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -55,4 +56,55 @@ describe('hashing a file through one handle', () => {
       expect(new Set(pieces), `a file of ${size} bytes`).toEqual(new Set([piece]));
     }
   });
+});
+
+describe('reading a document with the size its handle already reported', () => {
+  async function openDoc(input: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'stable-read-'));
+    dirs.push(dir);
+    const path = join(dir, 'page.json');
+    writeFileSync(path, input);
+    const handle = await fsp.open(path, 'r');
+    vi.spyOn(fsp, 'open').mockResolvedValueOnce(handle);
+    const readFile = vi.spyOn(handle, 'readFile');
+    return { path, handle, readFile };
+  }
+  it.each([0, 1, 2 ** 16, 2 ** 16 + 1])('returns all %i bytes and keeps a stable stamp', async (size) => {
+    const value = size >= 3 ? '☀' + 'q'.repeat(size - 3) : 'q'.repeat(size);
+    const { path, handle, readFile } = await openDoc(value);
+    const result = await readTextAt(path);
+    expect(result?.text).toBe(value);
+    expect(result?.st?.size).toBe(BigInt(size));
+    if (size && size <= 2 ** 16) expect(readFile).not.toHaveBeenCalled();
+    expect(handle.fd).toBe(-1);
+  });
+  it('starts from the beginning of the same handle after a short read', async () => {
+    const { path, handle, readFile } = await openDoc('before');
+    const read = handle.read.bind(handle);
+    const first = vi.spyOn(handle, 'read').mockImplementationOnce(((buffer: Buffer) => read(buffer, 0, 2, 0)) as typeof handle.read);
+    const result = await readTextAt(path);
+    expect(result?.text).toBe('before');
+    expect(result?.st?.size).toBe(6n);
+    expect(first).toHaveBeenCalled();
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+  it('reads a file that grew after its stat without giving it the earlier stamp', async () => {
+    const { path, handle } = await openDoc('before');
+    const read = handle.read.bind(handle);
+    vi.spyOn(handle, 'read').mockImplementationOnce(((buffer: Buffer) => {
+      writeFileSync(path, 'before and after');
+      return read(buffer, 0, buffer.length, 0);
+    }) as typeof handle.read);
+    expect(await readTextAt(path)).toEqual({ text: 'before and after', st: null });
+  });
+});
+
+it('compares exactly the five file stamp fields without losing a nanosecond', () => {
+  const first = { dev: 11n, ino: 12n, size: 13n, mtimeNs: 1700000000000000000n, ctimeNs: 1800000000000000000n };
+  expect(sameStamp(first, { ...first })).toBe(true);
+  for (const field of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'] as const) {
+    const next = { ...first, [field]: first[field] + 1n };
+    expect(stampOf(next)).not.toBe(stampOf(first));
+    expect(sameStamp(first, next), field).toBe(false);
+  }
 });

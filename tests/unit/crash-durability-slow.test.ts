@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { SCHEMA_VERSION } from '@shared/types';
+import { publicationTempPrefix } from '../../src/main/project/fsutil';
 import { ProjectSession } from '../../src/main/project/session';
 import type { EditOperation } from '@shared/ops';
 import { readFields } from '@shared/held';
@@ -123,12 +124,18 @@ async function eachCrashPoint(
 }
 
 const pageTitles = (s: ProjectSession) => Object.values(s.state.pages).map((p) => p.title);
+function stagedHere(name: string) {
+  return (
+    /^\.[0-9a-f]{12}\.tmp$/.test(name) ||
+    (name.startsWith(publicationTempPrefix) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(publicationTempPrefix.length)))
+  );
+}
 function filesContaining(dir: string, text: string): string[] {
   if (!existsSync(dir)) return [];
   return (
     readdirSync(dir, { recursive: true, withFileTypes: true })
       // A write's own temporary file (hidden, never served) can be left by a crash; it is not a published file.
-      .filter((e) => e.isFile() && !/^\.[0-9a-f]{12}\.tmp$/.test(e.name))
+      .filter((e) => e.isFile() && !stagedHere(e.name))
       .map((e) => join(e.parentPath, e.name))
       .filter((f) => readFileSync(f, 'utf8').includes(text))
   );

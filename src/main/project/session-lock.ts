@@ -87,6 +87,7 @@ export interface LockHost {
   readonly dir: string;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   fence: { claimed: boolean } | null;
+  enteringFence: Promise<void> | null;
   folderGone: boolean;
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
@@ -262,6 +263,10 @@ export async function acquireLock(
  * outside one (the preview, an export, the workspace save), it holds the claim just for the check.
  */
 export async function stillOwner(session: LockHost): Promise<boolean> {
+  // A check arriving as a command takes its claim can use it just like one arriving during the command.
+  // Otherwise the check queues behind the entire write (a starting version, for example). Read the lock
+  // afresh in either case, and take our own claim as usual if there is no longer a command running.
+  if (session.enteringFence !== null) await session.enteringFence;
   if (session.readOnly) return false;
   if (session.lockState === 'none') return true;
   return (await session.lockStillMine()) && (await session.listStillOwn().catch(() => false));
@@ -332,14 +337,26 @@ export async function withOwnClaim<T>(session: LockHost, fn: (claimed: boolean) 
 /** Run `fn` holding this lock generation's claim, so no takeover can land part way through it. */
 export async function fenced<T>(session: LockHost, fn: () => Promise<T>): Promise<T> {
   if (session.lockState !== 'held' || session.fence) return fn();
-  return session.withOwnClaim(async (claimed) => {
-    session.fence = { claimed };
-    try {
-      return await fn();
-    } finally {
-      session.fence = null;
+  let entered!: () => void;
+  session.enteringFence = new Promise<void>((resolve) => (entered = resolve));
+  try {
+    return await session.withOwnClaim(async (claimed) => {
+      session.fence = { claimed };
+      session.enteringFence = null;
+      entered();
+      try {
+        return await fn();
+      } finally {
+        session.fence = null;
+      }
+    });
+  } finally {
+    // A claim that threw before the command began must not strand a check.
+    if (session.enteringFence !== null) {
+      session.enteringFence = null;
+      entered();
     }
-  });
+  }
 }
 
 /**

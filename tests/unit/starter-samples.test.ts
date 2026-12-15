@@ -15,6 +15,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  promises as fsp,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -194,6 +195,99 @@ describe('a theme’s sample pictures', () => {
       for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThan(times[i - 1]);
     }
   }, 180_000);
+
+  it('flushes all cached pictures together before handing the records to the project', async () => {
+    const { dir: first } = await encodedFor();
+    const next = temp('next');
+    const assets = join(next, 'static', 'assets');
+    const open = fsp.open.bind(fsp);
+    const flushes: string[][] = [];
+    const spy = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (args[1] === 'r' && args[0] === assets) {
+        flushes.push(readdirSync(assets).sort());
+        throw Object.assign(new Error('could not sync photos'), { code: 'EIO' });
+      }
+      return open(...args);
+    }) as typeof fsp.open);
+    try {
+      const all = readdirSync(join(first, 'static', 'assets')).sort();
+      expect(all.length).toBeGreaterThan(SAMPLES.length);
+      await expect(importSamples(next, SAMPLES, cache())).rejects.toMatchObject({
+        code: 'not-durable',
+        dir: assets,
+        paths: expect.arrayContaining(all.map((f) => join(assets, f)))
+      });
+      expect(flushes).toEqual([all]);
+      expect(files(next)).toEqual(files(first));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('stays in the write fence until the original and its copies are all durable', async () => {
+    const dir = temp('first');
+    const folder = join(dir, 'static', 'assets');
+    let fenced = false;
+    const open = fsp.open.bind(fsp);
+    const flushes: { fenced: boolean; names: string[] }[] = [];
+    const spy = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (args[0] === folder && args[1] === 'r') {
+        flushes.push({ fenced, names: readdirSync(folder).sort() });
+        throw Object.assign(new Error('could not sync image'), { code: 'EIO' });
+      }
+      return open(...args);
+    }) as typeof fsp.open);
+    try {
+      const writing = importAsset(dir, SAMPLES[0].path, [], async (write) => {
+        fenced = true;
+        try {
+          await write();
+          return true;
+        } finally {
+          fenced = false;
+        }
+      });
+      const failure = await writing.catch((e: unknown) => e);
+      const names = readdirSync(folder).sort();
+      expect(names.length).toBeGreaterThan(1);
+      expect(flushes).toEqual([{ fenced: true, names }]);
+      expect(failure).toMatchObject({ code: 'not-durable', dir: folder });
+      expect((failure as { paths: string[] }).paths.sort()).toEqual(names.map((f) => join(folder, f)));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('finishes the files already installed if a later copy cannot replace its path', async () => {
+    const dir = temp('partial');
+    const folder = join(dir, 'static', 'assets');
+    const rename = fsp.rename.bind(fsp);
+    const open = fsp.open.bind(fsp);
+    const events: string[] = [];
+    const moved = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).startsWith(folder)) {
+        if (events.length === 2) {
+          events.push('stopped');
+          throw Object.assign(new Error('copy refused'), { code: 'EIO' });
+        }
+        events.push('placed');
+      }
+      await rename(from, to);
+    });
+    const flushed = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      if (args[0] === folder && args[1] === 'r') events.push('flush');
+      return open(...args);
+    }) as typeof fsp.open);
+    try {
+      await expect(importAsset(dir, SAMPLES[0].path, [])).rejects.toThrow('copy refused');
+      expect(events).toEqual(['placed', 'placed', 'stopped', 'flush']);
+      expect(readdirSync(folder)).toHaveLength(2);
+      expect(readdirSync(folder).some((name) => name.endsWith('.tmp'))).toBe(false);
+    } finally {
+      moved.mockRestore();
+      flushed.mockRestore();
+    }
+  });
 
   it('import a photo afresh from an entry that does not read back as written, or is another layout, and keep a new one', async () => {
     await importSamples(temp('fill'), SAMPLES, cache());

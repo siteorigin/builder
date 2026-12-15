@@ -19,7 +19,7 @@ import {
   type BigIntStats
 } from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
-import { stampOf, statTrusted } from '@shared/file-stamp';
+import { sameStamp, stampOf, statTrusted } from '@shared/file-stamp';
 import { EDIT_HOLD_JS, HIDE_FRAME_SCROLLBAR_JS, HYDRATED_PAGE_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
@@ -96,7 +96,7 @@ function readSettled(file: string): { bytes: Buffer; st: BigIntStats } | 'missin
       const before = fstatSync(fd, { bigint: true });
       if (!before.isFile()) return 'failed';
       const bytes = readFileSync(fd);
-      if (stampOf(fstatSync(fd, { bigint: true })) === stampOf(before)) read = { bytes, st: before };
+      if (sameStamp(fstatSync(fd, { bigint: true }), before)) read = { bytes, st: before };
       now = handleStat(file);
     } catch {
       return 'failed';
@@ -104,7 +104,7 @@ function readSettled(file: string): { bytes: Buffer; st: BigIntStats } | 'missin
       closeSync(fd);
     }
     if (now === 'missing') return 'missing';
-    if (read && now !== 'failed' && stampOf(now) === stampOf(read.st)) return read;
+    if (read && now !== 'failed' && sameStamp(now, read.st)) return read;
   }
   return 'failed';
 }

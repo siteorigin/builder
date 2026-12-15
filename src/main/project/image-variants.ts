@@ -57,7 +57,7 @@ export interface Variant extends VariantTarget {
   data: Buffer;
 }
 
-// One picture at a time goes through the worker, so libvips' operation cache would only hold memory.
+// Requests own their resized pixels. The worker need not keep them after the request.
 sharp.cache(false);
 
 /** What a request's pictures cost, counted as they are made (for MediaStats). */
@@ -84,7 +84,11 @@ const asDecode = (t: Tally, ms: number) => void (t.decodeMs += ms);
 let avifTurn: Promise<unknown> = Promise.resolve();
 function inAvifTurn<T>(work: () => Promise<T>): Promise<T> {
   const mine = avifTurn.then(work, work);
-  avifTurn = mine.catch(() => undefined);
+  // Only the turn is shared. A settled queue must not keep the last encoded image alive.
+  avifTurn = mine.then(
+    () => undefined,
+    () => undefined
+  );
   return mine;
 }
 
@@ -249,16 +253,13 @@ export async function renderVariants(
     const { data, info } = await sizedTo(w).raw().toBuffer({ resolveWithObject: true });
     return () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
   };
-  const sized = new Map<number, Promise<() => Sharp>>();
-  const pixelsAt = (w: number) => {
-    let p = sized.get(w);
-    if (!p) sized.set(w, (p = pixels(w)));
-    return p;
-  };
+  // The encoders visit all formats of one width before moving on. Keep only that width's pixels,
+  // including a failed decode so another format cannot try the same broken source again.
+  let sized: Promise<() => Sharp> | undefined;
   const encode = async (t: VariantTarget): Promise<Variant> => {
     let img =
       shared && t.mime !== 'image/png'
-        ? (await pixelsAt(t.width))()
+        ? (await (sized ??= pixels(t.width)))()
         : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
           profile
           ? (await pixels(t.width))()
@@ -288,26 +289,34 @@ export async function renderVariants(
     return out;
   }
   const smaller = VARIANT_WIDTHS.filter((w) => w < displayed * 0.9);
-  for (const w of smaller) out.push(await encode({ width: w, mime }));
-  /** A modern format's whole set (its full width too), or null when any copy of it cannot be made. */
-  const set = async (format: 'image/webp' | 'image/avif'): Promise<Variant[] | null> => {
-    try {
-      const made: Variant[] = [];
-      for (const w of [...smaller, displayed]) made.push(await encode({ width: w, mime: format }));
-      return made;
-    } catch {
-      return null;
+  // Own copies are required. Either modern format is optional, but only as a complete set.
+  let webp: Variant[] | null = mime === 'image/webp' ? null : [];
+  let avif: Variant[] | null = mime === 'image/avif' ? null : [];
+  for (const w of [...smaller, displayed]) {
+    sized = undefined;
+    if (w !== displayed) out.push(await encode({ width: w, mime }));
+    if (webp) {
+      try {
+        webp.push(await encode({ width: w, mime: 'image/webp' }));
+      } catch {
+        webp = null;
+        // Without a WebP set there is nothing to compare the optional AVIF set to.
+        // For an AVIF original its own required copies still run above.
+        avif = null;
+      }
     }
-  };
-  const bytes = (list: Variant[]) => list.reduce((n, v) => n + v.data.length, 0);
-  // A WebP's own copies, with the original at its full width, are its WebP set.
-  const webp = mime === 'image/webp' ? out : await set('image/webp');
-  const webpBytes = webp && bytes(webp) + (mime === 'image/webp' ? buf.length : 0);
-  if (webp && mime !== 'image/webp') out.push(...webp);
-  if (mime !== 'image/avif') {
-    const avif = await set('image/avif');
-    if (avif && webpBytes !== null && keepsAvif(bytes(avif), webpBytes)) out.push(...avif);
+    if (avif) {
+      try {
+        avif.push(await encode({ width: w, mime: 'image/avif' }));
+      } catch {
+        avif = null;
+      }
+    }
   }
+  const bytes = (list: Variant[]) => list.reduce((n, v) => n + v.data.length, 0);
+  const webpBytes = mime === 'image/webp' ? bytes(out) + buf.length : webp && bytes(webp);
+  if (webp) out.push(...webp);
+  if (avif && webpBytes !== null && keepsAvif(bytes(avif), webpBytes)) out.push(...avif);
   return out.sort((a, b) => a.width - b.width || rank(a.mime, mime) - rank(b.mime, mime));
 }
 
