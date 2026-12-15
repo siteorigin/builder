@@ -140,12 +140,15 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
     page
       .locator('[role="option"][data-post]')
       .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post));
-  /** The row's menu, opened from the keyboard as Shift+F10 opens it. */
+  /** The row's menu, opened from the keyboard as Shift+F10 opens it, once it shows its commands. */
   async function rowMenu(title: string) {
-    await row(title).focus();
-    await page.keyboard.press('Shift+F10');
-    return page.getByRole('menu');
+    await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+    await row(title).press('Shift+F10');
+    const menu = page.getByRole('menu');
+    await menu.getByRole('menuitem', { name: /^Move to first/ }).waitFor();
+    return menu;
   }
+  const toasts = async () => (await so<string[]>('toasts')).join(' ');
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -188,9 +191,7 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
     expect(await so<unknown[]>('batches')).toEqual([[{ type: 'entry.reorder', collectionId: 'posts', entryIds: order }]]);
     await expect.poll(() => so('sort')).toBe('order');
     await expect.poll(shown).toEqual(order);
-    expect((await so<string[]>('toasts')).join(' ')).toContain(
-      'Moved “Three” to first in Posts. The list now shows the collection’s own order.'
-    );
+    await expect.poll(toasts).toContain('Moved “Three” to first in Posts. The list now shows the collection’s own order.');
     // Already first, it says so rather than moving.
     const again = await rowMenu('Three');
     expect(await again.getByRole('menuitem', { name: /^Move to first/ }).getAttribute('aria-disabled')).toBe('true');
@@ -203,6 +204,7 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
     expect(await menu.getByRole('menuitem', { name: /^Move up/ }).getAttribute('aria-disabled')).toBe('true');
     await menu.getByRole('menuitem', { name: /^Move down/ }).click();
     await expect.poll(shown).toEqual(['en_two', 'en_one', 'en_three', 'en_four', 'en_five']);
+    await expect.poll(() => so('batches')).toHaveLength(1);
     menu = await rowMenu('Four');
     await menu.getByRole('menuitem', { name: /^Move up/ }).click();
     await expect.poll(shown).toEqual(['en_two', 'en_one', 'en_four', 'en_three', 'en_five']);
@@ -227,12 +229,34 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
       .toEqual(['en_four', 'en_one', 'en_two', 'en_three', 'en_five', 'en_six']);
   });
 
+  it('offers no up or down while a status filter shows only some of the order', async () => {
+    // Six with drafts among them, so the list offers its status filter.
+    await mount(
+      run(
+        blog(),
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_six', title: 'Six', publishedAt: '2025-12-01' },
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', draft: true }
+      )
+    );
+    await so('setSort', 'order');
+    await page.getByRole('radio', { name: /Drafts/ }).click();
+    await expect.poll(shown).toEqual(['en_two', 'en_six']);
+    const menu = await rowMenu('Six');
+    expect(await menu.getByRole('menuitem', { name: /^Move (up|down)/ }).count()).toBe(0);
+    await menu.getByRole('menuitem', { name: /^Move to first/ }).click();
+    await expect
+      .poll(async () => (await project()).collections.posts.settings.entryOrder)
+      .toEqual(['en_six', 'en_one', 'en_two', 'en_three', 'en_four', 'en_five']);
+  });
+
   it('puts the collection back in date order from its options, offered only once it has an order of its own', async () => {
     await mount(blog());
     await page.getByTestId('collection-options-posts').click();
+    // Its sorts show, so the menu is drawn: no reset with no order to reset.
+    await page.getByRole('menu').getByText('Collection order').waitFor();
     expect(await page.getByRole('menuitem', { name: /Reset to date order/ }).count()).toBe(0);
     await page.keyboard.press('Escape');
-    // An order chosen elsewhere, as the assistant's would be.
+    // An order chosen elsewhere, as another window's would be.
     await so('apply', [{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_five', 'en_four', 'en_three', 'en_two', 'en_one'] }]);
     await so('setSort', 'order');
     await expect.poll(shown).toEqual(['en_five', 'en_four', 'en_three', 'en_two', 'en_one']);
@@ -241,6 +265,6 @@ describe.skipIf(!browserInstalled)('reordering a collection’s entries in Conte
     await expect.poll(async () => (await project()).collections.posts.settings.entryOrder).toBeUndefined();
     expect((await so<unknown[]>('batches')).at(-1)).toEqual([{ type: 'entry.reorder', collectionId: 'posts', entryIds: null }]);
     await expect.poll(shown).toEqual(['en_one', 'en_two', 'en_three', 'en_four', 'en_five']);
-    expect((await so<string[]>('toasts')).join(' ')).toContain('Posts is in date order again, newest first.');
+    await expect.poll(toasts).toContain('Posts is in date order again, newest first.');
   });
 });

@@ -372,7 +372,7 @@ export function useCollectionActions(collection: Collection | undefined, onImpor
             {
               label: 'Reset to date order',
               icon: <CalendarArrowDown />,
-              description: `Newest first again, here and in the collection’s lists on the site.`,
+              description: `Forget the order chosen for its entries: newest first again, wherever a list follows the collection’s order.`,
               onSelect: () => void resetOrder(id)
             }
           ];

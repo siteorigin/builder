@@ -53,6 +53,7 @@ describe('moving an entry in its collection order (#6718)', () => {
     const s = reorder(articles(), ['en_alpha', 'en_beta', 'en_gamma', 'en_delta']);
     const c = s.collections.posts;
     expect(movedEntryOrder(c, 'en_gamma', 'up')).toEqual(['en_alpha', 'en_gamma', 'en_beta', 'en_delta']);
+    expect(movedEntryOrder(c, 'en_gamma', 'down')).toEqual(['en_alpha', 'en_beta', 'en_delta', 'en_gamma']);
     expect(movedEntryOrder(c, 'en_beta', 'down')).toEqual(['en_alpha', 'en_gamma', 'en_beta', 'en_delta']);
     expect(movedEntryOrder(c, 'en_delta', 'first')).toEqual(['en_delta', 'en_alpha', 'en_beta', 'en_gamma']);
   });
