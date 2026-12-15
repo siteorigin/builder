@@ -797,8 +797,8 @@ const groundLevers = (model: ContrastModel, p: ContrastPair) => {
   if (typeof p.bg === 'string') return [p.bg];
   const [a, share, b] = p.bg.mix;
   const [main, minor] = share >= 50 ? [a, b] : [b, a];
-  // A main colour that is the text's own moves with it: then only the other one parts them.
-  return rootOf(model, main) === rootOf(model, p.fg) ? [minor, main] : [main];
+  // The main colour first. When it is the text's own colour it moves with the text, so the other one is what parts them.
+  return main === p.fg ? [minor] : rootOf(model, main) === rootOf(model, p.fg) ? [main, minor] : [main];
 };
 
 /** A colour Colors lists as a row of its own. */

@@ -362,6 +362,14 @@ describe('a colour’s picker in Colors (#6742)', () => {
     expect(contrastOwners(buildContrastModel([...foundation.tokens, stroke, ground], [pair])).size).toBe(0);
   });
 
+  it('ties text to a background’s main colour when both its colours follow the text', () => {
+    // Brand and Cards both follow Primary text: the callout (6% Brand over Cards) parts from the text only by Cards.
+    const link = { token: 'color.text' } as unknown as string;
+    const m = model({ 'color.text': '#000000', 'color.brand': link, 'color.surface': link });
+    const callout = [...contrastOwners(m)].find(([, rs]) => rs.some((r) => r.pair.id === 'callout-text'));
+    expect(callout?.[0]).toBe('color.surface');
+  });
+
   it('ties text to the smaller colour of its background when the main one is the text’s own', () => {
     // A ground of 51% Ink and 49% Tint, with Tint following Ink: only Tint's own colour parts them.
     const foundation = getTheme('foundation');
