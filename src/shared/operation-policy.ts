@@ -400,6 +400,22 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
     pageRun: 'none',
     layoutRun: 'none'
   },
+  'component.setPartVariable': {
+    domain: 'component',
+    kind: 'structural',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
+  'component.removePartVariable': {
+    domain: 'component',
+    kind: 'structural',
+    pageOrder: 'never',
+    locks: 'site-wide',
+    pageRun: 'none',
+    layoutRun: 'none'
+  },
   'component.setVariant': {
     domain: 'component',
     kind: 'structural',

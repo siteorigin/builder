@@ -112,6 +112,21 @@ export function codeContractNames(source: string): Promise<CodecheckValues['cont
   );
 }
 
+/**
+ * What a change to a project's own code component brings that stops its layout controls working (controlProblems, #6333),
+ * whether its code or its controls changed: nothing the component as it was (`was`) had wrong already counts.
+ */
+export async function newControlProblems(was: ComponentDefinition | undefined, def: ComponentDefinition): Promise<string[]> {
+  const read = async (d: ComponentDefinition | undefined) =>
+    d?.kind === 'code' && d.owner === 'project' && d.source && here.hasControls(d)
+      ? here.controlProblems(d.source, d, (await codeContractNames(d.source))?.parts ?? [])
+      : [];
+  const now = await read(def);
+  if (!now.length) return now;
+  const had = new Set(await read(was));
+  return now.filter((m) => !had.has(m));
+}
+
 export function codeManifestProblems(source: string, manifest: CodeManifest, strict = false): Promise<CodeProblem[] | null> {
   return inWorker(
     () => ({ kind: 'manifestProblems', source, manifest, strict }),

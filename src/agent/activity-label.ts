@@ -230,6 +230,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     if (ops.some((o) => o.type === 'token.set' || o.type === 'token.resetAll')) return 'Updating site styles';
     if (ops.some((o) => o.type === 'node.insert')) return 'Adding sections';
     if (ops.some((o) => o.type === 'node.setStyle')) return 'Adjusting styles';
+    if (ops.some((o) => o.type === 'component.setPartVariable' || o.type === 'component.removePartVariable'))
+      return 'Changing layout controls';
     return 'Updating content';
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,

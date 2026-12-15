@@ -24,7 +24,7 @@ import { defFile } from '@shared/component-paths';
 import { readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
 import { componentSources } from '../codecheck';
-import { checkSvelteSource, codeContractNames, inOrder } from '../codecheck-offload';
+import { checkSvelteSource, codeContractNames, inOrder, newControlProblems } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import {
@@ -663,9 +663,13 @@ export function resolveConflict(
         const edited = Object.values(next.components).filter(
           (def) => def.kind === 'code' && (def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path))
         );
-        const checks = inOrder(edited, (def) => checkSvelteSource(def.source ?? '', { packages }));
+        const checks = inOrder(edited, async (def): Promise<Array<{ message: string }>> => {
+          const errors = (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error');
+          // Its layout controls (#6333) must still reach the page, as any save of its code is held to.
+          return errors.length ? errors : (await newControlProblems(session.state.components[def.id], def)).map((message) => ({ message }));
+        });
         for (const [i, def] of edited.entries()) {
-          const bad = (await checks[i]()).filter((p) => p.severity === 'error');
+          const bad = await checks[i]();
           if (bad.length)
             return {
               ok: false,

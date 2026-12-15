@@ -91,6 +91,8 @@ const REFUSED_OPERATIONS = [
   'component.containerToSlot',
   'component.setPart',
   'component.removePart',
+  'component.setPartVariable',
+  'component.removePartVariable',
   'component.setVariant',
   'component.removeVariant',
   'component.setSlot',

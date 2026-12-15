@@ -334,6 +334,7 @@ import { importChoices } from './import-choices';
 import { redact } from '@agent/types';
 import type { Diagnostic } from '@pipeline/validate';
 import { declareCodeNames } from '@engine/definitions';
+import { controlParts } from '@shared/part-variables';
 import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
@@ -3881,7 +3882,7 @@ function registerIpc() {
     const session = controller.session;
     const state = session?.state;
     // The slots and parts the code declares by itself, as saving it declares them, so a slot it shows is checked.
-    const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots'> = {
+    const contract: Pick<ComponentDefinition, 'kind' | 'parts' | 'slots' | 'handles'> = {
       kind: 'code',
       parts: { root: { nodeId: 'root', label: 'Root' } }
     };
@@ -3924,6 +3925,12 @@ function registerIpc() {
         ...(properties ? { properties } : {})
       })
     ]);
+    // The parts its layout controls are set on or drag (#6333), which the code must keep showing, setting and reading, as
+    // saving it will hold it to.
+    if (def?.kind === 'code' && def.owner === 'project') {
+      for (const id of controlParts(def)) contract.parts[id] = def.parts[id];
+      if (def.handles) contract.handles = def.handles;
+    }
     if (names) declareCodeNames(contract, names);
     const problems = await checkSvelteSource(String(source), { contract, ...held, ...modules, ...packages, ...tokens });
     const errors = problems.filter((p) => p.severity === 'error');

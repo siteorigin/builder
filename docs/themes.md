@@ -535,6 +535,23 @@ variable and a handle may each name, under `variants`, the options of one or mor
   component whose declaration names one all the same (a hand edit), which no placement is then offered while what
   placements saved for it is kept. Without `variants` (or with `{}`), a variable or handle belongs to every layout.
 
+## Layout controls on a project's own component
+
+A code component of the project's own declares the same variables and handles without being a theme (#6333), in Developer
+mode. The Layout tab of its code editor lists them and adds, changes and removes each, and the assistant does the same
+with two operations: `component.setPartVariable` (one variable with, optionally, the handle bound to it) and
+`component.removePartVariable`. A theme's component stays read only: its declarations come with its release.
+
+- The declarations, bounds and `variants` are held to the rules above. A save is also refused when the component's code
+  does not set and read the variable's `css`, or does not show a part the variable or its handle names, and later code
+  that stops doing so is refused while the control is declared.
+- A variable keeps its ID and its part. To move it, remove it and declare it on the other part.
+- A change that would take a value a placement set (narrower bounds, another step, the control or its part removed) is
+  refused, naming the placements, until it is sent with `clearValues: true`, which puts those values back to the default.
+  The Layout tab asks first. Undo brings the control and the values back together.
+- The component's CSS does all the layout, stacking on phones included: a split draws its divider only where the two
+  parts sit side by side.
+
 ## Property rules and conditional defaults
 
 A component's property may say when a placement's Content shows its field, when it must be filled in, and, for a

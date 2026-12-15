@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { LiveNote, NoteChange } from '@shared/live/notes';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
+import { type ComponentDefinition, type PartVariable, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, notesTickedOff, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
 import { authorWriteRefusal, isAuthorOp, isProfileCredit, newAuthorReferencesProblem, type AuthorWriteGrant } from '@shared/authors';
@@ -59,6 +59,7 @@ import { commentHostChange } from '@engine/comment-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@pipeline/consent-review';
 import { filledSlots } from '@engine/definitions';
+import { controlLoss } from '@engine/layout-controls';
 import { type AdviceValidation, type CoreValidation, type Diagnostic, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
@@ -83,7 +84,8 @@ import {
   codeContractNames,
   codeManifestProblems,
   compileFiles,
-  inOrder
+  inOrder,
+  newControlProblems
 } from '../codecheck-offload';
 import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
@@ -319,6 +321,9 @@ const axisPropsKey = (def: ComponentDefinition) =>
       .map(([axis, a]) => [axis, a.prop])
       .sort(([a], [b]) => String(a).localeCompare(String(b)))
   );
+/** A code component's layout controls (#6333), which its code is held to (controlProblems), for telling a change of them. */
+const controlsKey = (def: ComponentDefinition) =>
+  JSON.stringify([Object.entries(def.parts ?? {}).map(([id, p]) => [id, p?.variables ?? null]), def.handles ?? []]);
 /** What a code component's code is held to of its manifest (see codeManifestProblems): its axes' props and its properties. */
 const manifestKey = (def: ComponentDefinition) => `${axisPropsKey(def)}|${JSON.stringify(def.properties ?? {})}`;
 
@@ -534,6 +539,9 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     // added in another file it does not write would be left naming what has gone.
     case 'component.remove':
     case 'component.removeSlot':
+    // So are a layout control's, and bounds a placement's value no longer fits.
+    case 'component.setPartVariable':
+    case 'component.removePartVariable':
     // So is a container turned into a slot: what it held moves into placements in other files, and must nest there.
     case 'component.containerToSlot':
       return true;
@@ -2972,14 +2980,26 @@ export class ProjectSession extends EventEmitter {
           // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
           // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
           // then (a theme switch before it rebinds a layout's placements to the new theme's component).
+          // Nor are the values a layout's placement sets for a layout control (#6333) a run's to clear.
+          const clearsControl = (
+            o: EditOperation
+          ): o is Extract<EditOperation, { type: 'component.setPartVariable' | 'component.removePartVariable' }> =>
+            (o.type === 'component.setPartVariable' || o.type === 'component.removePartVariable') && o.clearValues === true;
           const reachesLayouts = (o: EditOperation): o is Extract<EditOperation, { type: 'component.fork' | 'component.updateSource' }> =>
             (o.type === 'component.fork' && !o.placements) || (o.type === 'component.updateSource' && o.properties !== undefined);
           const inLayouts =
-            ai && !opts.collectionWrite && ops.some(reachesLayouts)
+            ai && !opts.collectionWrite && ops.some((o) => reachesLayouts(o) || clearsControl(o))
               ? walkOperations(
                   base(),
                   ops,
                   (draft, o) => {
+                    if (clearsControl(o)) {
+                      const def = draft.components[o.definitionId];
+                      const next = o.type === 'component.setPartVariable' ? (o.declaration as PartVariable) : undefined;
+                      return def && controlLoss(draft, def, o.variable, next).layouts
+                        ? `“${def.name}” is placed in a collection layout that sets this control, whose values only the editor changes: ask the user to change it in the component's Layout tab.`
+                        : null;
+                    }
                     if (
                       !reachesLayouts(o) ||
                       !instancesOf(draft, o.definitionId).some((u) => u.owner.kind === 'template' || u.owner.kind === 'archive')
@@ -3262,6 +3282,21 @@ export class ProjectSession extends EventEmitter {
                     }
                   });
               }
+              // A layout control declared or changed (#6333) is held to the unchanged code: its stylesheet sets and reads the
+              // variable, and the code shows every part it names. Only what this change brings refuses it.
+              if (def.owner === 'project' && controlsKey(was) !== controlsKey(def)) {
+                const fresh = await newControlProblems(was, def);
+                if (fresh.length)
+                  return refuse({
+                    ok: false,
+                    revision: rev(),
+                    error: {
+                      code: 'VALIDATION_FAILED',
+                      message: `The code for "${def.name}" isn't ready for that layout control: ${fresh.join(' ')}`,
+                      recoverable: true
+                    }
+                  });
+              }
               // Unchanged code passed its checks when it was saved: only a change of what it is held to of its manifest is.
               if (manifestKey(was) === manifestKey(def)) return passed;
               return axesOnly();
@@ -3305,6 +3340,7 @@ export class ProjectSession extends EventEmitter {
                     contract: {
                       slots: def.slots,
                       parts: def.parts,
+                      handles: def.handles,
                       filled: filledSlots(next, def),
                       variantAxes: def.variantAxes,
                       properties: def.properties

@@ -879,6 +879,10 @@ function codeWriterGuidance(writer: string, run: RunTools): string {
   ].join(' ');
 }
 
+/** How a code component offers its own layout control (#6333), where a run may declare one. */
+const LAYOUT_CONTROL_GUIDANCE =
+  "A layout control lets each placement set one number the CSS reads, such as how many of 12 columns the copy takes, in the Inspector or by dragging a handle (layoutControls in read_source). First patch the source: the part's class sets the property to its default (.row { --copy-share: 5; }) and the layout reads it with var(--copy-share), stacked on phones. Then declare it with apply_operations, component.setPartVariable. To take one away, component.removePartVariable comes before its CSS goes. A change refused for values placements set names them: tell the user which, and send clearValues only once they agree.";
+
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
  * placement. Without Developer mode its source cannot change, which the run says instead.
@@ -895,6 +899,7 @@ ${rules}`;
 - apply_source_patch changes it, with scope { kind: "component", targetIds: [its id] }: edits that each match exactly once, or the whole source. Pass properties (with expectedPropertiesHash) only to change what authors fill in on each placement; renames carry placements' values to a renamed property.
 - ${CODE_SOURCE_GUIDANCE.replace("Writing a code component's source (component.createCode): it", 'The source')}
 - A patch that does not compile is reported with its errors: fix them in the next patch.
+- ${LAYOUT_CONTROL_GUIDANCE}
 - Change only this component. Ask first with request_clarification (widenScope: true) when the request needs anything else: pages, other components or the site's styles.
 ${rules}`;
 }

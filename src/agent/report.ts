@@ -1234,6 +1234,19 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           linkTo({ kind: 'component', id: op.definitionId }, op.type === 'component.setPart' ? op.nodeId : undefined)
         );
       }
+      case 'component.setPartVariable':
+      case 'component.removePartVariable': {
+        const had = Object.values(before.components[op.definitionId]?.parts ?? {}).find((p) =>
+          Object.hasOwn(p.variables ?? {}, op.variable)
+        );
+        const label = op.type === 'component.setPartVariable' ? op.declaration.label : (had?.variables?.[op.variable].label ?? op.variable);
+        const how = op.type === 'component.removePartVariable' ? 'Removed' : had ? 'Changed' : 'Added';
+        return plain(
+          op,
+          `${how} the layout control ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
+      }
       case 'component.setVariant':
       case 'component.removeVariant': {
         const axes = before.components[op.definitionId]?.variantAxes ?? {};

@@ -11,7 +11,7 @@ import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
-import { checkSvelteSource } from '../codecheck-offload';
+import { checkSvelteSource, newControlProblems } from '../codecheck-offload';
 import { safeJoin, toJson } from './fsutil';
 import { otherProjectIn } from './replaced-project';
 import {
@@ -326,7 +326,13 @@ export async function editedSources(session: ExternalChangesHost, next: ProjectS
   const packages = await session.declaredPackages();
   // Checked together in the compile workers (#4280).
   const problems = await Promise.all(
-    changed.map(async (def) => (await checkSvelteSource(def.source ?? '', { packages })).find((p) => p.severity === 'error'))
+    changed.map(async (def): Promise<{ message: string; line?: number } | undefined> => {
+      const error = (await checkSvelteSource(def.source ?? '', { packages })).find((p) => p.severity === 'error');
+      if (error) return error;
+      // Code that stops setting or showing what a layout control reads would leave the control doing nothing (#6333).
+      const [message] = await newControlProblems(session.state.components[def.id], def);
+      return message === undefined ? undefined : { message };
+    })
   );
   return changed.map((def, i) => {
     const problem = problems[i];

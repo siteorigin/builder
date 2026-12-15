@@ -124,6 +124,8 @@ const NEEDS_APP: Partial<Record<OperationType, string>> = {
   'component.import': 'lands a component package the app has read and checked',
   'wordpressMigration.record': 'records what a WordPress import found, which only the app imports',
   'component.upsert': 'builds a design the app compiles before saving it',
+  'component.setPartVariable': "declares a layout control the app checks against the component's code",
+  'component.removePartVariable': "takes away a layout control the app checks against the component's code",
   'node.paste': "places what the editor copied, which the CLI doesn't have",
   'theme.refresh': 'updates components, or the site, to a theme release the app installs',
   'asset.remove': 'removes a library item, whose file the app keeps for its own undo and then clears away',

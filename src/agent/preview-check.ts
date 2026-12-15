@@ -183,6 +183,8 @@ const LOOK: Record<OperationType, Look> = {
   'component.setPropDefault': 'shared',
   'component.setPart': 'shared',
   'component.removePart': 'shared',
+  'component.setPartVariable': 'shared',
+  'component.removePartVariable': 'shared',
   'component.setVariant': 'shared',
   'component.removeVariant': 'shared',
   'component.setSlot': 'shared',

@@ -24,7 +24,7 @@ import { siteTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
 import { tokenVar } from '@shared/styles';
-import { partVariables } from '@shared/part-variables';
+import { controlParts, handleParts, handlesProblems, partVariables } from '@shared/part-variables';
 import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { itemHeadingNames } from '@shared/item-heading';
@@ -555,6 +555,8 @@ export type CodeManifest = Pick<ComponentDefinition, 'properties' | 'variantAxes
 export interface CodeContract {
   slots?: ComponentDefinition['slots'];
   parts?: ComponentDefinition['parts'];
+  /** The canvas handles bound to its parts' variables, whose parts the code must show (controlProblems). */
+  handles?: ComponentDefinition['handles'];
   /** The declared slots that hold content in some placement: code that stops showing one would hide that content. */
   filled?: string[];
   /** The variant axes, each arriving in the property it names (`prop`), which the code must take from $props(). */
@@ -1158,7 +1160,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       add(p.severity, p.message, p.node);
     // The variables its parts declare, set and read by its stylesheet (as a theme's release is held to them).
     if (opts.contract.parts)
-      for (const message of unreadVariables(source, { kind: 'code', parts: opts.contract.parts }))
+      for (const message of controlProblems(
+        source,
+        { kind: 'code', parts: opts.contract.parts, handles: opts.contract.handles },
+        partsShown(ast)
+      ))
         add('error', message, { type: 'Text', start: 0 });
   }
   if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
@@ -1845,6 +1851,54 @@ export function unreadVariables(source: string, def: Pick<ComponentDefinition, '
   return out;
 }
 
+/**
+ * What stops `def`'s layout controls working on the page, for a project's own code: a variable its stylesheet doesn't
+ * set or read (unreadVariables, as a theme's release is held to), one set on a part the code gives no class of the
+ * placement's, so its value reaches nothing (a data-so-part marker alone takes none), and a part a handle names that the
+ * code shows nowhere (`shown`, partsShown), so the canvas has nothing to drag. A class the script alone reads
+ * (`const row = so_o?.row`) counts for both: the check can't follow it to an element.
+ */
+export function controlProblems(
+  source: string,
+  def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles'>,
+  shown: readonly string[]
+): string[] {
+  const out = unreadVariables(source, def);
+  const said = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '');
+  const takesClass = (id: string) => new RegExp(`\\bso_oi?\\b[^;\\n]*[.'"\\\`]${id.replace(/[^\w-]/g, '\\$&')}\\b`).test(said);
+  const told = new Set<string>();
+  const say = (id: string, what: string, marked: boolean) => {
+    // The root takes its styles through `class`, which any component's code is held to.
+    if (id === 'root' || told.has(id) || !Object.hasOwn(def.parts ?? {}, id) || takesClass(id) || (marked && shown.includes(id))) return;
+    told.add(id);
+    const part = `part “${def.parts[id]?.label ?? id}”`;
+    out.push(`${what} needs the code to give its ${part} the placement's class: class={so_o?.${id}} on that part's element.`);
+  };
+  for (const partId of Object.keys(def.parts ?? {}))
+    for (const [, v] of partVariables(def, partId)) say(partId, `The layout control “${v.label}”`, false);
+  if (Array.isArray(def.handles) && !handlesProblems(def).length)
+    for (const h of def.handles) for (const id of handleParts(h)) say(id, `The canvas handle “${h.label}”`, true);
+  return out;
+}
+
+/** Whether a component declares any layout control its code is held to (controlProblems). */
+export const hasControls = (def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles'>): boolean => controlParts(def).length > 0;
+
+/** The parts a code component's markup shows: marked, given the placement's class, or one item's. */
+function partsShown(ast: Node): string[] {
+  const parts = new Set<string>();
+  for (const { attr } of partMarkers(ast.fragment)) {
+    const id = markerName(attr);
+    if (id !== null) parts.add(id);
+  }
+  walkAst(ast.fragment, (n) => {
+    const id = hookedPart(n);
+    if (id !== null) parts.add(id);
+  });
+  for (const h of itemHooks(ast)) parts.add(h.part);
+  return [...parts];
+}
+
 /** The part a node of the markup gives its class to through the placement's hook (so_o?.total, so_o["total"]), if any. */
 function hookedPart(n: Node): string | null {
   if (n.type !== 'MemberExpression' || (n.object as Node)?.type !== 'Identifier' || (n.object as Node).name !== 'so_o') return null;
@@ -2112,22 +2166,13 @@ export function codeContractNamesNow(source: string): CodeContractNames | null {
   } catch {
     return null;
   }
-  const parts = new Set<string>();
-  for (const { attr } of partMarkers(ast.fragment)) {
-    const id = markerName(attr);
-    if (id !== null) parts.add(id);
-  }
   const styled = new Set<string>();
   walkAst(ast.fragment, (n) => {
     const id = hookedPart(n);
-    if (id !== null) {
-      parts.add(id);
-      styled.add(id);
-    }
+    if (id !== null) styled.add(id);
   });
   // A part given one item's class is one of the parts the code shows, repeated over the list that item is in.
   const hooks = itemHooks(ast);
-  for (const h of hooks) parts.add(h.part);
   const locals = propsLocals(ast);
   const slots = [...locals.keys()].flatMap((prop) => /^slot_([A-Za-z][A-Za-z0-9]*)$/.exec(prop)?.[1] ?? []);
   const rendered = new Set(snippetRenders(ast).map((r) => r.name));
@@ -2138,7 +2183,7 @@ export function codeContractNamesNow(source: string): CodeContractNames | null {
   );
   // A placement's root styles also reach the code through `class` (generator/markup.ts).
   if (locals.has('class')) styled.add('root');
-  return { parts: [...parts], slots, shown, styled: [...styled], lists: hookLists(hooks) };
+  return { parts: partsShown(ast), slots, shown, styled: [...styled], lists: hookLists(hooks) };
 }
 
 /** What a code component's markup can give a part's class to, or mark as a part: an element or a component it places. */

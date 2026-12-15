@@ -65,6 +65,7 @@ import {
   removeState,
   directDependencies
 } from '@engine/definitions';
+import { removePartVariable, setPartVariable } from '@engine/layout-controls';
 import { themeRefresh } from '@engine/theme-updates';
 import { detachInstance } from './detach';
 import { containerToSlot } from './container-to-slot';
@@ -615,6 +616,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return setPart(state, op);
     case 'component.removePart':
       return removePart(state, op);
+    case 'component.setPartVariable':
+      return setPartVariable(state, op);
+    case 'component.removePartVariable':
+      return removePartVariable(state, op);
     case 'component.setVariant':
       return setVariant(state, op);
     case 'component.removeVariant':

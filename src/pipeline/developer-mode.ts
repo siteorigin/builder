@@ -10,8 +10,14 @@ import { walkOperations, type ApplyContext } from './apply';
 import { getTree } from '@engine/tree';
 import { importedCode } from '@engine/component-package';
 
-/** Operations that work with source directly. */
-export const CODE_OPERATIONS = new Set<OperationType>(['component.createCode', 'component.updateSource', 'component.convertToCode']);
+/** Operations that work with source directly, or with the layout controls a component's own stylesheet reads (#6333). */
+export const CODE_OPERATIONS = new Set<OperationType>([
+  'component.createCode',
+  'component.updateSource',
+  'component.convertToCode',
+  'component.setPartVariable',
+  'component.removePartVariable'
+]);
 /** Operations that copy a definition, which makes new code when the definition is code. */
 const COPIES = new Set<OperationType>(['component.duplicate', 'component.makeUnique', 'component.fork']);
 

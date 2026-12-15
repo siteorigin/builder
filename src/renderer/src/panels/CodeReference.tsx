@@ -58,6 +58,33 @@ const ENTRIES: ReadonlyArray<{ id: string; title: string; body: ReactNode; examp
 <h2 class={so_o?.heading} data-so-part="heading">{heading}</h2>`
   },
   {
+    id: 'layout',
+    title: 'Layout controls',
+    body: (
+      <>
+        A number your CSS reads can be a control each placement sets for itself, in the Inspector or by dragging a handle on the canvas. Set
+        a custom property on the part’s class to its starting value and read it with <code>var()</code>, save the code, then add the control
+        on the Layout tab.
+      </>
+    ),
+    example: `<div class={['row', so_o?.row]} data-so-part="row">…</div>
+
+<style>
+	.row {
+		--copy-share: 6;
+		display: grid;
+	}
+	@media (min-width: 48rem) {
+		.row {
+			grid-template-columns: repeat(12, minmax(0, 1fr));
+		}
+		.copy {
+			grid-column: span var(--copy-share);
+		}
+	}
+</style>`
+  },
+  {
     id: 'root',
     title: 'The root class',
     body: (

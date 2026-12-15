@@ -2781,6 +2781,8 @@ describe('a code component open in Component Studio, edited from Chat (#1410)', 
       expect(offered).toEqual([
         'read_source',
         'apply_source_patch',
+        // Its layout controls (#6333), and no other operation.
+        'apply_operations',
         'search_assets',
         'request_clarification',
         ...(window > 8_000 ? ['step_history'] : []),

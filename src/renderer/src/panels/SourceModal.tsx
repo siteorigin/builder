@@ -42,6 +42,7 @@ import { CodeWorkspace, type WorkspaceReveal } from './CodeWorkspace';
 import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 import { CodeReference } from './CodeReference';
+import { LayoutControls } from './LayoutControls';
 
 /** False once the modal has closed; closing also cancels a fix the AI was asked for and is still working on. */
 function useAlive(): () => boolean {
@@ -329,8 +330,8 @@ export function useFocusKeeper(
   });
 }
 
-/** The views of a code component's editor: its Svelte source, its Properties, and the Reference (Developer mode). */
-type EditorTab = 'source' | 'manifest' | 'reference';
+/** The views of a code component's editor: its Svelte source, its Properties, its layout controls and the Reference (Developer mode). */
+type EditorTab = 'source' | 'manifest' | 'layout' | 'reference';
 
 /** The Reference tab (#4121), when it is shown: what SiteOrigin Studio's conventions are, and the site's variables. */
 const referenceTab = (shown: boolean) =>
@@ -428,7 +429,9 @@ export function ComponentSourceEditor({
   const [tab, setTab] = useState<EditorTab>('source');
   // The Reference tab is a code component's, in Developer mode: turned off while it is open, the source shows instead.
   const withReference = developer && def?.kind === 'code';
-  const shownTab = tab === 'reference' && !withReference ? 'source' : tab;
+  // Its layout controls (#6333) are the project's own code's to declare: a theme's come with its release.
+  const withLayout = withReference && def?.owner === 'project' && !!src?.editable;
+  const shownTab = (tab === 'reference' && !withReference) || (tab === 'layout' && !withLayout) ? 'source' : tab;
   const tabNow = useRef(shownTab);
   tabNow.current = shownTab;
   const [errors, setErrors] = useState<string[]>([]);
@@ -472,6 +475,8 @@ export function ComponentSourceEditor({
   const [savedProps, setSavedProps] = useState(() => JSON.stringify(def?.properties ?? {}));
   // A Properties field being typed in: its text commits when Save is pressed, so Save is ready already.
   const [typing, setTyping] = useState(false);
+  // The Layout tab's open form holds changes: saved there, on their own, and asked about before they are left.
+  const [controlDirty, setControlDirty] = useState(false);
   // Re-read when the stored source changes; unsaved edits are kept.
   useEffect(() => {
     let current = true;
@@ -575,7 +580,7 @@ export function ComponentSourceEditor({
     if (reveal && loaded) revealTo.current?.(reveal);
   }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the project (closing the window, quitting) asks about unsaved code, as closing this editor does.
-  const unsavedCode = !!src?.editable && dirty;
+  const unsavedCode = !!src?.editable && (dirty || controlDirty);
   useEffect(() => {
     markDraft(CODE_DRAFT, unsavedCode);
     return () => markDraft(CODE_DRAFT, false);
@@ -657,10 +662,11 @@ export function ComponentSourceEditor({
   // Unsaved code is never lost to Escape, the backdrop, × or another file: ask first. Nothing leaves during the write.
   const leaveNow = (then: () => void, closing: boolean, stay?: () => void) => {
     if (writing || discarding.current) return stay?.();
-    if (!dirty || !src?.editable) return then();
+    if (!(dirty || controlDirty) || !src?.editable) return then();
+    const unsaved = !controlDirty ? changed : !dirty ? 'layout control' : `${changed.replace(' and ', ', ')} and layout control`;
     const asked = confirmDialog({
       title: 'Discard your changes?',
-      body: closing ? `The editor closes without saving your changes to the ${changed}.` : `Your changes to the ${changed} are not saved.`,
+      body: closing ? `The editor closes without saving your changes to the ${unsaved}.` : `Your changes to the ${unsaved} are not saved.`,
       subject: def.name,
       subjectKind: 'component',
       details: [
@@ -873,6 +879,8 @@ export function ComponentSourceEditor({
   // Cmd/Ctrl+S from a Properties field saves what is typed in it. An edit the live check has not reported on yet
   // goes to the real check, which decides on the code as it is now. While Save is disabled, so is the shortcut.
   const requestSave = () => {
+    // On the Layout tab with nothing else to save, Cmd/Ctrl+S saves the control being changed.
+    if (shownTab === 'layout' && !dirty) return body.current?.querySelector<HTMLFormElement>('.layout-form')?.requestSubmit();
     if (!src?.editable || blocked || aiFix.busy()) return;
     // Newer properties are waiting: Save takes you to the notice that settles it.
     if (propsStale) {
@@ -904,7 +912,7 @@ export function ComponentSourceEditor({
         : 'Showing the last version that loaded. Saving waits until the file on disk loads.';
     if (behind) return 'Loading the latest code…';
     if (justSaved) return 'Saved. Every page using this component is updated.';
-    if (!dirty) return 'No unsaved changes';
+    if (!dirty) return controlDirty ? 'The layout control has changes. Save it on the Layout tab.' : 'No unsaved changes';
     if (refreshFailed) return 'Saving waits until the latest code loads.';
     if (codeStale) return 'Choose which version of the code to keep before saving.';
     if (propsStale) return 'Reload the current properties before saving.';
@@ -1038,6 +1046,7 @@ export function ComponentSourceEditor({
                       {
                         properties: def.properties,
                         parts: def.parts,
+                        ...(def.handles ? { handles: def.handles } : {}),
                         variants: Object.fromEntries(
                           Object.entries(def.variantAxes ?? {}).map(([axis, a]) => [axis, Object.keys(a.options)])
                         )
@@ -1048,6 +1057,29 @@ export function ComponentSourceEditor({
                   </pre>
                 )
             },
+            ...(withLayout
+              ? [
+                  {
+                    value: 'layout' as const,
+                    label: 'Layout',
+                    extra: <TabDot on={controlDirty} />,
+                    panel: () => (
+                      <LayoutControls
+                        def={def}
+                        source={src?.source ?? ''}
+                        blocked={
+                          dirty
+                            ? 'Save or revert your other changes first. A layout control is checked against the saved code.'
+                            : refreshFailed || refused || behind
+                              ? 'Layout controls can be changed once the latest code has loaded.'
+                              : null
+                        }
+                        onDirty={setControlDirty}
+                      />
+                    )
+                  }
+                ]
+              : []),
             ...referenceTab(withReference)
           ]}
         />

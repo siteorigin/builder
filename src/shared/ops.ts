@@ -1305,6 +1305,63 @@ export const CODE_PROPERTIES_HELP =
 /** How code draws a table property (#3444, #3453): left out of a focused run's component.createCode, which has no room for it. */
 export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
 
+/** The variant options a part variable or a handle belongs to (VariantMatch). */
+const VARIANT_MATCH = z
+  .record(z.string(), z.array(z.string()).min(1))
+  .optional()
+  .describe('The variant options it belongs to, by axis. Left out: every one.');
+/** A part variable as component.setPartVariable declares it; what it may hold is shared/part-variables.ts's to say. */
+const PART_VARIABLE = z
+  .object({
+    css: z.string().max(60).describe('The CSS custom property its <style> sets and reads: --copy-share.'),
+    kind: z.literal('number'),
+    label: z.string().min(1).max(60),
+    description: z.string().max(300).optional(),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().optional().describe('1 when left out.'),
+    default: z.number().describe('What its <style> sets.'),
+    presets: z
+      .array(z.object({ value: z.number(), label: z.string().min(1).max(60) }).strict())
+      .max(12)
+      .optional(),
+    variants: VARIANT_MATCH
+  })
+  .strict();
+/** The canvas handle bound to that variable: its part and variable are the operation's own. */
+const VARIABLE_HANDLE = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('split'),
+      label: z.string().min(1).max(60),
+      between: z.array(z.string()).length(2).describe('The two parts side by side; the value is the first one’s shares.'),
+      of: z.number().int().describe('How many shares they divide, 2 to 24.'),
+      sizing: z
+        .enum(['tracks', 'space'])
+        .describe(
+          'tracks: the part is a grid and the first covers round(tracks × value / of) tracks. space: they share the row after its gap.'
+        ),
+      variants: VARIANT_MATCH
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('edge'),
+      label: z.string().min(1).max(60),
+      edgePart: z.string().optional().describe('The part whose side is dragged, when not partId.'),
+      edge: z.enum(['top', 'bottom', 'left', 'right']),
+      grows: z.enum(['up', 'down', 'left', 'right']).describe('The way a drag across that side makes the value larger.'),
+      variants: VARIANT_MATCH
+    })
+    .strict()
+]);
+const CLEAR_VALUES = z
+  .boolean()
+  .optional()
+  .describe(
+    'true drops the values placements set that the change leaves no place for. Without it such a change is refused, naming them: ask the user first.'
+  );
+
 export const OPERATION_SCHEMAS = {
   'page.create': z
     .object({
@@ -3232,6 +3289,29 @@ export const OPERATION_SCHEMAS = {
     styleControls: z.array(z.string()).optional()
   }),
   'component.removePart': z.object({ type: z.literal('component.removePart'), definitionId: z.string(), partId: z.string() }),
+  // A code component's own layout controls (#6333): the variables its stylesheet reads and the canvas handles bound to
+  // them, as a theme's release declares them (docs/themes.md).
+  'component.setPartVariable': z
+    .object({
+      type: z.literal('component.setPartVariable'),
+      definitionId: z.string(),
+      partId: z.string().describe('The part whose class sets the CSS property; a handle needs a named part, never "root".'),
+      variable: z.string().describe('Its ID, named for what it means: copyShare. Placements set it as var:copyShare.'),
+      declaration: PART_VARIABLE,
+      handle: VARIABLE_HANDLE.nullable()
+        .optional()
+        .describe('The canvas handle that drags it. Left out keeps the one it has; null removes it.'),
+      clearValues: CLEAR_VALUES
+    })
+    .describe(
+      "Declare or change a layout control of a project code component: a bounded number its CSS reads, which each placement sets in the Inspector or by dragging a handle. Its <style> must already set the property to the default on the part's class and read it with var()."
+    ),
+  'component.removePartVariable': z.object({
+    type: z.literal('component.removePartVariable'),
+    definitionId: z.string(),
+    variable: z.string(),
+    clearValues: CLEAR_VALUES
+  }),
   'component.setVariant': z.object({
     type: z.literal('component.setVariant'),
     definitionId: z.string(),
