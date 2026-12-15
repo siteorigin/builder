@@ -362,7 +362,8 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
         { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', count: { event: 'Shop visit' } } },
         ', ',
         { text: 'the', strong: true, link: cited },
-        ' ',
+        // The space inside the same anchor keeps the two marked words in one counted link (#6438).
+        { text: ' ', link: cited },
         { text: 'source', em: true, link: cited },
         ' and ',
         { text: 'this', link: { type: 'url', target: 'https://cite.example/' } },
