@@ -128,9 +128,8 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     // An entry removed since (a hand edit: the editor never stores a link to one) leaves out nothing.
     const q = { collection: 'posts', category: '', tag: '', count: 2 };
     expect(listedEntries(blog(), { ...q, leaveOut: 'en_missing' }).entries.map((e) => e.id)).toEqual(['en_kiln', 'en_glaze']);
-    const pinned = onHome(blog(), { entry: 'en_kiln', leaveOut: link('en_kiln') });
-    const def = Object.values(pinned.s.components).find((d) => d.componentId === 'blog.posts')!;
-    if ((def.properties.entry as PropSchema | undefined)?.type === 'string') expect(shown(pinned.s, pinned.nodeId)).toEqual(['New kiln']);
+    // A pinned entry shows whatever it says.
+    expect(listedEntries(blog(), { ...q, entry: 'en_kiln', leaveOut: 'en_kiln' }).entries.map((e) => e.id)).toEqual(['en_kiln']);
   });
 
   it('reads the choice only from a feed that declares it as a link, and keys its rows by it', () => {
