@@ -590,7 +590,10 @@ describe('opening while History can’t be read', () => {
     expect(again.conflicts).toEqual([]);
   });
 
-  it('holds a document the list tells of, where both came after a project opened without its local state', async () => {
+  it.each([
+    ['that saved nothing', false],
+    ['that took back all it did', true]
+  ])('holds a document the list tells of, where both came after an opening without local state %s', async (_how, undone) => {
     const { dir, list } = await project();
     const first = await open(dir);
     expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
@@ -601,6 +604,10 @@ describe('opening while History can’t be read', () => {
     const path = entryDocPath('posts', 'en_new1');
     rmSync(join(dir, path));
     const s = await open(dir);
+    if (undone) {
+      expect((await s.apply({ operations: [{ type: 'site.update', name: 'Bistro' }] }, { label: 'Rename' })).ok).toBe(true);
+      expect((await s.undo()).ok).toBe(true);
+    }
     cpSync(join(kept, 'history', 'blobs'), join(local, 'history', 'blobs'), { recursive: true });
     // Its versions come before the list itself: a sweep leaves them.
     await s.collectGarbage();

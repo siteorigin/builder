@@ -1359,7 +1359,10 @@ export class ProjectSession extends EventEmitter {
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
-    const unknowing = !historyFile || early || historyRevision(historyFile) === record?.awaited;
+    // A list no session had known of before the one that left every document as it found it does tell of them, though:
+    // what that session never had (its files still on their way) it can't have removed.
+    const at = historyFile && historyRevision(historyFile);
+    const unknowing = at === null || ((early || at === record?.awaited) && (at === record?.listed || !!record?.applied.length));
     const missing = await s.holdMissingDocuments(historyFile, record, unknowing);
     const reading = perf.span('session.open.read');
     // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
@@ -1678,6 +1681,7 @@ export class ProjectSession extends EventEmitter {
    */
   private docsAtReturn: ReadonlyMap<string, string> | null = null;
   private keepAtReturn(): void {
+    if (!this.ownList?.returned) return;
     this.docsAtReturn = new Map(this.activeRun?.before ?? this.docs);
   }
   private lockStillMine(): Promise<boolean> {
