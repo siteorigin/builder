@@ -5,7 +5,7 @@ import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/c
 import { isFailing } from '@shared/contrast';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
-import { shadeOwner, type ContrastModel } from './ContrastNotes';
+import { contrastOwners, type ContrastModel } from './ContrastNotes';
 
 type DualMode = Exclude<ColorSchemeMode, 'single'>;
 
@@ -47,9 +47,11 @@ function Verdict({
   onJump?: (tokenId: string, fix?: boolean) => void;
 }) {
   const v = verdict(model);
-  const first = model.results.find(isFailing);
-  // To the row with the fix when one colour's shade makes it readable (Brand, not the text on it), else the text colour's.
-  const owner = first ? shadeOwner(model, first) : null;
+  // To the colour whose picker has the fix for the first pair that fails (Brand, not the text on it). A pair only an
+  // element default makes is fixed in Elements: with nothing else failing, the way on is to its text colour's details.
+  const [owned] = contrastOwners(model).keys();
+  const first = owned ? undefined : model.results.find(isFailing);
+  const owner = owned ?? null;
   const Icon = v.icon === 'pass' ? CircleCheck : v.icon === 'fail' ? TriangleAlert : CircleHelp;
   return (
     <li className={`ss-verdict ${v.icon}`}>
@@ -66,10 +68,10 @@ function Verdict({
           </>
         ) : (
           onJump &&
-          first && (
+          (owner || first) && (
             <>
               {'. '}
-              <button type="button" className="link-btn" onClick={() => onJump(owner ?? first.pair.fg, !!owner)}>
+              <button type="button" className="link-btn" onClick={() => onJump(owner ?? first!.pair.fg, !!owner)}>
                 {owner ? 'Show the fix' : 'Show the first'}
                 <span className="sr-only"> {owner ? 'for the first pair' : 'pair'} that is hard to read</span>
               </button>

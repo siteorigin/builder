@@ -387,26 +387,31 @@ function ShadeFix({
   onUse,
   what,
   called,
-  seen
+  seen,
+  describedBy
 }: {
   model: ContrastModel;
   tokenId: string;
   shade: { value: string; darker: boolean };
   onUse: UseSuggestionHandler;
-  what: string;
+  what?: string;
   called?: string;
   seen?: boolean;
+  /** The sentence that already says what is wrong: then the button alone follows it, described by it. */
+  describedBy?: string;
 }) {
   const id = useId();
   const label = labelOf(model, tokenId);
   const s: ForegroundSuggestion = { token: tokenId, value: shade.value, after: [], everyState: true, breaks: [] };
   return (
     <div className="ss-contrast-fix">
-      <p className="ss-contrast-note ss-contrast-lead" id={`${id}-why`}>
-        {called ? `A ${shade.darker ? 'darker' : 'lighter'} ${called}` : `A ${shade.darker ? 'darker' : 'lighter'} shade of ${label}`} makes{' '}
-        {what} {seen ? 'easy to see' : 'readable'}.
-      </p>
-      <button type="button" className="btn btn-sm" aria-describedby={`${id}-why`} onClick={(e) => onUse(s, e.currentTarget)}>
+      {!describedBy && (
+        <p className="ss-contrast-note ss-contrast-lead" id={`${id}-why`}>
+          {called ? `A ${shade.darker ? 'darker' : 'lighter'} ${called}` : `A ${shade.darker ? 'darker' : 'lighter'} shade of ${label}`}{' '}
+          makes {what} {seen ? 'easy to see' : 'readable'}.
+        </p>
+      )}
+      <button type="button" className="btn btn-sm" aria-describedby={describedBy ?? `${id}-why`} onClick={(e) => onUse(s, e.currentTarget)}>
         <span className="ss-chip" style={{ background: shade.value }} aria-hidden="true" />
         <span>
           {shade.darker ? 'Darken' : 'Lighten'} {called ?? label}
@@ -772,6 +777,106 @@ export function ContrastFlags({
     </div>
   );
 }
+
+/**
+ * The colour to change for a failing pair, so the problem is said, and fixed, in one place: the colour whose nearest
+ * shade fixes it (Brand, over the text on it), else the text colour a readable offer sets, else the colour only it can
+ * move (the text, for brand-coloured links), else the background the text sits on.
+ */
+export function fixOwner(model: ContrastModel, r: FailingPair): string {
+  const known = (id: string) => model.tokens.some((t) => t.id === id);
+  const shade = shadeOwner(model, r);
+  if (shade) return shade;
+  const offer = model.offers.get(r.pair.id);
+  if (offer && known(offer.token)) return offer.token;
+  const fg = rootOf(model, r.pair.fg);
+  if (r.pair.fixable === false) return known(fg) ? fg : r.pair.fg;
+  const ground = rootOf(model, bgTokens(r.pair).find((id) => id !== r.pair.fg) ?? r.pair.fg);
+  return known(ground) ? ground : known(fg) ? fg : r.pair.fg;
+}
+
+const owners = new WeakMap<ContrastModel, Map<string, FailingPair[]>>();
+
+/**
+ * Each failing pair Colors speaks for, under the one colour that fixes it (fixOwner), in the order the pairs fail. A
+ * pair an element default makes (#5386) is said, and fixed, in Elements, so it has no owner here.
+ */
+export function contrastOwners(model: ContrastModel): Map<string, FailingPair[]> {
+  let out = owners.get(model);
+  if (out) return out;
+  out = new Map();
+  for (const r of model.results.filter(isFailing)) {
+    if (r.pair.id.startsWith(ELEMENT_PAIR_PREFIX)) continue;
+    const id = fixOwner(model, r);
+    out.set(id, [...(out.get(id) ?? []), r]);
+  }
+  owners.set(model, out);
+  return out;
+}
+
+/** What is wrong, in one plain sentence with no ratios: "Button text and brand-colored links are hard to read." */
+export function problemSentence(failing: FailingPair[]): string {
+  if (!failing.length) return '';
+  const hard = summaryLead(failing).toLowerCase();
+  if (failing.length === 1) return `${failing[0].pair.use} ${verbFor(failing[0].pair.use)} ${hard}.`;
+  const subjects = [...new Set(failing.map((r) => subjectOf(r.pair.use)))];
+  if (subjects.length === 1) return `${subjects[0]} ${verbFor(subjects[0])} ${hard} in ${failing.length} places.`;
+  if (subjects.length === 2) return `${subjects[0]} and ${lowerFirst(subjects[1])} are ${hard}.`;
+  return `${summaryLead(failing)} in ${failing.length} places, including ${lowerFirst(subjects[0])} and ${lowerFirst(subjects[1])}.`;
+}
+
+/**
+ * In a colour's picker in Colors, when it is the colour to change: what is wrong in one sentence, then its fix. The
+ * ratios and samples are in the picker's fold (ContrastDetail); nothing is said in a colour that does not own the fix.
+ */
+export function ContrastFix({
+  model,
+  tokenId,
+  onUse,
+  onJump
+}: {
+  model: ContrastModel;
+  tokenId: string;
+  onUse: UseSuggestionHandler;
+  onJump?: JumpToColor;
+}) {
+  const id = useId();
+  const shade = useShade(model, tokenId);
+  const failing = contrastOwners(model).get(tokenId) ?? [];
+  if (!failing.length) return null;
+  const byShade = !!shade && failing.some((r) => shadeOwner(model, r) === tokenId);
+  const offers = byShade ? [] : offersFor(model, failing).filter((s) => s.token === tokenId);
+  // Text only its own colour can fix (brand-coloured links): which way to move it, and how far.
+  const own = byShade || offers.length ? [] : [...new Set(failing.filter((r) => r.pair.fixable === false).map((r) => r.pair.group))];
+  return (
+    <div className="ss-contrast-flags ss-pick-contrast">
+      <p className="ss-flag" id={`${id}-what`}>
+        <TriangleAlert aria-hidden="true" />
+        <span>{problemSentence(failing)}</span>
+      </p>
+      {byShade ? (
+        <ShadeFix model={model} tokenId={tokenId} shade={shade!} onUse={onUse} describedBy={`${id}-what`} />
+      ) : offers.length ? (
+        offers.map((s) => <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own />)
+      ) : (
+        <>
+          {own.map((group) => {
+            const r = failing.find((x) => x.pair.group === group)!;
+            return (
+              <p key={group} className="ss-contrast-note ss-contrast-lead">
+                {wayText(directionFor(model, group), labelOf(model, tokenId), subjectOf(r.pair.use), r.min, true)}
+              </p>
+            );
+          })}
+          <ChangeInstead model={model} results={failing} onJump={onJump} self={tokenId} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Whether a colour has any pair to show in its details (ContrastDetail renders nothing without one). */
+export const hasContrastDetail = (model: ContrastModel, tokenId: string) => rowPairIds(model, tokenId).size > 0;
 
 /** Every pair a token belongs to, with its sample and ratio, for the row's details. Focus lands here from "Show all". */
 export function ContrastDetail({ model, tokenId }: { model: ContrastModel; tokenId: string }) {

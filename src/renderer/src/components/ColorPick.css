@@ -96,6 +96,27 @@
     background: repeating-linear-gradient(135deg, transparent 0 3px, var(--border-control) 3px 4px), var(--raised);
   }
 
+  /* A swatch as a whole row (a list of site colours): the row is the button, the swatch a part of it. */
+  .color-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: start;
+    outline-offset: -2px;
+  }
+  .color-pick-row > .color-pick {
+    width: 24px;
+    height: 24px;
+  }
+  button.color-pick-row.open {
+    background: var(--accent-soft);
+  }
+
   /* The picker: a popover card, as menus are, under its swatch. */
   .color-pop {
     position: fixed;
@@ -131,6 +152,13 @@
     color: var(--text-2);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* What a site colour is for, under its name. */
+  .color-pop-about {
+    margin-top: -6px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-3);
   }
   .color-pop-note {
     display: flex;
