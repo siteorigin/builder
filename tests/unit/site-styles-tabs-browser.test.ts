@@ -354,8 +354,12 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await page.locator('#site-styles-panel-tok-basics .ss-changes-toggle').click();
     await page.locator('#site-styles-panel-tok-basics .ss-review-name', { hasText: /^Brand, go to it$/ }).click();
     await expect.poll(shownSections).toEqual(['Colors']);
-    await expect.poll(() => focused('[data-token-id="color.brand"] input.ss-hex')).toBe(true);
-    expect(await page.evaluate<boolean>("!!document.activeElement?.closest('#site-styles-panel-tok-color')")).toBe(true);
+    // Brand's picker opens from its row, at its value (#6742).
+    await expect.poll(() => focused('.color-pop .color-pop-hex')).toBe(true);
+    expect(await page.locator('[data-token-id="color.brand"] [data-color-pick]').getAttribute('aria-expanded')).toBe('true');
+    // Escape closes it, back on Brand's row in Colors.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => focused('#site-styles-panel-tok-color [data-token-id="color.brand"] [data-color-pick]')).toBe(true);
     // Back from it leads to Colors' row.
     await page.locator('#site-styles-back-tok-color').click();
     expect(await activeId()).toBe('site-styles-row-tok-color');
@@ -481,18 +485,19 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     expect(plain.width).toBe('1px');
     // The edge width is a button style: Layout leaves it out.
     expect(await page.locator('#site-styles-panel-tok-layout [data-token-id="space.button-secondary-edge"]').count()).toBe(0);
-    // Colors lists both colours under their own heading.
-    expect(await page.locator('#site-styles-panel-tok-color [role="group"][aria-label="Secondary buttons"] .ss-color').count()).toBe(2);
-    // A colour named in Buttons' note leads to its row in Colors, which opens in place of Buttons.
+    // Colors lists both colours with the forms and focus colours (#6742).
+    expect(
+      await page
+        .locator(
+          '#site-styles-panel-tok-color [role="group"][aria-label="Buttons, forms and focus"] [data-token-id^="color.button-secondary"]'
+        )
+        .count()
+    ).toBe(2);
+    // A colour named in Buttons' note leads to its picker in Colors, which opens in place of Buttons.
     await pane.locator('.ss-btn-note .ss-jump', { hasText: /^Brand$/ }).click();
     await expect.poll(shownSections).toEqual(['Colors']);
-    await expect
-      .poll(() =>
-        page.evaluate<boolean>(
-          `!!document.activeElement?.matches('#site-styles-panel-tok-color [data-token-id="color.brand"] :is(input.ss-hex, .ss-detail select)')`
-        )
-      )
-      .toBe(true);
+    await expect.poll(() => focused('.color-pop .color-pop-hex')).toBe(true);
+    await page.keyboard.press('Escape');
     await page.locator('#site-styles-back-tok-color').click();
     await page.locator('#site-styles-row-tok-buttons').click();
 
@@ -533,6 +538,62 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     );
   const focused = (sel: string) => page.evaluate<boolean>(`!!document.activeElement?.matches(${JSON.stringify(sel)})`);
   const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+
+  it('lists each colour as one line that opens its picker, and says a contrast problem once, on the colour to change (#6742)', async () => {
+    const pane = page.locator('#site-styles-panel-tok-color');
+    const pop = page.locator('.color-pop');
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('#site-styles-row-tok-color').click();
+    await expect.poll(() => pane.locator('.ss-color-row').count()).toBeGreaterThan(10);
+    const groups = await pane
+      .locator('[role="group"]:has(.ss-color-list)')
+      .evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('aria-label')));
+    expect(groups.slice(0, 4)).toEqual(['Brand', 'Page', 'Dark sections', 'Buttons, forms and focus']);
+    // At rest a colour is one line: no field, fold or contrast words in the list while nothing fails.
+    expect(await pane.locator('input.ss-hex, .ss-disclose, .ss-contrast-flags, .ss-color-warn').count()).toBe(0);
+    const tallest = await pane
+      .locator('.ss-color-row')
+      .evaluateAll((els) =>
+        Math.max(...els.map((e) => (e as unknown as { getBoundingClientRect(): { height: number } }).getBoundingClientRect().height))
+      );
+    expect(tallest).toBeLessThan(48);
+    // Make a palette from brand follows the colours.
+    expect(
+      await page.evaluate<boolean>(`(() => {
+        const pane = document.getElementById('site-styles-panel-tok-color');
+        const fold = pane.querySelector('.ss-harmony-fold');
+        const last = [...pane.querySelectorAll('.ss-color-list')].pop();
+        return !!fold && !!last && !!(last.compareDocumentPosition(fold) & 4);
+      })()`)
+    ).toBe(true);
+    // The row opens the picker, which holds what the row used to: what it is for, linking, and the site's colours as chips.
+    await pane.locator('[data-token-id="color.brand"] [data-color-pick]').click();
+    await expect.poll(() => pop.isVisible()).toBe(true);
+    expect(await pop.locator('.color-pop-about').count()).toBe(1);
+    expect(await pop.locator('.ss-pick-link select').count()).toBe(1);
+    expect(await pop.locator('.color-pop-presets.is-compact').count()).toBe(1);
+    expect(await pop.locator('.ss-pick-contrast').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => pop.count()).toBe(0);
+    expect(await focused('[data-token-id="color.brand"] [data-color-pick]')).toBe(true);
+
+    // A pale brand: one icon, on Brand, and the summary's Show the fix opens Brand's picker at the fix.
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.overrides = { ...s.tokens.overrides, 'color.brand': '#f4d35e' };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(() => pane.locator('.ss-color-warn').count()).toBe(1);
+    expect(await pane.locator('[data-token-id="color.brand"] .ss-color-warn').count()).toBe(1);
+    expect(await pane.locator('.ss-contrast-flags').count()).toBe(0);
+    await pane.getByRole('button', { name: /Show the fix/ }).click();
+    await expect.poll(() => focused('.color-pop .ss-contrast-fix button')).toBe(true);
+    expect(await page.locator('[data-token-id="color.brand"] [data-color-pick]').getAttribute('aria-expanded')).toBe('true');
+    const said = await pop.locator('.ss-pick-contrast').textContent();
+    expect(said).toMatch(/hard to read/i);
+    expect(said).not.toMatch(/\d:1/);
+    // The ratios are in the fold at the bottom.
+    expect(await pop.locator('.ss-pick-fold .ss-contrast-block').count()).toBe(1);
+    await page.keyboard.press('Escape');
+  });
 
   it('land on a control already in view without scrolling the theme card under the section’s head (#5217)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
@@ -577,10 +638,10 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
   it('still bring a control out of view into sight, below the section’s head (#5217)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
     await page.locator('#site-styles-row-tok-color').click();
-    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has(input.ss-hex)');
+    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has([data-color-pick])');
     await expect.poll(() => rows.count()).toBeGreaterThan(5);
-    // The last colour chosen by its own hex value starts below the pane's fold.
-    const focus = `[data-token-id="${await rows.last().getAttribute('data-token-id')}"] input.ss-hex`;
+    // The last colour starts below the pane's fold.
+    const focus = `[data-token-id="${await rows.last().getAttribute('data-token-id')}"] [data-color-pick]`;
     expect(await scrollTop('tok-color')).toBe(0);
     expect(await rowInView('tok-color', focus)).toBe(false);
     await land('tok-color', focus);
@@ -593,10 +654,10 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
     await page.locator('#site-styles-row-tok-color').click();
-    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has(input.ss-hex)');
+    const rows = page.locator('#site-styles-panel-tok-color [data-token-id]:has([data-color-pick])');
     await expect.poll(() => rows.count()).toBeGreaterThan(5);
     const ids = await rows.evaluateAll((els) => els.map((e) => (e as unknown as { dataset: { tokenId: string } }).dataset.tokenId));
-    const at = (id: string) => `[data-token-id="${id}"] input.ss-hex`;
+    const at = (id: string) => `[data-token-id="${id}"] [data-color-pick]`;
     // A smooth jump to the last colour is under way...
     await land('tok-color', at(ids[ids.length - 1]));
     await expect.poll(() => scrollTop('tok-color')).toBeGreaterThan(0);

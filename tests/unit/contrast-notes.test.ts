@@ -28,10 +28,16 @@ let ContrastFlags: FunctionComponent<FlagProps>;
 let summaryLead: (failing: Array<{ pair: ContrastPair }>) => string;
 let BrandContrast: FunctionComponent<{ model: Model; onUse: () => void; onJump?: () => void }>;
 let ContrastDetail: FunctionComponent<{ model: Model; tokenId: string }>;
+let ContrastFix: FunctionComponent<{ model: Model; tokenId: string; onUse: () => void; onJump?: () => void }>;
+let contrastOwners: (model: Model) => Map<string, Array<{ pair: ContrastPair }>>;
 
 beforeAll(async () => {
-  ({ buildContrastModel, ContrastFlags, BrandContrast, ContrastDetail, summaryLead } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+  ({ buildContrastModel, ContrastFlags, BrandContrast, ContrastDetail, ContrastFix, contrastOwners, summaryLead } = (await import(
+    /* @vite-ignore */ NOTES_PATH
+  )) as {
     ContrastDetail: typeof ContrastDetail;
+    ContrastFix: typeof ContrastFix;
+    contrastOwners: typeof contrastOwners;
     summaryLead: typeof summaryLead;
     buildContrastModel: typeof buildContrastModel;
     ContrastFlags: typeof ContrastFlags;
@@ -231,5 +237,48 @@ describe('a colour’s row in Colors', () => {
     const detail = text(renderToStaticMarkup(createElement(ContrastDetail, { model: m, tokenId: 'color.background' })));
     expect(detail).toContain('Contrast where it is used');
     for (const said of [row, detail]) expect(said).not.toContain(own[0].use);
+  });
+});
+
+describe('a colour’s picker in Colors (#6742)', () => {
+  const fix = (m: Model, tokenId: string) =>
+    text(renderToStaticMarkup(createElement(ContrastFix, { model: m, tokenId, onUse: noop, onJump: noop })));
+
+  it('says a problem once, on the colour whose shade fixes it, never on the colours it touches', () => {
+    const m = model({ 'color.brand': '#f4d35e' });
+    const owners = contrastOwners(m);
+    // Brand's darker shade fixes the button text on it and the links in it: Brand owns them all.
+    expect([...owners.keys()]).toEqual(['color.brand']);
+    const t = fix(m, 'color.brand');
+    expect(t).toMatch(/hard to read/i);
+    expect(t).toContain('Darken Brand');
+    expect(t).toContain('#826a00');
+    // One plain sentence: the ratios are in the fold, under the fix.
+    expect(t).not.toMatch(/\d:1/);
+    expect(fix(m, 'color.on-brand')).toBe('');
+    expect(fix(m, 'color.background')).toBe('');
+  });
+
+  it('puts the text on several backgrounds under the text colour, in one sentence', () => {
+    const m = model({ 'color.text': '#8d8d8d', 'color.button-secondary': '#000000', 'color.button-secondary-edge': '#000000' });
+    expect([...contrastOwners(m).keys()]).toEqual(['color.text']);
+    const t = fix(m, 'color.text');
+    expect(t).toContain('Text is hard to read in 4 places.');
+    expect(t).toContain('Darken Primary text#6d6d6d');
+    expect(t).not.toMatch(/\d:1/);
+    expect(fix(m, 'color.surface-alt')).toBe('');
+  });
+
+  it('says nothing for a palette that reads everywhere', () => {
+    const m = model({});
+    expect(contrastOwners(m).size).toBe(0);
+    for (const id of ['color.brand', 'color.text', 'color.background']) expect(fix(m, id)).toBe('');
+  });
+
+  it('leaves a pair an element default makes to Elements', () => {
+    const foundation = getTheme('foundation');
+    const own = elementContrastPairs({ elementDefaults: { p: { color: { token: 'color.background' } } } }, foundation.tokens);
+    const m = buildContrastModel(foundation.tokens, [...(foundation.contrastPairs ?? []), ...own]);
+    expect(contrastOwners(m).size).toBe(0);
   });
 });
