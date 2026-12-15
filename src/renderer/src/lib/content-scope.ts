@@ -261,8 +261,16 @@ export function scopesInSidebar(
 export const contentBulk: {
   current: {
     menu: (anchor: HTMLElement, ids: string[]) => void;
-    /** One entry's own options (open, duplicate, change date, delete…), at a point by its row in the main list. */
-    rowMenu: (entryId: string, at: { x: number; y: number; row: HTMLElement }, open: (entryId: string) => void) => void;
+    /**
+     * One entry's own options (open, duplicate, change date, move, delete…), at a point by its row in the main list;
+     * `reveal` puts that list's row for an entry in the page, for one moved to keep in view.
+     */
+    rowMenu: (
+      entryId: string,
+      at: { x: number; y: number; row: HTMLElement },
+      open: (entryId: string) => void,
+      reveal?: (entryId: string) => HTMLElement | null
+    ) => void;
   } | null;
 } = { current: null };
 

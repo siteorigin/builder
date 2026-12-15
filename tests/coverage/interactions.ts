@@ -6798,6 +6798,21 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'posts.reorder',
+    area: 'posts',
+    intent: 'Put a collection’s entries in an order of their own from Content, and back in date order (#6718)',
+    start: 'A collection with entries, an entry’s options or the collection’s options open in Content',
+    routes: ['item:Posts:Move to first', 'item:Posts:Move up', 'item:Posts:Move down', 'item:collection-actions:Reset to date order'],
+    outcome:
+      'Each move is one entry.reorder listing every entry once, planned over the whole collection whatever the list finds or filters; Move to first from another sort turns the list to Collection order; up and down are offered only while the list shows that order whole; Reset to date order sends entryIds null and is offered only once the collection has an order; the site’s feeds follow it',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/content-entry-reorder.test.ts', kind: 'unit' },
+      { test: 'tests/unit/content-entry-reorder-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'Moving an entry from the main list’s row menu is never driven by a browser test', owner: 'posts' }]
+  },
+  {
     id: 'posts.publish',
     area: 'posts',
     intent: 'Publish a post, backdated if need be, and set how it shows in search and shared links',
