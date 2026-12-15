@@ -29,7 +29,7 @@ import { AnswerSources } from ${src('renderer/src/panels/chat/AnswerSources')};
 import { Md } from ${src('renderer/src/panels/chat/Markdown')};
 import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};
 import { followEditorLocale, setEditorLocale, useI18n } from ${src('renderer/src/lib/i18n')};
-import { useStore } from ${src('renderer/src/store')};
+import { claimNavigation, useStore } from ${src('renderer/src/store')};
 
 const section = (ref, heading, markdown, destinations = []) => ({ ref, anchor: ref.split('#')[1] ?? null, heading, markdown, text: markdown, destinations });
 const filler = Array.from({ length: 30 }, (_, i) => 'Paragraph ' + (i + 1) + '.').join('\\n\\n');
@@ -62,7 +62,7 @@ followEditorLocale();
 window.setLocale = setEditorLocale;
 window.store = () => useStore.getState();
 window.closeHelp = () => useStore.setState({ modal: null });
-window.setStore = (s) => useStore.setState(s);
+window.setStore = (s) => (s === 'navigate' ? claimNavigation() : useStore.setState(s));
 window.guide = [];
 window.imports = [];
 window.still = true;
@@ -276,13 +276,20 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     expect(await page.locator('#answer').innerText()).not.toContain('Open anything');
   });
 
-  it('shows nothing for references that are all forged, malformed or gone', async () => {
+  it('shows nothing for references that are all forged, malformed, gone or read as another section', async () => {
     await show(
-      [{ ref: 'importing.wordpress#gone' }, { ref: 'help:importing.wordpress' }, 'importing.wordpress', { ref: 'x'.repeat(300) }],
+      [
+        { ref: 'importing.wordpress#gone' },
+        { ref: 'help:importing.wordpress' },
+        'importing.wordpress',
+        { ref: 'x'.repeat(300) },
+        // An article with no opening of its own reads as its first section, which isn't the one cited.
+        { ref: 'history.versions' }
+      ],
       'project',
       {}
     );
-    await expect.poll(reads).toEqual(['importing.wordpress#gone']);
+    await expect.poll(reads).toEqual(['history.versions', 'importing.wordpress#gone']);
     await page.waitForTimeout(100);
     expect(await sources().count()).toBe(0);
     expect(await page.locator('#answer [data-help-action]').count()).toBe(0);
@@ -422,7 +429,8 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     };
     await page.evaluate((x) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
     const action = page.getByRole('button', { name: 'Open WordPress import' });
-    for (const away of [{ conversation: { id: 'c_fork', messages: [m] } }, { aiOpen: false }]) {
+    // A move to another conversation asked for, before it lands, is enough.
+    for (const away of [{ conversation: { id: 'c_fork', messages: [m] } }, { aiOpen: false }, 'navigate']) {
       // Pressed while Import's way in waits (an entry saving), and the conversation switched or the chat hidden meanwhile.
       await page.evaluate(() => {
         const w = window as unknown as { importGate: Promise<void> | null; openGate: () => void };

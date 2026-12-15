@@ -3,6 +3,7 @@ import type { ChatMessage } from '@shared/api';
 import { HelpSources } from '../../components/HelpSources';
 import type { HelpHere } from '../../lib/help-destinations';
 import { aiShown } from '../../lib/right-rail';
+import { focusWritingShown } from '../../lib/focus-writing';
 import { getState, navigationMark, useStore } from '../../store';
 
 const PROJECT: HelpHere = { surface: 'project' };
@@ -13,7 +14,7 @@ const ANSWERED: ReadonlySet<string> = new Set(['completed', 'partial', 'no-chang
 /**
  * The Studio Help a finished turn's answer was given from (#5815), under it in the editor's chat. Only a turn that ended
  * with its answer cites any, as stored, and not one a live session's guest asked for or one History holds as undone.
- * A row or its action does anything only while the chat is shown, in the conversation it was pressed in, with no move
+ * A row or its action does anything only while the chat is shown (not under Focus writing), in the conversation it was pressed in, with no move
  * to another conversation asked for since. Each conversation has its own: a fork keeps the answer's ID, never its rows'
  * state.
  */
@@ -23,7 +24,8 @@ export function AnswerSources({ m, reverted = false }: { m: ChatMessage; reverte
     const mark = navigationMark();
     return () => {
       const s = getState();
-      return !!conversationId && s.conversation?.id === conversationId && aiShown(s) && navigationMark() === mark;
+      // Shown as the View menu reads it: Focus writing hides the column without closing it.
+      return !!conversationId && s.conversation?.id === conversationId && aiShown(s) && !focusWritingShown(s) && navigationMark() === mark;
     };
   }, [conversationId]);
   const r = m.result;
