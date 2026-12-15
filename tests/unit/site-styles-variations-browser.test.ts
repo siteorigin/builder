@@ -688,19 +688,22 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await withLibrary([outline]);
       await call('mount', edit(created(), [{ type: 'token.set', tokenId: 'color.button-secondary', value: '#123456' }]));
       await expect.poll(pressed).toEqual(['Outline']);
+      // Change the library in the mounted panel. Wait for the new scheme by name: the previous list also had one row.
+      const showWith = async (state: ProjectState, own: ReturnType<typeof scheme>) => {
+        await call('show', state);
+        await page.evaluate(`window.libraryChanged(${JSON.stringify([own])})`);
+        await tile(own.name).waitFor();
+        expect(await group().locator('[data-own-scheme]').count()).toBe(1);
+      };
       // A scheme with every color of the theme's own look leaves the ring on the theme's card.
-      await withLibrary([scheme('Same', theme.tokens.find((t) => t.id === 'color.brand')!.value as string)]);
-      await call('mount', created());
-      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      await showWith(created(), scheme('Same', theme.tokens.find((t) => t.id === 'color.brand')!.value as string));
       expect(await pressed()).toEqual(['Foundation default']);
       // And on a variation's: a scheme with all of Night's colors leaves the ring on Night.
       const night = theme.styleVariations!.find((v) => v.id === 'night')!;
       const nightly = scheme('Nightly', night.tokens['color.brand'] as string);
       for (const [id, value] of Object.entries(night.tokens))
         if (id.startsWith('color.')) (nightly.colors as Record<string, unknown>)[id] = value;
-      await withLibrary([nightly]);
-      await call('mount', created('night'));
-      await expect.poll(async () => (await group().locator('[data-own-scheme]').count()) === 1).toBe(true);
+      await showWith(created('night'), nightly);
       expect(await pressed()).toEqual(['Night']);
     });
 
