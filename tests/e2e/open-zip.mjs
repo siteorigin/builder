@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   answerChoosers,
@@ -20,7 +19,8 @@ import {
   menuItem,
   scratch,
   step,
-  withTimeout
+  withTimeout,
+  zipFixture
 } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('open-zip');
@@ -176,14 +176,12 @@ assert.equal(await trust.count(), 0, 'nothing is offered to trust');
 assert.equal((await snapshot()).dir, first, 'the first copy is still the project open');
 
 step('a website ZIP is explained, with how to ask for the editable version');
-const zipTool = spawnSync('zip', ['-v'], { encoding: 'utf8' });
-if (zipTool.status === 0) {
-  const site = join(WORK, 'site');
-  mkdirSync(join(site, '_app'), { recursive: true });
-  writeFileSync(join(site, 'index.html'), '<h1>Harbour Lane Studio</h1>');
-  writeFileSync(join(site, '_app', 'start.js'), '');
-  const siteZip = join(exportsDir, 'harbour-lane-studio-site.zip');
-  assert.equal(spawnSync('zip', ['-rq', siteZip, '.'], { cwd: site }).status, 0, 'the website ZIP is made');
+const site = join(WORK, 'site');
+mkdirSync(join(site, '_app'), { recursive: true });
+writeFileSync(join(site, 'index.html'), '<h1>Harbour Lane Studio</h1>');
+writeFileSync(join(site, '_app', 'start.js'), '');
+const siteZip = join(exportsDir, 'harbour-lane-studio-site.zip');
+if (zipFixture(site, siteZip)) {
   await answerPickers([siteZip]);
   await openProjectCommand();
   // It says to ask for the editable version, the way the sender's Export dialog names it.

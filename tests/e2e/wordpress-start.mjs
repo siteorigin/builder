@@ -87,6 +87,8 @@ assert.match(dir, /riverside-breads$/);
 const settings = review.getByRole('group', { name: 'The old site’s settings' });
 assert.ok(await settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).isChecked(), 'the old tagline is ticked');
 assert.ok(await settings.getByRole('checkbox', { name: 'Language: en-US' }).isChecked(), 'the old language is ticked');
+await review.getByTestId('post-import-details').locator('summary').click();
+await review.getByTestId('post-import-settings-summary').waitFor();
 assert.equal(await review.getByTestId('post-import-settings-summary').innerText(), 'Tagline and language');
 await win.screenshot({ path: join(SHOTS, 'wordpress-start-settings.png') });
 await review.getByTestId('post-import-confirm').click();

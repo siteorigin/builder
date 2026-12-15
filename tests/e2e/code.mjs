@@ -238,12 +238,23 @@ const discard = win.getByText('Discard this new component?');
 await win.keyboard.press('Escape');
 await armed.waitFor({ timeout: 5000 });
 let create = false;
+let folded = false;
 for (let i = 0; i < 6 && !create; i++) {
   await win.keyboard.press('Tab');
   await focusIs(`something past the editor (Tab ${i + 1})`, (f) => !f.editor);
   assert.equal(await discard.count(), 0, 'leaving the editor never offers to discard the draft');
+  // The two properties added above are not read by the source. Fold their review (#5954) from the keyboard
+  // to go straight past its per-property actions to the footer.
+  const review = win.locator('.modal button.cps-fold:focus');
+  if (await review.count()) {
+    assert.equal(await review.getAttribute('aria-expanded'), 'true');
+    await win.keyboard.press('Space');
+    assert.equal(await review.getAttribute('aria-expanded'), 'false');
+    folded = true;
+  }
   create = await createButton.evaluate((b) => b === document.activeElement);
 }
+if (!LIVE_FIX) assert.ok(folded, 'the differences between code and Properties are reached and folded with the keyboard');
 assert.ok(create, 'Create and insert is reached with Tab');
 
 step('save, insert and render');
@@ -316,7 +327,8 @@ const counter = async () => {
   return { s, saved: Object.values(s.state.components).find((d) => d.name === 'Counter') };
 };
 const openProperty = async (key) => {
-  const toggle = win.getByRole('button', { name: new RegExp(`code name ${key}$`) });
+  // A difference found by the review is announced after the code name (#5954).
+  const toggle = win.getByRole('button', { name: new RegExp(`code name ${key}(?:, Not read by the code|, Code differs)?$`) });
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
 };
 await openProperty('heading');

@@ -1,8 +1,8 @@
 // Shared setup for the end-to-end scripts: scratch folders, launching the built app, the platform
 // shortcut modifier and polling assertions.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { desktopInMain, findMenuNode, invokeMenuInMain, menuTreeInMain } from '../driver/desktop.ts';
@@ -11,6 +11,20 @@ import { previewLocatorPoint } from '../driver/act.ts';
 
 /** The primary shortcut modifier: Cmd on macOS, Ctrl on Windows and Linux. */
 export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+/** Make a ZIP independently of the app. Windows ships bsdtar, which picks ZIP from the extension with -a. */
+export function zipFixture(dir, file) {
+  const windows = process.platform === 'win32';
+  const result = spawnSync(windows ? 'tar.exe' : 'zip', windows ? ['-acf', file, ...readdirSync(dir)] : ['-rq', file, '.'], {
+    cwd: dir,
+    windowsHide: true,
+    encoding: 'utf8'
+  });
+  if (!windows && result.error?.code === 'ENOENT') return false;
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, `making the ZIP file: ${result.stderr}`);
+  return true;
+}
 
 /**
  * Scratch folders for one script run. WORK is a fresh folder created for this run inside $WORK (or the OS
