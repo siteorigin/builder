@@ -218,7 +218,11 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
   });
 
   const show = (sources: unknown, surface: 'welcome' | 'project', project?: Record<string, unknown>) =>
-    page.evaluate(([s, w, p]) => (window as unknown as { show: (...a: unknown[]) => void }).show(s, w, p), [sources, surface, project] as const);
+    page.evaluate(([s, w, p]) => (window as unknown as { show: (...a: unknown[]) => void }).show(s, w, p), [
+      sources,
+      surface,
+      project
+    ] as const);
   const sources = () => page.getByRole('list', { name: 'From Studio Help' });
   /** Each row's words, as it says them. */
   const rows = () => sources().locator('.help-source-link').allInnerTexts();
@@ -229,8 +233,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       '((e) => { if (!e) return ""; const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return (/^H[1-6]$/.test(e.tagName) ? "# " : "") + c.textContent; })(document.activeElement)'
     );
   /** The sections read, each once: StrictMode reads an answer's twice as it mounts it twice. */
-  const reads = () =>
-    page.evaluate<string[]>(`[...new Set(window.calls.filter((c) => c[0] === 'help.read').map((c) => c[1]))].sort()`);
+  const reads = () => page.evaluate<string[]>(`[...new Set(window.calls.filter((c) => c[0] === 'help.read').map((c) => c[1]))].sort()`);
 
   it('in a project, lists each cited section still in Help once, with the place it can take the person offered once', async () => {
     await show(
@@ -246,10 +249,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       {}
     );
     await sources().waitFor();
-    expect(await rows()).toEqual([
-      'Import into this project\nRead in Studio Help',
-      'Which file to choose\nRead in Studio Help'
-    ]);
+    expect(await rows()).toEqual(['Import into this project\nRead in Studio Help', 'Which file to choose\nRead in Studio Help']);
     // Only the first three references an answer may cite are read, each once; a forged one is never asked for.
     expect(await reads()).toEqual([EXISTING, FILES, 'importing.wordpress#gone'].sort());
     // Both sections lead to Import: one button, under the first; Welcome's guide is never offered in a project.
@@ -261,7 +261,11 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
   });
 
   it('shows nothing for references that are all forged, malformed or gone', async () => {
-    await show([{ ref: 'importing.wordpress#gone' }, { ref: 'help:importing.wordpress' }, 'importing.wordpress', { ref: 'x'.repeat(300) }], 'project', {});
+    await show(
+      [{ ref: 'importing.wordpress#gone' }, { ref: 'help:importing.wordpress' }, 'importing.wordpress', { ref: 'x'.repeat(300) }],
+      'project',
+      {}
+    );
     await expect.poll(reads).toEqual(['importing.wordpress#gone']);
     await page.waitForTimeout(100);
     expect(await sources().count()).toBe(0);
@@ -297,7 +301,9 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await page.evaluate(() => ((window as unknown as { still: boolean }).still = true));
     await page.getByRole('button', { name: 'Open WordPress import' }).click();
     await expect.poll(() => page.evaluate('window.imports')).toEqual([['wordpress', 'Open WordPress import', null, true]]);
-    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: { kind: string } } }).store().modal.kind)).toBe('import');
+    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: { kind: string } } }).store().modal.kind)).toBe(
+      'import'
+    );
   });
 
   it('keeps a source readable where its action can’t be followed, and says why in words for an answer', async () => {
@@ -347,7 +353,9 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     const list = page.getByRole('list', { name: 'من مساعدة Studio' });
     await list.waitFor();
     expect(await list.locator('.location-path').allInnerTexts()).toEqual(['الاستيراد إلى هذا المشروع', 'Which file to choose']);
-    expect(await list.locator('.location-path').evaluateAll((els) => els.map((e) => [e.getAttribute('lang'), e.getAttribute('dir')]))).toEqual([
+    expect(
+      await list.locator('.location-path').evaluateAll((els) => els.map((e) => [e.getAttribute('lang'), e.getAttribute('dir')]))
+    ).toEqual([
       [null, null],
       ['en', 'ltr']
     ]);

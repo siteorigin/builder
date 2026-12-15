@@ -581,11 +581,7 @@ const projectCited = chatLog.getByRole('list', { name: 'From Studio Help' });
 await projectCited.waitFor();
 assert.deepEqual(await projectCited.locator('.location-path').allInnerTexts(), ['Import into this project']);
 assert.equal(await win.getByRole('dialog').count(), 0, 'the answer opened no dialog');
-assert.equal(
-  (await win.evaluate(() => window.builder.project.snapshot())).state.revision,
-  revisionBefore,
-  'the answer changed nothing'
-);
+assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.revision, revisionBefore, 'the answer changed nothing');
 await win.locator('.chat').screenshot({ path: join(SHOTS, 'no-themes-project-help-answer.png') });
 await followSource(
   'project answer',
@@ -612,7 +608,10 @@ await followSource(
   'wordpress',
   posted(projectServer)
 );
-await win.evaluate((ai) => window.builder.app.setSettings({ ai: { provider: ai.provider, models: ai.models, local: ai.local } }), projectAi);
+await win.evaluate(
+  (ai) => window.builder.app.setSettings({ ai: { provider: ai.provider, models: ai.models, local: ai.local } }),
+  projectAi
+);
 await projectServer.stop();
 
 step('Help > Studio Help is the same reader over an open project with AI off, which stays as it was');
