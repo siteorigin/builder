@@ -511,6 +511,27 @@ describe('opening while History can’t be read', () => {
     expect(again.missingHeld()).toEqual([]);
   });
 
+  it('waits for the list lost last when a second one is lost, and brings back nothing deleted meanwhile', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const first = await open(dir);
+    expect((await edit(first, 'en_new1', 'New')).ok).toBe(true);
+    await close(first);
+    const second = readFileSync(list);
+    rmSync(list);
+    const s = await open(dir);
+    const remove = { type: 'entry.remove', collectionId: 'posts', entryId: 'en_new1' } as const;
+    expect((await s.apply({ operations: [remove] }, { label: 'Delete New' })).ok).toBe(true);
+    writeFileSync(list, second);
+    expect((await s.undo()).ok).toBe(false);
+    await close(s);
+    const again = await open(dir);
+    expect(again.readOnly).toBeNull();
+    expect(again.state.collections.posts?.entries.en_new1).toBeUndefined();
+    expect(again.missingHeld()).toEqual([]);
+    expect(again.historyInfo().undoLabel).toBe('New New');
+  });
+
   it('keeps the step of a change made outside the app when its list could not be written, for the next save', async () => {
     const { dir } = await project();
     const s = await open(dir);

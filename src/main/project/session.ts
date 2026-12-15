@@ -1347,8 +1347,11 @@ export class ProjectSession extends EventEmitter {
     if (back) {
       s.ownList = new OwnList(s.local('history', 'history.json'), record!.listed, record!.listed);
       s.ownList.writing(listed!);
-    } else if (listed === null)
-      s.ownList = new OwnList(s.local('history', 'history.json'), record?.listed ?? null, record?.awaited ?? record?.listed ?? null);
+    } else if (listed === null) {
+      // The one lost last is waited for: with a second lost since, the first is an earlier one like any other.
+      const lost = record?.listed ?? null;
+      s.ownList = new OwnList(s.local('history', 'history.json'), lost, lost ?? record?.awaited ?? null);
+    }
     if (s.ownList || (await historyKeptAside(dir)))
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
