@@ -118,7 +118,7 @@ function alphaAt(marks: Array<{ a: number; at: number }>, t: number): number {
  * copy keeps its placements' pictures and choices. A copy whose code was changed may paint surfaces of its own behind
  * the words, and a project component that only shares the release's ID is one of its own.
  */
-function heroCode(
+export function heroCode(
   state: ProjectState,
   def: Pick<ComponentDefinition, 'kind' | 'owner' | 'componentId' | 'provenance' | 'source'>
 ): boolean {

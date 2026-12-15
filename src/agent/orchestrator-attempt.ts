@@ -23,6 +23,7 @@ import type { healthRulesOf } from '@shared/health-rules';
 import type { EditOperation } from '@shared/ops';
 import type { ReviewPage, ReviewWidth } from '@shared/review-edition';
 import type { EscalatedFrom } from '@shared/turn-model';
+import type { HelpSource } from '@shared/help-docs/ref';
 import type { ProjectState } from '@shared/types';
 import type { Described } from './alt-text';
 import type { AssetRemovalChoice } from './asset-removal';
@@ -33,6 +34,7 @@ import type { BranchSource, DigestDetail, conversationMentions } from './convers
 import { readCopiedComponent } from './copied-component';
 import type { DefinitionTarget } from './definition';
 import type { EndpointToolHost } from './endpoint-tools';
+import type { HelpLookup } from './help-tools';
 import type { blueprintSection, exampleSection } from './examples';
 import { newMacroMemory } from './macros';
 import type { motionFindings } from './motion-check';
@@ -168,9 +170,21 @@ export class RunAttempt {
   directions: DesignDirection[] | null = null;
   /**
    * The answer a question gave before it was sent back to link the places it names (#1949): it stands unless the
-   * check links something with an answer of its own, however the check ends.
+   * check links something with an answer of its own, however the check ends. `unlinkedSources`: the Help it cites.
    */
   unlinked = '';
+  unlinkedSources: HelpSource[] = [];
+  /**
+   * The Studio Help sections this attempt read (#5810, help-tools.ts citeHelp), from the results it accepted: never a
+   * search's, a failed read's, or a link in the model's words. A handed-off attempt reads its own. A reply cites them
+   * only where it ends with the model's own answer, which passes them to finish.
+   */
+  helpSources: HelpSource[] = [];
+  /**
+   * The attempt's Help lookup, made by its first Help call (help-tools.ts createHelpLookup): a section is read only by an
+   * ID one of its own searches offered, and a request that never looks in Help never starts a search.
+   */
+  helpLookup: HelpLookup | null = null;
   /**
    * Code the run wrote that the project may not keep (spec 14.3): source patches the checks refused, and copies of the
    * ones that landed, kept until the run is either kept (and they let go) or undone (and they are named with the rest).
@@ -274,6 +288,11 @@ export class RunAttempt {
    * for the tools.
    */
   howToAsked!: boolean;
+  /**
+   * A request typed in Edit that asks how to do something (#5810), where the app has Help: offered Studio Help beside
+   * its usual tools, which it keeps, so nothing a misread request may do changes.
+   */
+  helpAsked!: boolean;
   svelteAsked!: boolean;
   // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
   // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the

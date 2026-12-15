@@ -127,6 +127,8 @@ export interface SetupOptions {
   routeToolGroups?: ConstructorParameters<typeof Orchestrator>[0]['routeToolGroups'];
   /** Learning mode's recorder (#1566). */
   learning?: ConstructorParameters<typeof Orchestrator>[0]['learning'];
+  /** The installed Studio Help (#5810), as the main process binds it. */
+  help?: ConstructorParameters<typeof Orchestrator>[0]['help'];
   /** The open model that teaches, as a teacher launch opens it (#4919): the fake model then answers as the teacher. */
   teacher?: TeacherEndpointId;
 }
@@ -161,7 +163,8 @@ export async function setup(turns: Turn[], opts: SetupOptions = {}) {
     ...(opts.inspectComponent ? { inspectComponent: opts.inspectComponent } : {}),
     ...(opts.takeStartupBrief ? { takeStartupBrief: opts.takeStartupBrief } : {}),
     ...(opts.routeToolGroups ? { routeToolGroups: opts.routeToolGroups } : {}),
-    ...(opts.learning ? { learning: opts.learning } : {})
+    ...(opts.learning ? { learning: opts.learning } : {}),
+    ...(opts.help ? { help: opts.help } : {})
   });
   /** Until no request is running: woken when the orchestrator says it is idle, rather than polled for. */
   const idle = async () => {

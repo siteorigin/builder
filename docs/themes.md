@@ -742,6 +742,16 @@ theme it uses is an installed one, and the catalogue is how themes arrive.
   one undo restores all of it. Another release installed since, or another set of updates, is refused, to be looked at
   again. The assistant takes the same step with `update_theme_release`, offered to a whole-site run. While the project
   is open, the session keeps the release it moved off as one it uses (`themeReleasesInUse`), so Undo can return to it.
+- **Comparing the site's pages first (#6335).** The offer's Compare your pages shows one page of the site before and
+  after the update, side by side in live frames, at a desktop's or a phone's width
+  (`src/renderer/src/panels/health/ThemeReleaseCompare.tsx`, whose code loads when it is first opened). It starts on the
+  page in front, else Home, and offers every page and entry the update changes something of, though not the archive
+  pages or the not-found page, and shows each at rest, without its entrances. Main applies the very operation the
+  update sends (`themeReleaseOperation`, `src/shared/theme-release.ts`) to a copy of the project's documents in memory
+  (`src/main/theme-release-preview.ts`) and writes both pages with the site's own generator under the preview server's
+  cache, as a saved version's view is (`prepareThemeReleasePages`): the project, its files, its History and its theme
+  lock are never touched, and both pages go as the dialog closes. A change to the site, or another release installed,
+  prepares them again, and Update is held there until both are on screen as they would be now.
 - **Telling the author a newer release exists (#5460).** A project open for editing whose theme has a newer release
   than the one it adopted, installed here or offered by the theme catalogue, shows a quiet row above the editor
   (`ThemeReleaseNotice`, `src/renderer/src/components/ThemeReleaseNotice.tsx`; the rules are

@@ -47,6 +47,7 @@ import { SELECTION_ARGS } from './selection';
 import { DEFINITION_ARGS } from './definition';
 import { TOOL_GROUPS } from './tool-groups';
 import { BUILDER_TOPICS } from './builder-help';
+import { SEARCH_ARGS as HELP_SEARCH_ARGS } from './help-tools';
 import { LIST_VERSIONS_ARGS, RESTORE_VERSION_ARGS, REVIEW_VERSION_ARGS } from './version-tools';
 import { ENTRY_FIELDS, PAGE_FIELDS, SITE_FIELDS } from '@engine/locate';
 import { VALIDATE_ARGS } from './validation';
@@ -110,6 +111,8 @@ const MAX_BATCH_COMPONENTS = 8;
 
 export const TOOL_ARGS = {
   read_builder_help: z.object({ topic: z.enum(BUILDER_TOPICS) }).strict(),
+  /** Studio Help's sections (#5810): offered, and answered, only where the run has Help (helpTools, ToolHost.help). */
+  search_builder_help: HELP_SEARCH_ARGS,
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
     pageQuery: z

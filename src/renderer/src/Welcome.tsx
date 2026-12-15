@@ -2030,14 +2030,14 @@ function SiteSketch() {
               <div className="sketch-selected">
                 <span className="sketch-tag">Heading</span>
                 <span className="sketch-h1">
-                  Calm, considered spaces for everyday life
+                  Kitchens drawn and built in Millbrook
                   <i className="sketch-caret" />
                 </span>
                 <svg className="sketch-pointer" viewBox="0 0 16 22">
                   <path d="M1.5 1.5v16.2l4.1-4 2.7 6.3 3-1.3-2.7-6.2h5.9z" />
                 </svg>
               </div>
-              <span className="sketch-p">Homes and small workplaces that feel good to live and work in.</span>
+              <span className="sketch-p">We model every room in card before anything is built.</span>
             </div>
             <RoomPicture />
           </div>

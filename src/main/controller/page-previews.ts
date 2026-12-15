@@ -3,7 +3,17 @@
  * draft pages and conversation branches' designs. Each is let go of as the preview stops.
  */
 import { randomBytes } from 'node:crypto';
-import type { BranchPagePreview, BranchPagePreviewRequest, BranchPreviewPage, SavedVersionPage, SavedVersionPageInfo } from '@shared/api';
+import type {
+  BranchPagePreview,
+  BranchPagePreviewRequest,
+  BranchPreviewPage,
+  SavedVersionPage,
+  SavedVersionPageInfo,
+  ThemeReleasePages
+} from '@shared/api';
+import { packsGeneration } from '@catalogue/index';
+import type { FileMap } from '@generator/index';
+import { themeReleaseAsk, themeReleasePage, themeReleasePageFiles, themeReleasePages, themeReleaseSides } from '../theme-release-preview';
 import type { ProjectState } from '@shared/types';
 import type { ProjectSession } from '../project/session';
 import type { DesignPin } from '../project/session-branches';
@@ -338,6 +348,87 @@ export class PagePreviews {
       this.componentPreviews.set(written.key, root);
       return { ok: true, ...written };
     } finally {
+      this.branchWrites.delete(busy);
+      done();
+    }
+  }
+
+  /**
+   * One of the site's pages as it is and as it would be on the newer release of its theme it is offered (#6335), in the
+   * opening `opening`, for the preview server running now. Both are made from one revision of the project, the second
+   * from a copy of its documents the very update is applied to in memory (theme-release-preview.ts), so the project, its
+   * files, its History and the release it is on stay as they are whatever becomes of this. Their files go under keys of
+   * their own, like a component preview's: both are there, or neither is. Asked of a revision or an offer that is another
+   * by now, at the start or once both are written, it says so and leaves nothing. Release each with
+   * releaseComponentPreview. A collection's archive pages and the not-found page are not among the pages it makes.
+   */
+  async prepareThemeReleasePages(request: unknown, opening: string): Promise<ThemeReleasePages> {
+    const failed = (message: string) => ({ ok: false as const, reason: 'failed' as const, message });
+    const asked = themeReleaseAsk(request);
+    if (!asked) return failed('That is not a theme update to compare.');
+    const session = this.peers.lifecycle.openedAs(opening);
+    if (!session) return failed('That project is no longer open.');
+    const dev = this.context.dev;
+    // No update is offered a project open read-only, and nothing is written into its folder.
+    if (!dev?.url || session.readOnly) return failed('The preview is not running.');
+    const stale = { ok: false as const, reason: 'stale' as const, message: 'The site has changed since this update was listed.' };
+    const packs = packsGeneration();
+    const unmoved = () => session.revision === asked.revision && packsGeneration() === packs;
+    if (!unmoved()) return stale;
+    let sides: ReturnType<typeof themeReleaseSides>;
+    try {
+      sides = themeReleaseSides(session.state, asked.operation);
+    } catch (e) {
+      return { ...stale, message: (e as Error).message };
+    }
+    const pages = themeReleasePages(sides);
+    const pageId = themeReleasePage(pages, asked.pageId);
+    if (!pageId)
+      return {
+        ok: false,
+        reason: 'unreached',
+        message: 'This update changes none of the pages that can be compared here. Listing pages, such as a blog’s index, aren’t shown.'
+      };
+    // A page that can't be shown still leaves the others to choose from.
+    const notThis = (message: string): ThemeReleasePages => ({ ...failed(message), pages, pageId });
+    const files: FileMap[] = [];
+    for (const state of [sides.before, sides.after]) {
+      const made = themeReleasePageFiles(state, pageId);
+      if ('error' in made) return notThis(made.error);
+      const inlined = await inlinePackFonts(made.files, state, readPackFile);
+      if ('error' in inlined) return unmoved() ? notThis(inlined.error) : stale;
+      files.push(inlined.files);
+    }
+    const root = this.peers.previewStage.stage ?? session.dir;
+    const running = () =>
+      this.context.session === session &&
+      this.context.dev === dev &&
+      !!dev.url &&
+      this.peers.lifecycle.openedAs(opening) === session &&
+      (this.peers.previewStage.stage ?? session.dir) === root;
+    const stopped = failed('The preview is not running.');
+    // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
+    if (!this.peers.previewStage.stage && !(await session.stillOwner())) return stopped;
+    // Looked at again with nothing awaited before the write starts: from here, stopping the preview waits for both
+    // writes, and for their files to go again if they are no longer wanted.
+    if (!running()) return stopped;
+    if (!unmoved()) return stale;
+    let done!: () => void;
+    const busy = new Promise<void>((r) => (done = r));
+    this.branchWrites.add(busy);
+    const written: Array<{ key: string; path: string }> = [];
+    let kept = false;
+    try {
+      for (const side of files) written.push(await writeComponentPreview(root, side));
+      if (!running()) return stopped;
+      if (!unmoved()) return stale;
+      for (const w of written) this.componentPreviews.set(w.key, root);
+      kept = true;
+      return { ok: true, before: written[0], after: written[1], pageId, pages };
+    } catch (e) {
+      return notThis(`The page could not be prepared: ${(e as Error).message}`);
+    } finally {
+      if (!kept) for (const w of written) await removeComponentPreview(root, w.key).catch(() => undefined);
       this.branchWrites.delete(busy);
       done();
     }

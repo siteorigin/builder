@@ -37,6 +37,11 @@ export function registerVersionRequests() {
   handle('project:releaseBranchPagePreview', (handle: unknown, key: unknown) =>
     typeof handle === 'string' && typeof key === 'string' ? controller.releaseBranchPagePreview(handle, key) : undefined
   );
+  handle('project:prepareThemeReleasePages', (request: unknown, key: unknown) =>
+    typeof key === 'string'
+      ? controller.prepareThemeReleasePages(request, key)
+      : { ok: false, reason: 'failed', message: 'That project is no longer open.' }
+  );
   handle('project:reviewVariation', (conversationId: unknown, into: unknown, key: unknown) =>
     typeof conversationId === 'string' && typeof into === 'string' && typeof key === 'string'
       ? controller.reviewVariation(conversationId, into, key)

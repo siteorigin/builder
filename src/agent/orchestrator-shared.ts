@@ -26,6 +26,8 @@ import type { CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { type SourceToolHost } from './source-tools';
 import type { EndpointToolHost } from './endpoint-tools';
+import type { HelpLibrary } from './help-tools';
+import type { EditorLocale } from '@shared/i18n/locales';
 import { type ShopifyToolHost } from './shopify-tools';
 import type { AssetRecord, ElementRef, ProjectState } from '@shared/types';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
@@ -604,6 +606,12 @@ export interface OrchestratorDeps {
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
   learning?: () => ChatRecorder | null;
+  /**
+   * The installed Studio Help (#5810), for a question about how to do something in the app: a run looks in it only once
+   * its model calls search_builder_help or read_builder_help, so a request that never asks loads nothing. `locale` is the
+   * editor's language, read then. Without it, read_builder_help answers the project's own topics alone.
+   */
+  help?: { library: HelpLibrary; locale: () => EditorLocale };
   /**
    * The startup brief (#5341) `session` keeps for the author's first request, taken: what is answered goes with that
    * request alone, and the project no longer keeps it. Null when it keeps none, or is no longer the open project.

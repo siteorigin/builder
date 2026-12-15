@@ -104,11 +104,41 @@ const HOW_TO = new RegExp(
   String.raw`^\s*${LEAD_IN}(?:(?:how|where)\s+${MODAL}\s+(?:i|we|you|one)\b|how\s+to\b|(?:${TELL_ME})(?:how|where)\s+(?:(?:${MODAL}\s+)?(?:i|we|you|one)\b|to\b)|(?:${SHOW_ME})(?:how|where)\s+(?:${MODAL}\s+(?:i|we|you|one)\b|(?:i|we|you|one)\s+${MODAL}\b|to\b))`,
   'iu'
 );
+/** A greeting or a polite lead-in before a Chinese question: "你好，", "请问", "想问一下", "请告诉我". */
+const ZH_LEAD = String.raw`(?:(?:你好|您好|嗨|哈[喽囉]|[请請][问問]|[问問]一下|我?想[问問](?:一下)?|我?想知道|(?:[请請]|能|可以)?告[诉訴]我)[\s,，、!！:：。.]*)*`;
+/**
+ * The same question in the editor's other languages (#5810), after a greeting or a polite lead-in too, which offers Help
+ * (asksForInstructions): "请问怎么导入我的
+ * WordPress 网站？", "如何添加页面", "请告诉我在哪里找到重定向", "請問我該去哪裡設定", "كيف أستورد موقعي؟", "وأين أجد الإعدادات؟".
+ * "怎么又…" and "怎么改都行" complain or concede ("why again", "however it is changed is fine"), and ask nothing.
+ */
+const HOW_TO_ZH = new RegExp(
+  String.raw`^\s*${ZH_LEAD}(?:(?:我[们們]?|咱[们們])\s*)?(?:(?:要|[该該]|[应應][该該]|可以|能(?:[够夠])?)\s*)?(?:如何|怎[么麼样樣](?!又|回事|[^，。,.!！?？\n]{1,2}都)|(?:[在到去])?哪[里裏裡儿兒])`,
+  'u'
+);
+/** A greeting or a polite lead-in before an Arabic question. */
+const AR_LEAD = String.raw`(?:(?:مرحبا|[أا]هلا|السلام عليكم|من فضلك|لو سمحت|سؤال)[\s،,!.:؛؟]*)*`;
+/** An Arabic how or where after a greeting, with "and" or "so" before it (وكيف, فأين); read without its vowel marks and tatweel. */
+const HOW_TO_AR = new RegExp(String.raw`^\s*${AR_LEAD}[وف]?\s*(?:كيف(?:ية)?|[أا]ين)(?![\p{L}\p{M}])`, 'u');
+/** Text as HOW_TO_AR reads it: compatibility forms folded, and the tatweel and the vowel marks a word may carry taken out. */
+const plainArabic = (text: string) => text.normalize('NFKC').replace(/\u0640|\p{Mn}/gu, '');
+/**
+ * Asking how something works or is done (#5810), in its first clause: "How does importing WordPress posts work?", "How
+ * does Studio import WordPress posts?". It offers Help (asksForInstructions), and gates nothing.
+ */
+const HOW_IT_WORKS = new RegExp(String.raw`^\s*${LEAD_IN}how\s+(?:does|do)\b[^.?!,;\n]{1,80}?(?:\bwork\b|\?)`, 'iu');
 /**
  * Whether a request asks how or where to do something (#5776): it is answered in words and opens nothing, a step after
  * the question included ("How do I import my posts? Open Import."), as a request that starts with a question always has.
  */
 export const asksHowTo = (text: string): boolean => HOW_TO.test(text);
+/**
+ * Whether a request asks how to do something (#5810): develop's how-to question (asksHowTo), "How does … work?", or a
+ * how/where question in Chinese or Arabic. Its run is offered Studio Help beside the tools it has: this gates nothing,
+ * so a request it misreads loses nothing but Help.
+ */
+export const asksForInstructions = (text: string): boolean =>
+  HOW_TO.test(text) || HOW_IT_WORKS.test(text) || HOW_TO_ZH.test(text) || HOW_TO_AR.test(plainArabic(text));
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
 const SECTION_WORDS = /\bsections?\b/iu;
 const SECTION_VERBS = /\b(?:scroll|jump|skip)\s+(?:down\s+|up\s+|back\s+)?to\b|\b(?:select|highlight|focus\s+on|find)\b/iu;

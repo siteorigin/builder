@@ -82,6 +82,15 @@ export function briefContext(state: Pick<ProjectState, 'brief'>, constrained = f
   return `${constrained ? FRAMING_CONSTRAINED : FRAMING}\n<project_brief>\n${body}\n</project_brief>`;
 }
 
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The brief's block as briefContext frames it, framing line first: a tag pair anywhere else (a theme's guidance, page text) is not the brief. */
+const BRIEF_BLOCK = new RegExp(
+  `(?:${escapeRe(FRAMING)}|${escapeRe(FRAMING_CONSTRAINED)})\\n<project_brief>\\n([\\s\\S]*?)\\n</project_brief>`
+);
+
+/** The brief a system message carries, as briefContext framed it, or null when it has none. */
+export const briefIn = (system: string): string | null => BRIEF_BLOCK.exec(system)?.[1] ?? null;
+
 /** Whether the project has a brief a prompt would show: one left blank shows nothing. */
 export const hasBrief = (state: Pick<ProjectState, 'brief'>): boolean => briefContext(state) !== '';
 

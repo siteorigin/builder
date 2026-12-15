@@ -74,6 +74,7 @@ import { runManagedComponent } from './managed-component';
 import { runSelectionTool, type SELECTION_ARGS } from './selection';
 import { runDefinitionTool, type DefinitionToolName } from './definition';
 import { builderHelp } from './builder-help';
+import { READ_HELP, SEARCH_HELP } from './help-tools';
 import {
   type LIST_VERSIONS_ARGS,
   type RESTORE_VERSION_ARGS,
@@ -182,6 +183,8 @@ async function runTool(
 ): Promise<ToolOutcome | ResultOutcome> {
   // An own key only: "constructor" is no tool either.
   if (!Object.hasOwn(TOOL_ARGS, name)) return toolError('INVALID_ARGUMENT', `Unknown tool "${name}".`);
+  // Studio Help's own lookup checks its arguments (#5810): read_builder_help takes a section or a topic there.
+  if ((name === SEARCH_HELP || name === READ_HELP) && host.help) return host.help(name, rawArgs);
   let parsed: unknown;
   try {
     parsed = rawArgs.trim() ? JSON.parse(rawArgs) : {};
@@ -209,6 +212,9 @@ async function runTool(
       const { topic } = args as z.infer<typeof TOOL_ARGS.read_builder_help>;
       return { ok: true, content: { revision: host.revision(), topic, answer: builderHelp(state, topic) } };
     }
+    // Only offered where the run has Help, which answers it above.
+    case 'search_builder_help':
+      return toolError('VALIDATION_FAILED', 'Studio Help isn’t available in this request.', { recoverable: false });
     case 'read_project':
       return readProject(args as z.infer<(typeof TOOL_ARGS)['read_project']>, state, host, parsed);
     case 'read_page':

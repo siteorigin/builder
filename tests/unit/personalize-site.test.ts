@@ -295,6 +295,26 @@ describe('main’s whole-site draft', () => {
     expect(seo.kind === 'user' && seo.text).toContain('Kestrel');
   });
 
+  it('tells the search request only the headings rewritten for this business, never a starter’s own', async () => {
+    // Each section leaves its heading as it is (""), so every heading is still the starter's.
+    const keep = (prompt: string) => {
+      const out = JSON.parse(answer(prompt)) as Record<string, unknown>;
+      for (const m of prompt.matchAll(/^- "(\w+)" \(Heading[,)]/gm)) out[m[1]] = '';
+      return JSON.stringify(out);
+    };
+    const adapter = new Writer((prompt) => said(keep(prompt)));
+    const model = createBundledModel();
+    model.attach(runtimeFor(adapter));
+    const p = createPersonalizer({ model, aiOn: () => true });
+    const state = business();
+    const plan = planSitePersonalization(state);
+    const r = await p.draft({ state, revision: 3, readOnly: null }, request, () => true);
+    if (!r.ok || !('site' in r)) throw new Error(JSON.stringify(r));
+    const asked = adapter.requests.map((q) => (q.items[0].kind === 'user' ? q.items[0].text : ''));
+    expect(asked.slice(0, plan.jobs.length).some((t) => /^- "\w+" \(Heading[,)]/m.test(t))).toBe(true);
+    for (const t of asked.slice(plan.jobs.length)) expect(t).not.toContain('whose sections are headed');
+  });
+
   it('counts a part whose replies can’t be used, and carries on with the rest', async () => {
     const adapter = new Writer((prompt, n) => (n <= 2 ? said('Sorry, I cannot help with that.') : said(answer(prompt))));
     const model = createBundledModel();

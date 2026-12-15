@@ -203,7 +203,9 @@ export function createPersonalizer(deps: PersonalizerDeps) {
         if (got.value.length) site.sections.push({ part: job.part, nodeId: job.nodeId, fields: got.value });
         if (job.part.kind === 'section') {
           const heading = job.fields.find((f) => f.prop === 'heading' && f.itemId === undefined);
-          const now = got.value.find((f) => f.prop === 'heading' && f.itemId === undefined)?.value ?? heading?.current;
+          // Only a heading rewritten for this business: a starter's own heading would carry another business's facts
+          // into the search text.
+          const now = heading && got.value.find((f) => f.prop === 'heading' && f.itemId === undefined)?.value;
           if (typeof now === 'string') headings.set(job.part.pageId, [...(headings.get(job.part.pageId) ?? []), now]);
         }
       }

@@ -37,6 +37,7 @@ import type { ReviewEditionManifest, ReviewPage, ReviewWidth } from '@shared/rev
 import type { WebPageReads } from './web-page-tool';
 import type { SiteMapReads } from './site-map-tool';
 import type { DownloadFormat } from '@shared/chat-downloads';
+import type { ToolOutcome } from './result';
 import type { WebsiteInspectionAnswer } from './website-tools';
 import type { DescribeToolHost } from './describe-tool';
 import type { VariationToolHost } from './variation-tool';
@@ -89,6 +90,11 @@ export interface ToolHost extends DescribeToolHost, VariationToolHost, CodeWrite
   rebuild?: { sourceId: string; made?: string };
   /** A text file the user attached to this request or an earlier one it hears (#1925), by its ID; null for any other. */
   attachedFile?(fileId: string): ChatTextFile | null;
+  /**
+   * Studio Help's two tools as the run's own lookup answers them (#5810, help-tools.ts createHelpLookup), with the
+   * arguments as the model sent them. Absent where the run has no Help: read_builder_help then answers topics alone.
+   */
+  help?(name: string, rawArgs: string): Promise<ToolOutcome>;
   /** Read a web page the author named (#3270), in the room this step has left for it (WebRoom). Absent where a run may read none. */
   webPages?: WebPageReads;
   /** Map a site the author named (#3282), in the same room as its pages. Absent where a run may read none. */

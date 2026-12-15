@@ -22,8 +22,13 @@ import { applyOperations } from '@pipeline/apply';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { UPSERT_BRIEF } from '@agent/macros';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
+import type { ChatRecord, ChatRecorder } from '@agent/learning';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { ProjectSession } from '../../src/main/project/session';
+import { READ_HELP, SEARCH_HELP, type HelpLibrary } from '@agent/help-tools';
+import { readHelpSection } from '@shared/help-docs/reader';
+import { searchHelp } from '@shared/help-docs/search';
+import { HELP_BUNDLE } from './helpers/help-bundle';
 import { registerSecondTheme } from './second-theme';
 import { withManaged } from './fixtures/component-contract-designs';
 import { addEntryList } from './fixtures/entry-list-design';
@@ -72,7 +77,9 @@ async function setup(
   provider: ProviderId = 'local',
   starter: StarterId = 'business',
   discover = false,
-  managed: string[] = []
+  managed: string[] = [],
+  help?: ConstructorParameters<typeof Orchestrator>[0]['help'],
+  learning?: ChatRecorder
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'so-local-'));
   dirs.push(dir);
@@ -92,7 +99,9 @@ async function setup(
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: waiter.onBusyChange,
-    codeEnabled: async () => codeEnabled
+    codeEnabled: async () => codeEnabled,
+    ...(help ? { help } : {}),
+    ...(learning ? { learning: () => learning } : {})
   });
   const header = session.state.site.shell.header.rootIds[0];
   const run = async (
@@ -2271,5 +2280,117 @@ describe('a model fine-tuned for SiteOrigin Studio (#3862)', () => {
     expect(system).toContain('This is a read-only question');
     expect(system).toMatch(/compatible server/);
     expect(system).not.toContain('Finish with one or two plain sentences');
+  });
+});
+
+describe('Studio Help on a local model held to a grammar (#5810)', () => {
+  const EXISTING = 'importing.wordpress#existing-project';
+  const library: HelpLibrary = {
+    // The section for an open project offered last, so the model picks it from further down than first.
+    search: async (query) => {
+      const hits = searchHelp(HELP_BUNDLE, query);
+      return [...hits.filter((h) => h.ref !== EXISTING), ...hits.filter((h) => h.ref === EXISTING)];
+    },
+    read: async (ref, locale) => readHelpSection(HELP_BUNDLE.content, ref, locale)
+  };
+  const posts = () => server.requests.filter((r) => r.method === 'POST' && r.url.endsWith('/chat/completions'));
+  /** The result the model was last sent, as the grammar's adapter writes it: "Result of <tool>:", its JSON, then any hint. */
+  const lastResult = (req: { body: Record<string, any> }) => {
+    const said = String((req.body.messages as Array<{ content: string }>).at(-1)!.content);
+    return { said, result: JSON.parse(said.split('\n')[1]) as Record<string, any> };
+  };
+  /** A reply the grammar the request sent allows, as a server held to it could give. */
+  const allowed = (req: { body: Record<string, any> }, tool: string, args: unknown, status: string) => {
+    const envelope = { brief_status: status, action: { tool, args } };
+    expect(new Ajv2020({ strict: false }).validate(req.body.response_format.json_schema.schema, envelope), JSON.stringify(envelope)).toBe(
+      true
+    );
+    return envelopeReply(tool, args, status);
+  };
+
+  it('searches, reads a row past the first and answers in an 8K window, citing the section it read', async () => {
+    const window = 8192;
+    const { run, session } = await setup({ contextWindow: window }, {}, true, 'local', 'business', false, [], {
+      library,
+      locale: () => 'en'
+    });
+    server.script(
+      (req) => allowed(req, SEARCH_HELP, { query: 'import wordpress' }, 'Searching'),
+      (req) => {
+        const { said, result } = lastResult(req);
+        // The grammar's way on is to read one of the rows.
+        expect(said).toContain(`"tool":"${READ_HELP}"`);
+        const rows = result.sections as Array<{ section: string; heading?: string }>;
+        const at = rows.findIndex((r) => r.heading === 'Import into this project');
+        expect(at).toBeGreaterThan(0);
+        return allowed(req, READ_HELP, { section: rows[at].section }, 'Reading');
+      },
+      (req) => {
+        const { said, result } = lastResult(req);
+        // A question's request changes nothing, so it is told to answer now.
+        expect(said).toContain('Answer from these facts now');
+        expect(said).toContain('"tool":"finish"');
+        return allowed(req, 'finish', { message: String(result.text).slice(0, 200) }, 'Answering');
+      }
+    );
+    const revision = session.revision;
+    const { result } = await run('Hey, how do I import my old site from WordPress?', null, null, 'ask');
+    expect(result?.status, result?.summary).toBe('no-changes');
+    expect(result?.helpSources).toEqual([{ ref: EXISTING }]);
+    expect(session.revision).toBe(revision);
+    for (const post of posts()) {
+      const grammar = JSON.stringify(post.body.response_format);
+      for (const name of [SEARCH_HELP, READ_HELP]) expect(grammar).toContain(`"${name}"`);
+      expect(findForbiddenShapes(post.body.response_format.json_schema.schema)).toEqual([]);
+      // Room for the reply at every step, beside everything the model reads.
+      const read = (post.body.messages as Array<{ content: string }>).map((m) => m.content).join('\n');
+      expect(post.body.max_tokens).toBeGreaterThanOrEqual(1024);
+      expect(estimateTokens(read) + post.body.max_tokens).toBeLessThanOrEqual(window);
+    }
+    expect(posts()).toHaveLength(3);
+  });
+
+  it('tells an edit that asks how, once it has read Help, to answer only if nothing else was asked, and records its request as sent', async () => {
+    const records: ChatRecord[] = [];
+    const learning: ChatRecorder = { record: (_id, record) => void records.push(record) };
+    const { run, session } = await setup(
+      { contextWindow: 32768 },
+      {},
+      true,
+      'local',
+      'business',
+      false,
+      [],
+      { library, locale: () => 'en' },
+      learning
+    );
+    server.script(
+      (req) => allowed(req, SEARCH_HELP, { query: 'import wordpress' }, 'Searching'),
+      (req) => {
+        const rows = lastResult(req).result.sections as Array<{ section: string; heading?: string }>;
+        const row = rows.find((r) => r.heading === 'Import into this project');
+        expect(row).toBeDefined();
+        return allowed(req, READ_HELP, { section: row!.section }, 'Reading');
+      },
+      (req) => {
+        const { said, result } = lastResult(req);
+        // An edit's request may ask for a change too: it answers now only if the read covers everything asked.
+        expect(said).toContain('If that answers everything asked');
+        expect(said).toContain('Otherwise do only what is left.');
+        expect(said).not.toContain('Answer from these facts now');
+        return allowed(req, 'finish', { message: String(result.text).slice(0, 200) }, 'Answering');
+      }
+    );
+    const revision = session.revision;
+    // Typed in Edit: Help is offered beside the edit's own tools.
+    const { result } = await run('How do I import my old site from WordPress?');
+    expect(result?.status, result?.summary).toBe('no-changes');
+    expect(result?.helpSources).toEqual([{ ref: EXISTING }]);
+    expect(session.revision).toBe(revision);
+    expect(posts()).toHaveLength(3);
+    // Only the adapter is told the request is an edit's: learning mode keeps the request the run made.
+    const requests = records.filter((r) => r.type === 'request');
+    expect(requests).toHaveLength(3);
+    for (const r of requests) expect(r.request).not.toHaveProperty('edits');
   });
 });

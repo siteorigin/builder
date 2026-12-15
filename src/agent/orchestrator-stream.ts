@@ -116,7 +116,8 @@ export async function streamStep(
           ? (async function* () {
               yield refused;
             })()
-          : ad.adapter.streamTurn(request, turn.signal, note);
+          : // An edit's request says so to the adapter alone (#5810): the recorded request stays as it was.
+            ad.adapter.streamTurn(attempt.constrainedJson && !attempt.ask ? { ...request, edits: true } : request, turn.signal, note);
       for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, send, taught?.note) : send()) {
         // Anything but an error is the model answering, so it has this turn's request.
         if (ev.type !== 'error') {

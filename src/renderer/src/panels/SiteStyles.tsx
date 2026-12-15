@@ -1740,7 +1740,6 @@ function ThemeCard({
       disabled={busy}
       onClick={() => (choosing ? close() : open())}
     >
-      <DisclosureMark />
       Change theme
     </button>
   );

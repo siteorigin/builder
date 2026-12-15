@@ -185,8 +185,16 @@ export async function finish(
   if (ask && attempt.unlinked && (status === 'cancelled' || (status === 'failed' && !extra.repair))) {
     if (status === 'failed') status = 'no-changes';
     summary = msg.text = attempt.unlinked;
-    extra = { usage: extra.usage, ...(locations.size ? { locations: [...locations.values()] } : {}) };
+    extra = {
+      usage: extra.usage,
+      ...(locations.size ? { locations: [...locations.values()] } : {}),
+      helpSources: attempt.unlinkedSources
+    };
   }
+  // The Help sections the reply was given from (#5810), as the path that ends with the model's answer passes them:
+  // never a stopped or failed request's.
+  const cited =
+    (status === 'completed' || status === 'partial' || status === 'no-changes') && extra.helpSources ? extra.helpSources : [];
   endRun({ status });
   if (!drafts.reverted && drafts.applied.length) {
     // The run's changes are kept: the project holds what those copies hold. A copy that cannot be removed is
@@ -243,6 +251,7 @@ export async function finish(
     ...(extra.pendingLinks?.length ? { pendingLinks: extra.pendingLinks.map((l) => ({ ...l })) } : {}),
     ...(ask ? { ask: true } : {}),
     ...(extra.locations?.length ? { locations: extra.locations } : {}),
+    ...(cited.length ? { helpSources: structuredClone(cited) } : {}),
     // Cards on a reply that ended with an answer; a failed or stopped one offers nothing to branch.
     ...(attempt.directions?.length && (status === 'completed' || status === 'partial' || status === 'no-changes')
       ? { directions: attempt.directions }

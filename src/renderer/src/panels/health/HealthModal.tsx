@@ -1,4 +1,5 @@
 import './Health.css';
+import './ThemeReleaseCompare.css';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
@@ -40,6 +41,7 @@ import {
   useStore,
   type SampleSpot
 } from '../../store';
+import { themeReleaseOperation } from '@shared/theme-release';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
@@ -92,6 +94,7 @@ import { PackagesGroup } from './Packages';
 import { RepairFolders } from './RepairFolders';
 import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
+import { ThemeReleaseCompare } from '../Deferred';
 import { backupSummary, type BackupStatus } from '@shared/backup';
 import { MissingTheme } from './MissingTheme';
 import { comparePackVersions } from '@catalogue/pack';
@@ -632,6 +635,13 @@ export function HealthModal() {
     const row = bodyRef.current?.querySelector<HTMLElement>('[data-item="release"]');
     row?.querySelector<HTMLElement>('.health-actions button:not(:disabled)')?.focus();
   }, [listedRelease, releaseFocusAsked]);
+  // The site's pages before and after the release offered (#6335), over this dialog while that update can be taken from
+  // it: gone with the offer, once it is taken, and never back by itself with an Undo.
+  const [comparing, setComparing] = useState(false);
+  const comparable = !!themeUpdates?.release && !themeUpdates.release.blocked.length && !snap?.readOnly;
+  useEffect(() => {
+    if (!comparable) setComparing(false);
+  }, [comparable]);
   // A new keep of sample content takes the footer's receipt over from what was said before it.
   useEffect(() => {
     if (sampleKeepNow) setStatus('');
@@ -790,21 +800,21 @@ export function HealthModal() {
     settledAt.current = { rows: 'update:', at: 0 };
     try {
       const r = await commitOps(
-        [
-          {
-            type: 'theme.refresh',
-            release: { from: { version: offer.from, digest: offer.fromDigest }, to: { version: offer.version, digest: offer.digest } },
-            expected: Object.fromEntries(offer.available.map((u) => [u.id, { from: u.from, to: u.to }]))
-          }
-        ],
+        [themeReleaseOperation(offer)],
         `Update the site to ${what}`,
         undefined,
         // Against the project as the row described it: a change since (a style reset, say) changes what it said.
         snap.revision
       );
-      setStatus(r?.ok ? `The site uses ${what} now.` : '');
+      const said = r?.ok ? `The site uses ${what} now.` : '';
+      if (!comparing) setStatus(said);
       // Held until the editor shows what it made, as a component's update is.
       if (r?.ok) await shownAt(r.revision, r.workspaceKey, 15_000);
+      // Taken from the comparison, it is said once that has gone and this dialog can be heard again.
+      if (comparing) {
+        if (r?.ok) setComparing(false);
+        setStatus(said);
+      }
       const now = document.activeElement;
       if (!r?.ok || (now && now !== pressed && now !== document.body && !now.closest('[data-item="release"]'))) settledAt.current = null;
     } catch (e) {
@@ -1967,16 +1977,21 @@ export function HealthModal() {
                 icon={<RefreshCw />}
                 actions={
                   readOnly || release.blocked.length ? undefined : (
-                    // Held, not disabled, while busy: focus stays on it.
-                    <button
-                      className={`btn btn-sm${busy === 'release' ? ' running' : ''}`}
-                      aria-disabled={!!busy || undefined}
-                      disabled={!!snap.conflicts.length}
-                      onClick={() => !busy && void updateRelease()}
-                    >
-                      {busy === 'release' && <Spinner decorative />}
-                      Update to {release.name} {release.version}
-                    </button>
+                    <>
+                      {/* Held, not disabled, while busy: focus stays on it. */}
+                      <button
+                        className={`btn btn-sm${busy === 'release' ? ' running' : ''}`}
+                        aria-disabled={!!busy || undefined}
+                        disabled={!!snap.conflicts.length}
+                        onClick={() => !busy && void updateRelease()}
+                      >
+                        {busy === 'release' && <Spinner decorative />}
+                        Update to {release.name} {release.version}
+                      </button>
+                      <button className="btn btn-sm" aria-disabled={!!busy || undefined} onClick={() => !busy && setComparing(true)}>
+                        Compare your pages
+                      </button>
+                    </>
                   )
                 }
                 details={
@@ -2240,6 +2255,17 @@ export function HealthModal() {
         {/* The checks this project has turned off (#4553), last: each can be turned on again here. */}
         <TurnedOffRules fallbackFocus={() => summaryRef.current} />
       </div>
+      {comparing && comparable && release && (
+        <ThemeReleaseCompare
+          offer={release}
+          revision={snap.revision}
+          workspaceKey={snap.workspaceKey}
+          held={snap.conflicts.length ? 'Updating waits until each file changed in two places is settled.' : null}
+          busy={busy === 'release'}
+          onUpdate={() => void updateRelease()}
+          onClose={() => setComparing(false)}
+        />
+      )}
     </Modal>
   );
 }

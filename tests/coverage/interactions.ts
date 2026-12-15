@@ -2874,6 +2874,24 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [{ missing: 'The assistant’s update_theme_release is covered by unit tests, not by a run in the app', owner: 'styles' }]
   },
+  {
+    id: 'styles.theme-release-compare',
+    area: 'styles',
+    intent: 'See my own pages before and after a theme update, then decide',
+    start: 'A project made with Studio 1.0.0, with Studio 1.1.0 installed since',
+    routes: ['dialog:Project health › Compare your pages'],
+    outcome:
+      'The same page shows before and after side by side, at a desktop’s or a phone’s width, with the site’s own words; closing it changes nothing; Update from it leaves the page it showed, with one Undo',
+    scenario: 'Blank starter · Studio from a file',
+    proof: [
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Compare your pages shows the headline before and after, changing nothing' },
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'an edit made meanwhile prepares the pages again' },
+      { test: 'tests/e2e/theme-update.mjs', kind: 'e2e', step: 'Update from the comparison leaves the page it showed' },
+      { test: 'tests/unit/theme-release-compare-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-release-pages.test.ts', kind: 'unit' },
+      { test: 'tests/unit/theme-release-preview.test.ts', kind: 'unit' }
+    ]
+  },
   // ---- insert ----
   {
     id: 'insert.panel',

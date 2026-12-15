@@ -25,6 +25,8 @@ import {
 } from './selection';
 import { definitionAbridged, definitionTools, type DefinitionTarget } from './definition';
 import type { ToolGroup } from './tool-groups';
+import { READ_HELP, SEARCH_HELP } from './help-tools';
+import { helpTools } from './tool-variants';
 import { discloseTools } from './tool-disclosure';
 import { VALIDATE_ARGS, VALIDATE_FOCUSED_BRIEF } from './validation';
 import type { LayoutOwner } from '@shared/collection-grant';
@@ -89,12 +91,20 @@ export function focusedTools(capabilities: ToolCapabilities): boolean {
   );
 }
 
+/** A model that reads its instructions in brief and its tools on demand looks up how SiteOrigin Studio works rather than being told. */
+const looksUp = (capabilities: ToolCapabilities) => !!capabilities.toolSelection && capabilities.toolSelection !== 'all';
+
 export type ToolMode = 'selection' | 'page' | 'site' | 'definition' | 'source' | 'general' | 'ask' | 'entry' | 'layout';
 
 export interface RunTools {
   tools: ToolDefinition[];
   /** The full editor in on-demand groups. Operations use the same tool name in several groups. */
   progressive?: boolean;
+  /**
+   * A question for a model that reads its tools on demand (compact or progressive tool selection): it is told in brief and
+   * looks up how SiteOrigin Studio works (read_builder_help) rather than being told (orchestrator-prompts.ts).
+   */
+  lookup?: boolean;
   operationGroups?: Readonly<Record<string, ToolGroup>>;
   /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. source: a code component's own source, on any model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
   mode: ToolMode;
@@ -188,7 +198,8 @@ export function toolsForRun(
   const notes = opts.notesRequest;
   const base = runTools(opts);
   const part = opts.selectionPart ?? (!!opts.selection && !wholeSelection(opts.state, opts.selection));
-  const lookup = base.mode === 'ask' && opts.openGroup && base.tools.some((t) => t.name === 'read_builder_help');
+  // Whether the run has Help or not (#5810): only how its model reads its tools decides how a question's are offered.
+  const lookup = base.mode === 'ask' && opts.openGroup && looksUp(opts.capabilities);
   const compactPage = !!opts.openGroup && opts.capabilities.toolSelection === 'compact' && (base.mode === 'page' || base.mode === 'site');
   const compactComponent = base.task === 'component' && usesComponentMenu(opts);
   const initial =
@@ -244,8 +255,14 @@ export function toolsForRun(
     !!opts.ask,
     !!opts.definitionTarget
   );
+  // Studio Help (#5810) beside an edit's tools when it asks how to do something: a question has it already (askTools).
+  // Never a dedicated task's, whose request comes from its own dialog.
+  const helped =
+    opts.help && !chosen.task && !chosen.tools.some((t) => t.name === SEARCH_HELP)
+      ? { ...chosen, tools: [...chosen.tools.filter((t) => t.name !== READ_HELP), ...helpTools(opts.state)] }
+      : chosen;
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
-  const files = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
+  const files = opts.attachedFiles ? { ...helped, tools: [...helped.tools, plainTool('read_attached_file')] } : helped;
   // So is a web page the author named (#3270): reading one changes nothing. Never by a collaborator's run, whose words
   // would have the host's computer ask for it.
   // A site of theirs can be mapped then too (#3282), to plan a rebuild of several of its pages.
@@ -454,6 +471,12 @@ function runTools(opts: {
   definitionTarget?: DefinitionTarget | null;
   attachedImages?: boolean;
   ask?: boolean;
+  /**
+   * The run has Studio Help (#5810, OrchestratorDeps.help) and is a question, or an edit that asks how to do something
+   * (asksForInstructions): search_builder_help and read_builder_help are offered from its first step (helpTools),
+   * beside its other tools, whatever its model.
+   */
+  help?: boolean;
   /** The small set whatever the window: the request would not fit beside the general tools. */
   focused?: boolean;
   /** The selection a run started from, once the user has let it change more. */
@@ -588,10 +611,12 @@ function runTools(opts: {
         opts.layout,
         !defer || !!opts.sourceRequest,
         focused,
-        !!capabilities.toolSelection && capabilities.toolSelection !== 'all'
+        looksUp(capabilities),
+        !!opts.help
       ),
       mode: 'ask',
-      focused
+      focused,
+      ...(looksUp(capabilities) ? { lookup: true } : {})
     };
   // One collection layout, for every model: nothing else is in reach until the author lets the run change more.
   if (opts.layout) return { tools: layoutTools(state, opts.layout.owner, focused), mode: 'layout', focused };

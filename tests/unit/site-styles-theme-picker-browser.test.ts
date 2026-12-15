@@ -227,6 +227,46 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
   const choose = (name: string) => page.locator('.ss-theme-option', { has: page.locator('strong', { hasText: name }) }).click();
   const evaluate = <T>(js: string) => page.evaluate<T>(js);
 
+  it('Change theme carries its label alone, and still says whether the chooser is open (#6721)', async () => {
+    await load([foundation], fresh([]));
+    const change = page.getByRole('button', { name: 'Change theme' });
+    const state = () =>
+      evaluate<{ id: string; expanded: string | null; controls: string | null; marks: number; text: string | null }>(
+        `(() => { const b = document.querySelector('.ss-theme-change'); return { id: b.id, expanded: b.getAttribute('aria-expanded'), controls: b.getAttribute('aria-controls'), marks: b.querySelectorAll('.disclosure-mark, svg').length, text: b.textContent }; })()`
+      );
+    /** The chooser the button names, read from the button as it stands now. */
+    const chooser = async () => {
+      const { id, controls } = await state();
+      expect(controls).toBeTruthy();
+      expect(controls).not.toBe(id);
+      return page.locator(`[id="${controls}"]`);
+    };
+    const shut = async () => {
+      await expect.poll(async () => (await chooser()).isHidden()).toBe(true);
+      expect(await page.locator('.ss-theme-option').count()).toBe(0);
+      expect(await state()).toMatchObject({ expanded: 'false', marks: 0, text: 'Change theme' });
+    };
+    /** Open, it names the chooser that lists the themes, and moves focus into it, onto the theme in use. */
+    const shown = async () => {
+      await (await chooser()).locator('.ss-theme-option').first().waitFor();
+      expect(await state()).toMatchObject({ expanded: 'true', marks: 0, text: 'Change theme' });
+      await expect.poll(() => page.evaluate('document.activeElement?.matches(".ss-theme-option input:checked")')).toBe(true);
+    };
+    await shut();
+    // By mouse.
+    await change.click();
+    await shown();
+    await change.click();
+    await shut();
+    // By keyboard, the same.
+    await change.focus();
+    await page.keyboard.press('Enter');
+    await shown();
+    await change.focus();
+    await page.keyboard.press('Space');
+    await shut();
+  });
+
   it('opens with the site’s theme the only one installed, offering the catalogue’s themes to download', async () => {
     await open([foundation], fresh([entry('harbor', 'Harbor')]));
     await expect.poll(listed).toEqual(['Foundation: Current', 'Harbor: Download']);

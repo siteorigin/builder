@@ -254,6 +254,8 @@ describe('teacher mode on an open model (#4919)', () => {
     async (target) => {
       const dir = join(scratch('so-local-student'), 'learning');
       const state = createStarterState('business', 'Test', false);
+      // A brief: the export keeps it as the teacher was sent it, for the judge (learning-judge.ts).
+      state.brief = { schemaVersion: 1, description: 'Interior design in Millbrook', notes: 'We model every room in card.' };
       const home = state.pages[state.site.homePageId];
       const context: Partial<ChatContext> = {
         selection: { owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], instancePath: [] },
@@ -316,6 +318,7 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(trajectories).toHaveLength(1);
       expect(trajectories[0].messages).toEqual(examples[1].messages);
       expect(trajectories[0].toolSets[0]).toEqual(bodies[0].tools);
+      expect(trajectories[0].meta.brief).toBe('Description: Interior design in Millbrook\nNotes:\nWe model every room in card.');
       expect(routerExamples).toMatchObject([
         {
           input: {

@@ -209,6 +209,12 @@ describe('the IPC contract', () => {
     ])
       expect(checkIpcArgs('project:prepareBranchPagePreview', [request, 'w1'])).toEqual([request, 'w1']);
     expect(checkIpcArgs('project:releaseBranchPagePreview', [`b_${'0'.repeat(24)}`, 'w1'])).toHaveLength(2);
+    // A page before and after the newer release of the site's theme (#6335): the update itself, and a page or none.
+    const update = { type: 'theme.refresh', release: { from: { version: '1.0.0', digest: 'a' }, to: { version: '1.1.0', digest: 'b' } } };
+    for (const pageId of ['home', null]) {
+      const args = [{ operation: update, revision: 4, pageId }, 'w1'];
+      expect(checkIpcArgs('project:prepareThemeReleasePages', args)).toEqual(args);
+    }
     // The editor's workspace state, as it saves it, with every field the editor reads back.
     const ref = { owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId: 'n1' };
     const state = {
@@ -311,6 +317,18 @@ describe('the IPC contract', () => {
       issues: [{ index: 1, got: 'left out' }]
     });
     expect(refusal('project:releaseBranchPagePreview', ['b_1'])).toMatchObject({ issues: [{ index: 1, got: 'left out' }] });
+    // A page before and after a theme release (#6335) is asked for with that update alone, a revision and a page or null.
+    const compare = { operation: { type: 'theme.refresh' }, revision: 4, pageId: null };
+    for (const bad of [
+      { ...compare, operation: { type: 'site.update' } },
+      { ...compare, operation: 'theme.refresh' },
+      { ...compare, revision: '4' },
+      { operation: compare.operation, revision: 4 },
+      null
+    ])
+      expect(refusal('project:prepareThemeReleasePages', [bad, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:prepareThemeReleasePages', [compare])).toMatchObject({ issues: [{ index: 1, got: 'left out' }] });
+    expect(refusal('project:prepareThemeReleasePages', [compare, 7])).toMatchObject({ issues: [{ index: 1 }] });
     // An install from the theme catalogue names its request, theme, version and digest, each as a string (#4987).
     const install = { requestId: 'r1', theme: 'studio', version: '1.0.0', digest: 'a'.repeat(64) };
     expect(checkIpcArgs('app:installCatalogueTheme', [install])).toEqual([install]);

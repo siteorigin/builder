@@ -73,6 +73,8 @@ import type {
   RestoreVersionItemResult,
   RestoreVersionResult,
   SavedVersionPage,
+  ThemeReleasePages,
+  ThemeReleasePagesRequest,
   VersionDiff,
   VersionItemTarget,
   VersionReview
@@ -118,6 +120,12 @@ export type BuilderProjectPublishingApi = {
    * longer shown.
    */
   prepareBranchPagePreview(request: BranchPagePreviewRequest, workspaceKey: string): Promise<BranchPagePreview>;
+  /**
+   * Prepare one of the site's pages as it is and as it would be on the newer release of its theme it is offered
+   * (#6335), on the preview server running now, in the opening `workspaceKey` only. Nothing of the project changes: the
+   * update is taken with `apply`, as ever. Release each side with releaseComponentPreview once it is no longer shown.
+   */
+  prepareThemeReleasePages(request: ThemeReleasePagesRequest, workspaceKey: string): Promise<ThemeReleasePages>;
   /** Remove a branch preview's files (#5172): its handle is no use after. */
   releaseBranchPagePreview(handle: string, workspaceKey: string): Promise<void>;
   /**

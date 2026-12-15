@@ -5,7 +5,7 @@
  * own (Editor.tsx imports them where these components were imported), so the cascade is the same before and after
  * they load.
  */
-import { Plug, Upload } from 'lucide-react';
+import { Columns2, Plug, Upload } from 'lucide-react';
 import { sourceOfCollection } from '@shared/sources';
 import { deferred, type DeferredLoad } from '../lib/deferred';
 import { setState, useStore } from '../store';
@@ -70,6 +70,12 @@ export const SanityDraftsDialog = deferred(
 export const ExportModal = deferred(
   () => import('./ExportModal').then((m) => m.ExportModal),
   (_p, load) => <DialogSkeleton title="Publish your website" icon={<Upload />} load={load} onClose={closeModal} />,
+  dialog
+);
+/** A theme update's pages before and after it, opened from Project health, whose code has its styles (#6335). */
+export const ThemeReleaseCompare = deferred(
+  () => import('./health/ThemeReleaseCompare').then((m) => m.ThemeReleaseCompare),
+  (p, load) => <DialogSkeleton wide title="Compare your pages" icon={<Columns2 />} load={load} onClose={p.onClose} />,
   dialog
 );
 /**

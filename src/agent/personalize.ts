@@ -28,7 +28,7 @@ const NAMES: Record<PersonalizeField, string> = {
 
 const SYSTEM = [
   'You write the opening words of a small business website’s home page, from what its owner says about it.',
-  'Write plainly and specifically for this business and the people it serves. Use only facts the owner gave: invent no prices, awards, years, places or claims.',
+  'Say what this business does and for whom, with the owner’s own details, so the words fit this business and no other. Use only facts the owner gave: invent no prices, awards, years, places or claims.',
   'Reply with one JSON object and nothing else: no code fence, no commentary.'
 ].join('\n');
 
@@ -52,14 +52,16 @@ export type PersonalizeDraftResult =
 export function personalizePrompt(input: PersonalizeInput): string {
   const { name, language, brief, target } = input;
   const { fields } = target;
-  const now = fields.map((f) => `- ${f}: ${JSON.stringify(target.current[f])}`).join('\n');
+  // Each field's length, never its words: the starter's words are another business's, and its fields' names say what
+  // each is for (docs/site-copy.md). Counted as the draft's limits are (fieldsOf), so the two agree.
+  const now = fields.map((f) => `- ${f}: ${(target.current[f] ?? '').length} characters`).join('\n');
   const want = fields.map((f) => `- "${f}": ${NAMES[f]}, at most ${PERSONALIZE_LIMITS[f]} characters`).join('\n');
   return [
     `Business name: ${JSON.stringify(name)}`,
     `What they do, and for whom: ${JSON.stringify(brief.doing.trim())}`,
     `What visitors should do next: ${JSON.stringify(brief.next.trim())}`,
     '',
-    'The home page’s opening section was written for another business. It says now:',
+    'The home page’s opening section was written for another business. Its fields are now this long:',
     now,
     '',
     `Its main button leads to ${target.leadsTo}, so its label must fit that.`,
@@ -116,7 +118,7 @@ export async function draftPersonalization(
 
 const SITE_SYSTEM = [
   'You rewrite the sample words of a small business website, written for another business, for its owner’s own business.',
-  'Write plainly and specifically for this business and the people it serves. Use only facts the owner gave: invent no names, numbers, prices, places, dates, durations, awards, quotes or claims.',
+  'Say what this business does and for whom, with the owner’s own details, so the words fit this business and no other; the current words show only what each field is for and how long it can be. Use only facts the owner gave: invent no names, numbers, prices, places, dates, durations, awards, quotes or claims.',
   'Reply with one JSON object and nothing else: no code fence, no commentary.'
 ].join('\n');
 
@@ -157,7 +159,7 @@ export function siteSectionPrompt(input: SiteInput, job: SiteJob): string {
   return [
     ...briefLines(input),
     '',
-    `This section of ${job.where} was written for another business, as a sample. It says now:`,
+    `This section of ${job.where} was written for another business, as a sample. It says now (another business’s words, there to show what each piece is for and how long it is):`,
     ...now,
     '',
     'Rewrite each piece for this business: the same role, about as long as it is now. A button’s label must fit where it leads.',

@@ -380,8 +380,8 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
       description: 'A short message with one button.',
       category: 'conversion',
       properties: [
-        { type: 'string', name: 'heading', label: 'Heading', default: 'Ready when you are' },
-        { type: 'richtext', name: 'text', label: 'Text', default: 'Tell us what you need and we will reply within a day.' },
+        { type: 'string', name: 'heading', label: 'Heading', default: 'Talk to us about your project' },
+        { type: 'richtext', name: 'text', label: 'Text', default: 'Tell us what you need and how best to reach you.' },
         { type: 'string', name: 'buttonLabel', label: 'Button text', default: 'Get in touch' },
         {
           type: 'link',

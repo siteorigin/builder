@@ -4,16 +4,16 @@
  * one font and no site kits, layouts or patterns. An unsigned release may not bring code of its own, and with no theme
  * loaded there is no first-party code for it to reuse either.
  *
- *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/data-theme.ts <out.sopack> [id] [name] [version] [newer]
+ *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/data-theme.ts <out.sopack> [id] [name] [version] [lora|newer]
  *
- * With `newer`, the release changes what a project takes from its theme as a whole (#5353): its base stylesheet (a
- * marker, NEWER_MARK), the accent's default, an added font and a default motion.
+ * With `lora`, its headings are set in the font it brings, so a page wraps them alike on any machine. With `newer`, the release changes what a project takes from its theme as a whole (#5353): its base stylesheet (a
+ * marker, NEWER_MARK), the accent's default, an added font its headings are set in, and a default motion.
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { createPack } from '@catalogue/dsl';
-import { builtinFont } from '@catalogue/builtin-fonts';
+import { builtinFont, builtinFontStack } from '@catalogue/builtin-fonts';
 import { findTheme } from '@catalogue/index';
 import { buildPack, writeRelease } from '../../../src/main/packs/build';
 import { loadBundledPacks } from '../../../src/main/packs/installed';
@@ -44,8 +44,15 @@ void [_c, _p, _d, _s, _f, _m, _g, _fp, _h];
 /** What a `newer` release's base stylesheet carries, so a test can tell which release a site is styled with. */
 const NEWER_MARK = '/* data-theme newer release */';
 const newer = look === 'newer';
+const headings = newer ? 'Inter' : look === 'lora' ? 'Lora' : null;
+/** Foundation's tokens, with the font the release sets its headings in, and a `newer` one's accent. */
+const tokens = meta.tokens.map((t) => {
+  if (t.id === 'font.display' && headings) return { ...t, value: builtinFontStack(headings) };
+  return t.id === 'color.accent' && newer ? { ...t, value: '#0b6e4f' } : t;
+});
 const author = createPack({
   ...meta,
+  tokens,
   id,
   name,
   version,
@@ -58,12 +65,7 @@ const author = createPack({
   siteKits: undefined,
   collectionLayouts: undefined,
   defaults: newer ? { motion: { entrance: 'fade', speed: 'brisk' } } : undefined,
-  ...(newer
-    ? {
-        baseCss: `${meta.baseCss ?? ''}\n${NEWER_MARK}\nbody { letter-spacing: 0.01em; }\n`,
-        tokens: meta.tokens.map((t) => (t.id === 'color.accent' ? { ...t, value: '#0b6e4f' } : t))
-      }
-    : {})
+  ...(newer ? { baseCss: `${meta.baseCss ?? ''}\n${NEWER_MARK}\nbody { letter-spacing: 0.01em; }\n` } : {})
 });
 const authored = author.define(foundation.components.map((c) => author.adopt(c.kind === 'code' ? asManaged(c) : c)));
 const { pack, files } = buildPack(authored, ROOT);

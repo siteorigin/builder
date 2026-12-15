@@ -205,7 +205,8 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'prepareDraftPage',
       'prepareSavedVersionPage',
       'prepareBranchPagePreview',
-      'releaseBranchPagePreview'
+      'releaseBranchPagePreview',
+      'prepareThemeReleasePages'
     ]
   },
   {

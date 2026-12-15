@@ -51,6 +51,11 @@ import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 import type { WebsitePageResult } from '@shared/website-design';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { createHelpLookup, type HelpLibrary } from '@agent/help-tools';
+import { builderHelpTopics } from '@agent/builder-help';
+import { readHelpSection } from '@shared/help-docs/reader';
+import { searchHelp } from '@shared/help-docs/search';
+import { HELP_BUNDLE } from './helpers/help-bundle';
 
 /**
  * Tools a test adds to those a run is offered, so a guard behind them (a write in a question) can be reached, and every
@@ -409,6 +414,7 @@ const DIRECTION = (title: string) => ({
 
 const CASES = {
   read_builder_help: { where: 'ask', ok: () => ({ topic: 'blog' }), fail: () => ({ topic: 'invalid' }), code: 'INVALID_ARGUMENT' },
+  search_builder_help: { where: 'ask', ok: () => ({ query: 'import wordpress' }), fail: () => ({ query: ' ' }), code: 'INVALID_ARGUMENT' },
   read_project: { where: 'site', ok: () => ({}), fail: () => ({ sections: ['nope'] }), code: 'INVALID_ARGUMENT' },
   read_page: {
     where: 'site',
@@ -1568,11 +1574,24 @@ const imagesOf = (session: ProjectSession): AgentImages => ({
 });
 
 /** A host like the orchestrator's for a direct call: the session applies, with the call's grant. */
+/** Studio Help as the main process binds it (#5810), over the test articles. */
+const HELP: HelpLibrary = {
+  search: async (query) => searchHelp(HELP_BUNDLE, query),
+  read: async (ref, locale) => readHelpSection(HELP_BUNDLE.content, ref, locale)
+};
+
 function hostFor(session: ProjectSession, where: Where, design: string): ToolHost {
   const sel = selectionAt(session.state, where);
+  const help = createHelpLookup({
+    help: HELP,
+    locale: 'en',
+    signal: new AbortController().signal,
+    topics: builderHelpTopics(() => session.state)
+  });
   return {
     state: () => session.state,
     revision: () => session.revision,
+    help: (name, rawArgs) => help.run(name, rawArgs),
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     attachedComponent: () => ATTACHED,
     webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
@@ -1690,6 +1709,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
  */
 const RUN_CASES: ToolName[] = [
   'update_site_brand',
+  // Answered by the run's own Help lookup (#5810), not the shared tool host.
+  'search_builder_help',
   'read_page',
   'pin_note',
   'create_endpoint',
@@ -1794,7 +1815,7 @@ describe('one result envelope for every tool (#744)', () => {
     ];
     const caps: Partial<ModelCapabilities> = c.routed
       ? HOSTED_CAPS
-      : name === 'set_selected_text' || name === 'set_selected_style' || name === 'read_builder_help'
+      : name === 'set_selected_text' || name === 'set_selected_style' || name === 'read_builder_help' || name === 'search_builder_help'
         ? { toolSelection: 'compact' }
         : c.where === 'design' || c.small
           ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 }
@@ -1945,6 +1966,7 @@ function runner(
     endpoints: () => endpointsOf(),
     shopify: () => shopifyOf(),
     webPages: webPagesOf,
+    help: { library: HELP, locale: () => 'en' },
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),

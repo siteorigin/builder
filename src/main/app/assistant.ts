@@ -28,7 +28,8 @@ import { previewedEntry } from '@shared/inspect-target';
 import type { Diagnostic } from '@pipeline/validate';
 import { win } from './state';
 import { here, automated, aiJournal } from './launch';
-import { controller } from './services';
+import { controller, help } from './services';
+import { editorLocale } from './language';
 import { readOnlyReason } from './read-only';
 import { learning, teacherRecipient } from './recording';
 import { motionChecker, layoutInspector, websiteInspector, componentInspector } from './inspection';
@@ -300,6 +301,8 @@ export const projectAssistant = projectChat(() => controller.openingKey, {
       ? variationHost(controller.session, conversationId)
       : Promise.resolve({ error: RUN_PROJECT_GONE }),
   learning: () => learning,
+  // The installed Help (#5810), the same service Welcome's chat and the Help view use, in the editor's language.
+  help: { library: help, locale: editorLocale },
   // The open project's startup brief (#5341), taken by the first request admitted to it, and only from that project.
   takeStartupBrief: (session) =>
     controller.session && controller.session === session ? controller.takeStartupBrief(controller.session) : null,

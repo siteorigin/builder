@@ -16,9 +16,17 @@ export const FINISH_ACTION = 'finish';
  * selection edit or product answer, or the read a Help search leads to, when a small model otherwise copies the
  * previous call. Never append it to a failure, nor send it to a tool the request (`tools`) does not offer.
  */
-export function finishHint(item: CanonicalItem | undefined, tools: readonly Pick<ToolDefinition, 'name'>[] = []): string {
+export function finishHint(
+  item: CanonicalItem | undefined,
+  tools: readonly Pick<ToolDefinition, 'name'>[] = [],
+  /** The request may change the site (an edit's, not a question's): a Help read there may leave a change to make (#5810). */
+  edits = false
+): string {
   if (item?.kind === 'tool_result' && !item.isError && item.name === 'read_builder_help')
-    return `\nAnswer from these facts now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Only read more if needed.`;
+    // An edit that asks how to do something (#5810) may ask for a change too: only a question ends here at once.
+    return edits
+      ? `\nIf that answers everything asked, answer from it now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Otherwise do only what is left.`
+      : `\nAnswer from these facts now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Only read more if needed.`;
   // A Help search (#5806, help-tools.ts) only offers sections: what one says has to be read before it can be answered from.
   if (
     item?.kind === 'tool_result' &&

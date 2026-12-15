@@ -539,6 +539,9 @@ describe('what a constrained model hears after a Help result', () => {
     const tenth = await lookup.run(example.tool, example.args);
     expect(sourceOf(tenth)).toEqual({ ref: 'guide.page#part-10' });
     expect(finishHint(result(READ_HELP, tenth), tools)).toContain('"tool":"finish"');
+    // Beside an edit's tools (#5810), a read answers at once only if it answers everything asked.
+    expect(finishHint(result(READ_HELP, tenth), tools)).toContain('Answer from these facts now');
+    expect(finishHint(result(READ_HELP, tenth), tools, true)).toMatch(/If that answers everything asked.*Otherwise do only what is left/);
     // A last step that offers no tool asks for none.
     expect(finishHint(result(SEARCH_HELP, found), [])).toBe('');
     expect(finishHint(result(SEARCH_HELP, found), tools.slice(0, 1))).toBe('');

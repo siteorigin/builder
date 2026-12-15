@@ -194,6 +194,8 @@ const branchPagePreview = shape({
   page: nullable(either(shape({ pageId: str, route: absent }), shape({ route: str, pageId: absent }))),
   handle: opt(str)
 });
+/** A page before and after a theme release (#6335, ThemeReleasePagesRequest): its operation is checked as an edit's is. */
+const themeReleasePages = shape({ operation: shape({ type: oneOf('theme.refresh') }), revision: int, pageId: nullable(str) });
 /** History as the editor showed it (HistoryExpectation), with how many presses were sent together. */
 const historyExpectation = shape({
   workspaceKey: str,
@@ -847,6 +849,7 @@ export const IPC = {
   'project:prepareSavedVersionPage': ch('project.prepareSavedVersionPage', str, nullable(str), str),
   'project:prepareBranchPagePreview': ch('project.prepareBranchPagePreview', branchPagePreview, str),
   'project:releaseBranchPagePreview': ch('project.releaseBranchPagePreview', str, str),
+  'project:prepareThemeReleasePages': ch('project.prepareThemeReleasePages', themeReleasePages, str),
   'project:reviewVariation': ch('project.reviewVariation', str, str, str),
   'project:checkVariation': ch(
     'project.checkVariation',

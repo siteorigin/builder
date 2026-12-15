@@ -139,7 +139,7 @@ describe('starters for the page being edited', () => {
     // A page with real content is improved rather than built out, with its own copy counted from component properties.
     const rich = createStarterState('business', 'Studio', false);
     const home = rich.site.homePageId;
-    expect(texts(starters(rich, home))).toContain('Make the opening of the “Home” page warmer and more confident');
+    expect(texts(starters(rich, home))).toContain('Rewrite the opening of the “Home” page to say what my business does and for whom');
     // Its hero has an empty image, which no library image fills.
     expect(starters(rich, home)[0].text).toBe('Suggest what kind of photo suits the empty image on the “Home” page');
     // A Home with a title and one line is still mostly empty; Blank's Home starts with nothing on it.
@@ -157,7 +157,7 @@ describe('starters for the page being edited', () => {
     };
     long.state.pages[long.second].nodes.n_long = text;
     long.state.pages[long.second].rootIds.push('n_long');
-    expect(starters(long.state, long.second)[0].text).toMatch(/^Make the opening of the “お問い合わせ” page/);
+    expect(starters(long.state, long.second)[0].text).toMatch(/^Rewrite the opening of the “お問い合わせ” page/);
   });
 
   it('offers another page only when it exists, by its current title, and marks it as another page', () => {
@@ -355,7 +355,7 @@ describe('starters for a selection', () => {
   it('writes for text that is empty and rewrites text that is not', () => {
     const { state, home } = lighthouse();
     const heading = Object.values(state.pages[home].nodes).find((n) => n.kind === 'text' && n.tag === 'h1')!;
-    expect(texts(picked(state, onPage(home, heading.id)))[0]).toBe('Make the Heading 1 warmer and more confident');
+    expect(texts(picked(state, onPage(home, heading.id)))[0]).toBe('Rewrite the Heading 1 to be specific to my business');
     (heading as { text: string }).text = '  ';
     expect(texts(picked(state, onPage(home, heading.id)))[0]).toBe('Write the text for the Heading 1');
   });
@@ -398,10 +398,12 @@ describe('starters for a selection', () => {
       'Reword the Button so it clearly leads to the “お問い合わせ” page'
     );
     expect(texts(picked(state, link({ type: 'none', target: '' })))[0]).toBe(
-      'Link the Button to the “お問い合わせ” page and word it to match'
+      'Link the Button to the “お問い合わせ” page and reword it to match'
     );
     // A link to an address outside the site has no page to name.
-    expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe('Make the Button warmer and more confident');
+    expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe(
+      'Reword the Button to say what happens next'
+    );
   });
 
   it('names where a shared or component element lives, and only suggests copy for a section that has some', () => {
@@ -410,15 +412,15 @@ describe('starters for a selection', () => {
     const inShell: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header };
     // The shared header or footer itself is named once, not as the Header in the site header.
     expect(texts(picked(state, inShell))).toEqual([
-      'Make the site header more polished and easier to scan',
-      'Rewrite the text in the site header to sound warmer',
+      'Rewrite the text in the site header to be specific to my business',
+      'Shorten the text in the site header so it is easier to scan',
       'Suggest a better layout for the site header'
     ]);
     const footer: ElementRef = { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: state.site.shell.footer.rootIds[0] };
-    expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    expect(texts(picked(state, footer))[0]).toBe('Rewrite the text in the site footer to be specific to my business');
     // A copy made of it is still the footer.
     const unique = applyOperations(state, [{ type: 'component.makeUnique', owner: footer.owner, nodeId: footer.nodeId }]).state;
-    expect(texts(picked(unique, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    expect(texts(picked(unique, footer))[0]).toBe('Rewrite the text in the site footer to be specific to my business');
     // A footer element is the whole footer only while it is all there is in it.
     const tagged = structuredClone(state);
     tagged.site.shell.footer = { rootIds: ['n_foot'], nodes: { n_foot: { id: 'n_foot', kind: 'element', tag: 'footer', children: [] } } };
@@ -434,15 +436,19 @@ describe('starters for a selection', () => {
     expect(texts(picked(tagged, foot))[0]).not.toContain('to the site footer');
     // Renamed, it is still the site footer.
     state.site.shell.footer.nodes[footer.nodeId].name = 'Closing block';
-    expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    expect(texts(picked(state, footer))[0]).toBe('Rewrite the text in the site footer to be specific to my business');
     // Anything else in them still says where it is, whatever it is called.
     state.site.shell.footer.nodes.n_note = { id: 'n_note', kind: 'text', tag: 'p', text: 'Open daily' };
     state.site.shell.footer.rootIds.push('n_note');
-    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Make the Text in the site footer warmer and more confident');
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe(
+      'Rewrite the Text in the site footer to be specific to my business'
+    );
     state.site.shell.footer.nodes.n_note.name = 'Footer';
-    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe('Make the Footer in the site footer warmer and more confident');
+    expect(texts(picked(state, { ...footer, nodeId: 'n_note' }))[0]).toBe(
+      'Rewrite the Footer in the site footer to be specific to my business'
+    );
     const section = Object.values(state.pages[home].nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
-    expect(texts(picked(state, onPage(home, section.id)))[0]).toBe('Make the Section more polished and easier to scan');
+    expect(texts(picked(state, onPage(home, section.id)))[0]).toBe('Rewrite the text in the Section to be specific to my business');
     // An empty section is filled before it is polished.
     section.slots = { content: [] };
     expect(texts(picked(state, onPage(home, section.id)))).toEqual([
@@ -478,7 +484,7 @@ describe('what the page holds, counted the way the page shows it', () => {
     // Copy written into the component is on every page it is placed on.
     def.tree!.nodes.n_lit = { id: 'n_lit', kind: 'text', tag: 'p', text: copy };
     inner.children.push('n_lit');
-    expect(starters(state, second)[0].text).toMatch(/^Make the opening of the “お問い合わせ” page/);
+    expect(starters(state, second)[0].text).toMatch(/^Rewrite the opening of the “お問い合わせ” page/);
     // Copy that shows only when a condition holds, or once per item of a list, is not known to be on the page.
     def.tree!.nodes.n_lit = { id: 'n_lit', kind: 'text', tag: 'p', text: copy, when: { $prop: 'shown' } };
     expect(starters(state, second)[0].text).toMatch(/^Build out the mostly empty “お問い合わせ” page/);
@@ -501,16 +507,16 @@ describe('what the page holds, counted the way the page shows it', () => {
   };
   /** The one starter about the page's own copy: the opening to make better, or a mostly empty page to build out. */
   const copyStarter = (state: ProjectState, pageId: string) =>
-    texts(starters(state, pageId)).find((t) => /^(Make the opening|Build out the)/.test(t));
+    texts(starters(state, pageId)).find((t) => /^(Rewrite the opening|Build out the)/.test(t));
 
   it('counts a list item as the list shows it: a field the item leaves out is the list default, and four short pieces are not a mostly empty page', () => {
     for (const managed of [true, false]) {
       const { state, second } = pageOf();
       const strip = logoStrip(state, second, { heading: 'Trusted by', logos: [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }] }, managed);
       // Heading plus three names the list inherits: four pieces of copy, so the page is not mostly empty.
-      expect(copyStarter(state, second), String(managed)).toMatch(/^Make the opening/);
+      expect(copyStarter(state, second), String(managed)).toMatch(/^Rewrite the opening/);
       // On the managed design the logos it leaves out are optional, so nothing comes before it.
-      if (managed) expect(starters(state, second)[0].text).toMatch(/^Make the opening/);
+      if (managed) expect(starters(state, second)[0].text).toMatch(/^Rewrite the opening/);
       delete state.pages[second].nodes[strip.id];
       state.pages[second].rootIds = [];
       const feature = makeInstance(state.components[installComponent(state, 'features.grid')], {
@@ -672,7 +678,7 @@ describe('the image starter picks a real target', () => {
     addHero(deco.state, deco.second, { assetId: 'a_photo', alt: '', decorative: true });
     expect(starters(deco.state, deco.second).map((s) => s.kind)).toEqual(['page', 'cross-page', 'create-page']);
     // The hero's copy fills the page, and its decorative image needs no description: the copy is what is left to work on.
-    expect(starters(deco.state, deco.second)[0].text).toBe('Make the opening of the “お問い合わせ” page warmer and more confident');
+    expect(starters(deco.state, deco.second)[0].text).toBe('Rewrite the opening of the “お問い合わせ” page to be specific to my business');
   });
 });
 
@@ -685,7 +691,7 @@ describe('other pages and missing pages, more closely', () => {
     third.pages[thirdId].nodes.n_long = { id: 'n_long', kind: 'text', tag: 'p', text: copy.repeat(4) };
     third.pages[thirdId].rootIds.push('n_long');
     // Home is first in the order, but is not what is offered while a different page can be.
-    expect(texts(starters(third, second))).toContain('On another page, “Keepers”: make the opening shorter and easier to scan');
+    expect(texts(starters(third, second))).toContain('On another page, “Keepers”: shorten the opening so it is easier to scan');
     expect(texts(starters(third, home))).toContain('On another page, “お問い合わせ”: build out its content, it is mostly empty');
     // With only Home besides the open page, Home is offered.
     expect(starters(state, second)[1].text).toMatch(/^On another page, “Home”/);
@@ -770,12 +776,12 @@ describe('selection starters follow the component the element belongs to', () =>
     managedFoundation(state, ['hero.split', 'features.grid']);
     const hero = part(state, second, 'hero.split', { heading: 'Hello' }, 'heading');
     expect(hero.def.kind).toBe('managed');
-    expect(ask(state, second, hero.ref)[0]).toBe('Make the Heading warmer and more confident');
+    expect(ask(state, second, hero.ref)[0]).toBe('Rewrite the Heading to be specific to my business');
     hero.inst.props.heading = '';
     expect(ask(state, second, hero.ref)).toEqual(['Write the text for the Heading', 'Suggest three ways to write the Heading']);
     delete hero.inst.props.heading;
     // Unset, the page shows the component's own sample heading.
-    expect(ask(state, second, hero.ref)[0]).toBe('Make the Heading warmer and more confident');
+    expect(ask(state, second, hero.ref)[0]).toBe('Rewrite the Heading to be specific to my business');
     // A repeated card: its own title decides, not the list's first item.
     const blank = { link: { type: 'none', target: '' }, linkLabel: '', description: '', icon: 'compass' };
     const grid = part(
@@ -793,19 +799,19 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(grid.def.kind).toBe('managed');
     const [a, b] = (grid.inst.props.items as Array<{ id: string }>).map((i) => i.id);
     expect(ask(state, second, { ...grid.ref, itemPath: [b] })[0]).toBe('Write the text for the Card title');
-    expect(ask(state, second, { ...grid.ref, itemPath: [a] })[0]).toBe('Make the Card title warmer and more confident');
+    expect(ask(state, second, { ...grid.ref, itemPath: [a] })[0]).toBe('Rewrite the Card title to be specific to my business');
     // An item that is not in the list leaves the value unknown, which is not taken for empty.
-    expect(ask(state, second, { ...grid.ref, itemPath: ['i_gone'] })[0]).toBe('Make the Card title warmer and more confident');
+    expect(ask(state, second, { ...grid.ref, itemPath: ['i_gone'] })[0]).toBe('Rewrite the Card title to be specific to my business');
   });
 
   it("reads a bound text of the release hero's heading", () => {
     const { state, second } = lighthouse();
     const hero = part(state, second, 'hero.split', { heading: 'Hello' }, 'heading');
-    expect(ask(state, second, hero.ref)[0]).toBe('Make the Heading warmer and more confident');
+    expect(ask(state, second, hero.ref)[0]).toBe('Rewrite the Heading to be specific to my business');
     hero.inst.props.heading = '';
     expect(ask(state, second, hero.ref)[0]).toBe('Write the text for the Heading');
     hero.inst.props.heading = { $entry: 'title' };
-    expect(ask(state, second, hero.ref).join(' ')).not.toMatch(/text for|warmer/);
+    expect(ask(state, second, hero.ref).join(' ')).not.toMatch(/text for|specific/);
   });
 
   it('only suggests rewriting a release card title for an editable selected row', () => {
@@ -813,12 +819,12 @@ describe('selection starters follow the component the element belongs to', () =>
     const grid = part(state, second, 'features.grid', { items: [{ title: 'Survey' }, { title: '' }] }, 'cardTitle');
     const [first, empty] = (grid.inst.props.items as Array<{ id: string }>).map((it) => it.id);
     const row = (itemId: string) => ask(state, second, { ...grid.ref, itemPath: [itemId] });
-    expect(row(first)[0]).toBe('Make the Card title warmer and more confident');
+    expect(row(first)[0]).toBe('Rewrite the Card title to be specific to my business');
     expect(row(empty)[0]).toBe('Write the text for the Card title');
-    expect(ask(state, second, grid.ref).join(' ')).not.toMatch(/text for|warmer/);
-    expect(row('gone').join(' ')).not.toMatch(/text for|warmer/);
+    expect(ask(state, second, grid.ref).join(' ')).not.toMatch(/text for|specific/);
+    expect(row('gone').join(' ')).not.toMatch(/text for|specific/);
     grid.inst.listSources = { items: { sourceId: 'src' } } as unknown as InstanceNode['listSources'];
-    expect(row(first).join(' ')).not.toMatch(/text for|warmer/);
+    expect(row(first).join(' ')).not.toMatch(/text for|specific/);
   });
 
   it('reads a repeated image from its own item: decorative or empty, with and without other images to offer', () => {
@@ -875,16 +881,21 @@ describe('selection starters follow the component the element belongs to', () =>
     };
     const asks = (target: LinkNode['link']) => texts(starters(third.state, home, { selection: link(target) }));
     expect(asks({ type: 'page', target: keepers })[0]).toBe('Reword the Button so it clearly leads to the “Keepers” page');
-    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual([
-      'Make the Button warmer and more confident',
-      'Make the Button shorter and easier to scan'
-    ]);
+    // A button whose page is gone, or that leads nowhere, has no next step to name: the model would invent one.
+    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual(['Shorten the Button so it is easier to scan']);
     expect(asks({ type: 'url', target: 'https://example.com' })).toEqual([
-      'Make the Button warmer and more confident',
-      'Make the Button shorter and easier to scan'
+      'Reword the Button to say what happens next',
+      'Shorten the Button so it is easier to scan'
     ]);
     // An unlinked button is offered the first other page; with no other page there is nothing to link it to.
-    expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and word it to match');
+    expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and reword it to match');
+    // A button that copies when clicked does something without a link: its label can say what, and it is never offered
+    // a page, which would take the copy away.
+    const copyRef = link({ type: 'none', target: '' });
+    (third.state.pages[home].nodes.n_link as LinkNode).clickAction = { kind: 'copy', text: 'hello@example.com' };
+    const copying = texts(starters(third.state, home, { selection: copyRef }));
+    expect(copying).toEqual(['Reword the Button to say what happens next', 'Shorten the Button so it is easier to scan']);
+    delete (third.state.pages[home].nodes.n_link as LinkNode).clickAction;
     const only = createStarterState('blank', 'Test', false);
     only.pages[only.site.homePageId].nodes.n_link = {
       id: 'n_link',
@@ -900,7 +911,7 @@ describe('selection starters follow the component the element belongs to', () =>
           selection: { owner: { kind: 'page', id: only.site.homePageId }, instancePath: [], nodeId: 'n_link' }
         })
       )
-    ).toEqual(['Make the Button warmer and more confident', 'Make the Button shorter and easier to scan']);
+    ).toEqual(['Shorten the Button so it is easier to scan']);
     void second;
   });
 
@@ -925,9 +936,9 @@ describe('selection starters follow the component the element belongs to', () =>
     state.pages[second].nodes.n_text = { id: 'n_text', kind: 'text', tag: 'p', text: 'Words' };
     state.pages[second].rootIds.push('n_text');
     expect(ask(state, second, on('n_text'))).toEqual([
-      'Make the Text warmer and more confident',
-      'Make the Text shorter and easier to scan',
-      'Suggest three other ways to write the Text'
+      'Rewrite the Text to be specific to my business',
+      'Shorten the Text so it is easier to scan',
+      'Suggest three ways to rewrite the Text'
     ]);
   });
 });
@@ -1112,13 +1123,13 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     const ref = onPage(home, hero);
     // Outside Content mode, the reported starters.
     expect(texts(starters(state, home, { selection: ref }))).toEqual([
-      'Make the Split hero more polished and easier to scan',
-      'Rewrite the text in the Split hero to sound warmer',
+      'Rewrite the text in the Split hero to be specific to my business',
+      'Shorten the text in the Split hero so it is easier to scan',
       'Suggest a better layout for the Split hero'
     ]);
     expect(starters(locked(state), home, { selection: ref })).toEqual([
-      { kind: 'selection', text: 'Rewrite the text in the Split hero to sound warmer' },
-      { kind: 'selection', text: 'Make the text in the Split hero shorter and easier to scan' }
+      { kind: 'selection', text: 'Rewrite the text in the Split hero to be specific to my business' },
+      { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan' }
     ]);
     // A section that places a contact form may pass any of its properties to it: where it sends is the site's setup.
     const heroDef = (state.pages[home].nodes[hero] as InstanceNode).definitionId;
@@ -1243,8 +1254,8 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     for (const id of ['h', 'lit', 'img']) expect(starters(state, home, { selection: inside(id) })).toEqual([]);
     // The placement itself rewrites the words it holds.
     expect(texts(starters(state, home, { selection: onPage(home, placed.id) }))).toEqual([
-      'Rewrite the text in the Bound to sound warmer',
-      'Make the text in the Bound shorter and easier to scan'
+      'Rewrite the text in the Bound to be specific to my business',
+      'Shorten the text in the Bound so it is easier to scan'
     ]);
   });
 

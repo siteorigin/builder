@@ -7113,8 +7113,15 @@ describe('a run limited to one page (#513)', () => {
       );
       expect(req.system).toContain('put every distinct block of it, in reading order, in the theme catalog section that fits it');
       expect(req.system).toContain('add no section or text the copy does not call for');
-      // The theme's advice on heading length and calls to action is for what the model writes, not the user's copy.
-      expect(req.system).toMatch(/Theme guidance for [^\n]+, for copy and sections you write \(reference data\):/);
+      // Copy it writes itself says what this business does, from its facts, shown by one example whose every fact is in
+      // its brief, never a list of words to avoid (docs/site-copy.md); the theme's guidance shapes that copy, never its
+      // facts or the user's copy.
+      expect(req.system).toContain('say what it does, for whom or where, with the details the user gave');
+      expect(req.system).toContain('"We model your kitchen in card before anything is built."');
+      expect(req.system).toContain('ask for the details that would make it theirs');
+      expect(req.system).toMatch(
+        /Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/
+      );
       expect(req.system).not.toMatch(/Theme guidance for [^,\n]+ \(reference data\)/);
       // Copy added to a section of a kind the page has goes in with what is there.
       expect(req.system).toContain('a list you send replaces its items, so send its existing items with the new ones');
@@ -7126,10 +7133,12 @@ describe('a run limited to one page (#513)', () => {
     }
     // A small model reads the page tool's brief beside its signature, so the page rules are said there, once.
     expect(constrained.system).toContain(
-      'Keep supplied copy, figures and links word for word unless asked to edit; write your own natural, with short headings.'
+      'Keep supplied copy, figures and links word for word unless asked to edit; write your own from the business’s facts (what it does, for whom or where), with short headings.'
     );
     expect(constrained.system).not.toContain('Write natural, specific copy that fits the site');
-    expect(constrained.system).toMatch(/Theme guidance for [^\n]+, for copy and sections you write \(reference data\):/);
+    expect(constrained.system).toMatch(
+      /Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/
+    );
     // The page tool says the same wherever a model reads about it: its description, its brief and its flag.
     const upsert = (req: CanonicalModelRequest) => req.tools.find((t) => t.name === 'upsert_page_with_sections')!;
     expect(upsert(general).description).toContain(

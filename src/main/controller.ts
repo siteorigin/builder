@@ -61,6 +61,7 @@ import type {
   VersionReview,
   SavedVersionPage,
   BranchPagePreview,
+  ThemeReleasePages,
   WebCopyPlan,
   WebsiteTools,
   ProjectPackages,
@@ -1410,6 +1411,10 @@ export class Controller {
 
   releaseBranchPagePreview(handle: string, key: string): Promise<void> {
     return this.pagePreviews.releaseBranchPagePreview(handle, key);
+  }
+
+  prepareThemeReleasePages(request: unknown, key: string): Promise<ThemeReleasePages> {
+    return this.pagePreviews.prepareThemeReleasePages(request, key);
   }
 
   repairDependencies(): Promise<void> {

@@ -5,6 +5,10 @@
 // Then a whole release (#5353): a project made with Studio 1.0.0, installed from a file, keeps its look once 1.1.0
 // installs; Project health offers 1.1.0, saying what it changes; Update moves the theme lock's release, the site's
 // base stylesheet and the theme's components together; one Undo puts all of it back, and the offer returns.
+//
+// Before it is taken (#6335), Compare your pages shows the site's own page before and after it, a headline wrapping
+// differently in the release's font; closing it changes nothing, an edit made meanwhile prepares the pages again, and
+// taken from there, the update leaves the page it showed.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -112,7 +116,7 @@ const install = async (file) => {
   const r = await win.evaluate(() => window.builder.app.installTheme());
   assert.equal(r.ok, true, `the theme file installs: ${JSON.stringify(r)}`);
 };
-await install(sopack('1.0.0'));
+await install(sopack('1.0.0', 'lora'));
 await createProject(win, { name: 'Studio Site', parentDir: join(WORK, 'sites'), themeId: 'studio', starter: 'blank' });
 const site = join(WORK, 'sites', 'studio-site');
 const SITE_LOCK = join(site, 'siteorigin/theme-lock.json');
@@ -162,6 +166,79 @@ await eventually(async () => {
 assert.doesNotMatch(await row.innerText(), /[·•|]/, 'no character stands between facts');
 await win.screenshot({ path: join(SHOTS, 'theme-release-offered.png') });
 
+/** A headline as a page shows it: its words, font, lines and size, at the width the page is laid out at. */
+const headline = (page) =>
+  page
+    .locator('main h1, main h2')
+    .first()
+    .evaluate((el) => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      return {
+        width: window.innerWidth,
+        text: el.textContent.trim(),
+        font: style.fontFamily.split(',')[0],
+        lines,
+        box: [Math.round(box.width), Math.round(box.height)]
+      };
+    });
+const apply = async (operations, label) => {
+  const r = await win.evaluate(([operations, label]) => window.builder.project.apply({ operations, label }), [operations, label]);
+  assert.equal(r.ok, true, `${label}: ${JSON.stringify(r.error)}`);
+};
+const compare = win.getByRole('dialog', { name: 'Compare your pages' });
+const sides = ['before', 'after'];
+const shownIn = (side) => compare.frameLocator(`[data-side="${side}"] iframe`);
+const compared = () => compare.locator('.release-compare[data-state="ready"]').waitFor({ timeout: 60000 });
+// One line on a phone in Studio 1.0.0's Lora, and two in 1.1.0's Inter.
+const HEADLINE = 'Coffee and goods by the sea';
+
+step('Compare your pages shows the headline before and after, changing nothing');
+const home = (await snapshot()).state.site.homePageId;
+await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, primitive: 'heading', text: HEADLINE }],
+  'Add a headline'
+);
+const untouched = async () => {
+  const s = await snapshot();
+  return {
+    lock: json(SITE_LOCK),
+    defs: studioDefs(),
+    css: readFileSync(themeCssFile, 'utf8'),
+    page: readFileSync(join(site, 'siteorigin/pages', `${home}.json`), 'utf8'),
+    revision: s.revision,
+    history: s.history
+  };
+};
+await eventually(() => assert.ok(readFileSync(join(site, 'siteorigin/pages', `${home}.json`), 'utf8').includes(HEADLINE), 'it is saved'));
+const was = await untouched();
+await row.getByRole('button', { name: 'Compare your pages', exact: true }).click();
+await compared();
+assert.equal(await compare.getByRole('combobox').inputValue(), home, 'it starts on the page in front');
+const wide = await Promise.all(sides.map((s) => headline(shownIn(s))));
+await win.screenshot({ path: join(SHOTS, 'theme-release-compare-desktop.png') });
+await compare.getByRole('radio', { name: 'Phone' }).click();
+await eventually(async () => assert.equal((await headline(shownIn('after'))).width, 390, 'both are laid out at a phone’s width'));
+const narrow = await Promise.all(sides.map((s) => headline(shownIn(s))));
+await win.screenshot({ path: join(SHOTS, 'theme-release-compare-phone.png') });
+for (const [before, after] of [wide, narrow]) {
+  assert.equal(before.text, HEADLINE, 'the site’s own words, before');
+  assert.equal(after.text, HEADLINE, 'and after');
+  assert.match(after.font, /Inter/, 'after is set in the release’s font');
+  assert.notEqual(before.font, after.font, 'before is in the font the site has');
+}
+assert.deepEqual(
+  narrow.map((h) => h.lines),
+  [1, 2],
+  'the headline wraps onto a second line in the new font on a phone'
+);
+await compare.getByRole('button', { name: 'Close', exact: true }).last().click();
+await compare.waitFor({ state: 'detached' });
+assert.deepEqual(await untouched(), was, 'nothing of the project changed');
+
 step('Update to Studio 1.1.0 moves the release, its styles and its components together');
 await row.getByRole('button', { name: 'Update to Studio 1.1.0', exact: true }).click();
 await eventually(() => {
@@ -187,6 +264,34 @@ await eventually(() => {
   assert.equal(readFileSync(themeCssFile, 'utf8'), adoptedCss, 'the stylesheet is 1.0.0’s again');
 });
 await eventually(async () => assert.equal((await snapshot()).themeUpdates?.release?.version, '1.1.0', 'the release is offered again'));
+
+step('an edit made meanwhile prepares the pages again');
+await win.locator('.status-bar button.problems').click();
+await row.getByRole('button', { name: 'Compare your pages', exact: true }).click();
+await compared();
+const EDITED = 'Coffee and goods by the harbour wall';
+const heading = Object.values((await snapshot()).state.pages[home].nodes).find((n) => JSON.stringify(n).includes(HEADLINE));
+await apply(
+  [{ type: 'node.setContent', owner: { kind: 'page', id: home }, nodeId: heading.id, field: 'text', value: EDITED }],
+  'Change the headline'
+);
+for (const side of sides)
+  await eventually(async () => assert.equal((await headline(shownIn(side))).text, EDITED, `the page ${side} has the edit`));
+await compared();
+const promised = await headline(shownIn('after'));
+
+step('Update from the comparison leaves the page it showed');
+await compare.getByRole('button', { name: 'Update to Studio 1.1.0', exact: true }).click();
+await compare.waitFor({ state: 'detached', timeout: 60000 });
+await eventually(() => assert.equal(json(SITE_LOCK).theme.version, '1.1.0', 'the site is on 1.1.0'));
+await offered.getByText('The site uses Studio 1.1.0 now.').waitFor();
+await offered.getByRole('button', { name: 'Close', exact: true }).last().click();
+await offered.waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.deepEqual(await headline(win.frameLocator('.frame-box iframe')), promised, 'the headline is the one the comparison showed')
+);
+await win.getByRole('button', { name: 'Undo Update the site to Studio 1.1.0' }).click();
+await eventually(() => assert.deepEqual(json(SITE_LOCK), adopted, 'one Undo puts the site back on 1.0.0'));
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

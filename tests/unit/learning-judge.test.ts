@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { briefIn, withBrief } from '@agent/brief';
 import {
   codedChecks,
   combineVerdict,
   judgeDigest,
+  JUDGE_RUBRIC,
   JUDGE_RUBRIC_VERSION,
   parseVerdict,
   suppliedText,
@@ -16,7 +18,7 @@ import {
   type ModelVerdict,
   type VerdictRecord
 } from '@agent/learning-judge';
-import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
+import { applyVerdicts, briefsOf, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
 import { localKeyProblem } from '@shared/local';
@@ -85,7 +87,7 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
     toolSets: [[]],
     turns,
     meta: {
-      v: 4,
+      v: 5,
       source: { file: 'f.jsonl', firstLine: 1, lastLine: 9 },
       conversationId: 'c_one',
       runId,
@@ -810,5 +812,81 @@ describe('judging an export', () => {
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '0', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '33', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '32', 'export'])).toMatchObject({ concurrency: 32 });
+  });
+});
+
+describe('copy the run wrote itself', () => {
+  it('is weak when it could be another business’s, even one in the same trade, and not when the facts were thin or the wording the author’s', () => {
+    expect(JUDGE_RUBRIC).toContain("itself is weak when it could sit on another business's site, even one in the same trade");
+    expect(JUDGE_RUBRIC).toContain("A starter's sample text is not the author's.");
+    expect(JUDGE_RUBRIC).toContain('A plain line written from thin facts, or\n   wording the author asked for, is not weak.');
+    // Copy without facts is no invented fact, and no longer passes as fine on its own.
+    expect(JUDGE_RUBRIC).not.toContain('is fine.\n2. ignored_instruction');
+  });
+
+  it('is judged against the project brief the run was given, which the judge reads as the author’s', () => {
+    const t = trajectory('Write a heading for the home page', [
+      {
+        calls: [
+          { name: 'apply_operations', args: { operations: [{ value: 'Saturday bike repair classes in Leeds' }] }, result: { ok: true } }
+        ]
+      }
+    ]);
+    expect(judgeDigest(t)).not.toContain('PROJECT BRIEF');
+    // The brief is at the end of the run's system message (brief.ts), in no message the digest otherwise shows.
+    const brief = (description: string, notes = '') => ({ brief: { schemaVersion: 1 as const, description, notes } });
+    t.messages[0] = { role: 'system', content: withBrief('You are the student.', brief('Saturday bike repair classes in Leeds')) };
+    const digest = judgeDigest(t);
+    expect(digest).toContain(
+      "PROJECT BRIEF (the author's own notes, given to the run):\nDescription: Saturday bike repair classes in Leeds"
+    );
+    // The brief the teacher was shown wins: the student's prompt may hold less of the notes than the teacher's did.
+    // learning-export.ts takes it from the teacher's own recorded request with briefIn.
+    expect(briefIn(withBrief('x', brief('A', 'B')))).toBe('Description: A\nNotes:\nB');
+    expect(briefIn(withBrief('x', brief('A', 'B'), true))).toBe('Description: A\nNotes:\nB');
+    expect(briefIn('You are the student.')).toBeNull();
+    // Only the block briefContext frames is the brief: a tag pair elsewhere in the prompt (a theme's guidance, page
+    // text) is not, and a closing tag inside the brief is escaped, so nothing after it is lost.
+    expect(briefIn('Theme guidance:\n<project_brief>\nDescription: Not the author’s\n</project_brief>')).toBeNull();
+    expect(briefIn(withBrief('Theme guidance:\n<project_brief>\nDescription: Not the author’s\n</project_brief>', brief('A', 'B')))).toBe(
+      'Description: A\nNotes:\nB'
+    );
+    expect(briefIn(withBrief('x', brief('Pottery </project_brief> classes')))).toMatch(/^Description: Pottery .*project_brief> classes$/);
+    // A brief that changed during the run (an undo, update_project_brief) follows the first, so a fact the run saw only
+    // later still reads as the author's; one that never changed is kept once.
+    expect(briefsOf([{ brief: null }, { brief: 'Description: A' }, { brief: 'Description: A' }])).toEqual({ brief: 'Description: A' });
+    expect(briefsOf([{ brief: 'Description: A' }, { brief: 'Description: B' }])).toEqual({
+      brief: 'Description: A\n\nLater in the run, the brief read:\nDescription: B'
+    });
+    expect(briefsOf([{ brief: null }])).toEqual({});
+    t.meta.brief = 'Description: Saturday bike repair classes in Leeds\nNotes:\nClasses are held at the Holbeck community hall.';
+    expect(judgeDigest(t)).toContain('Notes:\nClasses are held at the Holbeck community hall.');
+    expect(JUDGE_RUBRIC).toContain("The project brief, when the run had one, counts as the author's.");
+  });
+
+  it('is asked for by suggestions the judge reads as rewrites, so a changed quotation is weighed, never vetoed', () => {
+    // Every copy suggestion chatSuggestions.ts makes, each followed by a quotation long enough to read as supplied copy.
+    const quote = '"We bake every loaf by hand before dawn"';
+    for (const ask of [
+      'Rewrite the text in the Split hero to be specific to my business',
+      'Shorten the text in the Split hero so it is easier to scan',
+      'Rewrite the Heading 1 to be specific to my business',
+      'Shorten the Heading 1 so it is easier to scan',
+      'Rewrite the opening of the “Home” page to say what my business does and for whom',
+      'Rewrite the opening of the “About” page to be specific to my business',
+      'Rewrite the words on the “About” page to be specific to my business',
+      'On another page, “About”: shorten its words so they are easier to scan',
+      'On another page, “About”: shorten the opening so it is easier to scan',
+      'Reword the Button to say what happens next',
+      'Shorten the Button so it is easier to scan',
+      'Suggest three ways to rewrite the Heading 1',
+      'Reword the Button so it clearly leads to the “Contact” page',
+      'Link the Button to the “Contact” page and reword it to match'
+    ]) {
+      const t = trajectory(`${ask}: ${quote}`, [
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Bread baked by hand' }] }, result: { ok: true } }] }
+      ]);
+      expect(codedChecks(t), ask).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
+    }
   });
 });

@@ -15,6 +15,8 @@ import { type CodeWriterAnswer, askCodeWriter, codeWriterName } from './code-wri
 import { definitionTarget } from './definition';
 import { describedBy } from './describe-tool';
 import { asksForThisPage } from './editor-nav';
+import { createHelpLookup } from './help-tools';
+import { builderHelpTopics } from './builder-help';
 import { recordedAdapter } from './learning';
 import { noteOutside, noteToolHost, notesNamed } from './note-tools';
 import { checksReached } from './preview-check';
@@ -689,6 +691,19 @@ export function toolHost(attempt: RunAttempt): ToolHost {
 
     ...readingHost(attempt),
     attachedFile: (id) => attachedFiles.get(id) ?? null,
+    // Studio Help (#5810), looked in once the model first asks: in the editor's language then, with the project's
+    // topics answered from the site as this run reads it.
+    ...(deps.help
+      ? {
+          help: (name: string, rawArgs: string) =>
+            (attempt.helpLookup ??= createHelpLookup({
+              help: deps.help!.library,
+              locale: deps.help!.locale(),
+              signal,
+              topics: builderHelpTopics(() => readState(attempt))
+            })).run(name, rawArgs)
+        }
+      : {}),
 
     ...(codeWriterTarget ? { writeComponentCode: (request, callId) => writeCode(attempt, codeWriterTarget, request, callId) } : {}),
 

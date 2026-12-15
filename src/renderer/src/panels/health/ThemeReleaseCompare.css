@@ -1,0 +1,151 @@
+@layer components {
+  /* ---------- A theme update's before and after (#6335): the site's own page, side by side ---------- */
+  /* As large as a dialog may be, so two desktop pages side by side stay readable (primitives.css .modal). */
+  .modal:has(> .modal-body > .release-compare) {
+    width: min(1480px, calc(100vw - 48px));
+    height: min(960px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal-body:has(> .release-compare) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .release-compare {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .release-compare-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .release-compare-page {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .release-compare-page .select {
+    width: 260px;
+    min-width: 0;
+  }
+  .release-compare-count {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .release-compare-sides {
+    position: relative;
+    flex: 1;
+    min-height: 240px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .release-compare-side {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .release-compare-side h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .release-compare-side h3 .muted {
+    font-weight: 400;
+  }
+  /* Each page on a pasteboard, as the canvas draws one (Canvas.css .canvas, .frame-box). */
+  .release-compare-board {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+  .release-compare-sheet {
+    position: absolute;
+    top: 12px; /* ThemeReleaseCompare BOARD_TOP */
+    left: 50%; /* physical: centred, and scaled from its top left */
+    transform: translateX(-50%);
+    overflow: hidden;
+    border-radius: 6px 6px 0 0;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--page-ring),
+      var(--shadow-md);
+  }
+  .release-compare-sheet iframe {
+    position: absolute;
+    top: 0;
+    left: 0; /* physical: scaled from the top left */
+    border: 0;
+    transform-origin: 0 0;
+    background: #fff;
+  }
+  /* What is said in place of the pages stands across both halves. */
+  .release-compare-state {
+    position: absolute;
+    inset: 24px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0;
+    padding: 24px;
+    color: var(--text-2);
+    text-align: center;
+    text-wrap: pretty;
+    pointer-events: none;
+  }
+  .release-compare-state[role='alert'] {
+    flex-direction: column;
+    pointer-events: auto;
+  }
+  .release-compare-state p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 60ch;
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: var(--r-md);
+    background: var(--panel);
+  }
+  .release-compare-state[role='alert'] svg {
+    flex: none;
+    color: var(--red);
+  }
+  .release-compare-partial {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .release-compare-partial svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--amber);
+  }
+  .release-compare-note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+}

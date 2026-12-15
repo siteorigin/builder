@@ -30,7 +30,8 @@ import {
   asksToRestoreVersion,
   asksToSaveToLibrary,
   asksToSaveVersion,
-  asksToUseLibrary
+  asksToUseLibrary,
+  asksForInstructions
 } from './editor-nav';
 import { notesAsked } from './note-tools';
 import { PreviewCheck } from './preview-check';
@@ -104,6 +105,11 @@ function readRequest(attempt: RunAttempt) {
   attempt.requestGate = request ? withoutNoteFeedback(maskCode(request)) : request;
   attempt.howToAsked =
     asksHowTo(attempt.gateText) || (CONTINUE.test(attempt.gateText) && !!attempt.requestGate && asksHowTo(attempt.requestGate));
+  attempt.helpAsked =
+    !ask &&
+    !!attempt.deps.help &&
+    (asksForInstructions(attempt.gateText) ||
+      (CONTINUE.test(attempt.gateText) && !!attempt.requestGate && asksForInstructions(attempt.requestGate)));
   /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
   const componentAsked =
     !ask &&

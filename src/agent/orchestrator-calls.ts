@@ -9,6 +9,7 @@ import { codeWriterOutside } from './code-writer';
 import { pageCreatesIn, upsertCreatesIn } from './completeness';
 import { narrowedInspection } from './layout-targets';
 import { slots } from './preview-check';
+import { citeHelp } from './help-tools';
 import { type ResultOutcome, serializeResult, stamp, toolError } from './result';
 import { ticksOff } from './task-tools';
 import { outsideOffer } from './theme-update';
@@ -39,12 +40,15 @@ import {
   readState,
   restoredNothingMore,
   resultItem,
+  HELP_TOOLS,
   steppedName
 } from './orchestrator-project';
 import {
   ASK_REPEAT_NUDGE,
   HELD_AFTER_DECLINE,
+  HELP_REPEAT_NUDGE,
   NOTE_WRITES,
+  REPEATED_HELP_READ,
   REPEATED_READ,
   RERUN_READS,
   assignmentKeyFor,
@@ -412,6 +416,8 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   }
   if (call.name === 'locate_field') attempt.lookedUp = true;
   if (outcome.ok && outcome.directions?.length) attempt.directions = outcome.directions;
+  // A Help section read is one the answer may cite (#5810): the latest few, each once.
+  attempt.helpSources = citeHelp(attempt.helpSources, outcome);
   if (outcome.ok && outcome.location) {
     const l = outcome.location;
     // One place once, however often it was located: the destination's IDs, never the labels found on the way.
@@ -515,7 +521,9 @@ function recordOutcome(attempt: RunAttempt, batch: CallBatch, ran: RanCall): Pro
   owner.emitMessage(run, msg);
   const item = resultItem(attempt, call, outcome);
   items.push(item);
-  if (snapshot && !repeat && item.kind === 'tool_result') readsDone.set(snapshot, { item, content: item.content, turn: attempt.turns });
+  // A Help call that failed (busy, or not yet answered) may be sent again as it was (#5810): it is no read to repeat.
+  if (snapshot && !repeat && item.kind === 'tool_result' && (outcome.ok || !deps.help || !HELP_TOOLS.has(call.name)))
+    readsDone.set(snapshot, { item, content: item.content, turn: attempt.turns });
   if (mutatingCall(call)) msg.text = '';
 
   return null;
@@ -609,7 +617,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
             content: {
               error: {
                 code: 'INVALID_ARGUMENT',
-                message: REPEATED_READ,
+                // An edit is told to go on with what is left of it, not to stop at an answer (#5810).
+                message: attempt.ask ? REPEATED_READ : REPEATED_HELP_READ,
                 recoverable: true,
                 author: 'Already read: the same step was asked for again.'
               }
@@ -663,7 +672,8 @@ export async function runCalls(attempt: RunAttempt, step: FittedStep, done: Mode
   attempt.repeatedReads += batch.repeatedNow;
   if (attempt.repeatedReads >= LIMITS.repeatedReads && !attempt.repeatNudged) {
     attempt.repeatNudged = true;
-    items.push({ kind: 'user', text: ASK_REPEAT_NUDGE });
+    // An edit is told to go on with what is left of it, not to stop at an answer (#5810).
+    items.push({ kind: 'user', text: attempt.ask ? ASK_REPEAT_NUDGE : HELP_REPEAT_NUDGE });
   }
   return nextStep(attempt);
 }

@@ -91,7 +91,7 @@ export function VersionHead({
  * A saved version's pages to choose from, then its entries (#5897), each collection's under its name as the version
  * has it, so a post is found where the site keeps it.
  */
-function PageOptions({ pages }: { pages: SavedVersionPageInfo[] }) {
+export function PageOptions({ pages }: { pages: SavedVersionPageInfo[] }) {
   const option = (p: SavedVersionPageInfo) => (
     <option key={p.id} value={p.id}>
       {p.title} ({p.route})

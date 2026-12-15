@@ -14,6 +14,7 @@ import { siteNoindex, type SeoFinding } from '@shared/seo';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
+import { workingClickAction } from '@shared/button-actions';
 import { collectionHasBody, entryNounLower, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { isParkedRedirect } from '@shared/redirects';
@@ -378,13 +379,17 @@ function contentStarter(state: ProjectState, page: PageDoc, content: Content, lo
   if (locked) {
     if (!content.editable) return null;
     // The words it may change, wherever they are: its opening may be the design's.
-    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Make the words on the ${on} page warmer and more confident`;
+    return isSparse(content)
+      ? `Tighten the wording on the ${on} page`
+      : `Rewrite the words on the ${on} page to be specific to my business`;
   }
   // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
   // the copy is pasted under.
   if (!page.rootIds.length) return `Start the ${on} page with the copy I paste below`;
   if (isSparse(content)) return `Build out the mostly empty ${on} page with the copy I paste below`;
-  return `Make the opening of the ${on} page warmer and more confident`;
+  return page.id === state.site.homePageId
+    ? `Rewrite the opening of the ${on} page to say what my business does and for whom`
+    : `Rewrite the opening of the ${on} page to be specific to my business`;
 }
 
 /** What to do on a page that is not the one being edited, marked as such so it cannot be taken for the open page. */
@@ -395,11 +400,11 @@ function otherPageStarter(state: ProjectState, page: PageDoc, locked: boolean): 
     if (!content.editable) return null;
     return isSparse(content)
       ? `On another page, ${on}: tighten its wording`
-      : `On another page, ${on}: make its words shorter and easier to scan`;
+      : `On another page, ${on}: shorten its words so they are easier to scan`;
   }
   if (!page.rootIds.length) return `On another page, ${on}: add an introduction and the sections it needs`;
   if (isSparse(pageContent(state, page))) return `On another page, ${on}: build out its content, it is mostly empty`;
-  return `On another page, ${on}: make the opening shorter and easier to scan`;
+  return `On another page, ${on}: shorten the opening so it is easier to scan`;
 }
 
 // ---------------------------------------------------------------------------
@@ -683,9 +688,9 @@ function textStarters(forText: string, empty: boolean): string[] {
   return empty
     ? [`Write the text for ${forText}`, `Suggest three ways to write ${forText}`]
     : [
-        `Make ${forText} warmer and more confident`,
-        `Make ${forText} shorter and easier to scan`,
-        `Suggest three other ways to write ${forText}`
+        `Rewrite ${forText} to be specific to my business`,
+        `Shorten ${forText} so it is easier to scan`,
+        `Suggest three ways to rewrite ${forText}`
       ];
 }
 
@@ -760,10 +765,17 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
       .map((id) => own(state.pages, id))
       .find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
     if (writable(n.label)) {
+      // A button that copies, calls an endpoint or changes the component's state does something without a link: its
+      // label can say what, and it is never offered a page to lead to, which would take its action away.
+      const acts = !!workingClickAction(n) || !!n.stateAction;
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
-      else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
-        out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
-      out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`);
+      else if (!acts && target && (target.type === 'none' || !target.target) && other && writable(n.link))
+        out.push(`Link ${the}${where} to the ${pageName(state, other)} page and reword it to match`);
+      // What happens next is only there to say when the button does something: not when it is unlinked with no action,
+      // or its page is gone.
+      const nowhere = !acts && !!target && (target.type === 'none' || !target.target || (target.type === 'page' && !dest));
+      if (!nowhere) out.push(`Reword ${the}${where} to say what happens next`);
+      out.push(`Shorten ${the}${where} so it is easier to scan`);
     }
   } else if (n.kind === 'image') {
     if (!writable(n.image)) return [];
@@ -784,13 +796,16 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
     if (locked) {
       if (holds.editable && !ref.instancePath.length)
-        out.push(`Rewrite the text in ${the}${where} to sound warmer`, `Make the text in ${the}${where} shorter and easier to scan`);
+        out.push(
+          `Rewrite the text in ${the}${where} to be specific to my business`,
+          `Shorten the text in ${the}${where} so it is easier to scan`
+        );
     } else if (!holds.units)
       out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
     else
       out.push(
-        `Make ${the}${where} more polished and easier to scan`,
-        `Rewrite the text in ${the}${where} to sound warmer`,
+        `Rewrite the text in ${the}${where} to be specific to my business`,
+        `Shorten the text in ${the}${where} so it is easier to scan`,
         `Suggest a better layout for ${the}${where}`
       );
   }

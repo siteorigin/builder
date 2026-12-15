@@ -87,7 +87,7 @@ export const helpCost = (text: string) => Math.max(estimateTokens(text), Math.ce
  * `sources` with one more accepted read's: each section once, the latest HELP_SOURCES_MAX read, since a model that reads
  * on does so because what it read before didn't answer. Call it only with the outcome of a call the run still wanted.
  */
-export function citeHelp(sources: readonly HelpSource[], outcome: ToolOutcome): HelpSource[] {
+export function citeHelp(sources: readonly HelpSource[], outcome: { ok: boolean; helpSource?: HelpSource }): HelpSource[] {
   const source = outcome.ok ? outcome.helpSource : undefined;
   if (!source) return [...sources];
   return [...sources.filter((s) => s.ref !== source.ref), source].slice(-HELP_SOURCES_MAX);
@@ -95,7 +95,8 @@ export function citeHelp(sources: readonly HelpSource[], outcome: ToolOutcome): 
 
 // --- Definitions ---------------------------------------------------------------------------------------------------
 
-const SEARCH_ARGS = z.strictObject({
+/** search_builder_help's arguments: the editor's tool list names the tool by them too (tools.ts TOOL_ARGS). */
+export const SEARCH_ARGS = z.strictObject({
   query: z.string().trim().min(1).max(QUERY_MAX).describe('A few key words of the task, such as "import wordpress".')
 });
 const SECTION = z.string().trim().min(1).max(24).describe(`A section's ID, exactly as ${SEARCH_HELP} gave it in this request.`);

@@ -382,17 +382,17 @@ export interface FontPairing {
   /** The fonts by the names the font list shows. */
   display: string;
   body: string;
-  /** The character the pair gives a site, in a few words. */
+  /** What each of the two fonts is, in a few words, so the author can tell the pairs apart before trying one. */
   note: string;
 }
 
 /** Display and body fonts that work together, from the fonts the theme ships. */
 export const FONT_PAIRINGS: FontPairing[] = [
-  { id: 'fraunces-inter', display: 'Fraunces', body: 'Inter', note: 'Warm and approachable' },
-  { id: 'playfair-lora', display: 'Playfair Display', body: 'Lora', note: 'Classic and literary' },
-  { id: 'lora-dm-sans', display: 'Lora', body: 'DM Sans', note: 'Calm and considered' },
-  { id: 'space-grotesk-dm-sans', display: 'Space Grotesk', body: 'DM Sans', note: 'Modern and technical' },
-  { id: 'jakarta-inter', display: 'Plus Jakarta Sans', body: 'Inter', note: 'Clean and friendly' }
+  { id: 'fraunces-inter', display: 'Fraunces', body: 'Inter', note: 'Soft serif headings, plain sans text' },
+  { id: 'playfair-lora', display: 'Playfair Display', body: 'Lora', note: 'High-contrast serif headings, book serif text' },
+  { id: 'lora-dm-sans', display: 'Lora', body: 'DM Sans', note: 'Book serif headings, rounded sans text' },
+  { id: 'space-grotesk-dm-sans', display: 'Space Grotesk', body: 'DM Sans', note: 'Geometric sans headings, rounded sans text' },
+  { id: 'jakarta-inter', display: 'Plus Jakarta Sans', body: 'Inter', note: 'Wide sans headings, plain sans text' }
 ];
 
 /** A pairing with the font stacks the theme ships for its two fonts. */

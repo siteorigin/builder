@@ -5,6 +5,7 @@ import type { SentCommentPin } from '../comment-pins';
 import type { TurnModel } from '../turn-model';
 import type { ElementRef, OwnerRef } from '../types';
 import type { EditorDestination } from './editor';
+import type { HelpSource } from '../help-docs/ref';
 
 // ---------------------------------------------------------------------------
 // AI
@@ -401,6 +402,11 @@ export interface ChatMessage {
     ask?: boolean;
     /** Fields the AI located for the answer, each offered as "Open in inspector". */
     locations?: FieldLocation[];
+    /**
+     * The Studio Help sections the answer was given from (#5810): only sections the run read, never a search's results
+     * or a link the model wrote. Each is a reference alone, looked up in the installed Help when it is shown.
+     */
+    helpSources?: HelpSource[];
     /** Try variations: the chats started for this request, in order, so the same comparison can be reopened. */
     variationIds?: string[];
     /**

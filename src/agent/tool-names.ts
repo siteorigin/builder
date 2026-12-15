@@ -134,6 +134,7 @@ const CODE_WRITER_TOOLS: ToolName[] = ['write_component_code'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 export const TASK_TOOLS = new Set<ToolName>([
   'read_builder_help',
+  'search_builder_help',
   ...MACRO_TOOLS,
   ...ENTRY_READS,
   ...AUTHOR_READS,

@@ -3,6 +3,7 @@
  */
 import { UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION } from './macros';
 import { BRAND_BRIEF, BRAND_DESCRIPTION } from './brand';
+import { helpToolDefinitions } from './help-tools';
 import {
   DELETE_PAGE_BRIEF,
   DELETE_PAGE_DESCRIPTION,
@@ -119,6 +120,8 @@ const CONTRACT_READ =
 export const DESCRIPTIONS: Record<ToolName, string> = {
   read_builder_help:
     'Look up how SiteOrigin Studio works. Read one topic before giving product instructions. Sharing includes live sessions and client reviews. Exports includes drafts and private notes.',
+  // The run's own definitions are helpToolDefinitions' (helpTools): this is the same words, for the record of every tool.
+  search_builder_help: helpToolDefinitions()[0].description,
   read_project:
     'Revision, sample pages with IDs and routes, shared header and footer, project components. Add sections for tokens, the theme catalog or installed components. Read each of these alone: pageIndex (all pages or matches for pageQuery), tasks, redirects (old addresses, destinations and host), icons, siteCode (read before replacing head code or CSS), visitorText (custom and default wording by language). Continue with offset set to nextOffset.',
   read_page:
