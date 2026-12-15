@@ -157,8 +157,11 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       if (!APPEARANCES.includes(n.appearance as string)) out.push(`outline: ${at}’s appearance is not one a link has.`);
       flag('itemHeading');
     } else if (kind === 'slot') {
-      if (list) return void out.push(`outline: ${at} places a slot inside a repeat, which shows it once whatever the items.`);
       const slot = n.slot;
+      if (list)
+        return void out.push(
+          `outline: ${at} places the slot “${short(String(slot))}” inside a repeat; a slot is placed outside every repeat, where it shows once.`
+        );
       if (typeof slot !== 'string' || !own(declared, slot))
         return void out.push(
           `outline: ${at} places ${typeof slot === 'string' ? `the slot “${short(slot)}”, which the component does not declare` : 'no slot'}.`

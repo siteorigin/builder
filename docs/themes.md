@@ -190,8 +190,8 @@ links, with the conditions that decide whether they show.
   property that sets one, and its words: a binding, or a few words of its own), `rich` (rich text the markup shows
   through `SoRichText`), `link` (`link`, `label`, `appearance`) and `repeat` (once per item of the `list` property,
   read with `{ "$item": "field" }`, never one inside another) and `slot` (where the markup renders one of the section's
-  declared slots, `{@render slot_x?.()}`: `{ "kind": "slot", "id": "supporting-block", "slot": "supplement" }`, read as
-  what the placement puts there, and nothing while it puts nothing). `when` and `unless` take a binding, as
+  declared slots, such as `{@render slot_supplement?.()}`: `{ "kind": "slot", "id": "supporting-block", "slot":
+"supplement" }`, read as what the placement puts there, and nothing while it puts nothing). `when` and `unless` take a binding, as
   `{#if has(x)}` renders it. Bindings are `{ "$prop": "name" }`, `{ "$prop": "object", "field": "name" }` and `{ "$item": "name" }`.
 - An element takes the ID of the part the markup styles on it, so a placement that hides that part at every size
   hides its words in the Markdown too. Other nodes' IDs are free, and unique.
@@ -210,7 +210,8 @@ links, with the conditions that decide whether they show.
 - `tests/unit/shipped-outlines.test.ts` holds every bundled release's outlines to its markup: every word the markup
   marks for the canvas (`data-so-text`) is in its outline, in order, inside the same parts, read as the markup makes it
   (a heading, an item of a list, a quote, a link and where it goes), each slot it renders is placed in the same order
-  and inside the same parts, and nothing else is, except what is listed there
+  and inside the same parts (and every slot an outline places, one of its buttons alone included, is rendered once,
+  outside every `{#each}` and snippet), and nothing else is, except what is listed there
   for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
   no outline needs a reason listed there too.
 - The Markdown copies and the page's heading outline (its review in Project health included) read every first-party

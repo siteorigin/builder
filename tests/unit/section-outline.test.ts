@@ -41,7 +41,19 @@ describe('the outline a code section declares', () => {
     ],
     ['a slot on a component with none', root([slot('aside')]), /places the slot “aside”, which the component does not declare/],
     ['a slot named twice', root([slot('aside'), slot('extra'), slot('aside', 'again')]), /the slot “aside” is placed twice/, withSlots],
-    ['a slot inside a repeat', root([slot('aside'), repeat([slot('extra')])]), /places a slot inside a repeat/, withSlots],
+    ['a slot inside a repeat', root([slot('aside'), repeat([slot('extra')])]), /places the slot “extra” inside a repeat/, withSlots],
+    [
+      'a slot inside an element inside a repeat',
+      root([slot('aside'), repeat([{ kind: 'element', id: 'card', tag: 'div', children: [slot('extra')] }])]),
+      /places the slot “extra” inside a repeat/,
+      withSlots
+    ],
+    [
+      'a slot named twice under different elements',
+      root([slot('aside'), { kind: 'element', id: 'side', tag: 'aside', children: [slot('extra'), slot('aside', 'again')] }]),
+      /the slot “aside” is placed twice/,
+      withSlots
+    ],
     ['a slot node naming none', root([{ kind: 'slot', id: 's' } as never]), /places no slot/, withSlots],
     ['a slot node with children', root([{ ...slot('aside'), children: [] } as never, slot('extra')]), /unknown key “children”/, withSlots],
     [
@@ -182,7 +194,7 @@ describe('the outline a code section declares', () => {
   it('takes one placing each of the component’s slots once, anywhere outside a repeat, under conditions or not', () => {
     const outline = root([
       { kind: 'element', id: 'copy', tag: 'div', children: [{ kind: 'text', id: 't', tag: 'p', text: { $prop: 'lead' } }, slot('extra')] },
-      { ...slot('aside', 'aside-block'), when: { $prop: 'heading' } }
+      { ...slot('aside', 'aside-block'), when: { $prop: 'heading' }, unless: { $prop: 'lead' } }
     ]);
     expect(problems(outline, withSlots)).toEqual([]);
     expect(problems({ ...root([slot('aside'), slot('extra')]), buttonsOnly: true }, withSlots)).toEqual([]);
@@ -222,12 +234,13 @@ describe('the design an outline stands for', () => {
         unless: { $prop: 'lead' },
         itemHeading: true
       },
-      { kind: 'slot', id: 'aside-block', slot: 'aside', when: { $prop: 'lead' } }
+      { kind: 'slot', id: 'aside-block', slot: 'aside', when: { $prop: 'lead' } },
+      { kind: 'slot', id: 'extra-block', slot: 'extra', unless: { $prop: 'heading' } }
     ]);
     const { tree, flags } = outlineTree(outline);
     expect(tree.rootIds).toEqual(['root']);
     expect(tree.nodes).toEqual({
-      root: { id: 'root', kind: 'element', tag: 'section', children: ['heading', 'rows', 'more', 'aside-block'] },
+      root: { id: 'root', kind: 'element', tag: 'section', children: ['heading', 'rows', 'more', 'aside-block', 'extra-block'] },
       heading: { id: 'heading', kind: 'text', tag: { $prop: 'headingLevel' }, text: { $prop: 'heading' }, when: { $prop: 'heading' } },
       rows: { id: 'rows', kind: 'repeat', list: { $prop: 'items' }, children: ['panel'] },
       panel: { id: 'panel', kind: 'element', tag: 'details', children: ['q', 'a'] },
@@ -235,7 +248,8 @@ describe('the design an outline stands for', () => {
       a: { id: 'a', kind: 'text', tag: 'div', text: { $item: 'answer' }, rich: true },
       more: { id: 'more', kind: 'link', link: { $prop: 'heading' }, label: 'More', appearance: 'text', unless: { $prop: 'lead' } },
       // A slot of the managed design, with no fallback: left empty, it shows nothing.
-      'aside-block': { id: 'aside-block', kind: 'slot', slot: 'aside', when: { $prop: 'lead' } }
+      'aside-block': { id: 'aside-block', kind: 'slot', slot: 'aside', when: { $prop: 'lead' } },
+      'extra-block': { id: 'extra-block', kind: 'slot', slot: 'extra', unless: { $prop: 'heading' } }
     });
     expect(Object.fromEntries(flags)).toEqual({
       panel: { shownWhenChosen: 'items' },

@@ -1742,7 +1742,8 @@ describe('loading every installed pack', () => {
     const slotted = (place: (content: OutlineNode[]) => void) => (m: { components: ComponentDefinition[] }) => {
       const def = m.components.find((c) => c.componentId === 'hero.split')!;
       def.slots = { supplement: { label: 'Supporting block' } } as ComponentDefinition['slots'];
-      const content = (def.outline!.root as { children: Array<{ children: OutlineNode[] }> }).children[0].children[0].children;
+      const root = def.outline!.root as { children: Array<{ children: Array<{ children: OutlineNode[] }> }> };
+      const content = root.children[0].children[0].children;
       place(content);
     };
     const supplement: OutlineNode = { kind: 'slot', id: 'supporting-block', slot: 'supplement' };
@@ -1752,7 +1753,13 @@ describe('loading every installed pack', () => {
       slotted((content) => content.push(supplement))
     );
     const { pack } = await loadPackDir(kept.dir, { dir: kept.root, source: 'bundled' });
+    // Kept whole, slot node and all, as the release declares it.
     const hero = pack.components.find((c) => c.componentId === 'hero.split')!;
+    const declared = JSON.parse(readFileSync(join(kept.dir, 'pack.json'), 'utf8')).components.find(
+      (c: ComponentDefinition) => c.componentId === 'hero.split'
+    );
+    expect(hero.slots).toEqual({ supplement: { label: 'Supporting block' } });
+    expect(hero.outline).toEqual(declared.outline);
     expect(JSON.stringify(hero.outline)).toContain('"kind":"slot","id":"supporting-block","slot":"supplement"');
     const cases: Array<[string, (content: OutlineNode[]) => void, RegExp]> = [
       ['a slot left out', () => {}, /hero\.split.*no node places the slot “supplement”/],
