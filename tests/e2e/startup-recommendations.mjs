@@ -114,6 +114,11 @@ try {
   assert.equal(snapshot.state.tokens.variation?.id, 'night', 'in the style recommended');
   const titles = Object.values(snapshot.state.pages).map((p) => p.title);
   for (const title of ['Home', 'Work', 'Process', 'About', 'Contact']) assert.ok(titles.includes(title), `with the Studio kit’s ${title}`);
+  // The project can be open while the canvas still shows a placeholder. Check the recommended style on the live page.
+  const home = win.frameLocator('.canvas[data-frame="ready"] .frame-wrap:not([inert]) iframe').locator('main h1').first();
+  await home.waitFor({ timeout: 90000 });
+  const background = await home.evaluate((heading) => getComputedStyle(heading).getPropertyValue('--so-color-background').trim());
+  assert.equal(background, snapshot.state.tokens.overrides['color.background'], 'Home uses the recommended background');
   await win.screenshot({ path: join(SHOTS, 'startup-recommendation-editor.png') });
 
   // The model was asked twice: once for the recommendation, once for the answer after it.
