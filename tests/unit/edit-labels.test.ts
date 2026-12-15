@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, RichText } from '@shared/types';
+import type { ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, RichText, TokenGroup } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
@@ -281,6 +281,24 @@ describe('a site style as History names it (#6140)', () => {
     // A text style named "… text" takes only "style".
     ['Caption text', 'text', 'Caption text style'],
     ['Caption text!', 'text', 'Caption text! style'],
+    // Only a name that ends in "text" does, and a word of its kind comes first.
+    ['Text caption', 'text', 'Text caption text style'],
+    ['Card style text', 'text', 'Card style text'],
+    // Every word for a kind counts.
+    ...(
+      [
+        ['color', ['color', 'colors', 'colour', 'colours']],
+        ['font', ['font', 'fonts']],
+        ['text', ['style', 'styles']],
+        ['space', ['spacing', 'space', 'gap', 'gutter', 'width']],
+        ['container', ['width', 'gutter', 'columns']],
+        ['radius', ['corner', 'corners', 'radius']],
+        ['shadow', ['shadow', 'shadows']],
+        ['border', ['border', 'borders']]
+      ] as const
+    ).flatMap(([group, says]) => says.map((w) => [`Card ${w}`, group, `Card ${w}`] as const)),
+    // An underscore joins the words either side, as an identifier's do.
+    ['Brand_color', 'color', 'Brand_color color'],
     ['Off-white', 'color', 'Off-white color'],
     // An accent written as a mark of its own is part of its word, which is then not "color".
     ['Sea colo\u0301r', 'color', 'Sea colo\u0301r color'],
@@ -293,7 +311,10 @@ describe('a site style as History names it (#6140)', () => {
     ['Grid columns', 'container', 'Grid columns'],
     ['Secondary button edge width', 'space', 'Secondary button edge width'],
     // Spaces around a name typed in a form are not part of it.
-    ['  Sea glass ', 'color', 'Sea glass color']
+    ['  Sea glass ', 'color', 'Sea glass color'],
+    // A name of spaces alone is the kind, and a group with no kind leaves the name as it is.
+    ['   ', 'color', 'color'],
+    [' Small ', 'unknown' as unknown as TokenGroup, 'Small']
   ] as const)('%s (%s) is “%s”', (label, group, name) => {
     expect(styleName(label, group)).toBe(name);
   });
