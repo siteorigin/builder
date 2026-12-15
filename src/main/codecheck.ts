@@ -1162,8 +1162,14 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     if (opts.contract.parts)
       for (const message of controlProblems(
         source,
-        { kind: 'code', parts: opts.contract.parts, handles: opts.contract.handles },
-        partsShown(ast)
+        {
+          kind: 'code',
+          parts: opts.contract.parts,
+          handles: opts.contract.handles,
+          // The options a control or its handle is offered for are read against the axes.
+          variantAxes: opts.contract.variantAxes ?? opts.manifest?.variantAxes
+        },
+        namesOf(ast)
       ))
         add('error', message, { type: 'Text', start: 0 });
   }
@@ -1855,24 +1861,33 @@ export function unreadVariables(source: string, def: Pick<ComponentDefinition, '
  * What stops `def`'s layout controls working on the page, for a project's own code: a variable its stylesheet doesn't
  * set or read (unreadVariables, as a theme's release is held to), one set on a part the code gives no class of the
  * placement's, so its value reaches nothing (a data-so-part marker alone takes none), and a part a handle names that the
- * code shows nowhere (`shown`, partsShown), so the canvas has nothing to drag. A class the script alone reads
- * (`const row = so_o?.row`) counts for both: the check can't follow it to an element.
+ * code shows nowhere, so the canvas has nothing to drag. `names` is what its markup shows (codeContractNames). A class
+ * the script alone reads (`const row = so_o?.row`) counts for both: the check can't follow it to an element.
  */
 export function controlProblems(
   source: string,
-  def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles'>,
-  shown: readonly string[]
+  def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles' | 'variantAxes'>,
+  names: Pick<CodeContractNames, 'parts' | 'styled' | 'lists'>
 ): string[] {
   const out = unreadVariables(source, def);
-  const said = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '');
-  const takesClass = (id: string) => new RegExp(`\\bso_oi?\\b[^;\\n]*[.'"\\\`]${id.replace(/[^\w-]/g, '\\$&')}\\b`).test(said);
+  const code = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|<style\b[\s\S]*?<\/style>/gi, '');
+  const script = [...code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].replace(/\/\/.*/g, '')).join('\n');
+  const takesClass = (id: string) =>
+    names.styled.includes(id) ||
+    Object.hasOwn(names.lists, id) ||
+    // The root's comes as `class`, which props taken whole bring too.
+    (id === 'root'
+      ? /\.class\b|\.\.\.|\$\$props/.test(code)
+      : new RegExp(`\\bso_oi?\\b[^;\\n]*[.'"\\\`]${id.replace(/[^\w-]/g, '\\$&')}\\b`).test(script));
   const told = new Set<string>();
   const say = (id: string, what: string, marked: boolean) => {
-    // The root takes its styles through `class`, which any component's code is held to.
-    if (id === 'root' || told.has(id) || !Object.hasOwn(def.parts ?? {}, id) || takesClass(id) || (marked && shown.includes(id))) return;
+    if (told.has(id) || !Object.hasOwn(def.parts ?? {}, id) || takesClass(id) || (marked && names.parts.includes(id))) return;
     told.add(id);
-    const part = `part “${def.parts[id]?.label ?? id}”`;
-    out.push(`${what} needs the code to give its ${part} the placement's class: class={so_o?.${id}} on that part's element.`);
+    out.push(
+      id === 'root'
+        ? `${what} needs the code to take the placement's class and give it to its outermost element: let { class: className } = $props().`
+        : `${what} needs the code to give its part “${def.parts[id]?.label ?? id}” the placement's class: class={so_o?.${id}} on that part's element.`
+    );
   };
   for (const partId of Object.keys(def.parts ?? {}))
     for (const [, v] of partVariables(def, partId)) say(partId, `The layout control “${v.label}”`, false);
@@ -1883,21 +1898,6 @@ export function controlProblems(
 
 /** Whether a component declares any layout control its code is held to (controlProblems). */
 export const hasControls = (def: Pick<ComponentDefinition, 'kind' | 'parts' | 'handles'>): boolean => controlParts(def).length > 0;
-
-/** The parts a code component's markup shows: marked, given the placement's class, or one item's. */
-function partsShown(ast: Node): string[] {
-  const parts = new Set<string>();
-  for (const { attr } of partMarkers(ast.fragment)) {
-    const id = markerName(attr);
-    if (id !== null) parts.add(id);
-  }
-  walkAst(ast.fragment, (n) => {
-    const id = hookedPart(n);
-    if (id !== null) parts.add(id);
-  });
-  for (const h of itemHooks(ast)) parts.add(h.part);
-  return [...parts];
-}
 
 /** The part a node of the markup gives its class to through the placement's hook (so_o?.total, so_o["total"]), if any. */
 function hookedPart(n: Node): string | null {
@@ -2166,13 +2166,27 @@ export function codeContractNamesNow(source: string): CodeContractNames | null {
   } catch {
     return null;
   }
+  return namesOf(ast);
+}
+
+/** codeContractNames of a parsed component. */
+function namesOf(ast: Node): CodeContractNames {
+  const parts = new Set<string>();
+  for (const { attr } of partMarkers(ast.fragment)) {
+    const id = markerName(attr);
+    if (id !== null) parts.add(id);
+  }
   const styled = new Set<string>();
   walkAst(ast.fragment, (n) => {
     const id = hookedPart(n);
-    if (id !== null) styled.add(id);
+    if (id !== null) {
+      parts.add(id);
+      styled.add(id);
+    }
   });
   // A part given one item's class is one of the parts the code shows, repeated over the list that item is in.
   const hooks = itemHooks(ast);
+  for (const h of hooks) parts.add(h.part);
   const locals = propsLocals(ast);
   const slots = [...locals.keys()].flatMap((prop) => /^slot_([A-Za-z][A-Za-z0-9]*)$/.exec(prop)?.[1] ?? []);
   const rendered = new Set(snippetRenders(ast).map((r) => r.name));
@@ -2183,7 +2197,7 @@ export function codeContractNamesNow(source: string): CodeContractNames | null {
   );
   // A placement's root styles also reach the code through `class` (generator/markup.ts).
   if (locals.has('class')) styled.add('root');
-  return { parts: partsShown(ast), slots, shown, styled: [...styled], lists: hookLists(hooks) };
+  return { parts: [...parts], slots, shown, styled: [...styled], lists: hookLists(hooks) };
 }
 
 /** What a code component's markup can give a part's class to, or mark as a part: an element or a component it places. */

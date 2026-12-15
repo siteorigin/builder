@@ -67,11 +67,9 @@ export interface ControlLoss {
   layouts: boolean;
 }
 
-/** Where `loss` is, in words: "on 2 placements (Home, About)". */
-function lossWords({ placements, places }: ControlLoss): string {
-  const shown = places.length > 6 ? `${places.slice(0, 6).join(', ')} and ${places.length - 6} more` : places.join(', ');
-  return `on ${placements === 1 ? '1 placement' : `${placements} placements`} (${shown})`;
-}
+/** Where `loss` is, in words: "on 2 placements (Home, About)". Every place is named: none is cleared unsaid. */
+export const lossWords = ({ placements, places }: ControlLoss): string =>
+  `on ${placements === 1 ? '1 placement' : `${placements} placements`} (${places.join(', ')})`;
 
 type Lost = (value: unknown, resting: boolean) => boolean;
 

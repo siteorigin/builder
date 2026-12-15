@@ -9,12 +9,13 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Info, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { ComponentDefinition, PartVariable } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { controlLoss, type ControlLoss } from '@engine/layout-controls';
+import { controlLoss, lossWords } from '@engine/layout-controls';
 import { applyOps, claimRefusals, confirmDialog, getState } from '../store';
 import { Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import {
   GROWS,
+  codeStart,
   controlDraft,
   controlId,
   controlOperation,
@@ -32,9 +33,8 @@ import {
 
 const GROWS_WORDS: Record<Grows, string> = { up: 'Up', down: 'Down', left: 'Left', right: 'Right' };
 
-/** The placements a change would take a value from, as the question names them. */
-const lossPlaces = ({ placements, places }: ControlLoss) =>
-  `${placements === 1 ? '1 placement' : `${placements} placements`} (${places.slice(0, 6).join(', ')}${places.length > 6 ? ` and ${places.length - 6} more` : ''})`;
+/** A saved control as a form is opened on it, to tell whether it has changed since. */
+const savedControl = (def: ComponentDefinition, id: string) => JSON.stringify(declaredControls(def).find((c) => c.id === id) ?? null);
 
 type ControlOperation = Extract<EditOperation, { type: 'component.setPartVariable' | 'component.removePartVariable' }>;
 
@@ -62,7 +62,7 @@ async function saveControl(op: ControlOperation, name: string, label: string, re
       subject: def.name,
       subjectKind: 'component',
       details: [
-        { kind: 'lose', text: `Set on ${lossPlaces(loss)}.` },
+        { kind: 'lose', text: `Set ${lossWords(loss)}.` },
         { kind: 'undo', text: 'Undo brings the control and these values back together.' }
       ],
       confirmLabel: removing ? 'Remove control' : 'Change control',
@@ -96,6 +96,7 @@ export function LayoutControls({
   // The form open, if any, with what it started from: leaving it unsaved is asked about only where they differ.
   const [draft, setDraft] = useState<ControlDraft | null>(null);
   const [from, setFrom] = useState('');
+  const saved = useRef('');
   const [tried, setTried] = useState(false);
   const [refused, setRefused] = useState<{ at: string; message: string } | null>(null);
   const [said, setSaid] = useState('');
@@ -106,16 +107,21 @@ export function LayoutControls({
   told.current = onDirty;
   useEffect(() => told.current(dirty), [dirty]);
   useEffect(() => () => told.current(false), []);
-  // A control taken away under its open form (an undo, the AI) can only be added again, so its form goes.
+  // A control taken away under its open form (an undo, the AI) can only be added again: its form goes, or stays as a new
+  // control's while it holds changes.
   const gone = draft?.id != null && !controls.some((c) => c.id === draft.id);
   useEffect(() => {
-    if (gone) (setDraft(null), setSaid('The control you were changing was removed.'));
+    if (!gone) return;
+    if (!dirty) return (setDraft(null), setSaid('The control you were changing was removed.'));
+    setDraft((d) => d && { ...d, id: null });
+    setRefused({ at: 'form', message: 'The control you were changing was removed. Add it again with your changes, or cancel.' });
   }, [gone]);
 
   const focus = (selector: string) => setTimeout(() => list.current?.querySelector<HTMLElement>(selector)?.focus());
   const open = (next: ControlDraft) => {
     setDraft(next);
     setFrom(JSON.stringify(next));
+    saved.current = next.id ? savedControl(def, next.id) : '';
     setTried(false);
     setRefused(null);
     setSaid('');
@@ -135,9 +141,17 @@ export function LayoutControls({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!draft || busy || blocked) return;
+    // Cmd/Ctrl+S reaches here too: a form with nothing changed has nothing to save.
+    if (!draft || busy || blocked || (draft.id && !dirty)) return;
     setTried(true);
     if (Object.keys(problems).length) return focus('.layout-form [aria-invalid="true"]');
+    // Changed elsewhere since it was opened, its form would put back what it read then.
+    const now = getState().snapshot?.state.components[def.id] ?? def;
+    if (draft.id && savedControl(now, draft.id) !== saved.current)
+      return setRefused({
+        at: 'form',
+        message: 'This control was changed elsewhere while you were editing it. Cancel, then choose Change to start from how it is now.'
+      });
     const op = controlOperation(def, draft);
     const name = draft.label.trim();
     setBusy(true);
@@ -175,6 +189,36 @@ export function LayoutControls({
       </option>
     ));
   const axes = Object.entries(def.variantAxes ?? {});
+  const options = (key: 'variants' | 'handleVariants', label: (axis: string) => string, hint: string) =>
+    axes.map(([axisId, axis]) => {
+      const chosen = draft![key][axisId] ?? [];
+      return (
+        <Field key={axisId} label={label(axis.label)} hint={hint}>
+          <div className="layout-options">
+            {Object.entries(axis.options).map(([optionId, option]) => (
+              <label key={optionId} className="schema-check">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(optionId)}
+                  onChange={(e) =>
+                    set({
+                      [key]: { ...draft![key], [axisId]: e.target.checked ? [...chosen, optionId] : chosen.filter((o) => o !== optionId) }
+                    })
+                  }
+                />
+                <span>{option.label}</span>
+              </label>
+            ))}
+          </div>
+        </Field>
+      );
+    });
+  // Where the code starts the property, when that is not what the form says.
+  const starts = draft ? codeStart(source, draft.css) : null;
+  const startHint =
+    starts !== null && draft!.start.trim() && Number(draft!.start) !== starts
+      ? `Your code starts it at ${starts}. Use the same number in both.`
+      : undefined;
   const number = (key: 'min' | 'max' | 'step' | 'start' | 'of', label: string, hint?: string) => (
     <Field label={label} error={shown[key]} hint={hint}>
       <input
@@ -230,7 +274,7 @@ export function LayoutControls({
           {number('min', 'Smallest')}
           {number('max', 'Largest')}
           {number('step', 'Step')}
-          {number('start', 'Starting value')}
+          {number('start', 'Starting value', startHint)}
         </div>
         <Field label="Description" hint="Optional. Helps whoever sets it, and the assistant.">
           <input className="input" maxLength={300} value={draft.description} onChange={(e) => set({ description: e.target.value })} />
@@ -301,6 +345,17 @@ export function LayoutControls({
             </>
           )}
         </div>
+        {draft.handle !== 'none' && (
+          <Field label="Handle name" hint="Optional. Named for the control otherwise.">
+            <input
+              className="input"
+              maxLength={60}
+              placeholder={draft.label}
+              value={draft.handleLabel}
+              onChange={(e) => set({ handleLabel: e.target.value })}
+            />
+          </Field>
+        )}
         <Field label="Quick choices" error={shown.presets} hint="Optional. Named values offered as buttons in the Inspector.">
           <div className="layout-presets">
             {draft.presets.map((p, i) => {
@@ -350,32 +405,9 @@ export function LayoutControls({
             )}
           </div>
         </Field>
-        {axes.map(([axisId, axis]) => {
-          const chosen = draft.variants[axisId] ?? [];
-          return (
-            <Field key={axisId} label={`Show for ${axis.label}`} hint="Leave all unticked to show it for every option.">
-              <div className="layout-options">
-                {Object.entries(axis.options).map(([optionId, option]) => (
-                  <label key={optionId} className="schema-check">
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(optionId)}
-                      onChange={(e) =>
-                        set({
-                          variants: {
-                            ...draft.variants,
-                            [axisId]: e.target.checked ? [...chosen, optionId] : chosen.filter((o) => o !== optionId)
-                          }
-                        })
-                      }
-                    />
-                    <span>{option.label}</span>
-                  </label>
-                ))}
-              </div>
-            </Field>
-          );
-        })}
+        {options('variants', (axis) => `Show for ${axis}`, 'Leave all unticked to show it for every option.')}
+        {draft.handle !== 'none' &&
+          options('handleVariants', (axis) => `Show the handle for ${axis}`, 'Leave all unticked to show it wherever the control is.')}
       </fieldset>
       {refused?.at === 'form' && (
         <p className="field-error layout-refused" role="alert">

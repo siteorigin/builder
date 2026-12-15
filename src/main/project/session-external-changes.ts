@@ -3,7 +3,7 @@
  * refuses (code components edited into errors, files deleted while open) and reconciling held conflicts. ProjectSession
  * delegates each of these to the function of the same name here, handing itself over as the host.
  */
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { PUBLISHED_FILE } from '@shared/published';
 import { projectDisplayName } from '@shared/project-name';
 import { EXTERNAL_SOURCE_REFUSED, type CloudCopy } from '@shared/api';
@@ -11,7 +11,7 @@ import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
-import { checkSvelteSource, newControlProblems } from '../codecheck-offload';
+import { checkSvelteSource, controlsKey, newControlProblems } from '../codecheck-offload';
 import { safeJoin, toJson } from './fsutil';
 import { otherProjectIn } from './replaced-project';
 import {
@@ -315,35 +315,44 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
 }
 
 /**
- * The code components of `next` whose source differs from the project's, each with its file and its first error if it
- * has one. Inline code (a theme's component) is in the component's document.
+ * The code components of `next` whose source, or layout controls (#6333), differ from the project's, each with its file
+ * and its first error if it has one. Inline code (a theme's component) is in the component's document.
  */
 export async function editedSources(session: ExternalChangesHost, next: ProjectState): Promise<EditedSource[]> {
-  const changed = Object.values(next.components).filter(
-    (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
-  );
+  const recoded = (def: ComponentDefinition) => def.source !== session.state.components[def.id]?.source;
+  const changed = Object.values(next.components).filter((def) => {
+    if (def.kind !== 'code') return false;
+    const was = session.state.components[def.id];
+    return recoded(def) || (!!was && controlsKey(was) !== controlsKey(def));
+  });
   if (!changed.length) return [];
   const packages = await session.declaredPackages();
   // Checked together in the compile workers (#4280).
   const problems = await Promise.all(
     changed.map(async (def): Promise<{ message: string; line?: number } | undefined> => {
-      const error = (await checkSvelteSource(def.source ?? '', { packages })).find((p) => p.severity === 'error');
+      const error = recoded(def)
+        ? (await checkSvelteSource(def.source ?? '', { packages })).find((p) => p.severity === 'error')
+        : undefined;
       if (error) return error;
-      // Code that stops setting or showing what a layout control reads would leave the control doing nothing (#6333).
+      // Code that stops setting or showing what a layout control reads, or a control its code never reads, would leave the
+      // control doing nothing (#6333).
       const [message] = await newControlProblems(session.state.components[def.id], def);
       return message === undefined ? undefined : { message };
     })
   );
   return changed.map((def, i) => {
     const problem = problems[i];
-    const path = def.sourcePath ?? componentDocPath(def.id);
+    const edited = recoded(def);
+    const path = (edited && def.sourcePath) || componentDocPath(def.id);
     const where = problem?.line ? `${path}, line ${problem.line}${def.sourcePath ? '' : ' of its source'}` : path;
     return {
       id: def.id,
       name: def.name,
       path,
       problem: !!problem,
-      message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : ''
+      message: problem
+        ? `The edited ${edited ? 'code' : 'layout controls'} for "${def.name}" ${edited ? 'has' : 'have'} problems, so ${edited ? 'it was' : 'they were'} not loaded (${where}): ${problem.message}`
+        : ''
     };
   });
 }

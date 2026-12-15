@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type ProjectState, SCHEMA_VERSION } from '@shared/types';
+import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import type { CloudCopy, ConflictChoice, FileText, SavedCopy } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
@@ -24,7 +24,7 @@ import { defFile } from '@shared/component-paths';
 import { readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
 import { componentSources } from '../codecheck';
-import { checkSvelteSource, codeContractNames, inOrder, newControlProblems } from '../codecheck-offload';
+import { checkSvelteSource, codeContractNames, controlsKey, inOrder, newControlProblems } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import {
@@ -660,11 +660,16 @@ export function resolveConflict(
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
         // A merge's own file is checked whatever it holds: the same code can have problems now (a package taken out).
-        const edited = Object.values(next.components).filter(
-          (def) => def.kind === 'code' && (def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path))
-        );
+        const recoded = (def: ComponentDefinition) =>
+          def.source !== session.state.components[def.id]?.source || (merging && def.sourcePath === path);
+        const edited = Object.values(next.components).filter((def) => {
+          const was = session.state.components[def.id];
+          return def.kind === 'code' && (recoded(def) || (!!was && controlsKey(was) !== controlsKey(def)));
+        });
         const checks = inOrder(edited, async (def): Promise<Array<{ message: string }>> => {
-          const errors = (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error');
+          const errors = recoded(def)
+            ? (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error')
+            : [];
           // Its layout controls (#6333) must still reach the page, as any save of its code is held to.
           return errors.length ? errors : (await newControlProblems(session.state.components[def.id], def)).map((message) => ({ message }));
         });

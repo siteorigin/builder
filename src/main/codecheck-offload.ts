@@ -112,15 +112,20 @@ export function codeContractNames(source: string): Promise<CodecheckValues['cont
   );
 }
 
+/** A code component's layout controls (#6333), which its code is held to (controlProblems), for telling a change of them. */
+export const controlsKey = (def: ComponentDefinition): string =>
+  JSON.stringify([Object.entries(def.parts ?? {}).map(([id, p]) => [id, p?.variables ?? null]), def.handles ?? []]);
+
 /**
  * What a change to a project's own code component brings that stops its layout controls working (controlProblems, #6333),
  * whether its code or its controls changed: nothing the component as it was (`was`) had wrong already counts.
  */
 export async function newControlProblems(was: ComponentDefinition | undefined, def: ComponentDefinition): Promise<string[]> {
-  const read = async (d: ComponentDefinition | undefined) =>
-    d?.kind === 'code' && d.owner === 'project' && d.source && here.hasControls(d)
-      ? here.controlProblems(d.source, d, (await codeContractNames(d.source))?.parts ?? [])
-      : [];
+  const read = async (d: ComponentDefinition | undefined) => {
+    if (d?.kind !== 'code' || d.owner !== 'project' || !d.source || !here.hasControls(d)) return [];
+    const names = await codeContractNames(d.source);
+    return names ? here.controlProblems(d.source, d, names) : [];
+  };
   const now = await read(def);
   if (!now.length) return now;
   const had = new Set(await read(was));

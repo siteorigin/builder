@@ -126,8 +126,8 @@ try {
   const even = await width(first, 'copy');
   await drag(first, 5);
   await eventually(async () => assert.equal(share(await snap(), first), 8, 'it stops at the largest'), 15000);
-  await drag(second, -1);
-  await eventually(async () => assert.equal(share(await snap(), second), 5), 15000);
+  await drag(second, -5);
+  await eventually(async () => assert.equal(share(await snap(), second), 5, 'and at the smallest'), 15000);
   await eventually(async () => {
     assert.ok((await width(first, 'copy')) > even, 'the first is wider');
     assert.ok((await width(second, 'copy')) < even, 'the second is narrower');
@@ -174,14 +174,38 @@ try {
   await openLayout();
   await modal.getByRole('button', { name: 'Change Copy share' }).click();
   await field('Largest').fill('7');
-  await modal.getByRole('button', { name: 'Save control' }).click();
+  await win.keyboard.press('ControlOrMeta+s');
   const question = win.locator('.modal').filter({ has: win.locator('.confirm-icon') });
   await question.waitFor();
   assert.match(await question.innerText(), /Set on 1 placement \(Home\)/);
+  await question.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
+  await win.waitForTimeout(400);
   await win.screenshot({ path: join(OUT, 'layout-controls-confirm.png') });
   await question.getByRole('button', { name: 'Cancel' }).click();
   await win.waitForTimeout(300);
   assert.equal((await def()).parts.row.variables.copyShare.max, 8);
+
+  step('a form left open is asked about before it closes, and never puts back what changed elsewhere meanwhile');
+  await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await question.getByText('Discard your changes?').waitFor();
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  assert.equal(await field('Largest').inputValue(), '7', 'the form is still there');
+  const { row } = (await def()).parts;
+  await apply(
+    [
+      {
+        type: 'component.setPartVariable',
+        definitionId,
+        partId: 'row',
+        variable: 'copyShare',
+        declaration: { ...row.variables.copyShare, description: 'How wide the words are.' }
+      }
+    ],
+    'Describe the control'
+  );
+  await modal.getByRole('button', { name: 'Save control' }).click();
+  await modal.getByText('This control was changed elsewhere while you were editing it.').waitFor();
+  assert.deepEqual((await def()).parts.row.variables.copyShare, { ...row.variables.copyShare, description: 'How wide the words are.' });
   await modal.locator('.layout-form').getByRole('button', { name: 'Cancel' }).click();
 
   step('removing it names both placements, takes their values with it, and Undo brings everything back');

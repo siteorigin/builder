@@ -84,6 +84,7 @@ import {
   codeContractNames,
   codeManifestProblems,
   compileFiles,
+  controlsKey,
   inOrder,
   newControlProblems
 } from '../codecheck-offload';
@@ -321,9 +322,6 @@ const axisPropsKey = (def: ComponentDefinition) =>
       .map(([axis, a]) => [axis, a.prop])
       .sort(([a], [b]) => String(a).localeCompare(String(b)))
   );
-/** A code component's layout controls (#6333), which its code is held to (controlProblems), for telling a change of them. */
-const controlsKey = (def: ComponentDefinition) =>
-  JSON.stringify([Object.entries(def.parts ?? {}).map(([id, p]) => [id, p?.variables ?? null]), def.handles ?? []]);
 /** What a code component's code is held to of its manifest (see codeManifestProblems): its axes' props and its properties. */
 const manifestKey = (def: ComponentDefinition) => `${axisPropsKey(def)}|${JSON.stringify(def.properties ?? {})}`;
 

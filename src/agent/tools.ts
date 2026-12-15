@@ -381,6 +381,7 @@ import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
 import { confirmAssetRemovals, type AssetRemovalChoice } from './asset-removal';
+import { confirmControlClearing } from './control-clearing';
 import {
   MAX_REVIEW_WIDTH,
   MIN_REVIEW_WIDTH,
@@ -5610,6 +5611,9 @@ async function runTool(
       // A library file in use is deleted only once the author has seen where and chosen to (#2838): asked before anything lands.
       const deleting = await confirmAssetRemovals(ops, state, host, a.expectedRevision, a.scope);
       if (deleting) return deleting;
+      // What placements set for a layout control goes the same way (#6333): named, and only once the author chooses to.
+      const clearing = await confirmControlClearing(ops, state, host, a.expectedRevision);
+      if (clearing) return clearing;
       const fonts = await addLibraryFontsFor(ops, a.expectedRevision, host);
       if (!fonts.ok) return fonts.outcome;
       const before = host.diagnostics();

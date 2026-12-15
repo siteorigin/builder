@@ -881,7 +881,7 @@ function codeWriterGuidance(writer: string, run: RunTools): string {
 
 /** How a code component offers its own layout control (#6333), where a run may declare one. */
 const LAYOUT_CONTROL_GUIDANCE =
-  "A layout control lets each placement set one number the CSS reads, such as how many of 12 columns the copy takes, in the Inspector or by dragging a handle (layoutControls in read_source). First patch the source: the part's class sets the property to its default (.row { --copy-share: 5; }) and the layout reads it with var(--copy-share), stacked on phones. Then declare it with apply_operations, component.setPartVariable. To take one away, component.removePartVariable comes before its CSS goes. A change refused for values placements set names them: tell the user which, and send clearValues only once they agree.";
+  "A layout control lets each placement set one number the CSS reads, such as how many of 12 columns the copy takes, in the Inspector or by dragging a handle (layoutControls in read_source). First patch the source: the part's class sets the property to its default (.row { --copy-share: 5; }) and the layout reads it with var(--copy-share), stacked on phones. Then declare it with apply_operations, component.setPartVariable. To take one away, component.removePartVariable comes before its CSS goes. A change refused for values placements set names them: send it again with clearValues only when the request calls for it, and the app asks the user, naming each placement, before anything is cleared.";
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every

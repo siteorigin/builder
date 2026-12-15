@@ -29,7 +29,10 @@ export interface ControlDraft {
   presets: Array<{ key: number; value: string; label: string }>;
   variants: Record<string, string[]>;
   handle: HandleChoice;
+  /** The handle's own name, or '' while it goes by the control's. */
   handleLabel: string;
+  /** The options the handle is offered for, among the control's. */
+  handleVariants: Record<string, string[]>;
   first: string;
   second: string;
   of: string;
@@ -81,6 +84,13 @@ export function unusedProperties(source: string, def: Pick<ComponentDefinition, 
   return [...new Set(set)].filter((name) => isVariableCss(name) && !used.has(name));
 }
 
+/** The number a component's code starts `css` at, where each rule that sets it writes the same plain number; or null. */
+export function codeStart(source: string, css: string): number | null {
+  const style = /<style[^>]*>([\s\S]*)<\/style>/.exec(source)?.[1].replace(/\/\*[\s\S]*?\*\//g, '') ?? '';
+  const set = [...style.matchAll(/(--[a-z][a-z0-9-]*)\s*:\s*([^;}]+)/g)].filter((m) => m[1] === css.trim()).map((m) => m[2].trim());
+  return new Set(set).size === 1 ? num(set[0]) : null;
+}
+
 /** A new control's form, filled in with what the component suggests: its first named parts, the property its code sets. */
 export function newControl(def: Declared, source: string): ControlDraft {
   const named = Object.keys(def.parts).filter((id) => id !== 'root' && def.parts[id].list === undefined);
@@ -98,6 +108,7 @@ export function newControl(def: Declared, source: string): ControlDraft {
     variants: {},
     handle: 'none',
     handleLabel: '',
+    handleVariants: {},
     first: named[1] ?? named[0] ?? '',
     second: named[2] ?? '',
     of: '12',
@@ -127,7 +138,7 @@ export function controlDraft(def: Declared, id: string, source: string): Control
     presets: (v.presets ?? []).map((p, key) => ({ key, value: String(p.value), label: p.label })),
     variants: structuredClone(v.variants ?? {}),
     handle: h?.kind ?? 'none',
-    ...(h ? { handleLabel: h.label } : {}),
+    ...(h ? { handleLabel: h.label === v.label ? '' : h.label, handleVariants: structuredClone(h.variants ?? {}) } : {}),
     ...(h?.kind === 'split' ? { first: h.between[0], second: h.between[1], of: String(h.of), sizing: h.sizing } : {}),
     ...(h?.kind === 'edge' ? { edgePart: h.edgePart ?? h.part, edge: h.edge, grows: h.grows } : { edgePart: partId })
   };
@@ -187,17 +198,17 @@ export function controlProblems(def: Pick<ComponentDefinition, 'parts'>, d: Cont
 
 type SetControl = Extract<EditOperation, { type: 'component.setPartVariable' }>;
 
-/**
- * The operation that saves a control's form, which has no problem left (controlProblems). A handle that belonged to
- * options of its own keeps them while the control's options are as they were; changed, it follows the control.
- */
+/** The options ticked, an axis with none of them left out: it is shown for every option. */
+const ticked = (variants: Record<string, string[]>) => {
+  const some = Object.fromEntries(Object.entries(variants).filter(([, options]) => options.length));
+  return Object.keys(some).length ? { variants: some } : {};
+};
+
+/** The operation that saves a control's form, which has no problem left (controlProblems). */
 export function controlOperation(def: ComponentDefinition, d: ControlDraft): SetControl {
   const id = controlId(def, d)!;
-  const variants = Object.fromEntries(Object.entries(d.variants).filter(([, options]) => options.length));
   const step = Number(d.step);
-  const was = handleOf(def, id);
-  const before = def.parts[d.part]?.variables?.[id]?.variants ?? {};
-  const own = was?.variants && JSON.stringify(before) === JSON.stringify(variants) ? { variants: was.variants } : {};
+  const own = ticked(d.handleVariants);
   const label = d.handleLabel.trim() || d.label.trim();
   const handle =
     d.handle === 'split'
@@ -227,7 +238,7 @@ export function controlOperation(def: ComponentDefinition, d: ControlDraft): Set
       ...(step !== 1 ? { step } : {}),
       default: Number(d.start),
       ...(d.presets.length ? { presets: d.presets.map((p) => ({ value: Number(p.value), label: p.label.trim() })) } : {}),
-      ...(Object.keys(variants).length ? { variants } : {})
+      ...ticked(d.variants)
     },
     handle
   };

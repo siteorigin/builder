@@ -4,7 +4,7 @@
  * is. The component is an original one (fixtures/layout-controls/StudioIntro.svelte): two columns divided between 5 and
  * 8 of twelve, stacked on phones and in its stacked layout.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,9 +16,12 @@ import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { controlLoss } from '@engine/layout-controls';
 import { authorityFor, checkAuthority } from '@agent/scope';
+import { CONTROL_VALUES_CLEAR, CONTROL_VALUES_KEEP } from '@agent/control-clearing';
 import { ProjectSession } from '../../src/main/project/session';
 import { buildComponentPackage, preparePackageImport, readComponentPackage } from '../../src/main/project/component-package';
-import { checkSvelteSource, controlProblems as sourceProblems } from '../../src/main/codecheck';
+import { checkSvelteSource, codeContractNamesNow, controlProblems as sourceProblems } from '../../src/main/codecheck';
+import { newControlProblems } from '../../src/main/codecheck-offload';
+import { componentDocPath } from '../../src/main/project/documents';
 import {
   controlDraft,
   controlId,
@@ -27,7 +30,8 @@ import {
   declaredControls,
   handleWords,
   newControl,
-  unusedProperties
+  unusedProperties,
+  codeStart
 } from '../../src/renderer/src/lib/layout-controls';
 import { call, finish, setup, useTempDirs } from './helpers/agent-harness';
 
@@ -118,8 +122,8 @@ describe('a project code component’s own layout control', () => {
     // The site holds the component's own markup and CSS, with each placement's value in a rule of its own.
     const files = generateProject(again.state);
     const css = [...files].filter(([path]) => path.endsWith('.css')).map(([, text]) => text);
-    expect(css.join('\n')).toMatch(/--copy-share:\s*8/);
-    expect(css.join('\n')).toMatch(/--copy-share:\s*5/);
+    const rule = (nodeId: string) => new RegExp(`\\.so-o-${nodeId}-row \\{\\s*--copy-share: (\\d+)`).exec(css.join('\n'))?.[1];
+    expect([rule(a), rule(b)]).toEqual(['8', '5']);
     expect(files.get(def.sourcePath!)).toContain('span var(--copy-share)');
     // Out of its bounds it is refused, as a theme's is.
     const out = await run(again, [setShare(again, a, 9)]);
@@ -158,10 +162,11 @@ describe('a project code component’s own layout control', () => {
     expect(intro.parts.row.variables).toEqual({ copyShare: CONTROL.declaration });
     expect(intro.handles).toEqual(s.state.components[id].handles);
     const wrapper = defs.find((d) => d.name === 'Intro pair')!;
-    const values = Object.values(wrapper.tree!.nodes)
-      .filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === intro.id)
-      .map((n) => n.overrides?.row?.base?.['var:copyShare' as never] as unknown);
-    expect(values.sort()).toEqual([5, 8]);
+    const held = Object.values(wrapper.tree!.nodes).find((n) => 'children' in n && n.children.length === 2) as { children: string[] };
+    const values = held.children.map(
+      (n) => (wrapper.tree!.nodes[n] as InstanceNode).overrides?.row?.base?.['var:copyShare' as never] as unknown
+    );
+    expect(values).toEqual([8, 5]);
     await Promise.all([s.close(), dest.close()]);
   });
 
@@ -171,7 +176,7 @@ describe('a project code component’s own layout control', () => {
     const { handle: _handle, ...keeps } = declare(id, { declaration: bounds(4, 9, { label: 'Text width' }) });
     await ok(run(s, [keeps]));
     expect(s.state.components[id].parts.row.variables!.copyShare).toMatchObject({ label: 'Text width', min: 4, max: 9 });
-    expect(s.state.components[id].handles).toHaveLength(1);
+    expect(s.state.components[id].handles).toEqual([{ ...CONTROL.handle, part: 'row', variable: 'copyShare' }]);
     expect(share(s.state, a)).toBe(7);
     await ok(run(s, [declare(id, { handle: { kind: 'edge', label: 'Copy edge', edgePart: 'copy', edge: 'right', grows: 'right' } })]));
     expect(s.state.components[id].handles).toEqual([
@@ -179,6 +184,9 @@ describe('a project code component’s own layout control', () => {
     ]);
     await ok(run(s, [declare(id, { handle: null })]));
     expect(s.state.components[id].handles).toBeUndefined();
+    // Coarser steps lose a value between them, though it is within the bounds.
+    const coarse = await run(s, [declare(id, { handle: null, declaration: bounds(4, 8, { step: 2 }) })]);
+    expect(coarse.error?.message).toMatch(/to a value it would no longer take \(4 to 8 in steps of 2\)/);
     await s.close();
   });
 
@@ -231,8 +239,13 @@ describe('a project code component’s own layout control', () => {
     const nodeId = (put.results[0] as { nodeId: string }).nodeId;
     const next = structuredClone(put.state);
     placed(next, nodeId).itemOverrides = {
-      card: { items: { one: { base: { 'var:depth': 4 } }, two: { base: { 'var:depth': 2 } } } }
+      card: { list: 'rows', items: { one: { base: { 'var:depth': 4 } }, two: { base: { 'var:depth': 2 } } } }
     } as unknown as InstanceNode['itemOverrides'];
+    expect(controlLoss(next, next.components[id], 'depth').placements).toBe(1);
+    // A value the site already ignores has nothing to lose to new bounds.
+    const ignored = structuredClone(next);
+    (placed(ignored, nodeId).itemOverrides!.card.items.one.base as Record<string, unknown>)['var:depth'] = 9;
+    expect(controlLoss(ignored, ignored.components[id], 'depth', bounds(1, 3, { default: 1, css: '--depth' })).placements).toBe(0);
     const after = applyOperations(next, [
       {
         type: 'component.setPartVariable',
@@ -243,7 +256,7 @@ describe('a project code component’s own layout control', () => {
         clearValues: true
       }
     ]).state;
-    expect(placed(after, nodeId).itemOverrides?.card?.items).toEqual({ two: { base: { 'var:depth': 2 } } });
+    expect(placed(after, nodeId).itemOverrides?.card).toEqual({ list: 'rows', items: { two: { base: { 'var:depth': 2 } } } });
   });
 });
 
@@ -257,9 +270,13 @@ describe('what a layout control is held to', () => {
     expect(await message({ declaration: bounds(5, 12) })).toMatch(/a split of 12 takes 1 to 11/);
     expect(await message({ declaration: bounds(5, 8, { variants: { layout: ['wide'] } }) })).toMatch(/names the layout "wide"/);
     expect(await message({ declaration: bounds(5, 8, { css: '--so-space' }) })).toMatch(/never --so-/);
-    expect(await message({ handle: { ...CONTROL.handle!, between: ['copy', 'picture'] } as SetControl['handle'] })).toMatch(
-      /two different parts of the component/
-    );
+    for (const between of [
+      ['copy', 'picture'],
+      ['copy', 'copy']
+    ])
+      expect(await message({ handle: { ...CONTROL.handle!, between } as SetControl['handle'] })).toMatch(
+        /two different parts of the component/
+      );
     expect(s.state.components[id].parts.row.variables).toBeUndefined();
     await s.close();
   });
@@ -282,6 +299,11 @@ describe('what a layout control is held to', () => {
       update(SOURCE.replace('class={[\'intro-aside\', so_o?.aside]} data-so-part="aside"', 'class="intro-aside"'))
     ]);
     expect(noAside.error?.message).toMatch(/canvas handle “Copy and aside” needs the code to give its part “Aside” the placement's class/);
+    // A handle offered for some options only is held to its parts as well.
+    await ok(run(s, [declare(id, { handle: { ...CONTROL.handle!, variants: { layout: ['split'] } } as SetControl['handle'] })]));
+    expect((await run(s, [update(SOURCE.replace(', so_o?.aside', '').replace(' data-so-part="aside"', ''))])).error?.message).toMatch(
+      /canvas handle “Copy and aside” needs/
+    );
     // New CSS and the control written as it land together, whichever the batch holds first.
     const renamed = SOURCE.replaceAll('--copy-share', '--text-share');
     await ok(run(s, [declare(id, { declaration: bounds(5, 8, { css: '--text-share' }) }), update(renamed)]));
@@ -298,13 +320,26 @@ describe('what a layout control is held to', () => {
     writeFileSync(file, kept.replaceAll('--copy-share', '--other-share'));
     const refused = await s.reloadChanged([path]);
     expect(refused.ok).toBe(false);
-    expect(s.refusedSources.get(id)?.message).toContain('--copy-share');
+    const refusals = () => s.refusedSourceDiagnostics().map((d) => d.message);
+    expect(refusals()).toEqual([expect.stringContaining('--copy-share')]);
     expect(s.state.components[id].source).toBe(kept);
     const edited = kept.replace('gap: 24px', 'gap: 32px');
     writeFileSync(file, edited);
     expect((await s.reloadChanged([path])).ok).toBe(true);
     expect(s.state.components[id].source).toBe(edited);
     expect(s.state.components[id].parts.row.variables?.copyShare).toEqual(CONTROL.declaration);
+    // So is the declaration, edited in the component's own document with its code left alone.
+    const doc = join(s.dir, componentDocPath(id));
+    const declared = readFileSync(doc, 'utf8');
+    writeFileSync(doc, declared.replace('"--copy-share"', '"--no-such-share"'));
+    const unread = await s.reloadChanged([componentDocPath(id)]);
+    expect(unread.message).toMatch(/The edited layout controls for "Studio intro" have problems, so they were not loaded/);
+    expect(unread.message).toContain('--no-such-share');
+    expect(s.state.components[id].parts.row.variables?.copyShare.css).toBe('--copy-share');
+    writeFileSync(doc, declared.replace('"Copy width"', '"Text width"'));
+    expect((await s.reloadChanged([componentDocPath(id)])).ok).toBe(true);
+    expect(s.state.components[id].parts.row.variables?.copyShare.label).toBe('Text width');
+    expect(refusals()).toEqual([]);
     await s.close();
   });
 
@@ -318,15 +353,39 @@ describe('what a layout control is held to', () => {
     } as unknown as ComponentDefinition;
     const gives = expect.stringMatching(/“Copy width” needs the code to give its part “Row” the placement's class/);
     const css = '<style>.row { --copy-share: 6; width: calc(var(--copy-share) * 1%); }</style>';
-    expect(
-      sourceProblems(`<script>let { so_o } = $props(); const row = so_o?.row;</script><div class={row}></div>${css}`, def, [])
-    ).toEqual([]);
-    expect(sourceProblems(`<div class="row"></div>${css}`, def, [])).toEqual([gives]);
+    const problems = (source: string, d = def) => sourceProblems(source, d, codeContractNamesNow(source)!);
+    const aliased = '<script>let { so_o } = $props(); const row = so_o?.row;</script><div class={row}></div>';
+    expect(problems(aliased + css)).toEqual([]);
+    expect(problems(`<div class="row"></div>${css}`)).toEqual([gives]);
     // Marked for the canvas alone, or named in a comment, the part takes no value a placement sets.
-    expect(sourceProblems(`<!-- class={so_o?.row} --><div class="row" data-so-part="row"></div>${css}`, def, ['row'])).toEqual([gives]);
+    expect(problems(`<!-- class={so_o?.row} --><div class="row" data-so-part="row"></div>${css}`)).toEqual([gives]);
+    expect(problems(`<script>// so_o?.row</script><div class="row"></div>${css}`)).toEqual([gives]);
+    // Set without being read, or read without being set, each is its own problem.
+    expect(problems(`${aliased}<style>.row { --copy-share: 6; }</style>`)).toEqual([expect.stringContaining('never reads')]);
+    expect(problems(`${aliased}<style>.row { width: var(--copy-share); }</style>`)).toEqual([expect.stringContaining('never sets')]);
+    // The whole component's value arrives in its class.
+    const whole = structuredClone(def);
+    whole.parts.root.variables = whole.parts.row.variables;
+    delete whole.parts.row.variables;
+    expect(problems(`<div></div>${css}`, whole)).toEqual([expect.stringMatching(/outermost element/)]);
+    expect(problems(`<script>let { class: cls } = $props();</script><div class={cls}></div>${css}`, whole)).toEqual([]);
+    expect(problems(`<script>let props = $props();</script><div class={props.class}></div>${css}`, whole)).toEqual([]);
   });
 
-  it('leaves the check of a theme’s code, and of code with no control, as it was', async () => {
+  it('asks nothing of a theme’s own code, which its release is held to, or of code with no control', async () => {
+    const def = {
+      id: 'x',
+      kind: 'code',
+      owner: 'project',
+      source: '<div></div>',
+      parts: {
+        root: { nodeId: 'root', label: 'Root' },
+        row: { nodeId: 'row', label: 'Row', variables: { copyShare: CONTROL.declaration } }
+      }
+    } as unknown as ComponentDefinition;
+    expect(await newControlProblems(undefined, def)).not.toEqual([]);
+    expect(await newControlProblems(def, def)).toEqual([]);
+    expect(await newControlProblems(undefined, { ...def, owner: 'theme' })).toEqual([]);
     const found = await checkSvelteSource(SOURCE.replace(' data-so-part="aside"', '').replace(', so_o?.aside', ''), {
       contract: { parts: { root: { nodeId: 'root', label: 'Root' }, aside: { nodeId: 'aside', label: 'Aside' } }, slots: {}, filled: [] }
     });
@@ -343,9 +402,12 @@ describe('what a layout control is held to', () => {
     const design = structuredClone(s.state);
     design.components[id] = { ...design.components[id], kind: 'managed' } as ComponentDefinition;
     expect(() => applyOperations(design, [declare(id)])).toThrow(/only a code component declares layout controls/);
-    const off = await run(s, [declare(id)], { codeAllowed: false });
-    expect(off.ok).toBe(false);
-    expect(off.error?.message).toMatch(/Developer mode/);
+    await ok(run(s, [declare(id)]));
+    for (const op of [declare(id), { type: 'component.removePartVariable' as const, definitionId: id, variable: 'copyShare' }]) {
+      const off = await run(s, [op], { codeAllowed: false });
+      expect(off.ok).toBe(false);
+      expect(off.error?.message).toMatch(/Developer mode/);
+    }
     await s.close();
   });
 });
@@ -390,6 +452,63 @@ describe('the assistant on a code component', () => {
     expect(env.session.state.components[id].parts.aside).toBeDefined();
   });
 
+  it('asks the author before it clears what placements set, naming them, and clears nothing they keep', async () => {
+    let id = '';
+    let nodeId = '';
+    let kept: { error?: { message?: string } } = {};
+    const { variants: _options, ...declaration } = CONTROL.declaration;
+    const remove = (callId: string) => [
+      call(callId, 'apply_operations', {
+        expectedRevision: env.session.revision,
+        operations: [{ type: 'component.removePartVariable', definitionId: id, variable: 'copyShare', clearValues: true }]
+      })
+    ];
+    const env = await setup(
+      [
+        () => remove('c1'),
+        (req) => {
+          kept = JSON.parse((req.items.at(-1) as { content: string }).content);
+          return remove('c2');
+        },
+        () => finish('Removed it.')
+      ],
+      { codeEnabled: true }
+    );
+    const apply = (operations: EditOperation[]) => ok(env.session.apply({ operations }, { label: 'Set up', source: 'user' }));
+    id = (await apply([{ type: 'component.createCode', name: 'Studio intro', source: SOURCE, properties: PROPERTIES }])).results![0]
+      .definitionId as string;
+    const insert = { type: 'node.insert', owner: home(env.session), parentId: null, definitionId: id } as EditOperation;
+    nodeId = (await apply([declare(id, { declaration }), insert])).results![1].nodeId as string;
+    await apply([setShare(env.session, nodeId, 8)]);
+    const page = env.session.state.pages[env.session.state.site.homePageId].title;
+    const asked = () =>
+      env.events
+        .flatMap((e) => e.message?.questions ?? [])
+        .filter((q) => q.answered === undefined)
+        .at(-1);
+    const answered = new Set<string>();
+    const question = async () => {
+      await vi.waitFor(() => expect(asked()?.id && !answered.has(asked()!.id!)).toBe(true), { timeout: 5000, interval: 10 });
+      answered.add(asked()!.id!);
+      return asked()!;
+    };
+    const pending = env.run('Remove the divider', { component: { id, name: 'Studio intro' } });
+    const first = await question();
+    expect(first.text).toBe('Clear what placements set for “Copy width”?');
+    expect(first.detail).toContain(`It is set on 1 placement (${page})`);
+    expect(first.choices).toEqual([CONTROL_VALUES_KEEP, CONTROL_VALUES_CLEAR]);
+    const runId = env.events.find((e) => e.runId)!.runId!;
+    env.orch.answer(runId, first.id!, CONTROL_VALUES_KEEP);
+    const second = await question();
+    expect(kept.error?.message).toMatch(/the author chose to keep/);
+    expect(share(env.session.state, nodeId)).toBe(8);
+    expect(env.session.state.components[id].parts.row.variables).toBeDefined();
+    env.orch.answer(runId, second.id!, CONTROL_VALUES_CLEAR);
+    await pending;
+    expect(share(env.session.state, nodeId)).toBeUndefined();
+    expect(env.session.state.components[id].parts.row.variables).toBeUndefined();
+  });
+
   it('is kept to the component it was opened on', async () => {
     const { s, id } = await studio();
     const other = (await ok(run(s, [{ type: 'component.createCode', name: 'Other', source: SOURCE }]))).results![0].definitionId as string;
@@ -397,6 +516,10 @@ describe('the assistant on a code component', () => {
     const reason = (op: EditOperation) => checkAuthority(s.state, [op], authority);
     expect(reason(declare(id))).toBeNull();
     expect(reason(declare(other))).not.toBeNull();
+    const remove = { type: 'component.removePartVariable' as const, variable: 'copyShare' };
+    await ok(run(s, [declare(id), declare(other, { declaration: bounds(5, 8, { variants: undefined }) })]));
+    expect(reason({ ...remove, definitionId: id })).toBeNull();
+    expect(reason({ ...remove, definitionId: other })).not.toBeNull();
     await s.close();
   });
 });
@@ -415,7 +538,7 @@ describe('the Layout tab’s form', () => {
       copy: { nodeId: 'copy', label: 'Copy' },
       aside: { nodeId: 'aside', label: 'Aside' }
     },
-    handles: [{ ...CONTROL.handle, part: 'row', variable: 'copyShare', variants: { layout: ['split'] } }],
+    handles: [{ ...CONTROL.handle, part: 'row', variable: 'copyShare', variants: { layout: ['split', 'stacked'] } }],
     variantAxes: { layout: { label: 'Layout', default: 'split', options: { split: { label: 'Split' }, stacked: { label: 'Stacked' } } } }
   } as unknown as ComponentDefinition;
 
@@ -425,8 +548,14 @@ describe('the Layout tab’s form', () => {
     const op = controlOperation(def, draft);
     expect(op.declaration).toEqual(def.parts.row.variables!.copyShare);
     expect({ ...op.handle, part: op.partId, variable: op.variable }).toEqual(def.handles![0]);
-    // Offered for other options, the handle goes with the control rather than keep options it no longer has.
-    expect(controlOperation(def, { ...draft, variants: {} }).handle).not.toHaveProperty('variants');
+    // The handle's own options are its own, whatever the control is offered for.
+    expect(controlOperation(def, { ...draft, variants: {} }).handle).toMatchObject({ variants: { layout: ['split', 'stacked'] } });
+    expect(controlOperation(def, { ...draft, handleVariants: { layout: [] } }).handle).not.toHaveProperty('variants');
+    // A handle that goes by the control's name follows a new one; one with a name of its own keeps it.
+    expect(controlOperation(def, { ...draft, label: 'Text' }).handle?.label).toBe('Copy and aside');
+    expect(controlOperation(def, { ...draft, label: 'Text', handleLabel: '' }).handle?.label).toBe('Text');
+    const same = { ...def, handles: [{ ...def.handles![0], label: 'Copy width' }] } as ComponentDefinition;
+    expect(controlOperation(same, { ...controlDraft(same, 'copyShare', SOURCE)!, label: 'Text' }).handle?.label).toBe('Text');
     expect(declaredControls(def).map((c) => handleWords(def, c.handle))).toEqual(['Divider between Copy and Aside']);
   });
 
@@ -434,6 +563,10 @@ describe('the Layout tab’s form', () => {
     const bare = { ...def, parts: { ...def.parts, row: { nodeId: 'row', label: 'Row' } }, handles: undefined } as ComponentDefinition;
     expect(unusedProperties(SOURCE, bare)).toEqual(['--copy-share']);
     expect(unusedProperties(SOURCE, def)).toEqual([]);
+    // Where the code starts it, unless its rules differ or work it out.
+    expect(codeStart(SOURCE, '--copy-share')).toBe(6);
+    expect(codeStart('<style>.a { --x: 1; } .b { --x: 2 }</style>', '--x')).toBeNull();
+    expect(codeStart('<style>.a { --x: calc(1 + 1); --y: 3 }</style>', '--x')).toBeNull();
     const draft = { ...newControl(bare, SOURCE), label: 'Copy width', min: '5', max: '8', start: '6' };
     expect(draft.css).toBe('--copy-share');
     expect(controlProblems(bare, draft)).toEqual({});
