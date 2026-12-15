@@ -5,9 +5,10 @@
  * properties, read by name: `collection` (a collection's ID; empty for the one whose entry's page it is on, else the
  * blog, else the first), `category` and `tag` (a term of the collection's `categories` or `tags`, by ID or label;
  * empty for every entry), `entry` (one entry of the collection pinned by its ID, shown in place of the automatic
- * choice; empty for automatic), `count` (how many at most) and `skipShown` (true to leave out the entries the feeds
+ * choice; empty for automatic), `count` (how many at most), `skipShown` (true to leave out the entries the feeds
  * placed above it on the same page list, filling the count with others: a "Latest articles" grid under a Featured post
- * that never repeats its lead, #5748). On an entry's page it leaves that entry out, so a "Related posts" strip never
+ * that never repeats its lead, #5748) and `leaveOut` (a link to one entry the page already shows some other way, left
+ * out the same way: an "Also by" list under a featured book, #6717). On an entry's page it leaves that entry out, so a "Related posts" strip never
  * lists the post it is under. Drafts are never listed. Nothing here runs in the exported site.
  */
 import type {
@@ -39,10 +40,23 @@ import { neverShows } from './layer-visibility';
 import { instantMs } from './dates';
 
 /** The properties a placement of an entry feed chooses its entries with. */
-export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown'] as const;
+export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown', 'leaveOut'] as const;
 
 /** The property a placement of an entry feed asks with to leave out the entries the feeds placed above it list (#5748). */
 export const SKIP_SHOWN_PROP = 'skipShown';
+
+/** The property a placement of an entry feed names one entry with, by a link to it, that it leaves out (#6717). */
+export const LEAVE_OUT_PROP = 'leaveOut';
+
+/**
+ * Whether `prop` is one a placement of an entry feed chooses its entries with (ENTRY_QUERY_PROPS), on a definition that
+ * lists entries: a setting Studio reads by its name, never content to edit. `leaveOut` is one only where it is declared
+ * as a link, as entryQuery reads it (#6717).
+ */
+export function choosesEntries(properties: Record<string, PropSchema> | undefined, prop: string): boolean {
+  if (!(ENTRY_QUERY_PROPS as readonly string[]).includes(prop) || !listsEntries({ properties: properties ?? {} })) return false;
+  return prop !== LEAVE_OUT_PROP || own(properties, prop)?.type === 'link';
+}
 
 /** What an entry feed shows: one collection's entries, optionally of one category and one tag, and at most `count`. */
 export interface EntryQuery {
@@ -64,6 +78,12 @@ export interface EntryQuery {
    * is known (placedQuery). A pinned entry is shown whatever it says.
    */
   skipShown?: true;
+  /**
+   * One entry by ID the feed leaves out before its category, tag and count, filling the count with others (#6717): one
+   * the page already shows some other way, such as a featured book above an "Also by" list, or the next entry an
+   * entry's page links to. A pinned entry is shown whatever it says.
+   */
+  leaveOut?: string;
   /** Entries by ID the feed leaves out, filling its count with others: those the feeds above it list (placedQuery). */
   except?: readonly string[];
 }
@@ -136,19 +156,39 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
       ? skip
       : own(properties, SKIP_SHOWN_PROP)?.type === 'boolean' &&
         (own(properties, SKIP_SHOWN_PROP) as { default?: unknown }).default === true;
+  const leaveOut = leftOut(properties, props);
   return {
     collection: text('collection'),
     category: text('category'),
     tag: text('tag'),
     ...(entry ? { entry } : {}),
     ...(count !== undefined ? { count } : {}),
-    ...(skipShown ? { skipShown: true as const } : {})
+    ...(skipShown ? { skipShown: true as const } : {}),
+    ...(leaveOut ? { leaveOut } : {})
   };
+}
+
+/**
+ * The entry a placement's `leaveOut` names (#6717): only a feed that declares it as a link reads one, and only a link to
+ * an entry names one. A value bound from further out counts as unset, and the property's default stands.
+ */
+function leftOut(properties: Record<string, PropSchema>, props: Record<string, unknown>): string | undefined {
+  const schema = own(properties, LEAVE_OUT_PROP);
+  if (schema?.type !== 'link') return undefined;
+  const isLink = (v: unknown): v is { type: unknown; target?: unknown } =>
+    typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as { type?: unknown }).type === 'string';
+  const v = own(props, LEAVE_OUT_PROP);
+  const link = isLink(v) ? v : (schema as { default?: unknown }).default;
+  if (!isLink(link) || link.type !== 'entry' || typeof link.target !== 'string') return undefined;
+  return link.target.trim() || undefined;
 }
 
 /** A stable key for a query and a limit, for handing rows to a design and for caching them. */
 export function entryQueryKey(query: EntryQuery, max?: number): string {
   const key: unknown[] = [query.collection, query.category, query.tag, query.entry ?? '', query.count ?? null, max ?? null];
+  // The entry it leaves out by its link names another list too, only when there is one (#6717); a design's feed may
+  // have one, so codeEntryQueries reads it back.
+  if (query.leaveOut) key.push(query.leaveOut);
   // The entries left out make another list, named only when there are some (a design's feeds, read back by
   // codeEntryQueries, never leave any out).
   if (query.except?.length) key.push([...query.except].sort());
@@ -166,14 +206,22 @@ export function codeEntryQueries(source: string): Array<{ key: string; query: En
     try {
       const key: unknown = JSON.parse(m[1]);
       const parts: unknown = typeof key === 'string' ? JSON.parse(key) : null;
-      if (!Array.isArray(parts) || parts.length !== 6) continue;
-      const [collection, category, tag, entry, count, max] = parts;
+      if (!Array.isArray(parts) || (parts.length !== 6 && parts.length !== 7)) continue;
+      const [collection, category, tag, entry, count, max, leaveOut] = parts;
       if (
         ![collection, category, tag, entry].every((v) => typeof v === 'string') ||
-        ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0))
+        ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0)) ||
+        (parts.length === 7 && (typeof leaveOut !== 'string' || !leaveOut))
       )
         continue;
-      const query: EntryQuery = { collection, category, tag, ...(entry ? { entry } : {}), ...(typeof count === 'number' ? { count } : {}) };
+      const query: EntryQuery = {
+        collection,
+        category,
+        tag,
+        ...(entry ? { entry } : {}),
+        ...(typeof count === 'number' ? { count } : {}),
+        ...(typeof leaveOut === 'string' ? { leaveOut } : {})
+      };
       // Read back under the key it was written with, so the rows land where the code looks.
       if (entryQueryKey(query, max ?? undefined) === key) out.push({ key, query, ...(typeof max === 'number' ? { max } : {}), raw: m[0] });
     } catch {
@@ -350,6 +398,8 @@ export function listedEntries(
   const entries = publishedEntries(state, collection).filter(
     (e) =>
       e.id !== except &&
+      // The one entry it leaves out by its link, which the page shows some other way (#6717).
+      e.id !== query.leaveOut &&
       !shown?.has(e.id) &&
       (!categories.length || categories.some((t) => hasTerm(e, 'categories', t))) &&
       (!tags.length || tags.some((t) => hasTerm(e, 'tags', t)))

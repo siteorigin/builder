@@ -11,7 +11,7 @@ import type {
   PropSchema
 } from '@shared/types';
 import { siteNoindex, type SeoFinding } from '@shared/seo';
-import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
+import { choosesEntries } from '@shared/entry-feed';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
 import { workingClickAction } from '@shared/button-actions';
@@ -289,7 +289,7 @@ function withDestinations<T>(lookup: FormDestination | undefined, run: () => T):
 function writableProp(n: InstanceNode, def: ComponentDefinition, key: string, feed = isFeed(def)): boolean {
   const schema = own(def.properties, key);
   return (
-    !(feed && (ENTRY_QUERY_PROPS as readonly string[]).includes(key)) &&
+    !(feed && choosesEntries(def.properties, key)) &&
     !(schema?.type === 'list' && schema.feed === 'entries') &&
     !Object.hasOwn(n.listSources ?? {}, key) &&
     !formDestination(n.definitionId, key)
