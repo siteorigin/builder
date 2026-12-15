@@ -42,20 +42,20 @@ function walk(dir, out = []) {
   return out;
 }
 
-// What a path is, statted once: the scan tries every quoted string in every test as a path, with each extension, and
-// the tree does not change while the process runs.
-const kinds = new Map();
-function kindOf(p) {
-  let kind = kinds.get(p);
-  if (kind === undefined) {
-    const stat = statSync(join(root, p), { throwIfNoEntry: false });
-    kind = stat?.isFile() ? 'file' : stat?.isDirectory() ? 'dir' : '';
-    kinds.set(p, kind);
+// Look up the strings a test quotes in the renderer's actual files. Most are prose, and some are too long
+// in bytes to even stat as a filename. Keep each folder's files too, for tests reading a whole folder.
+function rendererIndex() {
+  const files = new Set(walk('src/renderer'));
+  const folders = new Map();
+  for (const file of files) {
+    for (let dir = posix.dirname(file); dir.startsWith(RENDERER); dir = posix.dirname(dir)) {
+      if (!folders.has(dir)) folders.set(dir, []);
+      folders.get(dir).push(file);
+    }
   }
-  return kind;
+  return { files, folders };
 }
-const isFile = (p) => kindOf(p) === 'file';
-const isDir = (p) => kindOf(p) === 'dir';
+const isFile = (p) => statSync(join(root, p), { throwIfNoEntry: false })?.isFile();
 
 /** A module specifier as a file under the root, or undefined for a package or one that is not there. */
 function resolveSpecifier(from, spec) {
@@ -123,7 +123,7 @@ function testSources(file, seen = new Set()) {
  * `styles/${name}.css`, or a folder it joins a variable to without naming any file): whatever that path is and
  * imports cannot be followed, so such a test is taken to reach the whole renderer as well.
  */
-function namedRendererFiles(sources) {
+function namedRendererFiles(sources, index) {
   const files = new Set();
   let dynamic = false;
   for (const text of sources) {
@@ -145,10 +145,10 @@ function namedRendererFiles(sources) {
       for (const candidate of [own, `src/${s}`, `${RENDERER}src/${s}`, `${RENDERER}src/styles/${s}`]) {
         const path = posix.normalize(candidate).replace(/\/$/, '');
         if (!path.startsWith(RENDERER)) continue;
-        const file = EXTENSIONS.map((e) => path + e).find(isFile);
+        const file = EXTENSIONS.map((e) => path + e).find((p) => index.files.has(p));
         if (file) files.add(file);
         // A folder it reads file by file (every stylesheet in it, say): all of them.
-        else if (isDir(path) && path.split('/').length > 3) for (const f of walk(path)) files.add(f);
+        else if (path.split('/').length > 3) for (const f of index.folders.get(path) ?? []) files.add(f);
       }
     }
     // A folder named with a variable in a join or resolve call (`resolve('src/renderer/src', path)`) builds its path at
@@ -165,6 +165,7 @@ let scanned;
  */
 function rendererTestScan() {
   if (scanned) return scanned;
+  const index = rendererIndex();
   scanned = [];
   for (const test of walk('tests/unit')
     .filter((f) => f.endsWith('.test.ts'))
@@ -174,7 +175,7 @@ function rendererTestScan() {
       !sources.some((s) => s.includes('src/renderer') || s.includes('renderer/src') || s.includes("renderer('") || s.includes('@renderer/'))
     )
       continue;
-    const { files, dynamic } = namedRendererFiles(sources);
+    const { files, dynamic } = namedRendererFiles(sources, index);
     scanned.push({ test, reaches: closure(files), runTime: dynamic || files.size === 0 });
   }
   return scanned;
@@ -193,7 +194,7 @@ export function rendererTests(changedFiles) {
     .map(({ test }) => test);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const base = process.argv[2];
   if (!base) {
     console.error('Usage: node scripts/renderer-tests.mjs <base ref>');

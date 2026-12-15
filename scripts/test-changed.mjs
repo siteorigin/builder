@@ -43,6 +43,9 @@ const baseAt = args.indexOf('--base');
 if (baseAt >= 0 && !args[baseAt + 1]) usage();
 
 const run = (cmd, cmdArgs) => execFileSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+// On Windows npx is a command script. Run the local Vitest entry point directly, as test-unit.mjs does.
+const listUnit = (...args) =>
+  run(process.execPath, ['node_modules/vitest/vitest.mjs', 'list', '--filesOnly', '--project', 'unit', ...args]);
 const lines = (text) =>
   text
     .split('\n')
@@ -72,12 +75,12 @@ let selected;
 let separate;
 let total;
 try {
-  const changed = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--changed', base, '--project', 'unit']));
-  const renderer = testFiles(run('node', ['scripts/renderer-tests.mjs', base]));
+  const changed = testFiles(listUnit('--changed', base));
+  const renderer = testFiles(run(process.execPath, ['scripts/renderer-tests.mjs', base]));
   const reached = [...new Set([...changed, ...renderer])].sort();
   selected = reached.filter((t) => !SEPARATE.test(t));
   separate = reached.filter((t) => SEPARATE.test(t));
-  total = testFiles(run('npx', ['vitest', 'list', '--filesOnly', '--project', 'unit'])).length;
+  total = testFiles(listUnit()).length;
 } catch (error) {
   console.error(`test-changed: the selection failed: ${error.message}`);
   process.exit(2);
