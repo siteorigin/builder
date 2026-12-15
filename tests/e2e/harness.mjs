@@ -160,6 +160,11 @@ export async function createProject(win, opts) {
   }
   // The selection bridge loads after hydration; clicks before it is ready are lost.
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
+  // The starter's picture can still cover an inert frame when the bridge first answers. Let Chromium paint
+  // the live frame before sending input, or a real click can land on the iframe element instead of its page.
+  await win
+    .locator('.canvas[data-frame="ready"] .frame-wrap:not([inert]) iframe')
+    .evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), undefined, { timeout: 30000 });
   return frame;
 }
 
