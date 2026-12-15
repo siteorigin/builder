@@ -90,7 +90,8 @@ import {
   hitHalves,
   LONG_HALF,
   reachableClearOf,
-  clearOfText,
+  handleSlide,
+  marginsOffWords,
   type HandleView,
   planCorner,
   planGap,
@@ -340,7 +341,7 @@ export function SpacingHandles({
   componentOnly = false,
   tryEdge,
   view,
-  nearbyText = [],
+  nearbyText,
   pasteboard
 }: {
   state: ProjectState;
@@ -391,7 +392,7 @@ export function SpacingHandles({
   view?: HandleView;
   /** The lines of the page's text above and below the selection, on screen inside the overlay: a margin handle slides
    *  along its edge off them, or is not drawn where they cover the whole of it, so it never hides the words (#6725). */
-  nearbyText?: HandleView['covers'];
+  nearbyText: HandleView['covers'];
   /** What the canvas shows across, from the page's left on screen, the pasteboard beside the page included (short of
    *  the open panels' seams): where a readout too wide for the page goes instead, so it never covers its own handle. */
   pasteboard?: { left: number; right: number };
@@ -419,6 +420,8 @@ export function SpacingHandles({
   });
   /** A pointed-at handle's readout stays while the pointer crosses to it (WCAG 1.4.13): leaving clears it after this. */
   const leaving = useRef(0);
+  /** The handle with focus, and where along its edge it was drawn when focus came to it. */
+  const focusAlong = useRef<{ id: string; at: number } | null>(null);
   const descId = useId();
   /** The readout's size as last drawn, so it can be kept on the page and off what it measures. */
   const [hudSize, setHudSize] = useState({ w: 0, h: 0, hint: 0 });
@@ -913,14 +916,11 @@ export function SpacingHandles({
         // Padding handles on a box smaller than two of them, and a margin handle that would touch one already drawn (a
         // box shorter than two handles), slide along their edge to the nearest clear place (see edgeSpot). One with no
         // room anywhere is not drawn.
-        // A margin being dragged stays along its edge where it was pressed, which may have slid off the page's words
-        // (#6725), and follows its outer edge across it.
-        if (h === heldH && dragged && h.box === 'margin') {
-          const at = spaceAt(h);
-          pinned = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
-        }
         const isPinned = h === heldH && pinned !== null;
         let at = isPinned && pinned ? pinned : spaceAt(h);
+        // A margin being dragged stays along its edge where it was pressed, which may have slid off the page's words
+        // (#6725), where nothing drawn already is in its way, and follows its outer edge across it.
+        if (h === heldH && dragged && h.box === 'margin') at = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
         if (!isPinned) {
           const alongX = h.axis === 'y';
           const got = edgeSpot(
@@ -2094,26 +2094,11 @@ export function SpacingHandles({
   const addCovers = adds.map((a) => targetOf({ at: { x: a.left, y: a.top }, kind: 'add', axis: 'x' }));
   // The one the pointer holds stays where it is, so the rest keep off it from the start.
   const taken = dragged && !drag.current?.keyboard ? grips.filter((g) => g.id === dragged.id).map(targetOf) : [];
-  const reachable = !view
+  const inSight = !view
     ? grips
     : grips.flatMap((g) => {
         if (g.id === dragged?.id && !drag.current?.keyboard) return [g];
-        const ys = g.bands.length ? g.bands : [box];
-        const slide =
-          g.kind === 'corner'
-            ? null
-            : g.axis === 'x'
-              ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
-              : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
-        let at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken], g.kind);
-        // A margin handle also keeps off the words beside the selection, where it would otherwise stand on the next
-        // element's text (#6725); with nowhere clear of them it is left out, unless it is held or has keyboard focus,
-        // which keep it where it would be without them, so a change is never cut short.
-        if (at && g.kind === 'margin' && nearbyText.length) {
-          const clear = clearOfText(at, hitHalves(g), view, slide, [...addCovers, ...taken], nearbyText);
-          if (clear) at = clear;
-          else if (g.id !== focusedGrip && g.id !== dragged?.id) return [];
-        }
+        const at = reachableClearOf(g.at, hitHalves(g), view, handleSlide(g, box), [...addCovers, ...taken], g.kind);
         // An edge with no clear place in sight is left out rather than drawn over another handle's target.
         // Within half a pixel, as the placement allows.
         const covers = (r: Rect) =>
@@ -2133,6 +2118,15 @@ export function SpacingHandles({
         if (g.id !== focusedGrip && g.id !== dragged?.id) return [];
         if (g.id === focusedGrip) focusLost = true;
         return [g];
+      });
+  // A margin handle also keeps off the words beside the selection, where it would otherwise stand on the next element's
+  // text (#6725), placed after the rest, which stay where they are.
+  const reachable = !view
+    ? inSight
+    : marginsOffWords(inSight, nearbyText, view, addCovers, box, {
+        pointer: dragged && !drag.current?.keyboard ? dragged.id : null,
+        focused: focusedGrip,
+        focusAt: focusAlong.current
       });
   const shownDragged = dragged ? (reachable.find((g) => g.id === dragged.id) ?? dragged) : null;
   // From the keyboard the handles keep their order, so Tab goes on from the one adjusted; a pointer holds no capture there.
@@ -2453,10 +2447,13 @@ export function SpacingHandles({
               onPointerLeave={() => leave(g.id)}
               onKeyDown={(e) => keyDown(e, g)}
               onFocus={(e) => {
+                // Where along its edge it was when focus came to it, which it keeps until focus leaves (#6725).
+                focusAlong.current = { id: g.id, at: g.axis === 'y' ? g.at.x : g.at.y };
                 setQuiet(false);
                 if (e.currentTarget.matches(':focus-visible')) setFocused(g.id);
               }}
               onBlur={() => {
+                if (focusAlong.current?.id === g.id) focusAlong.current = null;
                 if (drag.current?.keyboard && drag.current.grip.id === g.id) saveKeys();
                 setFocused((v) => (v === g.id ? null : v));
               }}

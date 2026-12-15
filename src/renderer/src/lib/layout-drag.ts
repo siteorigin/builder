@@ -1354,6 +1354,72 @@ export function clearOfText(
   );
 }
 
+/** Below this zoom, a selected box shorter on screen than HANDLE_MIN_H pixels draws no spacing handles or move grip, and
+ *  words close beside it take them away (#5922). */
+export const HANDLE_ZOOM = 0.75;
+
+/** The words beside the selection its margin handles keep off (#6725), at zoom `z`: at HANDLE_ZOOM and closer, where its
+ *  handles show however near the words are. Further out, words this near take the handles away altogether. */
+export function marginWords<T>(z: number, near: T[]): T[] {
+  return z >= HANDLE_ZOOM ? near : [];
+}
+
+/** A handle as it is drawn: what it is, where it sits, and the bands it lights, along which it slides. */
+export interface PlacedHandle {
+  id: string;
+  kind: HandleKind;
+  axis: 'x' | 'y';
+  at: { x: number; y: number };
+  bands: ReadonlyArray<{ left: number; top: number; width: number; height: number }>;
+}
+
+/** A handle's press target, centred where it sits (hitHalves). */
+export function handleTarget(g: { at: { x: number; y: number }; kind: HandleKind; axis: 'x' | 'y' }) {
+  const { hx, hy } = hitHalves(g);
+  return { left: g.at.x - hx, top: g.at.y - hy, width: hx * 2, height: hy * 2 };
+}
+
+/** The stretch of its own edge a handle slides along, over its bands (or the box `box` without any): none for a corner. */
+export function handleSlide(
+  g: PlacedHandle,
+  box: { left: number; top: number; width: number; height: number }
+): { along: 'x' | 'y'; from: number; to: number } | null {
+  if (g.kind === 'corner') return null;
+  const ys = g.bands.length ? g.bands : [box];
+  return g.axis === 'x'
+    ? { along: 'y', from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
+    : { along: 'x', from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
+}
+
+/**
+ * The handles as drawn, with each margin handle kept off the page's `words` beside the selection (#6725): slid along
+ * its edge (clearOfText) to the nearest place clear of them and of every other handle, which stay where they are, and
+ * clear of the Add buttons (`adds`) where there is room; with nowhere clear of the words, left out. The one the pointer
+ * holds (`pointer`) stays where it is. The one with keyboard focus (`focused`) keeps the place along its edge it had
+ * when focus came to it (`focusAt`), so it never moves off under a step; with nowhere clear, it is drawn where it would
+ * be without the words, so a change is never cut short.
+ */
+export function marginsOffWords<G extends PlacedHandle>(
+  grips: G[],
+  words: HandleView['covers'],
+  view: HandleView,
+  adds: HandleView['covers'],
+  box: { left: number; top: number; width: number; height: number },
+  held: { pointer?: string | null; focused?: string | null; focusAt?: { id: string; at: number } | null } = {}
+): G[] {
+  if (!words.length) return grips;
+  return grips.flatMap((g) => {
+    if (g.kind !== 'margin' || g.id === held.pointer) return [g];
+    const pin = held.focusAt;
+    if (pin && pin.id === g.id && g.id === held.focused)
+      return [{ ...g, at: g.axis === 'y' ? { ...g.at, x: pin.at } : { ...g.at, y: pin.at } }];
+    const others = grips.filter((o) => o.id !== g.id).map(handleTarget);
+    const at = clearOfText(g.at, hitHalves(g), { ...view, covers: [...view.covers, ...others] }, handleSlide(g, box), adds, words);
+    if (at) return [at === g.at ? g : { ...g, at }];
+    return g.id === held.focused ? [g] : [];
+  });
+}
+
 /**
  * Where a handle can be pressed in `view` (reachableAt), clear of `also` too: the canvas's Add buttons, drawn over the
  * handles, whose press they would take, and the handles already placed. Where its edge has no such place in sight, the

@@ -19,20 +19,25 @@ const read = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
 let readers = null;
 
 /**
- * The lines of text around the selected `el` (whose box is `box`): as far out as its margin handles reach, which stand
- * at least HANDLE_REACH out and otherwise on its margin's outer edge, so a handle keeps off the words it would cover
- * (#6725). The outline and the grip on it read the nearest of them.
+ * The lines of text around the selected `el` (whose box is `box`): on each side as far out as its margin handle there
+ * reaches, at least HANDLE_REACH and otherwise past its margin's outer edge (`margin`, in page pixels, as the spacing
+ * report measured it on the box the handles are drawn on; else `el`'s own), so the handle keeps off the words it would
+ * cover (#6725). The outline and the grip on it read the nearest of them.
  */
-export function selectedNearby(el, box) {
-  const s = getComputedStyle(el);
-  const margin = Math.max(0, parseFloat(s.marginTop) || 0, parseFloat(s.marginBottom) || 0) * bridge.chromeScale;
-  return nearbyBoxes(el, box, false, Math.max(REACH, HANDLE_REACH, margin + 12 + 2));
+export function selectedNearby(el, box, margin) {
+  let m = margin;
+  if (!m) {
+    const s = getComputedStyle(el);
+    m = { top: parseFloat(s.marginTop) || 0, bottom: parseFloat(s.marginBottom) || 0 };
+  }
+  const reach = (px) => Math.max(REACH, HANDLE_REACH, Math.max(0, px) * bridge.chromeScale + 12 + 2);
+  return nearbyBoxes(el, box, false, { above: reach(m.top), below: reach(m.bottom) });
 }
 
 /**
  * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it: from its
  * siblings and its ancestors' siblings, and what those hold. Never its own content. Without `pictures`, the text alone.
- * `far`: how far above and below it is looked, in the editor's pixels.
+ * `far`: how far above and below it is looked, in the editor's pixels, the same both ways or `{ above, below }`.
  */
 export function nearbyBoxes(el, box, pictures = true, far = REACH) {
   readers ??= {
@@ -45,9 +50,10 @@ export function nearbyBoxes(el, box, pictures = true, far = REACH) {
     next: read(Node.prototype, 'nextSibling')
   };
   const end = box.y + box.height;
-  const reach = far / bridge.chromeScale;
-  const from = Math.max(0, box.y - reach);
-  const to = Math.min(innerHeight, end + reach);
+  const above = (typeof far === 'number' ? far : far.above) / bridge.chromeScale;
+  const below = (typeof far === 'number' ? far : far.below) / bridge.chromeScale;
+  const from = Math.max(0, box.y - above);
+  const to = Math.min(innerHeight, end + below);
   const out = [];
   let left = MAX_NODES;
   const full = () => left <= 0 || out.length >= MAX_BOXES;
@@ -79,7 +85,9 @@ export function nearbyBoxes(el, box, pictures = true, far = REACH) {
     if (type === Node.TEXT_NODE) {
       if (node.data.trim()) {
         range.selectNodeContents(node);
-        for (const r of range.getClientRects()) {
+        // Its lines nearest the element first, so a long paragraph never fills the budget with its far ones.
+        const lines = [...range.getClientRects()];
+        for (const r of step === 'previous' ? lines.reverse() : lines) {
           if (out.length >= MAX_BOXES) break;
           add(r, clip);
         }

@@ -244,7 +244,7 @@ export function sendRects() {
   // keeps off them, and so do its margin handles and the outline of a design's root no taller than a line or two. Text
   // alone: a grip over a picture still leaves it seen. Measured on its first box, as the grip and the spacing handles are.
   const selWords = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined;
-  const selNearby = selWords ? selectedNearby(selEls[first], selBoxes[first]) : [];
+  const selNearby = selWords ? selectedNearby(selEls[first], selBoxes[first], box?.margin) : [];
   const selWithin = selWords ? ownBoxes(selEls[first], selBoxes[first], false) : [];
   const report = {
     selected: [...sel, ...anchors],

@@ -44,6 +44,8 @@ import {
   ratioDragValue,
   reachableClearOf,
   clearOfText,
+  marginsOffWords,
+  marginWords,
   ratioLabel,
   sameSplit,
   shownShares,
@@ -1814,7 +1816,8 @@ describe('clearOfText: a margin handle keeps off the words beside the selection 
     r.left < p.x + half.hx && r.left + r.width > p.x - half.hx && r.top < p.y + half.hy && r.top + r.height > p.y - half.hy;
 
   it('stands MARGIN_STACK outside the padding handle while the margin is thinner, on its outer edge once it is not', () => {
-    expect(at).toEqual({ x: 250, y: 140 + MARGIN_STACK });
+    expect(MARGIN_STACK).toBe(26);
+    expect(at).toEqual({ x: 250, y: 166 });
     expect(marginGripAt(box, 40, 'bottom', 1.5, { x: 250, y: 140 })).toEqual({ x: 250, y: 200 });
     expect(marginGripAt(box, 0, 'top', 1, { x: 250, y: 100 })).toEqual({ x: 250, y: 100 - MARGIN_STACK });
   });
@@ -1824,6 +1827,10 @@ describe('clearOfText: a margin handle keeps off the words beside the selection 
     const got = clearOfText(at, half, view, edge, [], [label]);
     expect(got).toEqual({ x: label.left - half.hx, y: at.y });
     expect(touches(got!, label)).toBe(false);
+    // Clear of every line, not only the first: a second line further left keeps it off that side too.
+    const second = { left: 150, top: 176, width: 60, height: 20 };
+    const both = clearOfText(at, half, view, edge, [], [label, second]);
+    expect(both).toEqual({ x: label.left + label.width + half.hx, y: at.y });
   });
 
   it('stays where it is when the words leave it clear', () => {
@@ -1838,10 +1845,63 @@ describe('clearOfText: a margin handle keeps off the words beside the selection 
   it('keeps off an Add button where there is room, and goes under one rather than over the words', () => {
     const add = { left: label.left - 2 * half.hx - 20, top: at.y - 16, width: 32, height: 32 };
     expect(clearOfText(at, half, view, edge, [add], [label])).toEqual({ x: label.left + label.width + half.hx, y: at.y });
+    // Every Add button, not only the first.
+    const right = { left: label.left + label.width + 10, top: at.y - 16, width: 32, height: 32 };
+    expect(clearOfText(at, half, view, edge, [add, right], [label])).toEqual({ x: right.left + right.width + half.hx, y: at.y });
     // Words from the box's left to 360 leave room only past their end, where an Add button stands from 380.
     const wide = { ...label, left: box.left, width: 260 };
     const under = { left: 380, top: at.y - 16, width: 32, height: 32 };
     expect(clearOfText(at, half, view, edge, [under], [wide])).toEqual({ x: 360 + half.hx, y: at.y });
+  });
+});
+
+describe('marginWords: the words margin handles keep off, at 75% zoom and closer (#6725)', () => {
+  const near = [{ left: 0, top: 0, width: 10, height: 10 }];
+  it('passes the words at 75% and closer, and none further out, where crowded handles are hidden instead (#5922)', () => {
+    expect(marginWords(0.75, near)).toBe(near);
+    expect(marginWords(1.5, near)).toBe(near);
+    expect(marginWords(0.74, near)).toEqual([]);
+  });
+});
+
+describe('marginsOffWords: margin handles keep off the words, the rest stay where they are (#6725)', () => {
+  const view = { left: 0, right: 1000, top: 0, bottom: 800, covers: [] };
+  const box = { left: 100, top: 100, width: 200, height: 80 };
+  const band = { left: 100, top: 180, width: 200, height: 0 };
+  const margin = { id: 'spacing-margin-bottom', kind: 'margin' as const, axis: 'y' as const, at: { x: 200, y: 182 }, bands: [band] };
+  const height = { id: 'size-height', kind: 'size' as const, axis: 'y' as const, at: { x: 150, y: 180 }, bands: [] };
+  const padding = { id: 'spacing-padding-bottom', kind: 'padding' as const, axis: 'y' as const, at: { x: 200, y: 156 }, bands: [] };
+  // A label under the middle of the box, as far as x=250.
+  const words = [{ left: 166, top: 184, width: 84, height: 18 }];
+
+  it('slides the margin handle off the words and clear of the other handles, which stay where they are', () => {
+    const got = marginsOffWords([padding, height, margin], words, view, [], box);
+    expect(got.find((g) => g.id === padding.id)).toBe(padding);
+    expect(got.find((g) => g.id === height.id)).toBe(height);
+    const m = got.find((g) => g.id === margin.id)!;
+    expect(m.at).toEqual({ x: 250 + 16, y: 182 });
+  });
+
+  it('leaves the margin handle out where the words cover its edge, and the rest as they were', () => {
+    const across = [{ left: 50, top: 184, width: 400, height: 18 }];
+    expect(marginsOffWords([padding, height, margin], across, view, [], box)).toEqual([padding, height]);
+  });
+
+  it('keeps one the pointer holds where it is, and one with keyboard focus where focus found it', () => {
+    expect(marginsOffWords([margin], words, view, [], box, { pointer: margin.id })).toEqual([margin]);
+    const focusAt = { id: margin.id, at: 120 };
+    expect(marginsOffWords([margin], words, view, [], box, { focused: margin.id, focusAt })[0].at).toEqual({ x: 120, y: 182 });
+    // Where focus came to it before it was drawn anywhere else: still drawn, where it would be without the words.
+    const across = [{ left: 50, top: 184, width: 400, height: 18 }];
+    expect(marginsOffWords([margin], across, view, [], box, { focused: margin.id })).toEqual([margin]);
+    // A position kept for another handle's focus is not this one's: alone, it slides to the nearer side of the words.
+    const other = { focused: margin.id, focusAt: { id: 'other', at: 120 } };
+    expect(marginsOffWords([margin], words, view, [], box, other)[0].at).toEqual({ x: 150, y: 182 });
+  });
+
+  it('changes nothing without words beside the selection', () => {
+    const grips = [padding, height, margin];
+    expect(marginsOffWords(grips, [], view, [], box)).toBe(grips);
   });
 });
 

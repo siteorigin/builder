@@ -7,6 +7,7 @@ import { structuralTarget, liveGroup } from '../../lib/actions';
 import { selectionLock } from '../../lib/locks';
 import { addPoints, type AddPoint } from '../../lib/inline-insert';
 import { placeAdds, type AddBox } from '../../lib/add-place';
+import { HANDLE_ZOOM, marginWords } from '../../lib/layout-drag';
 import { inHeader, shownTop } from '../../lib/header-clip';
 import { gripOffered, siblings } from './SelectionChrome';
 import type { OverlayState } from '../../store';
@@ -23,12 +24,9 @@ import type { FrameResize } from './useFrameResize';
 import type { ChromeBasis } from './chromeBasis';
 import type { OverlayOutlines } from './overlayOutlines';
 
-/** Below this zoom, a selected box shorter on screen than HANDLE_MIN_H pixels draws no spacing handles or move grip (#5922). */
-const HANDLE_ZOOM = 0.75;
 const HANDLE_MIN_H = 64;
 /** The room on screen a spacing handle needs between the selected box and the words beside it, below HANDLE_ZOOM. */
 const HANDLE_CLEAR = 16;
-const NO_TEXT: OverlayOutlines['selNear'] = [];
 
 /** The width of an empty container's frame name in page pixels, measured in the font the page writes it in (see
  *  EMPTY_LABEL); none where the editor can't measure text. */
@@ -110,9 +108,7 @@ export function overlayControls(canvas: {
   // would end the change unsaved.
   const handleHeld = dragging || !!document.activeElement?.closest('.ov-space-group');
   const handlesCrowd = !handleHeld && (boxSmall || (z < HANDLE_ZOOM && selBoxes.length > 0 && tightNeighbours));
-  // The words a margin handle keeps off (#6725): at HANDLE_ZOOM and closer, where its handles show however near the
-  // words are. Further out, words this near take the handles away altogether (above).
-  const marginText = z >= HANDLE_ZOOM ? selNear : NO_TEXT;
+  const marginText = marginWords(z, selNear);
   const spaceShown =
     selBoxes.length > 0 &&
     !handlesCrowd &&
