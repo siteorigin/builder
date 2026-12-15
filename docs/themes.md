@@ -548,7 +548,8 @@ with two operations: `component.setPartVariable` (one variable with, optionally,
 - A variable keeps its ID and its part. To move it, remove it and declare it on the other part.
 - A change that would take a value a placement set (narrower bounds, another step, the control or its part removed) is
   refused, naming the placements, until it is sent with `clearValues: true`, which puts those values back to the default.
-  The Layout tab asks first. Undo brings the control and the values back together.
+  The Layout tab asks first, and the app asks before an assistant's run clears any. Undo brings the control and the
+  values back together.
 - The component's CSS does all the layout, stacking on phones included: a split draws its divider only where the two
   parts sit side by side.
 

@@ -3779,6 +3779,39 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'code.layout-controls',
+    area: 'code',
+    intent: 'Let placements of a code component adjust its layout: declare, change and remove a layout control and its canvas handle',
+    start: 'Blank site with a code component placed twice, Developer mode on, its code editor open on Layout',
+    routes: ['dialog:Layout', 'canvas:layout control divider'],
+    outcome:
+      'The control and its divider are declared, with what is wrong said beside its field; each placement is dragged to its own value within the bounds and one Undo takes one back; narrowing or removing it names the placements that would lose a value first, and Undo brings them back',
+    scenario: 'Blank starter · none; unit fixtures',
+    proof: [
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'the Layout tab declares the control and its divider, saying what is wrong beside a field first'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'the divider sets each placement apart, stops at the bounds, and Undo takes back one of them'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'narrower bounds name the placement they would reset, and Cancel changes nothing'
+      },
+      {
+        test: 'tests/e2e/layout-controls.mjs',
+        kind: 'e2e',
+        step: 'removing it names both placements, takes their values with it, and Undo brings everything back'
+      },
+      { test: 'tests/unit/layout-controls.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'code.workspace',
     area: 'code',
     intent: 'Edit the project’s own code beside a preview, run its checks and tests, and open it in a code editor',
