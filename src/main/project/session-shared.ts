@@ -70,7 +70,7 @@ export const UNSETTLED =
 
 /** How a project open read-only for its History is edited again, whether or not the list can be brought back. */
 const HISTORY_WAY_OUT =
-  'If a sync is still running, wait for it to finish, then open the project again. If History’s file, .siteorigin/history/history.json, can’t be put right, move it out of the project folder: the project then opens for editing, and History starts again.';
+  'If a sync is still running, wait for it to finish, then open the project again. If History’s file, .siteorigin/history/history.json, can’t be put right, move it out of the project folder: the project then opens for editing, without the steps that file held.';
 
 /** Why a project opens read-only with History's file there but unreadable just then (#6424): denied, failing or emptied. */
 export const HISTORY_UNREADABLE = `History could not be read, so this project is open read-only. History was left as it is. ${HISTORY_WAY_OUT}`;
@@ -81,6 +81,9 @@ export const HISTORY_BEHIND = `History is an earlier copy than the one last save
 /** Why a project opened without History's file is read-only once a list is found back in its place (#6424). */
 export const HISTORY_RETURNED =
   'History’s file came back while the project was open, so nothing more is saved here: it may hold every earlier step. Close the project and open it again to carry on.';
+
+/** Why a change or a Retry stops while History's file can't be read to tell whose it is, or what it holds. */
+export const LIST_UNREAD = 'History’s file, .siteorigin/history/history.json, could not be read.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 

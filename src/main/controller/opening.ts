@@ -440,6 +440,8 @@ export class ProjectOpening {
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {}),
             ...(unread ? { preview: e.message } : {})
           });
+          // As opening it for editing refuses one, which a saved version may repair: no History has anything to do with it.
+          if (unread) session.assertConsistent();
           // A theme the catalogue could bring (#4993): its lock records the copy, and no theme the app ships has its ID,
           // unless that is a newer release SiteOrigin signed, which the project may be updated to (#5459).
           if (e instanceof ThemeUnavailableError && themeRepairable(session.state)) session.readOnly!.themeMissing = true;
@@ -447,6 +449,8 @@ export class ProjectOpening {
           // Behind another app's lock or an unreadable History, a damaged file is what really stops the project opening.
           if ((locked || unread) && again instanceof ProjectFormatError && again.damaged)
             return this.peers.damaged.damagedProject(dir, again.damaged, inFolder(again.message, dir));
+          if (unread && again instanceof InconsistentProjectError)
+            return this.peers.damaged.damagedProject(dir, { reason: again.message }, inFolder(again.message, dir));
           // Not open after all, so never said to be, read-only or not.
           return { ok: false, message: inFolder(unread ? (again as Error).message : e.message, dir) };
         }

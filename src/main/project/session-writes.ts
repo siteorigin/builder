@@ -312,7 +312,7 @@ export interface WritesHost {
   readonly ownList: OwnList | null;
   listStillOwn: () => Promise<boolean>;
   /** The revision History's file was written at as the session last read or wrote it (#6532). */
-  listedRevision: number;
+  listedRevision: number | null;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;

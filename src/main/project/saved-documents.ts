@@ -66,8 +66,13 @@ export function isRecordedPath(path: string): boolean {
 export interface SavedDocuments {
   /** The project's revision as it was written. */
   revision: number;
-  /** The revision History's file was last written at as the record was written (HistoryFile.revision, #6532). */
-  listed: number;
+  /** The revision History's file was last written at as the record was written (HistoryFile.revision, #6532), or null for none. */
+  listed: number | null;
+  /**
+   * In a session that opened without History's file (#6424), the revision of the one that may come back, or null: found at
+   * just that revision it is the project's again, though the session has written later ones since.
+   */
+  awaited: number | null;
   /** The IDs of History's applied steps as it was written, oldest first. */
   applied: string[];
   /** The siteorigin command-line tool's last change as it was written (its journal's last transaction), if any. */
@@ -81,12 +86,13 @@ export function savedDocumentsOf(
   hashes: ReadonlyMap<string, string>,
   history: HistoryFile,
   revision: number,
-  listed: number,
+  listed: number | null,
+  awaited: number | null,
   cli: string | null
 ): SavedDocuments {
   const docs: Record<string, string> = {};
   for (const path of [...hashes.keys()].filter(isRecordedPath).sort()) docs[path] = hashes.get(path)!;
-  return { revision, listed, applied: history.entries.slice(0, history.cursor).map((e) => e.id), cli, docs };
+  return { revision, listed, awaited, applied: history.entries.slice(0, history.cursor).map((e) => e.id), cli, docs };
 }
 
 /** The record stored as `text`, or null when there is none or it is not one this app wrote. */
@@ -98,8 +104,9 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
   } catch {
     return null;
   }
-  const { revision, listed, applied, cli, docs } = (raw ?? {}) as Partial<Record<keyof SavedDocuments, unknown>>;
-  for (const r of [revision, listed]) if (!Number.isSafeInteger(r) || (r as number) < 0) return null;
+  const { revision, listed, awaited, applied, cli, docs } = (raw ?? {}) as Partial<Record<keyof SavedDocuments, unknown>>;
+  const whole = (r: unknown): r is number => Number.isSafeInteger(r) && (r as number) >= 0;
+  if (!whole(revision) || ![listed, awaited].every((r) => r === null || whole(r))) return null;
   if (!Array.isArray(applied) || !applied.every((id) => typeof id === 'string')) return null;
   if (cli !== null && typeof cli !== 'string') return null;
   if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
@@ -108,16 +115,24 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
     if (!isRecordedPath(path) || typeof hash !== 'string' || !HASH.test(hash)) return null;
     kept[path] = hash;
   }
-  return { revision: revision as number, listed: listed as number, applied: applied as string[], cli: cli as string | null, docs: kept };
+  return {
+    revision,
+    listed: listed as number | null,
+    awaited: awaited as number | null,
+    applied: applied as string[],
+    cli: cli as string | null,
+    docs: kept
+  };
 }
 
 /**
  * Whether History's file, read as written at revision `listed` (historyRevision), is an earlier list than the one the
  * record was written after (#6532): one a sync has not caught up with yet, say. Every write of History's file records
- * the project's revision as it stands, which never goes back, so only an earlier list was written at an earlier one.
+ * the project's revision as it stands, which never goes back, so only an earlier list was written at an earlier one. The
+ * one a session that opened without a list was waiting for (`awaited`, #6424) is the project's whenever it comes back.
  */
 export function historyBehind(record: SavedDocuments | null, listed: number): boolean {
-  return !!record && listed < record.listed;
+  return !!record && record.listed !== null && listed < record.listed && listed !== record.awaited;
 }
 
 /**

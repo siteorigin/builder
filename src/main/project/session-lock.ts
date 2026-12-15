@@ -17,7 +17,7 @@ import { projectDisplayName } from '@shared/project-name';
 import type { ProjectState } from '@shared/types';
 import { otherProjectIn, replacedInfo } from './replaced-project';
 import type { ReadOnlyInfo } from './session-types';
-import { HISTORY_RETURNED, LOCAL_DIR } from './session-shared';
+import { HISTORY_RETURNED, LIST_UNREAD, LOCAL_DIR } from './session-shared';
 import type { OwnList } from './own-list';
 import {
   claimLock,
@@ -266,17 +266,21 @@ export async function stillOwner(session: LockHost): Promise<boolean> {
   const lock = session.fence
     ? await session.checkLock(session.fence.claimed, false)
     : await session.withOwnClaim((claimed) => session.checkLock(claimed, false));
-  return lock === 'mine' && (await session.listStillOwn());
+  return lock === 'mine' && (await session.listStillOwn().catch(() => false));
 }
 
 /**
  * Whether History's file may be written: in a session that opened without one (#6424), only while none but its own is
  * there. One that came back makes the session read-only at once, as a takeover does, so nothing is saved, collected or
- * recorded against a History that isn't the one on disk. One that can't be read to tell just now says no.
+ * recorded against a History that isn't the one on disk. One that can't be read to tell just now is thrown: the write it
+ * was asked for fails, as on any fault of the disk, and is never taken for done.
  */
 export async function listStillOwn(session: LockHost): Promise<boolean> {
   const look = (await session.ownList?.look()) ?? 'own';
-  if (look === 'back' && !session.readOnly) {
+  // Found back by another look meanwhile (the preview's, say), which may have read the file later than this one.
+  if (session.ownList && session.readOnly) return false;
+  if (look === 'unknown') throw new Error(LIST_UNREAD);
+  if (look === 'back') {
     session.readOnly = { reason: HISTORY_RETURNED, preview: HISTORY_RETURNED, canUnlock: false };
     session.emit('lock-lost');
     session.emit('history');

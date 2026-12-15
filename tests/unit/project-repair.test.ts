@@ -667,6 +667,16 @@ describe('a project whose documents are inconsistent (#6377)', () => {
     return { dir, one: one.id!, page, text };
   }
 
+  it('offers them as well while its History can’t be read (#6424), never opening it read-only', async () => {
+    const { dir, one } = await missingPage();
+    writeFileSync(join(dir, '.siteorigin', 'history', 'history.json'), '');
+    const c = new Controller(() => null);
+    const r = await c.trustAndOpen(dir);
+    expect(r).toMatchObject({ ok: false, damaged: { reason: expect.stringMatching(/documents are inconsistent/) } });
+    expect(r.damaged?.versions.map((v) => v.id)).toEqual([one]);
+    expect(c.session).toBeNull();
+  });
+
   it('offers its saved versions, and restoring one brings the missing page back and opens it', async () => {
     const { dir, one, page, text } = await missingPage();
     const c = new Controller(() => null);

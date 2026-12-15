@@ -17,20 +17,22 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryDocPath } from '../../src/main/project/documents';
 import { HistoryUnavailableError, ProjectSession } from '../../src/main/project/session';
-import { HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
+import { HISTORY_BEHIND, HISTORY_RETURNED, HISTORY_UNREADABLE } from '../../src/main/project/session-shared';
 import { SAVED_DOCUMENTS_FILE } from '../../src/main/project/saved-documents';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 const restores: Array<() => void> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const restore of restores.splice(0)) restore();
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -327,6 +329,147 @@ describe('opening while History can’t be read', () => {
     // Its own list is read as the latest, and the project stays open for editing.
     const again = await open(dir);
     expect(again.historyInfo().undoLabel).toBe('New One');
+  });
+
+  /** Runs `then` once, as the next write of the list at `list` has its temporary file made but not yet in place. */
+  function asListIsStaged(list: string, then: () => void): () => boolean {
+    const real = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
+    let ran = false;
+    vi.spyOn(fsp, 'open').mockImplementation((async (path: unknown, ...rest: unknown[]) => {
+      const opened = await real(path, ...rest);
+      if (!ran && dirname(String(path)) === dirname(list) && String(path).endsWith('.tmp')) {
+        ran = true;
+        then();
+      }
+      return opened;
+    }) as unknown as typeof fsp.open);
+    return () => ran;
+  }
+
+  it('keeps a list put back as recovery is about to write the History of a save cut short', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const cut = await cutShort(dir, await open(dir));
+    const journal = JSON.parse(readFileSync(join(cut.copy, '.siteorigin', 'journal.json'), 'utf8'));
+    const ran = asListIsStaged(cut.list, () => writeFileSync(cut.list, original));
+    const again = await open(cut.copy);
+    expect(ran()).toBe(true);
+    expect(readFileSync(cut.list).equals(original)).toBe(true);
+    expect(again.recoveryNotes.join(' ')).toMatch(/History’s file came back before an interrupted save was finished/);
+    expect(again.state.collections.posts?.entries.en_during1?.title).toBe('During');
+    expect(again.revision).toBeGreaterThanOrEqual(journal.revision);
+    await undoesTheDelete(again);
+  });
+
+  it('leaves a save unfinished, its step in its journal, when the list can’t be read as its own is written', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const aside = `${list}.own`;
+    s.once('changed', () => {
+      renameSync(list, aside);
+      mkdirSync(list);
+    });
+    await expect(edit(s, 'en_two1', 'Two')).rejects.toThrow(/could not be read/);
+    expect(s.saveUnfinished).toBe(true);
+    expect(s.readOnly).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
+    rmSync(list, { recursive: true });
+    renameSync(aside, list);
+    expect(await s.retrySave()).toMatchObject({ ok: true });
+    await close(s);
+    expect((await open(dir)).historyInfo().entries.map((e) => e.label)).toEqual(['New One', 'New Two']);
+  });
+
+  it('never goes on in a Retry from its own list gone, or an earlier one of its own', async () => {
+    const { dir, list } = await project();
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const first = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    const second = readFileSync(list);
+    // A save whose journal holds no History, stopped once it was in place.
+    (s as unknown as { unsettled: boolean }).unsettled = true;
+    rmSync(list);
+    expect(await s.retrySave()).toMatchObject({ ok: false, message: expect.stringMatching(/could not be read/) });
+    writeFileSync(list, first);
+    expect(await s.retrySave()).toMatchObject({ ok: false, message: expect.stringMatching(/earlier copy/) });
+    expect(s.historyInfo().undoLabel).toBe('New Two');
+    writeFileSync(list, second);
+    expect(await s.retrySave()).toMatchObject({ ok: true });
+    expect(s.historyInfo().undoLabel).toBe('New Two');
+  });
+
+  it('tells an earlier list of its own from the one that was moved away', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const first = readFileSync(list);
+    expect((await edit(s, 'en_two1', 'Two')).ok).toBe(true);
+    await close(s);
+    writeFileSync(list, first);
+    await expect(ProjectSession.open(dir, 'this-window')).rejects.toThrow(HISTORY_BEHIND);
+    writeFileSync(list, original);
+    await undoesTheDelete(await open(dir));
+  });
+
+  it('keeps the note changes of an AI turn cut short, in the list that came back', async () => {
+    const { dir, list } = await project();
+    const original = readFileSync(list);
+    lose(list, 'removed');
+    const s = await open(dir);
+    expect(await s.beginRun('run_note1')).toBeNull();
+    const copy = join(dir, '..', 'copy');
+    // Stopped with the turn's completion in place, before its History is.
+    const ran = asListIsStaged(list, () => cpSync(dir, copy, { recursive: true }));
+    const changes = [{ kind: 'resolve' as const, id: 'n-back0001', resolved: true }];
+    expect(await s.completeRun('AI: resolve a note', undefined, undefined, changes)).toBe(true);
+    expect(ran()).toBe(true);
+    vi.restoreAllMocks();
+    rmSync(join(copy, '.siteorigin', 'lock.json'), { force: true });
+    expect(existsSync(join(copy, '.siteorigin', 'journal.json'))).toBe(true);
+    const copied = join(copy, '.siteorigin', 'history', 'history.json');
+    writeFileSync(copied, original);
+    const again = await open(copy);
+    expect(again.notesPending()).toEqual([expect.objectContaining({ direction: 'forward', changes })]);
+    expect(again.recoveryNotes.join(' ')).not.toMatch(/can be undone in one step/);
+    await undoesTheDelete(again);
+  });
+
+  it('never shows History a change to it that was refused', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    expect((await edit(s, 'en_one1', 'One')).ok).toBe(true);
+    const before = s.historyInfo();
+    const shown: unknown[] = [];
+    s.on('history', () => shown.push(s.historyInfo().entries));
+    restore();
+    const inner = s as unknown as { history: object; installHistory(h: object): Promise<void> };
+    await expect(inner.installHistory({ ...inner.history, entries: [], cursor: 0 })).rejects.toThrow(HISTORY_RETURNED);
+    expect(shown).toEqual([before.entries]);
+    expect(s.historyInfo().entries).toEqual(before.entries);
+  });
+
+  it('announces a change made outside the app though a list came back as its step was kept', async () => {
+    const { dir, list } = await project();
+    const restore = lose(list, 'removed');
+    const s = await open(dir);
+    const site = join(dir, 'siteorigin', 'site.json');
+    writeFileSync(site, readFileSync(site, 'utf8').replace('"Cafe"', '"Bistro"'));
+    const told: number[] = [];
+    s.on('changed', (ev: { revision: number }) => told.push(ev.revision));
+    const ran = asListIsStaged(list, restore);
+    expect(await s.reloadChanged(['siteorigin/site.json'])).toEqual({ ok: true });
+    expect(ran()).toBe(true);
+    expect(s.state.site.name).toBe('Bistro');
+    expect(told).toEqual([s.revision]);
+    expect(s.readOnly).toMatchObject({ reason: HISTORY_RETURNED });
   });
 
   it('opens for editing once a list that can’t be put right is moved out of the project', async () => {

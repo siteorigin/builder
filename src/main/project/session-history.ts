@@ -214,7 +214,7 @@ export interface HistoryHost {
   history: HistoryFile;
   readonly historyByteLimit: number;
   /** The revision History's file was written at as the session last read or wrote it (#6532). */
-  listedRevision: number;
+  listedRevision: number | null;
   /** What the project held as it opened with no list naming it (#6424): none of it is collected or freed. */
   readonly unlisted: Unlisted | null;
   /** History's list, in a session that opened without one (#6424). */
@@ -415,8 +415,9 @@ export function recordStep(
 }
 
 export async function installHistory(session: HistoryHost, history: HistoryFile) {
-  session.history = history;
+  // Once it is written: one refused is never shown, nor saved with a later change.
   await writeList(session, history);
+  session.history = history;
 }
 
 /**
@@ -445,7 +446,11 @@ export async function recordHistory(session: HistoryHost, docs: HistoryEntry['do
   const branched = opts.branch ? await session.advanceBranch(planned.history, opts.branch, session.docs) : null;
   const next = branched ?? planned.history;
   stepsSavedAs(next, session.history, planned.entryId, opts.branch);
-  await session.installHistory(next);
+  // The change is the project's already: where its step can't be kept, as a list came back (#6424), it still goes on to be
+  // announced at its revision, in a session read-only from now on.
+  await session.installHistory(next).catch((e: unknown) => {
+    if (!session.readOnly) throw e;
+  });
   // Kept as the site's owner's, it makes the site that conversation's own design, known from now (#5170).
   if (branched && opts.branch === session.branchOwner) session.ownerUnknown = false;
   // Collect when history was pruned, and every so often for blobs left by provisional AI batches and undo.

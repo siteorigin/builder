@@ -13,18 +13,24 @@ const KNOWN_LISTS = 8;
 
 export class OwnList {
   private written: string[] = [];
+  /** The hash of the file last found in the list's place, so no number of writes that fail makes it a stranger. */
+  private there: string | null = null;
   /** The stat of the file last read as this session's own, once it can stand for its bytes. */
   private seen: string | null = null;
 
-  /** `before`: the revision of the list the project last recorded, which is the one that may come back (0 for none). */
+  /**
+   * `known`: the revision of the latest list the project recorded, and `awaited` that of the one that may come back, each
+   * null for none (SavedDocuments).
+   */
   constructor(
     private readonly path: string,
-    readonly before: number
+    readonly known: number | null,
+    readonly awaited: number | null
   ) {}
 
-  /** The hashes of the lists this session wrote, the latest last. */
+  /** The hashes of the lists that are this session's. */
   get hashes(): readonly string[] {
-    return this.written;
+    return this.there === null ? this.written : [...new Set([this.there, ...this.written])];
   }
 
   /** Told before `text` takes the list's place, so a look while it lands knows it too. */
@@ -42,7 +48,9 @@ export class OwnList {
     const read = await readFileAt(this.path);
     if (read === 'missing') return 'own';
     if (typeof read === 'string') return 'unknown';
-    if (!this.written.includes(sha(read.bytes))) return 'back';
+    const hash = sha(read.bytes);
+    if (!this.hashes.includes(hash)) return 'back';
+    this.there = hash;
     this.seen = read.stamp === stampOf(st) && statTrusted(st, now, SETTLE_MS) ? read.stamp : null;
     return 'own';
   }

@@ -56,6 +56,7 @@ const history = (entries: HistoryEntry[], cursor = entries.length): HistoryFile 
 const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
   revision: 10,
   listed: 10,
+  awaited: null,
   applied: [],
   cli: null,
   docs: { [PAGE]: h('a'), [POST]: h('b') },
@@ -179,8 +180,14 @@ describe('what the project last saved', () => {
     // The list the record was written after, or one written since (a crash before the record caught up).
     expect(historyBehind(record({ listed: 12 }), 12)).toBe(false);
     expect(historyBehind(record({ listed: 12 }), 13)).toBe(false);
-    // With no record, nothing tells.
+    // With no record, or one written with no list there, nothing tells.
     expect(historyBehind(null, 0)).toBe(false);
+    expect(historyBehind(record({ listed: null }), 0)).toBe(false);
+    // The one a session without a list was waiting for (#6424), though it wrote later ones: no other earlier one.
+    for (const awaited of [0, 5]) {
+      expect(historyBehind(record({ listed: 12, awaited }), awaited)).toBe(false);
+      expect(historyBehind(record({ listed: 12, awaited }), awaited + 1)).toBe(true);
+    }
   });
 
   it('reads only a record this app wrote', () => {
@@ -193,6 +200,7 @@ describe('what the project last saved', () => {
       JSON.stringify({ ...record(), revision: -1 }),
       JSON.stringify({ ...record(), listed: undefined }),
       JSON.stringify({ ...record(), listed: 1.5 }),
+      JSON.stringify({ ...record(), awaited: undefined }),
       JSON.stringify({ ...record(), applied: [1] }),
       JSON.stringify({ ...record(), cli: 3 }),
       JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),
