@@ -123,8 +123,7 @@ export const controlsKey = (def: ComponentDefinition): string =>
 export async function newControlProblems(was: ComponentDefinition | undefined, def: ComponentDefinition): Promise<string[]> {
   const read = async (d: ComponentDefinition | undefined) => {
     if (d?.kind !== 'code' || d.owner !== 'project' || !d.source || !here.hasControls(d)) return [];
-    const names = await codeContractNames(d.source);
-    return names ? here.controlProblems(d.source, d, names) : [];
+    return here.controlProblems(d.source, d, (await codeContractNames(d.source)) ?? { parts: [], styled: [], lists: {} });
   };
   const now = await read(def);
   if (!now.length) return now;

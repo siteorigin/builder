@@ -61,7 +61,7 @@ function* valuesIn(
 /** The placements that would lose a value of a variable, as a question or a refusal names them. */
 export interface ControlLoss {
   placements: number;
-  /** Where they are ("Home", "About"), each once, in the project's order. */
+  /** Where they are ("Home", "Sidebar on About" for one the author named), each once, in the project's order. */
   places: string[];
   /** Whether one is in a collection's layout, which only the editor changes. */
   layouts: boolean;
@@ -95,7 +95,7 @@ export function controlLoss(state: ProjectState, def: ComponentDefinition, id: s
   );
   return {
     placements: uses.length,
-    places: [...new Set(uses.map((u) => u.label))],
+    places: [...new Set(uses.map((u) => (u.node.name ? `${u.node.name} on ${u.label}` : u.label)))],
     layouts: uses.some((u) => u.owner.kind === 'template' || u.owner.kind === 'archive')
   };
 }

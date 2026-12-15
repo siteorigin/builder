@@ -33,8 +33,10 @@ export async function confirmControlClearing(
   const names: string[] = [];
   const lines: string[] = [];
   let refusedAnyway = false;
+  let reached = 0;
   // Each is weighed against the project as the operations before it in the batch leave it.
   walkOperations(state, ops, (draft, o) => {
+    reached++;
     if ((o.type !== 'component.setPartVariable' && o.type !== 'component.removePartVariable') || !o.clearValues) return null;
     const def = Object.hasOwn(draft.components, o.definitionId) ? draft.components[o.definitionId] : undefined;
     if (!def) return null;
@@ -47,11 +49,15 @@ export async function confirmControlClearing(
     names.push(name);
     lines.push(
       next
-        ? `${name} in “${def.name}” would take ${next.min} to ${next.max}. It is set ${lossWords(loss)} to a value outside that, which goes back to its starting value.`
+        ? `${name} in “${def.name}” would take ${next.min} to ${next.max}. It is set ${lossWords(loss)} to a value it would no longer take, which goes back to its starting value.`
         : `${name} in “${def.name}” would be removed. It is set ${lossWords(loss)}, which goes back to the component’s own layout.`
     );
     return null;
   });
+  // Stopped by a change that can't land yet (a library font still to add, which is brought before the batch is applied):
+  // what comes after it was never weighed.
+  if (reached < ops.length)
+    return toolError('INVALID_ARGUMENT', 'Nothing was applied: send a change with clearValues in a batch of its own, after the others.');
   if (!lines.length || refusedAnyway) return null;
   const question = `Clear what placements set for ${names.join(' and ')}?`;
   const detail = lines.join('\n\n');

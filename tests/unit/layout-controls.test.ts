@@ -16,7 +16,8 @@ import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
 import { controlLoss } from '@engine/layout-controls';
 import { authorityFor, checkAuthority } from '@agent/scope';
-import { CONTROL_VALUES_CLEAR, CONTROL_VALUES_KEEP } from '@agent/control-clearing';
+import { confirmControlClearing, CONTROL_VALUES_CLEAR, CONTROL_VALUES_KEEP } from '@agent/control-clearing';
+import type { ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { buildComponentPackage, preparePackageImport, readComponentPackage } from '../../src/main/project/component-package';
 import { checkSvelteSource, codeContractNamesNow, controlProblems as sourceProblems } from '../../src/main/codecheck';
@@ -162,7 +163,7 @@ describe('a project code component’s own layout control', () => {
     expect(intro.parts.row.variables).toEqual({ copyShare: CONTROL.declaration });
     expect(intro.handles).toEqual(s.state.components[id].handles);
     const wrapper = defs.find((d) => d.name === 'Intro pair')!;
-    const held = Object.values(wrapper.tree!.nodes).find((n) => 'children' in n && n.children.length === 2) as { children: string[] };
+    const held = Object.values(wrapper.tree!.nodes).find((n) => n.kind === 'element' && n.children?.length === 2) as { children: string[] };
     const values = held.children.map(
       (n) => (wrapper.tree!.nodes[n] as InstanceNode).overrides?.row?.base?.['var:copyShare' as never] as unknown
     );
@@ -198,6 +199,10 @@ describe('a project code component’s own layout control', () => {
     await ok(run(s, [{ type: 'instance.setVariant', owner: home(s), nodeId: a, axis: 'layout', variant: 'stacked' } as EditOperation]));
     expect(controlLoss(s.state, s.state.components[id], 'copyShare')).toEqual({ placements: 2, places: [title], layouts: false });
 
+    // One the author named in Layers is called that.
+    const named = structuredClone(s.state);
+    placed(named, b).name = 'Sidebar';
+    expect(controlLoss(named, named.components[id], 'copyShare').places).toEqual([title, `Sidebar on ${title}`]);
     const narrower = declare(id, { declaration: bounds(5, 7) });
     const refused = await run(s, [narrower]);
     expect(refused.error?.message).toContain(`set on 2 placements (${title}) to a value it would no longer take`);
@@ -369,7 +374,10 @@ describe('what a layout control is held to', () => {
     delete whole.parts.row.variables;
     expect(problems(`<div></div>${css}`, whole)).toEqual([expect.stringMatching(/outermost element/)]);
     expect(problems(`<script>let { class: cls } = $props();</script><div class={cls}></div>${css}`, whole)).toEqual([]);
-    expect(problems(`<script>let props = $props();</script><div class={props.class}></div>${css}`, whole)).toEqual([]);
+    for (const read of ['props.class', "props['class']"])
+      expect(problems(`<script>let props = $props();</script><div class={${read}}></div>${css}`, whole)).toEqual([]);
+    const chosen = "let { so_o, href } = $props(); const row = href.startsWith('https://') ? so_o?.row : '';";
+    expect(problems(`<script>${chosen}</script><div class={row}></div>${css}`)).toEqual([]);
   });
 
   it('asks nothing of a theme’s own code, which its release is held to, or of code with no control', async () => {
@@ -385,6 +393,9 @@ describe('what a layout control is held to', () => {
     } as unknown as ComponentDefinition;
     expect(await newControlProblems(undefined, def)).not.toEqual([]);
     expect(await newControlProblems(def, def)).toEqual([]);
+    // Code that can't be parsed is still held to its stylesheet.
+    const broken = { ...def, source: '<div class={' } as ComponentDefinition;
+    expect(await newControlProblems(undefined, broken)).toEqual(expect.arrayContaining([expect.stringContaining('never sets')]));
     expect(await newControlProblems(undefined, { ...def, owner: 'theme' })).toEqual([]);
     const found = await checkSvelteSource(SOURCE.replace(' data-so-part="aside"', '').replace(', so_o?.aside', ''), {
       contract: { parts: { root: { nodeId: 'root', label: 'Root' }, aside: { nodeId: 'aside', label: 'Aside' } }, slots: {}, filled: [] }
@@ -457,18 +468,16 @@ describe('the assistant on a code component', () => {
     let nodeId = '';
     let kept: { error?: { message?: string } } = {};
     const { variants: _options, ...declaration } = CONTROL.declaration;
-    const remove = (callId: string) => [
-      call(callId, 'apply_operations', {
-        expectedRevision: env.session.revision,
-        operations: [{ type: 'component.removePartVariable', definitionId: id, variable: 'copyShare', clearValues: true }]
-      })
+    const remove = { type: 'component.removePartVariable', definitionId: '', variable: 'copyShare', clearValues: true };
+    const send = (callId: string, operations: unknown[]) => [
+      call(callId, 'apply_operations', { expectedRevision: env.session.revision, operations })
     ];
     const env = await setup(
       [
-        () => remove('c1'),
+        () => send('c1', [declare(id, { declaration: { ...declaration, max: 7 }, clearValues: true })]),
         (req) => {
           kept = JSON.parse((req.items.at(-1) as { content: string }).content);
-          return remove('c2');
+          return send('c2', [{ ...remove, definitionId: id }]);
         },
         () => finish('Removed it.')
       ],
@@ -507,6 +516,21 @@ describe('the assistant on a code component', () => {
     await pending;
     expect(share(env.session.state, nodeId)).toBeUndefined();
     expect(env.session.state.components[id].parts.row.variables).toBeUndefined();
+  });
+
+  it('weighs no batch that stops before the clearing, so a font it waits for brings nothing past the question', async () => {
+    const { s, id, a } = await studio();
+    await ok(run(s, [declare(id), setShare(s, a, 8)]));
+    const asked: string[] = [];
+    const host = { revision: () => 1, confirm: async (q: string) => (asked.push(q), CONTROL_VALUES_CLEAR) } as unknown as ToolHost;
+    const clear = { type: 'component.removePartVariable', definitionId: id, variable: 'copyShare', clearValues: true } as EditOperation;
+    const font = { type: 'token.set', token: 'font.body', value: 'No Such Family' } as unknown as EditOperation;
+    const refused = await confirmControlClearing([font, clear], s.state, host, 1);
+    expect(JSON.stringify(refused)).toContain('in a batch of its own');
+    expect(asked).toEqual([]);
+    expect(await confirmControlClearing([clear], s.state, host, 1)).toBeNull();
+    expect(asked).toEqual(['Clear what placements set for “Copy width”?']);
+    await s.close();
   });
 
   it('is kept to the component it was opened on', async () => {

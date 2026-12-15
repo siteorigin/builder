@@ -1871,13 +1871,13 @@ export function controlProblems(
 ): string[] {
   const out = unreadVariables(source, def);
   const code = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|<style\b[\s\S]*?<\/style>/gi, '');
-  const script = [...code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].replace(/\/\/.*/g, '')).join('\n');
+  const script = [...code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].replace(/(^|\s)\/\/.*/gm, '')).join('\n');
   const takesClass = (id: string) =>
     names.styled.includes(id) ||
     Object.hasOwn(names.lists, id) ||
     // The root's comes as `class`, which props taken whole bring too.
     (id === 'root'
-      ? /\.class\b|\.\.\.|\$\$props/.test(code)
+      ? /\.class\b|\[['"`]class|\.\.\.|\$\$props/.test(code)
       : new RegExp(`\\bso_oi?\\b[^;\\n]*[.'"\\\`]${id.replace(/[^\w-]/g, '\\$&')}\\b`).test(script));
   const told = new Set<string>();
   const say = (id: string, what: string, marked: boolean) => {
