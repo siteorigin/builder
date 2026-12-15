@@ -127,8 +127,8 @@ export function styleName(label: string, group: TokenGroup | undefined): string 
   const name = label.trim();
   const kind = group && Object.hasOwn(STYLE_KINDS, group) ? STYLE_KINDS[group] : undefined;
   if (!kind) return name;
-  const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = name.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   if (words.some((w) => kind.says.includes(w))) return name;
-  if (group === 'text' && /(?:^|[^\p{L}\p{N}])text$/iu.test(name)) return `${name} style`;
+  if (group === 'text' && words.at(-1) === 'text') return `${name} style`;
   return name ? `${name} ${kind.kind}` : kind.kind;
 }

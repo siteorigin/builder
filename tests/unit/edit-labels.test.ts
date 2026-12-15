@@ -280,6 +280,11 @@ describe('a site style as History names it (#6140)', () => {
     ['Body', 'text', 'Body text style'],
     // A text style named "… text" takes only "style".
     ['Caption text', 'text', 'Caption text style'],
+    ['Caption text!', 'text', 'Caption text! style'],
+    ['Off-white', 'color', 'Off-white color'],
+    // An accent written as a mark of its own is part of its word, which is then not "color".
+    ['Sea colo\u0301r', 'color', 'Sea colo\u0301r color'],
+    ['Color\u0301', 'color', 'Color\u0301 color'],
     // The kind goes after the whole name, brackets included.
     ['Brand (strong)', 'color', 'Brand (strong) color'],
     // The layout names that say what they are.
