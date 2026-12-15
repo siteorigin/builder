@@ -168,7 +168,9 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     // A repeated press while both are still on the way must not add a second button.
     await tile('Button').click();
     await page.evaluate('window.finishStack()');
-    await expect.poll(async () => Object.values((await state()).pages[s.site.homePageId].nodes).some((n) => n.kind === 'link')).toBe(true);
+    // Wait in the page. Repeatedly serializing the whole project while both saves render can take longer
+    // than the two inserts together on Windows.
+    await page.waitForFunction(`Object.values(window.view().pages[window.view().site.homePageId].nodes).some(n => n.kind === 'link')`);
     const pageState = (await state()).pages[s.site.homePageId];
     const inner = pageState.nodes[stack];
     expect(inner.kind).toBe('element');
@@ -179,7 +181,7 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
   it('drops the waiting Button when the author moves on before the Stack is saved', async () => {
     const stack = await buttonInNewStack();
     await page.evaluate('window.store.setState({ selection: null }); window.finishStack()');
-    await expect.poll(async () => (await state()).pages[s.site.homePageId].nodes[stack]).toBeDefined();
+    await page.waitForFunction('(id) => !!window.view().pages[window.view().site.homePageId].nodes[id]', stack);
     await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))');
     expect(Object.values((await state()).pages[s.site.homePageId].nodes).filter((n) => n.kind === 'link')).toEqual([]);
   });
