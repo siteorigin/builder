@@ -11,7 +11,7 @@ import { dirname, join, relative as relativePath, resolve as resolvePath } from 
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import type { ApplyResult } from '@shared/ops';
 import type { PackageUsage, SavedCopy } from '@shared/api';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { packsGeneration, themePinProblem } from '@catalogue/index';
 import { askedBranch } from './asked-branch';
 import type { WriteFailure } from './save-error';

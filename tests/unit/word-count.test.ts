@@ -3,6 +3,7 @@
  * reading time for text with no words. Chinese and Japanese, written without spaces, are counted by character (#5703).
  */
 import { describe, expect, it } from 'vitest';
+import { frozen } from '@shared/frozen';
 import type { RichText } from '@shared/types';
 import { minutesToRead, readingMinutes, textLength } from '@shared/entry-fields';
 import { wordCountLabel } from '../../src/renderer/src/lib/word-count';
@@ -13,6 +14,49 @@ const minutesForWords = (words: number) => minutesToRead({ words, characters: 0 
 const words = (n: number): RichText => [{ type: 'p', spans: [{ text: Array.from({ length: n }, () => 'word').join(' ') }] }];
 
 describe('the writer’s word count and reading time', () => {
+  it('counts an immutable body once and notices a draft edited inside a shallow freeze', () => {
+    let reads = 0;
+    const span = {
+      get text() {
+        reads++;
+        return 'hello';
+      }
+    };
+    const body = frozen([{ type: 'p', spans: [span] }]);
+    reads = 0;
+    expect(readingMinutes(body)).toBe(1);
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    expect(readingMinutes(body)).toBe(1);
+    expect(reads).toBe(0);
+    const change = { text: 'hello' };
+    const draft = Object.freeze([{ type: 'p', spans: [change] }]);
+    expect(readingMinutes(draft)).toBe(1);
+    change.text = 'word '.repeat(201);
+    expect(readingMinutes(draft)).toBe(2);
+    expect(readingMinutes(frozen([...draft]))).toBe(2);
+    expect(readingMinutes(body)).toBe(1);
+  });
+
+  it('counts a run once if it contains a letter or digit anywhere', () => {
+    const runs = ['…a—b', '9,000', '🌐Ξ', 'a\u0301', '𐐀', '𝟜', 'ü?', 'x.y/z', '\ud800d'];
+    for (const space of [' ', '\n\t', '\u00a0', '\u202f', '\u3000']) {
+      expect(textLength(para(runs.join(space)))).toEqual({ words: runs.length, characters: 0 });
+    }
+    expect(wordCount(para(runs.join('')))).toBe(1);
+    expect(wordCount(para('!? … \u0301 🌐 \ud800 \udc00' + '.'.repeat(20_000)))).toBe(0);
+    expect(wordCount(para('.'.repeat(20_000) + '…a'))).toBe(1);
+  });
+
+  it('recognises a change of script inside otherwise spaced prose', () => {
+    const line = '“Crème brûlée” — no, “café”…';
+    expect(textLength(para(line))).toEqual({ words: 4, characters: 0 });
+    expect(textLength(para(line + 'aﾊﾟb'))).toEqual({ words: 5, characters: 1 });
+    expect(textLength(para(line + 'aˊㄈb'))).toEqual({ words: 5, characters: 1 });
+    expect(textLength(para(line + 'a𪚥b'))).toEqual({ words: 5, characters: 1 });
+    expect(textLength(para(line + 'aมะลิในสวนหลังบ้านb'))).toEqual({ words: 10, characters: 0 });
+  });
+
   it('reads empty text as 0 words, with no reading time', () => {
     expect(wordCount([])).toBe(0);
     expect(wordCount([{ type: 'p', spans: [{ text: '  — … ' }] }])).toBe(0);

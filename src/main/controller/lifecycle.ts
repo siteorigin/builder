@@ -22,7 +22,7 @@ import { lockPins } from '../packs/kept-releases';
 import type { ExportHistory } from '../export-history';
 import type { ProjectSession, AiTurnCommitted } from '../project/session';
 import { MANIFEST_FILE } from '../project/documents';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { releaseMediaWorkers } from '../project/assets';
 import { stopPostReads } from '../posts-import/process';
 import { stopSourceSyncs } from '../sources/process';

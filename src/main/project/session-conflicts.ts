@@ -12,7 +12,7 @@ import type { ApplyResult } from '@shared/ops';
 import type { CloudCopy, ConflictChoice, FileText, SavedCopy } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, convertEditedDesign } from '@pipeline/apply';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { clone } from '@engine/install';
 import { themePinProblem } from '@catalogue/index';
 import { declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';

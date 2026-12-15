@@ -3,7 +3,9 @@
  * of one page checks that page again, and every other page's findings are the ones worked out before. Whatever is
  * kept, each state's findings are exactly what a validation of that state on its own gives, in the same order.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as definitions from '@engine/definitions';
+import { frozen } from '@shared/frozen';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -11,7 +13,7 @@ import { listThemes, registerPacks } from '@catalogue/index';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { makeInstance } from '@engine/install';
 import { applyOperations, assetUsages } from '@pipeline/apply';
-import { adviceValidation, blocksSaving, coreValidation, joinValidation, type Diagnostic } from '@pipeline/validate';
+import { adviceValidation, blocksSaving, coreValidation, definitionsRenderedBy, joinValidation, type Diagnostic } from '@pipeline/validate';
 import { ValidationCache } from '@engine/validation-cache';
 import { trackedNestingChecker } from '@engine/semantic-tags';
 
@@ -77,6 +79,36 @@ const heading = (home: string, hero: string, text: string): EditOperation =>
 const altOn = (list: Diagnostic[], id: string) => list.find((d) => d.code === 'ALT_MISSING' && d.owner?.id === id);
 
 describe('a session’s validation keeps what an edit leaves alone (#966)', () => {
+  it('shares code imports only across the same frozen component table', () => {
+    const state = createStarterState('business', 'Code imports', false);
+    const code = Object.values(state.components).find((d) => d.kind === 'code')!;
+    const first = { ...code, id: 'first', sourcePath: 'src/First.svelte', source: "import Child from './Child.svelte'", dependencies: [] };
+    const second = { ...code, id: 'second', sourcePath: 'src/Child.svelte', source: '', dependencies: ['first'] };
+    const node = makeInstance(first);
+    const placed = { nodes: { [node.id]: node }, rootIds: [node.id] };
+    const read = (s: ProjectState) => [...definitionsRenderedBy(s, [placed])];
+    const original: ProjectState = frozen({ ...state, components: { first, second } });
+    const lookup = vi.spyOn(definitions, 'codeNeeds');
+    try {
+      expect(read(original)).toEqual(['first', 'second']);
+      expect(lookup).toHaveBeenCalled();
+      lookup.mockClear();
+      expect(read({ ...original })).toEqual(['first', 'second']);
+      expect(lookup).not.toHaveBeenCalled();
+      const renamed = { ...second, sourcePath: 'src/Moved.svelte' };
+      expect(read(frozen({ ...original, components: { first, second: renamed } }))).toEqual(['first']);
+      expect(read(frozen({ ...original, components: { first } }))).toEqual(['first']);
+      const draft = structuredClone(original);
+      expect(read(draft)).toEqual(['first', 'second']);
+      draft.components.first.source = '';
+      expect(read(draft)).toEqual(['first']);
+      draft.components.first.dependencies = ['second'];
+      expect(read(draft)).toEqual(['first', 'second']);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
   it('uses an unchanged page’s findings again, and checks the edited page again', () => {
     const { s, home, hero } = project();
     const cache = new ValidationCache();

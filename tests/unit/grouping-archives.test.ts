@@ -76,6 +76,31 @@ function guide(): ProjectState {
 const files = (s: ProjectState) => generateProject(publishedState(s));
 
 describe("a collection's own groupings", () => {
+  it('reads a grouping once per entry and lists repeated assignments once, in archive order', () => {
+    const s = guide();
+    const entries = s.collections.routes.entries;
+    const expected = archivePages(s);
+    let reads = 0;
+    Object.defineProperty(entries.en_matterhorn.terms, 'massif', {
+      enumerable: true,
+      get() {
+        reads++;
+        return ['valais', 'missing', 'mont-blanc', 'valais', 'mont-blanc'];
+      }
+    });
+    expect(archivePages(s)).toEqual(expected);
+    expect(reads).toBe(1);
+  });
+
+  it('ignores inherited, non-array and non-string assignments in a hand-edited project', () => {
+    const s = guide();
+    const entries = s.collections.routes.entries;
+    entries.en_matterhorn.terms = Object.create({ massif: ['mont-blanc'] });
+    Object.assign(entries.en_dent.terms, { massif: 'valais' });
+    Object.assign(entries.en_weisshorn.terms, { massif: [['valais'], null, {}, 42] });
+    expect(archivePages(s).filter((page) => page.term?.taxonomy === 'massif')).toEqual([]);
+  });
+
   it('give each term with a published entry a paginated archive in a folder named after its grouping, apart from the same ID elsewhere', () => {
     const s = run(guide(), { type: 'collection.update', collectionId: 'routes', pageSize: 2 } as EditOperation);
     const pages = archivePages(publishedState(s)).filter((p) => p.term);

@@ -43,7 +43,7 @@ import type {
 import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { adoptedRelease, keptReleases, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
 import { lockPin, lockPins, type ReleasePin } from '../packs/kept-releases';
 import { writeAdoptedThemeLock, type ThemeAdoption } from '../packs/missing-theme';

@@ -58,7 +58,7 @@ import { linkEventsScript } from './link-events';
 import { CONSENT_SETTINGS, consentBanner as siteConsentBanner, consentHead, publishedHeadParts, showsConsent } from './privacy-consent';
 import { verificationHead } from '@shared/site-verification';
 import { pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE } from './webmcp';
-import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, treeShowsBreadcrumb } from './structured-data';
+import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
 import { feedLink } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
@@ -112,6 +112,10 @@ export function pageFile(page: PageDoc): string {
   return `src/routes/${dir ? dir + '/' : ''}+page.svelte`;
 }
 
+// The cache keeps this function between runs. Inside seoHead it would share the locale reader’s
+// closure over the project being generated and keep the entire old state alive.
+const twitterSite = (state: ProjectState) => siteTwitterHandle(state.site) ?? twitterHandle(state.site.twitterSite);
+
 /**
  * The search and sharing tags of a page's or an entry's `<head>`, from its metadata (see ./seo-metadata): its title
  * and description, what Open Graph, an article and an X (Twitter) card say of it, its canonical address and whether
@@ -137,9 +141,11 @@ export function seoHead(
   head.push(`\t<meta property="og:title" content={${js(meta.socialTitle)}} />`);
   if (meta.socialDescription) head.push(`\t<meta property="og:description" content={${js(meta.socialDescription)}} />`);
   // The language as Open Graph writes it ("fr_FR"), and those of the page's other versions.
-  const locale = ogLocale(meta.language);
+  // Resolving a language's territory asks Intl for its likely region. All documents in a run share that answer.
+  const localeFor = (language: string) => perRun(state, `og-locale:${language}`, () => ogLocale(language));
+  const locale = localeFor(meta.language);
   if (locale) head.push(`\t<meta property="og:locale" content=${js(locale)} />`);
-  const others = new Set(opts.alternates.map(ogLocale).filter((l): l is string => !!l && l !== locale));
+  const others = new Set(opts.alternates.map(localeFor).filter((l): l is string => !!l && l !== locale));
   for (const l of others) head.push(`\t<meta property="og:locale:alternate" content=${js(l)} />`);
   if (meta.canonical) {
     head.push(`\t<link rel="canonical" href={${js(meta.canonical)}} />`);
@@ -156,7 +162,7 @@ export function seoHead(
   }
   head.push(`\t<meta name="twitter:card" content=${js(image ? 'summary_large_image' : 'summary')} />`);
   // Who publishes the site names its account; a handle stored on the site itself is the fallback.
-  const handle = derived(state, 'twitterSite', (s) => siteTwitterHandle(s.site) ?? twitterHandle(s.site.twitterSite));
+  const handle = derived(state, 'twitterSite', twitterSite);
   if (handle) head.push(`\t<meta name="twitter:site" content=${js(handle)} />`);
   head.push(`\t<meta name="twitter:title" content={${js(meta.socialTitle)}} />`);
   if (meta.socialDescription) head.push(`\t<meta name="twitter:description" content={${js(meta.socialDescription)}} />`);

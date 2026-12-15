@@ -315,6 +315,23 @@ describe('entry fields', () => {
     return { s, article, prev, next };
   };
 
+  it('reads only the wording needed by a binding, including edits to the fallback language', () => {
+    const s = blog();
+    const c = s.collections.posts;
+    const en = {
+      entryPrevious: 'Earlier {title}',
+      get menu(): string {
+        throw new Error('A post link should not read the menu label');
+      }
+    };
+    const state = { ...s, site: { ...s.site, visitorText: { en, 'en-GB': { entryPrevious: '\u200b' } } } };
+    const collection = { ...c, settings: { ...c.settings, language: 'en-GB' } };
+    const read = { state, collection, entry: c.entries.en_winter, neighbours: { prev: c.entries.en_spring } };
+    expect(entryFieldValue(read, 'prevEntry.label')).toBe('Earlier Spring open studio');
+    en.entryPrevious = 'Before';
+    expect(entryFieldValue(read, 'prevEntry.label')).toBe('Before Spring open studio');
+  });
+
   it.each(['foundation', 'foundation-alt'])('names the links to the posts beside one, in a named nav (%s)', (theme) => {
     const { s, article, prev, next } = between(theme);
     expect(s.site.themeId).toBe(theme);
@@ -616,6 +633,32 @@ describe('a custom picture field', () => {
 });
 
 describe('binding a layout to entry fields', () => {
+  it('shares literals only when reading a template and keeps the binding and visibility edits local to each post', () => {
+    const added = applyOperations(blog(), [{ type: 'node.insert', owner: POSTS, parentId: null, componentId: 'cta.banner' }]);
+    const s = structuredClone(added.state);
+    const c = s.collections.posts;
+    const body = bound(s, 'body').id;
+    const id = added.results[0].nodeId as string;
+    const placed = template(s).nodes[id] as InstanceNode;
+    placed.props = { heading: { $entry: 'title' }, literal: ['A'] };
+    placed.variants = { size: { $entry: 'title' } };
+    placed.slots = { content: [body, 'absent'] };
+    const before = structuredClone(s);
+    for (const entry of [c.entries.en_winter, c.entries.en_spring]) {
+      const detached = materializeTemplate(s, c, entry, {});
+      const article = materializeTemplate(s, c, entry, {}, { readOnly: true });
+      expect(article).toEqual(detached);
+      expect((article.nodes[body] as TextNode).text).toBe(entry.body);
+      expect((detached.nodes[body] as TextNode).text).not.toBe(entry.body);
+      const extra = article.nodes[id] as InstanceNode;
+      expect(extra.props.literal).toBe(placed.props.literal);
+      expect(extra.props.heading).toBe(entry.title);
+      expect(extra.variants).toEqual({});
+      expect(extra.slots).toEqual({ content: [body] });
+      expect(s).toEqual(before);
+    }
+  });
+
   it('binds an element or a placed section to a field that fits, and refuses one that does not', () => {
     let s = blog();
     const excerpt = bound(s, 'excerpt');

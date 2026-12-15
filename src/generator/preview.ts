@@ -25,7 +25,7 @@ import { siteEntries } from '@shared/collections';
 import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { NEWSLETTER_RUNTIME_FILE, namesFormFields } from '@shared/form-contract';
 import { defaultProps, installComponent } from '@engine/install';
-import { isFrozenThrough } from '@engine/draft';
+import { isFrozenThrough } from '@shared/frozen';
 import { declaredState, stateValueFits } from '@engine/schema';
 import { normalizeProp } from '@engine/values';
 import { placementContent } from '@engine/tree';

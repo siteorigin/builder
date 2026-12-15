@@ -177,6 +177,7 @@ import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
 import { FONT_DISPLAYS, fontStacksIn, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { codeNeeds } from '@engine/definitions';
+import { ofFrozen } from '@shared/frozen';
 import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
 import { formDestinationLookup, formPlacing } from '@engine/form-destinations';
@@ -2362,9 +2363,14 @@ function renderedDefinitions(state: ProjectState): Set<string> {
   ]);
 }
 
+// Code can name any other component by its file. Keep the matches for each component we reach only
+// while the whole table is immutable and unchanged, including the file names of possible new targets.
+const codeImports = new WeakMap<ProjectState['components'], Map<string, string[]>>();
+
 /** The definitions `trees` render: those placed in them, those their designs place, and the code components their code imports. */
 export function definitionsRenderedBy(state: ProjectState, trees: readonly NodeTree[]): Set<string> {
   const out = new Set<string>();
+  const imports = ofFrozen(codeImports, state.components, () => new Map<string, string[]>());
   const queue = trees.flatMap((t) => Object.values(t.nodes).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])));
   while (queue.length) {
     const id = queue.pop()!;
@@ -2372,7 +2378,15 @@ export function definitionsRenderedBy(state: ProjectState, trees: readonly NodeT
     if (!def || out.has(id)) continue;
     out.add(id);
     if (def.tree) for (const n of Object.values(def.tree.nodes)) if (n.kind === 'instance') queue.push(n.definitionId);
-    if (def.kind === 'code') for (const other of Object.values(state.components)) if (codeNeeds(state, def, other.id)) queue.push(other.id);
+    if (def.kind === 'code') {
+      let needs = imports.get(id);
+      if (!needs) {
+        needs = [];
+        for (const other of Object.values(state.components)) if (codeNeeds(state, def, other.id)) needs.push(other.id);
+        imports.set(id, needs);
+      }
+      for (const other of needs) queue.push(other);
+    }
   }
   return out;
 }

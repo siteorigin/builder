@@ -6,7 +6,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { FAMILY_KEYWORDS, projectFontFamilies, projectFontStack } from '@shared/fonts';
-import { isFrozenThrough } from '@engine/draft';
+import { isFrozenThrough } from '@shared/frozen';
 import { listThemes, siteTheme } from './index';
 import type { PackFont } from './pack';
 

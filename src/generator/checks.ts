@@ -619,10 +619,13 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
   const gatesIn = new Map<string, ReturnType<typeof optionalTabGates>>();
   const gatesOf = (def: ComponentDefinition) =>
     gatesIn.get(def.id) ?? gatesIn.set(def.id, optionalTabGates(state, def, keptMemo)).get(def.id)!;
-  const walk = (frame: Frame, id: string, path: Set<string>) => {
+  // The walk is synchronous. Keep just the current chain, so a deeply nested page does not
+  // copy all of its ancestors for each child. Siblings and repeated rows can visit a node anew.
+  const active = new Set<string>();
+  const walk = (frame: Frame, id: string) => {
     const n = frame.tree.nodes[id];
     const key = `${frame.n}:${id}`;
-    if (!n || path.has(key)) return;
+    if (!n || active.has(key)) return;
     const kept = !!frame.kept?.has(id);
     // A page's own nodes always render, but for what a row of one of its lists decides (Visit.loops).
     const shows =
@@ -638,7 +641,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (!shows && !frame.scope.keptHidden) frame = { ...frame, scope: { ...frame.scope, keptHidden: true } };
     if (frame.def && !frame.scope.unrowed && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
-    const inner = new Set(path).add(key);
+    active.add(key);
     const reportId = frame.reportId ?? n.id;
     const page = !frame.def;
     if (page) visit.enter?.(n);
@@ -658,7 +661,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         if (n.rich && visit.id) for (const id of headingIds(evaluate(n.text, frame.scope))) visit.id(id, reportId);
         break;
       case 'element':
-        for (const c of n.children) walk(frame, c, inner);
+        for (const c of n.children) walk(frame, c);
         break;
       case 'repeat': {
         if (!frame.def) {
@@ -667,13 +670,12 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           const rows = visit.loops?.get(n.id);
           const repeats = (frame.scope.repeats ?? 0) + 1;
           if (!rows && visit.loopsOnce)
-            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats, unrowed: true } }, c, inner);
+            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats, unrowed: true } }, c);
           for (const item of rows?.rows ?? [])
             for (const c of n.children)
               walk(
                 { ...frame, origin: undefined, scope: { ...frame.scope, item, fields: rows!.schema.fields, repeats, computed: true } },
-                c,
-                inner
+                c
               );
           break;
         }
@@ -691,7 +693,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           const listName = isBinding(n.list) && '$prop' in n.list ? n.list.$prop : undefined;
           const computed = (schema?.type === 'list' && !!schema.feed) || (!!listName && !!frame.scope.fedLists?.has(listName)) || undefined;
           for (const c of n.children)
-            walk({ ...frame, scope: { ...frame.scope, item, fields, list, repeats, occurrence, path, computed } }, c, inner);
+            walk({ ...frame, scope: { ...frame.scope, item, fields, list, repeats, occurrence, path, computed } }, c);
         }
         break;
       }
@@ -699,7 +701,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const from = frame.slots;
         // Left empty by the placement, the slot shows the design's own fallback for it, as part of the design.
         if (suppliesNothing(from, n.slot)) {
-          for (const c of slotFallback(n)) walk(frame, c, inner);
+          for (const c of slotFallback(n)) walk(frame, c);
           break;
         }
         if (!from) break;
@@ -740,7 +742,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             ...(codeSlot ? { codeSlot } : {})
           }
         };
-        for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c, inner);
+        for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c);
         break;
       }
       case 'instance': {
@@ -811,7 +813,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             n: ++frames,
             defs: new Set(frame.defs).add(def.id)
           };
-          for (const r of def.tree.rootIds) walk(child, r, inner);
+          for (const r of def.tree.rootIds) walk(child, r);
         } else {
           visit.code?.(
             def,
@@ -845,7 +847,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
                 }
               : frame;
           for (const slot of Object.keys(n.slots ?? {}))
-            for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c, inner);
+            for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c);
         }
         break;
       }
@@ -858,9 +860,10 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (ownId && n.kind !== 'instance' && n.kind !== 'repeat' && n.kind !== 'slot') visit.id?.(ownId, reportId);
     visit.done?.(n, frame.scope, reportId);
     if (page) visit.leave?.(n);
+    active.delete(key);
   };
   const top: Frame = { tree, scope: { props: {} }, n: 0, defs: new Set() };
-  for (const r of visit.roots ?? tree.rootIds) walk(top, r, new Set());
+  for (const r of visit.roots ?? tree.rootIds) walk(top, r);
 }
 
 /** A question and its answer, as an FAQ on a page shows them. */
@@ -6576,6 +6579,7 @@ export function planSectionPick(
  */
 export function entryArticle(state: ProjectState, collection: Collection, entry: EntryDoc, opts: { body?: boolean } = {}): NodeTree {
   const tree = materializeTemplate(state, collection, entry, entryNeighbours(state, collection.settings.id, entry.id), {
+    readOnly: true,
     body: opts.body === true
   });
   entryTrees.set(tree, { collectionId: collection.settings.id, entryId: entry.id });

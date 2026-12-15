@@ -1783,23 +1783,38 @@ export function builtInVisitorText(language: string): VisitorText {
   return built ? BUILT_IN[built] : EN;
 }
 
-/** The author's wording for one language, read defensively: site.json may have been edited by hand. */
-function ownFor(site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<Record<VisitorTextKey, unknown>> {
+/** The author's dictionaries in the order they are read. site.json may have been edited by hand. */
+function ownFor(site: Pick<SiteDoc, 'visitorText'>, language: string): Record<string, string>[] {
   const all = site.visitorText;
-  if (!all || typeof all !== 'object' || Array.isArray(all)) return {};
-  // Kept under the lower-case code. Keys written by hand in other cases count too, after it and in a fixed order:
-  // each piece comes from the first of them that says something.
-  const keys = Object.keys(all)
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return [];
+  // The lower-case code first, then keys written by hand in other cases in a fixed order.
+  return Object.keys(all)
     .filter((k) => visitorTextLanguage(k) === language)
-    .sort((a, b) => (a === language ? -1 : b === language ? 1 : a < b ? -1 : a > b ? 1 : 0));
-  const out: Partial<Record<VisitorTextKey, unknown>> = {};
-  for (const k of keys) {
-    const own = all[k];
-    if (!own || typeof own !== 'object' || Array.isArray(own)) continue;
-    for (const piece of VISITOR_TEXT_KEYS)
-      if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece], piece) && ownVisitorText(own[piece], piece)) out[piece] = own[piece];
+    .sort((a, b) => (a === language ? -1 : b === language ? 1 : a < b ? -1 : a > b ? 1 : 0))
+    .map((k) => all[k])
+    .filter((own) => own && typeof own === 'object' && !Array.isArray(own));
+}
+
+function withPrimary(site: Pick<SiteDoc, 'visitorText'>, code: string): Record<string, string>[] {
+  const primary = code.split('-')[0];
+  const own = ownFor(site, code);
+  if (primary !== code) own.push(...ownFor(site, primary));
+  return own;
+}
+
+function firstWording(dictionaries: Record<string, string>[], key: VisitorTextKey): string {
+  for (const own of dictionaries) {
+    if (!Object.hasOwn(own, key)) continue;
+    const text = ownVisitorText(own[key], key);
+    if (text) return text;
   }
-  return out;
+  return '';
+}
+
+/** The same fallback as visitorTextFor for a single piece, e.g. a link label on every post. */
+export function visitorTextPiece(site: Pick<SiteDoc, 'visitorText'>, language: string, key: VisitorTextKey): string {
+  const code = visitorTextLanguage(language);
+  return firstWording(withPrimary(site, code), key) || builtInVisitorText(code)[key];
 }
 
 /** The author's wording for one language as the site uses it: each piece that says something, within the limit. */
@@ -1807,7 +1822,7 @@ export function ownVisitorTextFor(site: Pick<SiteDoc, 'visitorText'>, language: 
   const own = ownFor(site, visitorTextLanguage(language));
   const out: Partial<Record<VisitorTextKey, string>> = {};
   for (const key of VISITOR_TEXT_KEYS) {
-    const text = ownVisitorText(own[key], key);
+    const text = firstWording(own, key);
     if (text) out[key] = text;
   }
   return out;
@@ -1832,15 +1847,13 @@ export function resolveVisitorText(
   language: string
 ): { words: VisitorText; english: VisitorTextKey[] } {
   const code = visitorTextLanguage(language);
-  const primary = code.split('-')[0];
-  const exact = ownFor(site, code);
-  const general = primary === code ? {} : ownFor(site, primary);
+  const dictionaries = withPrimary(site, code);
   const builtIn = builtInVisitorText(code);
   const fallsBackToEnglish = !builtInLanguage(code);
   const words = {} as VisitorText;
   const english: VisitorTextKey[] = [];
   for (const key of VISITOR_TEXT_KEYS) {
-    const own = ownVisitorText(exact[key], key) || ownVisitorText(general[key], key);
+    const own = firstWording(dictionaries, key);
     words[key] = own || builtIn[key];
     if (!own && fallsBackToEnglish) english.push(key);
   }

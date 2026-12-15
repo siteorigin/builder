@@ -27,7 +27,7 @@ import {
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
 import { guestEditProblem, guestStepProblem, reroutedForm } from '@engine/guest-edits';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { narrower, type GuestRole } from '@shared/live/limits';
 import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
 import type { LiveHistoryStep } from '@shared/live/capabilities';

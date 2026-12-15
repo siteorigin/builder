@@ -21,7 +21,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PaintNode } from '@shared/section-paint';
 import { definitionHash } from '@shared/definition-hash';
 import { orderlessJson as orderless } from '@shared/orderless-json';
-import { ofFrozen } from './draft';
+import { ofFrozen } from '@shared/frozen';
 import { findTheme, keptReleases, packsGeneration, type ThemePack } from '@catalogue/index';
 
 /**

@@ -17,7 +17,7 @@ import { reusedNote } from '../../src/renderer/src/panels/preset-reused';
 import { presetIsEmpty, readPresetStyles, readSavedStyle, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
 import { packsGeneration } from '@catalogue/index';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { createMirror } from '../../src/renderer/src/lib/project-worker/mirror';
 import type { FromWorker, Stamp, ToWorker } from '../../src/renderer/src/lib/project-worker/protocol';
 import { reviewStylePreset } from '../../src/renderer/src/lib/project-worker/queries/style-preset';

@@ -428,11 +428,14 @@ describe('the generated wording', () => {
     ];
     // The cart's and the storefront's words go only to a site that sells from a Shopify store, which this one does not.
     // Nor do the words of a form's Turnstile check, to a site without one, or an embedded widget's waiting note (#5511).
-    const all = (drop: string[], banner = false) =>
+    // Comments have their own visitor text when an entry shows them (#5779).
+    const comments = ['commentsTitle', 'commentsLoad', 'commentsFrom', 'commentsConsent'];
+    const all = (drop: string[], banner = false, withComments = false) =>
       VISITOR_TEXT_KEYS.filter(
         (k) =>
           !drop.includes(k) &&
           (banner || !consent.includes(k)) &&
+          (withComments || !comments.includes(k)) &&
           !purposes.includes(k) &&
           !/^(cart|store|formCheck)/.test(k) &&
           k !== 'embedConsent'
@@ -453,6 +456,17 @@ describe('the generated wording', () => {
       integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } }
     });
     expect(english(asking)).toEqual({ sv: all(['menu'], true), ur: all([], true) });
+    const discussing = apply(
+      asking,
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_note', title: 'Note', draft: false },
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        comments: { provider: 'cusdis', enabled: true, clickToLoad: true, settings: { appId: '0f2b9a4e-5c1d-4e8a-9b37-6d1f2a3c4b5e' } }
+      }
+    );
+    expect(english(discussing)).toEqual({ sv: all(['menu'], true, true), ur: all([], true, true) });
     s = apply(s, { type: 'site.update', languageSelector: false });
     expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
     // Languages with wording of their own say none of it in English, and the export carries their words.

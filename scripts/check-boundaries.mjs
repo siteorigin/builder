@@ -105,7 +105,6 @@ export const ALLOWED = [
   'src/shared/model.ts -> src/generator/entry-template.ts',
   'src/shared/outline.ts -> src/generator/checks.ts',
   'src/shared/outline.ts -> src/generator/shipped-outlines.ts',
-  'src/shared/project-feed.ts -> src/engine/draft.ts',
   'src/shared/remote-snapshot.ts -> src/catalogue/index.ts',
   'src/shared/remote-snapshot.ts -> src/engine/shipped-copy.ts',
   'src/shared/section-heading.ts -> src/generator/checks.ts',

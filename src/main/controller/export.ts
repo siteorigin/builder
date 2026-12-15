@@ -60,7 +60,7 @@ import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generat
 import { siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
 import { isDraftPage } from '@engine/published-state';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { publishedState } from '@engine/published-state';
 import {
   changedParts,

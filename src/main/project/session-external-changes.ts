@@ -8,7 +8,7 @@ import { PUBLISHED_FILE } from '@shared/published';
 import { projectDisplayName } from '@shared/project-name';
 import { EXTERNAL_SOURCE_REFUSED, type CloudCopy } from '@shared/api';
 import { choicesLost } from '@shared/variants';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
 import { checkSvelteSource, controlsKey, newControlProblems } from '../codecheck-offload';

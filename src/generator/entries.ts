@@ -46,7 +46,10 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const file = entryFile(route);
   const here = { collectionId, entryId };
   const neighbours = entryNeighbours(state, collectionId, entryId);
-  const { tree, loops } = prepareLoops(state, materializeTemplate(state, collection, entry, neighbours), { state, entry: here });
+  const { tree, loops } = prepareLoops(state, materializeTemplate(state, collection, entry, neighbours, { readOnly: true }), {
+    state,
+    entry: here
+  });
   const ctx: EmitCtx = {
     state,
     file,

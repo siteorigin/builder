@@ -52,7 +52,7 @@ import { RECORD_CARD_FACTS, chosenCardFields, isFactField, termNamed } from '@sh
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { collectionKind } from '@shared/collections';
 import { collectionDirection, collectionLanguage } from '@shared/languages';
-import { visitorTextFor } from '@shared/visitor-text';
+import { visitorTextPiece } from '@shared/visitor-text';
 import { allTrees, childLists, displayName, fail, getNode } from './tree';
 import { newId } from '@shared/ids';
 import {
@@ -1013,7 +1013,7 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
         kind: 'link',
         name: 'Read more',
         link: { $item: 'entryLink' },
-        label: visitorTextFor(state.site, collectionLanguage(state, collection.settings)).archiveReadMore,
+        label: visitorTextPiece(state.site, collectionLanguage(state, collection.settings), 'archiveReadMore'),
         appearance: 'link'
       })
     );

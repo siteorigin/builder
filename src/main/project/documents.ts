@@ -33,7 +33,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { FolderPass, inBatches, passPerTurn, readIfExists, safeJoinLooking, toJson } from './fsutil';
 import { perf } from '../perf';
-import { isFrozenThrough } from '@engine/draft';
+import { isFrozenThrough } from '@shared/frozen';
 import { settleOldUrls } from '@engine/old-urls';
 import { sameValue } from '@shared/same';
 import { canonicalJson } from '@shared/starter-parts';
