@@ -24,7 +24,7 @@ import {
 } from '@agent/help-tools';
 import { serializeResult, stamp, type ToolOutcome } from '@agent/result';
 import type { CanonicalItem } from '@agent/types';
-import { HELP_SOURCE_REF_MAX, helpSource, type HelpSource } from '@shared/help-docs/ref';
+import { HELP_SOURCE_REF_MAX, HELP_SOURCES_MAX, helpSource, storedHelpSources, type HelpSource } from '@shared/help-docs/ref';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import type { HelpReadResult, HelpSearchHit } from '@shared/help-docs/types';
@@ -331,6 +331,24 @@ describe('the sources an answer cites', () => {
     expect(helpSource('a'.repeat(HELP_SOURCE_REF_MAX))).not.toBeNull();
     for (const bad of ['', 'https://example.com', `help:${EXISTING}`, 'a'.repeat(HELP_SOURCE_REF_MAX + 1)])
       expect(helpSource(bad)).toBeNull();
+  });
+
+  it('are read back from a stored answer as references alone, each once and no more than an answer cites (#5815)', () => {
+    expect(storedHelpSources([{ ref: EXISTING }])).toEqual([{ ref: EXISTING }]);
+    // Fresh objects, with nothing else a file put beside the reference.
+    const kept = storedHelpSources([{ ref: EXISTING, label: 'Open anything', href: 'https://example.com' }]);
+    expect(kept).toEqual([{ ref: EXISTING }]);
+    expect(Object.keys(kept[0])).toEqual(['ref']);
+    for (const raw of [undefined, null, 'importing.wordpress', { ref: EXISTING }, 7, [null, 1, 'x', [], [{ ref: EXISTING }]]])
+      expect(storedHelpSources(raw)).toEqual([]);
+    const forged = ['', 'javascript:alert(1)', `help:${EXISTING}`, 'https://example.com', 'Importing.WordPress', 'a#b#c', 'a'.repeat(201)];
+    expect(storedHelpSources(forged.map((ref) => ({ ref })))).toEqual([]);
+    expect(storedHelpSources([{ ref: EXISTING }, { ref: EXISTING }, { ref: 'importing.wordpress' }])).toEqual([
+      { ref: EXISTING },
+      { ref: 'importing.wordpress' }
+    ]);
+    const many = Array.from({ length: 50 }, (_, i) => ({ ref: `guide.page#part-${i}` }));
+    expect(storedHelpSources(many)).toEqual(many.slice(0, HELP_SOURCES_MAX));
   });
 });
 

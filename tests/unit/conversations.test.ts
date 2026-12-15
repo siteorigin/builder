@@ -508,6 +508,39 @@ describe('managing conversations (#235)', () => {
     expect(Date.parse(list[0].updatedAt)).toBeGreaterThan(Date.parse('2026-11-24T00:00:00.000Z'));
   });
 
+  it('reads back only valid, bounded Help sources from a stored answer, and a fork keeps them (#5815)', async () => {
+    const env = await setup();
+    const c = thread('c_helpsrc', [['How do I import my old site from WordPress?', '2026-11-20T09:00:00.000Z']]);
+    const answer = c.messages[1];
+    answer.result!.helpSources = [
+      { ref: 'importing.wordpress#existing-project' },
+      { ref: 'importing.wordpress#existing-project' },
+      { ref: 'javascript:alert(1)' },
+      { ref: 'help:importing.wordpress' },
+      'importing.wordpress',
+      { ref: 'x'.repeat(300) },
+      { ref: 'history.versions#saved-versions', label: 'Open anything' },
+      { ref: 'importing.wordpress' },
+      { ref: 'editing.first-edits' }
+    ] as never;
+    const other = thread('c_helpbad', [['What is Studio?', '2026-11-21T09:00:00.000Z']]);
+    other.messages[1].result!.helpSources = { ref: 'importing.wordpress' } as never;
+    env.write(c);
+    env.write(other);
+    const opened = await env.orch.openConversation('c_helpsrc');
+    const cited = [
+      { ref: 'importing.wordpress#existing-project' },
+      { ref: 'history.versions#saved-versions' },
+      { ref: 'importing.wordpress' }
+    ];
+    expect(opened.messages[1].result?.helpSources).toEqual(cited);
+    const fork = await env.orch.forkConversation('c_helpsrc', { throughMessageId: answer.id });
+    expect(fork.messages.at(-1)?.result?.helpSources).toEqual(cited);
+    expect(env.stored(fork.id).messages.at(-1)?.result?.helpSources).toEqual(cited);
+    const bad = await env.orch.openConversation('c_helpbad');
+    expect(bad.messages[1].result).not.toHaveProperty('helpSources');
+  });
+
   it('names a new conversation by its first request, cut at a word', async () => {
     const env = await setup();
     const id = await env.ask('Write a homepage design brief for a ceramics studio that sells online and runs weekend workshops');

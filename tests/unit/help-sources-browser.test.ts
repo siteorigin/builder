@@ -1,0 +1,371 @@
+/**
+ * The Studio Help an answer was given from (#5815), under the answer, in a real browser with the editor's stylesheets,
+ * the app's own section reader behind a stand-in bridge and the Help reader beside it, under React's StrictMode: each
+ * cited section still in Help is a row that opens Help at its heading (by mouse or keyboard), focus coming back to the
+ * row as Help closes; the place a section can take the person is offered once per answer and only where it belongs,
+ * with the same checks Help's own button makes; a reference that is forged, malformed or no longer in Help shows
+ * nothing; the row's words are the editor's language's; an answer no longer on screen opens nothing; and a link the
+ * answer's own words make to Help goes nowhere. Showing and following a source only ever reads Help.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://help-sources.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = `
+import ${src('renderer/src/styles/index.css')};
+import ${src('renderer/src/panels/Chat.css')};
+import { createElement as h, Fragment, StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { readHelpSection } from ${src('shared/help-docs/reader')};
+import { HelpReader } from ${src('renderer/src/components/StudioHelp')};
+import { HelpSources } from ${src('renderer/src/components/HelpSources')};
+import { Md } from ${src('renderer/src/panels/chat/Markdown')};
+import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};
+import { followEditorLocale, setEditorLocale, useI18n } from ${src('renderer/src/lib/i18n')};
+import { useStore } from ${src('renderer/src/store')};
+
+const section = (ref, heading, markdown, destinations = []) => ({ ref, anchor: ref.split('#')[1] ?? null, heading, markdown, text: markdown, destinations });
+const filler = Array.from({ length: 30 }, (_, i) => 'Paragraph ' + (i + 1) + '.').join('\\n\\n');
+const content = { locales: [
+  { locale: 'en', articles: [
+    { id: 'importing.wordpress', title: 'Import a WordPress site', summary: 'From WordPress.', sections: [
+      section('importing.wordpress', 'Import a WordPress site', 'Studio reads a file.\\n\\n' + filler),
+      section('importing.wordpress#new-project', 'Start a new project from WordPress', 'Choose WordPress site.\\n\\n' + filler, ['welcome.wordpress']),
+      section('importing.wordpress#existing-project', 'Import into this project', 'Choose Import.\\n\\n' + filler, ['import.wordpress']),
+      section('importing.wordpress#file-types', 'Which file to choose', 'An export file.', ['import.wordpress', 'welcome.wordpress'])
+    ] },
+    { id: 'history.versions', title: 'Saved versions', summary: 'Versions.', sections: [
+      section('history.versions#saved-versions', 'Saved versions', 'Save one.', ['history.versions'])
+    ] }
+  ] },
+  { locale: 'ar', articles: [
+    { id: 'importing.wordpress', title: 'استيراد موقع WordPress', summary: '١', sections: [
+      section('importing.wordpress#existing-project', 'الاستيراد إلى هذا المشروع', 'اختر الاستيراد.\\n\\n' + filler)
+    ] }
+  ] }
+] };
+window.calls = [];
+answers['help.read'] = async (ref, locale) => {
+  const r = readHelpSection(content, ref, locale);
+  return r.status === 'ok' ? r : { status: 'unavailable', ref, reason: 'unknown' };
+};
+followEditorLocale();
+window.setLocale = setEditorLocale;
+window.store = () => useStore.getState();
+window.closeHelp = () => useStore.setState({ modal: null });
+window.guide = [];
+window.imports = [];
+window.still = true;
+window.text = 'Choose Import, then the file.';
+let shown = null;
+let render = () => {};
+/** Shows an answer citing \`sources\` on \`surface\` ('welcome' or 'project'), with the project as \`project\` says. */
+window.show = (sources, surface, project) => {
+  const here = surface === 'welcome'
+    ? { surface, openWelcomeGuide: (platform, opener) => {
+        window.guide.push([platform, opener?.textContent ?? null]);
+        useStore.setState({ modal: null });
+        return true;
+      } }
+    : { surface };
+  useStore.setState({
+    snapshot: surface === 'project' ? { workspaceKey: 'w#1', ...project } : null,
+    remote: { phase: (project && project.phase) || 'idle' },
+    ...(project && project.store ? project.store : {})
+  });
+  shown = { sources, here, key: Math.random() };
+  render();
+};
+function Answer() {
+  const [, set] = useState(0);
+  render = () => set((n) => n + 1);
+  return h('div', { className: 'msg-ai', id: 'answer' },
+    h('div', { className: 'text' }, h(Md, { text: window.text })),
+    shown && h(HelpSources, { key: shown.key, sources: shown.sources, here: shown.here, still: () => window.still }));
+}
+function App() {
+  useI18n('app');
+  const modal = useStore((s) => s.modal);
+  return h(Fragment, null, h(Answer), modal?.kind === 'help' && h(HelpReader, { start: modal.ref, here: shown?.here }), h(ConfirmHost));
+}
+createRoot(document.getElementById('root')).render(h(StrictMode, null, h(App)));
+window.ready = true;
+`;
+
+/** Import's own way in, standing in for lib/actions: records what it was asked and opens in place of nothing. */
+const ACTIONS = `
+import { useStore } from ${src('renderer/src/store')};
+export async function importIntoSite(platform, handoff) {
+  const still = handoff.still();
+  window.imports.push([platform, handoff.opener?.textContent ?? null, handoff.replacing, still]);
+  if (still) useStore.setState({ modal: { kind: 'import', platform, opener: handoff.opener } });
+  return still ? 'opened' : 'gone';
+}
+`;
+
+const BRIDGE = `
+  const answers = {};
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') return () => {};
+      (window.calls ||= []).push([path, ...args]);
+      return Promise.resolve(answers[path] ? answers[path](...args) : undefined);
+    }
+  });
+  window.answers = answers;
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<Map<string, string | Uint8Array>> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'help-sources',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id === './actions' && importer?.endsWith('help-destinations.ts') ? '\0actions' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0actions' ? ACTIONS : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      modulePreload: false,
+      cssCodeSplit: false,
+      rolldownOptions: {
+        input: '\0entry',
+        output: {
+          format: 'es',
+          entryFileNames: 'app.js',
+          assetFileNames: 'assets/[name][extname]',
+          chunkFileNames: 'chunks/[name]-[hash].js'
+        }
+      }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = new Map<string, string | Uint8Array>();
+  for (const o of (Array.isArray(out) ? out[0] : out).output) files.set(o.fileName, o.type === 'chunk' ? o.code : o.source);
+  return files;
+}
+
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+const EXISTING = 'importing.wordpress#existing-project';
+const NEW = 'importing.wordpress#new-project';
+const FILES = 'importing.wordpress#file-types';
+
+describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let files: Map<string, string | Uint8Array>;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [files, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(async () => {
+    errors = [];
+    context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const sheets = [...files.keys()].filter((f) => f.endsWith('.css'));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname.slice(1);
+      if (!path)
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body: `<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8">${sheets.map((s) => `<link rel="stylesheet" href="/${s}">`).join('')}<body><div id="root" style="width: 360px"></div><script>${BRIDGE}</script><script type="module" src="/app.js"></script>`
+        });
+      const body = files.get(path);
+      return body === undefined
+        ? route.fulfill({ status: 404 })
+        : route.fulfill({ contentType: TYPES[path.split('.').pop()!] ?? 'application/octet-stream', body: Buffer.from(body) });
+    });
+    await page.goto(`${SITE}/`);
+    await page.waitForFunction('window.ready === true');
+  });
+  afterEach(async () => {
+    // Showing and following a source only ever reads Help: no search, no model, nothing else of the app's.
+    let asked: string[][];
+    try {
+      asked = await page.evaluate<string[][]>('window.calls');
+    } finally {
+      await context.close();
+    }
+    expect(asked.map(([path]) => path).filter((p) => !/^(help\.read|project\.draftCopies)$/.test(p))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  const show = (sources: unknown, surface: 'welcome' | 'project', project?: Record<string, unknown>) =>
+    page.evaluate(([s, w, p]) => (window as unknown as { show: (...a: unknown[]) => void }).show(s, w, p), [sources, surface, project] as const);
+  const sources = () => page.getByRole('list', { name: 'From Studio Help' });
+  /** Each row's words, as it says them. */
+  const rows = () => sources().locator('.help-source-link').allInnerTexts();
+  const row = (heading: string) => sources().getByRole('button', { name: new RegExp(`^${heading}`) });
+  const help = () => page.getByRole('dialog', { name: 'Studio Help' });
+  const focused = () =>
+    page.evaluate<string>(
+      '((e) => { if (!e) return ""; const c = e.cloneNode(true); c.querySelectorAll("[aria-hidden=true]").forEach((x) => x.remove()); return (/^H[1-6]$/.test(e.tagName) ? "# " : "") + c.textContent; })(document.activeElement)'
+    );
+  const reads = () => page.evaluate<string[]>(`window.calls.filter((c) => c[0] === 'help.read').map((c) => c[1])`);
+
+  it('in a project, lists each cited section still in Help once, with the place it can take the person offered once', async () => {
+    await show(
+      [
+        { ref: EXISTING },
+        { ref: 'javascript:alert(1)' },
+        { ref: EXISTING },
+        { ref: FILES, label: 'Open anything' },
+        { ref: 'importing.wordpress#gone' },
+        { ref: 'history.versions#saved-versions' }
+      ],
+      'project',
+      {}
+    );
+    await sources().waitFor();
+    expect(await rows()).toEqual([
+      'Import into this project\nRead in Studio Help',
+      'Which file to choose\nRead in Studio Help'
+    ]);
+    // Only the first three references an answer may cite are read, each once; a forged one is never asked for.
+    expect((await reads()).sort()).toEqual([EXISTING, FILES, 'importing.wordpress#gone'].sort());
+    // Both sections lead to Import: one button, under the first; Welcome's guide is never offered in a project.
+    expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(1);
+    expect(await sources().locator('li').first().getByRole('button', { name: 'Open WordPress import' }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Show the WordPress import guide' }).count()).toBe(0);
+    expect(await page.locator('#answer').innerText()).not.toContain('import.wordpress');
+    expect(await page.locator('#answer').innerText()).not.toContain('Open anything');
+  });
+
+  it('shows nothing for references that are all forged, malformed or gone', async () => {
+    await show([{ ref: 'importing.wordpress#gone' }, { ref: 'help:importing.wordpress' }, 'importing.wordpress', { ref: 'x'.repeat(300) }], 'project', {});
+    await expect.poll(reads).toEqual(['importing.wordpress#gone']);
+    await page.waitForTimeout(100);
+    expect(await sources().count()).toBe(0);
+    expect(await page.locator('#answer [data-help-action]').count()).toBe(0);
+  });
+
+  it('opens Help at the cited heading by keyboard, and focus comes back to the row as Help closes', async () => {
+    await show([{ ref: FILES }], 'project', {});
+    await row('Which file to choose').focus();
+    await page.keyboard.press('Enter');
+    await help().waitFor();
+    await expect.poll(focused).toBe('# Which file to choose');
+    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: unknown } }).store().modal)).toEqual({
+      kind: 'help',
+      ref: FILES
+    });
+    await page.keyboard.press('Escape');
+    await help().waitFor({ state: 'detached' });
+    await expect.poll(focused).toBe('Which file to chooseRead in Studio Help');
+    // The row is still where it was, with the answer's words above it.
+    expect(await page.locator('#answer .text').innerText()).toBe('Choose Import, then the file.');
+  });
+
+  it('opens Import at WordPress from the answer, in place of no dialog, and only while the answer is on screen', async () => {
+    await show([{ ref: EXISTING }], 'project', {});
+    await page.evaluate(() => ((window as unknown as { still: boolean }).still = false));
+    await row('Import into this project').click();
+    await page.getByRole('button', { name: 'Open WordPress import' }).click();
+    await page.waitForTimeout(100);
+    expect(await help().count()).toBe(0);
+    expect(await page.evaluate('window.imports')).toEqual([]);
+
+    await page.evaluate(() => ((window as unknown as { still: boolean }).still = true));
+    await page.getByRole('button', { name: 'Open WordPress import' }).click();
+    await expect.poll(() => page.evaluate('window.imports')).toEqual([['wordpress', 'Open WordPress import', null, true]]);
+    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: { kind: string } } }).store().modal.kind)).toBe('import');
+  });
+
+  it('keeps a source readable where its action can’t be followed, and says why in words for an answer', async () => {
+    await show([{ ref: EXISTING }, { ref: 'history.versions#saved-versions' }], 'project', { readOnly: { reason: 'Read only.' } });
+    await sources().waitFor();
+    expect(await rows()).toEqual(['Import into this project\nRead in Studio Help', 'Saved versions\nRead in Studio Help']);
+    await expect.poll(() => sources().innerText()).toContain('This project is open read-only, so nothing can be imported into it.');
+    expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
+    // Its saved versions can still be looked at.
+    expect(await page.getByRole('button', { name: 'Open Saved versions' }).count()).toBe(1);
+    await row('Import into this project').click();
+    await expect.poll(focused).toBe('# Import into this project');
+    await page.evaluate('window.closeHelp()');
+
+    await show([{ ref: EXISTING }], 'project', { phase: 'connected' });
+    await expect.poll(() => sources().innerText()).toContain('This is done on the computer that hosts this live session.');
+    expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
+
+    // An import already under way is said under the button as it is pressed, with nothing to close first.
+    await show([{ ref: EXISTING }], 'project', { store: { postRead: { opening: 'w#1' } } });
+    await page.getByRole('button', { name: 'Open WordPress import' }).click();
+    await expect
+      .poll(() => sources().innerText())
+      .toContain('Another import is under way in this project. Try again once it has finished.');
+    expect(await sources().innerText()).not.toContain('Close Help');
+    expect(await page.evaluate('window.imports')).toEqual([]);
+  });
+
+  it('on Welcome, offers the guide to importing from WordPress and never the editor’s Import', async () => {
+    await show([{ ref: NEW }, { ref: EXISTING }, { ref: FILES }], 'welcome');
+    await sources().waitFor();
+    expect(await rows()).toEqual([
+      'Start a new project from WordPress\nRead in Studio Help',
+      'Import into this project\nRead in Studio Help',
+      'Which file to choose\nRead in Studio Help'
+    ]);
+    expect(await page.getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
+    const guide = page.getByRole('button', { name: 'Show the WordPress import guide' });
+    expect(await guide.count()).toBe(1);
+    await guide.click();
+    await expect.poll(() => page.evaluate('window.guide')).toEqual([['wordpress', 'Show the WordPress import guide']]);
+  });
+
+  it('says its words in the editor’s language, and marks a heading not yet translated as English', async () => {
+    await page.evaluate(`window.setLocale('ar')`);
+    await show([{ ref: EXISTING }, { ref: FILES }], 'project', {});
+    const list = page.getByRole('list', { name: 'من مساعدة Studio' });
+    await list.waitFor();
+    expect(await list.locator('.location-path').allInnerTexts()).toEqual(['الاستيراد إلى هذا المشروع', 'Which file to choose']);
+    expect(await list.locator('.location-path').evaluateAll((els) => els.map((e) => [e.getAttribute('lang'), e.getAttribute('dir')]))).toEqual([
+      [null, null],
+      ['en', 'ltr']
+    ]);
+    expect(await list.locator('.location-where').first().innerText()).toBe('اقرأ في مساعدة Studio');
+    expect(await list.getByRole('button', { name: 'فتح استيراد WordPress' }).count()).toBe(1);
+    await expect.poll(reads).toContain(EXISTING);
+    // Read in the editor's language.
+    expect(await page.evaluate<string[]>(`window.calls.filter((c) => c[0] === 'help.read').map((c) => c[2])`)).toContain('ar');
+  });
+
+  it('never makes a link the answer’s own words write to Help into a way there', async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { text: string };
+      w.text = 'See [Import](help:importing.wordpress#existing-project) or [the guide](https://example.com/guide).';
+    });
+    await show([], 'project', {});
+    await page.locator('#answer .text').click({ position: { x: 4, y: 4 } });
+    await page.waitForTimeout(100);
+    expect(await help().count()).toBe(0);
+    expect(await page.locator('#answer .text a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual([
+      'https://example.com/guide'
+    ]);
+    expect(await sources().count()).toBe(0);
+  });
+});
