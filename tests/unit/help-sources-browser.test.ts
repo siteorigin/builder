@@ -234,7 +234,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
   });
 
   const show = (sources: unknown, surface: 'welcome' | 'project', project?: Record<string, unknown>) =>
-    page.evaluate(([s, w, p]) => (window as unknown as { show: (...a: unknown[]) => void }).show(s, w, p), [
+    page.evaluate(([s, w, p]) => (globalThis as unknown as { show: (...a: unknown[]) => void }).show(s, w, p), [
       sources,
       surface,
       project
@@ -302,7 +302,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await page.keyboard.press('Enter');
     await help().waitFor();
     await expect.poll(focused).toBe('# Which file to choose');
-    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: unknown } }).store().modal)).toEqual({
+    expect(await page.evaluate(() => (globalThis as unknown as { store: () => { modal: unknown } }).store().modal)).toEqual({
       kind: 'help',
       ref: FILES
     });
@@ -315,17 +315,17 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
 
   it('opens Import at WordPress from the answer, in place of no dialog, and only while the answer is on screen', async () => {
     await show([{ ref: EXISTING }], 'project', {});
-    await page.evaluate(() => ((window as unknown as { still: boolean }).still = false));
+    await page.evaluate(() => ((globalThis as unknown as { still: boolean }).still = false));
     await row('Import into this project').click();
     await page.getByRole('button', { name: 'Open WordPress import' }).click();
     await page.waitForTimeout(100);
     expect(await help().count()).toBe(0);
     expect(await page.evaluate('window.imports')).toEqual([]);
 
-    await page.evaluate(() => ((window as unknown as { still: boolean }).still = true));
+    await page.evaluate(() => ((globalThis as unknown as { still: boolean }).still = true));
     await page.getByRole('button', { name: 'Open WordPress import' }).click();
     await expect.poll(() => page.evaluate('window.imports')).toEqual([['wordpress', 'Open WordPress import', null, true]]);
-    expect(await page.evaluate(() => (window as unknown as { store: () => { modal: { kind: string } } }).store().modal.kind)).toBe(
+    expect(await page.evaluate(() => (globalThis as unknown as { store: () => { modal: { kind: string } } }).store().modal.kind)).toBe(
       'import'
     );
   });
@@ -368,8 +368,11 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const m = (window as unknown as { store: () => { modal: { kind: string; tab?: string; opener?: HTMLElement } | null } }).store()
-            .modal;
+          const m = (
+            globalThis as unknown as {
+              store: () => { modal: { kind: string; tab?: string; opener?: { textContent: string | null } } | null };
+            }
+          ).store().modal;
           return m && [m.kind, m.tab, m.opener?.textContent];
         })
       )
@@ -387,7 +390,7 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       result: { status, summary: 'Choose Import.', changes: [], validation: [], canUndo: false, helpSources: [{ ref: EXISTING }] }
     });
     const showMessage = (m: unknown, conversation: string, reverted = false) =>
-      page.evaluate(([x, c, r]) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, c, r), [
+      page.evaluate(([x, c, r]) => (globalThis as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, c, r), [
         m,
         conversation,
         reverted
@@ -427,13 +430,13 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
         helpSources: [{ ref: EXISTING }]
       }
     };
-    await page.evaluate((x) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
+    await page.evaluate((x) => (globalThis as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
     const action = page.getByRole('button', { name: 'Open WordPress import' });
     // A move to another conversation asked for, before it lands, is enough.
     for (const away of [{ conversation: { id: 'c_fork', messages: [m] } }, { aiOpen: false }, 'navigate']) {
       // Pressed while Import's way in waits (an entry saving), and the conversation switched or the chat hidden meanwhile.
       await page.evaluate(() => {
-        const w = window as unknown as { importGate: Promise<void> | null; openGate: () => void };
+        const w = globalThis as unknown as { importGate: Promise<void> | null; openGate: () => void };
         w.importGate = new Promise((go) => (w.openGate = go));
       });
       const waited = await page.evaluate<number>('window.waiting ?? 0');
@@ -441,19 +444,19 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
       // Under way: the switch lands while it waits.
       await expect.poll(() => page.evaluate<number>('window.waiting ?? 0')).toBe(waited + 1);
       await page.evaluate((s) => {
-        const w = window as unknown as { setStore: (s: unknown) => void; openGate: () => void };
+        const w = globalThis as unknown as { setStore: (s: unknown) => void; openGate: () => void };
         w.setStore(s);
         w.openGate();
       }, away);
       await expect.poll(() => page.evaluate('window.imports.length')).toBe(1);
       expect(await page.evaluate('window.imports[0][3]')).toBe(false);
-      expect(await page.evaluate(() => (window as unknown as { store: () => { modal: unknown } }).store().modal)).toBe(null);
+      expect(await page.evaluate(() => (globalThis as unknown as { store: () => { modal: unknown } }).store().modal)).toBe(null);
       await page.evaluate(() => {
-        const w = window as unknown as { imports: unknown[]; importGate: unknown };
+        const w = globalThis as unknown as { imports: unknown[]; importGate: unknown };
         w.imports = [];
         w.importGate = null;
       });
-      await page.evaluate((x) => (window as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
+      await page.evaluate((x) => (globalThis as unknown as { showMessage: (...a: unknown[]) => void }).showMessage(x, 'c_one'), m);
     }
     // Back as it was, it opens Import.
     await action.click();
@@ -482,7 +485,12 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
     await list.waitFor();
     expect(await list.locator('.location-path').allInnerTexts()).toEqual(['الاستيراد إلى هذا المشروع', 'Which file to choose']);
     expect(
-      await list.locator('.location-path').evaluateAll((els) => els.map((e) => [e.getAttribute('lang'), e.getAttribute('dir')]))
+      await list.locator('.location-path').evaluateAll((els) =>
+        els.map((e) => {
+          const el = e as unknown as { getAttribute(name: string): string | null };
+          return [el.getAttribute('lang'), el.getAttribute('dir')];
+        })
+      )
     ).toEqual([
       [null, null],
       ['en', 'ltr']
@@ -496,16 +504,15 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
 
   it('never makes a link the answer’s own words write to Help into a way there', async () => {
     await page.evaluate(() => {
-      const w = window as unknown as { text: string };
+      const w = globalThis as unknown as { text: string };
       w.text = 'See [Import](help:importing.wordpress#existing-project) or [the guide](https://example.com/guide).';
     });
     await show([], 'project', {});
     // A click on the words the link would have had.
-    const at = await page.evaluate(() => {
-      const root = document.querySelector('#answer .text')!;
-      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const at = await page.evaluate<{ x: number; y: number } | null>(`(() => {
+      const walk = document.createTreeWalker(document.querySelector('#answer .text'), NodeFilter.SHOW_TEXT);
       for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        const i = n.textContent!.indexOf('Import');
+        const i = n.textContent.indexOf('Import');
         if (i < 0) continue;
         const range = document.createRange();
         range.setStart(n, i);
@@ -514,14 +521,16 @@ describe.skipIf(!browserInstalled)('the Studio Help under an answer', { timeout:
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       }
       return null;
-    });
+    })()`);
     expect(at).not.toBeNull();
     await page.mouse.click(at!.x, at!.y);
     await page.waitForTimeout(100);
     expect(await help().count()).toBe(0);
-    expect(await page.locator('#answer .text a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual([
-      'https://example.com/guide'
-    ]);
+    expect(
+      await page
+        .locator('#answer .text a')
+        .evaluateAll((as) => as.map((a) => (a as unknown as { getAttribute(name: string): string | null }).getAttribute('href')))
+    ).toEqual(['https://example.com/guide']);
     expect(await sources().count()).toBe(0);
   });
 });
