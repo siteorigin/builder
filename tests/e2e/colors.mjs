@@ -288,25 +288,28 @@ await eventually(
     ),
   20000
 );
-// In Colors the problem is said once, on the colour whose shade fixes it, and the list holds no warning text (#6742).
+// In Colors each problem is said once, on the colour to change, and the list holds no warning text (#6742). No shade
+// of a white brand fixes both, so the links are Brand's to fix and the button text is Text on brand color's.
 await showTab('Colors');
 await colorRow('Border').waitFor();
 await eventually(async () =>
-  assert.equal(await colorRow('Brand').locator('.ss-color-warn').count(), 1, 'Brand, whose shade fixes it, carries the one warning')
+  assert.equal(await colorRow('Brand').locator('.ss-color-warn').count(), 1, 'Brand carries a warning for the links in it')
 );
-assert.equal(await colorRow('Text on brand color').locator('.ss-color-warn').count(), 0, 'the text on it does not repeat it');
+assert.equal(
+  await colorRow('Text on brand color').locator('.ss-color-warn').count(),
+  1,
+  'Text on brand color carries one for the button text it can fix'
+);
 assert.equal(await colorRow('Border').locator('.ss-color-warn').count(), 0, 'a color in no pair carries no warning');
 assert.equal(await section('Colors').locator('.ss-flag').count(), 0, 'the list says what is wrong only in a picker');
 await openPicker(colorRow('Brand').locator('[data-color-pick]'));
-assert.match(await pop.locator('.ss-pick-contrast').innerText(), /hard to read/i, "Brand's picker says what is hard to read");
-assert.equal(
-  await pop
-    .locator('.ss-pick-contrast')
-    .getByRole('button', { name: /^Darken Brand/ })
-    .count(),
-  1,
-  'with its fix'
-);
+const brandSays = await pop.locator('.ss-pick-contrast').innerText();
+assert.match(brandSays, /links/i, "Brand's picker says its links are hard to read");
+assert.doesNotMatch(brandSays, /button text/i, 'and leaves the button text to the colour that fixes it');
+await closePicker();
+await openPicker(colorRow('Text on brand color').locator('[data-color-pick]'));
+assert.match(await pop.locator('.ss-pick-contrast').innerText(), /button text/i, 'the button text is said in its own picker');
+assert.equal(await pop.getByRole('button', { name: /Use dark text/ }).count(), 1, 'with the dark text that fixes it');
 await closePicker();
 await showTab('Basics');
 assert.match(

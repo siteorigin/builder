@@ -115,6 +115,7 @@ import {
   contrastOwners,
   hasContrastDetail,
   shadeFor,
+  summaryLead,
   useContrastStatus
 } from './ContrastNotes';
 import {
@@ -3161,7 +3162,8 @@ function ThemedSiteStyles() {
     const desc = (theme.id.startsWith('foundation') ? FOUNDATION_USES[t.id] : undefined) ?? t.description;
     // How see-through it is, in words beside what it colours: the swatch shows it, this says how much.
     const opacity = textual ? null : opacityWords(value);
-    const owns = fixOwners.has(t.id);
+    const owned = fixOwners.get(t.id);
+    const owns = !!owned;
     const uses = usesBlock(t.id);
     const pairs = hasContrastDetail(contrast, t.id);
     const label = `${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark)' : ''}`;
@@ -3182,7 +3184,7 @@ function ThemedSiteStyles() {
           presets={colorPresets(t.id)}
           compactPresets
           label={label}
-          alert={owns ? 'hard to read, the fix is in its picker' : undefined}
+          alert={owned ? `${summaryLead(owned).toLowerCase()}, its fix is in its picker` : undefined}
           row={
             <>
               <span className="ss-color-name">{t.label}</span>

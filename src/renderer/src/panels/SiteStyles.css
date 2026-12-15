@@ -1132,6 +1132,13 @@
   .ss-color-row:has(> .color-pick-row:hover) {
     background: var(--hover);
   }
+  /* Its picker open: the whole row tinted, its reset included, as one thing. */
+  .ss-color-row:has(> .color-pick-row.open) {
+    background: var(--accent-soft);
+  }
+  .ss-color-row > .color-pick-row.open {
+    background: none;
+  }
   .ss-color-row > .color-pick-row {
     flex: 1;
     min-width: 0;
