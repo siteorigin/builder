@@ -7987,6 +7987,42 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'desktop.help-answer-sources',
+    area: 'desktop',
+    intent: 'Check where an assistant’s answer came from in Studio Help, and go to the place it is about',
+    start: 'An answer in Welcome’s chat or a project’s chat that was given from Studio Help',
+    routes: [
+      'chat:From Studio Help › Read in Studio Help',
+      'chat:From Studio Help › Open WordPress import',
+      'chat:From Studio Help › Open Saved versions',
+      'welcome:From Studio Help › Read in Studio Help',
+      'welcome:From Studio Help › Show the WordPress import guide'
+    ],
+    outcome:
+      'Under a finished answer, each Studio Help section the run read and Help still has is a row named by its heading in the editor’s language, which opens Studio Help at that heading, focus back on the row as it closes and the chat where it was; the place a section is about is offered once per answer, as Help’s own button with its checks (Welcome’s guide on Welcome, Import or Saved versions in a project), and a read-only project, View as or a live session says why in its place while the row stays readable. Nothing is chosen, imported or asked of the model; a project’s citations are kept with its conversation and its forks, and a reference that is malformed, forged in Markdown or gone from Help after an update shows nothing',
+    scenario: 'no theme, then a data-only theme · local model (scripted)',
+    proof: [
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'each Welcome answer cites the section it was given from: it opens Help there, and Welcome’s guide at WordPress'
+      },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'asked in a project how to import from WordPress, the answer cites Help, which opens there, and Import at WordPress'
+      },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'the project answer’s source is kept with the conversation: after a reload it opens Help and Import again, asking nothing'
+      },
+      { test: 'tests/unit/help-sources-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/help-tools.test.ts', kind: 'unit' },
+      { test: 'tests/unit/conversations.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'desktop.help',
     area: 'desktop',
     intent: 'Find the SiteOrigin website, report a problem, or say which build is running in a bug report',
