@@ -1822,13 +1822,14 @@ async function putHistory(session: ConflictsHost, history: HistoryFile, own: unk
   const replaces = async () => (await listBack(session, ours)) === null;
   if (await atomicWrite(path, text, { beforeReplace: replaces, retryCheck: replaces })) return true;
   const back = await listBack(session, ours);
+  // Gone again since: the journal stays for the next opening.
+  if (!back) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
   const notes = (f: HistoryFile) => (Array.isArray(f.notesPending) ? f.notesPending : []);
-  const waiting = notes(history).filter((p) => !back || !notes(back.file).some((q) => q?.id === p?.id));
+  const waiting = notes(history).filter((p) => !notes(back.file).some((q) => q?.id === p?.id));
   if (!waiting.length) return false;
-  const same = async () => (await listBack(session, ours))?.hash === back?.hash;
-  const added = back && historyText({ ...back.file, notesPending: [...notes(back.file), ...waiting] }, historyRevision(back.file));
-  if (!added || !(await atomicWrite(path, added, { beforeReplace: same, retryCheck: same })))
-    throw new HistoryUnavailableError(HISTORY_UNREADABLE);
+  const same = async () => (await listBack(session, ours))?.hash === back.hash;
+  const added = historyText({ ...back.file, notesPending: [...notes(back.file), ...waiting] }, historyRevision(back.file));
+  if (!(await atomicWrite(path, added, { beforeReplace: same, retryCheck: same }))) throw new HistoryUnavailableError(HISTORY_UNREADABLE);
   return false;
 }
 
