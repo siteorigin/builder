@@ -125,7 +125,9 @@ describe('a posts list that leaves out one entry by its link (#6717)', () => {
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: NONE })))).toEqual(['New kiln', 'Glaze night']);
     const elsewhere = { type: 'url', target: 'https://example.com/' };
     expect(shown(...at(onHome(blog(), { count: 2, leaveOut: elsewhere })))).toEqual(['New kiln', 'Glaze night']);
-    expect(shown(...at(onHome(blog(), { count: 2, leaveOut: link('en_missing') })))).toEqual(['New kiln', 'Glaze night']);
+    // An entry removed since (a hand edit: the editor never stores a link to one) leaves out nothing.
+    const q = { collection: 'posts', category: '', tag: '', count: 2 };
+    expect(listedEntries(blog(), { ...q, leaveOut: 'en_missing' }).entries.map((e) => e.id)).toEqual(['en_kiln', 'en_glaze']);
     const pinned = onHome(blog(), { entry: 'en_kiln', leaveOut: link('en_kiln') });
     const def = Object.values(pinned.s.components).find((d) => d.componentId === 'blog.posts')!;
     if ((def.properties.entry as PropSchema | undefined)?.type === 'string') expect(shown(pinned.s, pinned.nodeId)).toEqual(['New kiln']);
