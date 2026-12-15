@@ -73,6 +73,11 @@ export interface SavedDocuments {
    * just that revision it is the project's again, though the session has written later ones since.
    */
   awaited: number | null;
+  /**
+   * In a session that opened with no list any was known of, the recorded documents it removed, or null in any other: a list
+   * that comes tells of every other document missing, as one whose file had yet to come too.
+   */
+  removed: string[] | null;
   /** The IDs of History's applied steps as it was written, oldest first. */
   applied: string[];
   /** The siteorigin command-line tool's last change as it was written (its journal's last transaction), if any. */
@@ -88,11 +93,12 @@ export function savedDocumentsOf(
   revision: number,
   listed: number | null,
   awaited: number | null,
+  removed: string[] | null,
   cli: string | null
 ): SavedDocuments {
   const docs: Record<string, string> = {};
   for (const path of [...hashes.keys()].filter(isRecordedPath).sort()) docs[path] = hashes.get(path)!;
-  return { revision, listed, awaited, applied: history.entries.slice(0, history.cursor).map((e) => e.id), cli, docs };
+  return { revision, listed, awaited, removed, applied: history.entries.slice(0, history.cursor).map((e) => e.id), cli, docs };
 }
 
 /** The record stored as `text`, or null when there is none or it is not one this app wrote. */
@@ -104,10 +110,11 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
   } catch {
     return null;
   }
-  const { revision, listed, awaited, applied, cli, docs } = (raw ?? {}) as Partial<Record<keyof SavedDocuments, unknown>>;
+  const { revision, listed, awaited, removed, applied, cli, docs } = (raw ?? {}) as Partial<Record<keyof SavedDocuments, unknown>>;
   const whole = (r: unknown): r is number => Number.isSafeInteger(r) && (r as number) >= 0;
   if (!whole(revision) || ![listed, awaited].every((r) => r === null || whole(r))) return null;
   if (!Array.isArray(applied) || !applied.every((id) => typeof id === 'string')) return null;
+  if (removed !== null && !(Array.isArray(removed) && removed.every((path) => typeof path === 'string'))) return null;
   if (cli !== null && typeof cli !== 'string') return null;
   if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
   const kept: Record<string, string> = {};
@@ -119,6 +126,7 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
     revision,
     listed: listed as number | null,
     awaited: awaited as number | null,
+    removed: removed as string[] | null,
     applied: applied as string[],
     cli: cli as string | null,
     docs: kept
@@ -149,6 +157,17 @@ export function historyBehind(record: SavedDocuments | null, listed: number): bo
  */
 export function laterAwaited(record: SavedDocuments | null, listed: number): boolean {
   return listed < latestListed(record) && !historyBehind(record, listed);
+}
+
+/**
+ * As expectedDocuments, for a list that knows nothing of the steps the record was written after (lost, and back since, or
+ * null for none there): those the record names, and where no list was known of before (`removed`), any other this one has.
+ */
+export function expectedBeside(record: SavedDocuments, history: HistoryFile | null): Map<string, string> {
+  const out = history && record.removed ? expectedDocuments(null, history) : new Map<string, string>();
+  for (const path of record.removed ?? []) out.delete(path);
+  for (const [path, hash] of Object.entries(record.docs)) out.set(path, hash);
+  return out;
 }
 
 /**

@@ -126,6 +126,7 @@ import {
   absentFiles,
   expectedDocuments,
   isRecordedNote,
+  expectedBeside,
   historyBehind,
   laterAwaited,
   latestListed,
@@ -1359,10 +1360,11 @@ export class ProjectSession extends EventEmitter {
       s.unlisted = await unlistedIn(s.local('history', 'blobs'), join(dir, 'static', 'assets'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
-    // A list no session had known of before the one that left every document as it found it does tell of them, though:
-    // what that session never had (its files still on their way) it can't have removed.
+    // The one awaited knows nothing of what was saved without it, nor does one read where none was recorded, unless a
+    // session stopped before it recorded the one it wrote: it saved since the record, which state.json then tells.
     const at = historyFile && historyRevision(historyFile);
-    const unknowing = at === null || ((early || at === record?.awaited) && (at === record?.listed || !!record?.applied.length));
+    const unrecorded = record?.listed === null && (await s.recordedRevision()) <= record.revision;
+    const unknowing = at === null || early || unrecorded || at === record?.awaited;
     const missing = await s.holdMissingDocuments(historyFile, record, unknowing);
     const reading = perf.span('session.open.read');
     // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
@@ -1408,6 +1410,8 @@ export class ProjectSession extends EventEmitter {
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
     s.noteAbsentSources(read.state, read.raw);
     s.docs = stateToDocs(s.state);
+    if (listed === null && latestListed(record) < 0)
+      s.unlistedDocs = new Set([...(record?.removed ?? []), ...[...s.docs.keys()].filter(isRecordedPath)]);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
     s.history = usableHistory(historyFile);
@@ -1500,7 +1504,7 @@ export class ProjectSession extends EventEmitter {
    * conflict with the version saved, and say so as the project opens: one removed in SiteOrigin Studio, or with the
    * siteorigin command-line tool, never is. `historyFile` is History's file as opening read it, and `record` what the
    * project last saved, each null for none. With `unknowing`, that History knows nothing of the steps the record was
-   * written after (there is none, or it is one that was lost and is back), so the record alone says what was saved. Nothing is held
+   * written after (there is none, or it is one that was lost and is back): expectedBeside says what was saved. Nothing is held
    * when something was saved since: what that removed, nothing tells.
    */
   private async holdMissingDocuments(
@@ -1511,8 +1515,10 @@ export class ProjectSession extends EventEmitter {
     const none = { held: [], note: null };
     if (this.readOnly) return none;
     // With a record there but unreadable just now (#6469), what History has is held, as with no record.
-    const recorded = async (r: SavedDocuments) => new Map((await this.recordedRevision()) <= r.revision ? Object.entries(r.docs) : []);
-    const expected = record && unknowing ? await recorded(record) : expectedDocuments(record, usableHistory(historyFile));
+    const history = historyFile && usableHistory(historyFile);
+    const beside = async (r: SavedDocuments) =>
+      (await this.recordedRevision()) <= r.revision ? expectedBeside(r, history) : new Map<string, string>();
+    const expected = record && unknowing ? await beside(record) : expectedDocuments(record, usableHistory(historyFile));
     for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
     // Held already (conflicts.json): what Project health shows of it stands.
     for (const path of this.pending.keys()) expected.delete(path);
@@ -1572,6 +1578,7 @@ export class ProjectSession extends EventEmitter {
       this.revision,
       this.listedRevision ?? this.ownList?.known ?? null,
       this.ownList?.awaits(this.listedRevision) ?? null,
+      this.unlistedDocs && [...this.unlistedDocs].filter((path) => !docs.has(path)).sort(),
       cli
     );
     await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
@@ -1675,6 +1682,8 @@ export class ProjectSession extends EventEmitter {
   private listStillOwn(): Promise<boolean> {
     return projectLocking.listStillOwn(this.host);
   }
+  /** In a session that opened with no list any was known of: the recorded documents it, or one such before it, found. */
+  private unlistedDocs: Set<string> | null = null;
   /**
    * The documents as this session last saved them, kept once it is read-only and they are no longer `docs` (#6424), or
    * null: what an AI request at work had changed is put back by the next opening, and one gone from the folder is missing.

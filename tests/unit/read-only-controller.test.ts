@@ -910,7 +910,7 @@ describe('a project whose History can’t be gone on from just now (#6424, #6532
     const dir = await makeProject();
     const local = join(dir, '.siteorigin');
     mkdirSync(join(local, 'history'), { recursive: true });
-    const record = { revision: 40, listed: 40, awaited: null, applied: [], cli: null, docs: {} };
+    const record = { revision: 40, listed: 40, awaited: null, removed: null, applied: [], cli: null, docs: {} };
     writeFileSync(join(local, 'saved-documents.json'), JSON.stringify(record));
     writeFileSync(join(local, 'history', 'history.json'), text);
     return { dir, list: join(local, 'history', 'history.json') };
