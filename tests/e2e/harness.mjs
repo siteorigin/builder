@@ -231,6 +231,13 @@ export function processCommands() {
 export const processesNaming = async (dir) =>
   [...(await processCommands())].filter(([, c]) => c.includes(dir)).map(([pid, c]) => `${pid} ${c}`);
 
+/** At laptop Fit sizes the canvas hides handles that would cover neighbouring text (#5922). */
+export async function zoomForHandles(win, zoom) {
+  await win.locator('.toolbar .zoom-btn').click();
+  await win.getByRole('menuitemradio', { name: '75%' }).click();
+  await eventually(async () => assert.ok(Math.abs((await zoom()) - 0.75) < 0.001));
+}
+
 /** Aim within the scaled preview. Playwright's locator actions omit the canvas scale across the process boundary. */
 export async function previewPoint(win, locator, position = null) {
   const iframe = win.locator('.frame-box iframe');

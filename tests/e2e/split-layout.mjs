@@ -99,8 +99,8 @@ await eventually(async () =>
       .locator(`[data-placement="${split}"][data-slot]`)
       .evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('aria-label')])),
     [
-      ['primary', 'Primary, slot of Split layout, empty'],
-      ['secondary', 'Secondary, slot of Split layout, empty']
+      ['primary', 'Primary, place for content in Split layout, empty'],
+      ['secondary', 'Secondary, place for content in Split layout, empty']
     ]
   )
 );

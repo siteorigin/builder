@@ -5,7 +5,7 @@
 // padding handles and no others, and a drag saves one edit to the placement's styles for the part.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, previewPoint, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, previewPoint, scratch, step, zoomForHandles } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('spacing-handles');
 const { app, win, errors } = await launch(WORK);
@@ -85,10 +85,7 @@ step('select the editable hero: its vertical padding gets handles on the page');
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Editable spacing hero' }).first().click();
 await openInspector(win);
-// At laptop Fit sizes the handles would cover the neighbouring text, especially once the padding shrinks (#5922).
-await win.locator('.toolbar .zoom-btn').click();
-await win.getByRole('menuitemradio', { name: '75%' }).click();
-await eventually(async () => assert.ok(Math.abs((await zoom()) - 0.75) < 0.001));
+await zoomForHandles(win, zoom);
 await hero.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await handle.waitFor();
 const handles = () =>
