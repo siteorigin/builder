@@ -1,6 +1,6 @@
-import { Fragment } from 'react';
+import { Fragment, useLayoutEffect } from 'react';
 import { ArrowDown, CircleAlert, FileText, GitBranch, Globe, KeyRound, MousePointerClick, Settings2 } from 'lucide-react';
-import { setChatDraft } from '../../store';
+import { setChatDraft, useStore } from '../../store';
 import { CompactionMarker } from './ContextMeter';
 import { openDesignVariations } from '../../lib/actions';
 import { reviewEntryId } from '../../lib/result';
@@ -45,8 +45,9 @@ export function ChatLog(chat: {
   turns: ChatTurns;
 }) {
   const { snap } = chat;
+  const conversation = useStore((s) => s.conversation);
+  const msgs = conversation?.messages ?? [];
   const {
-    conversation,
     activeRunId,
     hasDraft,
     ctxChosen,
@@ -76,7 +77,7 @@ export function ChatLog(chat: {
     history,
     focusComposer
   } = chat.state;
-  const { waitingForDevice, provider, configured, freeTier, notReady, msgs } = chat.model;
+  const { waitingForDevice, provider, configured, freeTier, notReady } = chat.model;
   const { findOpen, findQuery, setFindQuery, findInput, findMatch, findHits, closeFind } = chat.shortcuts;
   const { runHere, waiting, asking, compactedAfter } = chat.run;
   const { pending, notice, noticeId, undoableId, resumable, retryable } = chat.recipient;
@@ -88,6 +89,12 @@ export function ChatLog(chat: {
   const { openSettings, useFreeTier, connectedModelButton } = chat.models;
   const { settingUp, draftLink } = chat.moves;
   const { continuesSite, modelShown, previousRequest, recoverable } = chat.turns;
+
+  // useChatLayout handles all other changes, including opening a different conversation.
+  // Follow text that reaches only the log before the browser can report a change in scroll.
+  useLayoutEffect(() => {
+    if (conversation !== chat.state.conversation && logRef.current) keepEnd(logRef.current);
+  }, [conversation, chat.state.conversation, logRef, keepEnd]);
 
   return (
     <div className="chat-body">

@@ -162,6 +162,17 @@ function runEndsAfter(ends: Record<string, RunEnd>, e: AiEvent, terminal: boolea
   return rest;
 }
 
+// The log reads every incoming word. The surrounding controls need the messages too, but
+// an append to the running answer changes none of them while the composer is empty.
+// Keep only the first view, never a chain of all the pieces. Any other update breaks the link.
+const appends = new WeakMap<Conversation, { runId: string; before: Conversation }>();
+
+export function conversationForControls(conversation: Conversation | null, runId: string | null): Conversation | null {
+  if (!conversation || !runId) return conversation;
+  const stream = appends.get(conversation);
+  return stream?.runId === runId ? stream.before : conversation;
+}
+
 /** Requests that have ended, newest last: nothing they send after their end (their final message aside) runs them again. */
 const endedRuns: string[] = [];
 const ENDED_KEPT = 20;
@@ -340,7 +351,10 @@ export function applyAiEvent(e: AiEvent) {
     });
     // Text for a turn this window does not show at all is as lost as a piece that does not fit.
     if (lost || !found) return catchUpConversation(conv.id, s.snapshot?.workspaceKey);
-    setState({ conversation: { ...conv, messages: msgs } });
+    const next = { ...conv, messages: msgs };
+    // The first word, a replacement and a catch-up all reach the controls immediately.
+    if (e.at !== undefined && e.at > 0) appends.set(next, { runId: e.runId, before: conversationForControls(conv, e.runId)! });
+    setState({ conversation: next });
   }
 }
 

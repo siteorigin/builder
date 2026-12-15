@@ -4,6 +4,7 @@
  * Design Variations. Publish and Export name it too (lib/canvas-branch).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ChevronRight, GitBranch } from 'lucide-react';
 import type { RunState } from '@shared/api';
 import { afterEditsOpen, errorText, getState, openThread, setState, toast, useStore, api } from '../store';
@@ -64,10 +65,12 @@ function useCanvasConversations() {
 
 /** The branch on the canvas (lib/canvas-branch), worked out again only as what it is made from changes. */
 export function useCanvasBranch(): CanvasBranch | null {
-  const snapshot = useStore((s) => s.snapshot);
-  const owner = snapshot?.designOwner;
-  const opening = snapshot?.workspaceKey ?? '';
-  const conversation = useStore((s) => s.conversation);
+  const owner = useStore((s) => s.snapshot?.designOwner);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  // Only the open branch's name and ancestry matter here. A word added to its reply changes neither.
+  const conversation = useStore(
+    useShallow(({ conversation: c }) => (c && c.id === owner ? { id: c.id, title: c.title, lineage: c.lineage } : null))
+  );
   const canvasConversations = useStore((s) => s.canvasConversations);
   const guest = useStore(isRemoteShell);
   return useMemo(

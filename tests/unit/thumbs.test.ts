@@ -42,6 +42,20 @@ describe('previewFile', () => {
     expect(previewFile(shuffled, 300, 2)).toBe('static/images/studio-960.png');
   });
 
+  it('keeps file order for equal widths without sorting or measuring a candidate twice', () => {
+    const reads = [0, 0, 0, 0];
+    const variants = [960, 480, 480, 240].map((width, i) => ({
+      file: `file-${i}`,
+      get width() {
+        reads[i]++;
+        return width;
+      }
+    }));
+    expect(previewFile({ ...photo, variants }, 200, 2)).toBe('file-1');
+    expect(reads).toEqual([1, 1, 1, 1]);
+    expect(previewFile({ ...photo, variants }, 200, 2, new Set(['file-1']))).toBe('file-2');
+  });
+
   it('skips a copy that failed to load for the next larger one, then the original', () => {
     expect(previewFile(photo, 110, 2, new Set(['static/images/studio-480.png']))).toBe('static/images/studio-960.png');
     expect(previewFile(photo, 110, 2, new Set(photo.variants.map((v) => v.file)))).toBe('static/images/studio.png');

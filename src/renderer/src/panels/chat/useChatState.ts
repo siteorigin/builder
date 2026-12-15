@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { setState, shownRun, useStore, selectChatDraft, selectChatImages, variationsArmed } from '../../store';
+import { setState, shownRun, conversationForControls, useStore, selectChatDraft, selectChatImages, variationsArmed } from '../../store';
 import { hasChatDraft, screenshotsFor, textFilesFor } from '../../lib/chatDrafts';
 import type { LocalListing } from '../../lib/modelPicker';
 import { previewAddress } from '../../lib/preview-place';
@@ -12,7 +12,6 @@ import { type TurnActions, requestBefore } from './turn';
  * What the AI panel reads from the store, the state and refs it keeps for itself, and the ways focus goes back to it.
  */
 export function useChatState() {
-  const conversation = useStore((s) => s.conversation);
   // The request running in this thread: what the panel shows, stops and answers. A request in another thread holds
   // the app all the same (nothing is sent meanwhile), and is shown there.
   const runStatus = useStore((s) => shownRun(s)?.status ?? null);
@@ -51,6 +50,9 @@ export function useChatState() {
   const anyRunId = asksRun?.runId ?? appRunId;
   // Each conversation keeps its own unsent message.
   const draft = useStore(selectChatDraft);
+  // A draft's length warning also counts the reply so far. With no draft only the log needs
+  // each piece. As soon as the run stops, all controls get the complete reply.
+  const conversation = useStore((s) => conversationForControls(s.conversation, !draft && runStatus === 'running' ? activeRunId : null));
   // ...and the library images attached to it, by asset ID.
   const images = useStore(selectChatImages);
   // ...and the text files attached to it as source copy (#1925), whole.

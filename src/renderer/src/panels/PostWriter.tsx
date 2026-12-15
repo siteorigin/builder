@@ -2,6 +2,7 @@ import { isDraftPage } from '@engine/published-state';
 import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import {
+  memo,
   Fragment,
   useCallback,
   useEffect,
@@ -606,13 +607,13 @@ function ContentBar() {
 
 /** The post writer saves its text as the author pauses (AutosaveFields), and keeps no copies of it for a crash (#3838:
  *  its own issue): none of its fields, its search settings and rich text included, keeps one. */
-export function PostWriter({ hidden }: { hidden: boolean }) {
+export const PostWriter = memo(function PostWriter({ hidden }: { hidden: boolean }) {
   return (
     <NoDraftCopies>
       <PostWriterBody hidden={hidden} />
     </NoDraftCopies>
   );
-}
+});
 
 function PostWriterBody({ hidden }: { hidden: boolean }) {
   const snap = useStore((s) => s.snapshot);

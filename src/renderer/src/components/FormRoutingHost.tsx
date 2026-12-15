@@ -44,7 +44,8 @@ export const useRoutingReviewSubject = () => useSyncExternalStore(subscribe, rev
  * taken back unanswered once the question stops waiting.
  */
 export function FormRoutingHost() {
-  const shown = useStore((s) => s.conversation);
+  // A routing question can only be shown while a request waits for input.
+  const shown = useStore((s) => (s.runStatus === 'awaiting-input' ? s.conversation : null));
   const runStatus = useStore((s) => s.runStatus);
   const activeRunId = useStore((s) => s.activeRunId);
   // A request waiting in another thread than the one on screen (#1125): its question is read from main, as it is

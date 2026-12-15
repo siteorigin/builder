@@ -3,7 +3,7 @@
  * fields in the canvas's place (SiteSettingsView), as the SEO view has its list and its view. The page stays loaded
  * under it, out of reach, as it was.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
   ArrowRightLeft,
@@ -172,7 +172,7 @@ export function SiteSettingsPanel() {
 }
 
 /** The chosen group's fields, in the canvas's place. */
-export function SiteSettingsView({ shown }: { shown: boolean }) {
+export const SiteSettingsView = memo(function SiteSettingsView({ shown }: { shown: boolean }) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const group = useShownGroup();
@@ -289,4 +289,4 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
       </div>
     </section>
   );
-}
+});

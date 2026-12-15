@@ -42,11 +42,18 @@ const ENTRY = [
   '  useEffect(() => { const on = () => window.log.heard.push(String(getState().zoom)); window.addEventListener("panel-ping", on); return () => window.removeEventListener("panel-ping", on); }, []);',
   '  return h("div", { id: "panel" }, h("input", { id: "q", "aria-label": "Search", value: q, onChange: (e) => setQ(e.target.value) }), h("b", { id: "zoom" }, String(zoom)), h("i", { id: "page" }, String(page)), h(Row), h(Shape), dialog ? h(Modal, { title: "A dialog", onClose: () => setDialog(false) }, h(Zoom)) : null);',
   '}',
+  'window.looks = 0;',
+  'function Optional() {',
+  '  const [on, enable] = useState(false);',
+  '  window.enable = v => flushSync(() => enable(v));',
+  '  const zoom = useStore(s => { window.looks++; return s.zoom; }, on);',
+  '  return h("output", { id: "optional" }, String(zoom));',
+  '}',
   'function Editor() {',
   '  const leftTab = useStore((s) => s.leftTab);',
   '  const [, redraw] = useState(0);',
   '  window.redraw = () => flushSync(() => redraw((n) => n + 1));',
-  '  return h("div", { hidden: leftTab !== "insert" }, h(Hideable, { hidden: leftTab !== "insert" }, h(Panel)));',
+  '  return h("div", { hidden: leftTab !== "insert" }, h(Hideable, { hidden: leftTab !== "insert" }, h(Panel)), h(Optional));',
   '}',
   "flushSync(() => useStore.setState({ leftTab: 'insert', zoom: 1, pageId: 'p1', snapshot: { workspaceKey: 'w1' } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));",
@@ -125,6 +132,26 @@ describe.skipIf(!browserInstalled)('a hidden panel (#968)', { timeout: 30_000 },
   const log = () =>
     page.evaluate<{ panel: number; row: number; shape: number; effects: string[]; heard: string[]; hidden: boolean }>('window.log');
   const text = (id: string) => page.locator(`#${id}`).textContent();
+
+  it('runs a selector only while needed and picks up the latest value on resubscribing', async () => {
+    const looks = () => page.evaluate<number>('window.looks');
+    const enable = (on: boolean) => page.evaluate(`window.enable(${on})`);
+    await set({ zoom: 2 });
+    expect(await looks()).toBe(0);
+    expect(await text('optional')).toBe('undefined');
+    await enable(true);
+    expect(await text('optional')).toBe('2');
+    await set({ zoom: 3 });
+    expect(await text('optional')).toBe('3');
+    await enable(false);
+    const before = await looks();
+    expect(before).toBeGreaterThan(0);
+    await set({ zoom: 4 });
+    expect(await looks()).toBe(before);
+    expect(await text('optional')).toBe('undefined');
+    await enable(true);
+    expect(await text('optional')).toBe('4');
+  });
 
   it('follows the document and permissions without drawing again for preview updates', async () => {
     const patch = (value: Record<string, unknown>) => page.evaluate(`patchSnapshot(${JSON.stringify(value)})`);

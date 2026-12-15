@@ -16,7 +16,7 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
-  "import { createElement as h, useState } from 'react';",
+  "import { createElement as h, Profiler, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { createPortal, flushSync } from 'react-dom';",
   `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF, pointerInFrame, untruncated } from ${renderer('components/Tooltip')};`,
@@ -62,11 +62,13 @@ const ENTRY = [
   '    createPortal(h("div", { style: { position: "fixed", right: "10px", top: "10px", zIndex: 99999 } }, h(Tooltip, { label: "Dismiss" }, button("dismiss", "Dismiss"))), document.body),',
   '    dialog && h(Modal, { title: "Commands", onClose: () => setDialog(false) }, h(Tooltip, { label: "Clear search" }, button("clear", "Clear search")), button("after", "After")));',
   '}',
+  'window.attachment = [];',
+  'const attached = (el) => { window.attachment.push(el.id); return () => window.attachment.push("detached"); };',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
   '    h("div", { style: { display: "flex", gap: "6px", padding: "120px 200px", height: "200vh", alignItems: "flex-start" } },',
-  '      h(Tooltip, { label: "Alpha" }, button("alpha", "Alpha", { "aria-describedby": "note" })),',
+  '      h(Tooltip, { label: "Alpha" }, button("alpha", "Alpha", { ref: attached, "aria-describedby": "note" })),',
   '      h(Tooltip, { label: "Beta" }, button("beta", "Beta")),',
   '      h(Tooltip, { label: "Show or hide the sidebar", shortcut: "toggleSidebar" }, button("sidebar", "Show or hide the sidebar")),',
   '      h(Tooltip, { label: "Publish", state: "Nothing has changed since the last publish." }, button("publish", "Publish", { disabled: true, onKeyDown: () => window.clicks.push("publish-key"), onPointerDown: () => window.clicks.push("publish-down") })),',
@@ -126,6 +128,16 @@ const ENTRY = [
   'window.scrollPane = (id) => new Promise((done) => { const el = document.getElementById(id); el.addEventListener("scroll", () => done(), { once: true }); el.scrollBy(0, 40); });',
   'window.keyLook = () => { const s = getComputedStyle(document.querySelector(".tip .tip-key")); return { border: s.borderTopStyle, font: s.fontSize }; };',
   'window.ink = (q) => getComputedStyle(document.querySelector(q)).color;',
+  'window.redraw = (label, disabled = false) => {',
+  '  const child = button("updated", label, { style: { position: "absolute", left: 320, top: 240 }, disabled, onClick: () => window.clicks.push(label) });',
+  '  flushSync(() => root.render(h(TooltipProvider, null, h(Tooltip, { label }, child))));',
+  '};',
+  'window.mountOne = () => {',
+  '  window.commits = 0;',
+  '  const one = button("one", "One", { style: { position: "absolute", left: 320, top: 240 } });',
+  '  const tree = h(Profiler, { id: "one", onRender: () => window.commits++ }, h(Tooltip, { label: "One" }, one));',
+  '  flushSync(() => root.render(h(TooltipProvider, null, tree)));',
+  '};',
   'window.unmount = () => flushSync(() => root.render(null));',
   // Stand-ins for the editor's Escape (deselect, leave a workspace), on the window as the editor's are, added after the
   // tooltip's module has loaded as the editor's are when it mounts.
@@ -258,6 +270,62 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
       w.mount();
     });
     await rest();
+  });
+
+  it('mounts a closed tooltip in one commit and positions it on the first keyboard focus', async () => {
+    await page.evaluate('window.mountOne()');
+    await wait(50);
+    expect(await page.evaluate('window.commits')).toBe(1);
+    await page.keyboard.press('Tab');
+    await wait(80);
+    expect(await activeId()).toBe('one');
+    expect(await tipText()).toBe('One');
+    const control = await centre('one');
+    const box = (await tip().boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - control.x)).toBeLessThan(2);
+    expect(box.y).toBeGreaterThan(control.y);
+    await page.keyboard.press('Escape');
+    await wait(40);
+    expect(await tip().count()).toBe(0);
+    expect(await activeId()).toBe('one');
+  });
+
+  it('uses the latest control, handler and label after a closed or open tooltip redraws', async () => {
+    await page.evaluate('window.redraw("First")');
+    await page.evaluate('window.redraw("Second")');
+    const control = page.locator('#updated');
+    expect(await control.getAttribute('aria-label')).toBe('Second');
+    await page.evaluate('document.getElementById("updated").click()');
+    expect(await win('clicks')).toEqual(['Second']);
+    await hover('updated');
+    await wait(times.delay + 100);
+    expect(await tipText()).toBe('Second');
+    await page.evaluate('window.redraw("Third")');
+    await wait(50);
+    expect(await tipText()).toBe('Third');
+    await page.keyboard.press('Escape');
+    await wait(50);
+    await page.evaluate('window.redraw("Fourth",true)');
+    expect(await control.getAttribute('aria-disabled')).toBe('true');
+    await page.evaluate('document.getElementById("updated").click()');
+    expect(await win('clicks')).toEqual(['Second']);
+    await page.evaluate('window.redraw("Fifth")');
+    await page.evaluate('document.getElementById("updated").click()');
+    expect(await win('clicks')).toEqual(['Second', 'Fifth']);
+  });
+
+  it('keeps a stable control attached on redraw, and releases it once on removal', async () => {
+    await page.evaluate('window.attachment.length = 0');
+    await page.evaluate('window.mount()');
+    await hover('alpha');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Alpha');
+    await page.keyboard.press('Escape');
+    await wait(40);
+    expect(await tip().count()).toBe(0);
+    expect(await page.evaluate('window.attachment')).toEqual([]);
+    await page.evaluate('window.unmount()');
+    expect(await page.evaluate('window.attachment')).toEqual(['detached']);
   });
 
   it('leaves a nameless unavailable button natively disabled', async () => {

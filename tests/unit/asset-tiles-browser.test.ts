@@ -37,6 +37,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { AssetsPanel } from ${src('renderer/src/panels/AssetsPanel')};`,
+  `import { Picture } from ${src('renderer/src/components/AssetPicture')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { showAsset } from ${src('renderer/src/lib/place')};`,
   // The Fonts tab says which site styles use a family, which it reads from the theme.
@@ -55,6 +56,9 @@ const ENTRY = [
   '  flushSync(() => root.render(h(AssetsPanel, { narrow: false })));',
   '};',
   'window.so = {',
+  `  sized: () => flushSync(() => root.render(h("div", { className: "asset-preview", style: { display: "none", width: 80, height: 80 } }, h(Picture, { a: { file: "static/assets/large.png", width: 1024, height: 1024, mime: "image/png", variants: [80,160].map(width => ({width, file: "static/assets/copy-" + width + ".png"})) }, devUrl: ${JSON.stringify(DEV)} })))),`,
+  `  picture: (file, mime) => flushSync(() => root.render(h("div", { className: "asset-preview", style: { width: 160, height: 160 } }, h(Picture, { a: { file, mime }, devUrl: ${JSON.stringify(DEV)}, original: true })))),`,
+  '  unmount: () => root.unmount(),',
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['react.renders'] ?? 0; },",
   // A new snapshot, as one arrives over IPC: every object in it new.
   '  receive: (state, missing) => { revision++; flushSync(() => useStore.setState({ snapshot: { ...snapshot(state), missingAssets: missing ?? [] } })); },',
@@ -71,6 +75,11 @@ const ENTRY = [
 ].join('\n');
 
 const BRIDGE = `
+  // React DOM may initialise before the counter module in a test bundle. Offer the hook from the start,
+  // as DevTools would, so the editor can attach its counter even in that order.
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true, inject: () => 1, onCommitFiberRoot() {}, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, setStrictMode() {}
+  };
   window.perfRecords = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
   const any = (path) => new Proxy(function () {}, {
@@ -218,6 +227,177 @@ describe.skipIf(!browserInstalled)(
         "Object.fromEntries([...document.querySelectorAll('[data-asset]')].map((e) => [e.getAttribute('data-asset'), e.getBoundingClientRect().height]))"
       );
     const search = () => page.getByRole('searchbox', { name: 'Search images' });
+
+    it('loads nothing while hidden, then switches copies on resize without a React render', async () => {
+      const seen: string[] = [];
+      page.on('request', (r) => seen.push(r.url()));
+      await page.evaluate('so.sized()');
+      const picture = page.locator('.asset-preview img');
+      const resize = (w: number) =>
+        page.evaluate(`{
+        const host=document.querySelector('.asset-preview');
+        host.style.display=${w}?'flex':'none';
+        host.style.width='${w}px';
+      }`);
+      await settle();
+      expect(await picture.getAttribute('src')).toBeNull();
+      const initial = await renders();
+      expect(initial).toBeGreaterThan(0);
+      for (const width of [80, 0, 160]) {
+        await resize(width);
+        await settle();
+        await expect.poll(() => picture.getAttribute('src')).toBe(`${DEV}/assets/copy-${width || 80}.png`);
+        await page.waitForFunction("document.querySelector('.asset-preview img')?.naturalWidth > 0");
+        expect(await renders()).toBe(initial);
+      }
+      expect(seen.filter((url) => /\/(copy-\d+|large)\.png$/.test(url))).toEqual([
+        `${DEV}/assets/copy-80.png`,
+        `${DEV}/assets/copy-160.png`
+      ]);
+    });
+
+    it('shows the checker only after a transparent picture loads without redrawing the tile, and resets it for another file', async () => {
+      const picture = page.locator('.asset-preview img');
+      const checked = () =>
+        page.evaluate<boolean>("getComputedStyle(document.querySelector('.asset-preview img')).backgroundImage.includes('gradient')");
+      const draws = () => page.evaluate<number>('so.renders()');
+      for (const file of ['one.png', 'two.png', 'photo.jpg', 'missing.png']) {
+        const url = `${DEV}/assets/${file}`;
+        let release!: () => void;
+        const hold = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(url, async (route) => {
+          await hold;
+          if (file === 'missing.png') await route.fulfill({ status: 404 });
+          else await route.fulfill({ contentType: 'image/png', body: PNG });
+        });
+        const type = file.endsWith('jpg') ? 'image/jpeg' : 'image/png';
+        const requested = page.waitForRequest(url);
+        await page.evaluate(`so.picture("static/assets/${file}","${type}")`);
+        await requested;
+        const before = await draws();
+        expect(before).toBeGreaterThan(0);
+        try {
+          expect(await checked()).toBe(false);
+        } finally {
+          release();
+        }
+        if (file === 'missing.png') {
+          await page.locator('.asset-preview .asset-noimg').waitFor();
+          expect(await picture.count()).toBe(0);
+        } else {
+          await page.waitForFunction("document.querySelector('.asset-preview img')?.naturalWidth > 0");
+          // Wait for the load handler and any resulting commit.
+          await page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
+          expect(await checked()).toBe(type === 'image/png');
+          expect(await draws()).toBe(before);
+        }
+      }
+    });
+
+    it('shares one size observer across scrolling pictures, responds to a resize and releases every tile', async () => {
+      await page.evaluate('so.unmount()');
+      await page.evaluate(`(() => {
+        const active = new Map();
+        const seen = new Set();
+        const proto = ResizeObserver.prototype;
+        const { observe, unobserve, disconnect } = proto;
+        window.tileSizes = () => [seen.size,active.size,...[...active.keys()].map(el=>el.isConnected)];
+        proto.observe = function (el, ...args) {
+          if (el.tagName === 'IMG') {
+            seen.add(this);
+            active.set(el,this);
+          }
+          return observe.call(this,el,...args);
+        };
+        proto.unobserve = function (el) {
+          if (active.get(el)===this) active.delete(el);
+          return unobserve.call(this,el);
+        };
+        proto.disconnect = function () {
+          for(const [el,owner] of active) if(owner===this)active.delete(el);
+          return disconnect.call(this);
+        };
+      })()`);
+      await page.addStyleTag({
+        content: '[data-asset] .asset-thumb img { width: var(--side,80px) !important; height: var(--side,80px) !important; }'
+      });
+      for (const a of Object.values(state.assets.assets)) {
+        a.width = a.height = 1024;
+        a.variants = [80, 160].map((width) => ({ width, file: `static/assets/${a.id}-${width}.png` }));
+      }
+      const check = async (width: number) => {
+        await page.waitForFunction(`(() => {
+          const tiles = Array.from(document.querySelectorAll('[data-asset] .asset-thumb img'));
+          return tiles.length > 4 && tiles.every(i => i.src.endsWith('-${width}.png'));
+        })()`);
+        const n = await page.locator('[data-asset] .asset-thumb img').count();
+        expect(await page.evaluate('tileSizes()')).toEqual([1, n, ...Array(n).fill(true)]);
+      };
+      await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+      await check(80);
+      await scrollTo('end');
+      await check(80);
+      await page.evaluate("document.documentElement.style.setProperty('--side','160px')");
+      await check(160);
+      await page.evaluate('so.unmount()');
+      expect(await page.evaluate('tileSizes()')).toEqual([1, 0]);
+    });
+
+    it('uses one resolution query for the grid and switches every tile to the right copy on a different display', async () => {
+      // Observe the real MediaQueryList listeners across scroll, screen changes, disposal and a later mount.
+      await page.evaluate('so.unmount()');
+      await page.evaluate(`(() => {
+        const active = new Set();
+        window.watching = () => [...active].map(q => q.media);
+        const match = window.matchMedia.bind(window);
+        window.matchMedia = media => {
+          const query = match(media);
+          if (!media.startsWith('(resolution:')) return query;
+          const add = query.addEventListener.bind(query);
+          const remove = query.removeEventListener.bind(query);
+          query.addEventListener = (...args) => { if (args[0] === 'change') active.add(query); add(...args); };
+          query.removeEventListener = (...args) => { if (args[0] === 'change') active.delete(query); remove(...args); };
+          return query;
+        };
+      })()`);
+      await page.addStyleTag({ content: '[data-asset] .asset-thumb img { width: 80px !important; height: 80px !important; }' });
+      for (const a of Object.values(state.assets.assets)) {
+        a.width = a.height = 1024;
+        a.variants = [80, 120, 160].map((width) => ({ width, file: `static/assets/${a.id}-${width}.png` }));
+      }
+      const cdp = await context.newCDPSession(page);
+      const density = (deviceScaleFactor: number) =>
+        cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: 1000,
+          height: 800 + 2 * deviceScaleFactor,
+          deviceScaleFactor,
+          mobile: false
+        });
+      const mount = () => page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+      const watching = () => page.evaluate<string[]>('watching()');
+      const check = async (dpr: number) => {
+        await page.waitForFunction(`(() => {
+          const tiles = Array.from(document.querySelectorAll('[data-asset] .asset-thumb img'));
+          return tiles.length > 4 && tiles.every(i => i.src.endsWith('-${80 * dpr}.png'));
+        })()`);
+        expect(await watching()).toEqual([`(resolution: ${dpr}dppx)`]);
+      };
+      await mount();
+      await check(1);
+      await density(2);
+      await check(2);
+      await scrollTo('end');
+      await check(2);
+      await density(1.5);
+      await check(1.5);
+      await page.evaluate('so.unmount()');
+      expect(await watching()).toEqual([]);
+      await density(1);
+      await mount();
+      await check(1);
+    });
 
     it('goes back to where the grid was when a search is cleared, whatever it showed meanwhile (#4638)', async () => {
       await scrollTo(900);
@@ -489,6 +669,32 @@ describe.skipIf(!browserInstalled)(
       expect(await page.locator('#asset-section-tab-fonts').getAttribute('aria-description')).toBeNull();
     });
 
+    it('moves past an unreadable image copy and tries it again for a new set of copies', async () => {
+      const id = order()[0];
+      const tile = page.locator(`[data-asset="${id}"] img`).first();
+      const first = `${id}-480w.png`;
+      const next = `${id}-960w.png`;
+      const photo = state.assets.assets[id];
+      let requests = 0;
+      await page.route(`${DEV}/assets/${first}`, (route) =>
+        ++requests === 1 ? route.abort() : route.fulfill({ contentType: 'image/png', body: PNG })
+      );
+      photo.width = 1200;
+      photo.height = 900;
+      photo.variants = [
+        { width: 960, file: `static/assets/${next}` },
+        { width: 480, file: `static/assets/${first}` }
+      ];
+      await receive(state);
+      await expect.poll(() => tile.getAttribute('src')).toBe(`${DEV}/assets/${next}`);
+      await receive(structuredClone(state));
+      expect(await tile.getAttribute('src')).toBe(`${DEV}/assets/${next}`);
+      photo.variants[0] = { width: 1080, file: `static/assets/${id}-1080w.png` };
+      await receive(state);
+      await expect.poll(() => tile.getAttribute('src')).toBe(`${DEV}/assets/${first}`);
+      await expect.poll(() => requests).toBe(2);
+    });
+
     it('names a damaged smaller copy in the image’s details and offers to make it again (#1459)', async () => {
       const id = order()[0];
       const hurt = structuredClone(state);
@@ -625,6 +831,7 @@ describe.skipIf(!browserInstalled)(
       const edited = structuredClone(state);
       edited.site.name = 'Tiles, renamed';
       const before = await renders();
+      expect(before).toBeGreaterThan(0);
       await receive(edited);
       // The panel and its tools draw again; the tiles do not, so the count does not follow the library's size.
       expect((await renders()) - before).toBeLessThan(IMAGES / 2);
@@ -636,6 +843,7 @@ describe.skipIf(!browserInstalled)(
       const edited = structuredClone(state);
       edited.assets.assets[one].name = 'Harbour at dawn';
       const before = await renders();
+      expect(before).toBeGreaterThan(0);
       await receive(edited);
       await expect.poll(() => page.locator(`[data-asset="${one}"]`).getAttribute('aria-label')).toBe('Harbour at dawn');
       expect(await page.locator(`[data-asset="${one}"] .asset-name`).textContent()).toBe('Harbour at dawn');

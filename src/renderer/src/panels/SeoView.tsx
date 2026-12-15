@@ -1,5 +1,6 @@
 import './SeoView.css';
 import {
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
@@ -2116,7 +2117,7 @@ export function useLeaveInspectorForSeo(): void {
   );
 }
 
-export function SeoView({ shown }: { shown: boolean }) {
+export const SeoView = memo(function SeoView({ shown }: { shown: boolean }) {
   const hidden = !shown;
   const root = useRef<HTMLElement>(null);
   // A field with focus in the view as it goes (another document chosen, the canvas back) is left first, as a click away
@@ -2395,4 +2396,4 @@ export function SeoView({ shown }: { shown: boolean }) {
       </div>
     </section>
   );
-}
+});

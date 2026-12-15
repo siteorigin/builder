@@ -1,4 +1,5 @@
 import {
+  memo,
   createContext,
   useCallback,
   useContext,
@@ -10,6 +11,7 @@ import {
   useState,
   type ReactNode
 } from 'react';
+import { useDocumentSnapshot } from '../lib/document-snapshot';
 import { Check, ChevronLeft, ChevronRight, CircleAlert, Ellipsis, Eye, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, GraphNode, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS, type ElementDefaultTag } from '@shared/types';
@@ -1912,7 +1914,7 @@ function ThemeChooser({
   say: (text: string) => void;
 }) {
   const uid = useId();
-  const snap = useStore((s) => s.snapshot);
+  const snap = useDocumentSnapshot();
   const packs = useStore((s) => s.packs);
   const opening = snap?.workspaceKey ?? '';
   const revision = snap?.revision ?? 0;
@@ -2357,11 +2359,11 @@ const NO_USES = new Map<string, TokenUsePlaces>();
  * read-only for want of its theme, and the panel says so. An install brings the whole panel back, as a removal of the
  * last theme takes it away.
  */
-export function SiteStyles() {
-  const snap = useStore((s) => s.snapshot);
+export const SiteStyles = memo(function SiteStyles() {
+  const snap = useDocumentSnapshot();
   useStore((s) => s.packs);
   return snap && !listThemes().length ? <NoThemeSiteStyles st={snap.state} /> : <ThemedSiteStyles />;
-}
+});
 
 /** Site styles with no theme to read them from: the theme card's note, and any theme that couldn't be loaded. */
 function NoThemeSiteStyles({ st }: { st: ProjectState }) {
@@ -2393,7 +2395,7 @@ function NoThemeSiteStyles({ st }: { st: ProjectState }) {
 }
 
 function ThemedSiteStyles() {
-  const snap = useStore((s) => s.snapshot);
+  const snap = useDocumentSnapshot();
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const [dev, setDev] = useState(false);
