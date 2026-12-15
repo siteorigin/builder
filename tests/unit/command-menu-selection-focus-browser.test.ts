@@ -144,6 +144,8 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
     await page.locator('#opener').focus();
     await page.evaluate(`window.__store.setState({ modal: { kind: 'cmdk' } })`);
     await search().fill(query);
+    // The worker's answer can still reorder the options. Choose in the finished list, as in the content tests.
+    await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
     const target = option(page).first();
     await target.waitFor();
     const id = await target.getAttribute('id');
@@ -219,6 +221,7 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
       p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
     );
     await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
     await page.evaluate('window.__release()');
     await expect.poll(modal).toBeNull();
     await expect.poll(focused).toBe('canvas');
@@ -233,6 +236,7 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
       p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
     );
     await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
     await page.evaluate('window.__release()');
     await expect.poll(modal).toBeNull();
     expect(await page.evaluate('window.__store.getState().mode')).toBe('preview');
@@ -257,6 +261,7 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
        document.getElementById('opener').addEventListener('focusin', () => document.getElementById('other').focus(), { once: true })`
     );
     await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
     await page.evaluate('window.__release()');
     await expect.poll(focused).toBe('other');
     await page.evaluate(
