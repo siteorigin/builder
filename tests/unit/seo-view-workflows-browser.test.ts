@@ -349,7 +349,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"]');
     await servicesRow.waitFor();
     expect(await servicesRow.getAttribute('data-level')).toBe('warning');
-    expect(await servicesRow.textContent()).toContain('Canonical URL sends search engines wrong');
+    // Led under its name in Project health's own words, which say the address and what is wrong with it.
+    expect(await servicesRow.locator('.seo-ov-lead').textContent()).toContain(
+      `names ${site}/nowhere/ as its canonical URL: an address where the website has no page.`
+    );
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
     expect(await mark('page:pg_services').count()).toBe(1);
     expect(await mark('entry:posts:en_spring').count()).toBe(1);
