@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
@@ -8,6 +8,7 @@ import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
 import { Tooltip } from './Tooltip';
 import { openMenus } from './ui';
+import { usePanelAway } from '../lib/hideable';
 
 /**
  * A name shortened to at most `room` characters for a thumbnail caption. Versions, sizes and numbers live at the end
@@ -105,10 +106,11 @@ export function useAssetGroup(images: readonly AssetRecord[], opening: unknown) 
 }
 
 /** The order, in words: the closed menu says how the images are sorted. Changing it here changes it everywhere. */
-function SortSelect({ id, label }: { id?: string; label?: string }) {
+function SortSelect({ id, label, ref }: { id?: string; label?: string; ref?: Ref<HTMLSelectElement> }) {
   const sort = useStore((s) => s.assetSort);
   return (
     <select
+      ref={ref}
       id={id}
       aria-label={label}
       className="select sm asset-order-sort"
@@ -301,7 +303,17 @@ export function AssetSortFilter(props: OrderProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const sortRef = useRef<HTMLSelectElement>(null);
   const offered = !!onFormat || (groups.length > 0 && !!onGroup) || series.length > 0;
+  // The panel goes with Assets when another panel takes its place, and with the last field it had (a live update can
+  // take every group and series away): it never opens again by itself when they come back.
+  const away = usePanelAway();
+  useEffect(() => {
+    if (!open || (offered && !away)) return;
+    const inside = document.activeElement === document.body || !document.activeElement;
+    setOpen(false);
+    if (inside && !away) sortRef.current?.focus({ preventScroll: true });
+  }, [open, offered, away]);
   const on = filtersOn(props);
   const clear = () => {
     if (onFormat && props.format && props.format !== 'all') onFormat('all');
@@ -314,7 +326,7 @@ export function AssetSortFilter(props: OrderProps) {
   }, []);
   return (
     <div className="asset-sort-filter">
-      <SortSelect label="Sort" />
+      <SortSelect label="Sort" ref={sortRef} />
       {offered && (
         <span className="asset-filter-pair">
           <button
@@ -328,11 +340,14 @@ export function AssetSortFilter(props: OrderProps) {
             aria-label={on ? `Filter, ${on} on` : 'Filter'}
             onClick={() => setOpen((o) => !o)}
             onKeyDown={(e) => {
-              // Open with focus back here (a press on Filter itself), Escape still closes the panel first.
-              if (e.key !== 'Escape' || !open) return;
+              if (e.key !== 'Escape') return;
+              // Open with focus back here (a press on Filter itself), Escape still closes the panel first. A held Escape
+              // that closed the panel repeats here once focus is back: it stops here too, never also leaving a
+              // replacement or the selection under it.
+              if (!open && !e.repeat) return;
               e.preventDefault();
               e.stopPropagation();
-              close(false);
+              if (open) close(false);
             }}
           >
             Filter
@@ -359,7 +374,7 @@ export function AssetSortFilter(props: OrderProps) {
           )}
         </span>
       )}
-      {open && offered && (
+      {open && offered && !away && (
         <FilterPopover id={`${id}-filters`} anchor={trigger} onClose={close} on={on} onClear={clear}>
           <FilterFields id={id} {...props} />
         </FilterPopover>
@@ -428,6 +443,10 @@ function FilterPopover({
   useEffect(() => {
     if (placed) firstField()?.focus({ preventScroll: true });
   }, [placed]);
+  // A field taken away while it had focus (a live update removed the last group) hands it to the first one left.
+  useEffect(() => {
+    if (placed && (document.activeElement === document.body || !document.activeElement)) firstField()?.focus({ preventScroll: true });
+  });
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node;

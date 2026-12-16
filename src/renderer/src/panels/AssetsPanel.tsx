@@ -3977,51 +3977,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </div>
           );
         })}
-        {/* Advice about the original's size means nothing while the original is gone. */}
-        {sel.bytes > LARGE && !originalUnusable(gone) && (
-          <div className="asset-note" role="note" data-testid="asset-large-note">
-            <Info aria-hidden="true" />
-            <div>
-              <span>
-                <b>Large file.</b>{' '}
-                {sel.variants?.length
-                  ? `Pages load smaller copies, but the ${formatBytes(sel.bytes)} original is still part of the site.`
-                  : `At ${formatBytes(sel.bytes)} it will slow pages down.`}{' '}
-                {webPlan === undefined
-                  ? ''
-                  : offer
-                    ? `${sameSize ? `A ${offer.format} copy at the same ${offer.width} × ${offer.height} is far lighter.` : `A web-sized copy (${offer.format}, ${offer.width} × ${offer.height}) keeps it light.`} ${used ? `It takes this one’s ${onePlace ? 'place' : 'places'}; the original stays in Assets.` : 'It’s added beside this one, which you can then remove.'}`
-                    : webPlan
-                      ? 'A web-sized copy would be less than a third lighter, so none is offered.'
-                      : used
-                        ? 'Save a lighter copy, add it, and use it with Replace everywhere.'
-                        : 'Save a lighter copy, add it, then remove this one.'}
-              </span>
-              {offer && (
-                <div className="asset-note-actions">
-                  <button className="btn btn-sm" data-testid="asset-web-copy" disabled={copying} onClick={() => void makeWebCopy()}>
-                    {copying ? <Spinner /> : <ImagePlus />}{' '}
-                    {used
-                      ? `Use a ${sameSize ? `lighter ${offer.format}` : 'web-sized'} copy in ${plural(places.length || used, 'place', 'places')}`
-                      : sameSize
-                        ? `Make a lighter ${offer.format} copy`
-                        : 'Make a web-sized copy'}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        {recordsLocation && (
-          // A fact about the file, not a task: flat, under the notes that ask for something.
-          <p className="asset-note asset-fact" role="note" data-testid="asset-location-note">
-            <MapPin aria-hidden="true" />
-            <span>
-              <b>Records where it was taken.</b> Website files leave the location and camera details out; the original and an editable
-              project export keep them.
-            </span>
-          </p>
-        )}
         <div className="asset-place">
           <AssetPrimary on={!!placement.at && !gone && !altToCheck.length} />
           {/* Placing the picture, with where it goes right under the button. The button says when it makes a section of
@@ -4165,6 +4120,53 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               </p>
             )}
           </div>
+        )}
+        {/* Advice and facts about the file come after its actions, so placing it stays the first (#6805); the notices that
+            ask for something first (a missing file, alt text to check) stay above them. */}
+        {/* Advice about the original's size means nothing while the original is gone. */}
+        {sel.bytes > LARGE && !originalUnusable(gone) && (
+          <div className="asset-note" role="note" data-testid="asset-large-note">
+            <Info aria-hidden="true" />
+            <div>
+              <span>
+                <b>Large file.</b>{' '}
+                {sel.variants?.length
+                  ? `Pages load smaller copies, but the ${formatBytes(sel.bytes)} original is still part of the site.`
+                  : `At ${formatBytes(sel.bytes)} it will slow pages down.`}{' '}
+                {webPlan === undefined
+                  ? ''
+                  : offer
+                    ? `${sameSize ? `A ${offer.format} copy at the same ${offer.width} × ${offer.height} is far lighter.` : `A web-sized copy (${offer.format}, ${offer.width} × ${offer.height}) keeps it light.`} ${used ? `It takes this one’s ${onePlace ? 'place' : 'places'}; the original stays in Assets.` : 'It’s added beside this one, which you can then remove.'}`
+                    : webPlan
+                      ? 'A web-sized copy would be less than a third lighter, so none is offered.'
+                      : used
+                        ? 'Save a lighter copy, add it, and use it with Replace everywhere.'
+                        : 'Save a lighter copy, add it, then remove this one.'}
+              </span>
+              {offer && (
+                <div className="asset-note-actions">
+                  <button className="btn btn-sm" data-testid="asset-web-copy" disabled={copying} onClick={() => void makeWebCopy()}>
+                    {copying ? <Spinner /> : <ImagePlus />}{' '}
+                    {used
+                      ? `Use a ${sameSize ? `lighter ${offer.format}` : 'web-sized'} copy in ${plural(places.length || used, 'place', 'places')}`
+                      : sameSize
+                        ? `Make a lighter ${offer.format} copy`
+                        : 'Make a web-sized copy'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {recordsLocation && (
+          // A fact about the file, not a task: flat, under the notes that ask for something.
+          <p className="asset-note asset-fact" role="note" data-testid="asset-location-note">
+            <MapPin aria-hidden="true" />
+            <span>
+              <b>Records where it was taken.</b> Website files leave the location and camera details out; the original and an editable
+              project export keep them.
+            </span>
+          </p>
         )}
         <section className="asset-fields" aria-labelledby="asset-fields-title">
           <h5 id="asset-fields-title">Details</h5>

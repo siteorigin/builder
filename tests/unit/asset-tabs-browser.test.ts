@@ -759,11 +759,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         );
         // Format, Group and Series are in Filter's panel, not on rows of their own.
         expect(await page.locator('.asset-tools select').count()).toBe(1);
-        // With Sort, Format and Series on three rows, the first picture of this library started 259px below the top of
-        // Search; Sort and Filter on one row save 60px.
-        const search = (await page.locator('.asset-search-row').boundingBox())!;
+        // With Sort, Format and Series on three rows, the first picture of this library started 345px below the top of
+        // the sidebar (measured in this harness on the commit before #6805); Sort and Filter on one row save 60px.
+        const panel = (await page.locator('.side-panel').boundingBox())!;
         const tile = (await page.locator('[data-asset]').first().boundingBox())!;
-        expect(tile.y - search.y).toBeLessThanOrEqual(259 - 50);
+        expect(tile.y - panel.y).toBeLessThanOrEqual(345 - 50);
       } finally {
         await close();
       }
@@ -826,6 +826,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       const { page, close } = await open(260, false);
       try {
         await page.locator('[data-asset]').first().waitFor();
+        // A fifth picture outside the series, so choosing the series hides something.
+        const state = library();
+        state.assets.assets['img-sunset'] = { ...state.assets.assets['img-1'], id: 'img-sunset', name: 'Sunset', hash: 'img-sunset' };
+        await page.evaluate((x) => (globalThis as unknown as { so: { receive(s: unknown): void } }).so.receive(x), state as unknown);
+        await expect.poll(() => tiles(page)).toBe(5);
         const { filter } = sortAndFilter(page);
         expect(await filter.getAttribute('aria-expanded')).toBe('false');
         expect(await page.getByRole('button', { name: 'Clear filters' }).count()).toBe(0);
@@ -838,9 +843,12 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         // The first field takes focus, and the panel offers only what the library has: no groups here.
         expect(await page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
         expect(await pop.getByLabel('Group', { exact: true }).count()).toBe(0);
+        await pop.getByLabel('Series', { exact: true }).selectOption({ label: 'Picture (4)' });
+        await expect.poll(() => tiles(page)).toBe(4);
+        expect(await page.locator('[data-asset="img-sunset"]').count()).toBe(0);
+        await expect.poll(() => filter.getAttribute('aria-label')).toBe('Filter, 1 on');
         await pop.getByLabel('Format', { exact: true }).selectOption('vectors');
         await expect.poll(() => tiles(page)).toBe(0);
-        await pop.getByLabel('Series', { exact: true }).selectOption({ label: 'Picture (4)' });
         await expect.poll(() => filter.getAttribute('aria-label')).toBe('Filter, 2 on');
         expect(await filter.textContent()).toBe('Filter2');
         // Escape closes the panel, not the library's view, and goes back to Filter.
@@ -855,19 +863,32 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(await focused(page)).toBe('Filter, 2 on');
         // One press clears every filter, and focus stays on Filter.
         await page.getByRole('button', { name: 'Clear filters' }).click();
-        await expect.poll(() => tiles(page)).toBe(4);
+        await expect.poll(() => tiles(page)).toBe(5);
         expect(await filter.getAttribute('aria-label')).toBe('Filter');
         expect(await focused(page)).toBe('Filter');
         // Clear filters in the panel does the same, and the panel keeps focus.
         await filter.click();
         await pop.getByLabel('Format', { exact: true }).selectOption('animated');
         await pop.getByRole('button', { name: 'Clear filters' }).click();
-        await expect.poll(() => tiles(page)).toBe(4);
+        await expect.poll(() => tiles(page)).toBe(5);
         expect(await pop.getByLabel('Format', { exact: true }).inputValue()).toBe('all');
         await expect.poll(() => page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
         // A press outside closes it.
         await page.locator('.asset-search-row input').click();
         await pop.waitFor({ state: 'detached' });
+        // While selecting, a held Escape closes the panel and nothing more: its repeats on Filter don't end the selection.
+        const selecting = page.getByRole('button', { name: 'Select images' });
+        await selecting.click();
+        expect(await selecting.getAttribute('aria-pressed')).toBe('true');
+        await filter.click();
+        await pop.waitFor();
+        await expect.poll(() => page.evaluate('document.activeElement?.tagName')).toBe('SELECT');
+        await page.keyboard.down('Escape');
+        await pop.waitFor({ state: 'detached' });
+        await page.keyboard.down('Escape');
+        await page.keyboard.down('Escape');
+        await page.keyboard.up('Escape');
+        expect(await selecting.getAttribute('aria-pressed')).toBe('true');
       } finally {
         await close();
       }
@@ -945,11 +966,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           // The line about what the file's tools reach is right over them (the picture is used nowhere here, so it is
           // absent), and the details from Name on follow the actions.
           const order = await detail.evaluate((d) =>
-            [
-              ...(d as unknown as { querySelectorAll(q: string): ArrayLike<{ className: string }> }).querySelectorAll(
+            Array.from(
+              (d as unknown as { querySelectorAll(q: string): ArrayLike<{ className: string }> }).querySelectorAll(
                 '.asset-place, .asset-edit-row, .asset-fields'
               )
-            ].map((e) => e.className.split(' ')[0])
+            ).map((e) => e.className.split(' ')[0])
           );
           expect(order).toEqual(['asset-place', 'asset-edit-row', 'asset-fields']);
         } finally {

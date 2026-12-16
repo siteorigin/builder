@@ -78,54 +78,59 @@ export function StorageSummary({ info, onFree, aside }: { info: StorageInfo | nu
     breakdownOpen = open;
     setShown(open);
   };
-  // With nothing to report yet, or at all, what sits beside the total keeps the footer's line to itself.
-  if (!info || (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes))
-    return aside ? (
-      <div className="asset-storage asset-storage-aside">
-        <div className="asset-storage-head">{aside}</div>
-      </div>
-    ) : null;
-  const { rows, total } = storageBreakdown(info);
+  // With nothing to report yet, or at all, what sits beside the total keeps the footer's line to itself. The footer and
+  // what sits beside the total stay the same elements when the report arrives, so focus on them stays.
+  const report = info && (info.media.files || info.kept.files || info.versions.count || info.versions.historyBytes) ? info : null;
+  if (!report && !aside) return null;
+  const { rows, total } = report ? storageBreakdown(report) : { rows: [], total: 0 };
   return (
-    <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
+    <section
+      className={`asset-storage${report ? '' : ' asset-storage-aside'}`}
+      aria-labelledby={report ? 'asset-storage-title' : undefined}
+      data-testid={report ? 'asset-storage' : undefined}
+    >
       <div className="asset-storage-head">
-        <h4 id="asset-storage-title">
-          <button
-            type="button"
-            className="asset-storage-toggle"
-            aria-expanded={shown}
-            aria-controls="asset-storage-details"
-            onClick={() => setOpen(!shown)}
-          >
-            <DisclosureMark />
-            Storage <span className="asset-storage-total">{formatBytes(total)}</span>
-          </button>
-        </h4>
+        {report && (
+          <h4 id="asset-storage-title">
+            <button
+              type="button"
+              className="asset-storage-toggle"
+              aria-expanded={shown}
+              aria-controls="asset-storage-details"
+              onClick={() => setOpen(!shown)}
+            >
+              <DisclosureMark />
+              Storage <span className="asset-storage-total">{formatBytes(total)}</span>
+            </button>
+          </h4>
+        )}
         {/* What sits beside the total keeps the end of its line; Free follows it, or goes under the total. */}
         {aside}
-        {info.reclaim && (
+        {report?.reclaim && (
           <button className="btn btn-sm asset-storage-free" onClick={onFree}>
-            Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
+            Free {formatBytes(report.reclaim.files.bytes + report.reclaim.historyBytes)}…
           </button>
         )}
       </div>
-      <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
-        <dl>
-          {rows.map((r) => (
-            <div key={r.label}>
-              <dt>{r.label}</dt>
-              <dd>
-                <Facts>
-                  {r.count}
-                  {formatBytes(r.bytes)}
-                </Facts>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {info.reclaim && <p className="asset-storage-note">{freeingNote(info.reclaim)}</p>}
-        {info.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
-      </div>
+      {report && (
+        <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
+          <dl>
+            {rows.map((r) => (
+              <div key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>
+                  <Facts>
+                    {r.count}
+                    {formatBytes(r.bytes)}
+                  </Facts>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {report.reclaim && <p className="asset-storage-note">{freeingNote(report.reclaim)}</p>}
+          {report.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
+        </div>
+      )}
     </section>
   );
 }
