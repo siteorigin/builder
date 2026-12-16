@@ -1,6 +1,7 @@
 /* Get started (FirstSteps.tsx): a card in the Pages view, right under a short page list (the list scrolls above it
    once it is long). It is identified by its content, so it takes the cards' soft hairline and lift. The next step
-   carries the one accent (a tinted row and ring); done steps take a picked check, never green. */
+   carries the one accent (a tinted row and ring); done steps take a picked check, never green, and the steps still to
+   come carry nothing, so the card shows what to do now rather than how much is left. Progress is the count alone. */
 @layer components {
   .side-panel-view:has(> .get-started) > .pages-panel {
     flex: 0 1 auto;
@@ -29,7 +30,7 @@
      enough to keep 288px for the Pages header, Find and four pages, so a laptop's narrow sidebar, whose steps wrap,
      shows all five rather than scrolling them over empty space. A short sidebar (the editor zoomed, a site with several
      collections) keeps most of its height for the pages, and the steps scroll under the card's heading, which stays in
-     view with Hide and the meter. Under about 430px (the smallest window at 150%) it gives way further, leaving 256px for
+     view with Hide and the count. Under about 430px (the smallest window at 150%) it gives way further, leaving 256px for
      the Pages header, Find and a starter's three pages, whole, with the card's own margins; it keeps 108px, a two-line
      step whole under its heading, where the list would scroll anyway. In the shortest sidebars it still keeps room for a
      step under its heading. */
@@ -44,8 +45,7 @@
   .side-panel-view:has(> .pages-panel > .panel-body > :is(.pages-add-form, .pages-order-note)) > .get-started:not(.folded) {
     max-height: max(100% - var(--pages-open, 520px) - 14px, 92px);
   }
-  .get-started-head,
-  .get-started-meter {
+  .get-started-head {
     flex: none;
   }
   .get-started-body {
@@ -55,6 +55,10 @@
   }
   .get-started.folded {
     padding-bottom: 4px;
+  }
+  /* Open, the heading's row sits a little apart from the first step. */
+  .get-started:not(.folded) > .get-started-head {
+    margin-bottom: 2px;
   }
   .get-started-head {
     display: flex;
@@ -85,21 +89,22 @@
     height: 14px;
     color: var(--text-3);
   }
-  /* The heading and its count on one line. Where a wider font leaves no room for both (Linux's sans at the sidebar's
-     200px minimum, say), the count wraps to a second line that is never shown, rather than pushing the heading out
-     of the button: the meter still shows the count. */
+  /* The heading and its count on one line. The count is the card's only measure of progress, so it always shows:
+     where a wider font leaves no room for both (Linux's sans at the sidebar's 200px minimum, say), the heading is cut
+     short instead. */
   .get-started-label {
     flex: 1;
     min-width: 0;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     column-gap: 6px;
     height: 20px;
-    overflow: hidden;
   }
   .get-started-title {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
@@ -116,63 +121,20 @@
     flex: none;
     color: var(--text-2);
   }
-  .gs-count-slash {
+  .gs-count-slash,
+  .gs-title-short {
     display: none;
   }
-  /* At the sidebar's 200px minimum (a laptop-sized window narrows the sidebar first, lib/layout) the count shortens to
-     "0/5" rather than going, so the heading still fits beside Hide, and the steps take the room a resting row kept for
-     its arrow: only the next step and the one pointed at or focused show it, so titles wrap less and the card scrolls
-     less. */
-  @container (max-width: 190px) {
-    .gs-count-of {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    .gs-count-slash {
+  /* The finished heading ("Files exported") has its own, wider breakpoint than the count: under about 220px it would
+     be cut short beside a full count and Hide, so it takes its short words ("Exported"). One or the other shows, and
+     is the one read. */
+  @container (max-width: 220px) {
+    .gs-title-short {
       display: inline;
     }
-    /* The few pixels "Get started" and "0/5" need side by side, from the button's own gaps and its end padding. */
-    .get-started-toggle {
-      position: relative;
-      gap: 4px;
-      padding-inline-end: 2px;
-    }
-    .get-started-label {
-      column-gap: 4px;
-    }
-    .gs-step {
-      gap: 7px;
-      padding-inline: 5px;
-    }
-    .gs-step:not(.next) .gs-step-go {
+    .gs-title-full {
       display: none;
     }
-  }
-  /* An empty meter is still a meter: its track keeps the 3:1 control edge. It is 6px tall, as the app's other meters
-     are (SeoPreview.css, Canvas.css), so the ring leaves a 4px inside and reads as one bar, not two rules 2px apart
-     (#6390), and the inside takes the sunk tray's tint, which stands off the card in both appearances where --panel on
-     --raised did not in light. */
-  .get-started-meter {
-    height: 6px;
-    margin: 2px 6px 6px;
-    border-radius: 3px;
-    background: var(--track);
-    box-shadow: inset 0 0 0 1px var(--border-control);
-    overflow: hidden;
-  }
-  .get-started-meter span {
-    display: block;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--accent-fill);
-    transition: width 240ms ease-out;
-  }
-  .get-started.folded .get-started-meter {
-    margin-bottom: 2px;
   }
   .get-started [hidden] {
     display: none;
@@ -231,9 +193,12 @@
     height: 11px;
     stroke-width: 3;
   }
-  /* The hover fill lifts the ground under the ring, which in dark takes the control edge under 3:1: an open step's ring
-     takes the quietest text colour there, which holds 4.5:1, so it keeps its shape. */
-  .gs-step:hover:not(.next, .done) .gs-step-mark {
+  /* A step still to come keeps its column empty, so the next step's ring is the card's only open mark (#6748). Pointed
+     at or focused, it shows the ring it would take: in the quietest text colour, which holds 4.5:1 on the hover fill. */
+  .gs-step:not(.next, .done) .gs-step-mark {
+    box-shadow: none;
+  }
+  .gs-step:is(:hover, :focus-visible):not(.next, .done) .gs-step-mark {
     box-shadow: inset 0 0 0 1.5px var(--text-3);
   }
   .gs-step.next .gs-step-mark {
@@ -295,6 +260,24 @@
     padding-top: 4px;
     border-top: 1px solid var(--border);
   }
+  /* One line: the title, and "Optional" after it in the quietest type, wrapping under it only when the sidebar is too
+     narrow for both. */
+  .gs-samples .gs-step {
+    min-height: 28px;
+    padding-block: 5px;
+  }
+  .gs-samples-text {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+    row-gap: 0;
+  }
+  .gs-samples-optional {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-3);
+  }
   .gs-samples-icon {
     flex: none;
     display: grid;
@@ -314,6 +297,17 @@
     align-items: flex-start;
     gap: 8px;
     padding: 2px 6px 4px;
+  }
+  .get-started-close-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .get-started-close-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
   }
   .get-started-done p {
     margin: 0;
@@ -423,9 +417,38 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .get-started-meter span {
-      transition: none;
+  /* At the sidebar's 200px minimum (a laptop-sized window narrows the sidebar first, lib/layout) the count shortens to
+     "0/5" rather than going, so the heading still fits beside Hide, and the steps take the room a resting row kept for
+     its arrow: only the next step shows it, so titles wrap less and the card scrolls less (a step pointed at still
+     takes the hover fill and its ring, and one focused its outline). Last in the layer, so it wins over the rules
+     above. */
+  @container (max-width: 190px) {
+    .gs-count-of {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .gs-count-slash {
+      display: inline;
+    }
+    /* The few pixels "Get started" and "0/5" need side by side, from the button's own gaps and its end padding. */
+    .get-started-toggle {
+      position: relative;
+      gap: 4px;
+      padding-inline-end: 2px;
+    }
+    .get-started-label {
+      column-gap: 4px;
+    }
+    .gs-step {
+      gap: 7px;
+      padding-inline: 5px;
+    }
+    .gs-step:not(.next) .gs-step-go {
+      display: none;
     }
   }
 }

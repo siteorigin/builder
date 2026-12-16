@@ -88,6 +88,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, OPEN_PICK_EVENT, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
+import { markLocated } from '../lib/field-reveal';
 import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, openSection, useMenu } from '../components/ui';
 import { onEditorEscape, Tooltip } from '../components/Tooltip';
 import { isRemoteShell } from '../lib/remote-session';
@@ -2688,6 +2689,9 @@ function ThemedSiteStyles() {
       pane.scrollTo(inView ? { top: pane.scrollTop, behavior: 'instant' } : { top: Math.max(0, top), behavior });
       if (control) control.focus({ preventScroll: true });
       if (!control || document.activeElement !== control) partOf('back', landing.id)?.focus({ preventScroll: true });
+      // Where the author landed, ringed briefly: the row in view stays put (above), and a focused swatch shows no ring
+      // to a pointer, so without it nothing says which of the pane's controls this is.
+      if (target) markLocated(rowOf && pane.contains(rowOf) ? rowOf : target);
       // A colour's swatch, asked for at a part of its picker: the picker opens there, from the swatch it returns to.
       if (control && landing.pick !== undefined && control.matches('[data-color-pick]'))
         control.dispatchEvent(new CustomEvent(OPEN_PICK_EVENT, { detail: landing.pick }));
