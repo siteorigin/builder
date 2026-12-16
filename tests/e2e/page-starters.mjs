@@ -15,7 +15,7 @@ try {
   const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
   const form = win.locator('#pages-add-form');
   const startsWith = form.getByRole('combobox', { name: 'Starts with' });
-  const navBox = form.getByRole('checkbox', { name: /Add to header menu/ });
+  const navBox = form.getByRole('checkbox', { name: 'Header menu', exact: true });
   const pageRow = (title) => win.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: title }).first();
   const pageByTitle = async (title) => Object.values((await snapshot()).state.pages).find((p) => p.title === title);
   /** The page's sections, as the components they place. */

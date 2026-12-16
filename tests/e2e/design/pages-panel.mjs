@@ -38,11 +38,19 @@ await win.waitForSelector('.welcome');
 // Playwright's own screenshots stay at 1x, so a scaled capture sets the density and takes the picture through CDP.
 const cdp = SCALE !== 1 ? await win.context().newCDPSession(win) : null;
 if (cdp) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: SCALE, mobile: false });
+// The window's height: 900, or shorter for a state that checks a laptop's screen (setHeight).
+let height = 900;
+async function setHeight(h) {
+  height = h;
+  await win.setViewportSize({ width: 1440, height: h });
+  if (cdp) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: h, deviceScaleFactor: SCALE, mobile: false });
+  await win.waitForTimeout(400);
+}
 async function screenshot(path, clip) {
   if (!cdp) return win.screenshot({ path, ...(clip ? { clip } : {}) });
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { ...(clip ?? { x: 0, y: 0, width: 1440, height: 900 }), scale: 1 }
+    clip: { ...(clip ?? { x: 0, y: 0, width: 1440, height }), scale: 1 }
   });
   writeFileSync(path, Buffer.from(data, 'base64'));
 }
@@ -51,6 +59,7 @@ const frame = win.frameLocator('.frame-box iframe');
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
 const panel = win.locator('.side-panel-view:not([hidden])');
+const addInput = () => win.locator('.side-panel input.inline-edit');
 const row = (title) => panel.locator('[data-page]', { hasText: title }).first();
 
 async function setTheme(theme) {
@@ -68,14 +77,17 @@ async function panelClip() {
     if (await pop.isVisible().catch(() => false))
       right = Math.max(right, ((await pop.boundingBox())?.x ?? 0) + ((await pop.boundingBox())?.width ?? 0) + 12);
   }
-  return { x: 0, y: 0, width: Math.ceil(right), height: 900 };
+  return { x: 0, y: 0, width: Math.ceil(right), height };
 }
 
 /**
  * Capture a state; `check` must be visible at the moment of capture. `hover` is re-hovered after each theme
  * switch; `keepPointer` leaves the mouse where the state put it (menus); otherwise it is parked on the canvas.
  */
+// DESIGN_CAPTURE_ONLY=<regex> writes just the states it matches (`^add`), still driving the whole run to reach them.
+const ONLY = process.env.DESIGN_CAPTURE_ONLY ? new RegExp(process.env.DESIGN_CAPTURE_ONLY) : null;
 async function shot(state, check, themes = BOTH, { full = false, keepPointer = false, hover = null } = {}) {
+  if (ONLY && !ONLY.test(state)) return;
   for (const theme of themes) {
     await setTheme(theme);
     if (hover) await hover.hover();
@@ -170,15 +182,39 @@ await panel
   .getByRole('button', { name: /Add page/ })
   .last()
   .click();
-await pause(200);
+await pause(300);
+// Just opened, before a title: what the form says it will make while there is nothing to make yet.
+await shot('add-empty', '.side-panel input.inline-edit', LIGHT);
 await win.keyboard.type('Our services & pricing');
 await pause(300);
 await shot('add', '.side-panel input.inline-edit', BOTH);
+// A starter of several sections, so its picture is a stack of them.
+await win.locator('#pages-add-starter').selectOption({ label: 'Services' });
+await pause(900);
+await shot('add-starter', '.side-panel input.inline-edit', LIGHT);
+await win.locator('#pages-add-starter').selectOption({ label: 'Page introduction' });
+await pause(300);
+await addInput().focus();
 // A title whose address is already taken: the preview shows the address the page will really get.
 await win.keyboard.press(`${MOD}+A`);
 await win.keyboard.type('About');
 await pause(300);
 await shot('add-taken', '.side-panel input.inline-edit', LIGHT);
+// The same on a laptop's shorter window, Get started open below: the form's actions must stay in reach.
+if (!ONLY || ONLY.test('add-short')) {
+  await setHeight(720);
+  await shot('add-short', '.pages-add-actions .btn-primary', LIGHT);
+  // From the keyboard: Tab from the title through Inside and Starts with to the header menu's box, which scrolls clear
+  // of the actions held at the bottom.
+  for (let i = 0; i < 3; i++) await win.keyboard.press('Tab');
+  await pause(300);
+  await shot('add-short-focus', '.pages-add-menus input:focus-visible', LIGHT, { keepPointer: true });
+  // Back to the title from there with the header's Edit title: the form scrolls to its top so the title shows.
+  await win.locator('.pages-head-add').click();
+  await pause(400);
+  await shot('add-short-return', '.side-panel input.inline-edit:focus', LIGHT);
+  await setHeight(900);
+}
 await win.keyboard.press('Escape');
 await pause(300);
 

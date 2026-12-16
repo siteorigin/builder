@@ -618,8 +618,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       }));
 
   const menuBoxes = (page: Page) => ({
-    header: page.getByRole('checkbox', { name: 'Add to header menu', exact: true }),
-    footer: page.getByRole('checkbox', { name: 'Add to footer links', exact: true })
+    header: page.getByRole('checkbox', { name: 'Header menu', exact: true }),
+    footer: page.getByRole('checkbox', { name: 'Footer links', exact: true })
   });
   const openNewPage = async (page: Page) => {
     await page.evaluate(`window.dispatchEvent(new Event('builder-add-page'))`);
@@ -652,7 +652,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
     withPanel(async (page) => {
       await openNewPage(page);
       const boxes = menuBoxes(page);
-      const inSection = page.getByRole('checkbox', { name: /Add to header menu/ });
+      const inSection = page.getByRole('checkbox', { name: 'Header menu', exact: true });
       await boxes.footer.uncheck();
       await page.getByLabel('Inside').selectOption(idOf('About'));
       expect(await boxes.footer.count()).toBe(0);

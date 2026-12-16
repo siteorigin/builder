@@ -103,15 +103,11 @@ try {
   assert.equal(await win.locator('#pages-add-inside').inputValue(), lookbook.id, 'the form starts inside Lookbook');
   await win.getByLabel('New page title').fill('Kitchens');
   assert.equal(await win.locator('#pages-add-route .value').innerText(), '/lookbook/kitchens/', 'the address previews inside Lookbook');
-  assert.match(
-    await win.locator('.pages-add-form').innerText(),
-    /Add to header menu, under Lookbook/,
-    'the form says where the menu link goes'
-  );
-  // A page inside another starts out of the menu; asked for, its link goes under its parent's.
-  const navBox = win.locator('.pages-add-form').getByRole('checkbox', { name: /Add to header menu/ });
+  // A page inside another starts out of the menu; asked for, its link goes under its parent's, and the form says so.
+  const navBox = win.locator('.pages-add-form').getByRole('checkbox', { name: 'Header menu', exact: true });
   assert.equal(await navBox.isChecked(), false, 'a page inside another is left out of the menu unless asked');
   await navBox.check();
+  assert.match(await win.locator('.pages-add-form').innerText(), /A link under Lookbook/, 'the form says where the menu link goes');
   await win.locator('.pages-add-actions .btn-primary').click();
   await eventually(async () =>
     assert.equal((await pageBy('Kitchens'))?.route, '/lookbook/kitchens/', 'Kitchens gets the previewed address')
@@ -233,8 +229,7 @@ try {
   await win.getByLabel('New page title').fill('お問い合わせ');
   assert.equal(await win.locator('#pages-add-route .value').innerText(), '/お問い合わせ/', 'the address previews as the title reads');
   // Left out of both menus: the menu the keyboard steps below walk through stays as it is, and Home looks no different.
-  for (const name of [/Add to header menu/, 'Add to footer links'])
-    await win.locator('.pages-add-form').getByRole('checkbox', { name }).uncheck();
+  for (const name of ['Header menu', 'Footer links']) await win.locator('.pages-add-form').getByRole('checkbox', { name }).uncheck();
   await win.locator('.pages-add-actions .btn-primary').click();
   await eventually(async () =>
     assert.equal((await pageBy('お問い合わせ'))?.route, '/お問い合わせ/', 'the page gets the previewed address')

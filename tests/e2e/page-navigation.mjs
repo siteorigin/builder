@@ -46,7 +46,7 @@ const shellLabels = async (part, pageId) => {
 step('add Lookbook from Pages with Add to header menu checked');
 await win.locator('.pages-head-add').click();
 await win.locator('#pages-add-form input[aria-label="New page title"]').fill('Lookbook');
-assert.equal(await win.getByRole('checkbox', { name: 'Add to header menu' }).isChecked(), true, 'Add to header menu starts checked');
+assert.equal(await win.getByRole('checkbox', { name: 'Header menu', exact: true }).isChecked(), true, 'Header menu starts checked');
 await win.locator('#pages-add-form').getByRole('button', { name: 'Add page' }).click();
 await pageRow('Lookbook').waitFor();
 await eventually(async () => {
