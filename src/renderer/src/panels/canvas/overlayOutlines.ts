@@ -62,13 +62,14 @@ export function overlayOutlines(canvas: {
     (spacing.desc.partItem ?? '') === (spaceDesc.partItem ?? '');
   // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
   const selRtl = spaceFor && !!spacing?.rtl;
-  // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
-  // Where the room or the frame is too short for it (scrolled away, a low window), the strip says it instead.
+  // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start,
+  // with 24px above and below it (EmptyPageCard). Where the room or the frame is too short for it (scrolled away, a
+  // low window), the strip says it instead.
   const emptyAt = emptyArea && emptyArea.key === pageId ? Math.max(emptyArea.top, emptyArea.headerBottom) : null;
   // The room counts as the size asked for until the page reports it, so a change of zoom never swaps the card (and
   // the focus on its buttons) for the strip while the page catches up.
   const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
-  const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
+  const emptyFits = emptyAt !== null && emptyAt * z + 48 + emptyCardH <= frameH * z && 48 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
   // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
   // A design's root no taller than a line or two of text (a note, a caption) is outlined a few pixels out, as its parts
   // are, so the ring drawn inside it never runs through its words: each edge on its own, between its words and those
@@ -187,6 +188,7 @@ export function overlayOutlines(canvas: {
     spaceFor,
     selRtl,
     emptyAt,
+    emptyEnd,
     emptyFits,
     selWords,
     selNear,

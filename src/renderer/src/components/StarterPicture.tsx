@@ -11,6 +11,8 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase-pages';
 import { isSketch, kitSheetPages, sheetPreviewFile, type SheetPart, type SheetSection, type SketchMark } from '@catalogue/kit-sheets';
 import type { KitCoverPage } from '@catalogue/kit-covers';
 import { siteLookVars } from '@catalogue/site-look';
+import { openingSections } from '@catalogue/opening-sections';
+import { SectionPicture } from './SectionPicture';
 import { usePackPreviewState, usePreviewExtent } from './PackPreview';
 import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
 import './StarterPicture.css';
@@ -140,6 +142,8 @@ function PageSheet({
   className: string;
   onReady: (key: string, ready: boolean) => void;
 }) {
+  // A blank page's opening sections, as the canvas will offer them on it (catalogue/opening-sections).
+  const starts = page.sections.length ? [] : openingSections(getTheme(themeId), { variation, home: at === 0 });
   return (
     <div className={`sheet ${className}`}>
       <div className="sheet-head">
@@ -174,11 +178,40 @@ function PageSheet({
         </div>
       ) : (
         <>
+          {/* The room the first section goes in, as the canvas draws it once the site is made (EmptyPageCard), with the
+              theme's opening sections it will offer there, pictured in the style chosen. */}
           <div className="sheet-empty">
-            <span>Your first section</span>
+            <b>Your first section</b>
+            <span className="sheet-empty-note">
+              {starts.length
+                ? 'On the canvas, start from one of these layouts or leave it empty'
+                : 'Add it on the canvas, or leave it empty'}
+            </span>
+            {starts.length > 0 && (
+              <span className="sheet-starts">
+                {starts.map((s) => (
+                  <span key={s.componentId} className="sheet-start">
+                    <SectionPicture
+                      parts={[{ ref: { pack: themeId, file: s.file }, componentId: s.componentId }]}
+                      size="tile"
+                      fallback={<SectionSketch marks={UNPICTURED} />}
+                    />
+                    <span className="sheet-start-name ellipsis">{s.name}</span>
+                  </span>
+                ))}
+              </span>
+            )}
           </div>
           <div className="sheet-foot">
-            <span className="ellipsis">
+            <span className="sheet-foot-row">
+              <b className="ellipsis">{siteName}</b>
+              <span className="sheet-nav">
+                {nav.map((p, k) => (
+                  <span key={`${k}:${p}`}>{p}</span>
+                ))}
+              </span>
+            </span>
+            <span className="sheet-foot-legal ellipsis">
               © {new Date().getFullYear()} {siteName}
             </span>
           </div>

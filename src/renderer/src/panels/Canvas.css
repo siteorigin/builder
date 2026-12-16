@@ -1827,30 +1827,111 @@
     opacity: 0.7;
     transition: opacity 160ms ease 300ms;
   }
-  /* A page with nothing on it: the first step, in the open space under the shared header and footer. App chrome
-     on the page, so it is clickable while the page around it stays the user's. */
+  /* A page with nothing on it (EmptyPageCard.tsx, #6759): the room between the shared header and footer drawn as the
+     place its first section goes, in the site's own colours and type (--site-*, from its theme and its own styles), the
+     way New project pictured the blank site. App chrome on the page, so it is clickable while the page around it stays
+     the user's; no card, fill or shadow of the editor's own, so it reads as part of the page rather than a note on it. */
   .canvas-empty {
     position: absolute;
     left: 0;
     right: 0;
     display: flex;
-    justify-content: center;
-    padding: 0 16px;
+    padding: 0 clamp(12px, 3%, 40px);
     pointer-events: none;
+  }
+  /* The outline is the site's text mixed into its paper just far enough to hold 3:1 against it (--site-outline,
+     site-look.ts; WCAG 1.4.11). */
+  .canvas-empty .empty-slot {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px dashed var(--site-outline, color-mix(in srgb, var(--site-text, var(--text)) 65%, var(--site-bg, var(--panel))));
+    border-radius: var(--r-md);
   }
   .canvas-empty .empty-card {
     pointer-events: auto;
-    max-width: 340px;
-    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     gap: 8px;
-    border-color: var(--border-strong);
+    width: 100%;
+    max-width: 640px;
+    padding: 20px 16px;
+    text-align: center;
+    color: var(--site-text, var(--text));
   }
-  :where(:root[data-appearance='dark']) {
-    .canvas-empty .empty-card {
-      box-shadow:
-        0 0 0 1px rgb(255 255 255 / 0.1),
-        var(--shadow-md);
-    }
+  .canvas-empty .empty-card h3 {
+    margin: 0;
+    font-family: var(--site-display, inherit);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .canvas-empty .empty-card p {
+    margin: 0;
+    max-width: 440px;
+    font-family: var(--site-body, inherit);
+    color: var(--site-muted, var(--text-2));
+    text-wrap: balance;
+  }
+  /* The theme's opening sections, each a tile as Insert draws one: the section's picture over its name, never wider
+     than its 320px thumbnail draws sharply on a 2x screen. */
+  .canvas-empty .empty-starts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 160px));
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    margin: 10px 0 2px;
+    padding: 0;
+    list-style: none;
+  }
+  /* On the site's own paper, as New project pictured them, whatever the editor's appearance: edged with the outline that
+     holds 3:1 against that paper (--site-outline). Its picture is placed from the start edge: the card's centring would
+     move the cropped thumbnail inside it. */
+  .canvas-empty .empty-start {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0 0 8px;
+    gap: 7px;
+    border: 1px solid var(--site-outline, var(--border-control));
+    border-radius: var(--r-md);
+    background: var(--site-bg, var(--raised));
+    color: var(--site-text, var(--text));
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+    overflow: hidden;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+  .canvas-empty .empty-start > :is(.sp-frame, .sp-fallback) {
+    box-shadow: 0 1px 0 var(--site-border, var(--border));
+  }
+  .canvas-empty .empty-start-sketch {
+    display: block;
+    aspect-ratio: 16 / 10;
+    background: var(--panel-2);
+  }
+  .canvas-empty .empty-start-name {
+    padding-inline: 6px;
+    text-align: center;
+  }
+  /* Hover and focus are drawn in the site's own text colour, which keeps its contrast on the site's paper whatever the
+     editor's appearance, where the editor's blue would not: hover darkens the edge, focus rings it. */
+  .canvas-empty .empty-start:hover {
+    border-color: var(--site-text, var(--accent));
+    box-shadow: var(--shadow-sm);
+  }
+  .canvas-empty .empty-start:focus-visible {
+    outline: 2px solid var(--site-text, var(--focus));
+    outline-offset: 2px;
   }
   .canvas-empty .empty-card .empty-actions {
     display: flex;
@@ -1858,6 +1939,14 @@
     justify-content: center;
     gap: 8px;
     margin-top: 6px;
+  }
+  @media (forced-colors: active) {
+    .canvas-empty .empty-slot {
+      border-color: CanvasText;
+    }
+    .canvas-empty .empty-start {
+      border-color: ButtonText;
+    }
   }
   .canvas-card {
     display: flex;

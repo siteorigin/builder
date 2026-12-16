@@ -1286,13 +1286,14 @@ export async function insertHere(
   role: InsertRole,
   at: InsertAt,
   snap: ProjectSnapshot,
-  tile?: unknown
+  tile?: unknown,
+  onSelected?: (ref: ElementRef) => void
 ): Promise<boolean> {
   // Named here, so what is selected is the thing inserted (or a new Grid's first column), not the last node the
   // change made.
   const named = newId('n');
   const ops = insertOps(at, spec, role, named);
-  return insertMade(ops, named, insertSelection(ops, named), name, role, at, snap, { tile });
+  return insertMade(ops, named, insertSelection(ops, named), name, role, at, snap, { tile, onSelected });
 }
 
 /**
@@ -1311,7 +1312,13 @@ export async function insertMade(
   role: InsertRole,
   at: InsertAt,
   snap: ProjectSnapshot,
-  { tile, note = '', studio = false, onStale }: { tile?: unknown; note?: string; studio?: boolean; onStale?: () => void } = {}
+  {
+    tile,
+    note = '',
+    studio = false,
+    onStale,
+    onSelected
+  }: { tile?: unknown; note?: string; studio?: boolean; onStale?: () => void; onSelected?: (ref: ElementRef) => void } = {}
 ): Promise<boolean> {
   if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
   const w = whereFor(snap.state, at, role);
@@ -1368,6 +1375,7 @@ export async function insertMade(
     if (!early) markArrival(ref);
     setState({ selection: ref, ...placedPanel(now) });
     claimForInsert(tile, ref);
+    onSelected?.(ref);
   }
   toast(`Added ${name}${w ? ` ${whereText(w)}` : ''}.${note ? ` ${note}` : ''}`, 'info', undoAction(r));
   return true;

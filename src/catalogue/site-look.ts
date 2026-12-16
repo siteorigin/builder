@@ -1,6 +1,8 @@
 import type { StyleVariation } from '@catalogue/content';
 import { familyKey, fontFamilies } from '@catalogue/fonts';
 import type { PackFont } from '@catalogue/pack';
+import { parseColor, toHex6 } from '@shared/color';
+import { contrastBetween } from '@shared/contrast';
 
 type Tokens = readonly { id: string; value: unknown }[];
 
@@ -10,6 +12,30 @@ function resolve(tokens: Tokens, variation: { tokens: Record<string, unknown> } 
   if (typeof v === 'string') return v;
   const ref = v && typeof v === 'object' ? (v as { token?: unknown }).token : undefined;
   return typeof ref === 'string' && depth < 16 ? resolve(tokens, variation, ref, depth + 1) : undefined;
+}
+
+/** The contrast an outline that marks out a place on the page keeps against the page (WCAG 1.4.11). */
+const OUTLINE_CONTRAST = 3;
+
+/**
+ * An outline for a place on the site's page (the blank page's room for its first section): its text colour mixed
+ * into its background no further than keeps 3:1 against the background, so it is as quiet as it can be and still
+ * seen. Colours it can't read leave it to the stylesheet's own fallback.
+ */
+export function outlineColor(text: string | undefined, background: string | undefined): string | undefined {
+  const t = text ? parseColor(text) : null;
+  const b = background ? parseColor(background) : null;
+  if (!t || !b) return undefined;
+  for (let share = 0.4; share < 1; share += 0.05) {
+    const mix = {
+      r: Math.round(t.r * share + b.r * (1 - share)),
+      g: Math.round(t.g * share + b.g * (1 - share)),
+      b: Math.round(t.b * share + b.b * (1 - share)),
+      a: 1
+    };
+    if (contrastBetween(mix, b) >= OUTLINE_CONTRAST) return toHex6(mix);
+  }
+  return toHex6({ ...t, a: 1 });
 }
 
 /**
@@ -28,7 +54,8 @@ export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 't
     '--site-muted': read('color.muted'),
     '--site-border': read('color.border'),
     '--site-inverse': read('color.inverse'),
-    '--site-on-inverse': read('color.on-inverse')
+    '--site-on-inverse': read('color.on-inverse'),
+    '--site-outline': outlineColor(read('color.text'), read('color.background'))
   };
   return Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) as Record<string, string>;
 }

@@ -3,6 +3,7 @@ import { openInsertSearch } from '../../lib/insert-focus';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { TemplateNoEntries } from './TemplateStrip';
+import { PasteHere } from '../CopyPaste';
 import type { CanvasSite } from './useCanvasSite';
 import type { Drops } from './useDrops';
 import type { FrameLoading } from './useFrameLoad';
@@ -80,11 +81,12 @@ export function FrameStrip(canvas: {
       {/* A chip parked in the strip (the shared header selected) takes the strip; Layers keeps its own Add sections. */}
       {stripStart && (
         <div className="frame-status empty" ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="canvas-start-strip">
-          <span>{emptyPage ? 'This page has no sections yet' : 'Start this page'}</span>
+          <span>{emptyPage ? 'Your first section' : 'Start this page'}</span>
           <button className="link-btn" onClick={openInsertSearch}>
             <Plus /> <span>Add a section</span>
           </button>
           {writeWithAi('link-btn')}
+          <PasteHere className="link-btn" />
         </div>
       )}
       {insertDrop && (
