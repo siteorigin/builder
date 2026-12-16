@@ -479,6 +479,8 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       'gone'
     ]);
     expect(raw[1].content.authors).toEqual([expect.objectContaining({ uuid: 'p-1', name: 'Person 1' })]);
+    // A story read by UUID is in shape as one the page sent: its empty picture is no picture.
+    expect(raw[0].content.authors[0]).toMatchObject({ content: { photo: { filename: null } } });
   });
 
   it('reads each related story once for the whole read, however many pages name it, and never asks again for one not published', async () => {
@@ -541,6 +543,15 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       /stopped before/
     );
     await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: '51' } }), 'invalid', /more stories/);
+    // The last read asks for 21 and is sent 20 (one is not published): a total past the 21 asked is more than it can have.
+    await failing(
+      (url, found) => {
+        const n = url.searchParams.get('by_uuids')!.split(',').length;
+        return { body: { stories: found, cv: PAGE_CV }, headers: { total: String(n < 50 ? n + 1 : found.length) } };
+      },
+      'invalid',
+      /more stories/
+    );
     await failing(
       (_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: String(found.length - 1) } }),
       'invalid',
@@ -579,8 +590,37 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
     expect(!reply.ok && reply.detail).toMatch(/changed while/);
   });
 
+  it('stops when the stories its references name, put in every record that names them, are more than a sync takes', async () => {
+    const big = { ...person('big', 'Big Author'), content: { ...person('big', 'Big Author').content, bio: 'x'.repeat(400_000) } };
+    const api = await storyblok((url) => {
+      const page = Number(url.searchParams.get('page'));
+      const n = page === 1 ? 100 : 1;
+      const from = (page - 1) * 100;
+      return {
+        body: { stories: Array.from({ length: n }, (_, i) => post(from + i + 1, ['big'], [])), cv: 1700000000, rels: [big] },
+        headers: { total: '101' }
+      };
+    });
+    const reply = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) });
+    expect(reply).toMatchObject({ ok: false, code: 'too-large' });
+    expect(!reply.ok && reply.detail).toMatch(/resolve fewer relations/);
+    // The same story named by fewer records is read.
+    const few = await storyblok(() => ({
+      body: { stories: [post(1, ['big'], []), post(2, ['big'], [])], cv: 1700000000, rels: [big] },
+      headers: { total: '2' }
+    }));
+    expect(await run(few.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: true });
+  });
+
   it('refuses related stories sent as something other than a list of stories', async () => {
-    for (const extra of [{ rels: { a: ANA } }, { rels: [{ name: 'x' }] }, { rel_uuids: 'a-1' }, { rel_uuids: [7] }, { rel_uuids: [''] }]) {
+    for (const extra of [
+      { rels: { a: ANA } },
+      { rels: [{ name: 'x' }] },
+      { rel_uuids: 'a-1' },
+      { rel_uuids: [7] },
+      { rel_uuids: [''] },
+      { rels: null }
+    ]) {
       const api = await storyblok(() => ({ body: { stories: [post(1, ['a-1'], [])], cv: 1700000000, ...extra }, headers: { total: '1' } }));
       expect(await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: false, code: 'invalid' });
     }
@@ -619,7 +659,8 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       'which references to other stories it reads as those stories'
     ]);
     const args = { collectionId: 'posts', adapter: 'storyblok', token: 'storyblok-token' };
-    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: 'post.authors' } }).success).toBe(true);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: 'post.authors,post.categories' } }).success).toBe(true);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: 'a.b,'.repeat(300) } }).success).toBe(false);
     expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: '' } }).success).toBe(true);
     // Another kind of source takes no relations.
     expect(sourceDocProblem({ ...doc(config({ resolveRelations: 'post.authors' })), adapter: 'contentful' } as SourceDoc)).toMatch(

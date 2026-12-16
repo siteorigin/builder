@@ -291,7 +291,7 @@ const STORYBLOK_RELATION = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
  * setting is not such a list.
  */
 export function storyblokRelations(v: unknown): string[] | null {
-  if (typeof v !== 'string' || !v.trim() || v.length > STORYBLOK_RELATIONS_MAX) return null;
+  if (typeof v !== 'string' || !v.trim() || v.trim().length > STORYBLOK_RELATIONS_MAX) return null;
   const out: string[] = [];
   for (const part of v.split(',')) {
     const r = part.trim();

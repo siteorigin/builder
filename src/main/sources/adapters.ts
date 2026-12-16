@@ -8,7 +8,7 @@
 import type { SourceConfig, SourcePagination } from '@shared/types';
 import { fillSecrets, pathSteps, readPath } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type ReadContext, type SourceAdapter } from './registry';
-import { MAX_DETAIL, MAX_RECORDS } from './protocol';
+import { MAX_DETAIL, MAX_RECORDS, MAX_RECORDS_BYTES } from './protocol';
 import type { JsonReply } from './transport';
 import { linkBase, sourceText } from './richtext';
 import { sanityAssetUrl } from '@shared/sanity-assets';
@@ -998,20 +998,19 @@ const STORYBLOK_LOOKUP = 50;
 /**
  * A story's content with each reference its source resolves (#5682) read as the story it names: the field of a block
  * whose own `component` and field make one of `relations` (`post.authors`), as one UUID or a list of them, at any
- * depth of the content. A reference to a story `related` lacks (one unpublished or deleted) stays its UUID, as
- * Storyblok's own client leaves it, so a list keeps its order and places. The stories put in are not walked themselves:
+ * depth of the content. `story` reads a reference: a story it has no story for (one unpublished or deleted) stays its
+ * UUID, as Storyblok's own client leaves it, so a list keeps its order and places. The stories put in are not walked themselves:
  * one level, as Storyblok resolves.
  */
-function storyblokResolve(v: unknown, relations: ReadonlySet<string>, related: ReadonlyMap<string, unknown>, depth = 0): unknown {
+function storyblokResolve(v: unknown, relations: ReadonlySet<string>, story: (x: unknown) => unknown, depth = 0): unknown {
   if (depth > 32 || !v || typeof v !== 'object') return v;
-  if (Array.isArray(v)) return v.map((x) => storyblokResolve(x, relations, related, depth + 1));
+  if (Array.isArray(v)) return v.map((x) => storyblokResolve(x, relations, story, depth + 1));
   const block = Object.hasOwn(v, 'component') ? (v as { component?: unknown }).component : undefined;
-  const story = (x: unknown) => (typeof x === 'string' && related.has(x) ? related.get(x) : x);
   return Object.fromEntries(
     Object.entries(v).map(([k, x]) =>
       typeof block === 'string' && relations.has(`${block}.${k}`)
         ? [k, Array.isArray(x) ? x.map(story) : story(x)]
-        : [k, storyblokResolve(x, relations, related, depth + 1)]
+        : [k, storyblokResolve(x, relations, story, depth + 1)]
     )
   );
 }
@@ -1051,8 +1050,23 @@ const storyblok: SourceAdapter = {
     const relations = asked && new Set(asked);
     // The stories the read's references name, by UUID, kept for every page: each page is of the one version, so a
     // story named again is never read again, and one asked for and not sent (not published) is never asked again.
-    const related = new Map<string, unknown>();
+    const related = new Map<string, { story: unknown; size: number }>();
     const askedFor = new Set<string>();
+    const keep = (uuid: string, s: unknown) => {
+      const story = storyblokAssets(s);
+      related.set(uuid, { story, size: JSON.stringify(story ?? null).length });
+    };
+    // A story named by many records is one object shared by all of them, but a converter is given each record written
+    // out, the story with it every time: the stories put in, counted each time, stop at what a sync's records may be.
+    let inserted = 0;
+    const story = (x: unknown) => {
+      const r = typeof x === 'string' ? related.get(x) : undefined;
+      if (!r) return x;
+      inserted += r.size;
+      if (inserted > MAX_RECORDS_BYTES)
+        throw new AdapterError('too-large', 'the stories its references name are more than a sync takes: resolve fewer relations');
+      return r.story;
+    };
     /**
      * The stories a page's references name, added to `related`: those it sent (`rels`) and those it named past the
      * most it sends (`rel_uuids`), read 50 at a time at version `cv`. Every read must be whole and of that version, as
@@ -1071,7 +1085,7 @@ const storyblok: SourceAdapter = {
       };
       for (const s of rels ?? []) {
         const uuid = uuidOf(s);
-        if (!related.has(uuid)) related.set(uuid, storyblokAssets(s));
+        if (!related.has(uuid)) keep(uuid, s);
       }
       const wanted: string[] = [];
       for (const u of uuids ?? []) {
@@ -1080,7 +1094,6 @@ const storyblok: SourceAdapter = {
         askedFor.add(u);
         wanted.push(u);
       }
-      if (askedFor.size > MAX_RECORDS) throw new AdapterError('too-large', `its stories name more than ${MAX_RECORDS} other stories`);
       for (let i = 0; i < wanted.length; i += STORYBLOK_LOOKUP) {
         const batch = wanted.slice(i, i + STORYBLOK_LOOKUP);
         const u = under(base, 'v2/cdn/stories');
@@ -1109,7 +1122,7 @@ const storyblok: SourceAdapter = {
           const uuid = uuidOf(s);
           if (!batch.includes(uuid) || related.has(uuid))
             throw new AdapterError('failed', 'Storyblok sent stories other than the ones asked for');
-          related.set(uuid, storyblokAssets(s));
+          keep(uuid, s);
         }
       }
     };
@@ -1164,7 +1177,7 @@ const storyblok: SourceAdapter = {
         stories.map((s) => {
           // In shape before its references are read: the stories they name are in shape already, and shared.
           const own = storyblokAssets(s) as Record<string, unknown>;
-          return relations && Object.hasOwn(own, 'content') ? { ...own, content: storyblokResolve(own.content, relations, related) } : own;
+          return relations && Object.hasOwn(own, 'content') ? { ...own, content: storyblokResolve(own.content, relations, story) } : own;
         })
       );
       if (out.length >= total) return out;
