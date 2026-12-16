@@ -224,7 +224,7 @@ try {
   const frame = await createProject(win, { name: 'Second Shelf', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
   const card = win.getByTestId('canvas-empty-page');
   await card.waitFor({ timeout: 30000 });
-  assert.match(await card.innerText(), /This page has no sections yet/);
+  assert.match(await card.innerText(), /Your first section/);
   // The card sits where the page's sections will go: under the shared header, and above the shared footer.
   await eventually(async () => {
     // Read inside the page, then placed through the zoomed frame: boundingBox() leaves the zoom out.
@@ -259,8 +259,8 @@ try {
     '555 0134',
     '15550134',
     'Harbor Lane',
-    'no sections yet',
-    'Visitors never see'
+    'Your first section',
+    'Nothing is added until you choose'
   ];
   const live = await frame.locator('body').innerText();
   for (const t of leftovers) assert.ok(!live.includes(t), `the live preview does not show “${t}”: ${live}`);
@@ -273,14 +273,26 @@ try {
   await win.getByRole('group', { name: 'Preview', exact: true }).getByRole('button', { name: 'Back to editing' }).click();
   await card.waitFor();
 
-  step('Add a section opens Insert, and the first section placed takes the note’s place');
-  await card.getByRole('button', { name: 'Add a section' }).click();
+  step('a starting point goes in with one click, as the page’s first section, and takes the note’s place (#6759)');
+  const starts = card.getByRole('list', { name: 'Layouts to start from' }).getByRole('button');
+  assert.ok((await starts.count()) > 0, 'the card offers the theme’s opening sections');
+  await starts.first().click();
+  await card.waitFor({ state: 'detached' });
+  await eventually(async () => {
+    const s = (await snapshot()).state;
+    assert.equal(s.pages[s.site.homePageId].rootIds.length, 1, 'the starting point is Home’s one section');
+  });
+  await win.evaluate(() => window.builder.project.undo());
+  await card.waitFor();
+
+  step('Browse all sections opens Insert, and the first section placed takes the note’s place');
+  await card.getByRole('button', { name: 'Browse all sections' }).click();
   const search = win.locator('.side-panel-view:not([hidden])').getByRole('combobox', { name: 'Search items to add' });
   const searching = () =>
     eventually(async () => assert.equal(await search.evaluate((el) => el === document.activeElement), true, 'focus is in Insert’s search'));
   await searching();
   // With Insert already open, the card's button still returns to search.
-  await card.getByRole('button', { name: 'Add a section' }).click();
+  await card.getByRole('button', { name: 'Browse all sections' }).click();
   await searching();
   await win.locator('.side-panel-view:not([hidden]) .insert-tile.section').first().click();
   await card.waitFor({ state: 'detached' });

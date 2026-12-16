@@ -214,29 +214,134 @@
       linear-gradient(var(--mark) 0 0) 0 0 / 100% 16cqw no-repeat,
       linear-gradient(var(--mark) 0 0) 0 100% / 80% 2.4cqw no-repeat;
   }
+  /* The blank page's room for its first section, outlined as the canvas outlines it (EmptyPageCard): the site's text
+     mixed into its paper just far enough to hold 3:1 against it (--site-outline, site-look.ts). */
   .starter-art .sheet-empty {
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    display: grid;
-    place-items: center;
-    margin: 4cqw;
-    border: 1px dashed var(--site-border, var(--border));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.6cqw;
+    margin: 3.2cqw 4cqw;
+    padding: 2.8cqw 2cqw;
+    border: 1px dashed var(--site-outline, color-mix(in srgb, var(--site-text, var(--text)) 65%, var(--site-bg, var(--raised))));
     border-radius: 3px;
+    text-align: center;
+  }
+  .starter-art .sheet-empty > b {
     font-family: var(--site-display, inherit);
-    font-size: clamp(8px, 5cqw, 16px);
+    font-size: clamp(8px, 4.4cqw, 30px);
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .starter-art .sheet-empty-note {
+    font-family: var(--site-body, inherit);
+    font-size: clamp(6px, 1.7cqw, 13px);
     color: var(--site-muted, var(--text-2));
   }
+  /* The opening sections the canvas offers, pictured as Insert pictures them: only where the page is drawn large enough
+     to read them (the open design's stage), never on a card. Placed from the start edge, so the centred page around
+     them never moves a thumbnail's crop. */
+  .starter-art .sheet-starts {
+    display: none;
+    justify-content: center;
+    gap: 2cqw;
+    width: 100%;
+    margin-top: 1.4cqw;
+    text-align: start;
+  }
+  /* Each no wider than its 320px thumbnail draws sharply on a 2x screen, however few the theme offers. */
+  .starter-art .sheet-start {
+    flex: 0 1 160px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--site-border, var(--border));
+    border-radius: 3px;
+  }
+  .starter-art .sheet-start-name {
+    padding: 0.5cqw 1cqw 0.7cqw;
+    border-top: 1px solid var(--site-border, var(--border));
+    font-family: var(--site-body, inherit);
+    font-size: clamp(6px, 1.5cqw, 12px);
+    color: var(--site-muted, var(--text-2));
+    text-align: center;
+  }
+  @container (min-width: 360px) {
+    .starter-art .sheet.home .sheet-starts {
+      display: flex;
+    }
+  }
+  @container (max-width: 220px) {
+    .starter-art .sheet.home .sheet-empty-note {
+      display: none;
+    }
+  }
+  /* The site's footer, as heavy as a theme's footer is beside an empty page: its name and pages, then the small print. */
   .starter-art .sheet-foot {
     flex: none;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.2em;
     min-width: 0;
-    height: clamp(18px, 9.6cqw, 30px);
-    padding: 0 0.8em;
+    min-height: clamp(18px, 9.6cqw, 30px);
+    padding: 0.9em 0.8em 0.7em;
     background: var(--site-inverse, var(--ink));
     color: var(--site-on-inverse, var(--panel));
     font-family: var(--site-body, inherit);
     font-size: clamp(6.5px, 3.6cqw, 11px);
+  }
+  .starter-art .sheet-foot-row {
+    display: flex;
+    align-items: baseline;
+    gap: 1.2em;
+    min-width: 0;
+  }
+  .starter-art .sheet-foot-row > b {
+    min-width: 0;
+    font-family: var(--site-display, inherit);
+    font-size: 1.25em;
+    font-weight: 600;
+  }
+  .starter-art .sheet-foot .sheet-nav {
+    color: inherit;
+    opacity: 0.8;
+  }
+  .starter-art .sheet-foot-legal {
+    font-size: 0.85em;
+    opacity: 0.75;
+  }
+  /* Drawn large, as heavy as a theme's footer is beside an empty page: room above its name and a rule over the small
+     print. */
+  @container (min-width: 360px) {
+    .starter-art .sheet.home .sheet-foot {
+      gap: 3.2cqw;
+      padding: 4.4cqw 4cqw 2.2cqw;
+    }
+    .starter-art .sheet.home .sheet-foot-legal {
+      padding-top: 1.6cqw;
+      border-top: 1px solid color-mix(in srgb, var(--site-on-inverse, var(--panel)) 22%, transparent);
+    }
+  }
+  /* A compact stage (a laptop's dialog) keeps room inside the outline: smaller pictures, and a lighter footer. */
+  @container (min-width: 360px) and (max-width: 700px) {
+    .starter-art .sheet.home .sheet-start {
+      flex-basis: 136px;
+    }
+    .starter-art .sheet.home .sheet-foot {
+      gap: 2.4cqw;
+      padding-block: 3.2cqw 1.8cqw;
+    }
+  }
+  /* A small blank page keeps its footer to one line: the small print. */
+  @container (max-width: 220px) {
+    .starter-art .sheet.home .sheet-foot-row {
+      display: none;
+    }
   }
 }

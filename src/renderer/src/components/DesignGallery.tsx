@@ -78,6 +78,8 @@ import {
   type ShownVariation
 } from './KitCoverPreview';
 import { StarterPicture } from './StarterPicture';
+import { findTheme } from '@catalogue/index';
+import { openingSections } from '@catalogue/opening-sections';
 import { Facts, Segmented, Spinner, type SegmentedOption } from './ui';
 import './DesignGallery.css';
 
@@ -213,6 +215,21 @@ export function DesignPicture({
   return (
     <KitCoverCard className="starter-art cover" pages={covers} lead={lead} variation={named} fallback={none} open={open} flick={flick} />
   );
+}
+
+/** "Centered hero, Split hero or Screenshot hero". */
+const anyOf = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+
+/**
+ * What New project's picture of the blank site shows, in words: its one empty page, and the theme's opening sections
+ * the canvas offers on it in the style chosen (catalogue/opening-sections).
+ */
+function blankDescription(themeId: string, variation?: string): string {
+  const pack = findTheme(themeId);
+  const names = pack ? openingSections(pack, { variation }).map((s) => s.name) : [];
+  return names.length
+    ? `One empty Home page with your header and footer. On the canvas, start it from a ${anyOf.format(names)}, or leave it empty.`
+    : 'One empty Home page with your header and footer. Its first section is added on the canvas.';
 }
 
 /** How long a pointer rests on a card before the list of its design's pictures is asked for: not one it just crosses. */
@@ -1697,8 +1714,15 @@ export function DesignPreview({
           : 'Once downloaded, it stays on this computer for later projects.'}
     </p>
   );
+  // The blank site's picture is hidden from a screen reader: what it shows is said to one in words.
+  const blankSaid = blank ? blankDescription(theme.id, drawnIn) : null;
   const stage = (
     <div className="np-stage">
+      {blankSaid && (
+        <p id={`${uid}-blank-said`} className="sr-only">
+          {blankSaid}
+        </p>
+      )}
       {staged ? (
         // Keyed by the design and its style, so another's pages are shown at once, never held under its name.
         <KitStage
@@ -1844,7 +1868,7 @@ export function DesignPreview({
         <div className="np-stage-start">
           {actions?.leading && <span className="np-stage-actions no-drag">{actions.leading}</span>}
           <div className="np-stage-name">
-            <h3 ref={headingRef} tabIndex={-1} className="np-preview-title">
+            <h3 ref={headingRef} tabIndex={-1} className="np-preview-title" aria-describedby={blankSaid ? `${uid}-blank-said` : undefined}>
               {name}
             </h3>
             {/* Beside the panel, whether the theme is installed is said in its section there. */}

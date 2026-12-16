@@ -1195,11 +1195,23 @@
   /* A page drawn from the theme's thumbnails (320px across, StarterPicture.tsx) is a card's picture (#5209): on the
      stage it keeps a card's size, so on a 2x screen its widest thumbnail (Home's, 60% across inside its 16px padding)
      is never drawn past its own pixels, and stands in the middle of the room. */
-  .np-stage > .starter-art:is(.blank, .showcase, .kit) {
+  .np-stage > .starter-art:is(.showcase, .kit) {
     --sketch: min(100cqi, 160cqb, 300px);
     inline-size: var(--sketch);
     block-size: calc(var(--sketch) / 1.6);
     margin-block-start: calc((100cqb - var(--sketch) / 1.6) / 2);
+  }
+  /* The blank site's one page is drawn as large as the stage, so the room its first section goes in reads (#6759); its
+     opening sections keep their own thumbnail size inside it (StarterPicture.css). The stage stops where the page
+     does, so the styles below stay beside it however wide the dialog is. */
+  .np-stage:has(> .starter-art.blank) {
+    block-size: min(clamp(280px, 100vh - 380px, 640px), 100cqi / 1.6);
+  }
+  .np-stage > .starter-art.blank {
+    padding: 14px;
+  }
+  .np-stage > .starter-art.blank > .sheet.home {
+    flex: 1 1 auto;
   }
   .np-preview-title {
     margin: 0;
