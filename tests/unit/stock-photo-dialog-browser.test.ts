@@ -218,6 +218,7 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
       await page.evaluate(`window.pictures['coffee-1'] = ${JSON.stringify(picture)}`);
       // A new dialog for each, since a thumbnail is asked for once.
       await page.evaluate('window.closeDialog()');
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
       await page.evaluate('window.openDialog()');
       await searchFor('coffee');
       await expect
@@ -229,14 +230,13 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
         { width: 640, height: 600 }
       ]) {
         await page.setViewportSize(viewport);
+        // The picture's box is the frame's own, and the whole photo is fitted inside that box.
         const frame = (await preview.boundingBox())!;
         const image = (await preview.locator('img').boundingBox())!;
-        expect(image.width).toBeLessThanOrEqual(frame.width + 0.5);
-        expect(image.height).toBeLessThanOrEqual(frame.height + 0.5);
-        expect(image.x).toBeGreaterThanOrEqual(frame.x - 0.5);
-        expect(image.y).toBeGreaterThanOrEqual(frame.y - 0.5);
+        for (const side of ['x', 'y', 'width', 'height'] as const) expect(image[side]).toBeCloseTo(frame[side], 0);
+        expect(frame.height).toBeCloseTo(frame.width * 0.75, 0);
+        expect(await page.evaluate("getComputedStyle(document.querySelector('.stock-preview img')).objectFit")).toBe('contain');
       }
-      expect(await preview.locator('img').evaluate((el) => getComputedStyle(el as never).objectFit)).toBe('contain');
     }
   });
 
