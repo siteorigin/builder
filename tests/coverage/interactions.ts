@@ -1044,8 +1044,8 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Pages › Add page',
       'command:newpage',
       'item:Toolbar:Add page…',
-      'dialog:Add page › Add to header menu',
-      'dialog:Add page › Add to footer links',
+      'dialog:Add page › Links to it › Header menu',
+      'dialog:Add page › Links to it › Footer links',
       'dialog:Add page › Footer group',
       'dialog:Add page › Starter'
     ],

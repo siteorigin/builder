@@ -36,7 +36,8 @@ import {
   Check,
   ListChecks,
   Folder,
-  FolderOpen
+  FolderOpen,
+  Info
 } from 'lucide-react';
 import { addressKey, suggestRoute } from '@shared/routes';
 import {
@@ -103,7 +104,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { openNotesByPage } from '../lib/notes';
 import { isDraftPage } from '@engine/published-state';
-import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
+import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, headerMenuPages, pageHeaderMenu } from '@engine/header-order';
 import { matchHeaderMenuOrder, setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -140,6 +141,8 @@ import { aiHandoffOffered, guestReaches, isRemoteShell, viewRole, guestEditorSho
 import { contentMode } from '../lib/content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
+import { SectionPicture } from '../components/SectionPicture';
+import { patternStack, SectionSketch } from './InsertPanel';
 
 /** How long a pointer rests on a page's row before the preview compiles that page (see warmPage). */
 const WARM_DWELL_MS = 100;
@@ -234,14 +237,56 @@ const rowClipped = (row: HTMLElement) =>
     (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || !el.getClientRects().length
   );
 
-/** What a page made from `key` (a theme's page layout, or '' for none) starts with, by the names Insert shows. */
-function starterNote(st: ProjectState, key: string): string {
+/** The theme layout `key` names, with the theme it comes from; null for Blank or a layout no longer offered. */
+function starterOf(st: ProjectState, key: string) {
   const at = parseOfferKey(key);
   const offer = at && pageLayoutsOffered(st).find((o) => o.pack.id === at.packId);
   const layout = offer?.items.find((l) => l.id === at!.id);
-  if (!offer || !layout) return 'No sections, ready for the first one.';
-  const note = layoutNote(offer.pack, layout);
-  return offer.own ? note : `${note}${note ? ' ' : ''}From the ${offer.pack.name} theme.`;
+  return offer && layout ? { offer, layout } : null;
+}
+
+/**
+ * What Add page shows a new page starting with: a small picture of the layout's sections top to bottom, drawn from the
+ * theme's own section thumbnails as Insert pictures a pattern, beside a line on what it is for. Blank is an empty
+ * page. The picture is for the eye; the line, with the sections named for a screen reader, says the same.
+ */
+function StarterSample({ st, starter }: { st: ProjectState; starter: string }) {
+  const chosen = starterOf(st, starter);
+  const said = chosen?.layout.description.trim() ?? '';
+  const lead = said && !/[.!?…]$/.test(said) ? `${said}.` : said;
+  const names = chosen ? contentSections(chosen.offer.pack, chosen.layout.tree) : [];
+  return (
+    <div className="pages-add-starter">
+      <span className={`pages-add-sample${chosen ? '' : ' blank'}`} aria-hidden="true">
+        {chosen && <SectionPicture parts={patternStack(chosen.offer.pack, chosen.layout.tree)} size="tile" fallback={<SectionSketch />} />}
+      </span>
+      <span className="note" id="pages-add-starter-note">
+        {chosen ? (
+          <>
+            {lead || chosen.layout.name}
+            {names.length > 1 && <span className="sr-only"> Starts with {listOf(names)}.</span>}
+            {!chosen.offer.own && <span className="theme"> From the {chosen.offer.pack.name} theme.</span>}
+          </>
+        ) : (
+          'An empty page, ready for the first section.'
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** A change to the new page's address said once it settles, so a screen reader hears it without every keystroke. */
+function SaidOnceSettled({ text }: { text: string }) {
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setSaid(text), 450);
+    return () => window.clearTimeout(t);
+  }, [text]);
+  return (
+    <span className="sr-only" role="status">
+      {said}
+    </span>
+  );
 }
 
 /** The layout Add page starts with: the site theme's page introduction, when it has one. */
@@ -706,8 +751,10 @@ export const PagesPanel = memo(function PagesPanel() {
     if (inside !== undefined) chooseParent(inside);
     if (typed !== undefined) setTitle(typed);
     setAdding(true);
+    // To the form's top, where its title is: a form taller than a short window, scrolled down to its menus, would
+    // otherwise count as in view with the title above the edge.
     requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ block: 'nearest' });
+      formRef.current?.scrollIntoView({ block: 'start' });
       addInput.current?.focus({ preventScroll: true });
     });
   };
@@ -1203,6 +1250,22 @@ export const PagesPanel = memo(function PagesPanel() {
     : undefined;
   const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
   const placeAfter = follows[follows.length - 1];
+  // The form's picture of where the page lands, as the list will show it: inside its section's row, after the page it
+  // follows there (the last page at the top level, or the section's last page).
+  const follower = parent ? sibling : pageIds.filter((id) => depthOf(id) === 0 && !routeWithin(st.pages[id].route, newRoute)).pop();
+  // The address as it reads in the list: the section's folders, then the new page's own part, with the number Studio
+  // added to a taken address marked so it is seen.
+  const typed = !!title.trim();
+  const folder = parent?.route ?? '/';
+  const ownPart = newRoute.slice(folder.length);
+  const numbered = typed && newRoute !== newBase ? /-\d+\/$/.exec(ownPart)?.[0] : undefined;
+  const addressChange = !typed
+    ? ''
+    : newReserved
+      ? `${newReserved} is kept for the website’s own files, so the page’s address is ${newRoute}`
+      : newRoute !== newBase
+        ? `${newBase} is taken, so the page’s address is ${newRoute}`
+        : '';
   const savedAfter = st.site.pageOrder.filter((id) => follows.includes(id)).pop();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
   const sections = pageIds.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
@@ -1253,7 +1316,6 @@ export const PagesPanel = memo(function PagesPanel() {
   // The first checkbox is the header menu's, unless only the footer links can take the page: then it is theirs. Where
   // both can, the footer links have a second checkbox of their own (#4086).
   const footerOnly = !toHeader && (toFooter || !headerMenu);
-  const navLabel = footerOnly ? 'Add to footer links' : `Add to header menu${toHeader && navNote ? `, ${navNote}` : ''}`;
   const joinHeader = toHeader && addToNav;
   const joinFooter = toFooter && addToFooter;
   // The named groups the footer shows its links in: with several, the form asks which one takes the link (#6435).
@@ -2107,11 +2169,90 @@ export const PagesPanel = memo(function PagesPanel() {
                 {limitNote(titleOver, TEXT_LIMITS.pageTitle, false).text}
               </div>
             )}
-            <div className="pages-add-route" id="pages-add-route">
-              <span className="label">Address</span> <span className={title.trim() ? 'value' : 'value empty'}>{newRoute}</span>
-              {title.trim() && newRoute !== newBase && <span className="note"> ({newBase} is taken)</span>}
-              {title.trim() && newReserved && <span className="note"> ({newReserved} is reserved)</span>}
+            {/* The page as Pages will list it, among the pages around it: what the click makes, and where. A screen
+                reader hears the same from the sentence after it, which the title field and Inside point to. */}
+            <div className="pages-add-place" aria-hidden="true">
+              <span className="cap">
+                {parent
+                  ? placeAfter === parent.id
+                    ? `First inside ${parent.title}`
+                    : `Last inside ${parent.title}`
+                  : 'Last at the top level'}
+              </span>
+              {parent && (
+                <span className="ctx">
+                  <FileText />
+                  <span>{parent.title}</span>
+                </span>
+              )}
+              {follower && (
+                <span className={`ctx${parent ? ' in' : ''}`}>
+                  {follower === homeId ? <House /> : <FileText />}
+                  <span>{st.pages[follower].title}</span>
+                </span>
+              )}
+              <span className={`new${parent ? ' in' : ''}`}>
+                <Plus />
+                <span className="new-text">
+                  <span className={typed ? 'title' : 'title empty'}>{typed ? title.trim() : 'Page title'}</span>
+                  <span className="route">
+                    <span className="label">Address</span>{' '}
+                    {typed ? (
+                      <span className="value">
+                        <span className="dir">{folder}</span>
+                        {numbered ? (
+                          <>
+                            {ownPart.slice(0, -numbered.length)}
+                            <b className="added">{numbered.slice(0, -1)}</b>/
+                          </>
+                        ) : (
+                          ownPart
+                        )}
+                      </span>
+                    ) : (
+                      <span className="value empty">follows the title</span>
+                    )}
+                  </span>
+                </span>
+              </span>
             </div>
+            <span className="sr-only" id="pages-add-route">
+              Address <span className="value">{typed ? newRoute : 'follows the title'}</span>.{' '}
+              <span id="pages-add-where">
+                {parent && placeAfter
+                  ? placeAfter === parent.id
+                    ? `Listed right after ${parent.title}`
+                    : `Listed after ${st.pages[placeAfter].title}, last in ${parent.title}`
+                  : 'Listed at the end'}
+              </span>
+              .
+            </span>
+            {addressChange && (
+              <div className="pages-add-taken">
+                <Info aria-hidden="true" />
+                <span>
+                  {newReserved ? (
+                    <>
+                      <b>{newReserved}</b> is kept for the website’s own files, so this page gets <b>{newRoute}</b>.
+                    </>
+                  ) : (
+                    <>
+                      <b>{newBase}</b> is taken,{' '}
+                      {numbered ? (
+                        <>
+                          so <b>{numbered.slice(0, -1)}</b> is added.
+                        </>
+                      ) : (
+                        <>
+                          so this page gets <b>{newRoute}</b>.
+                        </>
+                      )}
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
+            <SaidOnceSettled text={addressChange} />
             {sections.length > 0 && (
               <div className="pages-add-field">
                 <label className="label" htmlFor="pages-add-inside">
@@ -2123,7 +2264,7 @@ export const PagesPanel = memo(function PagesPanel() {
                   value={parent?.id ?? ''}
                   disabled={creating || !canEdit}
                   onChange={(e) => chooseParent(e.target.value || null)}
-                  aria-describedby="pages-add-where"
+                  aria-describedby="pages-add-route"
                 >
                   <option value="">Top level</option>
                   {sections.map((id) => (
@@ -2134,13 +2275,6 @@ export const PagesPanel = memo(function PagesPanel() {
                     </option>
                   ))}
                 </select>
-                <span className="note" id="pages-add-where">
-                  {parent && placeAfter
-                    ? placeAfter === parent.id
-                      ? `Listed right after ${parent.title}`
-                      : `Listed after ${st.pages[placeAfter].title}, last in ${parent.title}`
-                    : 'Listed at the end'}
-                </span>
               </div>
             )}
             <div className="pages-add-field">
@@ -2166,12 +2300,11 @@ export const PagesPanel = memo(function PagesPanel() {
                   </optgroup>
                 ))}
               </select>
-              <span className="note" id="pages-add-starter-note">
-                {starterNote(st, starter)}
-              </span>
+              <StarterSample st={st} starter={starter} />
             </div>
             {(headerMenu || footerRoom) && (
-              <div className="pages-add-field stack">
+              <fieldset className="pages-add-menus">
+                <legend className="label">Links to it</legend>
                 <label className="pages-add-check">
                   <input
                     type="checkbox"
@@ -2179,7 +2312,8 @@ export const PagesPanel = memo(function PagesPanel() {
                     disabled={creating || !canEdit || !(toHeader || toFooter)}
                     aria-describedby={
                       [
-                        headerNote ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : '',
+                        !footerOnly && joinHeader ? 'pages-add-header-where' : '',
+                        headerNote ? 'pages-add-menu-full' : joinHeader && deepNote ? 'pages-add-menu-deep' : '',
                         footerLocked ? 'pages-add-footer-locked' : ''
                       ]
                         .filter(Boolean)
@@ -2187,8 +2321,17 @@ export const PagesPanel = memo(function PagesPanel() {
                     }
                     onChange={(e) => chooseMenu(footerOnly ? 'footer' : 'header', e.target.checked)}
                   />
-                  {navLabel}
+                  {footerOnly ? 'Footer links' : 'Header menu'}
                 </label>
+                {!footerOnly && joinHeader && (
+                  <span className="where" id="pages-add-header-where">
+                    {navNote
+                      ? slotUnder?.under
+                        ? `A link under ${slotUnder.under}`
+                        : 'A link in its section’s submenu'
+                      : 'A link at the end of the menu'}
+                  </span>
+                )}
                 {toHeader && toFooter && (
                   <label className="pages-add-check">
                     <input
@@ -2197,7 +2340,7 @@ export const PagesPanel = memo(function PagesPanel() {
                       disabled={creating || !canEdit}
                       onChange={(e) => chooseMenu('footer', e.target.checked)}
                     />
-                    Add to footer links
+                    Footer links
                   </label>
                 )}
                 {joinFooter && footerGroupsShown.length > 1 && (
@@ -2218,7 +2361,10 @@ export const PagesPanel = memo(function PagesPanel() {
                     </select>
                   </div>
                 )}
-                {toHeader && deepNote && (
+                {!joinHeader && !joinFooter && !headerNote && !footerLocked && (
+                  <span className="note">No menu links to it. Visitors reach it through links you add.</span>
+                )}
+                {joinHeader && deepNote && (
                   <span className="note" id="pages-add-menu-deep">
                     {deepNote}
                   </span>
@@ -2248,10 +2394,43 @@ export const PagesPanel = memo(function PagesPanel() {
                     The footer links are locked, so they take no new link.
                   </span>
                 )}
-              </div>
+              </fieldset>
             )}
             {!canEdit && <BlockedNote block={readOnlyBlock(snap)!} />}
             <div className="pages-add-actions">
+              {/* While the actions stay at the list's edge over the form, the menu choices under them are out of sight:
+                  what the click will add to the menus is said here instead (the fieldset says it to a screen reader). */}
+              {(headerMenu || footerRoom) && (
+                <span className="pages-add-sum">
+                  <span aria-hidden="true">
+                    {joinHeader && joinFooter
+                      ? 'Adds header menu and footer links.'
+                      : joinHeader
+                        ? 'Adds a header menu link.'
+                        : joinFooter
+                          ? 'Adds a footer link.'
+                          : 'Adds no menu links.'}
+                  </span>
+                  {(toHeader || toFooter) && canEdit && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-label="Change the menu links"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          const box = formRef.current?.querySelector<HTMLInputElement>('.pages-add-menus input:not(:disabled)');
+                          box?.focus({ preventScroll: true });
+                          formRef.current?.querySelector('.pages-add-menus')?.scrollIntoView({ block: 'nearest' });
+                        }}
+                      >
+                        Change
+                      </button>
+                    </>
+                  )}
+                </span>
+              )}
               <button
                 className="btn btn-sm btn-primary"
                 disabled={!canEdit || !title.trim() || creating || titleOver > 0}
