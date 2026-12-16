@@ -111,7 +111,8 @@ function newsletter() {
 const record = (s: ProjectState, extra: Partial<FirstStepsRecord> = {}): FirstStepsRecord => ({
   start: firstStepsStart(
     s,
-    (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id)
+    (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id),
+    {}
   ),
   ...extra
 });

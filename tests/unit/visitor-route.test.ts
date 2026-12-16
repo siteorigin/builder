@@ -71,7 +71,7 @@ function site(props: Record<string, unknown>): { state: ProjectState; nodeId: st
 function open(state: ProjectState, publishStatus: ProjectSnapshot['publishStatus'] = null) {
   store.setState({
     snapshot: { state, revision: 1, workspaceKey: OPENING, publishStatus } as unknown as ProjectSnapshot,
-    firstSteps: { start: firstStepsStart(state, []) }
+    firstSteps: { start: firstStepsStart(state, [], {}) }
   });
 }
 

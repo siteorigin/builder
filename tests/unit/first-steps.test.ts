@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createStarterState, starterBaseTokens } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
+import { madeDarkPalette } from '@engine/apply-site';
 import type { ProjectState } from '@shared/types';
 import {
   FIRST_STEPS,
@@ -23,7 +24,12 @@ import { featuredPost, listedPosts, postsLead, promisedTitle, splitTitle, writte
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
-const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
+const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s), madeDarkPalette(s)) });
+/** As New project records it: measured against the starter's tokens, with the dark palette made from them. */
+const startOf = (s: ProjectState): FirstStepsRecord => {
+  const base = starterBaseTokens(s, 'business');
+  return { start: firstStepsStart(s, colorIds(s), madeDarkPalette({ ...s, tokens: base }), base) };
+};
 
 /** The state as a client handed the project has it: in Content mode. */
 const locked = (s: ProjectState): ProjectState => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
@@ -248,15 +254,55 @@ describe('Get started', () => {
     expect(firstStepsDone(spaced, record).style).toBe(false);
   });
 
+  it('leaves the brand color step open when only the visitors see a dark palette Studio made (#6758)', () => {
+    const s = fresh();
+    const record = recordOf(s);
+    // Light and dark: Studio makes the dark colours from the light ones, and no colour was chosen.
+    const dual = applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    expect(dual.tokens.colorSchemeMode).toBe('system');
+    expect(Object.keys(dual.tokens.darkOverrides ?? {}).length).toBeGreaterThan(0);
+    expect(firstStepsDone(dual, record).style).toBe(false);
+    // With the switch, and back to one palette, keeping the made colours for next time.
+    const toggled = applyOperations(dual, [{ type: 'token.setColorScheme', mode: 'toggle' }]).state;
+    expect(firstStepsDone(toggled, record).style).toBe(false);
+    const single = applyOperations(toggled, [{ type: 'token.setColorScheme', mode: 'single' }]).state;
+    expect(firstStepsDone(single, record).style).toBe(false);
+    // Made afresh is still made.
+    const remade = applyOperations(dual, [{ type: 'token.setColorScheme', mode: 'system', regenerate: true }]).state;
+    expect(firstStepsDone(remade, record).style).toBe(false);
+    // A dark colour the author chose is a colour choice.
+    const color = record.start.colorIds.find((id) => Object.hasOwn(dual.tokens.darkOverrides ?? {}, id))!;
+    const chosen = applyOperations(dual, [{ type: 'token.set', tokenId: color, value: '#7a2e8f', scheme: 'dark' }]).state;
+    expect(firstStepsDone(chosen, record).style).toBe(true);
+    // A light colour still counts with the dark palette on.
+    const recolored = applyOperations(dual, [{ type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' }]).state;
+    expect(firstStepsDone(recolored, record).style).toBe(true);
+  });
+
+  it("ticks the brand color step for a variation's dark colour waiting for the dark palette, not an imported component's (#6758)", () => {
+    const s = fresh();
+    const record = recordOf(s);
+    const staged = (darkOverrides: Record<string, string>): ProjectState => ({
+      ...s,
+      tokens: { ...s.tokens, darkOverrides, darkPending: true }
+    });
+    expect(firstStepsDone(staged({ 'color.brand': '#e8b4f0' }), record).style).toBe(true);
+    expect(firstStepsDone(staged({ 'color.imported-glow': '#e8b4f0' }), record).style).toBe(false);
+    // Turned on, it stays beside the made colours, and still counts.
+    const shown = applyOperations(staged({ 'color.brand': '#e8b4f0' }), [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    expect(shown.tokens.darkOverrides?.['color.brand']).toBe('#e8b4f0');
+    expect(firstStepsDone(shown, record).style).toBe(true);
+  });
+
   it('ticks the brand color step for a style variation chosen in New project (#4044)', () => {
     const theme = findTheme(fresh().site.themeId);
     const variation = theme?.styleVariations?.find((v) => Object.keys(v.tokens).some((id) => colorIds(fresh()).includes(id)));
     expect(variation).toBeDefined();
     const chosen = createStarterState('business', 'Harbour Lane Studio', false, undefined, variation!.id);
-    const record: FirstStepsRecord = { start: firstStepsStart(chosen, colorIds(chosen), starterBaseTokens(chosen, 'business')) };
+    const record = startOf(chosen);
     expect(firstStepsDone(chosen, record).style).toBe(true);
     const plain = fresh();
-    const kept: FirstStepsRecord = { start: firstStepsStart(plain, colorIds(plain), starterBaseTokens(plain, 'business')) };
+    const kept = startOf(plain);
     expect(firstStepsDone(plain, kept).style).toBe(false);
   });
 
@@ -335,6 +381,8 @@ describe('Get started', () => {
     expect(back?.online).toBe(false);
     expect(readFirstSteps(undefined)).toBeNull();
     expect(readFirstSteps({ start: { themeId: 1 } })).toBeNull();
+    // Without the dark palette Studio would make, made dark colours can't be told from chosen ones.
+    expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: undefined } })).toBeNull();
     expect(readFirstSteps('hidden')).toBeNull();
   });
 });

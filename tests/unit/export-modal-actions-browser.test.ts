@@ -2673,7 +2673,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // With a Get started list, whose last step a publish ticks (#2664).
     await open(1100, 900, {
       quiet: true,
-      bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`,
+      bridge: `${GIT_BRIDGE}window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', madeDark: {}, pages: [], headings: [] } };`,
       ask: { kind: 'export' }
     });
     const section = page.getByTestId('git-publish');
@@ -3640,7 +3640,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.goto(`${SITE}/`);
     await page.getByRole('tablist', { name: 'Publish your website' }).waitFor();
   };
-  const STEPS = `window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', pages: [], headings: [] } };`;
+  const STEPS = `window.__steps = { start: { name: '', themeId: '', colorIds: [], colors: '', madeDark: {}, pages: [], headings: [] } };`;
   const tab = (name: string) => page.getByRole('tab', { name });
   const banner = () => page.locator('.export-progress').innerText();
   /** Publish, Publish again or Publishing…: not Change where it publishes, the card's last line (#2866). */

@@ -226,7 +226,7 @@ describe('the IPC contract', () => {
       keptPublicUrl: null,
       pagePlaces: { home: ref },
       firstSteps: {
-        start: { themeId: 'foundation', colorIds: ['c'], colors: 'x', pages: ['home'], heading: undefined, headings: [] },
+        start: { themeId: 'foundation', colorIds: ['c'], colors: 'x', madeDark: {}, pages: ['home'], heading: undefined, headings: [] },
         previewed: true,
         online: false,
         folded: false,

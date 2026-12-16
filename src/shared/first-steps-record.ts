@@ -1,4 +1,6 @@
 /** The saved Get started record. Restoring it needs only the record, before any page is examined. */
+import type { DarkColorValue } from './types';
+
 /** What the main visitor action on the site is (#5878): sending the owner a message, or signing up to their list. */
 export type VisitorGoal = 'contact' | 'signup';
 
@@ -22,7 +24,7 @@ export interface VisitorActionRecord {
 /** The site as its starter made it: what each step is measured against. */
 export interface FirstStepsStart {
   themeId: string;
-  /** The theme's colour tokens, and their light and dark values and palette mode as JSON (see colorsOf). */
+  /** The theme's colour tokens, and their own light values and chosen dark ones as JSON (see first-steps colorsOf). */
   colorIds: string[];
   colors: string;
   pages: string[];
@@ -94,7 +96,19 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
   const pages = strings(s?.pages);
   const colorIds = strings(s?.colorIds);
   const headings = strings(s?.headings);
-  if (!s || typeof s !== 'object' || typeof s.themeId !== 'string' || typeof s.colors !== 'string' || !pages || !colorIds || !headings)
+  const madeDark = s?.madeDark;
+  if (
+    !s ||
+    typeof s !== 'object' ||
+    typeof s.themeId !== 'string' ||
+    typeof s.colors !== 'string' ||
+    !madeDark ||
+    typeof madeDark !== 'object' ||
+    Array.isArray(madeDark) ||
+    !pages ||
+    !colorIds ||
+    !headings
+  )
     return null;
   const h = s.heading as Record<string, unknown> | undefined;
   const heading =
@@ -107,7 +121,15 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
       ? { pageId: h.pageId, nodeId: h.nodeId, prop: h.prop, value: h.value }
       : undefined;
   return {
-    start: { themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
+    start: {
+      themeId: s.themeId,
+      colorIds,
+      colors: s.colors,
+      madeDark: madeDark as Record<string, DarkColorValue>,
+      pages,
+      heading,
+      headings
+    },
     previewed: v.previewed === true,
     online: v.online === true,
     outcome: OUTCOMES.find((o) => o === v.outcome),

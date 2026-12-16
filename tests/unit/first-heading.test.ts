@@ -24,7 +24,7 @@ import {
 import { featuredPost, splitTitle, writtenTitle } from './helpers/title-sections';
 
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
-const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
+const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s), {}) });
 
 describe('a new site’s main heading on the canvas', () => {
   it('names the Business hero’s heading text, and nothing else in it, until the heading is rewritten', () => {

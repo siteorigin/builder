@@ -1,4 +1,4 @@
-import type { GraphNode, ProjectState, TokensDoc } from './types';
+import type { DarkColorValue, GraphNode, ProjectState, TokensDoc } from './types';
 import { headingText, pageTitles, type PageTitle } from './page-title';
 import type { FirstStepsRecord, FirstStepsStart } from './first-steps-record';
 
@@ -87,15 +87,33 @@ function shownHeading(state: ProjectState, n: GraphNode | undefined): unknown {
   return def && Object.hasOwn(def.properties, 'heading') ? (def.properties.heading.default ?? '') : undefined;
 }
 
-/** What the colour of the site is made of: the colour tokens' own values, the dark palette and which palettes it has. */
-function colorsOf(tokens: TokensDoc, ids: string[]): string {
+/**
+ * What the colour of the site is made of, with tokens document `tokens`: the theme colours' own light values, and the
+ * dark colours someone chose (the author, or a variation, shown or waiting for the dark palette). A dark colour as
+ * Studio makes it from the starter's light colours (`madeDark`), when visitors are first given a dark palette, is no
+ * colour chosen, and nor is which palettes visitors see (#6758). A colour of an imported component's is its own.
+ */
+function colorsOf(tokens: TokensDoc, ids: string[], madeDark: Record<string, DarkColorValue>): string {
   const own = Object.fromEntries(ids.filter((id) => Object.hasOwn(tokens.overrides, id)).map((id) => [id, tokens.overrides[id]]));
-  // Dark colours an imported component brought, kept until the site first has a dark palette, are not the site's colour.
-  return JSON.stringify({ own, dark: tokens.darkPending ? {} : (tokens.darkOverrides ?? {}), mode: tokens.colorSchemeMode ?? 'single' });
+  const kept = tokens.darkOverrides && typeof tokens.darkOverrides === 'object' ? tokens.darkOverrides : {};
+  // Staged dark colours were never made: on the theme's colours, only a variation stages them.
+  const made = (id: string) =>
+    !tokens.darkPending && Object.hasOwn(madeDark, id) && JSON.stringify(madeDark[id]) === JSON.stringify(kept[id]);
+  const dark = Object.fromEntries(ids.filter((id) => Object.hasOwn(kept, id) && !made(id)).map((id) => [id, kept[id]]));
+  return JSON.stringify({ own, dark });
 }
 
-/** The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens. */
-export function firstStepsStart(state: ProjectState, colorIds: string[], baseTokens: TokensDoc = state.tokens): FirstStepsStart {
+/**
+ * The site as it is now, to measure later changes against. `colorIds` are its theme's colour tokens, and `madeDark` the
+ * dark palette Studio would make from `baseTokens` (engine madeDarkPalette), which only the engine can make.
+ */
+export function firstStepsStart(
+  state: ProjectState,
+  colorIds: string[],
+  madeDark: Record<string, DarkColorValue>,
+  baseTokens: TokensDoc = state.tokens
+): FirstStepsStart {
+  const ownMade = Object.fromEntries(colorIds.filter((id) => Object.hasOwn(madeDark, id)).map((id) => [id, madeDark[id]]));
   const lead = homeHeading(state);
   const headings = Object.values(state.pages).flatMap((p) => [
     ...Object.values(p.nodes)
@@ -107,7 +125,8 @@ export function firstStepsStart(state: ProjectState, colorIds: string[], baseTok
   return {
     themeId: state.site.themeId,
     colorIds,
-    colors: colorsOf(baseTokens, colorIds),
+    colors: colorsOf(baseTokens, colorIds, ownMade),
+    madeDark: ownMade,
     pages: [...state.site.pageOrder],
     heading: lead && { pageId: lead.pageId, nodeId: lead.nodeId, prop: lead.prop, value: lead.value },
     headings: [...new Set([...headings, ...entries])].filter(Boolean)
@@ -134,7 +153,7 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord, vi
   const known = new Set(start.pages);
   return {
     heading,
-    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds) !== start.colors,
+    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds, start.madeDark) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     visitors,
     preview: !!record.previewed,

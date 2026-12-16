@@ -308,7 +308,7 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
   it('holds the checklist’s Add a page over a read-only project only', () =>
     withPanel(OWNER, async (page) => {
       await page.evaluate(
-        "window.store.setState({ firstSteps: { start: { name: 'Harbour', themeId: '', colors: '', colorIds: [], pages: [], headings: [] } } })"
+        "window.store.setState({ firstSteps: { start: { name: 'Harbour', themeId: '', colors: '', colorIds: [], madeDark: {}, pages: [], headings: [] } } })"
       );
       const step = page.locator('.gs-step', { hasText: 'Add a page' });
       expect(await step.isEnabled()).toBe(true);
