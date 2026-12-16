@@ -1,11 +1,12 @@
 /**
- * The Data table's Columns shortcut lands its target below the Inspector's sticky heading (issue #1398). It scrolled
- * the Columns part to the very top of the panel and then focused Add column without scrolling, so in a short window
- * the focused button sat wholly behind the heading.
+ * The Data table under the Inspector's sticky heading. The Columns shortcut lands its target below it (issue #1398):
+ * it scrolled the Columns part to the very top of the panel and then focused Add column without scrolling, so in a
+ * short window the focused button sat wholly behind the heading. And the table passes underneath it (issue #6770):
+ * its own sticky cells and open row stacked above the heading, covering it and taking its clicks.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -69,7 +70,7 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-describe.skipIf(!browserInstalled)('the table’s Columns shortcut in a browser', { timeout: 30_000 }, () => {
+describe.skipIf(!browserInstalled)('the Data table under the sticky Inspector heading', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
 
@@ -80,8 +81,8 @@ describe.skipIf(!browserInstalled)('the table’s Columns shortcut in a browser'
     await browser?.close();
   }, 60_000);
 
-  it('focuses Add column in view, with the Columns heading, below the sticky Inspector heading', async () => {
-    const context = await browser.newContext({ viewport: { width: 340, height: 480 } });
+  async function open(width = 340) {
+    const context = await browser.newContext({ viewport: { width, height: 480 } });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -94,6 +95,11 @@ describe.skipIf(!browserInstalled)('the table’s Columns shortcut in a browser'
           })
     );
     await page.goto(`${SITE}/`);
+    return { context, page, errors };
+  }
+
+  it('focuses Add column in view, with the Columns heading, below the sticky Inspector heading', async () => {
+    const { context, page, errors } = await open();
     const jump = page.getByRole('button', { name: 'Go to columns' });
     await jump.focus();
     await page.keyboard.press('Enter');
@@ -124,6 +130,54 @@ describe.skipIf(!browserInstalled)('the table’s Columns shortcut in a browser'
     expect(landed.top).toBeGreaterThanOrEqual(landed.headBottom);
     expect(landed.bottom).toBeLessThanOrEqual(landed.panelBottom);
     expect(landed.hit).toBe(true);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  /** Points across the whole heading that something else is painted over. */
+  const covered = (page: Page) =>
+    page.evaluate<string[]>(`(() => {
+      const head = document.querySelector('.insp-head');
+      const box = head.getBoundingClientRect();
+      const found = new Set();
+      for (let x = box.left + 2; x < box.right - 1; x += 6)
+        for (let y = box.top + 2; y < box.bottom - 1; y += 6) {
+          const el = document.elementFromPoint(x, y);
+          if (!head.contains(el)) found.add(el.tagName.toLowerCase() + '.' + el.className);
+        }
+      return [...found];
+    })()`);
+  /** Scrolls the Inspector so that `selector`'s top sits `above` px over the heading's foot. */
+  const under = (page: Page, selector: string, above: number) =>
+    page.evaluate(`(() => {
+      const panel = document.querySelector('.panel-body');
+      const head = document.querySelector('.insp-head').getBoundingClientRect();
+      panel.scrollTop += document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top - head.bottom + ${above};
+    })()`);
+
+  it('passes its header, collapsed rows and open row under the heading', async () => {
+    const { context, page, errors } = await open();
+    await expect.poll(() => page.locator('.table-grid-frame.is-wide').count()).toBe(1);
+    for (const sideways of [0, 120]) {
+      await page.evaluate(`document.querySelector('.table-grid-scroll').scrollLeft = ${sideways}`);
+      for (const above of [20, 100, 180]) {
+        await under(page, '.table-grid-frame', above);
+        expect(await covered(page)).toEqual([]);
+      }
+    }
+    await page.locator('.table-grid-row .list-editor-head button.title').nth(1).click();
+    const field = page.locator('.table-grid-form textarea').first();
+    await field.focus();
+    for (const above of [20, 100, 180]) {
+      await under(page, '.table-grid-form', above);
+      expect(await covered(page)).toEqual([]);
+    }
+    await expect(field.evaluate((el) => el === document.activeElement)).resolves.toBe(true);
+    // The open row's fields still hold their place while the table scrolls sideways.
+    const left = () => field.evaluate((el) => el.getBoundingClientRect().left);
+    const before = await left();
+    await page.evaluate(`document.querySelector('.table-grid-scroll').scrollLeft = 0`);
+    expect(await left()).toBe(before);
     expect(errors).toEqual([]);
     await context.close();
   });

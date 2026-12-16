@@ -120,6 +120,8 @@
   .table-grid-frame {
     --head: var(--panel-2);
     position: relative;
+    /* The sticky cells and edge shades stack among themselves, below the Inspector's sticky heading. */
+    isolation: isolate;
     container-type: inline-size;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
