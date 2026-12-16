@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { InstanceNode, ListItem, PageDoc, ProjectState } from '@shared/types';
+import type { InstanceNode, ListItem, PageDoc, ProjectState, PropSchema } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { groupFields, listFieldText, listItemEmphasis, listItemImage, listPreviewField, listRowTitle } from '@shared/fields';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
@@ -1210,7 +1210,7 @@ describe('list row previews (#6756)', () => {
   });
 
   it('reads rich text as its words', () => {
-    const answer = { type: 'richtext', label: 'Answer', default: [] } as const;
+    const answer: PropSchema = { type: 'richtext', label: 'Answer', default: [] };
     expect(listFieldText(answer, 'Two  weeks,\n\nusually.')).toBe('Two weeks, usually.');
     expect(listFieldText(answer, undefined)).toBe('');
   });
