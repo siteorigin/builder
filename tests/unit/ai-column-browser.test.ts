@@ -686,7 +686,9 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     // A longer translation ends in an ellipsis inside its own room, and every action keeps its place.
     await page!.evaluate(`window.__store.setState({ rightWidth: 300 })`);
     await expect.poll(async () => Math.abs((await fit()).width - 300)).toBeLessThanOrEqual(1);
-    await words.evaluate((el) => (el.textContent = 'Es wird auf deine Antwort gewartet, bevor es weitergeht'));
+    await page!.evaluate(
+      `document.querySelector('#editor-ai .col-status-words').textContent = 'Es wird auf deine Antwort gewartet, bevor es weitergeht'`
+    );
     expect(await fit()).toMatchObject({ cut: true, actions: ACTIONS, clear: true });
     // Clipped where it ends, with the ellipsis: without both, the words would paint over the actions.
     expect(
