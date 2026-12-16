@@ -2198,7 +2198,7 @@ export function Editor() {
                 </h2>
                 {/* The run's state in words beside the name, with its mark: the rail's mark says it while the column is hidden. */}
                 {aiRun && (
-                  <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`} title={aiRun.label}>
+                  <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`}>
                     {aiRun.phase === 'asking' ? (
                       <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" />
                     ) : (

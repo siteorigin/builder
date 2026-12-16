@@ -655,27 +655,27 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     const status = page!.locator('#editor-ai .col-status');
     const words = status.locator('.col-status-words');
     await words.waitFor();
-    // What a pointer and a screen reader are told stays the whole sentence.
-    expect(await status.getAttribute('title')).toBe('Waiting for your answer');
+    // What a screen reader is told stays the whole sentence.
     expect(await status.locator('.sr-only').textContent()).toBe('Waiting for your answer');
     expect(await words.getAttribute('aria-hidden')).toBe('true');
 
+    type Fit = { width: number; cut: boolean; actions: string[]; clear: boolean };
     const fit = () =>
-      page!.evaluate(() => {
-        const head = document.querySelector('#editor-ai .ai-column-head')!;
-        const label = head.querySelector<HTMLElement>('.col-status-words')!;
+      page!.evaluate(`(() => {
+        const head = document.querySelector('#editor-ai .ai-column-head');
+        const words = head.querySelector('.col-status-words');
         const edge = head.getBoundingClientRect().right;
-        const buttons = [...head.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+        const buttons = [...head.querySelectorAll('button')];
         return {
           width: Math.round(head.getBoundingClientRect().width),
-          cut: label.scrollWidth > label.clientWidth,
-          actions: [...head.querySelectorAll('button')]
+          cut: words.scrollWidth > words.clientWidth,
+          actions: buttons
             .filter((b) => b.getBoundingClientRect().width >= 20 && b.getBoundingClientRect().right <= edge)
             .map((b) => b.getAttribute('aria-label')),
           // The words end before the first action starts.
-          clear: label.getBoundingClientRect().right <= Math.min(...buttons.map((b) => b.left))
+          clear: words.getBoundingClientRect().right <= Math.min(...buttons.map((b) => b.getBoundingClientRect().left))
         };
-      });
+      })()`) as Promise<Fit>;
 
     const ACTIONS = ['Chat guide', 'Working notes', 'AI settings'];
     for (const width of [300, 340]) {
@@ -688,7 +688,13 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await expect.poll(async () => Math.abs((await fit()).width - 300)).toBeLessThanOrEqual(1);
     await words.evaluate((el) => (el.textContent = 'Es wird auf deine Antwort gewartet, bevor es weitergeht'));
     expect(await fit()).toMatchObject({ cut: true, actions: ACTIONS, clear: true });
-    expect(await words.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+    // Clipped where it ends, with the ellipsis: without both, the words would paint over the actions.
+    expect(
+      await page!.evaluate(`(() => {
+        const style = getComputedStyle(document.querySelector('#editor-ai .col-status-words'));
+        return [style.overflowX, style.textOverflow];
+      })()`)
+    ).toEqual(['hidden', 'ellipsis']);
   });
 
   for (const [role, offered] of [
