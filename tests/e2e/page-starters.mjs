@@ -94,10 +94,16 @@ try {
   // The same first actions sit in the page card when it fits, or in the canvas strip when the measured room is short.
   const startActions = win.locator('[data-testid="canvas-empty-page"], [data-testid="canvas-start-strip"]').first();
   await startActions.waitFor({ timeout: 30000 });
-  // The card is in the page before its buttons are: wait for them, not only for it.
-  await eventually(async () =>
-    assert.deepEqual(await startActions.getByRole('button').allInnerTexts(), ['Add a section', 'Write with AI'])
-  );
+  // The card is in the page before its buttons are: wait for them, not only for it. The card offers the theme's opening
+  // sections first (an inner page's introduction leading, #6759); the strip, only the other ways in.
+  await eventually(async () => {
+    const ways = await startActions.getByRole('button').allInnerTexts();
+    const card = ['Page introduction', 'Centered hero', 'Split hero', 'Browse all sections', 'Write with AI'];
+    assert.ok(
+      [card, ['Add a section', 'Write with AI']].some((w) => JSON.stringify(w) === JSON.stringify(ways)),
+      `the first steps: ${JSON.stringify(ways)}`
+    );
+  });
 
   step('with no AI provider, Write with AI still opens a message box for the page’s copy');
   await startActions.getByRole('button', { name: 'Write with AI' }).click();
