@@ -169,6 +169,9 @@ export interface ListState {
   item: boolean;
   up: boolean;
   down: boolean;
+  /** The item's place in its list, from 0, and how many items the list has (0 outside a list). */
+  index: number;
+  count: number;
 }
 
 export function listState({ text, start, end, plainAs }: TextAt): ListState {
@@ -182,7 +185,9 @@ export function listState({ text, start, end, plainAs }: TextAt): ListState {
     kind: sel.length && kinds.size === 1 ? (sel[0].kind ?? null) : null,
     item: !!at.kind,
     up: i > 0,
-    down: i >= 0 && i < list.length - 1
+    down: i >= 0 && i < list.length - 1,
+    index: Math.max(0, i),
+    count: i >= 0 ? list.length : 0
   };
 }
 

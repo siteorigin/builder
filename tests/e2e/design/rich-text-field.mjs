@@ -61,7 +61,8 @@ async function shot(state, target, verify, themes = LIGHT) {
     const top = Math.max(dock.y, box.y - 36);
     const bottom = Math.min(dock.y + dock.height, box.y + box.height + 28);
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: { x: dock.x, y: top, width: dock.width, height: bottom - top } });
+    // The caret is drawn: where it sits against the painted words is part of what is checked.
+    await win.screenshot({ path, caret: 'initial', clip: { x: dock.x, y: top, width: dock.width, height: bottom - top } });
     written.push(path);
     console.log('wrote', path);
   }
@@ -151,6 +152,96 @@ async function caret(find, len = 0, offset = 0) {
     { find, len, offset }
   );
   await pause(200);
+}
+
+// Advance widths of the field's own font, upright against bold and italic: whether a painted copy can style its words
+// without moving them off the textarea's caret.
+console.log(
+  'font widths',
+  JSON.stringify(
+    await area.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const probe = (style) => {
+        const s = document.createElement('span');
+        s.style.cssText = `font:${cs.font};position:absolute;visibility:hidden;white-space:pre;${style}`;
+        s.textContent = 'We keep our team deliberately small, free first visit';
+        document.body.append(s);
+        const w = s.getBoundingClientRect().width;
+        s.remove();
+        return w;
+      };
+      return { font: cs.font, upright: probe(''), bold: probe('font-weight:600'), italic: probe('font-style:italic'), oblique: probe('font-style:oblique 10deg;font-synthesis:style') };
+    })
+  )
+);
+
+// Revisiting: the field with focus somewhere else, as the author reads it before editing.
+const leave = async () => {
+  await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await insp.locator('.insp-name h3').first().click();
+  await pause(300);
+};
+await leave();
+await shot('at-rest', rich, async () => !(await rich.evaluate((el) => el.contains(document.activeElement))), BOTH);
+
+// A press on a word of the text being read puts the caret there.
+const reading = rich.locator('.rich-reading');
+if (await reading.count()) {
+  // A drag across words being read selects them, and the same words are selected in the text once it is edited.
+  const from = await reading.getByText('people you meet', { exact: false }).first().boundingBox();
+  const line = await reading.locator('p').first().evaluate((p) => {
+    const r = document.createRange();
+    const t = [...p.querySelectorAll('[data-from]')].map((n) => n.firstChild).find((n) => n.textContent.includes('people you meet'));
+    const i = t.textContent.indexOf('people you meet');
+    r.setStart(t, i);
+    r.setEnd(t, i + 1);
+    const a = r.getBoundingClientRect();
+    r.setStart(t, i + 'people you meet'.length - 1);
+    r.setEnd(t, i + 'people you meet'.length);
+    const b = r.getBoundingClientRect();
+    return { ax: a.left + 1, ay: a.top + a.height / 2, bx: b.right - 1, by: b.top + b.height / 2 };
+  });
+  await win.mouse.move(line.ax, line.ay);
+  await win.mouse.down();
+  await win.mouse.move((line.ax + line.bx) / 2, line.ay, { steps: 4 });
+  await win.mouse.move(line.bx, line.by, { steps: 4 });
+  await win.mouse.up();
+  await pause(300);
+  await shot('reading-dragged', rich, async () => {
+    const [a, b, text] = await area.evaluate((el) => [el.selectionStart, el.selectionEnd, el.value]);
+    return text.slice(a, b) === 'people you meet';
+  });
+  void from;
+  await leave();
+  const word = reading.getByText('free first visit');
+  const box = await word.boundingBox();
+  await win.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
+  await pause(250);
+  await shot('reading-pressed', rich, async () => {
+    const [at, text] = await area.evaluate((el) => [el.selectionStart, el.value]);
+    const from = text.indexOf('free first visit');
+    return at > from && at <= from + 'free first visit'.length;
+  });
+  // Typing there: the words go in, drawn as they read.
+  await area.evaluate((el) => {
+    const end = el.value.indexOf('free first visit') + 'free first visit'.length;
+    el.setSelectionRange(end, end);
+  });
+  await win.keyboard.type(' now');
+  await pause(250);
+  await shot('typing', rich, async () => (await area.inputValue()).includes('free first visit now'));
+  for (let i = 0; i < 4; i++) await win.keyboard.press('Backspace');
+  await pause(300);
+}
+
+// The exact text form, on request.
+const markupToggle = rich.getByRole('button', { name: 'Show markup' });
+if (await markupToggle.count()) {
+  await caret('people you meet', 0, 4);
+  await markupToggle.click();
+  await shot('markup-shown', rich, async () => (await markupToggle.getAttribute('aria-pressed')) === 'true');
+  await markupToggle.click();
+  await caret('people you meet', 0, 4);
 }
 
 // The field at rest: the caret in a plain paragraph, so link and the item commands are off.
@@ -290,6 +381,8 @@ await row.locator('.field-error').waitFor({ timeout: 5000 });
 await shot('narrow-link-error', rich, async () => (await row.locator('.field-error').innerText()).includes('web address'));
 await dest.press('Escape');
 await row.waitFor({ state: 'detached', timeout: 5000 });
+await leave();
+await shot('narrow-at-rest', rich, async () => !(await rich.evaluate((el) => el.contains(document.activeElement))));
 await caret('Design every room', 0, 2);
 await shot('narrow-caret-in-list', rich, async () => (await tool('Bulleted list').getAttribute('aria-pressed')) === 'true');
 

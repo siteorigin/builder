@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Bold, Code, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { countable, countProblem, sameCount } from '@shared/link-count';
@@ -31,7 +31,9 @@ import { commandHeld } from '../panels/canvas/shortcut-text';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
 import { Tooltip } from './Tooltip';
 import { DraftInput, SwitchRow, useFieldHome, useLockedFields, type DraftHandle } from './ui';
-import { LinkRelControls } from './LinkRelControls';
+import { LinkRelDisclosure } from './LinkRelControls';
+import { RichPaint, RichReading, readingNodeOffset, readingOffset } from './RichTextPaint';
+import { paintText, starSpans, wholeSelection, type StarSpan } from '../lib/rich-paint';
 import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -47,7 +49,7 @@ interface Tool {
   icon: React.ReactNode;
   keys?: string;
 }
-/** The toolbar's groups, in the post writer's order: marks, links, subheadings and quotes, lists, then the list item commands. */
+/** The toolbar's groups, in the post writer's order: marks, links, subheadings and quotes, then lists. */
 const GROUPS: Tool[][] = [
   [
     { cmd: 'bold', label: 'Bold', icon: <Bold />, keys: '⌘B' },
@@ -62,14 +64,17 @@ const GROUPS: Tool[][] = [
   [
     { cmd: 'ul', label: 'Bulleted list', icon: <List /> },
     { cmd: 'ol', label: 'Numbered list', icon: <ListOrdered /> }
-  ],
-  [
-    { cmd: 'add', label: 'Add item', icon: <Plus /> },
-    { cmd: 'remove', label: 'Remove item', icon: <Minus /> },
-    { cmd: 'up', label: 'Move item up', icon: <ArrowUp /> },
-    { cmd: 'down', label: 'Move item down', icon: <ArrowDown /> }
   ]
 ];
+/** The commands for the list item the caret is in, in a row of their own under the text, beside the item they change. */
+const ITEM_TOOLS: Tool[] = [
+  { cmd: 'add', label: 'Add item', icon: <Plus /> },
+  { cmd: 'remove', label: 'Remove item', icon: <Minus /> },
+  { cmd: 'up', label: 'Move item up', icon: <ArrowUp /> },
+  { cmd: 'down', label: 'Move item down', icon: <ArrowDown /> }
+];
+/** Whether the author has asked to see the field's exact text form rather than its words drawn as they read. */
+const MARKUP_KEY = 'rich-text:markup';
 const KEYS: Partial<Record<string, Command>> = { b: 'bold', i: 'italic', k: 'link' };
 /** The list commands a live session's copy editor's field offers (#2191). */
 const COPY_LIST_COMMANDS: readonly Command[] = ['ul', 'ol', 'add', 'remove', 'up', 'down'];
@@ -79,25 +84,7 @@ type Mark = 'bold' | 'italic';
 const STARS: Record<Mark, number> = { bold: 2, italic: 1 };
 const has = (run: number, mark: Mark) => (mark === 'bold' ? run >= 2 : run !== 2);
 /** A marked span on a line: its run of stars at `open` and again at `close`. */
-interface Span {
-  open: number;
-  close: number;
-  run: number;
-}
-// A run of one to three stars, hugging its words, closed by the same run, as the parser reads *italic*, **bold** and
-// ***both***.
-const SPAN_RE = /(?<!\*)(\*{1,3})(?!\*)(?=\S)(.+?)(?<=\S)(?<!\*)\1(?!\*)/g;
-
-/** The marked spans in `text` from `base` on, those inside them included (*italic* inside **bold**). */
-function spans(text: string, base: number): Span[] {
-  const out: Span[] = [];
-  for (const m of text.matchAll(SPAN_RE)) {
-    const run = m[1].length;
-    const open = base + m.index!;
-    out.push({ open, close: open + m[0].length - run, run }, ...spans(m[2], open + run));
-  }
-  return out;
-}
+type Span = StarSpan;
 
 /**
  * The marked spans on the line `from`..`to`, with every link's address left out: stars in a web address are part of
@@ -109,7 +96,9 @@ function lineSpans(text: string, from: number, to: number, pages: RichPages): Sp
   const tokens = linkTokens(block.replace(/\\(?=\n)/g, '\u0000'), (t, n, r) => linkFromTarget(t, pages, n, r));
   let masked = block;
   for (const t of tokens) masked = masked.slice(0, t.labelEnd) + '\u0000'.repeat(t.end - t.labelEnd) + masked.slice(t.end);
-  return spans(masked.slice(from - origin), from);
+  // An escaped star is a star the words hold, never a mark (`\*offer\*` reads as *offer* with its stars).
+  masked = masked.replace(/\\[\\*[\]#>+\-.)`|]/g, '\u0000\u0000');
+  return starSpans(masked.slice(from - origin), from);
 }
 
 const lineOf = (text: string, at: number) => {
@@ -126,6 +115,11 @@ function markAt({ text, start, end }: TextAt, mark: Mark, pages: RichPages): Spa
     (sp) => has(sp.run, mark) && ((start >= sp.open + sp.run && end <= sp.close) || (start === sp.open && end === sp.close + sp.run))
   );
   return inside.at(-1) ?? null;
+}
+
+/** The runs of the line the caret is in, read as the page reads them (its block read across line breaks). */
+function caretRunsOf(at: TextAt, pages: RichPages) {
+  return paintText(at.text, pages, at.plainAs).lines.find((l) => at.start >= l.from && at.start <= l.to)?.runs ?? [];
 }
 
 /**
@@ -234,7 +228,9 @@ function plainWords(text: string, pages: RichPages, plainAs?: RichListType): str
 /** A link's words as the row names them: each of its tokens' words with the spaces between, without their marks. */
 function linkWords(text: string, start: number, tokens: LinkToken[]): string {
   const line = blockStart(text, start);
-  const bare = (t: string) => t.replace(/\\(.)/g, '$1').replace(/\*+/g, '');
+  // Runs of stars are marks and come off; an escaped character is the words' own and stays (`5\* reviews`).
+  // `\|` only keeps two marked runs apart, and reads as nothing.
+  const bare = (t: string) => t.replace(/\\\||\\(.)|\*+/g, (_, kept?: string) => kept ?? '');
   return tokens
     .map(
       (t, i) => (i ? text.slice(line + tokens[i - 1].end, line + t.start) : '') + bare(text.slice(line + t.labelStart, line + t.labelEnd))
@@ -354,7 +350,22 @@ export function RichTextField({
   const atNow = useRef(at);
   atNow.current = at;
   const [link, setLinkDraft] = useState<LinkDraft | null>(null);
-  const [stop, setStop] = useState<Command>('bold');
+  /** The toolbar's one Tab stop (a command, or the markup toggle), and the item row's. */
+  const [stop, setStop] = useState<string>('bold');
+  const [itemStop, setItemStop] = useState<Command>('add');
+  /** Focus is in the field (its text, its buttons, its link row): its text is edited, not read. */
+  const [editing, setEditing] = useState(false);
+  /** An input method is composing in the text: its own text shows, not the drawing over it. */
+  const [composing, setComposing] = useState(false);
+  /** Focus is in the link row: the text is read there, with the link's words marked. */
+  const [linkFocus, setLinkFocus] = useState(false);
+  const [markup, setMarkup] = useState(() => {
+    try {
+      return localStorage.getItem(MARKUP_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   /** Why the last command did not run. */
   const [note, setNote] = useState('');
   const valueNow = useRef(value);
@@ -412,6 +423,8 @@ export function RichTextField({
   /** Which commands have nothing to work on where the selection is. */
   const offAt = (a: TextAt): Record<Command, boolean> => {
     const l = listState(a);
+    // Locked (read-only): nothing is on, so no button looks like it would work.
+    if (locked) return { bold: true, italic: true, link: true, h3: true, h4: true, blockquote: true, ul: true, ol: true, add: true, remove: true, up: true, down: true };
     return {
       bold: !toggleMark(a, 'bold', pages),
       italic: !toggleMark(a, 'italic', pages),
@@ -434,8 +447,15 @@ export function RichTextField({
   /** Why a command is off where the selection is: its tooltip, and what a press of it says. */
   const why = (cmd: Command, a: TextAt): string => {
     const l = listState(a);
+    if (locked) return 'This text is read-only here.';
     if ((cmd === 'bold' || cmd === 'italic') && inLinkAddress(a, pages))
       return 'A link’s address can’t be formatted: select its words instead.';
+    // On where the caret is, in a phrase that runs on past a line break: the buttons work within one line.
+    if ((cmd === 'bold' || cmd === 'italic') && a.start === a.end && !markAt(a, cmd, pages)) {
+      const r = caretRunsOf(a, pages).find((r) => r.kind === 'text' && a.start > r.from && a.start <= r.to);
+      if (cmd === 'bold' ? r?.bold : r?.italic)
+        return `${cmd === 'bold' ? 'Bold' : 'Italic'} runs on past a line break here. Show markup and remove its stars to take it off.`;
+    }
     if ((cmd === 'bold' || cmd === 'italic') && markAt(a, cmd, pages))
       return `${cmd === 'bold' ? 'Bold' : 'Italic'} can’t be taken off just these words. Put the caret in them to take it off the whole phrase.`;
     if (cmd === 'bold' || cmd === 'italic')
@@ -447,10 +467,14 @@ export function RichTextField({
     if (!l.item) return 'Put the caret in a list item first.';
     return cmd === 'up' ? 'This item is already first.' : 'This item is already last.';
   };
+  // Bold or italic where the caret is, as the page reads it: across a line break too, where the toolbar can't take it off.
+  const caretRun =
+    at.start === at.end ? caretRunsOf(at, pages).find((r) => r.kind === 'text' && at.start > r.from && at.start <= r.to) : undefined;
   const pressed: Partial<Record<Command, boolean>> = {
-    bold: !!markAt(at, 'bold', pages),
-    italic: !!markAt(at, 'italic', pages),
-    link: found?.kind === 'link' || !!link,
+    bold: !!markAt(at, 'bold', pages) || !!caretRun?.bold,
+    italic: !!markAt(at, 'italic', pages) || !!caretRun?.italic,
+    // On for a link the caret is in; an open link row says so by Link's aria-expanded, not by pressing it.
+    link: found?.kind === 'link',
     h3: block === 'h3',
     h4: block === 'h4',
     blockquote: block === 'blockquote',
@@ -591,8 +615,9 @@ export function RichTextField({
                 : moveItem(before, cmd === 'up' ? -1 : 1);
     apply(edit, back);
   };
-  const press = (cmd: Command, e: React.MouseEvent<HTMLButtonElement>) => {
-    setStop(cmd);
+  const press = (cmd: Command, e: React.MouseEvent<HTMLButtonElement>, item = false) => {
+    if (item) setItemStop(cmd);
+    else setStop(cmd);
     // From the keyboard, focus stays on the button, so its Undo is the project's; a press goes back to typing.
     void run(cmd, e.currentTarget, e.detail === 0 ? e.currentTarget : null);
   };
@@ -617,7 +642,10 @@ export function RichTextField({
   }, []);
 
   useEffect(() => {
-    if (link && !link.error) linkInput.current?.select();
+    if (!link || link.error) return;
+    linkInput.current?.select();
+    // A long address shows from its start, where it says where it goes, not from its tail.
+    if (linkInput.current) linkInput.current.scrollLeft = 0;
   }, [link?.key]);
 
   const closeLink = (select: boolean) => {
@@ -741,7 +769,7 @@ export function RichTextField({
   };
 
   // One Tab stop: the arrow keys, Home and End move between the buttons.
-  const roam = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const roamWith = (set: (cmd: Command) => void) => (e: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const to =
@@ -757,11 +785,137 @@ export function RichTextField({
     if (to === null || from < 0) return;
     e.preventDefault();
     const next = buttons[(to + buttons.length) % buttons.length];
-    setStop(next.dataset.cmd as Command);
+    set(next.dataset.cmd as Command);
     next.focus();
   };
+  const roam = roamWith(setStop);
+  const roamItems = roamWith(setItemStop);
 
   const live = getState().snapshot?.state;
+  // The text drawn as it reads: over the textarea while it is edited, in its place while the author is elsewhere.
+  const read_ = useMemo(() => paintText(at.text, pages, plainAs), [at.text, pages, plainAs]);
+  const drawn = read_.lines;
+  const painted = !markup && !!at.text;
+  // Read while the author is elsewhere, and while they work in the link row, where the sentence is checked, not typed.
+  const reading = painted && (!editing || linkFocus) && !!at.text.trim();
+  /** The words the open link row is for: a link's own words, or the words selected for a new one. */
+  const target = ((): [number, number] | null => {
+    if (!link) return null;
+    if (!link.existing) return [link.at.start, link.at.end];
+    const g = read_.groups.find((g) => at.text[g.from] === '[' && link.at.start >= g.from && link.at.start <= g.to);
+    return g ? [g.open, g.close] : null;
+  })();
+  /** The lines of the list item the caret is in. */
+  const band = ((): [number, number] | null => {
+    if (!editing || !list.item) return null;
+    let i = drawn.findIndex((l) => at.start >= l.from && at.start <= l.to);
+    if (i < 0) return null;
+    while (i > 0 && drawn[i].rest) i--;
+    let j = i;
+    while (j < drawn.length - 1 && drawn[j].goesOn) j++;
+    return [i, j];
+  })();
+  const itemNo = { index: list.index + 1, count: list.count };
+  const itemRow = editing && list.item && !locked && ITEM_TOOLS.some((t) => shows(t.cmd));
+  // Where the link the caret is in goes, as the author would say it: an email address or phone number without its scheme.
+  const linkHere =
+    editing && !link && found?.kind === 'link'
+      ? {
+          words: linkWords(at.text, at.start, found.tokens),
+          to: shownLinkTarget(found.tokens[0].target, live, pages).replace(/^(?:mailto|tel):/i, '')
+        }
+      : null;
+  /**
+   * A press on the text being read selects in it as any text does (a click, a drag, a double click); on release the
+   * same place, or the same words, are selected in the textarea, which then takes focus and is edited there.
+   */
+  const enterFromReading = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = field.current;
+    const view = e.currentTarget.querySelector<HTMLElement>('.rich-reading');
+    if (!reading || !el || !view || e.button !== 0) return;
+    const up = (u: MouseEvent) => {
+      const s = window.getSelection();
+      const point = readingOffset(view, u.clientX, u.clientY);
+      const anchor = (s && readingNodeOffset(view, s.anchorNode, s.anchorOffset)) ?? point;
+      const head = (s && readingNodeOffset(view, s.focusNode, s.focusOffset)) ?? anchor;
+      // The words pressed stay under the pointer as the text is shown for editing, as far as it can scroll.
+      landAt.current = head === null ? null : { offset: head, y: u.clientY - view.getBoundingClientRect().top };
+      el.focus();
+      if (anchor !== null && head !== null) {
+        // Never half a link's or a mark's writing: typing over the words then takes the link or mark with them.
+        const [from, to] = wholeSelection(read_.groups, Math.min(anchor, head), Math.max(anchor, head));
+        el.setSelectionRange(from, to, head < anchor ? 'backward' : 'forward');
+      }
+      read();
+    };
+    window.addEventListener('mouseup', up, { once: true, capture: true });
+  };
+  /** Where editing was entered from the reading view: the place pressed, and how far down the view it was. */
+  const landAt = useRef<{ offset: number; y: number } | null>(null);
+  /** How far through the text the textarea was scrolled when the author left it, for the reading view. */
+  const leftAt = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = field.current;
+    const view = box.current?.querySelector<HTMLElement>('.rich-reading');
+    if (!el) return;
+    if (reading) {
+      if (!view) return;
+      // In the prose's own language and direction, as the textarea has them (DraftInput's prose).
+      view.lang = el.lang;
+      view.dir = el.dir || getComputedStyle(el).direction;
+      // Read again where the author left off.
+      view.scrollTop = leftAt.current * (view.scrollHeight - view.clientHeight);
+      return;
+    }
+    const land = landAt.current;
+    landAt.current = null;
+    const run = land && [...(box.current?.querySelectorAll<HTMLElement>('.rich-paint [data-from]') ?? [])].findLast((r) => Number(r.dataset.from) <= land.offset);
+    const textNode = run?.firstChild;
+    const moved = box.current?.querySelector<HTMLElement>('.rich-paint-text');
+    if (!land || !textNode || !moved) return;
+    const r = document.createRange();
+    const at = Math.min(land.offset - Number(run.dataset.from), textNode.textContent?.length ?? 0);
+    r.setStart(textNode, at);
+    r.setEnd(textNode, at);
+    const rect = r.getBoundingClientRect();
+    const y = rect.top - moved.getBoundingClientRect().top + rect.height / 2;
+    el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, y - land.y));
+  }, [reading]);
+  // The words a link row is for, in view in the text being read, with a line of the words around them.
+  useLayoutEffect(() => {
+    const view = box.current?.querySelector<HTMLElement>('.rich-reading');
+    const mark = view?.querySelector<HTMLElement>('.rr-target');
+    if (!view || !mark) return;
+    const v = view.getBoundingClientRect();
+    const m = mark.getBoundingClientRect();
+    const room = 20;
+    if (m.top < v.top + room) view.scrollTop -= v.top + room - m.top;
+    else if (m.bottom > v.bottom - room) view.scrollTop += m.bottom - (v.bottom - room);
+  }, [reading, target?.[0], target?.[1]]);
+  const stopAt = stop === 'markup' || GROUPS.some((g) => g.some((t) => t.cmd === stop && shows(t.cmd))) ? stop : 'bold';
+  const tool = (t: Tool, item = false) => {
+    const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
+    return (
+      // Above the toolbar, clear of the text it formats; the item row's below it, clear of the item.
+      <Tooltip key={t.cmd} side={item ? 'bottom' : 'top'} label={label} keys={t.keys} state={disabled[t.cmd] ? why(t.cmd, at) : undefined}>
+        <button
+          type="button"
+          className="icon-btn sm"
+          data-cmd={t.cmd}
+          aria-label={label}
+          // One Tab stop each: it moves to the first button when the button that held it is no longer offered.
+          tabIndex={item ? (t.cmd === itemStop ? 0 : -1) : t.cmd === stopAt ? 0 : -1}
+          aria-disabled={disabled[t.cmd] || undefined}
+          aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
+          aria-expanded={t.cmd === 'link' ? !!link : undefined}
+          onClick={(e) => press(t.cmd, e, item)}
+        >
+          {t.icon}
+        </button>
+      </Tooltip>
+    );
+  };
   const pageChoices = live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => live.pages[p]) : [];
   // Entries with pages of their own, drafts too, offered by their addresses beside the pages (#6297).
   const entryChoices = live && link ? richLinkEntries(live) : [];
@@ -776,7 +930,19 @@ export function RichTextField({
   const entryHint = goes?.type === 'entry' ? entryLinkHint(goes.target, live) : undefined;
 
   return (
-    <div className="rich-field" ref={root}>
+    <div
+      className="rich-field"
+      ref={root}
+      onFocus={() => setEditing(true)}
+      onBlur={(e) => {
+        if (root.current?.contains(e.relatedTarget as Node | null)) return;
+        const el = field.current;
+        if (el && el.scrollHeight > el.clientHeight) leftAt.current = el.scrollTop / (el.scrollHeight - el.clientHeight);
+        // An input method can drop what it was composing without saying it ended.
+        setComposing(false);
+        setEditing(false);
+      }}
+    >
       <div
         className="rich-tools"
         role="toolbar"
@@ -793,37 +959,93 @@ export function RichTextField({
           .filter((g) => g.length)
           .map((g, i) => (
             <span key={i} className="rich-tools-group">
-              {g.map((t) => {
-                const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
-                return (
-                  <Tooltip key={t.cmd} label={label} keys={t.keys} state={disabled[t.cmd] ? why(t.cmd, at) : undefined}>
-                    <button
-                      type="button"
-                      className="icon-btn sm"
-                      data-cmd={t.cmd}
-                      aria-label={label}
-                      // The one Tab stop moves to Bold when the button that held it is no longer offered.
-                      tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
-                      aria-disabled={disabled[t.cmd] || undefined}
-                      aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
-                      aria-expanded={t.cmd === 'link' ? !!link : undefined}
-                      onClick={(e) => press(t.cmd, e)}
-                    >
-                      {t.icon}
-                    </button>
-                  </Tooltip>
-                );
-              })}
+              {g.map((t) => tool(t))}
             </span>
           ))}
+        {/* The exact text form, every star, bracket and destination at full ink, for as long as the author wants it. */}
+        <span className="rich-tools-group rich-tools-end">
+          <Tooltip side="top" label={markup ? 'Show formatted text' : 'Show markup'}>
+            <button
+              type="button"
+              className="icon-btn sm"
+              data-cmd="markup"
+              aria-label="Show markup"
+              tabIndex={stop === 'markup' ? 0 : -1}
+              aria-pressed={markup}
+              onClick={(e) => {
+                setStop('markup');
+                setMarkup(!markup);
+                try {
+                  localStorage.setItem(MARKUP_KEY, markup ? '0' : '1');
+                } catch {
+                  // Kept for this field only.
+                }
+                // From a press, back to the words, so the change is seen where the author is.
+                if (e.detail !== 0) field.current?.focus();
+              }}
+            >
+              <Code />
+            </button>
+          </Tooltip>
+        </span>
       </div>
-      {/* The live region stays mounted so a note is announced. A note says why a command did not run: guidance, not an error. */}
-      <div className="field-hint rich-note" role="status">
-        {note}
+      <div
+        className="rich-text-box"
+        ref={box}
+        data-paint={painted || undefined}
+        data-reading={reading || undefined}
+        data-invalid={invalid || undefined}
+        onMouseDown={enterFromReading}
+        onCompositionStart={() => setComposing(true)}
+        onCompositionEnd={() => setComposing(false)}
+      >
+        <DraftInput
+          id={id}
+          recover={home ? `${home.key}|text` : undefined}
+          autosave
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          multiline
+          rows={rows}
+          value={value}
+          onCommit={onCommit}
+          onLive={read}
+          onPaste={paste}
+          handle={handle}
+          inputRef={field}
+          sameText={keepsLayout}
+          ariaLabel={ariaLabel}
+          placeholder={placeholder}
+          prose
+        />
+        {reading && <RichReading text={at.text} lines={drawn} placeholder={placeholder} target={target} />}
+        {painted && !reading && <RichPaint input={field} text={at.text} lines={drawn} band={band} composing={composing} />}
       </div>
+      {/* The list item the caret is in: its commands under the text, named by its place in the list. */}
+      {itemRow && (
+        <div className="rich-item" role="toolbar" aria-label={`List item ${itemNo.index} of ${itemNo.count}`} onKeyDown={roamItems}>
+          <span className="rich-item-label" aria-hidden="true">
+            Item {itemNo.index} of {itemNo.count}
+          </span>
+          <span className="rich-tools-group">{ITEM_TOOLS.filter((t) => shows(t.cmd)).map((t) => tool(t, true))}</span>
+        </div>
+      )}
+      {/* Where the link the caret is in goes, said in words, so its destination need not be read in the text. */}
+      {linkHere && (
+        <div className="rich-link-at" role="status">
+          <Link aria-hidden="true" />
+          <span>
+            <span className="rich-link-at-words">{quoted(linkHere.words)}</span> goes to <span className="rich-link-at-to">{linkHere.to}</span>
+          </span>
+        </div>
+      )}
       {link && (
         <div
           className="rich-link"
+          onFocus={() => setLinkFocus(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLinkFocus(false);
+          }}
           role="group"
           aria-label={link.existing ? 'Edit link' : 'Add link'}
           onKeyDown={(e) => {
@@ -927,8 +1149,9 @@ export function RichTextField({
               label="Open in a new tab"
             />
           )}
+          {/* What it tells search engines, folded under one line that says what is ticked, as the Inspector's link field has it. */}
           {typed?.type === 'url' && (
-            <LinkRelControls value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />
+            <LinkRelDisclosure value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />
           )}
           {/* A web address's clicks can be counted in the site's analytics (text links to no document yet). */}
           {typed && countable(typed.type) && site && (
@@ -956,25 +1179,10 @@ export function RichTextField({
           </div>
         </div>
       )}
-      <DraftInput
-        id={id}
-        recover={home ? `${home.key}|text` : undefined}
-        autosave
-        aria-describedby={describedBy}
-        aria-invalid={invalid}
-        multiline
-        rows={rows}
-        value={value}
-        onCommit={onCommit}
-        onLive={read}
-        onPaste={paste}
-        handle={handle}
-        inputRef={field}
-        sameText={keepsLayout}
-        ariaLabel={ariaLabel}
-        placeholder={placeholder}
-        prose
-      />
+      {/* The live region stays mounted so a note is announced. A note says why a command did not run: guidance, not an error. */}
+      <div className="field-hint rich-note" role="status">
+        {note}
+      </div>
     </div>
   );
 }
