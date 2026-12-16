@@ -1194,6 +1194,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const [toolAt, setToolAt] = useState('p');
   const draftKey = `post-text:${post.entryId}`;
 
+  /** The History label of the text save on its way, which keeps the title the post had when it went (see entryStep):
+   *  the unsent text is offered under it, so a rename meanwhile never offers the same words twice (sameUnsent). */
+  const savingAs = useRef<string | null>(null);
   const draft = useMemo(
     () =>
       new PostDraft({
@@ -1238,6 +1241,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           );
           // Waits its turn behind the post's fields saving (#3138): a live session ended meanwhile offers the text back.
           const unsent = { key: draftKey, label, text: richTextToPlain(body) };
+          savingAs.current = label;
           const outcome = commitIfUnchanged(
             from,
             () => (committed = commitOps(operations, label, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})),
@@ -1254,6 +1258,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )
           );
           const o = await outcome;
+          if (savingAs.current === label) savingAs.current = null;
           const landed = (await committed.catch(() => undefined)) as { ok?: boolean; revision?: number } | null | undefined;
           if (o.kind === 'applied') agreed.current = body;
           // Where the project's History is once this save shows (see shownStep).
@@ -1461,7 +1466,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const noun = entryNounLower(
         Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection
       );
-      const label = entryStep(`Edit ${noun} text`, postAt(now, post)?.title);
+      const label = savingAs.current ?? entryStep(`Edit ${noun} text`, postAt(now, post)?.title);
       // Read as the session ends: text that will not read as the project's is still offered, as it shows.
       let text: string;
       try {
