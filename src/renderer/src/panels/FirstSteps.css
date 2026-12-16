@@ -71,8 +71,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
-    padding: 0 6px;
+    min-height: 30px;
+    padding: 5px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -89,23 +89,22 @@
     height: 14px;
     color: var(--text-3);
   }
-  /* The heading and its count on one line. The count is the card's only measure of progress, so it always shows:
-     where a wider font leaves no room for both (Linux's sans at the sidebar's 200px minimum, say), the heading is cut
-     short instead. */
+  /* The heading and its count on one line. The count is the card's only measure of progress and the heading is never
+     cut (#2153), so where a wider font leaves no room for both (Linux's sans at the sidebar's 200px minimum, say), the
+     count goes to a line of its own under the heading. */
   .get-started-label {
     flex: 1;
     min-width: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     column-gap: 6px;
-    height: 20px;
+    min-height: 20px;
   }
   .get-started-title {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
     font-size: 13px;
+    line-height: 20px;
     font-weight: 600;
     white-space: nowrap;
   }

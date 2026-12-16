@@ -660,6 +660,13 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     await frames();
     expect(await scrollTop('tok-basics')).toBe(0);
     expect(await rowInView('tok-basics', brand)).toBe(true);
+    // Nothing scrolled to show it, so the row it landed on is ringed: the one mark that says which control this is
+    // under the style variations (#6748).
+    expect(
+      await page.evaluate<boolean>(
+        `document.querySelector('#site-styles-panel-tok-basics ${brand}').closest('[data-ss-row]').classList.contains('field-located')`
+      )
+    ).toBe(true);
     const card = await page.evaluate<{ card: number; pane: number }>(
       "({ card: document.querySelector('#site-styles-panel-tok-basics .ss-intro').getBoundingClientRect().top, pane: document.getElementById('site-styles-panel-tok-basics').getBoundingClientRect().top })"
     );
