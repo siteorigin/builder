@@ -354,7 +354,7 @@ export function PaletteHarmony({
   const ops: EditOperation[] = [
     ...changes.map(([tokenId, value]): EditOperation => ({ type: 'token.set', tokenId, value })),
     ...pins.map(([tokenId, value]): EditOperation => ({ type: 'token.set', tokenId, value, scheme: 'dark' })),
-    ...(darkMoves && mode !== 'single' ? [{ type: 'token.setColorScheme', mode, regenerate: true } as EditOperation] : [])
+    ...(darkMoves ? [{ type: 'token.setColorScheme', mode, regenerate: true } as EditOperation] : [])
   ];
   const action = !dual
     ? `Use the ${lower} palette`
