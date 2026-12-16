@@ -454,6 +454,7 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   vemetric: 'VM',
   seline: 'SE',
   clicky: 'CK',
+  betterloop: 'BL',
   pinterestTag: 'PT',
   tiktokPixel: 'TT',
   linkedinInsight: 'LI',

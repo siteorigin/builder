@@ -6,6 +6,7 @@ import {
   consentDenials,
   consentPurposes,
   integrationCookies,
+  integrationSessionKeys,
   integrationHead,
   purposeIntegrations,
   runsAdvertising,
@@ -210,6 +211,8 @@ export interface ConsentPurposeParts {
   held: boolean;
   /** The names of the cookies its integrations set, as RegExp source, or '' (integrationCookies). */
   cookies: string;
+  /** The sessionStorage keys its integrations keep (integrationSessionKeys). */
+  sessionKeys: readonly string[];
   /** What its services hear once its yes no longer holds, one script statement each (consentDenials). */
   denials: readonly string[];
 }
@@ -229,6 +232,7 @@ export function consentHead(state: ProjectState): string {
       policy: policies[p]!,
       held: waits[p] !== '',
       cookies: integrationCookies(purposeIntegrations(state.site, p)),
+      sessionKeys: integrationSessionKeys(purposeIntegrations(state.site, p)),
       denials: consentDenials(state.site, p)
     }
   ]);
@@ -269,6 +273,7 @@ export function consentScript(key: string, purposes: Partial<Record<ConsentPurpo
   const says = Object.fromEntries(asked.map(([p]) => [p, CONSENT_PURPOSE_ATTRS[p]]));
   const held = Object.fromEntries(asked.flatMap(([p, { held }]) => (held ? [[p, CONSENT_TEMPLATE_IDS[p]]] : [])));
   const tracked = asked.flatMap(([p, { cookies }]) => (cookies ? [`${p}: new RegExp(${scriptString(`^(?:${cookies})$`)})`] : []));
+  const stored = asked.flatMap(([p, { sessionKeys }]) => (sessionKeys.length ? [`${p}: ${scriptValue(sessionKeys)}`] : []));
   const denials = asked.flatMap(([p, { denials }]) =>
     denials.length ? [`\n\t\t${p}() {${denials.map((s) => `\n\t\t\ttry {\n\t\t\t${s}\n\t\t\t} catch {}`).join('')}\n\t\t}`] : []
   );
@@ -415,7 +420,16 @@ export function consentScript(key: string, purposes: Partial<Record<ConsentPurpo
 	// its own this page can see wherever they may have been set, on the host or a domain above it, at the root or along the
 	// page's path, so none is sent once the page reloads. Services that set none touch none: a like name is another app's.
 	const TRACKED = {${tracked.length ? ` ${tracked.join(', ')} ` : ''}};
+	// The keys each purpose's services keep in a tab's sessionStorage: this tab's alone, so each tab clears its own.
+	const STORED = {${stored.length ? ` ${stored.join(', ')} ` : ''}};
+	const unstore = (purposes) => {
+		for (const key of purposes.flatMap((p) => STORED[p] || []))
+			try {
+				sessionStorage.removeItem(key);
+			} catch {}
+	};
 	const forget = (purposes) => {
+		unstore(purposes);
 		const tracked = purposes.flatMap((p) => TRACKED[p] || []);
 		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => tracked.some((t) => t.test(n))));
 		if (!names.size) return;
@@ -538,6 +552,9 @@ export function consentScript(key: string, purposes: Partial<Record<ConsentPurpo
 			reload(false);
 			return true;
 		}
+		// A yes this tab held, taken back elsewhere before anything of its ran here: what its services kept in this tab's
+		// own storage goes too, as only this tab can reach it.
+		unstore(PURPOSES.filter((p) => now[p] === false && choice[p] === true));
 		choice = now;
 		reopened = false;
 		show(answered() ? 'saved' : 'choose');

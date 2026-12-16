@@ -26,7 +26,7 @@ import { replayedWords } from '@shared/earlier-summary';
  */
 export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 15_872, site: 14_336, compactPage: 9536, compactSite: 8192 } as const;
 /** Minimal instructions with the general native menus. Compact and progressive menus have their own reserves below. */
-export const MINIMAL_OVERHEAD_TOKENS = { page: 4608, site: 4352, widePage: 9216, wideSite: 36_864 } as const;
+export const MINIMAL_OVERHEAD_TOKENS = { page: 4608, site: 4352, widePage: 9216, wideSite: 37_376 } as const;
 /** A general narrow edit, including all the style properties. Measured on the first Home section. */
 export const NARROW_OVERHEAD_TOKENS = 4741;
 /** Core style properties on Home's first section, rounded up from 3142 tokens on the Wide screen size. */

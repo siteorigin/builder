@@ -35,7 +35,9 @@ class FakeAdapter implements AgentModelAdapter {
       streaming: true,
       strictSchemas: false,
       parallelToolCalls: true,
-      contextWindowTokens: 100000,
+      // A common hosted window, with room for the whole tool set beside a project read: these tests are about what is
+      // recorded, not about fitting a request into the window.
+      contextWindowTokens: 128000,
       maxOutputTokens: 32000
     };
   }

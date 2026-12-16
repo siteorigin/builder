@@ -285,6 +285,21 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('1Dzcrz0P33');
   });
 
+  it('says what Betterloop records, without its write key', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('Betterloop');
+    s.site.integrations = { betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' } };
+    const open = projectHandover(s, trees(s));
+    expect(open).toContain('- Betterloop: the service’s own account holds the data; it records pageviews, clicks, errors and page speed\n');
+    expect(open).not.toContain('bl_0123456789');
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain(
+      '- Betterloop: the service’s own account holds the data; it records pageviews, clicks, errors and page speed; it sets no cookies, and loads only after a visitor agrees\n'
+    );
+    expect(text).not.toContain('bl_0123456789');
+  });
+
   it('lists DataFast when added, without its website ID (#5759)', () => {
     const s = handoverSite();
     expect(projectHandover(s, trees(s))).not.toContain('DataFast');

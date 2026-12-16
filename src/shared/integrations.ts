@@ -100,6 +100,11 @@
  *   it hears of each page after the first (Integration.pageChanges) through `clicky.log(url, title, 'pageview')`. It
  *   records clicks on links off the site and downloads by itself, as actions; a sent form and a counted link are goals
  *   (`clicky.goal(name)`), which Clicky logs no action for, so no click is an action twice.
+ * - Betterloop: its browser script with the project's public write key (data-key), as
+ *   https://betterloopai.com/docs/install#sveltekit describes. It tracks pathname changes itself, and records clicks
+ *   (by their place on the page, without their text), errors and page speed. It ignores clicks on the consent banner
+ *   and Privacy settings, so a Reject can never be the event that sends what it has queued. On withdrawal discard its
+ *   queued events, forget its session ID and clear the key from any script that has not finished loading.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -172,6 +177,7 @@ export const INTEGRATION_IDS = [
   'vemetric',
   'seline',
   'clicky',
+  'betterloop',
   'pinterestTag',
   'tiktokPixel',
   'linkedinInsight',
@@ -290,6 +296,12 @@ interface IntegrationBase {
    * pages. A function of its settings for one whose names carry them (Matomo's, its site ID).
    */
   cookies?: RegExp | ((settings: Readonly<Record<string, string>>) => RegExp);
+  /**
+   * The keys its script keeps in a tab's sessionStorage on the site's pages (a session ID): a withdrawal of consent
+   * removes these, and only these, as it expires `cookies`, in every tab where the yes it took back held, whether or not
+   * the service had started there. Never localStorage, which another app on the host may use under the same name.
+   */
+  sessionKeys?: readonly string[];
   /** Whether, with these settings (as integrationSettings reads them), it sets the cookies `cookies` names; absent, it always does. */
   setsCookies?(settings: Readonly<Record<string, string>>): boolean;
   /**
@@ -889,6 +901,14 @@ const CLICKY_PAGES = `window[Symbol.for('so-clicky-pages')]`;
  */
 const CLICKY_STOP = `Object.assign((window.clicky_custom = window.clicky_custom || {}), { pageview_disable: 1, ping_disable: 1, heatmap_disable: 1, outbound_disable: 1, cookies_disable: 1 });
 			if (window.clicky?.inject) window.clicky.inject = window.clicky.set_cookie = window.clicky.jsonfun = () => {};`;
+/** Betterloop serves the browser SDK and receives events on the same origin. */
+export const BETTERLOOP_SCRIPT = 'https://betterloopai.com/sdk.js';
+const BETTERLOOP_ID = 'so-betterloop-sdk';
+/** Where Betterloop's script keeps the visit's session ID, in sessionStorage: a withdrawal clears it. */
+const BETTERLOOP_SESSION = '_fp_sid';
+// Betterloop's ingest accepts bl_ and legacy fp_ write keys up to 64 characters.
+const BETTERLOOP_WRITE_KEY = /^(?:bl_|fp_)[A-Za-z0-9_-]{1,61}$/;
+
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -2688,6 +2708,49 @@ export const INTEGRATIONS: readonly Integration[] = [
     event: () => '(name) => window.clicky?.goal?.(/^[0-9]+$/.test(name) ? `link ${name}` : name)'
   },
   {
+    id: 'betterloop',
+    name: 'Betterloop',
+    category: 'cookieless',
+    rank: 17,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'site monitoring'],
+    summary: 'Pageviews, clicks, errors and page speed, with counted links and sent forms as events.',
+    links: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
+    setup: `Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup. Each form sent is its “${GA_FORM_EVENT_NAME}” event.`,
+    handover: 'it records pageviews, clicks, errors and page speed',
+    sessionKeys: [BETTERLOOP_SESSION],
+    fields: [
+      {
+        key: 'writeKey',
+        label: 'Write key',
+        info: 'Copy the public write key from Setup in your Betterloop project.',
+        placeholder: 'bl_…',
+        max: 64,
+        missing: 'Enter the public write key from your Betterloop project’s Setup.',
+        text: trimmed,
+        problem: (v) =>
+          BETTERLOOP_WRITE_KEY.test(v)
+            ? null
+            : 'A Betterloop write key starts with bl_ (or the older fp_), followed by letters, digits, _ or -.'
+      }
+    ],
+    // The key is letters, digits, _ and - alone, so it needs no escaping.
+    tags: (s) =>
+      `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}" data-exclude-selectors="[data-so-consent],.so-consent"></script>`,
+    consent: () => ({
+      denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key');
+			try { sessionStorage.removeItem(${JSON.stringify(BETTERLOOP_SESSION)}); } catch {}
+			window.Betterloop?.shutdown({ discard: true });`
+    }),
+    origins: [new URL(BETTERLOOP_SCRIPT).origin],
+    formEvent: () => ({
+      ready: 'window.Betterloop?.track',
+      // A name its Custom events by name view counts: a letter, then letters, digits, _, -, . and :.
+      send: `() => window.Betterloop.track(${JSON.stringify(GA_FORM_EVENT_NAME)})`
+    }),
+    // Under a name that view counts (betterloopEventName).
+    event: () => '(name) => window.Betterloop?.track?.(betterloopEventName(name))'
+  },
+  {
     id: 'pinterestTag',
     name: 'Pinterest Tag',
     category: 'advertising',
@@ -3289,6 +3352,11 @@ export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string 
     return cookies ? [`(?:${cookies.source})`] : [];
   });
   return own.join('|');
+}
+
+/** The sessionStorage keys the site's integrations keep (Integration.sessionKeys), each once. */
+export function integrationSessionKeys(site: Pick<SiteDoc, 'integrations'>): string[] {
+  return [...new Set(usableIntegrations(site).flatMap(({ integration: i }) => i.sessionKeys ?? []))];
 }
 
 /**

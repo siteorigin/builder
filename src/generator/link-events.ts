@@ -30,6 +30,21 @@ const HELPERS: Readonly<Record<string, string>> = {
 		if (!n) return 'link_click';
 		return n === 'payment' || n === 'identify' ? 'link_' + n : n;
 	};`,
+  // A name Betterloop's Custom events by name view counts (https://betterloopai.com/docs/analytics): a letter, then
+  // letters, digits, _, -, . and :, at most 80. Its script sends a run of 24 or more letters, digits, _ and - as [id],
+  // and so a standalone number of 7 or more digits: an identifier (a file's generated name) becomes id and a number
+  // number, as the script would hide them, and the words are joined by periods ("Book a call" is Book.a.call) so they
+  // never form such a run; a colon becomes one too, as the script hides what follows a word like Token:. Accents are dropped; one that starts otherwise, or would be taken for a sent form's
+  // form_submitted, is prefixed, which also keeps it out of the names starting with $ that Betterloop reserves for its
+  // own, and one with none of those characters is link_click.
+  betterloopEventName: `const betterloopEventName = (name) => {
+		let n = name.normalize('NFD').replace(/\\p{M}/gu, '').replace(/\\b[A-Za-z0-9_-]{24,}\\b/g, 'id').replace(/\\b\\d{7,}\\b/g, 'number');
+		n = n.replace(/[^A-Za-z0-9_.-]+/g, '.').replace(/\\.{2,}/g, '.').replace(/^\\.+|\\.+$/g, '');
+		if (!n) return 'link_click';
+		if (!/^[A-Za-z]/.test(n) || n === 'form_submitted') n = 'link.' + n;
+		n = n.replace(/[A-Za-z0-9_-]{24,}/g, (run) => run.slice(0, 23)).slice(0, 80).replace(/\\.+$/, '');
+		return n.replace(/\\b\\d{7,}\\b/g, 'number');
+	};`,
   // A name Google Analytics takes (https://support.google.com/analytics/answer/13316687): letters, digits and
   // underscores, starting with a letter, at most 40 characters, and none of its own names or prefixes. The author's
   // words stay readable ("Book a call" is Book_a_call); one that is none of those characters is link_click.

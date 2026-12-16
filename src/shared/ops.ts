@@ -2634,6 +2634,9 @@ export const OPERATION_SCHEMAS = {
         clicky: integrationOp('clicky', { siteId: 'Clicky site ID, a number ("101234567"), or its whole tracking code.' }).describe(
           'Clicky: real-time visits, with forms sent as goals (sets cookies unless visitor privacy is on in Clicky).'
         ),
+        betterloop: integrationOp('betterloop', {
+          writeKey: 'Public Betterloop project write key starting bl_ or the older fp_.'
+        }).describe('Betterloop site analytics (no cookies).'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
         }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),

@@ -2394,6 +2394,8 @@ export interface SiteIntegrations {
   ahrefs?: { dataKey: string };
   /** DataFast, by the website ID and domain in its tracking script; it is run in its cookieless mode. */
   datafast?: { websiteId: string; domain: string };
+  /** Betterloop, by the project's public write key. */
+  betterloop?: { writeKey: string };
   /** The Pinterest Tag, by its 13-digit tag ID, for Pinterest ads. */
   pinterestTag?: { tagId: string };
   /** The TikTok Pixel, by its 20-character pixel ID, for TikTok ads. */

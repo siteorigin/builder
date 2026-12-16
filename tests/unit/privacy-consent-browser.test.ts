@@ -716,6 +716,45 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await context.cookies()).map((c) => c.name)).toEqual(['_ga']);
   });
 
+  it('forgets what a service kept in another tab’s storage when consent is withdrawn before anything started there (#6518)', async () => {
+    const withBetterloop = applyOperations(state, [
+      { type: 'site.update', integrations: { betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' } } } as EditOperation
+    ]).state;
+    const head = publishedHead(withBetterloop);
+    await open({ head });
+    // Betterloop's own script never arrives here; what it keeps is set by hand below.
+    await context.route('https://betterloopai.com/**', (route) => route.abort());
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    // Another tab whose page is still being read, held on a script in its body: its consent script has run, with the
+    // yes, but nothing waiting for it has started, so there is nothing of Betterloop's there to tell no.
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    await context.route('https://held.test/**', async (route) => {
+      await held;
+      await route.fulfill({ contentType: 'text/javascript', body: '' });
+    });
+    await context.route(`${SITE}/held/`, (route) =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head, '<script src="https://held.test/body.js"></script>') })
+    );
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    const loaded = other.goto(`${SITE}/held/`, { waitUntil: 'load' });
+    await expect.poll(() => other.evaluate<string>('document.readyState').catch(() => null)).toBe('loading');
+    // The session ID Betterloop's script kept in that tab on an earlier page, beside the visitor's own, and another
+    // app's value of the same name in the host's lasting storage, which is not Betterloop's.
+    await other.evaluate(`sessionStorage.setItem('_fp_sid', 'a1b2c3d4e5f60718');
+      sessionStorage.setItem('step', 'keep');
+      localStorage.setItem('_fp_sid', 'another app');`);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await expect.poll(() => other.evaluate<string[]>('Object.keys(sessionStorage).sort()')).toEqual(['step']);
+    expect(await other.evaluate<string | null>("localStorage.getItem('_fp_sid')")).toBe('another app');
+    expect(await other.evaluate<string>('document.readyState')).toBe('loading');
+    release();
+    await loaded;
+  });
+
   it('stops trackers in every tab when consent is withdrawn in one', async () => {
     await open();
     await tab.getByRole('button', { name: 'Accept' }).click();

@@ -19,7 +19,7 @@
 // - a link to the same page with another query (`/about/?q=oak` from `/about/`): a new entry in the tab's history,
 //   showing what the query asks for (search results, a filtered list), so it counts, except for Plausible, whose pages
 //   are their paths alone: its script counts a change of path, and nothing it can be told makes it count a query;
-//   and for DataFast and Seline, whose scripts also count a change of path alone;
+//   and for DataFast, Seline and Betterloop, whose scripts also count a change of path alone;
 // - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one, nor an address
 //   changed in place with no new history entry (a collection's list putting the filter, order or page a visitor chose
 //   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
@@ -64,6 +64,7 @@ import { generateProject, packFileCopies } from '@generator/index';
 import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import {
   AHREFS_SCRIPT,
+  BETTERLOOP_SCRIPT,
   CABIN_SCRIPT,
   CLICKY_SCRIPTS,
   OPENPANEL_API,
@@ -119,6 +120,7 @@ const SOURCES = {
   seline: SELINE_SCRIPT,
   // Its script for its own site.
   clicky: `${CLICKY_SCRIPTS}101.js`,
+  betterloop: BETTERLOOP_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
@@ -143,6 +145,7 @@ type CoveredId = Extract<
   | 'vemetric'
   | 'seline'
   | 'clicky'
+  | 'betterloop'
 >;
 
 /** Each service's settings on the site. */
@@ -159,7 +162,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   swetrix: { projectId: 'WvZCYTrOPzSK' },
   vemetric: { token: 'AbCdEf0123456789' },
   seline: { token: '0a1b2c3d4e5f6a7' },
-  clicky: { siteId: '101' }
+  clicky: { siteId: '101' },
+  betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -185,7 +189,10 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
     ? JSON.parse(readFileSync(record, 'utf8'))
     : {};
   const out = {} as Record<Source, Buffer>;
-  for (const [name, url] of Object.entries(SOURCES) as Array<[Source, string]>) {
+  const needed = new Set(SERVICES.map((service) => SERVICE[service].source));
+  if (SERVICES.includes('googleAnalytics')) needed.add('gtag');
+  for (const name of needed) {
+    const url = SOURCES[name];
     const file = join(SCRIPTS, `${name}.js`);
     if (REFRESH || !existsSync(file) || kept[name]?.url !== url) {
       // Clicky refuses a browser's user agent that no browser sent.
@@ -202,6 +209,7 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
       throw new Error(`${file} is not the copy fetched from ${url} on ${kept[name].fetched}: run with --refresh to fetch it again.`);
     step(`${name} script from ${url}, fetched ${kept[name].fetched}, sha256 ${sha256.slice(0, 12)}`);
   }
+  if (!SERVICES.includes('googleAnalytics')) return out;
   // The stream's tag answers for the site's ID: every mention of the stream's ID becomes the site's.
   const history = out['gtag-history'].toString('utf8');
   if (!/"function":"__ccd_em_page_view","priority":\d+,"vtp_historyEvents":true/.test(history))
@@ -238,7 +246,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric', 'seline', 'clicky'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel', 'swetrix', 'vemetric', 'seline', 'clicky', 'betterloop'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -638,6 +646,25 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: true,
     reloads: true,
     quiet: 2_000
+  },
+  betterloop: {
+    hosts: [new URL(BETTERLOOP_SCRIPT).host],
+    script: SOURCES.betterloop,
+    pageviews: (request, url) => {
+      if (request.method() !== 'POST' || url.pathname !== '/api/ingest') return [];
+      const report = json(request);
+      if (!Array.isArray(report.events)) return [];
+      return report.events
+        .filter((event) => event.t === 'pageview')
+        .map((event) => ({ ...address(new URL(event.path, String(report.url)).href), id: String(report.key) }));
+    },
+    source: 'betterloop',
+    query: false,
+    anchors: false,
+    replaces: false,
+    titled: false,
+    reloads: true,
+    quiet: 5_500
   }
 };
 
@@ -656,7 +683,8 @@ const SITE_ID: Record<CoveredId, string> = {
   swetrix: SETTINGS.swetrix.projectId,
   vemetric: SETTINGS.vemetric.token,
   seline: SETTINGS.seline.token,
-  clicky: SETTINGS.clicky.siteId
+  clicky: SETTINGS.clicky.siteId,
+  betterloop: SETTINGS.betterloop.writeKey
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -743,16 +771,21 @@ async function openSite(
         });
       }
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if ((EVENTS as readonly string[]).includes(service)) ledger.reports.push(json(request));
+      // Betterloop's reports are its POSTs to /api/ingest.
+      else if ((EVENTS as readonly string[]).includes(service) && (service !== 'betterloop' || request.method() === 'POST'))
+        ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') || service === 'openpanel' ? 200 : 204,
         contentType: 'application/json',
         // DataFast reports to another origin with XHR, which reads the answer.
         // Vemetric's XHR sends credentials, which a browser takes only from an answer naming the site.
+        // Betterloop's fetch sends JSON, which a browser asks about first.
         headers:
           service === 'vemetric'
             ? { 'access-control-allow-origin': ORIGIN, 'access-control-allow-credentials': 'true' }
-            : { 'access-control-allow-origin': '*' },
+            : service === 'betterloop'
+              ? { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Content-Type' }
+              : { 'access-control-allow-origin': '*' },
         body: url.host.includes('umami') ? '{}' : ''
       });
     }
@@ -849,7 +882,7 @@ async function follow(tab: Page, route: Route): Promise<Shown> {
   return shown(tab, 'page', TITLES[route]);
 }
 
-/** The pageviews `service` should record for what the tab showed. Cloudflare's beacon keeps no query. */
+/** The pageviews the service should record. Cloudflare and Betterloop keep no query. */
 function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
@@ -863,7 +896,7 @@ function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
     )
     .map((s) => ({
       host: HOST,
-      at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at,
+      at: service === 'cloudflare' || service === 'betterloop' ? new URL(s.at, ORIGIN).pathname : s.at,
       ...(own.titled ? { title: s.title } : {}),
       id: SITE_ID[service]
     }));
@@ -1068,9 +1101,8 @@ async function openEvents(browser: Browser, root: string, service: EventsId, scr
     await tab.locator('form[data-keep-draft][aria-busy="false"]').waitFor();
   };
   const link = async (name: string) => {
-    const opened = context.waitForEvent('page');
-    await tab.getByRole('link', { name, exact: true }).click();
-    await (await opened).close();
+    const [opened] = await Promise.all([context.waitForEvent('page'), tab.getByRole('link', { name, exact: true }).click()]);
+    await opened.close();
   };
   const send = () => tab.locator('form[data-keep-draft] button[type="submit"]').click();
   const fill = async () => {
@@ -1082,6 +1114,136 @@ async function openEvents(browser: Browser, root: string, service: EventsId, scr
       for (const field of await tab.locator(`form[data-keep-draft] ${type}:visible`).all()) await field.fill(value);
   };
   return { ...site, start, form, link, fill, send, answered };
+}
+
+/** Counts the visitor's chosen link and a received form without capturing the form contents. */
+async function betterloopEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'betterloop', scripts);
+  const namedEvents = () =>
+    ledger.reports
+      .flatMap((report) => (Array.isArray(report.events) ? report.events : []))
+      .filter((event) => event.t === 'custom' && !String(event.attrs?.name).startsWith('$'))
+      .map((event) => event.attrs);
+  try {
+    ledger.closed = true;
+    start();
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+    await countedLinks(tab);
+    await link('Book a table');
+    assert.deepEqual(ledger.requests, [], 'no analytics requests before consent');
+
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    await counted(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [], 'no link from before consent');
+    await link('Book a table');
+    await fill();
+    form.status = 500;
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [{ name: 'Book' }], 'a rejected form is not counted');
+
+    form.status = 200;
+    await send();
+    await answered(2);
+    await settled(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [{ name: 'Book' }, { name: 'form_submitted' }], 'one accepted form and one chosen link');
+    assert.ok(!JSON.stringify(ledger.reports).includes('ada@example.com'), 'no recipient data in analytics');
+
+    assert.deepEqual(errors, []);
+    step('betterloop: the chosen link and received form each counted once after consent');
+  } finally {
+    await context.close();
+  }
+}
+
+/** A fresh page discards queued events when the visitor withdraws consent and cancels the reload. */
+async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  const { context, tab, ledger, errors } = await openSite(browser, root, 'betterloop', scripts);
+  try {
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    // Fill the SDK's queue to one short of the 50 that send it at once, in the click on Reject itself: a listener on the
+    // window's capture phase added before the SDK's own (which it adds once the visitor accepts) runs just ahead of it in
+    // the same dispatch, with no timer of the SDK's between them. The SDK records clicks there, ahead of the consent
+    // script, so the click on Reject must not be the 50th event that sends the queue the withdrawal is about to discard.
+    await tab.evaluate(`addEventListener('click', (event) => {
+      if (window.betterloopBuffered || !event.target.closest?.('[data-so-consent="reject"]')) return;
+      for (let i = 0; i < 49; i++) window.Betterloop.track('Buffered before withdrawal');
+      window.betterloopBuffered = true;
+    }, { capture: true })`);
+    await tab.locator('[data-so-consent="accept"]').click();
+    await settled(tab, ledger, 1);
+    assert.equal(ledger.pageviews.length, 1, 'the SDK was running before withdrawal');
+    assert.ok(await tab.evaluate("sessionStorage.getItem('_fp_sid')"), 'the SDK keeps a session ID while it runs');
+
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await settled(tab, ledger, 1);
+    const before = ledger.requests.length;
+    const reportsBefore = ledger.reports.length;
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await tab.waitForFunction("document.documentElement.getAttribute('data-so-consent-analytics') === 'reject'");
+    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the events were queued before the consent handler ran');
+    assert.equal(await tab.evaluate("sessionStorage.getItem('_fp_sid')"), null, 'withdrawal forgets the session ID');
+    assert.equal(await tab.locator('#so-betterloop-sdk').getAttribute('data-key'), null);
+    await tab.evaluate("window.Betterloop.track('Control after withdrawal')");
+    await click(tab, '/about/');
+    assert.equal(await marked(tab), true, 'withdrawal stops analytics even when the visitor cancels the reload');
+    await settled(tab, ledger, 1);
+    assert.deepEqual(
+      ledger.reports.slice(reportsBefore).map((report) => report.events),
+      [],
+      'nothing is reported after withdrawal'
+    );
+    assert.deepEqual(ledger.requests.slice(before), [], 'no analytics requests after withdrawal');
+    assert.deepEqual(errors, []);
+    step('betterloop: withdrawal discards a nearly full queue and stops further collection');
+  } finally {
+    await context.close();
+  }
+}
+
+/** An SDK download already in flight must not start collecting when its response arrives after withdrawal. */
+async function betterloopPendingSdkWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const { context, tab, ledger, errors } = await openSite(browser, root, 'betterloop', scripts, undefined, async (route, url) => {
+    if (url.href !== BETTERLOOP_SCRIPT) return false;
+    await held;
+    await route.fulfill({ contentType: 'text/javascript', body: scripts.betterloop });
+    return true;
+  });
+  try {
+    await tab.setViewportSize({ width: 375, height: 812 });
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    assert.equal(await tab.locator('#so-betterloop-sdk').count(), 0, 'the SDK is not in the live document before consent');
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    await Promise.all([
+      tab.waitForRequest((request) => request.url() === BETTERLOOP_SCRIPT),
+      tab.locator('[data-so-consent="accept"]').click()
+    ]);
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    assert.equal(await marked(tab), true, 'the SDK was held while the visitor withdrew consent in the same document');
+    assert.equal(await tab.locator('#so-betterloop-sdk').getAttribute('data-key'), null, 'withdrawal clears the pending script’s key');
+
+    release();
+    await tab.waitForFunction("typeof window.Betterloop?.track === 'function'");
+    await tab.evaluate("window.Betterloop.track('Control after delayed SDK')");
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], 'the delayed SDK starts no analytics after withdrawal');
+    assert.deepEqual(errors, []);
+    step('betterloop: delayed SDK stays silent after withdrawal on a phone-sized page');
+  } finally {
+    release();
+    await context.close();
+  }
 }
 
 /** Two links the author chose to count, as the site's Link writes one: to another site, and to a file of the site's own. */
@@ -1570,6 +1732,15 @@ const attempt = async (what: string, walk: () => Promise<void>) => {
   }
 };
 try {
+  if (SERVICES.includes('betterloop')) {
+    await attempt('betterloop, consented events', () => betterloopEventsWalk(browser, sites['betterloop-events-consent'], scripts));
+    await attempt('betterloop, a queued event on withdrawal', () =>
+      betterloopWithdrawalWalk(browser, sites['betterloop-consent'], scripts)
+    );
+    await attempt('betterloop, SDK response after consent withdrawal', () =>
+      betterloopPendingSdkWalk(browser, sites['betterloop-consent'], scripts)
+    );
+  }
   for (const service of SERVICES) {
     await attempt(`${service}, pages shown by the router`, () => routerWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, a page served as plain HTML`, () => plainWalk(browser, sites[`${service}-open`], service, scripts));

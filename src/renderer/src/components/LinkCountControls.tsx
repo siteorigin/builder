@@ -50,6 +50,10 @@ export function LinkCountControls({
   const datafast = services.includes(integration('datafast').name)
     ? ' DataFast names its goal in lowercase with underscores, so Book a call is book_a_call.'
     : '';
+  // Its view of named events counts only names without spaces.
+  const betterloop = services.includes(integration('betterloop').name)
+    ? ' Betterloop names its event with periods for spaces, so Book a call is Book.a.call.'
+    : '';
   const cabin = services.includes(integration('cabin').name)
     ? ' Cabin Analytics records events only on a Cabin plan that includes them.'
     : '';
@@ -60,7 +64,7 @@ export function LinkCountControls({
   const hint = !value
     ? undefined
     : services.length
-      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}${ahrefs}${datafast}${cabin}${clicky}`
+      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}${ahrefs}${datafast}${betterloop}${cabin}${clicky}`
       : `Recorded once the site has ${listed(EVENT_SERVICES).replace(/ and (?=[^,]*$)/, ' or ')}: add one in Site settings › Integrations.`;
   return (
     <div className="link-count">
