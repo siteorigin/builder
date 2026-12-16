@@ -7935,6 +7935,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome:
       'The Studio Help dialog lists every topic with its sections under a search field that is ready for typing; typing searches the installed Help once it pauses and lists up to ten matching sections with their article and opening words, counted, or says nothing matches or the search failed with Try again; a result chosen by keyboard or pointer opens at its heading, and Back returns to the query, the result and the place in the list; clearing brings the topics back; a section opens scrolled to its heading with focus there, a link in an article opens its section in the same reader, and Back returns to the place and link it was left from; a website link asks before it opens; a page that is gone, Help that cannot be read and words still in English each say so; Escape or Close returns focus to where the person was, with the project, chats and view unchanged',
     scenario: 'no theme, then a data-only theme · none',
+    builds: ['dev', 'packaged'],
     proof: [
       {
         test: 'tests/e2e/no-themes.mjs',
@@ -7957,6 +7958,9 @@ export const INTERACTIONS: Interaction[] = [
         step: 'Studio Help’s search over an open project with AI off finds a section and leaves the project and its selection as they were'
       },
       { test: 'tests/e2e/help-search.mjs', kind: 'e2e', step: 'launching, listing Help and reading articles start no search thread' },
+      // Offline in the packaged app, before any theme: a WordPress search opens its section and searches by meaning (#5816).
+      { test: 'tests/e2e/packaged.mjs', kind: 'packaged' },
+      { test: 'tests/unit/help-artifact-check.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-service.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-markdown.test.ts', kind: 'unit' },

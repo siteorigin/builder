@@ -20,7 +20,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { answerChoosers, chooseMenu, copiesMade, desktopCursor, desktopIntents, withTimeout } from './harness.mjs';
+import {
+  answerChoosers,
+  chooseMenu,
+  copiesMade,
+  desktopCursor,
+  desktopEvents,
+  desktopIntents,
+  eventually,
+  withTimeout
+} from './harness.mjs';
 import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 import starterToolchain from '../../build/starter-toolchain.cjs';
 
@@ -99,6 +108,193 @@ async function captureWindow(path, timeout = 30000) {
   assert.ok(png, 'the packaged window has painted a frame');
   writeFileSync(path, Buffer.from(png, 'base64'));
 }
+
+/** A question no section of Help has the words for, which only searching by meaning answers, with that section. */
+const HELP_MEANING_ONLY = 'do my WordPress plugins still work afterwards';
+const HELP_MEANING_ANSWER = 'importing.wordpress#pictures';
+/** Where the main process notes each Help search thread that is told to end or ends, written as it happens. */
+const HELP_THREADS = join(WORK, 'help-search-threads.log');
+/** Whether the app was asked to quit with a Help search thread running, whose end the quit then has to show. */
+let helpQuitWatched = false;
+const appEnded = new Promise((done) => app.process().once('exit', (code, signal) => done({ code, signal })));
+
+/**
+ * Studio Help offline in the packaged app (#5816), on its clean profile before any theme is installed. The archive's Help
+ * passes the release layout check (scripts/release/verify-help.ts), whose keyword index alone finds nothing for
+ * `HELP_MEANING_ONLY`. Then, with every request to the network refused and recorded: Help › Studio Help opens, a search
+ * for WordPress finds its import section, which opens at its heading, and Escape closes it, choosing no file and
+ * handing nothing to the desktop. The search ran on Help's own thread, given the Help inside app.asar for this version,
+ * and asked `HELP_MEANING_ONLY` it answers with `HELP_MEANING_ANSWER`, which only the packaged semantic data can find, so
+ * a keyword answer standing in for a missing file can't pass. That section reads directly, too. Nothing was fetched.
+ */
+async function studioHelpOffline(resources) {
+  const archive = join(resources, 'app.asar');
+  const checked = spawnSync(
+    process.execPath,
+    [
+      join('node_modules', 'tsx', 'dist', 'cli.mjs'),
+      '--tsconfig',
+      'tsconfig.node.json',
+      'scripts/release/verify-help.ts',
+      archive,
+      '--built',
+      join('out', 'main', 'help'),
+      '--keyword',
+      HELP_MEANING_ONLY,
+      '--json'
+    ],
+    { encoding: 'utf8' }
+  );
+  const layout = JSON.parse(checked.stdout.trim().split('\n').pop() || '{}');
+  assert.deepEqual(layout.problems, [], `the packaged Help passes the layout check: ${checked.stderr}`);
+  assert.equal(checked.status, 0, 'the layout check passes');
+  assert.deepEqual(layout.keyword?.[HELP_MEANING_ONLY], [], 'the packaged keyword index alone finds nothing for the question');
+
+  // The network, refused and recorded: the editor's own requests, and the main process's.
+  await app.evaluate(({ BrowserWindow, net }, marker) => {
+    const { Worker } = process.getBuiltinModule('node:worker_threads');
+    const { appendFileSync, writeFileSync } = process.getBuiltinModule('node:fs');
+    writeFileSync(marker, '');
+    const seen = (globalThis.__packagedHelp = { requests: [], resources: [], started: 0, exited: 0, live: 0, restore: [] });
+    // A request that would leave this computer. The app's own files (app://, served through net.fetch of file://) and
+    // its loopback servers stay as they are.
+    const external = (url) => {
+      try {
+        const { protocol, hostname } = new URL(String(url));
+        return /^(https?|wss?):$/.test(protocol) && !['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+      } catch {
+        return false;
+      }
+    };
+    const urlOf = (input) => String(input?.url ?? input);
+    const sessions = new Set(BrowserWindow.getAllWindows().map((w) => w.webContents.session));
+    for (const ses of sessions) {
+      ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, done) => {
+        const out = external(details.url);
+        if (out) seen.requests.push(details.url);
+        done({ cancel: out });
+      });
+      seen.restore.push(() => ses.webRequest.onBeforeRequest(null));
+    }
+    const guard = (target, name) => {
+      const original = target[name];
+      target[name] = function (input, ...rest) {
+        if (!external(urlOf(input))) return original.call(this, input, ...rest);
+        seen.requests.push(urlOf(input));
+        if (name === 'request') throw new TypeError('offline (packaged smoke)');
+        return Promise.reject(new TypeError('offline (packaged smoke)'));
+      };
+      seen.restore.push(() => (target[name] = original));
+    };
+    guard(globalThis, 'fetch');
+    guard(net, 'fetch');
+    guard(net, 'request');
+    // Help's search threads: what each search is given, and each thread's end, noted on the disk as it comes, since a
+    // quit ends the inspector this reads through.
+    const searching = new WeakSet();
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...rest) {
+      if (message?.task === 'help-search') {
+        seen.resources.push(message.input?.resources ?? null);
+        if (!searching.has(this)) {
+          searching.add(this);
+          seen.started++;
+          seen.live++;
+          this.once('exit', () => {
+            seen.exited++;
+            seen.live--;
+            appendFileSync(marker, 'exit\n');
+          });
+        }
+      }
+      return post.call(this, message, ...rest);
+    };
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.terminate = function (...args) {
+      if (searching.has(this)) appendFileSync(marker, 'terminate\n');
+      return terminate.apply(this, args);
+    };
+  }, HELP_THREADS);
+  try {
+    const cursor = await desktopCursor(app);
+    await chooseMenu(app, ['Help', 'Studio Help']);
+    const help = win.getByRole('dialog', { name: 'Studio Help' });
+    const field = help.getByRole('searchbox', { name: 'Search Help' });
+    await field.waitFor({ timeout: 30000 });
+    await field.fill('WordPress');
+    const result = help.locator('.help-results').getByRole('link', { name: 'Import into this project', exact: true });
+    await result.waitFor({ timeout: 30000 });
+    await result.click();
+    const heading = help.getByRole('heading', { name: 'Import into this project', exact: true });
+    await heading.waitFor({ timeout: 30000 });
+    await eventually(async () =>
+      assert.ok(await heading.evaluate((h) => h === document.activeElement), 'Help opens the WordPress import section at its heading')
+    );
+    assert.match(await help.innerText(), /add a WordPress site to a project that is already open/, 'the section reads as written');
+    await win.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached', timeout: 30000 });
+    const handed = (await desktopEvents(app, cursor)).entries.filter((e) => e.type === 'chooser' || e.type === 'intent');
+    assert.deepEqual(handed, [], 'reading Help chooses no file and hands nothing to the desktop');
+
+    const answer = await win.evaluate(
+      (text) => window.builder.help.search({ requestId: crypto.randomUUID(), text, locale: 'en' }),
+      HELP_MEANING_ONLY
+    );
+    assert.equal(answer.status, 'ok', `the packaged Help answers: ${JSON.stringify(answer)}`);
+    assert.ok(
+      answer.hits.some((h) => h.ref === HELP_MEANING_ANSWER),
+      `searching by meaning finds ${HELP_MEANING_ANSWER}: ${JSON.stringify(answer.hits.map((h) => h.ref))}`
+    );
+    const read = await win.evaluate((ref) => window.builder.help.read(ref, 'en'), HELP_MEANING_ANSWER);
+    assert.equal(read.status, 'ok', `${HELP_MEANING_ANSWER} reads directly`);
+    assert.equal(read.section.heading, 'Bring the pictures too', 'the section read is the one asked for');
+    assert.match(read.section.text, /does not recreate the site's plugins/, 'with its words');
+
+    const seen = await app.evaluate(({ app: electronApp }) => ({
+      appPath: electronApp.getAppPath(),
+      version: electronApp.getVersion(),
+      requests: globalThis.__packagedHelp.requests,
+      resources: globalThis.__packagedHelp.resources,
+      started: globalThis.__packagedHelp.started
+    }));
+    assert.equal(seen.appPath, archive, 'the packaged app runs from its own app.asar');
+    assert.ok(seen.started >= 1 && seen.resources.length >= 2, 'the searches ran on Help’s own thread');
+    for (const given of seen.resources)
+      assert.deepEqual(
+        given,
+        { dir: join(archive, 'out', 'main', 'help'), appVersion: seen.version },
+        'each search is given the Help inside app.asar, for this version'
+      );
+    assert.deepEqual(seen.requests, [], 'Help asked the network for nothing');
+    console.log('help', `offline: WordPress opens its section; "${HELP_MEANING_ONLY}" finds ${HELP_MEANING_ANSWER} by meaning`);
+  } finally {
+    await app.evaluate(() => {
+      for (const restore of globalThis.__packagedHelp.restore.splice(0)) restore();
+    });
+  }
+}
+
+/**
+ * Right before the app is asked to quit: a Help search, so a search thread is running whatever ran out its idle time
+ * since, and the note of thread ends emptied, so the quit's own shows.
+ */
+async function helpBeforeQuit() {
+  const answer = await win.evaluate(
+    (text) => window.builder.help.search({ requestId: crypto.randomUUID(), text, locale: 'en' }),
+    HELP_MEANING_ONLY
+  );
+  assert.ok(
+    answer.hits?.some((h) => h.ref === HELP_MEANING_ANSWER),
+    'Help still searches by meaning'
+  );
+  const live = await app.evaluate((_, marker) => {
+    process.getBuiltinModule('node:fs').writeFileSync(marker, '');
+    return globalThis.__packagedHelp.live;
+  }, HELP_THREADS);
+  assert.equal(live, 1, 'one Help search thread is running');
+  helpQuitWatched = true;
+}
+
 try {
   win = await app.firstWindow();
   await win.waitForSelector('.welcome', { timeout: 60000 });
@@ -330,6 +526,8 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     await win.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
   }
+  await studioHelpOffline(resources);
+
   // Foundation's published release (#5064), as a theme file, installed through the app's own installer: staged, its
   // signature checked against the keys this executable trusts (the production ones alone), then put in place.
   const sopack = join(WORK, 'foundation.sopack');
@@ -816,6 +1014,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
       `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`
     );
     await captureWindow(join(WORK, `packaged-${process.platform}.png`));
+    await helpBeforeQuit();
     console.log('packaged checks passed');
   }
 } catch (e) {
@@ -838,6 +1037,15 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     killTree(app.process().pid);
     console.error('the packaged app did not quit within 30s');
     process.exitCode = 1;
+  } else if (helpQuitWatched) {
+    // Quitting with a Help search thread running (#5816): the app tells it to end and ends by itself, cleanly.
+    assert.deepEqual(
+      await withTimeout(appEnded, 30000, 'the app ending'),
+      { code: 0, signal: null },
+      'the packaged app ended by itself, cleanly'
+    );
+    assert.match(readFileSync(HELP_THREADS, 'utf8'), /^terminate$/m, 'quitting ends Help’s search thread');
+    console.log('help', 'quitting ended its search thread, and the app');
   }
 }
 
