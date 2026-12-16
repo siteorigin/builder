@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type MouseEvent } from 'react';
-import { CircleCheck, CircleHelp, Moon, RefreshCw, Sun, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CircleHelp, Moon, Sun, TriangleAlert } from 'lucide-react';
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
 import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/color-scheme';
 import { isFailing } from '@shared/contrast';
@@ -103,6 +103,7 @@ export function ColorSchemeControls({
   contrast,
   otherContrast,
   revision,
+  onRemake,
   onJump
 }: {
   state: ProjectState;
@@ -112,6 +113,8 @@ export function ColorSchemeControls({
   onPalette: (p: PaletteScheme) => void;
   contrast: ContrastModel;
   otherContrast: ContrastModel | null;
+  /** Open the palette maker on remaking the dark colors. */
+  onRemake: () => void;
   /** Open a colour's row in Colors at its contrast details, and put focus there. */
   /** To a colour's row; with `fix`, to the fix offered there rather than its details; with an element's pair, to it. */
   onJump: (tokenId: string, fix?: boolean, pairId?: string) => void;
@@ -171,10 +174,6 @@ export function ColorSchemeControls({
       toast('Your colors are the dark ones now, beside light colors made from them.', 'info', undoAction(r));
     });
   };
-  const remake = () =>
-    void commitOps([{ type: 'token.setColorScheme', mode, regenerate: true }], 'Remake dark colors').then(
-      (r) => r?.ok && toast('Dark colors remade from the light ones.', 'info', undoAction(r))
-    );
   // Showing the other palette from its verdict removes the button that did it: focus goes to the switch, on the choice made.
   const editing = useRef<HTMLDivElement>(null);
   const show = (p: PaletteScheme) => {
@@ -301,16 +300,15 @@ export function ColorSchemeControls({
               </button>
             </div>
           )}
+          {/* Remaking the dark colors is made and judged beside the light ones, in the palette maker under the colors. */}
           {palette === 'dark' && (
-            <div className="ss-palette-remake">
-              <p className="ss-palette-note" id={`${uid}-remake`}>
-                Remaking replaces every dark color, including ones you changed, with one made from the light colors. You can undo this.
-              </p>
-              <button type="button" className="btn btn-sm" aria-describedby={`${uid}-remake`} onClick={remake}>
-                <RefreshCw aria-hidden="true" />
-                Remake dark colors
+            <p className="ss-palette-note">
+              To remake the dark colors from the light ones, compare them first in{' '}
+              <button type="button" className="link-btn" onClick={onRemake}>
+                Make a palette from brand
               </button>
-            </div>
+              .
+            </p>
           )}
         </>
       )}

@@ -21,12 +21,12 @@ import { FluidZoomNotes } from './FluidZoomNotes';
 import { followToken, followedText, inheritsFont, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { strongShade, huesDiffer } from '@shared/palette';
 import { parseColor, toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
-import { PaletteHarmony } from './PaletteHarmony';
+import { PaletteHarmony, type PaletteScope } from './PaletteHarmony';
 import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack, siteTheme } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
@@ -237,6 +237,21 @@ const PICK_AT = {
 /** Open a colour's picker in Colors, its row brought into view and focused first, with focus at `at` inside it. */
 const openColor = (id: string, at: keyof typeof PICK_AT | null) =>
   openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] [data-color-pick]`, pick: at ? PICK_AT[at] : '' });
+
+/**
+ * A line of the site's own words for the palette maker's examples: its description's first sentence, without the site's
+ * name it often starts with (the example shows the name above it) or a leading article, so a short drawing starts on
+ * what the business is.
+ */
+function siteLine(name: string, description: string | undefined): string {
+  const first = description?.trim().split(/(?<=[.!?])\s/)[0] ?? '';
+  // "Fieldwork Interiors is an independent interior design studio…" reads "Independent interior design studio…".
+  const rest = (name && first.toLowerCase().startsWith(name.toLowerCase()) ? first.slice(name.length).replace(/^\s*(is|are)\s+/i, '') : first).replace(
+    /^(a|an|the)\s+/i,
+    ''
+  );
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : 'A line of your page text.';
+}
 
 /**
  * The kinds of style, in the order the panel lists them, each opening a section of its own. Their ids are what the rest
@@ -2685,6 +2700,9 @@ function ThemedSiteStyles() {
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
   // Samples are drawn in the project's imported files and its theme's fonts, which the editor loads under names of its own.
   const shownStack = usePreviewStack();
+  // Make a palette from brand: whether its fold is open, and a way in asked for from the palette switch above it.
+  const [harmonyOpen, setHarmonyOpen] = useState(false);
+  const [harmonyAsk, setHarmonyAsk] = useState<{ scope: PaletteScope; n: number } | null>(null);
   if (!snap) return null;
   const st = snap.state;
   const theme = siteTheme(st);
@@ -2899,6 +2917,13 @@ function ThemedSiteStyles() {
   /** Show and edit one palette, and preview it on the canvas. */
   const choosePalette = (p: PaletteScheme) => setState({ previewScheme: p });
   const fontStack = (id: string) => resolvedText(tokens, id);
+  // The palette maker's examples are small pages of this site: its name and first words, in its own fonts.
+  const siteLook = {
+    name: st.site.name || 'Your site',
+    line: siteLine(st.site.name, st.site.description),
+    display: shownStack(fontStack('font.display') || fontStack('font.body')),
+    body: shownStack(fontStack('font.body'))
+  };
   /** The font a text style is drawn in here: its own, or Body's for one that takes the font of the text around it. */
   const textStack = (v: TextStyleValue): string => {
     if (inheritsFont(v.family)) {
@@ -4645,6 +4670,14 @@ function ThemedSiteStyles() {
           contrast={contrast}
           otherContrast={otherContrast}
           revision={snap.revision}
+          onRemake={() => {
+            // The remake lives in the palette maker: opened on Dark colors, brought into view.
+            setHarmonyOpen(true);
+            setHarmonyAsk((a) => ({ scope: 'dark', n: (a?.n ?? 0) + 1 }));
+            requestAnimationFrame(() =>
+              document.querySelector('#dock-panel-styles [data-testid="ss-harmony-fold"]')?.scrollIntoView({ block: 'start' })
+            );
+          }}
           onJump={(id, fix, pairId) => {
             // A pair only an element default makes: that element's colour, in Elements, as Project health goes there.
             const element = pairId ? elementOfPair(pairId, { elementDefaults: elementTokens }, tokens) : null;
@@ -4670,16 +4703,32 @@ function ThemedSiteStyles() {
               <div className="ss-color-list">{g.list.map((t) => colorRow(t))}</div>
             </div>
           ))}
-        {/* A palette is made for the light colors; under Dark it says so, and the dark ones have their own remake. */}
-        {/* A whole new palette is an occasional, big step: folded under the colours, which come first on every visit. */}
-        <Disclosure className="ss-harmony-fold" summary="Make a palette from brand" testId="ss-harmony-fold">
+        {/* A whole new palette is an occasional, big step: folded under the colours, which come first on every visit. It
+            makes the light colors, the dark ones or both, the same way whichever palette the rows show. */}
+        <Disclosure
+          className="ss-harmony-fold"
+          summary="Make a palette from brand"
+          testId="ss-harmony-fold"
+          open={harmonyOpen}
+          onToggle={(e) => setHarmonyOpen(e.currentTarget.open)}
+        >
           <PaletteHarmony
             tokens={tokens}
             pairs={pairs ?? NO_PAIRS}
-            dark={dual ? (st.tokens.darkOverrides ?? {}) : null}
+            themeTokens={theme.tokens}
+            themePairs={themePairs ?? NO_PAIRS}
+            darkOverrides={st.tokens.darkOverrides}
+            darkPending={!!st.tokens.darkPending}
+            mode={colorSchemeMode(st.tokens)}
             revision={snap.revision}
             shown={palette}
-            onShowLight={() => choosePalette('light')}
+            look={siteLook}
+            request={harmonyAsk ?? undefined}
+            onBrand={() => {
+              // The colour a palette is made from is the light Brand: shown, then its row.
+              if (palette !== 'light') choosePalette('light');
+              requestAnimationFrame(() => openColor('color.brand', null));
+            }}
           />
         </Disclosure>
       </div>

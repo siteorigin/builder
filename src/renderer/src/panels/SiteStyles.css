@@ -1979,65 +1979,283 @@
   #site-visibility-mode .segmented button:focus-visible {
     outline-offset: 0;
   }
-  /* A palette made from the brand: a mood, a small page drawn in the proposed colors with their names, what to know, one button. */
+  /* A palette made from the brand: the brand it starts from, the moods as small pages of the site to compare, the one
+     chosen drawn larger (light beside dark on a site with both), how each reads under it, then what the one button
+     replaces. */
   .ss-harmony {
-    gap: 10px;
+    gap: 12px;
+  }
+  .ss-harmony-source {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .ss-harmony-source .ss-chip.lg {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .ss-harmony-source-text {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .ss-harmony-source-name {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ss-harmony-source .link-btn {
+    font-size: 12px;
+  }
+  .ss-harmony-adjusted {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .ss-harmony-adjusted .ss-chip {
+    margin-top: 2px;
+  }
+  .ss-harmony-moods {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   /* Four moods: always two by two, so no choice is stranded alone on a row whatever the dock's width. */
-  .ss-harmony .segmented {
-    display: grid;
+  .ss-harmony-moods .segmented.cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
-  .ss-harmony .segmented button {
-    padding: 0 7px;
+  .ss-harmony-moods .segmented.cards button {
+    min-height: 0;
+    padding: 6px 6px 7px;
+    gap: 6px;
+  }
+  .ss-harmony-moods .seg-card-head {
+    font-size: 12px;
+  }
+  .ss-harmony-moods .seg-card-head > svg.ss-harmony-held {
+    width: 13px;
+    height: 13px;
+    margin-inline-start: auto;
+    color: var(--red);
+  }
+  .ss-harmony-moods .segmented.cards button[aria-checked='true'] {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  @media (forced-colors: active) {
+    .ss-harmony-moods .segmented.cards button[aria-checked='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+  /* The drawing spans the card under its mark and name, not indented under the name as a detail line is. */
+  .ss-harmony-moods .segmented.cards button:has(.seg-card-mark) .seg-card-detail {
+    padding-inline-start: 0;
+  }
+  .ss-harmony-mood {
+    display: block;
+  }
+  .ss-harmony-mood .ss-specimen {
+    padding: 5px;
+    gap: 4px;
+  }
+  .ss-harmony-mood .ss-specimen-card {
+    padding: 4px 5px 5px;
+  }
+  .ss-harmony-mood .ss-specimen-name {
+    font-size: 11px;
+  }
+  /* Which palettes the step replaces: three short words, so the tray never wraps them. */
+  .ss-harmony-scope .segmented button {
+    padding-inline: 6px;
     white-space: nowrap;
   }
-  .ss-harmony-sample {
+  /* A small page of the site: its name in its display font on a card, a line of its words, its button and link, an
+     alternate band; drawn with a 3:1 edge of the editor's, so a light page never melts into a light panel. */
+  .ss-specimen {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
+    padding: 6px;
+    border-radius: var(--r-xs);
+    box-shadow: 0 0 0 1px var(--border-control);
+    font-size: 9px;
+    line-height: 1.3;
+    overflow: hidden;
+    text-align: start;
   }
-  .ss-harmony-caption {
+  .ss-specimen-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 5px 6px 6px;
+    border-radius: 3px;
+  }
+  /* Words wrap at the drawing's real width and the box stops at a whole line (the name at one, the line of words at
+     two), so a word is never cut or dotted whatever the font and the dock's width. */
+  .ss-specimen-name {
+    max-height: 1.15em;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.15;
+    overflow: hidden;
+  }
+  /* Leading wide enough that a font drawn taller than its line box never shows the next line's tops under the clip. */
+  .ss-specimen-line {
+    max-height: 3em;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  .ss-specimen.card .ss-specimen-line {
+    max-height: 1.5em;
+  }
+  .ss-specimen-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .ss-specimen-btn,
+  .ss-specimen-link {
+    white-space: nowrap;
+  }
+  .ss-specimen-btn {
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-weight: 600;
+  }
+  .ss-specimen-link {
+    text-decoration: underline;
+  }
+  .ss-specimen-band {
+    height: 8px;
+    border-radius: 2px;
+  }
+  .ss-specimen-dark {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 2px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ss-specimen:is(.pair, .wide) {
+    font-size: 10px;
+  }
+  .ss-specimen:is(.pair, .wide) .ss-specimen-name {
+    font-size: 13px;
+  }
+  .ss-specimen.wide .ss-specimen-band {
+    height: 10px;
+  }
+  /* The palette chosen, light beside dark: two equal columns, each its name, its page, and how it reads. */
+  .ss-harmony-pair,
+  .ss-harmony-alt {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .ss-harmony-pair.single {
+    grid-template-columns: 1fr;
+  }
+  .ss-harmony-example {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+  }
+  .ss-harmony-example figcaption {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .ss-harmony-example figcaption svg {
+    width: 12px;
+    height: 12px;
+  }
+  .ss-harmony-verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .ss-harmony-verdict svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    margin-top: 1px;
     color: var(--text-3);
   }
-  .ss-harmony-preview {
+  .ss-harmony-verdict.fail {
+    color: var(--text);
+  }
+  .ss-harmony-verdict.fail svg {
+    color: var(--red);
+  }
+  /* The dark palette the step does not leave, under the one it does, with what differs between them beside it. */
+  .ss-harmony-alt {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-harmony-alt-text {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px;
-    border-radius: var(--r-sm);
-    box-shadow: 0 0 0 1px var(--border-strong);
-    font-size: 12px;
-    line-height: 1.3;
+    min-width: 0;
   }
-  .ss-harmony-card {
+  .ss-harmony-alt-name {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .ss-harmony-diff {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: 8px 10px;
-    border-radius: var(--r-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 11px;
+    color: var(--text-2);
   }
-  .ss-harmony-heading {
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .ss-harmony-actions {
+  .ss-harmony-diff li {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 3px;
+    gap: 4px;
+    min-width: 0;
+    min-height: 18px;
   }
-  .ss-harmony-btn {
-    padding: 2px 8px;
-    border-radius: var(--r-sm);
-    font-weight: 600;
+  /* A long name wraps rather than losing the words that tell it apart. */
+  .ss-harmony-diff-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .ss-harmony-band {
-    padding: 6px 10px;
-    border-radius: var(--r-sm);
-    font-weight: 600;
+  .ss-harmony-diff .ss-chip,
+  .ss-harmony-adjusted .ss-chip {
+    width: 18px;
+    height: 14px;
+    flex: none;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .ss-harmony-diff-to {
+    color: var(--text-3);
   }
   .ss-harmony-chips {
     display: grid;
@@ -2062,38 +2280,30 @@
     height: 12px;
     border-radius: 3px;
   }
-  .ss-harmony-facts {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 12px;
-    line-height: 1.4;
+  .ss-harmony-list-name {
+    margin: 6px 0 4px;
+    font-size: 11px;
+    font-weight: 600;
     color: var(--text-2);
   }
-  .ss-harmony-facts li {
+  .ss-harmony-held-note {
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    text-wrap: pretty;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
   }
-  .ss-harmony-facts svg {
+  .ss-harmony-held-note svg {
     width: 13px;
     height: 13px;
     flex: none;
     margin-top: 2px;
-    color: var(--text-3);
-  }
-  .ss-harmony-facts .fail {
-    color: var(--text);
-  }
-  .ss-harmony-facts .fail svg {
     color: var(--red);
   }
-  /* The fold the generator sits in, at the top of Colors: one line until it is opened. */
-  /* An open fold is a well, so what it proposes never reads as the values below it. */
+  /* The fold the generator sits in, under the colors: one line until it is opened. */
+  /* An open fold is a well, so what it proposes never reads as the values above it. */
   .ss-harmony-fold > .ss-harmony {
     margin-top: 8px;
     padding: 10px 12px 12px;
@@ -2106,15 +2316,22 @@
     margin-top: 2px;
     font-weight: 500;
   }
+  .ss-harmony-pairs-name {
+    font-weight: 600;
+  }
   .ss-harmony-hex {
     font-family: var(--mono);
     font-size: 11px;
   }
+  /* What the step replaces, then the step: one full-width button under the words that describe it. */
   .ss-harmony-apply {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ss-harmony-apply .btn {
+    justify-content: center;
+    width: 100%;
   }
   /* Exact sizes: one row per style, its phone and desktop sizes on one line; the style's name opens it in the list. */
   .ss-type-specimen {
