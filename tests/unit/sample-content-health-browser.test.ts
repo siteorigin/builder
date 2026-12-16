@@ -558,6 +558,8 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await expect.poll(async () => (await place()).head).toBeGreaterThan(200);
     await page.evaluate(`window.__send(${json([...found, ...blanks(20)])})`);
     await expect.poll(() => page.locator('[data-group="warnings"] .health-row').count()).toBeGreaterThan(12);
+    // Past the frame a correction would land in.
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))');
     expect((await place()).head).toBeGreaterThan(200);
   });
 
