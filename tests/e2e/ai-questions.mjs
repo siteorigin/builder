@@ -76,7 +76,8 @@ try {
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
   await card().getByText(audience.question).waitFor();
-  assert.equal(await win.locator('.ai-column-head .col-status').innerText(), 'Waiting for your answer');
+  assert.equal(await win.locator('.ai-column-head .col-status-words').innerText(), 'Waiting for you');
+  assert.equal(await win.locator('.ai-column-head .col-status').getAttribute('title'), 'Waiting for your answer');
   assert.equal(await win.locator('.chat .spinner').count(), 0, 'no spinner in the chat while it waits');
   assert.equal(await log().getAttribute('aria-busy'), null, 'the log is ready while the question waits for the author');
   const running = () =>

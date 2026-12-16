@@ -647,6 +647,50 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await rail.getAttribute('aria-description')).toBeNull();
   });
 
+  it('keeps a waiting question’s status whole at the column’s narrowest, beside every action (#6769)', async () => {
+    await open(1440, { aiOpen: true });
+    await page!.evaluate(
+      `window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`
+    );
+    const status = page!.locator('#editor-ai .col-status');
+    const words = status.locator('.col-status-words');
+    await words.waitFor();
+    // What a pointer and a screen reader are told stays the whole sentence.
+    expect(await status.getAttribute('title')).toBe('Waiting for your answer');
+    expect(await status.locator('.sr-only').textContent()).toBe('Waiting for your answer');
+    expect(await words.getAttribute('aria-hidden')).toBe('true');
+
+    const fit = () =>
+      page!.evaluate(() => {
+        const head = document.querySelector('#editor-ai .ai-column-head')!;
+        const label = head.querySelector<HTMLElement>('.col-status-words')!;
+        const edge = head.getBoundingClientRect().right;
+        const buttons = [...head.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+        return {
+          width: Math.round(head.getBoundingClientRect().width),
+          cut: label.scrollWidth > label.clientWidth,
+          actions: [...head.querySelectorAll('button')]
+            .filter((b) => b.getBoundingClientRect().width >= 20 && b.getBoundingClientRect().right <= edge)
+            .map((b) => b.getAttribute('aria-label')),
+          // The words end before the first action starts.
+          clear: label.getBoundingClientRect().right <= Math.min(...buttons.map((b) => b.left))
+        };
+      });
+
+    const ACTIONS = ['Chat guide', 'Working notes', 'AI settings'];
+    for (const width of [300, 340]) {
+      await page!.evaluate(`window.__store.setState({ rightWidth: ${width} })`);
+      await expect.poll(async () => Math.abs((await fit()).width - width)).toBeLessThanOrEqual(1);
+      expect(await fit()).toMatchObject({ cut: false, actions: ACTIONS, clear: true });
+    }
+    // A longer translation ends in an ellipsis inside its own room, and every action keeps its place.
+    await page!.evaluate(`window.__store.setState({ rightWidth: 300 })`);
+    await expect.poll(async () => Math.abs((await fit()).width - 300)).toBeLessThanOrEqual(1);
+    await words.evaluate((el) => (el.textContent = 'Es wird auf deine Antwort gewartet, bevor es weitergeht'));
+    expect(await fit()).toMatchObject({ cut: true, actions: ACTIONS, clear: true });
+    expect(await words.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  });
+
   for (const [role, offered] of [
     ['collaborator', true],
     ['viewer', false],

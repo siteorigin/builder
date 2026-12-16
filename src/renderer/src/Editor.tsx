@@ -2198,13 +2198,23 @@ export function Editor() {
                 </h2>
                 {/* The run's state in words beside the name, with its mark: the rail's mark says it while the column is hidden. */}
                 {aiRun && (
-                  <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`}>
+                  <span className={`col-status${aiRun.phase === 'asking' ? ' asking' : ''}`} title={aiRun.label}>
                     {aiRun.phase === 'asking' ? (
                       <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" />
                     ) : (
                       <span className="ai-run-mark" aria-hidden="true" />
                     )}
-                    {aiRun.label}
+                    {/* Shorter words while it waits: the whole sentence is cut off in the column at its narrowest (#6769). */}
+                    {aiRun.phase === 'asking' ? (
+                      <>
+                        <span className="col-status-words" aria-hidden="true">
+                          Waiting for you
+                        </span>
+                        <span className="sr-only">{aiRun.label}</span>
+                      </>
+                    ) : (
+                      <span className="col-status-words">{aiRun.label}</span>
+                    )}
                   </span>
                 )}
                 {/* The working notes the AI reads on every request (#2897), in Site settings' Project group, and the
