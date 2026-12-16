@@ -128,8 +128,10 @@
     min-width: 0;
     font-size: 13px;
   }
+  /* The whole photo, whatever its shape: the row and column take the frame's size, not the picture's (#6780). */
   .stock-preview {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     aspect-ratio: 4 / 3;
     border-radius: var(--r-sm);

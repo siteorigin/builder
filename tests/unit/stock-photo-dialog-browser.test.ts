@@ -23,6 +23,7 @@ const ENTRY = [
   'function Host() {',
   '  const [open, setOpen] = useState(true);',
   '  window.closeDialog = () => setOpen(false);',
+  '  window.openDialog = () => setOpen(true);',
   '  return open ? h(StockPhotoDialog, { onClose: () => { window.closed++; setOpen(false); }, onDownloaded: (path, release) => { window.downloaded.push(path); window.releaseDownloaded = release; setOpen(false); } }) : null;',
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
@@ -45,6 +46,7 @@ const BRIDGE = `
   window.offline = false;
   window.holds = [];
   window.thumbs = [];
+  window.pictures = {};
   const photo = (id, title, creator, extra) => ({
     id, title, creator, creatorUrl: 'https://stocksnap.io/author/' + id, license: 'cc0', licenseVersion: '1.0',
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', landingUrl: 'https://stocksnap.io/photo/' + id,
@@ -71,7 +73,7 @@ const BRIDGE = `
     // Each photo's own thumbnail, told apart by what follows the picture.
     stockPhotoThumbnail: async (id) => {
       window.thumbs.push(id);
-      return '${PIXEL}#' + id;
+      return window.pictures[id] || '${PIXEL}#' + id;
     },
     cancelStockPhotos: async () => void window.cancels++,
     downloadStockPhoto: async (batch, id) => {
@@ -200,6 +202,42 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
     await page.evaluate('window.releaseDownloaded()');
     const downloads = await page.evaluate<Array<[string, string]>>('window.downloads');
     expect(await page.evaluate('window.released')).toEqual([failedBatch, downloads[1][0]]);
+  });
+
+  it('fits the whole of the chosen photo inside its preview, whatever its shape (#6780)', async () => {
+    await open();
+    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StockPhotoDialog.css') });
+    const preview = page.locator('.stock-preview');
+    const shapes = [
+      [600, 899],
+      [600, 600],
+      [900, 400]
+    ];
+    for (const [width, height] of shapes) {
+      const picture = `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
+      await page.evaluate(`window.pictures['coffee-1'] = ${JSON.stringify(picture)}`);
+      // A new dialog for each, since a thumbnail is asked for once.
+      await page.evaluate('window.closeDialog()');
+      await page.evaluate('window.openDialog()');
+      await searchFor('coffee');
+      await expect
+        .poll(() => preview.locator('img').evaluate((el) => (el as unknown as { naturalHeight: number }).naturalHeight))
+        .toBe(height);
+      // An ordinary window, then one narrow enough to put the preview under the results.
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 640, height: 600 }
+      ]) {
+        await page.setViewportSize(viewport);
+        const frame = (await preview.boundingBox())!;
+        const image = (await preview.locator('img').boundingBox())!;
+        expect(image.width).toBeLessThanOrEqual(frame.width + 0.5);
+        expect(image.height).toBeLessThanOrEqual(frame.height + 0.5);
+        expect(image.x).toBeGreaterThanOrEqual(frame.x - 0.5);
+        expect(image.y).toBeGreaterThanOrEqual(frame.y - 0.5);
+      }
+      expect(await preview.locator('img').evaluate((el) => getComputedStyle(el as never).objectFit)).toBe('contain');
+    }
   });
 
   it('says when Openverse can’t be reached, while the rest of the editor goes on, and tries again', async () => {
