@@ -158,6 +158,33 @@ describe.skipIf(!browserInstalled)('the Data table under the sticky Inspector he
   it('passes its header, collapsed rows and open row under the heading', async () => {
     const { context, page, errors } = await open();
     await expect.poll(() => page.locator('.table-grid-frame.is-wide').count()).toBe(1);
+    // The edge shades let the pointer through, so a hit test only finds one painted over the heading once it can't.
+    await page.addStyleTag({ content: '.table-grid-frame::before, .table-grid-frame::after { pointer-events: auto !important; }' });
+    const at = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return { left: Math.round(box.left), top: Math.round(box.top) };
+        });
+    const scrollTable = (left: number, top: number) =>
+      page.evaluate<[number, number]>(`(() => {
+        const scroll = document.querySelector('.table-grid-scroll');
+        scroll.scrollTo(${left}, ${top});
+        return [scroll.scrollLeft, scroll.scrollTop];
+      })()`);
+    // Inside the table, its header, its disclosures and its first column hold their places.
+    const pinned = ['.table-grid thead th:nth-child(2)', '.table-grid thead .table-grid-toggle'];
+    const places = () => Promise.all(pinned.map(at));
+    const held = await places();
+    const toggle = await at('.table-grid-row > .table-grid-toggle');
+    const cell = await at('.table-grid-row > td:nth-child(2)');
+    expect(await scrollTable(120, 100)).toEqual([120, 100]);
+    expect(await places()).toEqual(held);
+    expect(await at('.table-grid-row > .table-grid-toggle')).toEqual({ left: toggle.left, top: toggle.top - 100 });
+    expect(await at('.table-grid-row > td:nth-child(2)')).toEqual({ left: cell.left, top: cell.top - 100 });
+    await scrollTable(0, 0);
     for (const sideways of [0, 120]) {
       await page.evaluate(`document.querySelector('.table-grid-scroll').scrollLeft = ${sideways}`);
       for (const above of [20, 100, 180]) {
@@ -174,10 +201,10 @@ describe.skipIf(!browserInstalled)('the Data table under the sticky Inspector he
     }
     await expect(field.evaluate((el) => el === document.activeElement)).resolves.toBe(true);
     // The open row's fields still hold their place while the table scrolls sideways.
-    const left = () => field.evaluate((el) => el.getBoundingClientRect().left);
-    const before = await left();
-    await page.evaluate(`document.querySelector('.table-grid-scroll').scrollLeft = 0`);
-    expect(await left()).toBe(before);
+    expect((await scrollTable(120, 0))[0]).toBe(120);
+    const before = await at('.table-grid-form textarea');
+    expect((await scrollTable(0, 0))[0]).toBe(0);
+    expect(await at('.table-grid-form textarea')).toEqual(before);
     expect(errors).toEqual([]);
     await context.close();
   });
