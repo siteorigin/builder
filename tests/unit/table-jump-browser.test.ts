@@ -160,14 +160,10 @@ describe.skipIf(!browserInstalled)('the Data table under the sticky Inspector he
     await expect.poll(() => page.locator('.table-grid-frame.is-wide').count()).toBe(1);
     // The edge shades let the pointer through, so a hit test only finds one painted over the heading once it can't.
     await page.addStyleTag({ content: '.table-grid-frame::before, .table-grid-frame::after { pointer-events: auto !important; }' });
-    const at = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          return { left: Math.round(box.left), top: Math.round(box.top) };
-        });
+    const at = async (selector: string) => {
+      const box = (await page.locator(selector).first().boundingBox())!;
+      return { left: Math.round(box.x), top: Math.round(box.y) };
+    };
     const scrollTable = (left: number, top: number) =>
       page.evaluate<[number, number]>(`(() => {
         const scroll = document.querySelector('.table-grid-scroll');
@@ -199,7 +195,7 @@ describe.skipIf(!browserInstalled)('the Data table under the sticky Inspector he
       await under(page, '.table-grid-form', above);
       expect(await covered(page)).toEqual([]);
     }
-    await expect(field.evaluate((el) => el === document.activeElement)).resolves.toBe(true);
+    expect(await page.evaluate<boolean>(`document.activeElement === document.querySelector('.table-grid-form textarea')`)).toBe(true);
     // The open row's fields still hold their place while the table scrolls sideways.
     expect((await scrollTable(120, 0))[0]).toBe(120);
     const before = await at('.table-grid-form textarea');
