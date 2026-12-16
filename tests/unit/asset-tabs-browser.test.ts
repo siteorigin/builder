@@ -343,7 +343,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         await page.keyboard.press('ArrowRight');
         const tab = page.locator(`#asset-section-tab-${kind}`);
         await expect.poll(() => tab.getAttribute('aria-selected')).toBe('true');
-        expect(await tab.evaluate((t) => t === document.activeElement)).toBe(true);
+        // Focus follows on the next frame.
+        await expect.poll(() => tab.evaluate((t) => t === document.activeElement)).toBe(true);
       }
     } finally {
       await close();
