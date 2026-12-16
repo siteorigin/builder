@@ -86,6 +86,15 @@ await win.keyboard.type('Rooms that work as hard as you do');
 await win.keyboard.press('Enter');
 await pause(900);
 await shot('list-one-done', list, { crop: true, text: '1 of 5' });
+await shot('one-done', list, { themes: LIGHT, text: '1 of 5' });
+
+// A return visit: the project closed and opened again from Recent, the list as it was left.
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+await win.locator('.recent-card').first().click();
+await win.waitForSelector(list);
+await pause(1500);
+await shot('reopened', list, { themes: LIGHT, text: '1 of 5' });
 
 // Add a page: the form opens at the top of the Pages list.
 await win.locator('.gs-step', { hasText: 'Add a page' }).click();
@@ -158,7 +167,7 @@ if (!ex.ok) throw new Error(`export failed: ${ex.message}`);
 await pause(1200);
 await shot('all-done', list, { crop: true, text: '5 of 5' });
 // An export alone is no site online: the finished list says its files still go to a host.
-if (!(await win.locator('.get-started-done').innerText()).includes('upload them to a host'))
+if (!(await win.locator('.get-started-done').innerText()).includes('to a host so visitors can reach it'))
   throw new Error('the finished list after a website export did not say the files still need a host');
 
 // Folded when finished: Hide stays on the heading.
@@ -189,6 +198,19 @@ await shot('command-show', '.cmdk', { themes: LIGHT, text: 'Show Get started' })
 await win.keyboard.press('Enter');
 await pause(500);
 await shot('shown-again', list, { crop: true, themes: LIGHT, text: '5 of 5' });
+
+// The sidebar at its narrowest (200px): the count shortens to "5/5" and the finished heading to its short words.
+const resize = win.getByRole('separator', { name: 'Resize sidebar' });
+await resize.focus();
+for (let i = 0; i < 20; i++) await win.keyboard.press('ArrowLeft');
+await pause(400);
+const sideWidth = await win.locator('.get-started').evaluate((el) => el.closest('aside, .sidebar, .side-panel-view')?.getBoundingClientRect().width ?? 0);
+if (sideWidth > 220) throw new Error(`the sidebar did not narrow (${sideWidth}px)`);
+if (!(await win.locator('.gs-count-slash').isVisible())) throw new Error('the count did not shorten to "5/5" at the narrowest sidebar');
+await shot('narrowest-done', list, { crop: true, themes: LIGHT, text: '5' });
+await win.locator('.get-started-toggle').click();
+await pause(300);
+await shot('narrowest-done-folded', list, { crop: true, themes: LIGHT, text: '5' });
 
 await app.close();
 cleanup();

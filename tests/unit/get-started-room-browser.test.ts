@@ -441,15 +441,15 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       expect(toggleCut).toBe(false);
       // At the default font the count shortens to "0/5" and stays on the heading's line wherever it fits beside it
       // (macOS's font, with room to spare). Linux's fallback sans (DejaVu) is about 12px too wide for both, so there the
-      // count steps aside, as it does for Verdana below: whether it fits is measured from the natural widths.
+      // count goes under the heading, as it does for Verdana below: it shows either way, since it is the list's only
+      // measure of progress (#6748). Whether it fits beside the heading is measured from the natural widths.
       const count = () =>
         page.evaluate<{ shown: boolean; slash: boolean; fits: boolean }>(
           `(() => { const l = document.querySelector('.get-started-label'); const t = l.getBoundingClientRect(); const c = document.querySelector('.get-started-count').getBoundingClientRect(); const h = document.querySelector('.get-started-title').getBoundingClientRect(); return { shown: c.top >= t.top - 0.5 && c.bottom <= t.bottom + 0.5 && c.right <= t.right + 0.5, slash: getComputedStyle(document.querySelector('.gs-count-slash')).display !== 'none', fits: h.width + parseFloat(getComputedStyle(l).columnGap) + c.width <= t.width + 0.5 }; })()`
         );
-      const { fits: room, ...shown } = await count();
-      expect(shown).toEqual({ shown: room, slash: true });
-      // A wider font (Linux's fallback sans, here Verdana) has no room for both: the count steps aside, the heading
-      // stays whole and in the button.
+      expect(await count()).toMatchObject({ shown: true, slash: true });
+      // A wider font (Linux's fallback sans, here Verdana) has no room for both on one line: the count goes under the
+      // heading, which stays whole and in the button.
       await page.addStyleTag({ content: '.get-started { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
       expect(
         await page.evaluate<boolean>(
@@ -461,7 +461,12 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
           `(() => { const t = document.querySelector('.get-started-title'); const b = document.querySelector('.get-started-toggle').getBoundingClientRect(); const r = t.getBoundingClientRect(); return t.scrollWidth <= t.clientWidth && r.right <= b.right + 0.5; })()`
         )
       ).toBe(true);
-      expect(await count()).toMatchObject({ shown: false, fits: false });
+      expect(await count()).toMatchObject({ shown: true, fits: false });
+      expect(
+        await page.evaluate<boolean>(
+          `(() => { const c = document.querySelector('.get-started-count').getBoundingClientRect(); const t = document.querySelector('.get-started-title').getBoundingClientRect(); return c.top >= t.bottom - 0.5; })()`
+        )
+      ).toBe(true);
     } finally {
       await page.context().close();
     }
@@ -719,7 +724,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
-  // Far past any usual zoom (a 130px sidebar), the card still shows a step under its heading and meter: a one-line
+  // Far past any usual zoom (a 130px sidebar), the card still shows a step under its heading: a one-line
   // step fits whole.
   it('keeps a step in view in the shortest sidebar', async () => {
     const page = await open(business, 200, 130);
@@ -756,43 +761,64 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
-  // #6390: at 0 of 5 the empty meter was a 1px ring around a 2px inside the card's own colour, which read as two rules.
-  // Like the app's other meters it is a tube: a ring around an inside at least 4px tall, a tint off the card in both
-  // appearances, with no accent at all before a step is done.
-  for (const appearance of ['light', 'dark'] as const) {
-    it(`draws the empty meter as one bar with a visible inside, in ${appearance}`, async () => {
-      const page = await open(business, 280, 820);
-      try {
-        await page.evaluate(`document.documentElement.dataset.appearance = ${JSON.stringify(appearance)}`);
-        const meter = await page.evaluate<{ height: number; ring: string; spread: number; fill: number; contrast: number }>(`(() => {
-          const rgba = (s) => { const [r, g, b, a = 1] = s.match(/[\\d.]+/g).map(Number); return { r, g, b, a }; };
-          const lum = ({ r, g, b }) => [r, g, b].map((c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
-          const el = document.querySelector('.get-started-meter');
-          const card = rgba(getComputedStyle(document.querySelector('.get-started')).backgroundColor);
-          const track = rgba(getComputedStyle(el).backgroundColor);
-          const inside = { r: track.r * track.a + card.r * (1 - track.a), g: track.g * track.a + card.g * (1 - track.a), b: track.b * track.a + card.b * (1 - track.a) };
-          const [hi, lo] = [lum(card), lum(inside)].sort((a, b) => b - a);
-          return {
-            height: el.getBoundingClientRect().height,
-            ring: getComputedStyle(el).boxShadow,
-            // The ring's width: the fourth length of the one inset shadow, its colour taken out first.
-            spread: Number(getComputedStyle(el).boxShadow.replace(/rgba?\\([^)]*\\)/g, '').match(/-?[\\d.]+px/g)?.[3]?.slice(0, -2) ?? NaN),
-            fill: el.querySelector('span').getBoundingClientRect().width,
-            contrast: (hi + 0.05) / (lo + 0.05)
-          };
-        })()`);
-        // The ring top and bottom leaves an inside at least 4px tall, as the SEO and startup meters have.
-        expect(meter.spread).toBeGreaterThan(0);
-        expect(meter.height - 2 * meter.spread).toBeGreaterThanOrEqual(4);
-        expect(meter.ring).toContain('inset');
-        // The inside stands off the card, where --panel on --raised in light was all but the card itself.
-        expect(meter.contrast).toBeGreaterThanOrEqual(1.12);
-        expect(meter.fill).toBe(0);
-      } finally {
-        await page.context().close();
-      }
-    });
-  }
+  // #6748: the count is the list's one measure of progress. No meter repeats it, and only the suggested step has an open
+  // ring: the steps still to come keep their mark column empty, so the card shows what to do now, not how much is left.
+  it('measures progress by the count alone, with one open ring', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      expect(await page.locator('.get-started-meter').count()).toBe(0);
+      expect(await page.locator('.get-started-count').innerText()).toBe('0 of 5');
+      const rings = await page.evaluate<boolean[]>(
+        `[...document.querySelectorAll('.get-started-list .gs-step')].map((b) => getComputedStyle(b.querySelector('.gs-step-mark')).boxShadow !== 'none')`
+      );
+      expect(rings).toEqual([true, false, false, false, false]);
+      expect(await page.locator('.gs-step.next').count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // #6748: the finished list names how far the site got, leads with what is left, and in a narrow sidebar takes short
+  // words that are also what it is called.
+  it('names its outcome when every step is done, in short words at the narrowest sidebar', async () => {
+    const finish = (outcome: string | null) =>
+      page.evaluate(
+        `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: ${outcome ? json(outcome) : 'undefined'}, folded: false, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
+      );
+    const heading = () => page.evaluate<string>(`document.querySelector('.get-started-title').innerText`);
+    const page = await open(business, 280, 820);
+    try {
+      await finish('exported');
+      await page.locator('.get-started-done').waitFor();
+      expect(await heading()).toBe('Files exported');
+      expect(await page.locator('.get-started-done p').textContent()).toMatch(/^Upload your site’s files to a host/);
+      expect(await page.getByRole('button', { name: 'Hide this list' }).getAttribute('aria-describedby')).toBeTruthy();
+      await finish('pushed');
+      expect(await heading()).toBe('Pushed to Git');
+      await finish('live');
+      expect(await heading()).toBe('Site online');
+      // No outcome (Content mode leaves publishing out): nothing is asked of the author.
+      await finish(null);
+      expect(await heading()).toBe('All set');
+      expect(await page.locator('.get-started-done p').textContent()).toBe('You’ve done all five steps.');
+    } finally {
+      await page.context().close();
+    }
+    const narrow = await open(business, 200, 820);
+    try {
+      await narrow.evaluate(
+        `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: 'exported', folded: true, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
+      );
+      await expect.poll(() => narrow.evaluate<string>(`document.querySelector('.get-started-title').innerText`)).toBe('Exported');
+      // What shows is what it is called, and it is whole beside the count and Hide.
+      expect(await narrow.getByRole('button', { name: /^Exported/ }).count()).toBe(1);
+      expect(
+        await narrow.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); return t.scrollWidth <= t.clientWidth; })()`)
+      ).toBe(true);
+    } finally {
+      await narrow.context().close();
+    }
+  });
 
   it('describes the heading step by what the author does, naming the page once (#6390)', async () => {
     const page = await open(business, 280, 820);
@@ -833,9 +859,8 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         const count = await page.locator('.get-started-count').textContent();
         const steps = await page.locator('.get-started-list li').count();
         await send(page, found);
-        expect(await page.locator('.gs-samples .gs-step-hint').textContent()).toBe(
-          `Optional. ${found.length} sample items to replace or keep.`
-        );
+        // Optional, and no count: how many is Project health's to say, so it never reads as the next assignment (#6748).
+        expect(await page.locator('.gs-samples .gs-samples-optional').textContent()).toBe('Optional');
         // No step: the count, the steps and the one suggested are as they were.
         expect(await page.locator('.get-started-count').textContent()).toBe(count);
         expect(await page.locator('.get-started-list li').count()).toBe(steps);
@@ -844,7 +869,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         apart(room);
         expect(room.steps.scroll).toBeLessThanOrEqual(room.steps.client);
         await send(page, found.slice(0, 1));
-        expect(await page.locator('.gs-samples .gs-step-hint').textContent()).toBe('Optional. 1 sample item to replace or keep.');
+        expect(await page.locator('.gs-samples .gs-samples-optional').textContent()).toBe('Optional');
         await send(page, found, { readOnly: { reason: 'Another copy has it open.' } });
         expect(await review(page).count()).toBe(0);
         // Their checks turned off in this project: Project health lists none, so there is no way to them.

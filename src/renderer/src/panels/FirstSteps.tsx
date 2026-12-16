@@ -45,7 +45,7 @@ import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorR
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Type your own words over the heading on your home page.' },
-  style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
+  style: { title: 'Choose your brand color', hint: 'In Site styles on the right, use the Brand color swatch.' },
   page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
   visitors: { title: visitorStepTitle(null), hint: 'Shows every place your form appears, and whether each one can send.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
@@ -248,13 +248,37 @@ export function noteSitePublished(opening: string | undefined, outcome: Exclude<
   if (!r.online || next !== r.outcome) update({ online: true, outcome: next });
 }
 
-/** What the finished list says is left, by how far the site got. */
+/** The finished list's heading: how far the site got, which the count beside it does not say. `short` is what a
+ *  narrow sidebar has room for beside the count and Hide (FirstSteps.css). */
+function doneTitle(outcome: FirstStepsOutcome | undefined): { full: string; short: string } {
+  if (outcome === 'live') return { full: 'Site online', short: 'Site online' };
+  if (outcome === 'pushed') return { full: 'Pushed to Git', short: 'In Git' };
+  if (outcome === 'exported') return { full: 'Files exported', short: 'Exported' };
+  return { full: 'All set', short: 'All set' };
+}
+
+/** What the finished list says is left, by how far the site got: what still stands between it and visitors first. */
 function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string {
   const all = `You’ve done all ${COUNT_WORDS[steps]} steps`;
-  if (outcome === 'live') return `${all}, and your site is online.`;
+  if (outcome === 'live') return `${all}, and visitors can reach your site.`;
   if (outcome === 'pushed')
-    return `${all}. Your site is in its Git repository: connect a host that builds from it so visitors can reach it.`;
-  return `${all}. Your site’s files are exported: upload them to a host so visitors can reach it.`;
+    return `Connect a host that builds from your Git repository so visitors can reach your site. ${all}.`;
+  if (outcome === 'exported') return `Upload your site’s files to a host so visitors can reach it. ${all}.`;
+  // Every step shown is done and none of them published (Content mode leaves publishing out): nothing is owed.
+  return `${all}.`;
+}
+
+/** The finished heading, in its short words in a narrow sidebar: whichever shows is the one read, so a spoken command
+ *  can name what is on screen. */
+function DoneTitle({ outcome }: { outcome: FirstStepsOutcome | undefined }) {
+  const { full, short } = doneTitle(outcome);
+  if (full === short) return <>{full}</>;
+  return (
+    <>
+      <span className="gs-title-full">{full}</span>
+      <span className="gs-title-short">{short}</span>
+    </>
+  );
 }
 
 /** Show Get started again (the command menu): here, and for the projects made after this one. */
@@ -316,7 +340,7 @@ function useSamplesLeft(): number {
 }
 
 /** The way to the sample content review, which carries on where the author left it (HealthModal). */
-function SampleReviewRow({ count, id }: { count: number; id: string }) {
+function SampleReviewRow({ id }: { id: string }) {
   return (
     <div className="gs-samples">
       <button
@@ -329,12 +353,13 @@ function SampleReviewRow({ count, id }: { count: number; id: string }) {
         <span className="gs-samples-icon" aria-hidden="true">
           <SquarePen />
         </span>
-        <span className="gs-step-text">
+        <span className="gs-step-text gs-samples-text">
           <span id={id} className="gs-step-title">
             Review sample content
           </span>
-          <span id={`${id}-hint`} className="gs-step-hint">
-            Optional. {count === 1 ? '1 sample item' : `${count} sample items`} to replace or keep.
+          {/* Optional, and how many is Project health's to say: a count here reads as the next assignment (#6748). */}
+          <span id={`${id}-hint`} className="gs-samples-optional">
+            Optional
           </span>
         </span>
         <ChevronRight className="gs-step-go" aria-hidden="true" />
@@ -453,10 +478,11 @@ export function FirstSteps() {
           {folded ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           <span className="get-started-label">
             <span id={`${listId}-title`} className="get-started-title">
-              {all ? 'All set' : 'Get started'}
+              {all ? <DoneTitle outcome={record.outcome} /> : 'Get started'}
             </span>
             <span className="get-started-count">
-              {/* "0 of 5", or "0/5" in a narrow sidebar (FirstSteps.css), read as "0 of 5" either way. */}
+              {/* The one measure of progress: "0 of 5", or "0/5" in a narrow sidebar (FirstSteps.css), read as "0 of 5"
+                  either way. The ticks say which; no meter repeats it. */}
               {count}
               <span className="gs-count-of"> of </span>
               <span className="gs-count-slash" aria-hidden="true">
@@ -474,20 +500,28 @@ export function FirstSteps() {
           </Tooltip>
         )}
       </div>
-      <div className="get-started-meter" aria-hidden="true">
-        <span style={{ width: `${(count / steps.length) * 100}%` }} />
-      </div>
       <div ref={bodyRef} id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
             {/* A website export or a push to a repository ticks the step too, but neither puts the site where visitors
                 can reach it: said, so nobody sends a client to a site that was never deployed. */}
-            <p>{doneText(record.outcome, steps.length)} Hiding this list also hides it in new projects.</p>
+            <p>{doneText(record.outcome, steps.length)}</p>
             {/* What is left of the form's route once every step is done: a real test from the live site, confirmed. */}
             {visitors && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable={false} />}
-            <button ref={closeRef} type="button" className="btn btn-sm get-started-close" onClick={hide}>
-              Hide this list
-            </button>
+            <div className="get-started-close-row">
+              <button
+                ref={closeRef}
+                type="button"
+                className="btn btn-sm get-started-close"
+                onClick={hide}
+                aria-describedby={`${listId}-close-note`}
+              >
+                Hide this list
+              </button>
+              <span id={`${listId}-close-note`} className="get-started-close-note">
+                Also hides it in new projects.
+              </span>
+            </div>
           </div>
         ) : (
           <ol className="get-started-list">
@@ -539,7 +573,7 @@ export function FirstSteps() {
             })}
           </ol>
         )}
-        {samples > 0 && <SampleReviewRow count={samples} id={`${listId}-samples`} />}
+        {samples > 0 && <SampleReviewRow id={`${listId}-samples`} />}
       </div>
     </section>
   );

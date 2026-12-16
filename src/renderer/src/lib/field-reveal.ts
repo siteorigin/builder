@@ -63,6 +63,7 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
   target?.focus({ preventScroll: true });
   // Only when the author is to write over what is there (Get started's heading): a rich-text field keeps its caret for link commands.
   if (control === 'replace') selectContents(target);
+  markLocated(box);
   // Asked for by a press that promised the choice itself (an empty media section's button on the canvas, #6771): a
   // choice's list opens, and a button that opens a picker is pressed. A list the browser won't open leaves the focus.
   if (control === 'open') {
@@ -74,11 +75,30 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
       }
     } else if (target instanceof HTMLButtonElement && !target.disabled) target.click();
   }
+}
+
+/** The ring each marked box is waiting to lose, so a box marked again keeps it for the whole of its new turn. */
+const located = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
+/**
+ * Ring a control the author was just sent to from somewhere else (`.field-located`, primitives.css): brief, then gone,
+ * and a static ring under reduced motion until it goes. It marks where the author landed whether or not anything had to
+ * scroll to show it. Used for a field opened from chat and for a style Site styles is asked to show (Get started,
+ * Review, Project health).
+ */
+export function markLocated(box: HTMLElement) {
+  clearTimeout(located.get(box));
   box.classList.remove('field-located');
-  // Restarts the ring when the same field is opened again.
+  // Restarts the ring when the same place is opened again.
   void box.offsetWidth;
   box.classList.add('field-located');
-  setTimeout(() => box.classList.remove('field-located'), 2600);
+  located.set(
+    box,
+    setTimeout(() => {
+      box.classList.remove('field-located');
+      located.delete(box);
+    }, 2600)
+  );
 }
 
 /**
