@@ -239,10 +239,10 @@ assert.equal(
 );
 await health.screenshot({ path: join(SHOTS, 'seo-health.png') });
 await health
-  .locator('.health-jumps')
-  .getByRole('button', { name: /Search & AI/ })
+  .locator('.health-nav')
+  .getByRole('link', { name: /Search & AI/ })
   .click();
-await eventually(async () => assert.equal(await isFocused(seoHeading), true, 'the summary’s jump goes to the section'));
+await eventually(async () => assert.equal(await isFocused(seoHeading), true, 'the overview’s link goes to the section'));
 
 step('the filters show one area, one severity, or both; every count is what the choice lists');
 const pillarSelect = seo.getByLabel('Area', { exact: true });

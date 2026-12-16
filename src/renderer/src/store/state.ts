@@ -807,6 +807,21 @@ export interface State {
    * on there: the places they opened, and the item they last went to (its place, its key, its position in the place).
    */
   sampleReview: { workspaceKey: string; open: string[]; at: (SampleSpot & { placeIndex?: number }) | null } | null;
+  /**
+   * Where the author left Project health to fix something (#6777), so reopening it offers to carry on from there: the
+   * section, the item's place among its rows, what it is known by (to tell whether it is still listed), and its words and
+   * the place it is listed under, to say. Gone once Project health is closed on purpose, or carried on from.
+   */
+  healthResume: {
+    workspaceKey: string;
+    group: string;
+    index: number;
+    text: string;
+    words: string;
+    place?: string;
+    /** The way out it was left by, by its label: one page of several the finding is on. */
+    via?: string;
+  } | null;
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
   /** This project's Personalize with AI card (#4996): closed for good, and the answers kept for a retry. */

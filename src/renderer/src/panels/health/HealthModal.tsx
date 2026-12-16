@@ -3,18 +3,29 @@ import './ThemeReleaseCompare.css';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
+  ArrowRightLeft,
   Check,
   CircleAlert,
   CircleCheck,
   Component,
   Copy,
   Download,
+  EyeOff,
   FileDiff,
   FileText,
+  FolderX,
+  Gauge,
+  HardDriveDownload,
   Info,
+  ListChecks,
   Lock,
+  MonitorSmartphone,
   Newspaper,
+  Package,
+  Palette,
   RefreshCw,
+  Search,
+  Shapes,
   SquarePen,
   Stethoscope,
   TriangleAlert,
@@ -55,7 +66,7 @@ import type { ThemeUpdates } from '@engine/theme-updates';
 import { saveFailureNotice } from '../../lib/savestate';
 import { damagedReply } from '../../lib/damaged-project';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { aiHandoffOffered, guestReachesOwner, viewRole } from '../../lib/remote-session';
+import { aiHandoffOffered, guestReachesOwner, isRemoteShell, viewRole } from '../../lib/remote-session';
 import { openAsset, openOutline } from '../../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget, relatedTarget } from '../../lib/destinations';
 import { diagnosticAltField } from '../../lib/alt-targets';
@@ -106,6 +117,7 @@ import { useMigrationParity, WordpressMigration } from './WordpressMigration';
 import { migrationSeo } from '../../lib/migration-seo';
 import { contentModeOn } from '@shared/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
+import { HealthNav, type HealthNavGroup, type HealthNavItem } from './HealthNav';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
 import { tokenUsage, tokenUsageQuery, unusedStyles } from '../../lib/project-worker/queries/token-uses';
 import { healthRulesOf, performanceAsRuled } from '@shared/health-rules';
@@ -567,6 +579,73 @@ export function HealthModal() {
     },
     []
   );
+  // Where the author was in the list (#6777): the row last pressed or focused, so leaving the dialog from it (Show on
+  // page, Go to Site details) lets reopening it carry on there. Closing it on purpose forgets the place.
+  const closedHere = useRef(false);
+  const lastAt = useRef<{ group: string; index: number; text: string; words: string; place?: string; via?: string } | null>(
+    null
+  );
+  const resume = useStore((s) => (s.healthResume && s.healthResume.workspaceKey === s.snapshot?.workspaceKey ? s.healthResume : null));
+  const hasSnap = !!snap;
+  // The responsive check runs on this computer, on one of the site's pages: none in another computer's live session.
+  const responsiveHere = useStore(
+    (s) => !isRemoteShell(s) && !isRemoteOpening(s.snapshot?.workspaceKey) && !!s.snapshot?.state.site.pageOrder.length
+  );
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    // Noted as one of a row's own actions is chosen, before it runs: an action that takes the author away closes the
+    // dialog, and the place is kept then. Anything else chosen since (a fold, another list's control) forgets it.
+    const note = (e: Event) => {
+      const t = e.target instanceof Element ? e.target : null;
+      // A row's own actions, and the ways to each page a repeated finding is on (`.health-places`, Search & AI's pages).
+      const action = t?.closest('.health-row button:not(.health-rule-menu):not(.link-btn)');
+      const row = action?.closest<HTMLElement>('.health-row');
+      const group = row?.closest<HTMLElement>('[data-group]');
+      lastAt.current =
+        row && group?.dataset.group
+          ? {
+              group: group.dataset.group,
+              index: [...group.querySelectorAll('.health-row')].indexOf(row),
+              text: rowIdentity(row),
+              words: rowWords(row),
+              ...(rowPlace(row) ? { place: rowPlace(row) } : {}),
+              // Which of the row's ways out it was (one page of several), to be the one focused again.
+              ...(action instanceof HTMLElement ? { via: action.textContent?.trim() ?? '' } : {})
+            }
+          : null;
+    };
+    body.addEventListener('click', note, true);
+    return () => body.removeEventListener('click', note, true);
+  }, [hasSnap]);
+  useEffect(
+    () => () => {
+      const at = lastAt.current;
+      const workspaceKey = getState().snapshot?.workspaceKey;
+      if (closedHere.current || !at || !workspaceKey) return;
+      setState({ healthResume: { workspaceKey, ...at } });
+    },
+    []
+  );
+  // The words of the first item of the first list to check, which the summary's next step starts with.
+  const firstKey = useRef<string | null>(null);
+  const [firstWords, setFirstWords] = useState('');
+  useEffect(() => {
+    const key = firstKey.current;
+    const row = key && key !== 'samples' ? bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] .health-row`) : null;
+    setFirstWords(row ? rowWords(row) : '');
+  });
+  // Whether the item the author left to fix is still listed: once it isn't, carrying on starts at the one after it.
+  const [resumeGone, setResumeGone] = useState(false);
+  useEffect(() => {
+    if (!resume) return;
+    const group = bodyRef.current?.querySelector(`[data-group="${CSS.escape(resume.group)}"]`);
+    const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
+    // A long list shows its first rows (Show more): one not among them may still be listed further on. A responsive
+    // check's results go with the dialog, so what it found is only known again once the page is checked again.
+    const partial = !!group?.querySelector('.health-more') || resume.group === 'responsive';
+    setResumeGone(!partial && !rows.some((r) => rowIdentity(r) === resume.text));
+  });
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may
   // have left focus nowhere: a settled file's place goes to the next file still to settle (its Compare versions), so
   // working down the list keeps its place; otherwise focus carries on from the summary, which says what is left.
@@ -655,7 +734,10 @@ export function HealthModal() {
   const { label } = runtimeInfo(runtime, null, true);
   // Until the page itself has loaded (a restart after a failure, say), nothing is settled yet.
   const phase = runtimeInfo(runtime, pageIssue, frameReady).phase;
-  const close = () => setState({ modal: null });
+  const close = () => {
+    closedHere.current = true;
+    setState({ modal: null, healthResume: null });
+  };
   /**
    * Settle a conflict. The dialog is held from the moment a choice is pressed, through `check` (the compared versions
    * read again, giving what a conversion or a merge expects to find, and a merge's file), so no other choice can start
@@ -953,7 +1035,6 @@ export function HealthModal() {
     return src ? `${c.name} (${src.removed ? `${src.name}, theme not installed` : src.name})` : c.name;
   };
   const saved = snap.savedCopies ?? [];
-  const tone = problems ? 'danger' : warned ? 'warn' : starting ? 'busy' : 'ok';
   const seoFindings = seoAudit?.ok ? seoAudit.findings : [];
   const seoDue = seoFindings.filter(needsFixing);
   // Search & AI readiness is still being worked out (#4300): nothing is said to check out until it is.
@@ -977,6 +1058,9 @@ export function HealthModal() {
   // What visitors would meet that the starter put there (its contact details, its sample content, an empty Home page):
   // said in so many words, since nothing in the project is wrong but the website isn't ready for them yet.
   const visitorsSee = visitorsWouldSee(reviewItems, samples.length);
+  // Green only once there is nothing left to check: lists still to review, or a Search & AI check not yet done or not
+  // able to run, take a neutral face rather than a tick (#6777).
+  const tone = problems ? 'danger' : warned ? 'warn' : starting ? 'busy' : beforePublishing || seoPending || seoFailed ? 'review' : 'ok';
   // The headline answers whether anything is wrong; how many of each is said once, by the Go to buttons (or the one
   // list's heading), never again here. With things still to review, it says only that none of them blocks publishing:
   // the checks are advisory, and "no problems" would read as ready for visitors.
@@ -1020,10 +1104,8 @@ export function HealthModal() {
                     : notes.length
                       ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
                       : 'Every page, component and style in this project checks out.';
-  // The summary also leads to each list, in the order they are listed: first what to fix or check (one family of
-  // controls: how urgent a list is is said by its heading and its rows, not by its way there), then, quieter, what is
-  // there for reference or recovery. A lone list the summary sits right above gets no way there.
-  // A check that couldn't run (Search & AI's) is still a place to go: listed by name, with no count.
+  // What to fix or check before publishing, in the order the lists have it: the first is the summary's next step.
+  // A check that couldn't run (Search & AI's) is still one to go to, with no count.
   const checks: Array<{ key: string; label: string; count: number | null }> = [
     { key: 'problems', label: 'Problems', count: problems },
     { key: 'warnings', label: 'Warnings', count: warned },
@@ -1042,40 +1124,195 @@ export function HealthModal() {
     },
     { key: 'wordpress-migration', label: 'WordPress migration', count: migrationDue }
   ].filter((j) => j.count !== 0);
-  // A reference with no count (a report, the tools) is listed by name.
-  const jumpsAfter: Array<{ key: string; label: string; count: number | null }> = [
-    // Search & AI's notes, when they are all it has: optional, so read for reference.
-    { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
-    { key: 'notes', label: 'Notes', count: notes.length },
-    { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
-    ...(migration && !migrationDue ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
-    // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
-    ...(performance !== undefined && perfDue === 0
-      ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
-      : []),
-    { key: 'updates', label: 'Updates', count: updatesListed },
-    { key: 'saved', label: 'Saved copies', count: saved.length }
-  ];
-  // Built from the sections shown, counted or not: with a second place to go, the row leads to both. A lone one gets the
-  // row only when it is counted and the summary doesn't sit right above it. The tools join the row, never make it.
-  const dests = [...checks, ...jumpsAfter.filter((j) => j.count !== 0)];
-  const lone = dests.length === 1 ? dests[0] : null;
-  // A Search & AI check that couldn't run keeps its way there even alone: the summary names it, and why is said there.
-  const showJumps =
-    dests.length > 1 ||
-    (!!lone && (lone.count !== null || (lone.key === 'seo' && seoFailed)) && !['problems', 'warnings', 'review'].includes(lone.key));
-  const references = [
-    ...jumpsAfter.filter((j) => j.count !== 0),
-    ...(snap?.backup && !snap.backup.checking && !role ? [{ key: 'backup', label: 'Backup', count: null }] : []),
-    ...(toolsFailed ? [] : [{ key: 'tools', label: 'Website tools', count: null }])
-  ];
-  const jumpTo = (key: string) => {
-    if (key === 'samples' && samplesResume.current?.()) return;
+  /** To a list's heading; Sample content's, unless asked to carry on where its review left off. */
+  const jumpTo = (key: string, resumeSamples = true) => {
+    if (resumeSamples && key === 'samples' && samplesResume.current?.()) return;
+    // A section with no heading of its own (the checks turned off, a fold) is gone to by its first control.
     const heading = bodyRef.current?.querySelector<HTMLElement>(
-      key === 'conflicts' ? '[data-anchor="conflicts"]' : `[data-group="${key}"] h3`
+      key === 'conflicts'
+        ? '[data-anchor="conflicts"]'
+        : `[data-group="${key}"] h3, [data-group="${key}"] summary, [data-group="${key}"] button`
     );
     heading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     heading?.focus({ preventScroll: true });
+  };
+
+  // The overview (#6777): every section listed, by whom it is for, in the order the list has them. What visitors will
+  // meet comes first, with what to fix or check counted; then the checks the author runs or reads when they choose to;
+  // then what keeps this copy of the project well. Only sections that are listed are offered.
+  const seoListed = !!seoAudit && !!projectState;
+  const sampleLabel = checks.find((c) => c.key === 'samples')?.label ?? 'Sample content';
+  const visitorItems: HealthNavItem[] = [
+    ...(problems > 0 ? [{ key: 'problems', label: 'Problems', count: problems, tone: 'danger' as const, icon: <CircleAlert aria-hidden="true" /> }] : []),
+    ...(warned > 0 ? [{ key: 'warnings', label: 'Warnings', count: warned, tone: 'warn' as const, icon: <TriangleAlert aria-hidden="true" /> }] : []),
+    ...(reviewItems.length > 0
+      ? [{ key: 'review', label: 'Review before publishing', count: reviewItems.length, icon: <SquarePen aria-hidden="true" /> }]
+      : []),
+    ...(seoListed
+      ? [
+          {
+            key: 'seo',
+            label: 'Search & AI',
+            // What to fix when there is any, else its notes, as its heading counts them.
+            count: seoFailed ? null : seoDue.length || seoFindings.length,
+            tone: seoDue.length ? ('warn' as const) : undefined,
+            icon: <Search aria-hidden="true" />
+          }
+        ]
+      : []),
+    ...(samples.length > 0 ? [{ key: 'samples', label: 'Sample content', count: samples.length, icon: <Shapes aria-hidden="true" /> }] : []),
+    ...(migration
+      ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: migrationDue || null, icon: <ArrowRightLeft aria-hidden="true" /> }]
+      : []),
+    ...(notes.length > 0 ? [{ key: 'notes', label: 'Notes', count: notes.length, icon: <Info aria-hidden="true" /> }] : [])
+  ];
+  const onDemandItems: HealthNavItem[] = [
+    ...(responsiveHere ? [{ key: 'responsive', label: 'Responsive layout', icon: <MonitorSmartphone aria-hidden="true" /> }] : []),
+    ...(performance !== undefined
+      ? [{ key: 'performance', label: 'Performance', count: perfDue, tone: perfDue ? ('warn' as const) : undefined, icon: <Gauge aria-hidden="true" /> }]
+      : [])
+  ];
+  const projectItems: HealthNavItem[] = [
+    ...(unusedTokens.length > 0
+      ? [{ key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length, icon: <Palette aria-hidden="true" /> }]
+      : []),
+    ...(updatesListed > 0 ? [{ key: 'updates', label: 'Updates', count: updatesListed, icon: <RefreshCw aria-hidden="true" /> }] : []),
+    ...(saved.length > 0 ? [{ key: 'saved', label: 'Saved copies', count: saved.length, icon: <Copy aria-hidden="true" /> }] : []),
+    ...(snap.repairFolders?.length ? [{ key: 'repairs', label: 'Folders to repair', count: snap.repairFolders.length, icon: <FolderX aria-hidden="true" /> }] : []),
+    ...(snap.backup && !snap.backup.checking && !role ? [{ key: 'backup', label: 'Backup', icon: <HardDriveDownload aria-hidden="true" /> }] : []),
+    ...(toolsFailed ? [] : [{ key: 'tools', label: 'Website tools', icon: <Wrench aria-hidden="true" /> }]),
+    // Shown in the overview only while the list has them (HealthNav leaves out a section with nothing in it).
+    ...(codeEnabled && !isRemoteOpening(snap.workspaceKey) ? [{ key: 'packages', label: 'Packages', icon: <Package aria-hidden="true" /> }] : []),
+    { key: 'turned-off', label: 'Checks turned off', icon: <EyeOff aria-hidden="true" /> }
+  ];
+  const navGroups: HealthNavGroup[] = [
+    { title: 'What visitors will meet', items: visitorItems, empty: starting || seoPending ? undefined : 'Nothing to fix' },
+    { title: 'Checks to run', items: onDemandItems },
+    { title: 'Project upkeep', items: projectItems }
+  ];
+  // The one thing to do next (#6777): carry on where the author left off, or else the first list to fix or check, with
+  // what comes after it said in a line. With nothing to fix, the check worth running before publishing.
+  const resumeItem = resume ? [...visitorItems, ...onDemandItems, ...projectItems].find((i) => i.key === resume.group) : undefined;
+  const sampleContacts = reviewItems.length > 0 && reviewItems.every((d) => !!sampleKeyOf(d));
+  const firstCheck = checks[0];
+  firstKey.current = firstCheck?.key ?? null;
+  const nextLabel = !firstCheck
+    ? null
+    : firstCheck.key === 'problems'
+      ? problems === 1
+        ? 'Fix the problem'
+        : 'Fix the problems'
+      : firstCheck.key === 'warnings'
+        ? warned === 1
+          ? 'Check the warning'
+          : 'Check the warnings'
+        : firstCheck.key === 'review'
+          ? sampleContacts
+            ? 'Review the contact details'
+            : 'Review before publishing'
+          : firstCheck.key === 'seo'
+            ? 'Check Search & AI'
+            : firstCheck.key === 'performance'
+              ? 'Check performance'
+              : firstCheck.key === 'samples'
+                ? sampleLabel === 'Resume sample content'
+                  ? sampleLabel
+                  : 'Review sample content'
+                : 'Check the WordPress migration';
+  const laterWords = (c: { key: string; count: number | null }) => {
+    const n = c.count ?? 0;
+    if (!n) return '';
+    switch (c.key) {
+      case 'warnings':
+        return plural(n, 'warning');
+      case 'review':
+        return sampleContacts ? plural(n, 'contact detail') : `${plural(n, 'item')} to review`;
+      case 'seo':
+        return plural(n, 'Search & AI finding');
+      case 'performance':
+        return plural(n, 'performance warning');
+      case 'samples':
+        return plural(n, 'sample item');
+      case 'wordpress-migration':
+        return plural(n, 'WordPress migration item');
+      default:
+        return '';
+    }
+  };
+  // Back after leaving to fix something: carry on there, unless a problem has been found since, which comes first.
+  // A list with nothing left to act on (Search & AI down to its optional notes) is done with: the next check comes first.
+  const resumeOpen = !!resume && !!resumeItem && (resume.group !== 'seo' || seoDue.length > 0);
+  const resumeActive = resumeOpen && !(problems > 0 && resume!.group !== 'problems');
+  const settledPhase = !starting && phase !== 'unavailable' && phase !== 'stopped';
+  const later = checks
+    .filter((c) => (resumeActive ? c.key !== resume!.group : c !== firstCheck))
+    .map(laterWords)
+    .filter(Boolean);
+  const laterList = later.length === 1 ? later[0] : `${later.slice(0, -1).join(', ')} and ${later[later.length - 1]}`;
+  const leadIsItem = resumeActive || (!!firstCheck && !!firstWords);
+  const lead = resumeActive
+    ? resumeGone
+      ? 'What you went to fix is no longer listed, so carry on with the next one.'
+      : resume!.place && ['problems', 'warnings', 'notes'].includes(resume!.group)
+        ? `You went to fix this on the ${resume!.place}: ${resume!.words}`
+        : `You went to fix this: ${resume!.words}`
+    : firstCheck && firstWords
+      ? firstCheck.key === 'review' && sampleContacts
+        ? `${firstWords} came with the starter and is still on the website, so visitors who use it reach no one.`
+        : firstWords
+      : firstCheck && settledPhase && !problems && !warned && visitorsSee
+        ? visitorsSee
+        : guidance;
+  // What comes after the next step, said once: never again when the lead is already the summary's guidance.
+  const after =
+    lead === guidance || !settledPhase
+      ? ''
+      : later.length
+        ? `After that, review ${laterList} before you publish.${seoUnchecked}`
+        : seoUnchecked.trim();
+  /**
+   * Take the author to a row from the summary: brought into view, its meaningful action focused, and marked as where they
+   * have arrived (a tint and ring) until they move on, since a row already in view would otherwise give no sign.
+   */
+  const arrive = (row: HTMLElement, action?: HTMLElement) => {
+    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    (action ?? rowAction(row) ?? row.closest('[data-group]')?.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true, focusVisible: true });
+    for (const was of bodyRef.current?.querySelectorAll('.health-row.arrived') ?? []) was.classList.remove('arrived');
+    row.classList.add('arrived');
+    const leave = (e: Event) => {
+      if (e.type === 'focusout' && row.contains((e as FocusEvent).relatedTarget as Node | null)) return;
+      row.classList.remove('arrived');
+      row.removeEventListener('focusout', leave);
+      bodyRef.current?.removeEventListener('wheel', leave);
+    };
+    row.addEventListener('focusout', leave);
+    bodyRef.current?.addEventListener('wheel', leave, { passive: true, once: true });
+  };
+  /** The next step: the list's first item, its first action focused; a list with no actions in reach, its heading. */
+  const startAt = (key: string) => {
+    if (key === 'samples' && samplesResume.current?.()) return;
+    const row = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] .health-row`);
+    if (!row || !rowAction(row)) return jumpTo(key);
+    arrive(row);
+  };
+  const carryOn = (r: NonNullable<typeof resume>, tries = 0) => {
+    setState({ healthResume: null });
+    if (r.group === 'samples' && samplesResume.current?.()) return;
+    const group = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${CSS.escape(r.group)}"]`);
+    const rows = [...(group?.querySelectorAll<HTMLElement>('.health-row') ?? [])];
+    const found = rows.find((x) => rowIdentity(x) === r.text);
+    // Further down a long list than it first shows: its rows are shown a batch at a time until the item, or its place,
+    // is among them.
+    const more = [...(group?.querySelectorAll<HTMLElement>('.health-more button') ?? [])].find((b) => !b.closest('.health-row'));
+    if (!found && more && rows.length <= r.index && tries < 200) {
+      more.click();
+      return void requestAnimationFrame(() => carryOn(r, tries + 1));
+    }
+    const row = found ?? rows[Math.min(r.index, rows.length - 1)];
+    if (!row) return jumpTo(r.group);
+    // The way out the author took, when the row is still the one they left from: one page of several, say.
+    const via = found && r.via ? [...row.querySelectorAll<HTMLElement>('button:not(:disabled)')].find((b) => b.textContent?.trim() === r.via) : null;
+    arrive(row, via ?? undefined);
   };
 
   /** The saved copy a receipt is about, its newest for that file: its row's first action, or the list's heading. */
@@ -1622,6 +1859,8 @@ export function HealthModal() {
         </>
       }
     >
+      <div className="health-layout">
+      <HealthNav groups={navGroups} scroller={bodyRef} onGo={(key) => jumpTo(key, false)} />
       <div className="health-body" ref={bodyRef}>
         <div
           ref={summaryRef}
@@ -1639,6 +1878,8 @@ export function HealthModal() {
               <TriangleAlert />
             ) : tone === 'busy' ? (
               <Spinner decorative />
+            ) : tone === 'review' ? (
+              <ListChecks />
             ) : (
               <CircleCheck />
             )}
@@ -1646,50 +1887,41 @@ export function HealthModal() {
           <div className="health-summary-text">
             <p>
               <strong id={`${summaryId}-head`}>{headline}</strong>
-              {/* Nothing wrong but something to review: the line that says so carries the summary, not the headline. */}
-              <span
-                id={`${summaryId}-text`}
-                className={
-                  !problems && !warned && beforePublishing && !starting && phase !== 'unavailable' && phase !== 'stopped'
-                    ? 'health-review-line'
-                    : undefined
-                }
-              >
-                {guidance}
+              {/* What the next step is about, in full: the item it starts with, or the one the author went to fix. */}
+              <span id={`${summaryId}-text`} className={leadIsItem ? 'health-review-line' : undefined}>
+                {lead}
               </span>
             </p>
-            {showJumps && (
-              <div className="health-jumps" role="group" aria-label="Go to">
-                {checks.map((j) => (
-                  <button key={j.key} className="health-jump" onClick={() => jumpTo(j.key)}>
-                    {j.label}
-                    {j.count !== null && (
-                      <>
-                        {' '}
-                        <span className="health-jump-count">{j.count}</span>
-                      </>
-                    )}
-                    <ArrowDown className="health-jump-go" aria-hidden="true" />
+            {resumeActive ? (
+              <div className="health-next">
+                <button className="btn btn-sm btn-primary" onClick={() => carryOn(resume!)}>
+                  Carry on in {resumeItem!.label}
+                </button>
+              </div>
+            ) : firstCheck && nextLabel ? (
+              <div className="health-next">
+                <button className="btn btn-sm btn-primary" onClick={() => startAt(firstCheck.key)}>
+                  {nextLabel}
+                </button>
+                {/* A problem found since the author left comes first; where they were is still a click away. */}
+                {resume && resumeItem && resumeOpen && (
+                  <button className="btn btn-sm btn-ghost" onClick={() => carryOn(resume)}>
+                    Carry on in {resumeItem.label}
                   </button>
-                ))}
-                {references.length > 0 && (
-                  <span className={`health-jumps-more${checks.length ? ' after' : ''}`} role="group" aria-label="For reference">
-                    {references.map((j) => (
-                      <button key={j.key} className="health-jump quiet" onClick={() => jumpTo(j.key)}>
-                        {j.label}
-                        {j.count !== null && (
-                          <>
-                            {' '}
-                            <span className="health-jump-count">{j.count}</span>
-                          </>
-                        )}
-                        <ArrowDown className="health-jump-go" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </span>
                 )}
               </div>
+            ) : (
+              responsiveHere &&
+              !starting &&
+              !seoPending && (
+                <div className="health-next">
+                  <button className="btn btn-sm" onClick={() => jumpTo('responsive')}>
+                    Check responsive layout
+                  </button>
+                </div>
+              )
             )}
+            {after && <p className="health-after">{after}</p>}
           </div>
         </div>
         <span className="sr-only" role="status">
@@ -1910,15 +2142,8 @@ export function HealthModal() {
             {diagnosticRows(reviewItems, 'r', true)}
           </HealthGroup>
         )}
-        {/* A page measured at every width, on demand: checked before publishing, never as the site is edited (#5307). */}
-        <ResponsiveLayout state={st} />
-        {/* Search & AI with findings to fix is checked before publishing; with only notes, it is read for reference. */}
-        {seoAudit && projectState && (!seoAudit.ok || seoDue.length > 0) && (
-          <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />
-        )}
-        {/* With warnings that still measure the project, the last export's report is checked before publishing, beside
-            Search & AI; otherwise it is for reference, after the notes. */}
-        {performance !== undefined && perfDue > 0 && <PerformanceReadiness status={performance} />}
+        {/* Search & AI keeps its place among what visitors meet, whether it has findings to fix or only notes. */}
+        {seoAudit && projectState && <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />}
         {samples.length > 0 && (
           <SampleContent
             samples={samples}
@@ -1950,13 +2175,15 @@ export function HealthModal() {
             }}
           />
         )}
-        {/* For information: after everything to fix or check before publishing. */}
-        {seoAudit?.ok && projectState && seoDue.length === 0 && <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />}
         {notes.length > 0 && (
           <HealthGroup title="Notes" count={notes.length} tone="quiet" anchor="notes">
             {diagnosticRows(notes, 'n')}
           </HealthGroup>
         )}
+        {/* Checks to run (#6777): a page measured at every width, only when asked (#5307), and the last export's
+            performance, measured as the website is exported. Each keeps its place whatever it found. */}
+        <ResponsiveLayout state={st} />
+        {performance !== undefined && <PerformanceReadiness status={performance} />}
         <UnusedStyles
           styles={unusedTokens}
           checking={!usage.current}
@@ -1966,7 +2193,6 @@ export function HealthModal() {
             setStatus(text, { undo });
           }}
         />
-        {performance !== undefined && perfDue === 0 && <PerformanceReadiness status={performance} />}
         {updatesListed > 0 && (
           <HealthGroup title="Updates" count={updatesListed} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
             {release && (
@@ -2253,7 +2479,10 @@ export function HealthModal() {
         {/* Outside the tools' group: a package whose setup failed keeps the controls that can take it out again. */}
         {codeEnabled && !isRemoteOpening(snap.workspaceKey) && <PackagesGroup opening={snap.workspaceKey} />}
         {/* The checks this project has turned off (#4553), last: each can be turned on again here. */}
-        <TurnedOffRules fallbackFocus={() => summaryRef.current} />
+        <div data-group="turned-off">
+          <TurnedOffRules fallbackFocus={() => summaryRef.current} />
+        </div>
+      </div>
       </div>
       {comparing && comparable && release && (
         <ThemeReleaseCompare
@@ -2267,6 +2496,43 @@ export function HealthModal() {
         />
       )}
     </Modal>
+  );
+}
+
+/**
+ * A row's own words, as they read on screen: what it is about, without the hint under it, its controls or what only a
+ * screen reader hears. What the author left Project health to fix is known again by them.
+ */
+function rowWords(row: HTMLElement): string {
+  const text = row.querySelector<HTMLElement>('.health-text')?.cloneNode(true) as HTMLElement | undefined;
+  if (!text) return '';
+  for (const el of text.querySelectorAll('.sr-only, .health-hint, .facts, button, details')) el.remove();
+  // Words in elements of their own (a picture's name, then its description) are words apart.
+  for (const el of text.querySelectorAll('*')) el.after(' ');
+  return (text.textContent ?? '')
+    .replace(/\s+/g, ' ')
+    .replace(/ ([.,:;!?”’)])/g, '$1')
+    .trim();
+}
+
+/** A row as it is known again: its words, after the place it is listed under when it has one (the same words on two pages). */
+function rowIdentity(row: HTMLElement): string {
+  const place = rowPlace(row);
+  return `${place ? `${place}: ` : ''}${rowWords(row)}`;
+}
+
+/** The place a row is listed under (a page, a component, an area of the site), when its list groups rows by place. */
+function rowPlace(row: HTMLElement): string | undefined {
+  return row.closest('.health-place')?.querySelector('h4')?.textContent?.trim() || undefined;
+}
+
+/** A row's meaningful action: its first, never the menu that turns its check off. */
+function rowAction(row: HTMLElement | null | undefined): HTMLElement | null {
+  // Its own actions first; else the first of the pages it is on (a repeated finding, Search & AI's shared ones).
+  return (
+    row?.querySelector<HTMLElement>('.health-actions button:not(:disabled):not(.health-rule-menu)') ??
+    row?.querySelector<HTMLElement>('.health-places button:not(:disabled), .seo-shared-actions button:not(:disabled)') ??
+    null
   );
 }
 

@@ -222,7 +222,7 @@ await third.locator('.health-actions .btn').first().click();
 await win.locator('.modal').first().waitFor({ state: 'detached' });
 await pause(900);
 await openHealth();
-const resumeChip = win.locator('.modal .health-jump', { hasText: 'Resume sample content' });
+const resumeChip = win.locator('.modal .health-summary button', { hasText: /Carry on in Sample content|Resume sample content/ });
 await resumeChip.focus();
 await win.keyboard.press('Enter');
 await pause(900);
