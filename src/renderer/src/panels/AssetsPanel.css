@@ -61,7 +61,7 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  /* Images, Videos, Fonts, Documents and Audio, each its own view: a long grid never buries the others. All five are
+  /* Images, Videos, Audio, Documents and Fonts, each its own view: a long grid never buries the others. All five are
      whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
      10px edge (the words on the head's 14px one), and close up and drop to 12px as the bar narrows. The longest word
      gives way to its short form below 300px; the form not drawn is display:none, so the name is the word on screen. */
@@ -1801,7 +1801,7 @@
   .asset-host .panel-body.asset-body-empty {
     scrollbar-gutter: auto;
   }
-  /* Every empty kind, Images, Videos, Fonts, Documents and Audio, draws this one pattern at the same inset: its own file
+  /* Every empty kind, Images, Videos, Audio, Documents and Fonts, draws this one pattern at the same inset: its own file
      glyph, "Add …", how to add, the formats, then one sentence on where the files go next. */
   .asset-empty {
     display: flex;
