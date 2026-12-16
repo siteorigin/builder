@@ -1,6 +1,7 @@
 @layer components {
   /* A rich text field: the buttons that add marks, links and lists without typed syntax, above the text they format
-     (as the post writer's are), then the row that adds or edits a link, then the text. */
+     (as the post writer's are), then the text, then what belongs to the place the caret is in: the list item's
+     commands, where a link goes, the row that adds or edits a link, and why a command did not run. */
   .rich-field {
     display: flex;
     flex-direction: column;
@@ -22,7 +23,11 @@
   .rich-tools-group + .rich-tools-group {
     margin-inline-start: 9px;
   }
-  .rich-tools-group + .rich-tools-group::before {
+  /* The markup toggle stands apart at the row's end: it changes how the text is shown, not the text. */
+  .rich-tools-group.rich-tools-end {
+    margin-inline-start: auto;
+  }
+  .rich-tools-group + .rich-tools-group:not(.rich-tools-end)::before {
     content: '';
     position: absolute;
     inset-inline-start: -5px;
@@ -53,13 +58,224 @@
       background: GrayText;
     }
   }
+  /* The text, drawn as it reads (RichTextPaint.tsx). The textarea is the editing engine throughout. */
+  .rich-text-box {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Editing: a copy of the text over the textarea, character for character, so the caret, selection and wraps stay
+     the textarea's own. Its words are drawn without widening (bold is a stroke, not a heavier face, and this font's
+     italic keeps upright widths), and the writing of formatting is faint. */
+  .rich-text-box[data-paint] textarea {
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    caret-color: var(--text);
+  }
+  .rich-text-box[data-paint] textarea::selection {
+    background: color-mix(in srgb, var(--focus) 20%, transparent);
+  }
+  .rich-text-box[data-paint]:has(.rich-paint[data-composing]) textarea {
+    color: var(--text);
+    -webkit-text-fill-color: currentColor;
+  }
+  .rich-paint {
+    position: absolute;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+  .rich-paint[data-composing] {
+    visibility: hidden;
+  }
+  .rich-paint-text {
+    position: absolute;
+    top: 0;
+    left: 0; /* physical: the textarea's own origin */
+    box-sizing: border-box;
+    width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    color: var(--text);
+  }
+  .rp-line {
+    display: block;
+  }
+  /* The list item the caret is in, across its wrapped lines: what the item row under the text works on. */
+  .rp-line.rp-active {
+    margin-inline: -9px;
+    padding-inline: 9px;
+    background: color-mix(in srgb, var(--focus) 8%, transparent);
+  }
+  .rich-paint :is(.rp-mark, .rp-dest, .rp-prefix, .rp-escape) {
+    color: var(--text-3);
+  }
+  /* Selected, the writing of formatting is at full ink, so it keeps its contrast on the selection's tint. */
+  .rich-paint .rp-sel {
+    color: var(--text);
+  }
+  .rich-paint .rp-b,
+  .rich-paint :is([data-block='h3'], [data-block='h4']) .rp-text {
+    -webkit-text-stroke: 0.55px currentColor;
+  }
+  .rich-paint [data-block='blockquote'] .rp-text {
+    color: var(--text-2);
+  }
+  :is(.rich-paint, .rich-reading) .rp-i {
+    font-style: italic;
+  }
+  :is(.rich-paint, .rich-reading) .rp-link {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  }
+
+  /* Read: while the author is somewhere else, the text as the page reads it, in the field's own box. The textarea
+     lies over it unseen and takes a press, which puts the caret at the word pressed. */
+  .rich-text-box[data-reading] textarea {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100% !important;
+    min-height: 0;
+    max-height: none;
+    opacity: 0;
+    resize: none;
+    /* The reading view takes the press and its selection; the textarea takes them over on release. */
+    pointer-events: none;
+  }
+  .rich-reading {
+    min-height: 64px;
+    max-height: 260px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    cursor: text;
+    user-select: text;
+    padding: 7px 9px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+    transition: border-color 120ms;
+  }
+  .rich-text-box[data-reading]:hover .rich-reading {
+    border-color: var(--text-3);
+  }
+  .rich-text-box[data-reading][data-invalid] .rich-reading {
+    border-color: var(--red);
+  }
+  .rich-text-box[data-reading]:has(textarea:read-only) .rich-reading {
+    background: var(--panel-2);
+    color: var(--text-2);
+  }
+  .rich-reading > * {
+    margin: 0;
+  }
+  .rich-reading > * + * {
+    margin-top: 6px;
+  }
+  .rich-reading .rp-b,
+  .rich-reading :is(h3, h4) {
+    font-weight: 600;
+  }
+  .rich-reading h3 {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .rich-reading h4 {
+    font-size: 13px;
+  }
+  .rich-reading blockquote {
+    padding-inline-start: 9px;
+    border-inline-start: 2px solid var(--border-strong);
+    color: var(--text-2);
+  }
+  .rich-reading .rr-list {
+    padding-inline-start: 18px;
+  }
+  .rich-reading .rr-list li + li {
+    margin-top: 2px;
+  }
+  .rich-reading .rr-list li::marker {
+    color: var(--text-3);
+  }
+  .rich-reading .rr-check {
+    list-style: '\2610\00a0\00a0';
+  }
+  .rich-reading .rr-check li[data-checked='true'] {
+    list-style: '\2611\00a0\00a0';
+  }
+  /* The words the link row is for, while it is in use. */
+  .rich-reading .rr-target {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--focus) 18%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--focus) 18%, transparent);
+  }
+  @media (forced-colors: active) {
+    .rich-reading .rr-target {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+  .rich-reading .rr-placeholder {
+    color: var(--text-3);
+  }
+  @media (forced-colors: active) {
+    .rich-paint {
+      display: none;
+    }
+    .rich-text-box[data-paint] textarea {
+      color: CanvasText;
+      -webkit-text-fill-color: CanvasText;
+    }
+  }
+
+  /* The list item's commands, under the text, named by the item's place in its list. */
+  .rich-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rich-item-label {
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* Where the link the caret is in goes, in words, under the text. */
+  .rich-link-at {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .rich-link-at svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
+  .rich-link-at-to {
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
   /* The note's line is kept for its announcement but takes no room while it is empty. */
   .rich-note:empty {
     margin-top: -6px;
   }
 
-  /* The link row: one contained group under the button that opened it, its destination full width, one line of
-     feedback, and the actions together at the end, Apply last and filled. */
+  /* The link row: one contained group under the text it links, so the words stay where they were, its destination
+     full width, one line of feedback, and the actions together at the end, Apply last and filled. */
   .rich-link {
     display: flex;
     flex-direction: column;

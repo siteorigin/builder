@@ -139,7 +139,7 @@ describe('Inspector list commands', () => {
   it('moves and lists a block that goes on after a line break as one', () => {
     // A line ending in a backslash goes on in the next line: an item with an address in it.
     const a = at('- Studio\\\n12 Harbour La|ne\n- Shop');
-    expect(listState(a)).toEqual({ kind: 'ul', item: true, up: false, down: true });
+    expect(listState(a)).toEqual({ kind: 'ul', item: true, up: false, down: true, index: 0, count: 2 });
     expect(after(a, moveItem(a, 1))).toBe('- Shop\n- Studio\\\n12 Harbour La|ne');
     const p = at('Studio\\\n12 Harbour La|ne');
     const out = applyTextEdit(p.text, toggleList(p, 'ol')!);
@@ -149,7 +149,7 @@ describe('Inspector list commands', () => {
 
   it('reads items with a blank line between them as one list, as the field saves them', () => {
     const a = at('- One|\n\n- Two');
-    expect(listState(a)).toEqual({ kind: 'ul', item: true, up: false, down: true });
+    expect(listState(a)).toEqual({ kind: 'ul', item: true, up: false, down: true, index: 0, count: 2 });
     expect(after(a, moveItem(a, 1))).toBe('- Two\n- One|');
   });
 
@@ -183,8 +183,8 @@ describe('Inspector list commands', () => {
     // Not past the list's ends, and not out of it.
     expect(moveItem(at('Intro\n- F|irst\n- Second'), -1)).toBeNull();
     expect(moveItem(at('- First\n- Se|cond\n\nOutro'), 1)).toBeNull();
-    expect(listState(at('- First\n- Se|cond\n- Third'))).toEqual({ kind: 'ul', item: true, up: true, down: true });
-    expect(listState(at('- Fi|rst\n- Second'))).toEqual({ kind: 'ul', item: true, up: false, down: true });
+    expect(listState(at('- First\n- Se|cond\n- Third'))).toEqual({ kind: 'ul', item: true, up: true, down: true, index: 1, count: 3 });
+    expect(listState(at('- Fi|rst\n- Second'))).toEqual({ kind: 'ul', item: true, up: false, down: true, index: 0, count: 2 });
   });
 });
 

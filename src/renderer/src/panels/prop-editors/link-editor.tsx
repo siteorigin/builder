@@ -1,5 +1,5 @@
 import { useContext, useId, useState, useEffect, useRef, useMemo, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ChevronRight, Search, Check } from 'lucide-react';
+import { Search, Check } from 'lucide-react';
 import type { LinkValue, ProjectState, LinkRel } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { storefrontPath } from '@shared/storefront/routes';
@@ -11,8 +11,8 @@ import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { OPEN_FILE_LABEL } from '../../lib/article-links';
 import { DraftInput, SwitchRow } from '../../components/ui';
-import { LINK_REL_LABELS, LinkRelControls } from '../../components/LinkRelControls';
-import { withRels, canonicalRels } from '@shared/link-rel';
+import { LinkRelDisclosure } from '../../components/LinkRelControls';
+import { withRels } from '@shared/link-rel';
 import { withCount, countable } from '@shared/link-count';
 import { LinkCountControls } from '../../components/LinkCountControls';
 import { sharedPageIds, pageIds } from '@generator/checks';
@@ -840,32 +840,6 @@ export function LinkEditor({
         <LinkCountControls value={v.count} site={state.site} words={words} onChange={(count) => onChange(withCount(v, count))} />
       )}
     </div>
-  );
-}
-
-/**
- * What a link to another site tells search engines, folded under one line that says what is ticked: a setting most
- * links never need, so it stays out of the way until it is wanted, and says so when it is set.
- */
-function LinkRelDisclosure({ value, onChange }: { value: readonly string[] | undefined; onChange: (rel: LinkRel[]) => void }) {
-  const on = canonicalRels(value);
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="insp-link-more" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <ChevronRight aria-hidden="true" className="chev" />
-        <span>Search engines</span>
-        <span className="insp-link-more-state">
-          {on.length
-            ? on
-                .map((r) => LINK_REL_LABELS[r].label.toLowerCase())
-                .join(', ')
-                .replace(/^./, (c) => c.toUpperCase())
-            : 'None'}
-        </span>
-      </summary>
-      <LinkRelControls value={value} onChange={onChange} />
-    </details>
   );
 }
 
