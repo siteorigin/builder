@@ -447,8 +447,8 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     const rows = () => cleanup().locator('.health-row');
     expect(await lists()).toEqual(['To do 2', 'Resolved 0']);
     expect(await card().getAttribute('class')).toContain('warn');
-    // Every address works, and the two things to put right are what the summary counts.
-    await expect.poll(() => page.locator('.health-jumps').textContent()).toMatch(/WordPress migration\s*2/);
+    // Every address works, and the two things to put right are what the overview counts.
+    await expect.poll(() => page.locator('.health-nav').textContent()).toMatch(/WordPress migration\s*2/);
     expect(await rows().nth(0).textContent()).toContain('Lost the shortcodes [contact-form-7], [gallery].');
     expect(await rows().nth(1).textContent()).toContain('5 pictures are missing.');
     expect(await rows().nth(1).locator('.migration-missing li').count()).toBe(3);

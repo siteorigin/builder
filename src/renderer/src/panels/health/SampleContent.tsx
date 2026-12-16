@@ -333,7 +333,7 @@ export function SampleContent({
         : (row?.querySelector<HTMLElement>('.health-actions button') ?? place.querySelector<HTMLElement>('.sample-area-toggle'));
     // An Undo whose item never came back (replaced meanwhile) lands on Sample content's heading.
     if (!target) return void (at.until && document.getElementById(headId)?.focus());
-    const scroller = target.closest<HTMLElement>('.modal-body');
+    const scroller = target.closest<HTMLElement>('.health-body');
     const mark = (at.place ? place : row) ?? target;
     if (at.until && at.top !== undefined && scroller) {
       // Back where it was on screen, as if it had never gone.
@@ -379,7 +379,7 @@ export function SampleContent({
   }, [keys, headId]);
   /** How far down the dialog's scroller `el` is, for an Undo to put what it brings back there again. */
   const offset = (el: Element | null | undefined) => {
-    const scroller = el?.closest('.modal-body');
+    const scroller = el?.closest('.health-body');
     return el && scroller ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top : undefined;
   };
   const keepArea = (a: SampleArea, index: number) => {

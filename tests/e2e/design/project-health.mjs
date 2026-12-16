@@ -436,7 +436,7 @@ await seed((s) => {
   ];
 });
 await openHealth();
-await shot('health-quiet', '.modal .health-jumps', { area: 'modal', themes: BOTH, text: 'Saved copies' });
+await shot('health-quiet', '.modal .health-nav', { area: 'modal', themes: BOTH, text: 'Saved copies' });
 await closeHealth();
 
 // ---- The preview is still starting ----

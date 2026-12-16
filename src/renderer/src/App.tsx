@@ -672,6 +672,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // An Undo belongs to the project its keep was made in.
     sampleKeep: null,
     sampleReview: null,
+    healthResume: null,
     firstSteps: readFirstSteps(local.firstSteps),
     personalize: readPersonalizeRecord(local.personalize),
     conversation: null,

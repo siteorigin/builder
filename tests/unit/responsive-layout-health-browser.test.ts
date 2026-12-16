@@ -361,9 +361,9 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     expect(await receipt.getByRole('button', { name: 'Undo' }).count()).toBe(0);
   });
 
-  it('lists no unused style with the design locked, nor a jump to one', async () => {
+  it('lists no unused style with the design locked, nor a link to one in the overview', async () => {
     await open();
-    const jump = () => page.locator('.health-jumps').getByText('Unused styles');
+    const jump = () => page.locator('.health-nav').getByText('Unused styles');
     await expect.poll(() => jump().count()).toBe(1);
     await page.evaluate(
       'window.__project = { ...window.__project, manifest: { ...window.__project.manifest, editingMode: "content" } }; window.__edit(2)'

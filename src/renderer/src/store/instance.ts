@@ -295,6 +295,7 @@ const live = create<State>((set) => ({
   clearedHours: null,
   healthRuleReceipt: null,
   sampleReview: null,
+  healthResume: null,
   firstSteps: null,
   personalize: null,
   inspectorFocus: null,
