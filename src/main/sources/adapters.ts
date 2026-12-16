@@ -1030,7 +1030,7 @@ function storyblokCount(v: unknown): number | null {
  */
 const storyblok: SourceAdapter = {
   origin: (config, env) => originOf(storyblokBase(config, env)),
-  async items({ config, secrets, transport, env, signal }) {
+  async items({ config, secrets, transport, env, signal, mapping }) {
     const token = slotSecret(config, 'token', secrets);
     if (!token) throw new AdapterError('auth', 'it needs a Content Delivery token to read its stories');
     // When each request started, so the read keeps under Storyblok's rate: a page past the CDN's cache counts against it.
@@ -1054,16 +1054,17 @@ const storyblok: SourceAdapter = {
     const askedFor = new Set<string>();
     const keep = (uuid: string, s: unknown) => {
       const story = storyblokAssets(s);
-      related.set(uuid, { story, size: JSON.stringify(story ?? null).length });
+      related.set(uuid, { story, size: Buffer.byteLength(JSON.stringify(story ?? null)) });
     };
-    // A story named by many records is one object shared by all of them, but a converter is given each record written
-    // out, the story with it every time: the stories put in, counted each time, stop at what a sync's records may be.
+    // A story named by many records is one object shared by all of them, which a mapping reads where it is. A read put
+    // in no mapping (a converter's, or one the assistant inspects) is written out record by record, the story with each
+    // every time: there the stories put in, counted each time, stop at what a sync's records may be.
     let inserted = 0;
     const story = (x: unknown) => {
       const r = typeof x === 'string' ? related.get(x) : undefined;
       if (!r) return x;
       inserted += r.size;
-      if (inserted > MAX_RECORDS_BYTES)
+      if (!mapping && inserted > MAX_RECORDS_BYTES)
         throw new AdapterError('too-large', 'the stories its references name are more than a sync takes: resolve fewer relations');
       return r.story;
     };

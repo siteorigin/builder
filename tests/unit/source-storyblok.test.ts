@@ -543,7 +543,16 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       /stopped before/
     );
     await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: '51' } }), 'invalid', /more stories/);
-    // The last read asks for 21 and is sent 20 (one is not published): a total past the 21 asked is more than it can have.
+    // The last read asks for 21 and is sent 20 (one is not published): a total of 21 says one is missing, and one past
+    // the 21 asked is more than it can have.
+    await failing(
+      (url, found) => {
+        const n = url.searchParams.get('by_uuids')!.split(',').length;
+        return { body: { stories: found, cv: PAGE_CV }, headers: { total: String(n < 50 ? n : found.length) } };
+      },
+      'failed',
+      /stopped before/
+    );
     await failing(
       (url, found) => {
         const n = url.searchParams.get('by_uuids')!.split(',').length;
@@ -590,26 +599,28 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
     expect(!reply.ok && reply.detail).toMatch(/changed while/);
   });
 
-  it('stops when the stories its references name, put in every record that names them, are more than a sync takes', async () => {
-    const big = { ...person('big', 'Big Author'), content: { ...person('big', 'Big Author').content, bio: 'x'.repeat(400_000) } };
+  it('stops a read put in no mapping when the stories its references name, written out in every record, are more than a sync takes', async () => {
+    const big = { ...person('big', 'Big Author'), content: { ...person('big', 'Big Author').content, bio: '\u00e9'.repeat(100_000) } };
+    /** 200 posts on two pages, each naming the one story of 200 KB of UTF-8: past the 32 MiB only together. */
     const api = await storyblok((url) => {
-      const page = Number(url.searchParams.get('page'));
-      const n = page === 1 ? 100 : 1;
-      const from = (page - 1) * 100;
+      const from = (Number(url.searchParams.get('page')) - 1) * 100;
       return {
-        body: { stories: Array.from({ length: n }, (_, i) => post(from + i + 1, ['big'], [])), cv: 1700000000, rels: [big] },
-        headers: { total: '101' }
+        body: { stories: Array.from({ length: 100 }, (_, i) => post(from + i + 1, ['big'], [])), cv: 1700000000, rels: [big] },
+        headers: { total: '200' }
       };
     });
-    const reply = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) });
-    expect(reply).toMatchObject({ ok: false, code: 'too-large' });
-    expect(!reply.ok && reply.detail).toMatch(/resolve fewer relations/);
-    // The same story named by fewer records is read.
-    const few = await storyblok(() => ({
-      body: { stories: [post(1, ['big'], []), post(2, ['big'], [])], cv: 1700000000, rels: [big] },
-      headers: { total: '2' }
-    }));
-    expect(await run(few.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: true });
+    // A converter's read, or one the assistant inspects, writes out each record with the story in it.
+    const inspected = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }), mode: 'inspect' });
+    expect(inspected).toMatchObject({ ok: false, code: 'too-large' });
+    expect(!inspected.ok && inspected.detail).toMatch(/resolve fewer relations/);
+    expect(api.stories().filter((u) => u.searchParams.get('page') === '2')).toHaveLength(1);
+    // A mapping reads the one story where it is, however many records name it.
+    const mapped = await run(api.origin, {
+      config: config({ resolveRelations: 'post.authors' }),
+      mapping: { author: 'content.authors.0.content.name' }
+    });
+    expect(mapped).toMatchObject({ ok: true });
+    expect(mapped.ok && mapped.records.map((r) => r.authors)).toEqual(Array.from({ length: 200 }, () => ['Big Author']));
   });
 
   it('refuses related stories sent as something other than a list of stories', async () => {
@@ -619,7 +630,8 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       { rel_uuids: 'a-1' },
       { rel_uuids: [7] },
       { rel_uuids: [''] },
-      { rels: null }
+      { rels: null },
+      { rel_uuids: null }
     ]) {
       const api = await storyblok(() => ({ body: { stories: [post(1, ['a-1'], [])], cv: 1700000000, ...extra }, headers: { total: '1' } }));
       expect(await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: false, code: 'invalid' });
