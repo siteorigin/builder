@@ -104,6 +104,20 @@ describe('the Help layout check of a packaged app', () => {
     }
   );
 
+  it.each([
+    ['a bare name, which the loader takes for a package', '{"./thread-tasks/help-search.ts":()=>import(`chunks/help-search-Bx1.js`)}'],
+    ['a value the worker cannot call', '{"./thread-tasks/help-search.ts":{load:()=>import(`./chunks/help-search-Bx1.js`)}}'],
+    ['two loaders', '{"./thread-tasks/help-search.ts":()=>import(`./chunks/help-search-Bx1.js`),"./thread-tasks/help-search.ts":()=>0}']
+  ])('fails when the task thread loads Help search through %s', async (_, map) => {
+    const files = appFiles();
+    files.set(ARCHIVE_THREAD_WORKER, `const t=${map};`);
+    expect((await checkPackagedHelp(await pack(files))).problems).toEqual([
+      expect.stringMatching(
+        new RegExp(`^${ARCHIVE_THREAD_WORKER.replace(/[.]/g, '\\.')} loads its help-search task in a way this check can't follow`)
+      )
+    ]);
+  });
+
   it('fails when the task thread has no Help search to load', async () => {
     const files = appFiles();
     files.set(ARCHIVE_THREAD_WORKER, 'const t={"./thread-tasks/handshake.ts":()=>import(`./chunks/handshake-CJ.js`)};');
@@ -112,6 +126,8 @@ describe('the Help layout check of a packaged app', () => {
 
   it.each([
     ['an empty version', JSON.stringify({ version: '' }), 'package.json in the archive has no version'],
+    ['a blank version', JSON.stringify({ version: '  ' }), 'package.json in the archive has no version'],
+    ['null', 'null', 'package.json in the archive has no version'],
     ['no version', JSON.stringify({ name: 'siteorigin-studio' }), 'package.json in the archive has no version'],
     ['JSON that is not', '{', expect.stringMatching(/^package\.json in the archive is not valid JSON/)]
   ])('fails for a package.json with %s, and checks no Help against it', async (_, text, said) => {

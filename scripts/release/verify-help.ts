@@ -122,12 +122,18 @@ function importedSpecifiers(tree: Node): string[] {
   return [...found];
 }
 
-/** The modules the task map in the worker's tree loads `key` from: each `"key": () => import(…)` property. */
-function taskModules(tree: Node, key: string): string[][] {
-  const tasks: string[][] = [];
-  for (const n of nodesIn(tree))
-    if (n.type === 'Property' && constantString(n.key) === key)
-      tasks.push([...nodesIn(n.value)].filter((m) => m.type === 'ImportExpression').map((m) => constantString(m.source) ?? '(computed)'));
+/**
+ * The modules the task map in the worker's tree loads `key` from: for each `"key": () => import(…)` property, what its
+ * loader imports, or null when its value is no function the worker can call.
+ */
+function taskModules(tree: Node, key: string): Array<string[] | null> {
+  const tasks: Array<string[] | null> = [];
+  for (const n of nodesIn(tree)) {
+    if (n.type !== 'Property' || constantString(n.key) !== key) continue;
+    const value = n.value as AnyNode;
+    if (value.type !== 'ArrowFunctionExpression' && value.type !== 'FunctionExpression') tasks.push(null);
+    else tasks.push([...nodesIn(value)].filter((m) => m.type === 'ImportExpression').map((m) => constantString(m.source) ?? '(computed)'));
+  }
   return tasks;
 }
 
@@ -179,7 +185,8 @@ export async function checkPackagedHelp(
     let version: unknown;
     let parsed = true;
     try {
-      version = (JSON.parse(pkg.toString('utf8')) as { version?: unknown }).version;
+      const json: unknown = JSON.parse(pkg.toString('utf8'));
+      version = json && typeof json === 'object' ? (json as { version?: unknown }).version : undefined;
     } catch (err) {
       parsed = false;
       problem(`package.json in the archive is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
@@ -236,11 +243,15 @@ export async function checkPackagedHelp(
 
   // The task thread, the chunk its task map loads `help-search` from, and every chunk that one imports, all packed.
   const worker = read(ARCHIVE_THREAD_WORKER);
-  let tasks: string[][] = [];
+  /** The one module the worker loads Help's search from, inside the app; null when there isn't exactly that. */
+  let taskModule: string | null = null;
   if (worker)
     try {
-      tasks = taskModules(parseModule(worker.toString('utf8')), HELP_SEARCH_TASK_KEY);
-      if (tasks.length !== 1 || tasks[0].length !== 1)
+      const tasks = taskModules(parseModule(worker.toString('utf8')), HELP_SEARCH_TASK_KEY);
+      const only = tasks.length === 1 && tasks[0]?.length === 1 ? tasks[0][0] : null;
+      // A bare name is a package to the module loader, never a file beside the worker.
+      if (only && /^\.{1,2}\//.test(only)) taskModule = only;
+      else
         problem(
           tasks.length
             ? `${ARCHIVE_THREAD_WORKER} loads its help-search task in a way this check can't follow: ${JSON.stringify(tasks)}`
@@ -249,8 +260,8 @@ export async function checkPackagedHelp(
     } catch (err) {
       problem(`${ARCHIVE_THREAD_WORKER} can't be parsed (${err instanceof Error ? err.message : String(err)})`);
     }
-  if (tasks.length === 1 && tasks[0].length === 1) {
-    const queue = [posix.join(posix.dirname(ARCHIVE_THREAD_WORKER), tasks[0][0])];
+  if (taskModule) {
+    const queue = [posix.join(posix.dirname(ARCHIVE_THREAD_WORKER), taskModule)];
     const seen = new Set<string>();
     while (queue.length) {
       const chunk = queue.shift()!;
