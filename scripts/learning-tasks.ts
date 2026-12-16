@@ -20,7 +20,7 @@ import type { Charge } from './learning/usage';
 
 register({ tsconfig: join(REPO_ROOT, 'tsconfig.node.json') });
 const { archiveFolder, archiveWriterFiles, trainingStorage, inTrainingFolder } = await import('./learning/archive.ts');
-const { folderInput, folderEvidence } = await import('./learning/page-folder.ts');
+const { writerFolder, folderEvidence } = await import('./learning/page-folder.ts');
 const { refusedTeachingRequest, teachingStop } = await import('@shared/teacher-limits');
 const { localKeyProblem } = await import('@shared/local');
 const { DEFAULT_TEACHER_MODE, readTeacherEndpoint } = await import('@shared/teacher-endpoints');
@@ -78,12 +78,10 @@ if (!Object.hasOwn(FIXTURE_BRIEFS, opts.fixture)) throw new Error(`--fixture is 
 if (!/^[A-Za-z0-9_-]{1,40}$/.test(opts.name)) throw new Error('--name is letters, digits, - and _ (at most 40).');
 
 const storage = await trainingStorage(REPO_ROOT);
-if (names.includes('folder-page') ? names.length !== 1 || !opts['page-folder'] : opts['page-folder'] !== undefined)
-  throw new Error('Use --page-folder <staged name> together with --situations folder-page alone.');
-const materials = opts['page-folder'] ? await folderInput(storage.work, opts['page-folder']) : undefined;
+const materials = await writerFolder(storage.work, names, opts['page-folder']);
 if (materials)
   console.log(
-    `Page folder ${materials.name}, ${materials.sha256}. The writer sees up to 4,000 characters per Markdown file and ${materials.pictures.length} picture name(s).`
+    `Folder ${materials.name}, ${materials.sha256}. The writer sees up to 4,000 characters from each of ${materials.files.length} Markdown file(s) and ${materials.pictures.length} picture name(s).`
   );
 const trainingRoot = storage.archive;
 const dir = join(storage.work, 'teacher-tasks');
@@ -156,7 +154,7 @@ async function ask(
             role: 'user',
             content:
               writerPrompt(situation, opts.fixture, want, avoid, opts.topic, languages) +
-              (materials ? '\n' + folderEvidence(materials) : '')
+              (materials ? '\n' + folderEvidence(materials, situation) : '')
           }
         ],
         max_tokens: WRITER_LIMIT

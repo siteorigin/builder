@@ -11,6 +11,7 @@ import type { RerunRequest } from '@agent/learning-export';
 import { redactRecording } from '@agent/types';
 import { isWelcomeTask, isBaseReply, isProjectTask } from '@shared/welcome-tasks';
 import { RECENT_WORKSPACES, isRecentWorkspace } from './recent-projects';
+import { isFolderSituation } from './situations';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
 import { TEACHER_TARGETS, isTeacherTarget, type TeacherTarget } from '@shared/ai-students';
 import { sha256Hex } from '@shared/sha256';
@@ -43,7 +44,7 @@ export interface BatchTask {
   mode: TeacherMode;
   target: TeacherTarget;
   fixture: BatchFixture;
-  /** The exact Markdown and images prepared for a page from a folder. Never an absolute path. */
+  /** The exact Markdown and images prepared for a page or site from a folder. Never an absolute path. */
   pageFolder?: { name: string; sha256: string };
   /** Sent in Ask mode, which changes nothing. */
   ask: boolean;
@@ -60,13 +61,15 @@ export interface BatchTask {
 /**
  * Untouched starters already open at Whole site. Preparing the grid, locks or menu is a prior
  * edit, which opens the composer on Home alone. The new component and the new page with its
- * header link need Whole site up front. Edits around the Home locks stay on that page.
+ * header link need Whole site up front, as do new pages from a folder. Edits around the Home locks stay on that page.
  * No question or permission prompt during a run is answered here.
  */
 export function chooseSiteScope(t: Pick<BatchTask, 'fixture' | 'ask' | 'situation'>): boolean {
   return (
     !t.ask &&
-    ((t.fixture === 'custom-v1' && t.situation === 'reusable-component') || (t.fixture === 'menu-v1' && t.situation === 'menu-edit'))
+    (isFolderSituation(t.situation) ||
+      (t.fixture === 'custom-v1' && t.situation === 'reusable-component') ||
+      (t.fixture === 'menu-v1' && t.situation === 'menu-edit'))
   );
 }
 
@@ -191,10 +194,12 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
       return { error: `${named}'s situation is a name of letters, digits, - and _.` };
     const folder = t.pageFolder as { name?: unknown; sha256?: unknown } | undefined;
     let pageFolder: BatchTask['pageFolder'];
-    if (t.situation === 'folder-page' || folder !== undefined) {
+    if (t.situation === 'folder-site' && fixture !== 'blank-v1') return { error: `${named} needs blank-v1 for a site from a folder.` };
+    if (isFolderSituation(t.situation) || folder !== undefined) {
       if (
-        t.situation !== 'folder-page' ||
+        !isFolderSituation(t.situation) ||
         t.ask ||
+        answers.length ||
         target !== 'siteorigin' ||
         isWelcomeFixture(fixture) ||
         !folder ||
@@ -204,7 +209,7 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
         !/^[a-f0-9]{64}$/.test(folder.sha256) ||
         Object.keys(folder).length !== 2
       )
-        return { error: `${named} needs an editor folder-page task with a staged name and SHA-256.` };
+        return { error: `${named} needs a folder-page or folder-site edit with a staged name, SHA-256 and no answers.` };
       pageFolder = { name: folder.name, sha256: folder.sha256 };
     }
     tasks.push({
@@ -418,7 +423,11 @@ export function pendingTasks<T extends BatchTask>(
       throw new Error(`Goal ${t.id} has different page materials in this collection.`);
     if (k && (k.fixture !== t.fixture || k.ask !== t.ask || JSON.stringify(k.answers) !== JSON.stringify(t.answers)))
       throw new Error(`Goal ${t.id} has a different fixture, Ask mode or answers in this collection.`);
-    if (k && (isWelcomeFixture(k.fixture) || isBaseReply(k.situation) || isBaseReply(t.situation)) && k.situation !== t.situation)
+    if (
+      k &&
+      (k.pageFolder || isWelcomeFixture(k.fixture) || isBaseReply(k.situation) || isBaseReply(t.situation)) &&
+      k.situation !== t.situation
+    )
       throw new Error(`Goal ${t.id} has a different training situation in this collection.`);
     const repeat = alreadyAttempted(t, known, runs);
     if (repeat && resume) continue;

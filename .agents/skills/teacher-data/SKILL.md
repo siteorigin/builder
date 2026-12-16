@@ -47,6 +47,7 @@ The writer generates `count` author requests per situation for the fixture, into
 | Situation            | Work                                                      | Default mode | Should consult at |
 | -------------------- | --------------------------------------------------------- | ------------ | ----------------- |
 | `folder-page`        | A page from staged Markdown and any supplied pictures     | `fast`       | `low` and `high`  |
+| `folder-site`        | A connected site from a dropped folder on `blank-v1`       | `fast`       | `low` and `high`  |
 | `design-page`        | A new or redesigned page, its composition left open       | `fast`       | `low` and `high`  |
 | `restyle-site`       | A new look for the whole site                             | `fast`       | `low` and `high`  |
 | `redesign-section`   | One section redesigned toward a described feeling         | `fast`       | `high` only       |
@@ -123,6 +124,7 @@ When archiving a collection, give `learning:tasks` the same `--archive <label>` 
 ### Supplied page folders and scope tests
 
 - Stage public, approved page materials under the active training scratch directory in `teacher-folders/<name>/`. Never browse personal files. Ask the writer for `--situations folder-page --page-folder <name>` on its own. The writer reads the Markdown and local picture names. Use the task by reference. Keep its bundle and digest intact. The batch archives the files for exact retries.
+- For a whole website, use `--fixture blank-v1 --situations folder-site --page-folder <name>` with two or more top-level Markdown files, one per page. The driver drops the directory onto the message box. Confirm page content, routes, navigation, assets and any requested forms in the saved project. Check for skipped pages and false claims of working integrations. Keep exports and backups out of chat. Exercise their Import handoff with the scripted headless test.
 - For civic topics, use `--topic civics` with the supported situations in [Learning mode](../../../docs/learning-mode.md#page-folders-and-scope-tests). Include both off-topic questions and genuine site work about the same topics. Inspect refusals for an unsolicited answer or political position. The judge owns every verdict.
 - Use the separate `studio-theme-data` skill for offline theme authoring. Its source reconstructions never enter a live batch as customer requests or teacher responses.
 

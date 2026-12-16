@@ -106,6 +106,9 @@ describe('the IPC contract', () => {
   });
 
   it('passes well-formed arguments through as they were sent', () => {
+    expect(checkIpcArgs('ai:choosePageFolder', [])).toEqual([]);
+    expect(checkIpcArgs('ai:choosePageFolder', ['/chosen/brief'])).toEqual(['/chosen/brief']);
+    expect(() => checkIpcArgs('ai:choosePageFolder', [{ path: '/other' }])).toThrow(IpcPayloadError);
     const batch = { operations: [{ type: 'site.update', name: 'Harbour' }], label: 'Rename' };
     const opts = { opening: 'w1', steps: ['a'] };
     const checked = checkIpcArgs('project:apply', [batch, opts]);

@@ -45,19 +45,35 @@ const tasks = (json: unknown) => {
 const KEYS = { OPENAI_API_KEY: 'astra-test-key', FIREWORKS_API_KEY: 'fw-test-key', DEEPSEEK_API_KEY: 'ds-test-key' };
 
 describe('a batch task file (scripts/learning/batch.ts)', () => {
-  it('pins a page request to its source folder across writer, retries and resume', () => {
+  it.each(['folder-page', 'folder-site'])('pins %s to its source folder across writer, retries and resume', (situation) => {
     const pageFolder = { name: 'room', sha256: 'a'.repeat(64) };
-    const source = { id: 'rooms', text: 'Build my page from the folder.', situation: 'folder-page', mode: 'fast', pageFolder };
+    const fixture = situation === 'folder-site' ? 'blank-v1' : 'business-v1';
+    const source = { id: 'rooms', text: 'Build my page from the folder.', situation, fixture, mode: 'fast', pageFolder };
     const [t] = tasks(pickWritten({ writer: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS }, tasks: [source] }, ['rooms'], {}));
     expect(t.pageFolder).toEqual(pageFolder);
     for (const bad of [undefined, { ...pageFolder, name: '../room' }, { ...pageFolder, sha256: 'x' }, { ...pageFolder, path: 'extra' }])
       expect(parseBatchTasks([{ ...source, pageFolder: bad }])).toHaveProperty('error');
     expect(parseBatchTasks([{ ...source, ask: true }])).toHaveProperty('error');
     expect(parseBatchTasks([{ ...source, situation: 'simple-edit' }])).toHaveProperty('error');
+    expect(chooseSiteScope(t)).toBe(true);
+    expect(chooseSiteScope({ ...t, ask: true })).toBe(false);
+    expect(() =>
+      pendingTasks([{ ...t, situation: situation === 'folder-site' ? 'folder-page' : 'folder-site', frontier: 'low' }], [t], [], false)
+    ).toThrow(/situation/);
+    if (situation === 'folder-site') {
+      for (const fixture of [undefined, 'business-v1', 'journal-v1'])
+        expect(parseBatchTasks([{ ...source, fixture }])).toHaveProperty('error');
+      expect(parseBatchTasks([{ ...source, answers: ['ignored'] }])).toHaveProperty('error');
+      const [paid] = tasks(
+        pickWritten({ writer: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS }, tasks: [source] }, ['rooms'], { frontier: 'high' })
+      );
+      expect(paid).toMatchObject({ text: source.text, situation, fixture, pageFolder, frontier: 'high' });
+    }
     expect(() => pendingTasks([{ ...t, pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } }], [t], [], true)).toThrow(/materials/);
     const runs: BatchRun[] = [{ task: 'rooms', runId: 'r', conversationId: 'c', status: 'completed', steps: 1, questions: [], seconds: 1 }];
     const [retry] = retryQueue([t], runs, [{ runId: 'r', conversationId: 'c', request: t.text, hint: 'Check every picture.' }]).tasks;
     expect(retry.pageFolder).toEqual(pageFolder);
+    expect(retry.situation).toBe(situation);
     const other = { ...t, id: 'other', pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } };
     const second = { ...runs[0], task: 'other', runId: 'r2' };
     expect(batchCoverage([t, other], [...runs, second], []).total.requests).toBe(2);
@@ -65,6 +81,27 @@ describe('a batch task file (scripts/learning/batch.ts)', () => {
     expect(pendingTasks([{ ...t, id: 'different', pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } }], [t], runs, true)).toHaveLength(
       1
     );
+  });
+  it('asks the writer for a short whole-site brief based on a real folder on the blank fixture', () => {
+    expect(SITUATIONS['folder-site']).toMatchObject({ mode: 'fast', consultsAt: 'low' });
+    expect(writerFixtureProblem('folder-site', 'blank-v1')).toBeNull();
+    for (const name of ['business-v1', 'welcome', 'media-v1']) expect(writerFixtureProblem('folder-site', name)).toContain('blank-v1');
+    const prompt = writerPrompt('folder-site', 'blank-v1', 2);
+    expect(prompt).toMatch(/multi-page|multiple pages/i);
+    expect(prompt).toMatch(/navigation/i);
+    expect(prompt).toMatch(/short/i);
+    expect(prompt).toMatch(/attached.*folder/i);
+    expect(prompt).toContain('one short sentence');
+    expect(prompt).toContain('Keep these limits out of the owner');
+    expect(prompt).toContain('without publishing');
+    expect(prompt).toContain('everyday language');
+    expect(prompt).toContain('leave navigation implicit');
+    const varied = writerPrompt('folder-site', 'blank-v1', 1, ['Earlier phrasing']);
+    expect(varied).toContain('Earlier phrasing');
+    expect(varied).toContain('Avoid reusing their openings or phrases');
+    expect(prompt).not.toMatch(/no .*supplied images|never assume .*uploaded materials|vary the part of the site/i);
+    expect(writerSystem('folder-site')).toMatch(/folder/i);
+    expect(writerPrompt('folder-page', 'blank-v1', 1)).toContain('one polished standalone page');
   });
   it('picks several written requests in order and keeps the request, situation and Ask mode from the file', () => {
     const written = {

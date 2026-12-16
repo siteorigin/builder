@@ -189,10 +189,18 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       'Check the saved result after the last change. Report only the pages, widths and properties actually verified. Distinguish warnings from errors. Give the scope and omitted counts. Call warnings pre-existing only with matching evidence from before and after the change.'
     );
     if (has('read_project')) checks.push('Use read_project with no arguments for the basic inventory.');
-    if (has('read_attached_file') && has('upsert_page_with_sections'))
+    if (has('read_attached_file') && has('upsert_page_with_sections')) {
       checks.push(
-        'For a page from a folder, read the supplied Markdown and match each relative picture name to its assetId in Page pictures.json, even if the library calls it something else. Check the existing routes first. A link to a missing page does not ask you to create that page or change navigation. Ask about an essential missing destination. After the final edit, check the page at each width you plan to report. Name only the widths you checked on that revision.'
+        'For attached Markdown, continue with read_attached_file from nextOffset until you have the relevant text. Match each relative picture name to its assetId in Page pictures.json, even if the library calls it something else.',
+        'Check existing routes first. For a whole site, map filenames to routes. Start with one route other pages need. Read only the component fields needed for this page, build it and check the result before moving on. Connect pages through navigation once the destinations exist. For a single page, a link alone does not authorize creating another page or changing navigation. Ask about essential gaps.',
+        'Keep form delivery unchanged unless the author requests a service. For a new form leave the provider and endpoint unset and mention any setup still needed. Check navigation, pictures and links. Measure the final result after metadata edits. Name only the widths you checked on that revision.'
       );
+      if (has('update_site_brand') || has('request_tools'))
+        checks.push(
+          'For a new whole site, replace starter branding only if the supplied name is unambiguous. Check site settings, header, footer and copyright. Ask if the name is missing. Preserve existing branding for a page request.',
+          'Verify the rendered result before describing it. Check actual button styles, layout and reading order at the relevant widths. Avoid claiming a proposed design was implemented without evidence.'
+        );
+    }
     if (has('search_site_content') && has('replace_site_text'))
       checks.push(
         'Before a replacement, check the matches and any exceptions the author named. Search again after the change. Account for skipped fields and check destinations separately.'

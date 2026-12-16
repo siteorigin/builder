@@ -2,8 +2,14 @@
  * The conversation only ever sees basenames, relative picture names and project asset IDs. */
 export interface PageFolder {
   files: Array<{ name: string; text: string }>;
+  /** The individual originals for signing a training fixture, only when grouped. Kept out of IPC. */
+  sources?: PageFolder['files'];
   pictures: Array<{ name: string; path: string }>;
 }
+
+export type PageFolderChoice = PageFolder | { error: string; importer?: 'wordpress' | 'website' };
+/** Candidate names only. Import checks the contents before offering a particular route. */
+export const isSiteExport = (name: string) => /\.(?:xml|wxr|zip|wpress|daf|sql(?:\.gz)?)$/i.test(name);
 
 export const MAX_CHAT_IMAGES = 4;
 export const MAX_PAGE_PICTURES = 64;

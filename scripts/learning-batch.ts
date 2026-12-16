@@ -42,8 +42,8 @@ import type { BatchRun, CollectionManifest, PlannedTask } from './learning/batch
 // The driver loads with plain Node first: Playwright serializes its page functions, which can't use tsx's helpers.
 register({ tsconfig: join(REPO_ROOT, 'tsconfig.node.json') });
 const { archiveFolder, archiveCollection, trainingStorage, inTrainingFolder } = await import('./learning/archive.ts');
-const { folderInput, plannedFolder, stagePageFolder, expectedChips } = await import('./learning/page-folder.ts');
-const { waitForPageFolder } = await import('../tests/driver/page-folder.ts');
+const { folderInput, plannedFolder, stagePageFolder, expectedChips, requireSitePages } = await import('./learning/page-folder.ts');
+const { dropPageFolder, waitForPageFolder } = await import('../tests/driver/page-folder.ts');
 const { driveQueue, freeSpaceLimit, pauseForSpace, workerCount } = await import('./learning/workers.ts');
 const { batchGuardDir, batchTeacherLimits } = await import('../src/main/teacher-batch.ts');
 const { isTeachingStop } = await import('@shared/teacher-limits');
@@ -244,14 +244,15 @@ async function validatedPlan(before: BatchRun[], goals: PlannedTask[]) {
 }
 const planned = await validatedPlan(earlier, known);
 const materialFolders = new Map<string, Awaited<ReturnType<typeof folderInput>>>();
-for (const { pageFolder } of planned) {
+for (const { pageFolder, situation } of planned) {
   if (!pageFolder) continue;
   const staged = materialFolders.get(pageFolder.name);
   if (staged && staged.sha256 !== pageFolder.sha256) throw new Error('A page folder name must identify a single set of files.');
+  const page = staged ?? (await plannedFolder(storage.work, appendTo?.dir, pageFolder));
+  if (situation === 'folder-site') requireSitePages(page);
   if (staged) continue;
-  const page = await plannedFolder(storage.work, appendTo?.dir, pageFolder);
   materialFolders.set(page.name, page);
-  console.log(`Page folder ${page.name}, ${page.sha256}. ${page.files.length} Markdown file(s) and ${page.pictures.length} picture(s).`);
+  console.log(`Folder ${page.name}, ${page.sha256}. ${page.files.length} Markdown file(s) and ${page.pictures.length} picture(s).`);
 }
 const toolContract = toolContractDigest();
 const earlierContracts = earlier.filter((r) => r.toolContract && r.toolContract !== toolContract);
@@ -478,21 +479,23 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
       if (!session.paths || !session.page) throw new Error('No project window for page materials.');
       const input = materialFolders.get(task.pageFolder.name)!;
       const folder = await stagePageFolder(input, session.paths.imports);
-      await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [folder] }] });
-      await click('button', 'Attach files');
-      await click('menuitem', 'Page folder…', false);
+      if (task.situation === 'folder-site') await dropPageFolder(session.page, folder);
+      else {
+        await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [folder] }] });
+        await click('button', 'Attach files');
+        await click('menuitem', 'Page folder…', false);
+      }
       // The folder action installs all chips together, after the verified import.
       await waitForPageFolder(session.page, expectedChips(input));
     }
     if (task.ask) {
       await click('button', 'What your next message does: Edit');
       await click('menuitemradio', 'Ask', false);
-    } else if (
-      chooseSiteScope(task) ||
-      (task.pageFolder && !(await session.page!.getByRole('button', { name: /^What the AI may change: Whole site/ }).count()))
-    ) {
-      await click('button', 'What the AI may change', false);
-      await click('menuitemradio', 'Whole site, from Home');
+    } else if (chooseSiteScope(task)) {
+      if (!task.pageFolder || !(await session.page!.getByRole('button', { name: /^What the AI may change: Whole site/ }).count())) {
+        await click('button', 'What the AI may change', false);
+        await click('menuitemradio', 'Whole site, from Home');
+      }
       await locate('button', 'What the AI may change: Whole site, from Home');
     }
     await call('ui.fill', { target: await locate('textbox', 'Message'), text: task.text });

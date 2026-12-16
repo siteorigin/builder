@@ -166,8 +166,8 @@ export type BuilderAiApi = {
    * other one can't be. Null when nothing was chosen.
    */
   chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
-  /** A page's Markdown and pictures. The chooser is the only source of the folder path. */
-  choosePageFolder(): Promise<import('../../page-folder').PageFolder | { error: string } | null>;
+  /** The author drops a folder in Chat or chooses one in the native dialog. */
+  choosePageFolder(dropped?: File): Promise<import('../../page-folder').PageFolderChoice | null>;
   /**
    * Capture a region of the editor window for an AI message (#4538): the picture is taken as the window shows it now,
    * kept in the project's private chat folder under a new ID, and described by what the editor says it shows.

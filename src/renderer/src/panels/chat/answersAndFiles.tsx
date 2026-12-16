@@ -107,7 +107,7 @@ export function answersAndFiles(chat: {
         {
           label: 'Page folder…',
           icon: <FolderOpen />,
-          description: 'Attach Markdown and add the folder’s pictures to Assets',
+          description: 'Attach Markdown for a page or site and add pictures to Assets',
           onSelect: () => chooseCopy(true)
         },
         ...(attachable.length

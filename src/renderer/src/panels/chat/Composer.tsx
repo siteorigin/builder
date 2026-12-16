@@ -1,6 +1,8 @@
 import { ChevronDown, Clock, MessageCircleQuestionMark, Pencil, Shuffle } from 'lucide-react';
 import { api, getState, setState, toast } from '../../store';
 import { importAnswerImage, importIntoChat, isFileDrag } from '../../lib/chat-drop';
+import { choosePageFolderIntoChat } from '../../lib/chat-page-folder';
+import { isSiteExport } from '@shared/page-folder';
 import { providerLabel } from '@shared/turn-model';
 import { queueKeyLabel } from '../../lib/shortcut-keys';
 import { Tooltip } from '../../components/Tooltip';
@@ -139,20 +141,32 @@ export function Composer(chat: {
               : 'Answer the question first. Files can go with your next message.',
             'info'
           );
+        const droppedFiles = [...e.dataTransfer.files];
+        const directory = [...e.dataTransfer.items].some((item) => item.webkitGetAsEntry?.()?.isDirectory);
+        const folderOrExport = directory || (droppedFiles.length === 1 && isSiteExport(droppedFiles[0].name));
+        if (folderOrExport && asking) return void toast('Answer the question first. Files can go with your next message.', 'info');
         // While a question waits, one image file dropped here answers it (#1968).
         if (asking) {
-          const dropped = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+          const dropped = droppedFiles.map((f) => api.pathForFile(f)).filter(Boolean);
           return void (dropped.length && answerWithNewImage(asking, (target, still) => importAnswerImage(dropped, target, still)));
         }
-        // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
-        const { texts, others } = splitDrop([...e.dataTransfer.files]);
-        const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
         // The composer is focused for what was added only while it shows their message, and nothing else has focus.
         const refocus = (added: number, to: string | null) =>
           added &&
           to === getState().conversation?.id &&
           (document.activeElement === document.body || document.activeElement === taRef.current) &&
           focusComposer();
+        if (folderOrExport) {
+          if (droppedFiles.length !== 1) return void toast('Drop one folder at a time, on its own.', 'info');
+          setDroppingCount((n) => n + 1);
+          void choosePageFolderIntoChat(conversation.id, droppedFiles[0])
+            .then(({ added, to }) => refocus(added, to))
+            .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+          return;
+        }
+        // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
+        const { texts, others } = splitDrop(droppedFiles);
+        const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
         if (texts.length) {
           setDroppingCount((n) => n + 1);
           void attachTextFilesToChat(() => readDroppedTextFiles(texts), conversation.id)

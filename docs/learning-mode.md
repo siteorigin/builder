@@ -349,8 +349,9 @@ to measure a public collection route. A draft entry has no public route to measu
 `SITEORIGIN_TEACHER_NOTE` gives the teacher a note at launch, added to its system message and never to the student's,
 so it is never in the training data: the hint the judge gives when it sends a run back to be tried again (below). The
 note goes with every chat of the launch, so give each rerun a launch (or driver session) of its own.
-A paid attempt can retry two responses cut off at the generation limit. A third cutoff ends the attempt
-even if the model completed reads in between. Each generation still counts toward spend.
+Outside guided editor batches, the editor can retry two responses cut off before a tool call.
+A third such cutoff ends the attempt even if the model completed reads in between. Each generation
+still counts toward spend.
 
 ### Private model reasoning
 
@@ -492,14 +493,21 @@ export only after the new one is complete. Use `judged/` for training.
 
 ### Page folders and scope tests
 
-In the editor, choose **Attach files → Page folder**. Put one page's Markdown (`.md` or `.markdown`) at the top level. Put up to 64 supported pictures there or one level down in `images`, `photos`, `pictures` or `media`. Studio ignores hidden files and symbolic links. It never follows links in the Markdown to fetch additional files. It imports the pictures into Assets. Check the attachments before sending. Up to four pictures can have individual attachments. With more pictures the filename index ties the files to their imported asset IDs. The index consumes one text attachment. Normal message limits apply.
+In the editor, drag a folder onto the chat message box or choose **Attach files → Page folder**. For a whole site, set the edit target to **Whole site**. Put one Markdown file (`.md` or `.markdown`) per page at the top level. Name the files in reading order, for example `01-home.md` and `02-visit.md`. Put up to 64 supported pictures there or one level down in `images`, `photos`, `pictures` or `media`. Studio ignores hidden files and symbolic links. It never follows links in the Markdown to fetch additional files. Studio imports pictures into Assets and attaches the copy to the draft. Check the attachments before sending.
 
-For a recording, stage only material approved for the training provider under the training root's `.tmp/teacher-folders/<name>`. Use a short lowercase name containing letters, digits, underscores or hyphens. The writer gets the copy and filenames. The driver uses the editor's chooser and verifies the attachments. A SHA-256 digest binds the task to its exact input files. The collection holds its own copy in `teacher-folders`. A changed input needs a new task.
+Up to four pictures can have individual attachments. The visible `Page pictures.json` index maps every relative picture name to its project asset ID, including larger galleries. That index uses one of four text slots. If the remaining slots cannot hold all the Markdown files individually, Studio groups whole files in filename order under headings in `Site pages.md` and additional numbered attachments. Each attachment must fit in 64 KiB and together they must fit in 128 KiB, including headings and the index. Oversized content is refused as a unit. The agent can read attached files in parts. It has no access to browse the original drive.
+
+If Studio recognizes a WordPress export or backup dropped directly or at the top of the folder, it offers **File › Import…** with the WordPress instructions open. The author chooses the source in Import and reviews it. Nothing in the folder is attached or sent to the model. The same handoff is available for recognized static websites.
+
+For a recording, stage only material approved for the training provider under the training root's `.tmp/teacher-folders/<name>`. Use a short lowercase name containing letters, digits, underscores or hyphens. The writer gets the copy and filenames. For `folder-page`, the driver uses the editor's chooser. For `folder-site`, it drops the folder on the message box on `blank-v1`, with at least two Markdown files. Both paths check the visible attachments and drive Studio's normal picture review. A SHA-256 digest binds the task to the original filenames and bytes before grouping. The collection holds its own copy in `teacher-folders`. A changed input needs a new task.
+
+The writer asks for a short, everyday request. The private editor guide covers reading longer attachments, matching pictures by filename and working one route at a time. A single-page request may reference other pages without asking to create them. In a site request, create the linked destinations before connecting the navigation. Verify the site name in settings and shared sections against the supplied copy. Keep delivery settings unchanged unless the author requests a form service. Check the saved pages again after the final edit, including any design claims in the completion message.
 
 These commands print plans. Inspect each plan before repeating with `--live`, then drive each resulting task by reference.
 
 ```sh
 npm run learning:tasks -- --situations folder-page --page-folder trail-notes --fixture blank-v1 --count 1 --name folder
+npm run learning:tasks -- --situations folder-site --page-folder craft-studio --fixture blank-v1 --count 1 --name site
 npm run learning:tasks -- --situations base-off-topic,base-off-topic-ask,website-content,studio-help --topic civics --fixture business-v1 --count 1 --name civic-editor
 npm run learning:tasks -- --situations welcome-off-topic,theme-mixed --topic civics --fixture welcome --count 1 --name civic-welcome
 ```

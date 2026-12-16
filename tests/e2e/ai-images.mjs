@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { answerChoosers, copiesMade, createProject, eventually, launch, scratch, step } from './harness.mjs';
 import { MockOpenAIServer, envelopeReply } from '../unit/mock-openai-server.ts';
-import { waitForPageFolder } from '../driver/page-folder.ts';
+import { dropPageFolder, waitForPageFolder } from '../driver/page-folder.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('ai-images');
 const server = await new MockOpenAIServer().start();
@@ -276,6 +276,53 @@ try {
     ...Array.from({ length: 5 }, (_, i) => ({ name: `images/view-${i}.jpg`, assetId: i % 2 ? second : first }))
   ]);
   assert.ok(!JSON.stringify(gallery).includes(WORK));
+  step('drop the folder on the message box to attach a whole site and preserve every page boundary');
+  const pages = ['01-home', '02-menu', '03-about', '04-find-us', '05-enquire', '06-terms'];
+  const site = join(WORK, 'site');
+  mkdirSync(join(site, 'photos'), { recursive: true });
+  for (const name of pages) writeFileSync(join(site, name + '.md'), '# Copy for ' + name);
+  writeFileSync(join(site, '.private.md'), 'Unrelated content');
+  copyFileSync(photos[0], join(site, 'photos', 'shop.jpg'));
+  copyFileSync(photos[1], join(site, 'photos', 'rooms.jpg'));
+  const siteAt = posts().length;
+  await message().fill('Read this site brief.');
+  await dropPageFolder(win, site);
+  await waitForPageFolder(win, ['Site pages.md', 'Page pictures.json']);
+  assert.equal(await message().inputValue(), 'Read this site brief.');
+  assert.equal(posts().length, siteAt);
+  server.script(envelopeReply('finish', { message: 'Received the whole site.' }));
+  await message().press('Enter');
+  await log().getByText('Received the whole site.', { exact: false }).first().waitFor();
+  const context = editorContext(posts()[siteAt]);
+  assert.deepEqual(
+    context.attachedFiles.files.map((f) => f.name),
+    ['Site pages.md', 'Page pictures.json']
+  );
+  assert.equal(context.attachedFiles.files[0].text, pages.map((name) => '# ' + name + '.md\n\n# Copy for ' + name).join('\n\n---\n\n'));
+  assert.deepEqual(JSON.parse(context.attachedFiles.files[1].text), [
+    { name: 'photos/rooms.jpg', assetId: second },
+    { name: 'photos/shop.jpg', assetId: first }
+  ]);
+  assert.ok(!JSON.stringify(context).includes(WORK));
+  step('offer WordPress Import for a dropped export without sending the file, its README or photos to the model');
+  const wpAt = posts().length;
+  const wxr = join(site, 'export.xml');
+  writeFileSync(wxr, '<?xml version="1.0"?><rss><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>');
+  for (const path of [site, wxr]) {
+    await dropPageFolder(win, path);
+    const notice = win.locator('.toast').filter({ hasText: 'WordPress export or backup' });
+    await notice.getByRole('button', { name: 'Open Import…' }).click({ timeout: 10000 });
+    const modal = win.getByRole('dialog', { name: 'Import', exact: true });
+    await modal
+      .getByTestId('import-routes')
+      .getByRole('button', { name: /WordPress/, expanded: true })
+      .waitFor({ timeout: 10000 });
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await modal.waitFor({ state: 'hidden' });
+    assert.equal(await win.locator('.composer .text-file-chip').count(), 0);
+    assert.equal(await composerImages().count(), 0);
+    assert.equal(posts().length, wpAt);
+  }
   step('the batch driver completes the normal photo review and refuses an incomplete folder before sending');
   const large = join(WORK, 'large-page');
   mkdirSync(large);

@@ -10,7 +10,7 @@ import { assetArrived, reviewImport } from './import-review';
  * and imported IDs, using the same size, draft and history rules as any other text file.
  * The original Markdown is unchanged. No folder access or local paths go to the model.
  */
-export async function choosePageFolderIntoChat(conversationId: string): Promise<{ added: number; to: string | null }> {
+export async function choosePageFolderIntoChat(conversationId: string, dropped?: File): Promise<{ added: number; to: string | null }> {
   const opening = getState().snapshot?.workspaceKey;
   const none = { added: 0, to: null };
   return forDraft(conversationId, async (target) => {
@@ -21,9 +21,27 @@ export async function choosePageFolderIntoChat(conversationId: string): Promise<
     };
     if (!opening || !here()) return none;
     try {
-      const chosen = await api.ai.choosePageFolder();
+      const chosen = await api.ai.choosePageFolder(dropped);
       if (!chosen || !here()) return none;
-      if ('error' in chosen) return refuse(chosen.error);
+      if ('error' in chosen) {
+        const { importer } = chosen;
+        if (!importer) return refuse(chosen.error);
+        const { importIntoSite } = await import('./actions');
+        if (!here()) return none;
+        toast(
+          chosen.error,
+          'info',
+          {
+            label: 'Open Import…',
+            opening,
+            run: () => {
+              if (opening === getState().snapshot?.workspaceKey && !getState().leaving) void importIntoSite(importer);
+            }
+          },
+          true
+        );
+        return none;
+      }
       const { files, pictures } = chosen;
       const checkText = (extra: PageFolder['files']) => attachTextFiles(getState().chatTextFiles, target()!, [...files, ...extra]);
       // Reserve enough room for a visible list before importing any files into the project.

@@ -122,7 +122,7 @@ export function ComposerFoot(chat: {
         {!asking && (
           // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
           // Assets is a click further for browsing.
-          <Tooltip label="Attach files" state="Text files, a page folder, pictures or documents">
+          <Tooltip label="Attach files" state="Text files, a page or site folder, pictures or documents">
             <button
               type="button"
               className="icon-btn sm composer-attach"

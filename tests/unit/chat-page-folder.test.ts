@@ -3,13 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readPageFolder } from '../../src/main/chat-page-folder';
-import type { PageFolder } from '@shared/page-folder';
+import type { PageFolder, PageFolderChoice } from '@shared/page-folder';
+import { checkTextFiles } from '@shared/chat-text-files';
 import type { ChatTextFile } from '@shared/api';
 
 const h = vi.hoisted(() => ({
   opening: 'now',
   state: { chatTextFiles: {} as Record<string, ChatTextFile[]>, chatImages: {} as Record<string, string[]> },
-  selected: null as PageFolder | null,
+  selected: null as PageFolderChoice | null,
+  action: null as null | { run: () => void },
+  opened: vi.fn(),
   notices: [] as string[],
   imports: [] as string[][],
   during: () => {},
@@ -31,8 +34,12 @@ vi.mock('../../src/renderer/src/store', () => ({
   },
   getState: () => ({ ...h.state, snapshot: { workspaceKey: h.opening } }),
   setState: (data: object) => Object.assign(h.state, data),
-  toast: (text: string) => h.notices.push(text)
+  toast: (text: string, _kind: string, action: typeof h.action) => {
+    h.notices.push(text);
+    h.action = action;
+  }
 }));
+vi.mock('../../src/renderer/src/lib/actions', () => ({ importIntoSite: h.opened }));
 vi.mock('../../src/renderer/src/lib/import-review', () => ({
   reviewImport: async (paths: string[]) => (h.cancel ? null : { paths, choices: { opening: h.opening, files: [] } }),
   assetArrived: async () => true
@@ -44,6 +51,8 @@ let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'so-page-folder-'));
   h.selected = null;
+  h.action = null;
+  h.opened.mockClear();
   h.state = { chatTextFiles: {}, chatImages: {} };
   h.opening = 'now';
   h.during = () => {};
@@ -60,6 +69,58 @@ const folder = (count = 2): PageFolder => ({
 });
 
 describe('a page folder selected by the author', () => {
+  it('groups the whole site in filename order without clipping, changing the originals or widening the chat limits', async () => {
+    const files = [1, 2, 3, 4, 10, 11].map((i) => ({ name: i + '.md', text: '# Article ' + i + '\n' + 'é'.repeat(8500) }));
+    for (const file of [...files].reverse()) write(file.name, file.text);
+    write('photo.jpg');
+    write('.secret.md');
+    mkdirSync(join(root, 'notes'));
+    write('notes/private.md');
+    symlinkSync(join(root, '.secret.md'), join(root, 'linked.md'));
+    const site = await readPageFolder(root, { site: true });
+    if ('error' in site) throw new Error(site.error);
+    expect(site.sources).toEqual(files);
+    expect(site.files.map((f) => f.name)).toEqual(['Site pages.md', 'Site pages 2.md']);
+    const body = site.files.map((f) => f.text).join('\n\n---\n\n');
+    expect(body).toBe(files.map((f) => '# ' + f.name + '\n\n' + f.text).join('\n\n---\n\n'));
+    expect(body).not.toContain(root);
+    h.selected = site;
+    expect(await choose()).toEqual({ to: 'chat', added: 4 });
+    expect(checkTextFiles(h.state.chatTextFiles.chat)).toHaveProperty('files');
+    write('12.md', 'é'.repeat(15000));
+    expect(await readPageFolder(root, { site: true })).toHaveProperty('error');
+  });
+  it('keeps a full-size file separate and refuses an unreadable section of a larger site', async () => {
+    write('1.md', 'a'.repeat(65536));
+    for (let i = 2; i < 7; i++) write(i + '.md', '# Part ' + i);
+    const site = await readPageFolder(root, { site: true });
+    if ('error' in site) throw new Error(site.error);
+    expect(site.files[0]).toEqual({ name: '1.md', text: 'a'.repeat(65536) });
+    write('6.md', 'bad\0section');
+    expect(await readPageFolder(root, { site: true })).toHaveProperty('error');
+  });
+  it('offers the WordPress importer only on a content match and never attaches the export or imports pictures', async () => {
+    write('readme.md', 'Instructions');
+    write('cover.jpg');
+    write('export.xml', '<rss><channel/></rss>');
+    const source = join(root, 'export.xml');
+    expect(await readPageFolder(root, { site: true })).toHaveProperty('files');
+    expect(await readPageFolder(source, { site: true })).not.toHaveProperty('importer');
+    write('export.xml', '<rss><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>');
+    h.selected = await readPageFolder(root, { site: true });
+    expect(h.selected).toMatchObject({ importer: 'wordpress' });
+    expect(await readPageFolder(source, { site: true })).toEqual(h.selected);
+    expect((await choose()).added).toBe(0);
+    expect(h.imports).toHaveLength(0);
+    expect(h.notices.join(' ')).toMatch(/WordPress.*Import/);
+    expect(h.notices.join(' ')).not.toContain(root);
+    expect(h.opened).not.toHaveBeenCalled();
+    h.action!.run();
+    expect(h.opened).toHaveBeenCalledWith('wordpress');
+    h.opening = 'another';
+    h.action!.run();
+    expect(h.opened).toHaveBeenCalledTimes(1);
+  });
   it('reads Markdown in natural order, preserves the body and never follows links or unrelated folders', async () => {
     const copy = '# A walk\n\n![View](images/sea.webp)\n\n![Private](../other.png)';
     write('10-end.MARKDOWN', 'Last');
