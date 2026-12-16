@@ -3041,16 +3041,22 @@ export const INTERACTIONS: Interaction[] = [
     area: 'insert',
     intent: 'Begin filling an empty page',
     start: 'A Blank site’s empty Home',
-    routes: ['canvas:Add a section', 'canvas:Write with AI', 'canvas:Paste'],
+    routes: ['canvas:a layout to start from', 'canvas:Browse all sections', 'canvas:Write with AI', 'canvas:Paste'],
     outcome:
-      'The canvas says how to begin between the shared header and footer, in the editor only; Add a section opens Insert with its search focused and the first section takes the note’s place; Paste is offered where the first section would go',
+      'The canvas outlines the room for the first section between the shared header and footer, in the editor only, and offers the theme’s opening sections there (#6759); one goes in with a click and takes the note’s place, Browse all sections opens Insert with its search focused; Paste is offered where the first section would go',
     scenario: 'Blank starter · none',
     proof: [
       {
         test: 'tests/e2e/starter-content.mjs',
         kind: 'e2e',
-        step: 'Add a section opens Insert, and the first section placed takes the note’s place'
+        step: 'a starting point goes in with one click, as the page’s first section, and takes the note’s place (#6759)'
       },
+      {
+        test: 'tests/e2e/starter-content.mjs',
+        kind: 'e2e',
+        step: 'Browse all sections opens Insert, and the first section placed takes the note’s place'
+      },
+      { test: 'tests/unit/opening-sections.test.ts', kind: 'unit' },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Preview shows the page as visitors get it, without the note' },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'an empty page offers Paste where its first section would go' }
     ]
