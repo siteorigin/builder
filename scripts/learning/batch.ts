@@ -9,7 +9,8 @@ import { ASTRA, astraEndpoint } from '@shared/frontier-endpoint';
 import { FRONTIER_LEVELS, type FrontierLevel } from '@agent/frontier-consult';
 import type { RerunRequest } from '@agent/learning-export';
 import { redactRecording } from '@agent/types';
-import { isWelcomeTask, isBaseReply } from '@shared/welcome-tasks';
+import { isWelcomeTask, isBaseReply, isProjectTask } from '@shared/welcome-tasks';
+import { RECENT_WORKSPACES, isRecentWorkspace } from './recent-projects';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
 import { TEACHER_TARGETS, isTeacherTarget, type TeacherTarget } from '@shared/ai-students';
 import { sha256Hex } from '@shared/sha256';
@@ -28,7 +29,7 @@ import {
 } from '@shared/teacher-endpoints';
 
 /** The project fixtures a session can start on. Welcome has no editor or project. */
-const WELCOME_FIXTURES = ['welcome', 'welcome-sample'] as const;
+const WELCOME_FIXTURES = ['welcome', 'welcome-sample', ...RECENT_WORKSPACES] as const;
 export type BatchFixture = keyof typeof PROJECT_FIXTURES | (typeof WELCOME_FIXTURES)[number];
 export const BATCH_FIXTURES = [...Object.keys(PROJECT_FIXTURES), ...WELCOME_FIXTURES] as BatchFixture[];
 export function isWelcomeFixture(fixture: unknown): fixture is (typeof WELCOME_FIXTURES)[number] {
@@ -167,6 +168,8 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
     if (t.frontier && t.ask) return { error: `${named}: an Ask request is never offered consult_frontier, so it has no frontier access.` };
     if (isWelcomeFixture(fixture) !== isWelcomeTask(t.situation))
       return { error: `${named}: a Welcome situation needs a Welcome fixture and vice versa.` };
+    if (isProjectTask(t.situation) && !isRecentWorkspace(fixture))
+      return { error: `${named}: project lookup needs a Welcome workspace with recent projects.` };
     if (isWelcomeFixture(fixture) && (t.ask || t.frontier || target !== 'siteorigin' || t.text.length > STARTUP_CHAT_TEXT_MAX))
       return {
         error: `${named}: Welcome takes a hosted discovery request of at most ${STARTUP_CHAT_TEXT_MAX} characters without Ask or frontier access.`

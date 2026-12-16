@@ -33,7 +33,8 @@ import { register } from 'tsx/esm/api';
 import type { RerunRequest } from '@agent/learning-export';
 import type { ReviewedSteps } from './learning/recovery';
 import type { Entry, RunView } from '../tests/driver/assistant';
-import { driveWelcome } from '../tests/driver/welcome.ts';
+import { driveWelcome, seedWelcome } from '../tests/driver/welcome.ts';
+import { isRecentWorkspace, recentWorkspaces } from './learning/recent-projects.ts';
 import { REPO_ROOT, Session } from '../tests/driver/session.ts';
 import type { Charge, ReasoningCounts as Counts } from './learning/usage';
 import type { BatchRun, CollectionManifest, PlannedTask } from './learning/batch';
@@ -73,7 +74,7 @@ const {
   unjudgedNote
 } = await import('./learning/batch.ts');
 const { isWelcomeReply, isBaseReply } = await import('@shared/welcome-tasks');
-const { latestVerdict, JUDGE_RUBRIC_VERSION, themeDiscoveryTrace } = await import('@agent/learning-judge');
+const { latestVerdict, JUDGE_RUBRIC_VERSION, themeDiscoveryTrace, projectLookupTrace } = await import('@agent/learning-judge');
 
 const USAGE =
   'Usage: npm run learning:batch -- (<tasks.json> | --retry <id>… | --from <written tasks.json> --task <id>… [--id <id> | --id-prefix <prefix>] [--mode fast|strong] [--frontier low|high] | --id <id> --text <request> --mode fast|strong [--frontier low|high] [--situation <name>] [--ask] [--answer <text>]… | --finalize [--archive <label>]) [--append <collection> [--resume]] [--name <label>] [--live] [--no-judge] [--timeout <seconds>] [--stop-after-usd <amount>] [--stop-total-usd <amount>] [--min-free-gib <amount>] [--workers <1-4>]';
@@ -396,6 +397,7 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
     parentDir: join(out, 'work'),
     ...(isWelcomeFixture(task.fixture)
       ? {
+          welcomeProjects: isRecentWorkspace(task.fixture),
           welcomeCatalogue: async (dir: string) => {
             const { writeGalleryCatalogue } = await import('../tests/unit/fixtures/gallery-catalogue.ts');
             writeGalleryCatalogue(dir, new Date(), task.fixture === 'welcome-sample' ? task.text : undefined);
@@ -439,11 +441,20 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
     // Settings name a scripted model so the AI panel opens; a teacher launch sends to its teacher whatever they name.
     await call('assistant.script', { scenario: 'answer', params: { text: SCRIPTED } });
     if (isWelcomeFixture(task.fixture)) {
-      if (!session.page) throw new Error('No Welcome window.');
-      const answer = await driveWelcome(session.page, task.text, TIMEOUT_S * 1000, (id) => {
-        slot.runId = run.runId = slot.conversationId = run.conversationId = id;
-        checkpoint('runs.json', runs);
-      });
+      if (!session.page || !session.paths) throw new Error('No Welcome window.');
+      const recent = isRecentWorkspace(task.fixture)
+        ? await seedWelcome(session.page, session.paths.projects, recentWorkspaces[task.fixture].sites)
+        : [];
+      const answer = await driveWelcome(
+        session.page,
+        task.text,
+        TIMEOUT_S * 1000,
+        (id) => {
+          slot.runId = run.runId = slot.conversationId = run.conversationId = id;
+          checkpoint('runs.json', runs);
+        },
+        recent
+      );
       if (answer.summary.model !== task.teacher.model || answer.reply.trim() === SCRIPTED)
         throw new Error('Welcome did not use the selected teacher.');
       const file = join(projects, `${task.id}-${attempt}.json`);
@@ -453,7 +464,12 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
       run.reply = answer.reply.trim().slice(0, 4000);
       run.status = answer.status;
       if (answer.status === 'failed') run.error = answer.error;
-      run.summary = `Welcome recommended ${answer.summary.recommendations.length} designs.`;
+      run.summary =
+        'opened' in answer.summary
+          ? `Welcome opened ${answer.summary.opened} in the editor.`
+          : 'offered' in answer.summary && answer.summary.offered
+            ? `Welcome offered ${answer.summary.offered.length} project cards.`
+            : `Welcome recommended ${answer.summary.recommendations.length} designs.`;
       failed = false;
       return run;
     }
@@ -740,6 +756,11 @@ try {
     summary.themeDiscovery = runs.flatMap((r) => {
       const t = exportedRuns.get(key(r));
       const trace = t && themeDiscoveryTrace(t);
+      return trace ? [{ task: r.task, attempt: r.attempt, ...trace }] : [];
+    });
+    summary.projectLookups = runs.flatMap((r) => {
+      const t = exportedRuns.get(key(r));
+      const trace = t && projectLookupTrace(t);
       return trace ? [{ task: r.task, attempt: r.attempt, ...trace }] : [];
     });
     summary.directReplies = runs.flatMap((r) => {

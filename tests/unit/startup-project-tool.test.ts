@@ -186,6 +186,23 @@ describe('asking Welcome’s chat to open a project', () => {
     expect(lastResult(w.requests[1]).note).toMatch(/Several projects match/);
   });
 
+  it('replays ordered project cards for a follow-up without sending local folders', async () => {
+    const other: ListedProject = { dir: '/Users/a/Sites/two', name: 'Test site two', openedAt: daysBefore(2) };
+    const w = welcome(
+      [
+        [FIND_PROJECTS, { query: 'test', open: true }],
+        'Which one?',
+        [FIND_PROJECTS, { query: 'Test site two', open: true }],
+        'Opening it.'
+      ],
+      [TEST_SITE, other, BAKERY]
+    );
+    await w.ask('Open test');
+    expect((await w.ask('The second one')).open?.dir).toEqual(other.dir);
+    expect(JSON.stringify(w.requests[2].items)).toContain('Test site two');
+    expect(JSON.stringify(w.requests)).not.toContain('/Users/');
+    expect(lastResult(w.requests[3])).toMatchObject({ opening: other.name, matched: 1 });
+  });
   it('opens nothing, and offers nothing, when no project has the name', async () => {
     const w = welcome([[FIND_PROJECTS, { query: 'garden centre', open: true }], 'No project matches.']);
     const answer = await w.ask('Open the garden centre site');
@@ -269,6 +286,27 @@ describe('asking Welcome’s chat to open a project', () => {
 });
 
 describe('asking which projects there are', () => {
+  it('never turns a malformed query into a full list, and accepts a corrected call', async () => {
+    for (const args of [{ query: '' }, { query: '  ' }, { qurey: 'site' }, { open: true, folder: '/test' }]) {
+      const w = welcome([[FIND_PROJECTS, args], [FIND_PROJECTS, {}], 'Test response']);
+      const answer = await w.ask('Test fixture');
+      expect(answer.open).toBeUndefined();
+      expect(w.projects).toHaveBeenCalledTimes(1);
+      expect(lastResult(w.requests[1])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+      expect(lastResult(w.requests[1])).not.toHaveProperty('projects');
+      expect(lastResult(w.requests[2])).toMatchObject({ ok: true, total: LISTED.length, order: 'newest first' });
+      expect(w.requests[0].tools.find((t) => t.name === FIND_PROJECTS)?.parameters).toMatchObject({ additionalProperties: false });
+    }
+  });
+  it('uses global recency for matches with identical dates and never leaks the other names', async () => {
+    const old = { ...BAKERY, openedAt: new Date(NOW - 3600_000).toISOString() };
+    const newest = { ...TEST_SITE, openedAt: new Date(NOW - 60_000).toISOString() };
+    const w = welcome([[FIND_PROJECTS, { query: 'bakery' }], 'Test response'], [old, newest]);
+    await w.ask('Test fixture');
+    const row = lastResult(w.requests[1]);
+    expect(row).toMatchObject({ matched: 1, projects: [{ name: old.name, recency: 2, daysAgo: 0 }] });
+    expect(JSON.stringify(row)).not.toContain(newest.name);
+  });
   it('lists every project newest first, with when each was last opened, and offers no cards Welcome already shows', async () => {
     // Listed out of order, as pins and settings may leave them.
     const w = welcome([[FIND_PROJECTS, { open: true }], 'Last week you worked on Crumb & Co.'], [PORTFOLIO, GONE, TEST_SITE, BAKERY]);
@@ -276,7 +314,8 @@ describe('asking which projects there are', () => {
     expect(answer.open).toBeUndefined();
     expect(answer.message.projects).toBeUndefined();
     const result = lastResult(w.requests[1]);
-    expect(result).toMatchObject({ today: '2026-12-14', weekday: 'Monday', total: 4 });
+    expect(result).toMatchObject({ today: '2026-12-14', weekday: 'Monday', total: 4, order: 'newest first' });
+    expect(result.note).toContain('Nothing opens from a list');
     expect(result.matched).toBeUndefined();
     // A list goes by dates: no descriptions, to keep it short.
     expect(result.projects).toEqual([

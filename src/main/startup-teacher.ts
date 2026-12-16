@@ -6,10 +6,13 @@ import { teacherServerKey, type TeacherEndpointId } from '@shared/teacher-endpoi
 import type { AgentModelAdapter, CanonicalModelRequest, ToolDefinition, ModelEvent } from '@agent/types';
 import type { StartupChatError } from '@shared/startup-chat';
 import type { StartupModel, StartupModelDeps } from './startup-chat-model';
+import type { ListedProject } from './startup-project-tool';
 
 export interface StartupTeaching {
   endpoint: TeacherEndpointId;
   recorder: ChatRecorder;
+  /** Only a fresh, isolated driver workspace can supply these. No fallback to personal projects. */
+  projects?(): Promise<readonly ListedProject[]>;
 }
 
 /** The choice in Settings and the bundled model must never handle a teaching request, even if opening fails. */

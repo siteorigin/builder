@@ -5,13 +5,19 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { matchWelcomeCards, welcomeLimit } from '../driver/welcome.ts';
+import { matchWelcomeCards, observedProject, welcomeLimit } from '../driver/welcome.ts';
 import { parseLearningLabels } from '../../src/main/learning';
 import type { Failure, Reply } from '../driver/protocol.ts';
 import { Session, TEACHER_ENV_PASSED, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
 import type { SessionPaths, StartPhase, TeacherCapture } from '../driver/session.ts';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'driver-teacher-')));
+it('checks project identity and folder state on a recorded Welcome card', () => {
+  const item = { dir: 'fixture', id: 'project', name: 'One', description: '' };
+  expect(observedProject([item], item)).toBe(item);
+  for (const wrong of [{ dir: 'other' }, { name: 'Two' }, { missing: true }])
+    expect(() => observedProject([item], { ...item, ...wrong })).toThrow(/outside/);
+});
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** A checkout with a built app that is never launched: enough for a session to start making its folders. */

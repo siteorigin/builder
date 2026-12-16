@@ -40,6 +40,8 @@ npm run learning:tasks -- --situations design-page,redesign-section,simple-edit 
 
 When asking for more on the same fixture, add `--avoid-from <writer-file>` for each earlier file in `.tmp/teacher-tasks/`. This helps the writer vary the work. Check for paraphrases before spending on a batch.
 
+For multilingual coverage use `--languages es,fr,af,zu --count 4` on the writer, choosing the language codes for the run. The order repeats for each situation. Check the actual messages against `requestedLanguages` in the writer file. Include ordinary positive tasks, Ask, Help and both Welcome capabilities. Inspect the language of replies separately from the names, quoted copy and tool fields the request needs to preserve. Never translate or edit the requests yourself.
+
 The writer generates `count` author requests per situation for the fixture, into `.tmp/teacher-tasks/<time>-<label>.json`: a task file whose tasks carry the situation's default teacher `mode` and no frontier access. You change only `mode`, `frontier`, `id` and which tasks you run; never `text`.
 
 | Situation            | Work                                                      | Default mode | Should consult at |
@@ -72,7 +74,14 @@ The writer generates `count` author requests per situation for the fixture, into
 | `theme-mixed`        | Select kits for a brief with technical or mixed needs     | `fast`       | never             |
 | `theme-clarify`      | Ask what an underspecified new site is for                | `fast`       | never             |
 | `welcome-editor`     | Refer actual changes of an existing site to its editor    | `fast`       | never             |
-| `welcome-help`       | Refer product support or project lookup on Welcome        | `fast`       | never             |
+| `welcome-help`       | Refer product support on Welcome                          | `fast`       | never             |
+| `project-find`       | List or find existing projects without opening them       | `fast`       | never             |
+| `project-open`       | Open a named project or one known by description          | `fast`       | never             |
+| `project-recent`     | List, then reopen the newest or pinned project             | `fast`       | never             |
+| `project-resume`     | Open a site and leave requested work to the editor         | `fast`       | never             |
+| `project-ambiguous`  | Offer matches and ask which one                            | `fast`       | never             |
+| `project-missing`    | Report a missing folder for a listed project               | `fast`       | never             |
+| `project-unknown`    | Explain when no recent project matches                     | `fast`       | never             |
 | `welcome-off-topic`  | Redirect unrelated tasks on Welcome                       | `fast`       | never             |
 | `base-off-topic`     | Redirect wholly unrelated tasks in Edit                   | `fast`       | never             |
 | `base-off-topic-ask` | Redirect wholly unrelated tasks in Ask                    | `fast`       | never             |
@@ -88,10 +97,19 @@ check the recommendations against earlier `search_designs` results in the record
 `no-changes`. Expect no editor router examples from Welcome.
 
 Use those same fixtures for `theme-mixed`, `theme-clarify` and the three `welcome-*` situations.
-Only the first requires cards. The hosted finder has three tools, `search_designs`, `read_design`
-and `recommend_designs`. Confirm that direct answers in `summary.directReplies` have no calls,
+Only the first requires cards. Hosted Welcome offers `search_designs`, `read_design`,
+`recommend_designs` and `find_projects`. Confirm that direct answers in `summary.directReplies` have no calls,
 cards or edits when approved. A clarification seeks useful information without turning the author away.
 A technical requirement or an extra unrelated question must not block a real theme search.
+
+For `project-*` use `--fixture welcome-studio`, `welcome-community` or `welcome-personal`.
+These also support theme and boundary cases with recent projects present. The driver creates
+and closes blank sites under its own workspace before sending a request. Never supply folders
+or real recent projects. Compare `summary.projectLookups` with `recent`, `offered` and `opened`
+in each saved summary. Only a completed, explicit open with one available match should leave
+Welcome. The driver verifies the editor's project identity. A successful open still records
+`no-changes` because nothing was edited. Check that the tool results, including the order
+used for a relative request, support the choice without any private retry hint.
 
 Use a project fixture for `base-off-topic`, `base-off-topic-ask` and `website-content`.
 Check against real edits and web development questions before interpreting the refusal results.

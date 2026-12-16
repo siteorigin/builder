@@ -14,6 +14,7 @@ Use the separate `teacher-data` procedure for recording live Studio sessions. Th
 ```sh
 python3 -B tools/corpus.py verify
 python3 -B tools/corpus.py status --source "$THEMES"
+python3 -B tools/test_corpus.py --source "$THEMES"
 python3 -B tools/bridge.py replay --source "$THEMES" --studio "$STUDIO"
 python3 -B tools/corpus.py status --source "$THEMES" --studio "$STUDIO"
 ```
@@ -41,4 +42,4 @@ python3 -B tools/stream.py --lane authoring --split eval --check-only
 
 6. Check `current/exceptions.jsonl`, validation warnings, no pending IDs, the new release fingerprint, counts and spend. Refresh the handoff report and token audit. The trainer reads only the active releases using their supplied loaders. Loss belongs on the final assistant response in each expanded example. Keep source authoring separate from editor dispatch and Welcome. Exclude raw receipts, rejected responses, reasons, proof and metadata from model inputs.
 
-7. `bridge.py clean` removes the rebuildable cache after verification. To permanently remove private receipts of retired IDs, first run `corpus.py prune` with both checkout paths before cleaning, inspect `.state/retire-plan.json`, and only if authorized repeat the same preview with `--apply`. Ordinary refreshes need no receipt deletion. Record changes in the training folder. Commit only application code, tests and this skill in Studio.
+7. If needed, run `python3 -B tools/bridge.py clean --keep-current --source "$THEMES" --studio "$STUDIO"` to remove obsolete build caches after verification. Omit `--keep-current` only to rebuild the entire cache. To permanently remove private receipts of retired IDs, first run `corpus.py prune` with both checkout paths before cleaning, inspect `.state/retire-plan.json`, and only if authorized repeat the same preview with `--apply`. Ordinary refreshes need no receipt deletion. Record changes in the training folder. Commit only application code, tests and this skill in Studio.

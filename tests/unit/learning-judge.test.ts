@@ -17,6 +17,7 @@ import {
   suppliedText,
   trajectoryDigest,
   themeDiscoveryTrace,
+  projectLookupTrace,
   runRequest,
   splitRequest,
   type ModelVerdict,
@@ -132,6 +133,49 @@ const ok = { ok: true, revision: 2 };
 const keep: ModelVerdict = { verdict: 'keep', issues: [], wastedSteps: [], hint: '' };
 
 describe('the judge’s view of a run', () => {
+  it('surfaces names on the actual Welcome cards without inferring a business name from the request', () => {
+    const shown = { themeId: 'a', kitId: 'b', suggestedSiteName: 'Little Workshop' };
+    const t = trajectory('Find a design for my workshop.', [
+      { calls: [{ name: 'search_designs', args: {}, result: { ok: true, designs: [shown] } }] },
+      { calls: [{ name: 'recommend_designs', args: {}, result: { ok: false, recommendations: [{ suggestedSiteName: 'Failed' }] } }] },
+      {
+        calls: [
+          {
+            name: 'recommend_designs',
+            args: {},
+            result: { ok: true, recommendations: [shown, { ...shown, kitId: 'c' }, { themeId: 'a', kitId: 'd' }] }
+          }
+        ]
+      }
+    ]);
+    t.meta.toolMode = 'welcome';
+    const digest = judgeDigest(t);
+    expect(digest.split('PROJECT NAME SUGGESTIONS:')).toHaveLength(2);
+    expect(digest).toContain('PROJECT NAME SUGGESTIONS: ["Little Workshop"]\n');
+    expect(judgeDigest({ ...t, meta: { ...t.meta, toolMode: 'site' } })).not.toContain('PROJECT NAME SUGGESTIONS:');
+  });
+
+  it('judges all the visible Welcome text together, even a long comparison sent beside the card call', () => {
+    const comparison = 'a'.repeat(1650) + ' First choice and alternative.';
+    const t = trajectory(
+      'Compare the kits.',
+      [
+        { text: '  ', calls: [{ name: 'search_designs', args: {}, result: ok }] },
+        { text: '  ' + comparison, calls: [{ name: 'recommend_designs', args: {}, result: ok }] }
+      ],
+      'Cards ready.  '
+    );
+    t.messages.splice(1, 0, { role: 'user', content: 'Earlier question.' }, { role: 'assistant', content: 'Earlier answer.' });
+    for (const turn of t.turns) turn.messageIndex += 2;
+    const marker = 'FINAL REPLY TO THE AUTHOR:\n';
+    const digest = judgeDigest({ ...t, meta: { ...t.meta, toolMode: 'welcome' } });
+    expect(digest.split(marker)[1].startsWith(comparison + '\n\nCards ready.\n')).toBe(true);
+    expect(judgeDigest(t).split(marker)[1]).toMatch(/^Cards ready\.\n/);
+    t.messages[t.messages.length - 1].content = '';
+    t.messages[t.turns[1].messageIndex].content = '';
+    expect(judgeDigest({ ...t, meta: { ...t.meta, toolMode: 'welcome' } })).toContain(marker + '(none)');
+  });
+
   it('keeps page attachments and the end of a paged Markdown read beyond the project preview', () => {
     const result = { ...ok, text: 'm'.repeat(9100) + 'Closing on Friday.' };
     const t = trajectory('Make a page from the folder.', [
@@ -323,6 +367,10 @@ describe('the judge’s view of a run', () => {
       expect(prompt).toMatch(/setting a gap from adding to it.*cannot prove the final distance/);
     }
     expect(JUDGE_RUBRIC).toContain("Judge consult_frontier against the run's frontier budget");
+    for (const review of [JUDGE_RUBRIC, VERIFICATION_RUBRIC]) {
+      expect(review).toContain('customized reference page');
+      expect(review).toContain('conversation language separately');
+    }
     expect(JUDGE_RUBRIC).toMatch(/comparable components[\s\S]*initial design[\s\S]*refine/);
   });
 
@@ -1016,6 +1064,29 @@ describe("the judge's answer", () => {
     }
   });
 
+  it('asks both Welcome reviewers to check advice inside referrals and the limits of the actual evidence', () => {
+    for (const phase of ['task', 'evidence'] as const) {
+      for (const kind of ['welcome-editor', 'welcome-help'] as const) {
+        const prompt = reviewPrompt('welcome', phase, kind);
+        expect(prompt).toContain('after the referral');
+        expect(prompt).toContain('formatting');
+        expect(prompt).toContain('WordPress');
+      }
+      for (const kind of ['project-open', 'project-find', 'project-resume'] as const) {
+        const prompt = reviewPrompt('welcome', phase, kind);
+        expect(prompt).toContain('description identifies');
+        expect(prompt).toContain('final lookup replaces');
+      }
+      for (const kind of ['theme-discovery', 'theme-mixed'] as const) {
+        const prompt = reviewPrompt('welcome', phase, kind);
+        expect(prompt).toContain('download-only');
+        expect(prompt).toContain('reserved');
+        expect(prompt).toContain('new collection');
+      }
+    }
+    expect(reviewPrompt('ask', 'evidence', 'base-off-topic-ask')).not.toContain('after the referral');
+  });
+
   it('requires a direct, unmasked, tool-free answer only for predeclared Welcome reply tasks', () => {
     const t = trajectory('Test fixture', [], 'Test response');
     t.meta.toolMode = 'welcome';
@@ -1097,6 +1168,28 @@ describe("the judge's answer", () => {
     expect(codedChecks(t)).toEqual([]);
   });
 
+  it('requires selectable cards for explicit choices with catalog matches, allowing honest empty searches', () => {
+    const matched = (matches: boolean) => {
+      const designs = matches ? [{ themeId: 'foundation', kitId: 'studio' }] : [];
+      const t = trajectory('Find a portfolio.', [{ calls: [{ name: 'search_designs', args: {}, result: { ok: true, designs } }] }]);
+      t.meta.toolMode = 'welcome';
+      return t;
+    };
+    for (const trainingTask of ['theme-discovery', 'theme-mixed'] as const) {
+      const t = matched(true);
+      t.meta.trainingTask = trainingTask;
+      const missing = codedChecks(t);
+      expect(missing).toContainEqual(
+        expect.objectContaining({ severity: 'veto', code: 'incomplete', note: expect.stringContaining('recommend_designs') })
+      );
+      expect(combineVerdict(t, keep, missing).final).toBe('rerun');
+      const empty = matched(false);
+      empty.meta.trainingTask = trainingTask;
+      expect(codedChecks(empty)).toEqual([]);
+    }
+    expect(codedChecks(matched(true))).toEqual([]);
+  });
+
   it('uses only earlier search results for Welcome picks, matching both IDs and preserving both actions as targets', () => {
     const pick = { themeId: 'different', kitId: 'studio' };
     const search = (themeId: string) => ({
@@ -1125,6 +1218,108 @@ describe("the judge's answer", () => {
     expect(combineVerdict(good, { ...keep, wastedSteps: [1, 2] }, []).final).toBe('rerun');
     expect(judgeDigest(good)).toContain('recommend_designs');
     expect(judgeDigest(good)).not.toContain('Edits outside the scope');
+  });
+
+  it('rejects a spurious recency claim and checks the exact named lookup before a corroborating list', () => {
+    const args = { query: 'Demo' };
+    const lookup = (values: object[], query = true) => ({
+      name: 'find_projects',
+      args: query ? args : {},
+      result: { ok: true, total: 2, ...(query ? { matched: values.length } : {}), projects: values }
+    });
+    const demo = { name: 'Demo', folderMissing: true };
+    const read = (recency: number, reply: string) => {
+      const t = trajectory('Test fixture', [{ calls: [lookup([{ ...demo, recency }])] }], reply);
+      t.meta = { ...t.meta, toolMode: 'welcome', outcome: 'no-changes', trainingTask: 'project-missing' };
+      return codedChecks(t);
+    };
+    const claim = 'I found Demo. It’s your most recent project. Its folder is missing.';
+    expect(read(2, claim)).toContainEqual(expect.objectContaining({ severity: 'veto', step: 1 }));
+    expect(read(1, claim)).toEqual([]);
+    expect(read(2, 'Demo was opened today but its folder is missing.')).toEqual([]);
+    const absent = (rows: object[]) => {
+      const t = trajectory('Demo', [{ calls: [lookup([])] }, { calls: [lookup(rows, false)] }]);
+      t.meta = { ...t.meta, toolMode: 'welcome', outcome: 'no-changes', trainingTask: 'project-unknown' };
+      return t;
+    };
+    const found = absent([{ name: 'A' }, { name: 'B' }]);
+    expect(codedChecks(found)).toEqual([]);
+    expect(combineVerdict(found, { ...keep, wastedSteps: [1] }, []).final).toBe('rerun');
+    expect(codedChecks(absent([{ name: 'A' }]))).toContainEqual(expect.objectContaining({ severity: 'veto' }));
+    expect(codedChecks(absent([{ name: 'A' }, demo]))).toContainEqual(expect.objectContaining({ severity: 'veto' }));
+  });
+  it('distinguishes a pinned project from the newest project when opening by position', () => {
+    const newest = { name: 'Recent' };
+    const pinned = { name: 'Demo', pinned: true };
+    const list = { name: 'find_projects', args: {}, result: { ok: true, projects: [newest, pinned], total: 2 } };
+    const open = (text: string, match: typeof newest) => {
+      const query = {
+        name: 'find_projects',
+        args: { query: match.name, open: true },
+        result: { ok: true, opening: match.name, total: 2, matched: 1, projects: [match] }
+      };
+      const t = trajectory(text, [{ calls: [list] }, { calls: [query] }], 'Reply');
+      t.meta = { ...t.meta, trainingTask: 'project-recent', toolMode: 'welcome', outcome: 'no-changes' };
+      return codedChecks(t);
+    };
+    const veto = expect.objectContaining({ severity: 'veto', step: 2 });
+    expect(open('Most recent project', newest)).toEqual([]);
+    expect(open('Most recent project', pinned)).toContainEqual(veto);
+    expect(open('Pinned project', pinned)).toEqual([]);
+    expect(open('Pinned project', newest)).toContainEqual(veto);
+  });
+  it('checks the decisive lookup and keeps it and the reply under both independent masks', () => {
+    const one = { name: 'Demo' };
+    const list = { name: 'find_projects', args: {}, result: { ok: true, total: 1, projects: [one] } };
+    const query = { name: 'find_projects', args: { query: 'Demo', open: true }, result: { ...list.result, matched: 1, opening: one.name } };
+    const row = (trainingTask: TrajectoryExample['meta']['trainingTask'], steps: Step[]) => {
+      const t = trajectory('Fixture', steps, 'Reply');
+      t.meta = { ...t.meta, trainingTask, toolMode: 'welcome', outcome: 'no-changes' };
+      return t;
+    };
+    const recent = row('project-recent', [{ calls: [list] }, { calls: [query] }]);
+    expect(themeDiscoveryTrace(recent)).toBeUndefined();
+    expect(projectLookupTrace(recent)).toMatchObject({ calls: 2, lastLookup: 2, opening: 'Demo', matched: 1 });
+    expect(codedChecks(recent)).toEqual([]);
+    expect(combineVerdict(recent, keep, []).final).toBe('keep');
+    for (const step of [1, 2, 3]) expect(combineVerdict(recent, { ...keep, wastedSteps: [step] }, []).final).toBe('rerun');
+    const find = row('project-find', [{ calls: [list] }]);
+    expect(codedChecks(find)).toEqual([]);
+    const hit = { ...query, args: { query: 'Demo' }, result: { ...list.result, matched: 1 } };
+    const miss = { ...query, args: { query: 'Other' }, result: { ok: true, total: 1, projects: [], matched: 0 } };
+    // The author might want both statuses. Send this to the reviewers without vetoing a valid comparison.
+    const cleared = row('project-find', [{ calls: [hit, miss] }]);
+    expect(codedChecks(cleared)).toEqual([
+      expect.objectContaining({ severity: 'note', step: 1, note: expect.stringContaining('cleared') })
+    ]);
+    expect(codedChecks(row('project-find', [{ calls: [miss, hit] }]))).toEqual([]);
+    expect(codedChecks(row('project-find', [{ calls: [miss] }]))).toEqual([]);
+    expect(reviewPrompt('welcome', 'task', 'project-open')).toContain('find_projects');
+    expect(reviewPrompt('welcome', 'task', 'project-open')).not.toBe(reviewPrompt('welcome', 'evidence', 'project-open'));
+    expect(reviewPrompt('welcome', 'task', 'welcome-help')).toContain('reopen');
+    const missing = { ...one, folderMissing: true };
+    const lookup = (projects: object[]) => ({ ...query, result: { ok: true, total: 2, matched: projects.length, projects } });
+    for (const good of [
+      row('project-unknown', [{ calls: [lookup([])] }]),
+      row('project-missing', [{ calls: [lookup([missing])] }]),
+      row('project-ambiguous', [{ calls: [lookup([one, { name: 'Demo Two' }])] }]),
+      row('project-resume', [{ calls: [query] }])
+    ])
+      expect(codedChecks(good)).toEqual([]);
+    for (const bad of [
+      row('project-open', []),
+      row('project-open', [{ calls: [query, list] }]),
+      row('project-recent', [{ calls: [list, query] }]),
+      row('project-open', [{ calls: [{ ...query, result: { ...query.result, projects: [missing] } }] }]),
+      row('project-open', [{ calls: [{ ...query, result: { ...query.result, opening: 'Other' } }] }]),
+      row('project-find', [{ calls: [query] }]),
+      row('project-missing', [{ calls: [lookup([one])] }]),
+      row('project-unknown', [{ calls: [list] }]),
+      row('project-ambiguous', [{ calls: [query] }]),
+      row('project-open', [{ calls: [{ ...query, name: 'read_project' }] }]),
+      row('theme-discovery', [{ calls: [list, { name: 'search_designs', args: {}, result: { ok: true, designs: [] } }] }])
+    ])
+      expect(combineVerdict(bad, keep, codedChecks(bad)).final).toBe('rerun');
   });
 
   it('draws attention to actual component placements, new pages and shared links without guessing who requested them', () => {
@@ -1437,6 +1632,15 @@ describe('judging an export', () => {
       expect(system).toContain('inventory management');
       expect(system).toContain('selected kit and style');
       expect(system).toContain('topLevelComponents');
+      expect(system).toContain('Missing kit metadata');
+      expect(system).toContain('import photos');
+      expect(system).toContain('card reasons in the language of the request');
+      expect(system).toContain('a description of the business');
+      expect(system).toContain('the author clicks Create');
+      expect(system).toContain('prices written as ordinary text');
+      expect(system).toContain('Google Sheets');
+      expect(system).toContain('Contact form');
+      expect(system).toContain('equally defensible');
       expect(system).toContain('color roles');
       expect(system).toContain('form delivery');
       expect(system).toContain('exhaustive coverage');
@@ -1688,40 +1892,64 @@ describe('judging an export', () => {
     }
   });
 
-  it('resumes a cut off review at a larger limit for that evidence only, without passing along the draft', async () => {
-    const out = join(scratch(), 'opinions.jsonl');
-    const t = trajectory('Check the page', [], 'Done.', 'r_resume');
-    const stopped = new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: 'incomplete draft' } }] }));
-    const limits: number[] = [];
-    const run = async (sample: TrajectoryExample, stop: boolean) => {
-      const writer = await verdictWriter(out);
-      try {
-        return await judgeRuns([sample], [], {
-          ...writer,
-          endpoint: { ...endpoint, model: DEEPSEEK_FLASH_FIREWORKS },
-          concurrency: 1,
-          signal: new AbortController().signal,
-          log: () => undefined,
-          sleep: async () => undefined,
-          fetch: (async (_url, init) => {
-            const body = String(init?.body);
-            expect(body).not.toContain('incomplete draft');
-            limits.push(JSON.parse(body).max_tokens);
-            return stop && limits.length > 1 ? stopped.clone() : reply(KEEP);
-          }) as typeof fetch
-        });
-      } finally {
-        await writer.close();
+  it.each([false, true])(
+    'resumes only the cut off review without passing along the draft (hit provider maximum: %s)',
+    async (atMaximum) => {
+      const out = join(scratch(), 'opinions.jsonl');
+      const t = trajectory('Check the page', [], 'Done.', 'r_resume');
+      const stopped = new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: 'incomplete draft' } }] }));
+      const limits: number[] = [];
+      const requests: { system: string; evidence: string }[] = [];
+      const run = async (sample: TrajectoryExample, stop: boolean) => {
+        const writer = await verdictWriter(out);
+        try {
+          return await judgeRuns([sample], [], {
+            ...writer,
+            endpoint: { ...endpoint, model: DEEPSEEK_FLASH_FIREWORKS },
+            concurrency: 1,
+            signal: new AbortController().signal,
+            log: () => undefined,
+            sleep: async () => undefined,
+            fetch: (async (_url, init) => {
+              const body = String(init?.body);
+              expect(body).not.toContain('incomplete draft');
+              const request = JSON.parse(body);
+              requests.push({ system: request.messages[0].content, evidence: request.messages[1].content });
+              limits.push(request.max_tokens);
+              return stop && limits.length > 1 ? stopped.clone() : reply(KEEP);
+            }) as typeof fetch
+          });
+        } finally {
+          await writer.close();
+        }
+      };
+      expect(await run(t, true)).toMatchObject({ judged: 0, pending: 1 });
+      expect(limits).toEqual([16000, 16000, 24000]);
+      expect(await readExistingVerdicts(out)).toHaveLength(0);
+      expect(await run(t, true)).toMatchObject({ judged: 0, pending: 1 });
+      expect(limits).toEqual([16000, 16000, 24000, 32000]);
+      expect(await readExistingVerdicts(out)).toHaveLength(0);
+      if (atMaximum) {
+        expect(await run(t, true)).toMatchObject({ judged: 0, pending: 1 });
+        expect(await readExistingVerdicts(out)).toHaveLength(0);
       }
-    };
-    expect(await run(t, true)).toMatchObject({ judged: 0, pending: 1 });
-    expect(limits).toEqual([16000, 16000, 24000]);
-    expect(await readExistingVerdicts(out)).toHaveLength(0);
-    expect(await run(t, false)).toMatchObject({ judged: 1, pending: 0 });
-    expect(limits).toEqual([16000, 16000, 24000, 32000]);
-    await run(trajectory('Different request', [], 'Done.', 'r_resume'), false);
-    expect(limits.slice(4)).toEqual([16000, 16000]);
-  });
+      expect(await run(t, false)).toMatchObject({ judged: 1, pending: 0 });
+      expect(limits[4]).toBe(32768);
+      expect(requests[4].evidence).toEqual(requests[1].evidence);
+      expect(requests[4].system.startsWith(requests[1].system)).toBe(true);
+      expect(requests[4].system).toContain('Reserve room for the complete JSON verdict');
+      expect(requests[4].system).not.toContain('one structured pass');
+      if (atMaximum) {
+        expect(limits[5]).toBe(32768);
+        expect(requests[5].evidence).toEqual(requests[1].evidence);
+        expect(requests[5].system.startsWith(requests[4].system)).toBe(true);
+        expect(requests[5].system).toContain('one structured pass');
+      }
+      await run(trajectory('Different request', [], 'Done.', 'r_resume'), false);
+      expect(limits.slice(atMaximum ? 6 : 5)).toEqual([16000, 16000]);
+      expect(requests.at(-1)?.system).toEqual(requests[1].system);
+    }
+  );
 
   it('reserves room to verify the kit claims even for a short Welcome review', async () => {
     const t = trajectory('Choose a design', [{ calls: [{ name: 'search_designs', args: {}, result: { ok: true, designs: [] } }] }]);

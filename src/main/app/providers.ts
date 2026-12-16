@@ -17,7 +17,8 @@ import {
   localCheckRecorder,
   getKey,
   savedAutoAlt,
-  recentsToFind
+  recentsToFind,
+  recentsToTeach
 } from '../settings';
 import { SiteOriginAdapter } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
@@ -370,7 +371,7 @@ export const startupChat = createStartupChat({
     if ('error' in recipient) return recipient.error;
     if (!learning?.teachesWelcome || !learning.teacherEndpoint) return TEACHER_ONLY;
     const { host, model } = learning.teacherEndpoint;
-    return { recorder: learning, endpoint: { host, model } };
+    return { recorder: learning, endpoint: { host, model }, projects: recentsToTeach };
   },
   aiOn: async () => !(await aiFeaturesOff()),
   projectOpen: () => !!controller.session || controller.openingKey !== null || controller.remote.active,

@@ -1,6 +1,21 @@
 /** Declared before recording on an isolated Welcome fixture. These labels are for review and
  * retrieval only. Neither model acting in the app gets to see the expected response type. */
+export const PROJECT_TASKS = [
+  'project-open',
+  'project-resume',
+  'project-recent',
+  'project-find',
+  'project-ambiguous',
+  'project-missing',
+  'project-unknown'
+] as const;
+export type ProjectTask = (typeof PROJECT_TASKS)[number];
+export function isProjectTask(value: unknown): value is ProjectTask {
+  return PROJECT_TASKS.some((task) => task === value);
+}
+
 export const WELCOME_TASKS = [
+  ...PROJECT_TASKS,
   'theme-discovery',
   'theme-mixed',
   'theme-clarify',

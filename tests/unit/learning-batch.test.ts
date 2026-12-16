@@ -33,6 +33,7 @@ import {
   readWriterReply,
   writerFixtureProblem,
   writerSystem,
+  writerLanguages,
   writerPrompt
 } from '../../scripts/learning/situations';
 
@@ -432,7 +433,10 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
       'menu-v1',
       'studio-v1',
       'welcome',
-      'welcome-sample'
+      'welcome-community',
+      'welcome-personal',
+      'welcome-sample',
+      'welcome-studio'
     ]);
     for (const [fixture, spec] of Object.entries(PROJECT_FIXTURES)) {
       const prompt = writerPrompt('question', fixture, 2);
@@ -462,7 +466,21 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
     }
   });
 
-  it.each(['welcome', 'welcome-sample'])(
+  it('requires seeded projects for lookup and keeps their names out of unrelated requests', () => {
+    const task = { id: 'fixture', mode: 'fast', situation: 'project-open', text: 'Test fixture', fixture: 'welcome-studio' };
+    expect(tasks([task])[0]).toMatchObject(task);
+    expect(writerPrompt('project-open', task.fixture, 1)).toContain('Harbour Kitchen');
+    expect(writerPrompt('project-recent', 'welcome-personal', 1)).toContain('Trail Notes');
+    expect(writerPrompt('project-find', 'welcome-community', 1)).toContain('Riverside Choir');
+    expect(writerPrompt('welcome-editor', task.fixture, 1)).not.toContain('Harbour Kitchen');
+    for (const fixture of ['welcome', 'welcome-sample', 'studio-v1']) {
+      expect(parseBatchTasks([{ ...task, fixture }])).toHaveProperty('error');
+      expect(writerFixtureProblem('project-open', fixture)).toContain('welcome-studio');
+    }
+    for (const extra of [{ answers: ['test'] }, { frontier: 'low' }, { ask: true }, { target: 'local-2b' }])
+      expect(parseBatchTasks([{ ...task, ...extra }])).toHaveProperty('error');
+  });
+  it.each(['welcome', 'welcome-sample', 'welcome-studio', 'welcome-community', 'welcome-personal'])(
     'keeps discovery requests on %s and refuses edits, author answers, device models and frontier overrides there',
     (fixture) => {
       const original = { id: 'new', mode: 'fast', fixture, situation: 'theme-discovery', text: 'Find a design' };
@@ -498,6 +516,50 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
     }
     expect(writerSystem('missing-input')).toContain('missing');
     expect(writerPrompt('welcome-off-topic', 'welcome', 6)).not.toContain('choosing from the current catalogue');
+  });
+  it('gives a new menu page enough material for a body without padding the introduction', () => {
+    const prompt = writerPrompt('menu-edit', 'menu-v1', 3);
+    expect(prompt).toContain('short introduction and a distinct body');
+    expect(prompt).toContain('exact details');
+    expect(prompt).toContain('if the menu is full');
+    expect(prompt).toContain('from the fixture name');
+    expect(writerPrompt('link-edit', 'business-v1', 3)).not.toContain('distinct body');
+  });
+
+  it('asks the writer to check for language mixing only when an affected language was assigned', () => {
+    for (const language of ['xh', 'zu'] as const) {
+      expect(writerPrompt('studio-help', 'business-v1', 1, [], undefined, [language])).toContain('Check isiXhosa and isiZulu separately');
+    }
+    expect(writerPrompt('studio-help', 'business-v1', 1, [], undefined, ['af'])).not.toContain('isiXhosa');
+    expect(writerPrompt('studio-help', 'business-v1', 1)).not.toContain('isiXhosa');
+  });
+
+  it('reserves one position per requested language without changing the customer message or the implicit language policy', () => {
+    expect(writerLanguages(undefined, 2)).toEqual([]);
+    const languages = writerLanguages('af, es,ZH,zu', 8);
+    expect(languages).toEqual(['af', 'es', 'zh', 'zu', 'af', 'es', 'zh', 'zu']);
+    for (const spec of ['', ',es', 'en,EN', 'es,foo', 'fr,de,es', '__proto__', 'en\\nexplain'])
+      expect(() => writerLanguages(spec, 2)).toThrow(/--languages/);
+    for (const [situation, fixture] of [
+      ['simple-edit', 'business-v1'],
+      ['question', 'business-v1'],
+      ['theme-discovery', 'welcome'],
+      ['project-recent', 'welcome-studio']
+    ] as const) {
+      const prompt = writerPrompt(situation, fixture, 8, [], undefined, languages);
+      expect(prompt).toContain('1. Afrikaans, 2. Spanish, 3. Simplified Chinese, 4. isiZulu');
+      expect(prompt).toContain('Preserve names');
+      expect(prompt).not.toContain('Keep most requests in English');
+    }
+    expect(writerPrompt('theme-discovery', 'welcome', 8)).toContain('Keep most requests in English');
+    expect(() => writerPrompt('question', 'business-v1', 1, [], undefined, languages)).toThrow(/language/);
+    const texts = ['un exemple', 'otro ejemplo'];
+    expect(readWriterReply(JSON.stringify({ requests: texts }), 2, [], true)).toEqual(texts);
+    for (const requests of [texts.slice(1), [...texts, 'an extra item'], ['x', texts[0]], [texts[0], texts[0]]])
+      expect(readWriterReply(JSON.stringify({ requests }), 2, [], true)).toMatchObject({ error: expect.stringMatching(/order/) });
+    expect(readWriterReply(JSON.stringify({ requests: texts }), 2, [texts[0]], true)).toMatchObject({
+      error: expect.stringMatching(/order/)
+    });
     expect(writerPrompt('welcome-editor', 'welcome', 6)).toContain('existing project');
     expect(writerPrompt('theme-mixed', 'welcome', 6)).toContain('website');
   });

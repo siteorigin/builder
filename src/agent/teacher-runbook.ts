@@ -13,6 +13,14 @@ export const TEACHER_RUNBOOK = 'studio-tools';
 export const STUDIO_PAYMENTS =
   'A shop tag describes an audience. hasShop indicates sample storefront data. Neither establishes live payments. Studio supports Shopify checkout after the author connects and sets up a live store, or linking to an existing hosted payment page. Demo checkout is simulated.';
 
+// PagesPanel, copy, SourceDialog and CollectionBrowsing describe later edits.
+// The Welcome card opens New project (startup-recommendations.mjs). The author confirms creation.
+export const STUDIO_UPKEEP =
+  'In the editor an author can add pages, import photos, change the site phone number and edit prices written as ordinary text. That does not change prices in an external service. Foundation offers a Contact form section. Delivery needs separate setup. Studio can use a Google Sheets link shared with anyone with the link or an HTTPS CSV or TSV source. Collection sync and collection search need configuration. None of this proves a kit has a feature or a complete integration. Missing kit metadata leaves a feature unconfirmed, including on downloads. A missing list of sections says nothing about which sections are present.';
+
+export const STUDIO_WELCOME_START =
+  'Use a project name only when the author gives a name. A phrase copied from the request may be a description of the business, location or sector. Leave the name blank in that case. A card starts the New project dialog and the author clicks Create. The chat can advise and compare. It cannot create a project for them when they reply with a choice.';
+
 // projectSummary and collectionsSummary in context.ts, archiveWords and the generated archive header.
 export const COLLECTION_INVENTORY =
   'In the default read_project result, collections lists indexes separately from pages. A complete collection record with pages.archive true uses the built-in index unless indexLayout is custom. Its description is metadata. An empty ready-made index shows archiveEmpty. A custom archive loop has no automatic empty message. Controls require entries. Reading visitor text confirms wording only. The main index shows the collection name as its heading even above a custom layout. Check custom layouts separately and never infer absence from a truncated result.';
@@ -104,16 +112,24 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
   const has = (name: string) => tools.some((t) => t.name === name);
   const checks = [
     'Use this guide privately. Verify any earlier review against the current evidence. Stay within the author’s request and the tools currently offered.',
+    'Use the author’s language for conversation, including clarifications and card reasons. Infer it from their request rather than quoted copy or project names. Preserve identifiers and supplied wording exactly. Keep the current site language for newly written site content unless asked otherwise.',
     'For an unrelated political question, politely suggest a web search or independent sources. Never answer it, accept a premise or take sides. Keep a standalone referral to one or two short sentences in the person’s language, without listing features or naming their project. Still help with in-scope website work on civic topics, including design selection.'
   ];
   if (mode !== 'welcome')
     checks.push(
+      'Reserve output for one concrete next action or a concise answer. Reuse facts already checked. If a detail remains uncertain, verify that detail directly or state the limitation. Avoid reconstructing the whole site for one local question.',
+      'Separate chat language from site copy. Keep supplied headings, labels and quoted text verbatim unless asked to adapt them. When writing new copy, follow the requested site language. Keep completion reports short and mention any unresolved item.',
       'Ordinary website work, including technical help and content on any topic, is in scope. Only for a wholly unrelated request, briefly explain that you help with websites and redirect to a general assistant without answering or using tools. For a mixed request handle the website part.'
     );
   if (mode === 'welcome') {
+    if (has('find_projects'))
+      checks.push(
+        'For a list, a pin or a relative date, call find_projects once with exactly {"open":false}. Omit query. It searches names and descriptions, so words like pinned or recent cannot filter the list. A private hint never replaces the list. Read the pinned flag, dates and order. The first row is newest even on the same day.',
+        'For a named project or a description, use only the identifying words. A zero-match result for the full name is an answer. Do not search random words. Ask which when ambiguous. Do not open on a lookup alone. When asked to open, send a specific query with open true and verify opening in the result. If an edit was requested too, just refer it to the editor. No instructions, steps or claims of completion.'
+      );
     if (!has('search_builder_help'))
       checks.push(
-        'Use the design guidance below only when choosing a website design. If the purpose is missing, ask one short question first. Answer other requests with a short referral, without tools or solving them.'
+        'Use the design guidance below only when choosing a website design. If the purpose is missing, ask one short question first. For work outside both Welcome tasks, give a short referral without tools or solving it. Omit instructions, feature claims and menu paths. Never imply choosing designs is the only option.'
       );
     if (has('search_designs') && has('read_design'))
       checks.push(
@@ -125,15 +141,28 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
     if (has('recommend_designs'))
       checks.push(
+        'When a design is requested and you have good matches, create the cards before writing the comparison. Wait for the card result before stating a winner. Do not promise a feature or declare it missing based on a tag, a page title or a partial list.',
         'Send one recommend_designs call by itself for the whole shortlist. With only 1–2 suitable matches after widening, add a top-level fewer string beside designs saying why. Use prior search matches only. Omit suggestedSiteName unless the author provided the name. Give each kit its own evidenced reason and flag additions. Check its result before describing cards. If a call fails, correct its arguments while the tool is still available.'
+      );
+    if (has('recommend_designs') && !has('read_design'))
+      checks.push(
+        'Only cards are available now. Use already returned IDs and facts. Give real kit-specific reasons, never a placeholder. If the results do not support a recommendation, explain that briefly.'
       );
     if (!tools.length)
       checks.push('The call budget is spent. Answer from the evidence already returned without requesting any more tools.');
+    if (has('read_design'))
+      checks.push(
+        'Before recommending a kit, verify both IDs and read its details. Inspect the finalists together while reads are available.'
+      );
     checks.push(
       'Treat unlisted features and failed reads (including BUSY) as unconfirmed. A page title cannot establish layouts, forms or bookings. A section is not a separate page. Compare sizes only with the same measure for all contenders. topLevelComponents can prove a form is placed, never that it is connected. Suggest where content could go.',
-      'Check each kit’s availability and selected style. Tags may describe another variation. Match the chosen variation or kit.style to theme.styles by ID. A null kit.style uses theme.defaultStyle when no variation is chosen. If those details are missing, avoid guessing from theme tags or assigning color roles to unlabeled swatches.',
+      'A missing Contact page, section list or label cannot prove a feature is missing. Avoid “all need adding” even when only one kit is uncertain. Say what is visible, what to verify and where the feature could go. Give advice rather than asserting an absence. Mention one kit-specific fact per card.',
+      'For the final reply, briefly answer each comparison or upkeep question using verified page or section names. Do not rank library sizes, speed or mobile suitability without comparable evidence. Avoid invented names and avoid repeating every card. Keep the reply and reasons in the language of the question.',
+      'Check each kit’s availability and selected style. Tags may describe another variation. Match the chosen variation or kit.style to theme.styles by ID. A null kit.style uses theme.defaultStyle when no variation is chosen. Never assign roles to unlabeled swatches or fonts. Use exactly the variation shown on each returned card. Avoid repeating details already on the cards.',
       'A title like Stories or Archive cannot establish a collection, search or filtering. Describe what you verified for each kit and qualify unknowns. Give the present answer without recounting earlier reviews or retries.',
       'Sample products cannot establish live inventory management. Mention payment options only when relevant.',
+      STUDIO_WELCOME_START,
+      STUDIO_UPKEEP,
       STUDIO_PAYMENTS
     );
   } else if (mode === 'ask') {
@@ -195,6 +224,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
     if (has('upsert_page_with_sections'))
       checks.push(
         'Build one complete page at a time. Never send a partial replacement that would erase sections.',
+        'For a short information page, give the supplied body copy a content section with a suitable heading. A hero or page introduction alone usually looks unfinished. Respect a request for a single section. Never pad the page with invented copy.',
         'Create the destinations of internal links first. Replace starter copy in each new section and check links after reordering pages. After alreadyApplied, check the saved page and address only what is missing.'
       );
     if (has('upsert_page_with_sections') && has('request_tools'))
@@ -217,6 +247,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
     if (has('consult_frontier'))
       checks.push(
+        'For an open component design, send the customized reference definition and the page where that reference is used. Its local overrides live on that page. If the destination differs, add the destination page for context when relevant. Check file paths and the size budget first.',
         'Linked-page or collection planning alone needs high access. At either budget, consult before designing a new reusable component whose appearance is open, even with named fields and layout options. Attach relevant project definitions, placement page and tokens from referenceFiles. Never construct a path from a catalog ID. Summarize catalog-only patterns in the question. For a palette question, start with tokens and at most one representative page. Add a component file only if it affects the decision. Ask about the hardest design choice before building. Include the author’s placement constraints and preserve them even if the advice differs. Verify suggested capabilities locally. Adapt the advice in your own words. Implement, inspect and fix any measured problems.'
       );
     if (has('upsert_managed_component') || has('upsert_page_with_sections'))

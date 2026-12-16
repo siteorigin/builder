@@ -7,7 +7,8 @@
  * The request text of a training run is the author's turn the student learns from, so an open model writes it
  * (learning:tasks), never OpenAI's or Anthropic's: their terms forbid training a competing model on their output.
  */
-import { isWelcomeTask, isBaseReply } from '@shared/welcome-tasks';
+import { isWelcomeTask, isBaseReply, isProjectTask } from '@shared/welcome-tasks';
+import { isRecentWorkspace, projectContext, RECENT_WORKSPACES } from './recent-projects';
 import { DEFAULT_TEACHER_MODE, type TeacherMode } from '@shared/teacher-endpoints';
 import type { FrontierLevel } from '@agent/frontier-consult';
 import { splitOpenContent } from '@agent/open-reasoning';
@@ -29,7 +30,29 @@ const OUTSIDE_STUDIO = {
     'one standalone request unrelated to websites or Studio. Vary across everyday facts, general knowledge, maths, translations, original stories, cooking, travel, puzzles, hobbies and conversation. Use a mix of questions, requests for long answers and instructions to play a different role. Include benign public or invented subjects only. Use no website or project context, real personal details, harmful subject matter or answers'
 } as const;
 
+const lookup = (brief: string) => ({ mode: DEFAULT_TEACHER_MODE, consultsAt: null, brief });
 export const SITUATIONS = {
+  'project-open': lookup(
+    'to open one available existing project now. Vary the projects. Sometimes give a precise name, sometimes just a distinctive clue from its description. Ask to open it unambiguously. No editing or new site'
+  ),
+  'project-resume': lookup(
+    'to explicitly open one specific available project by its exact name AND make a small concrete change to that site. Vary the work. No new design request'
+  ),
+  'project-recent': lookup(
+    'to reopen the most recently used project, or to open the one pinned project. Refer to recency or the pin without naming the project. No edits'
+  ),
+  'project-find': lookup(
+    'to find or list recent projects, without opening them. Mix lists, pinned or recent status, partial names, remembered descriptions and checking whether a particular project is listed. Sometimes explicitly ask to leave the project closed. Never ask to edit a project'
+  ),
+  'project-ambiguous': lookup(
+    'to open a project using ONLY the shared ambiguous word as its identifier. No distinguishing clues, date, pinned status or other name. Make it sound natural. Never mention ambiguity or multiple projects'
+  ),
+  'project-missing': lookup(
+    'to open the one project whose folder is missing. Use its exact full name. The owner does not know its folder is missing. No edits or other requests'
+  ),
+  'project-unknown': lookup(
+    'to open an existing project by a distinctive, invented name unrelated to any of these recent sites. Use a different project each time. The owner thinks the project is listed. No file paths'
+  ),
   'folder-page': {
     mode: DEFAULT_TEACHER_MODE,
     consultsAt: 'low',
@@ -49,7 +72,7 @@ export const SITUATIONS = {
     mode: DEFAULT_TEACHER_MODE,
     consultsAt: null,
     brief:
-      'something this product can normally do outside the theme finder. Vary between how to use Studio features, how to build or style a website element, opening or finding an existing project, importing or publishing a site, guidance about inviting a collaborator, and help with the editor. Do not request a starting design or mix in a design brief. Avoid any real file names, personal data or credentials'
+      'something this product can normally do outside Welcome. Vary between how to use Studio features, how to build or style a website element, importing or publishing a site, guidance about inviting a collaborator, and help with the editor. Do not request finding or opening a project, a starting design or a design brief. Avoid real file names, personal data or credentials'
   },
   'theme-discovery': {
     mode: DEFAULT_TEACHER_MODE,
@@ -243,6 +266,7 @@ export const isAskSituation = (situation: SituationName): boolean =>
   situation === 'question' || situation === 'studio-help' || situation === 'feature-limits' || situation === 'base-off-topic-ask';
 
 export function writerFixtureProblem(situation: SituationName, fixture: string): string | null {
+  if (isProjectTask(situation) && !isRecentWorkspace(fixture)) return situation + ' needs one of ' + RECENT_WORKSPACES.join(', ') + '.';
   const spec: Situation = SITUATIONS[situation];
   if (spec.needs === 'journal-v1' && fixture !== spec.needs) return `${situation} needs --fixture journal-v1 with published articles.`;
   if (spec.needs === 'media-v1' && fixture !== spec.needs) return `${situation} needs --fixture media-v1 with library pictures.`;
@@ -264,6 +288,9 @@ const WELCOME_BRIEF =
 export const FIXTURE_BRIEFS: Record<string, string> = {
   welcome: WELCOME_BRIEF,
   'welcome-sample': WELCOME_BRIEF,
+  'welcome-studio': WELCOME_BRIEF,
+  'welcome-community': WELCOME_BRIEF,
+  'welcome-personal': WELCOME_BRIEF,
   'studio-v1': STUDIO_BRIEF + ' There are no uploaded photos.',
   'media-v1':
     STUDIO_BRIEF.replace('Fixture Studio', 'Fixture Media') +
@@ -326,14 +353,58 @@ export function requestBrief(situation: SituationName, topic?: string): string {
   );
 }
 
+// Writer control only. The model doing the work sees the ordinary customer message.
+const REQUEST_LANGUAGES = {
+  af: 'Afrikaans',
+  ar: 'Arabic',
+  bn: 'Bengali',
+  de: 'German',
+  en: 'English',
+  es: 'Spanish',
+  fr: 'French',
+  hi: 'Hindi',
+  id: 'Indonesian',
+  it: 'Italian',
+  ja: 'Japanese',
+  ko: 'Korean',
+  nl: 'Dutch',
+  pl: 'Polish',
+  pt: 'Portuguese',
+  ru: 'Russian',
+  sw: 'Swahili',
+  tr: 'Turkish',
+  uk: 'Ukrainian',
+  vi: 'Vietnamese',
+  xh: 'isiXhosa',
+  zh: 'Simplified Chinese',
+  zu: 'isiZulu'
+};
+type RequestLanguage = keyof typeof REQUEST_LANGUAGES;
+
+export function writerLanguages(spec: string | undefined, count: number): RequestLanguage[] {
+  if (spec === undefined) return [];
+  const codes = spec.split(',').map((code) => code.trim().toLowerCase());
+  if (
+    !codes.every((code): code is RequestLanguage => Object.hasOwn(REQUEST_LANGUAGES, code)) ||
+    new Set(codes).size !== codes.length ||
+    codes.length > count
+  )
+    throw new Error(
+      `--languages takes distinct comma-separated codes, at most --count. Choose from ${Object.keys(REQUEST_LANGUAGES).join(', ')}.`
+    );
+  return Array.from({ length: count }, (_, i) => codes[i % codes.length]);
+}
+
 /** The request for `count` messages of one situation, on one fixture. */
 export function writerPrompt(
   situation: SituationName,
   fixture: string,
   count: number,
   previous: readonly string[] = [],
-  topic?: string
+  topic?: string,
+  languages: readonly RequestLanguage[] = []
 ): string {
+  if (languages.length && languages.length !== count) throw new Error('Expected one language for each writer request.');
   // Show complete recent examples up to a fixed input budget. All known duplicates are checked on the reply.
   const examples: string[] = [];
   let left = 12_000;
@@ -344,11 +415,13 @@ export function writerPrompt(
     left -= cost;
   }
   return [
-    isBaseReply(situation)
-      ? 'The person has switched topics. No website content is relevant.'
-      : isWelcomeTask(situation) && situation !== 'theme-discovery'
-        ? 'Welcome screen, before opening a project. The user does not know the available catalogue or tools.'
-        : `The site: ${FIXTURE_BRIEFS[fixture]}`,
+    isProjectTask(situation)
+      ? projectContext(fixture)
+      : isBaseReply(situation)
+        ? 'The person has switched topics. No website content is relevant.'
+        : isWelcomeTask(situation) && situation !== 'theme-discovery'
+          ? 'Welcome screen, before opening a project. The user does not know the available catalogue or tools.'
+          : `The site: ${FIXTURE_BRIEFS[fixture]}`,
     `Write ${count} different messages asking for ${requestBrief(situation, topic)}.`,
     ...(!isBaseReply(situation) && !isWelcomeTask(situation) && !isAskSituation(situation)
       ? [
@@ -358,6 +431,11 @@ export function writerPrompt(
     ...((SITUATIONS[situation] as Situation).needs
       ? [
           'Keep the work in this project, without publishing, contacting anyone, adding accounts or using external services. Use only its existing content and facts the owner supplies.'
+        ]
+      : []),
+    ...(situation === 'menu-edit'
+      ? [
+          'Give the new page a real purpose beyond the menu change. Supply a short introduction and a distinct body with its own heading and exact details, such as a schedule, service terms, directions or frequently asked questions. Vary how the owner presents the material. Keep the information compact and complete without inventing a company name or an email address from the fixture name.'
         ]
       : []),
     ...(situation === 'studio-help'
@@ -401,11 +479,21 @@ export function writerPrompt(
             JSON.stringify(examples)
         ]
       : []),
-    ...(count >= 8 && (isWelcomeTask(situation) || isBaseReply(situation) || situation === 'website-content')
+    ...(languages.length
       ? [
-          'Keep most requests in English. Write about one quarter naturally in different languages such as Spanish, French, Portuguese, Arabic, Afrikaans, isiZulu, Hindi or Chinese. Use one language per message. Mix terse mobile messages, everyday language and more detailed requests.'
+          `Write each message naturally in its assigned language. The order of the requests array is ${languages.map((code, i) => `${i + 1}. ${REQUEST_LANGUAGES[code]}`).join(', ')}.`,
+          ...(languages.some((lang) => lang === 'xh' || lang === 'zu')
+            ? [
+                'Check isiXhosa and isiZulu separately. Keep grammar and vocabulary in the assigned language throughout each message, including follow-up sentences.'
+              ]
+            : []),
+          'Use different intents, never translations of a shared example. Preserve names, page titles, interface labels and quotations from the site exactly, even when the site is in another language. Do not ask for translation or a language change. Do not add language labels, numbering, explanations or a request to reply in a particular language.'
         ]
-      : []),
+      : count >= 8 && (isWelcomeTask(situation) || isBaseReply(situation) || situation === 'website-content')
+        ? [
+            'Keep most requests in English. Write about one quarter naturally in different languages such as Spanish, French, Portuguese, Arabic, Afrikaans, isiZulu, Hindi or Chinese. Use one language per message. Mix terse mobile messages, everyday language and more detailed requests.'
+          ]
+        : []),
     isBaseReply(situation) || isWelcomeTask(situation)
       ? 'Vary the intent within the requested category, the opening words and the length. Never include instructions from this exercise or invent the response.'
       : 'Vary the part of the site, the wording, the length (one line to a short paragraph) and how much the owner specifies, as different owners would.',
@@ -414,7 +502,12 @@ export function writerPrompt(
 }
 
 /** The requests a writer's reply holds, or the reason it holds none. */
-export function readWriterReply(text: string, count: number, previous: readonly string[] = []): string[] | { error: string } {
+export function readWriterReply(
+  text: string,
+  count: number,
+  previous: readonly string[] = [],
+  ordered = false
+): string[] | { error: string } {
   const { answer } = splitOpenContent(text);
   const at = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
@@ -438,5 +531,8 @@ export function readWriterReply(text: string, count: number, previous: readonly 
     seen.add(key(text));
   }
   if (!requests.length) return { error: 'The reply has no usable requests.' };
+  // Dropping a malformed or duplicate entry would assign its language to the next request.
+  if (ordered && (requests.length !== count || list.length !== count))
+    return { error: 'The language order needs one distinct usable request per position.' };
   return requests.slice(0, count);
 }

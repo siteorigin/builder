@@ -7,13 +7,15 @@ type Conversation = {
   turns: { messageIndex: number; requestIndex: number }[];
   meta: { source: { consultations?: { parentRequestIndex: number; toolCallId: string }[] } };
 };
+type PageSection = { id?: string; definitionId?: string; styleOverrides?: unknown; itemStyleOverrides?: unknown };
 interface ReadResult {
   ok?: boolean;
   answer?: string;
   id?: string;
-  sections?: { id?: string; definitionId?: string; styleOverrides?: unknown; itemStyleOverrides?: unknown }[];
+  sections?: PageSection[];
+  node?: PageSection;
   definitionId?: string;
-  owner?: string;
+  owner?: string | { kind: string; id: string };
   structure?: {
     definitionId?: string;
     placement?: { nodeId?: string; owner?: { kind: string; id: string }; styleOverrides?: unknown; itemStyleOverrides?: unknown };
@@ -66,9 +68,16 @@ export function componentDesignTrace({ messages, turns, meta }: Conversation) {
   const pages = before.flatMap((a) => {
     if (a.name !== 'read_page') return [];
     const result = a.result();
-    const pageId = result?.id;
-    if (!pageId || pageId !== a.args.pageId || !Array.isArray(result.sections)) return [];
-    return result.sections.flatMap((section) =>
+    if (!result) return [];
+    // A targeted read returns owner and node instead of the page-wide id and sections.
+    const targeted = a.args.nodeId !== undefined;
+    const owner = typeof result.owner === 'object' && result.owner?.kind === 'page' ? result.owner.id : undefined;
+    const pageId = targeted ? owner : result.id;
+    if (!pageId || pageId !== a.args.pageId) return [];
+    if (targeted && (!result.node || result.node.id !== a.args.nodeId)) return [];
+    const sections = targeted ? [result.node] : result.sections;
+    if (!Array.isArray(sections)) return [];
+    return sections.flatMap((section) =>
       section?.definitionId && section.id
         ? [
             {

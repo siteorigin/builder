@@ -43,20 +43,22 @@ describe('batch compatibility with the current editor', () => {
       { reason: 'unknown_tool' }
     ]);
   });
-  it('flags former Welcome capabilities while still checking their original manual-section arguments', () => {
+  it('offers recent projects again while flagging former Help tools and checking their arguments', () => {
     const row = track([
       call('read_builder_help', { section: 'start' }),
       call('read_builder_help', { topic: 'pages' }),
       call('search_builder_help', { query: 'themes' }),
-      call('find_projects', {})
+      call('find_projects', {}),
+      call('find_projects', { query: 'Known', open: true }),
+      call('find_projects', { open: 'yes' })
     ]);
     expect(compatibilitySummary([{ ...row, meta: { ...row.meta, toolMode: 'welcome' } }])).toMatchObject({
-      compatibleCalls: 0,
+      compatibleCalls: 2,
       issues: [
         { requestIndex: 1, reason: 'unavailable_in_finder' },
         { requestIndex: 2, reason: 'invalid_arguments' },
         { requestIndex: 3, reason: 'unavailable_in_finder' },
-        { requestIndex: 4, reason: 'unavailable_in_finder' }
+        { requestIndex: 6, reason: 'invalid_arguments' }
       ]
     });
   });

@@ -748,6 +748,12 @@ describe('a startup chat run', () => {
     const answer = await h.ended(await started(h.chat, 'A business site'));
     expect(answer).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
     expect(adapter.requests[5].tools.map((t) => t.name)).toContain('read_design');
+    const closing = adapter.requests[5].system.slice(STARTUP_SYSTEM_PROMPT.length);
+    expect(closing).toContain('last turn to inspect designs');
+    expect(closing).toContain('2 more calls before recommend_designs');
+    expect(closing).toContain('remaining finalists together');
+    expect(adapter.requests[4].system).not.toContain('last turn to inspect designs');
+    expect(adapter.requests[6].system).not.toContain('last turn to inspect designs');
     expect(adapter.requests[6].tools.map((t) => t.name)).toEqual(['recommend_designs']);
     expect(adapter.requests[6].system.slice(STARTUP_SYSTEM_PROMPT.length)).not.toContain('more call');
     expect(adapter.requests[7].tools).toEqual([]);
@@ -1134,7 +1140,7 @@ describe('the model a startup chat run goes to', () => {
     expect(last.type === 'answer' && last.message.model).toMatchObject({ source: 'anthropic', id: 'claude-sonnet-5-5' });
   });
 
-  it('exposes only theme selection on hosted Welcome and cannot execute a registered extra tool', async () => {
+  it('exposes only themes and recent projects on hosted Welcome and blocks other registered tools', async () => {
     let accesses = 0;
     const tool: StartupChatTool = {
       definition: { name: 'find_projects', description: 'Projects', parameters: { type: 'object', properties: {} } },
@@ -1143,16 +1149,23 @@ describe('the model a startup chat run goes to', () => {
         return { ok: true, content: {} };
       }
     };
-    const adapter = new FakeAdapter([calls('', ['find_projects', {}]), said('Test response')]);
-    const h = harness({ routing: 'automatic', configured: adapter, tools: [tool] });
+    const adapter = new FakeAdapter([calls('', ['find_projects', {}], ['other_tool', {}]), said('Test response')]);
+    const other = vi.fn(tool.run);
+    const h = harness({
+      routing: 'automatic',
+      configured: adapter,
+      tools: [tool, { ...tool, definition: { ...tool.definition, name: 'other_tool' }, run: other }]
+    });
     await h.ended(await started(h.chat, 'Test fixture'));
-    expect(accesses).toBe(0);
+    expect(accesses).toBe(1);
+    expect(other).not.toHaveBeenCalled();
     expect(adapter.requests.length).toBeGreaterThan(0);
     for (const request of adapter.requests) {
-      expect(request.tools.map((t) => t.name)).toEqual(STARTUP_DESIGN_TOOLS);
+      expect(request.tools.map((t) => t.name)).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects']);
       expect(request.system.startsWith(THEME_FINDER_PROMPT)).toBe(true);
       expect(request.themeFinder).toBe(true);
-      expect(request.system).not.toMatch(/search_builder_help|find_projects/);
+      expect(request.system).toContain('find_projects');
+      expect(request.system).not.toMatch(/search_builder_help|other_tool/);
       expect(request.stableSystem).toBe(THEME_FINDER_PROMPT.length);
     }
   });
@@ -1512,6 +1525,29 @@ describe('a startup chat request', () => {
     return { ...h, adapter, lines };
   }
 
+  it('never dispatches a teaching call to the personal list or records a fixture directory', async () => {
+    for (const seeded of [false, true]) {
+      const endpoint = { host: 'fireworks' as const, model: DEEPSEEK_FLASH_FIREWORKS };
+      const personal = vi.fn(async () => ({ ok: true as const, content: {} }));
+      const adapter = new FakeAdapter([calls('', ['find_projects', { query: 'Example', open: true }]), said('Test response')]);
+      const lines: string[] = [];
+      const h = harness({
+        tools: [{ definition: { name: 'find_projects', description: 'Personal', parameters: {} }, run: personal }],
+        teaching: () => ({
+          endpoint,
+          recorder: { teacher: 'siteorigin', record: (_, record) => lines.push(JSON.stringify(record)) },
+          ...(seeded ? { projects: async () => [{ name: 'Example', dir: '/private/demo', openedAt: '2026-12-15T12:00:00.000Z' }] } : {})
+        }),
+        open: async (want) => ({ adapter, provider: 'local', model: endpoint.model, localServer: want.localServer!, teacher: endpoint })
+      });
+      const end = await h.ended(await started(h.chat, 'Test fixture'));
+      expect(personal).not.toHaveBeenCalled();
+      expect(end.type).toBe('answer');
+      expect(end.type === 'answer' && end.open?.name).toEqual(seeded ? 'Example' : undefined);
+      expect(lines.join('')).not.toContain('/private/demo');
+      expect(JSON.stringify(adapter.requests)).not.toContain('/private/demo');
+    }
+  });
   it('round-trips a real labelled Welcome recording without prompting the teacher with the expected task', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'welcome-review-'));
     try {
@@ -1662,7 +1698,7 @@ describe('a startup chat request', () => {
       expect(request.system).toContain('hasShop indicates sample storefront data');
       expect(request.system.startsWith(THEME_FINDER_PROMPT)).toBe(true);
       expect(request.stableSystem).toBe(THEME_FINDER_PROMPT.length);
-      expect(request.tools.every((tool) => STARTUP_DESIGN_TOOLS.some((n) => n === tool.name))).toBe(true);
+      expect(request.tools.map((tool) => tool.name)).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects']);
       expect(JSON.stringify(request.items)).not.toContain('<teacher_runbook>');
     }
     expect(adapter.requests[1].items).toContainEqual(
@@ -1681,7 +1717,7 @@ describe('a startup chat request', () => {
     expect(JSON.stringify(exported)).not.toContain('Private retry note');
     expect(JSON.stringify(exported)).not.toMatch(/<teacher_runbook>|hasShop indicates sample storefront data/);
     expect(exported.trajectories[0].messages[0].content).toBe(THEME_FINDER_PROMPT);
-    expect(exported.trajectories[0].tools.map((t) => t.function.name).sort()).toEqual([...STARTUP_DESIGN_TOOLS].sort());
+    expect(exported.trajectories[0].tools.map((t) => t.function.name).sort()).toEqual([...STARTUP_DESIGN_TOOLS, 'find_projects'].sort());
     const detail = adapter.requests[2].items.find((item) => item.kind === 'tool_result' && item.name === 'read_design');
     if (detail?.kind !== 'tool_result') throw new Error('Missing design read');
     const { kit, theme } = JSON.parse(detail.content).design;

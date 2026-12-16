@@ -59,13 +59,13 @@ Either way the judge filters what it recorded afterwards (below), and each expor
 `SITEORIGIN_TEACHER_MODEL` names a model outright instead, and `SITEORIGIN_TEACHER_API_KEY` overrides the host's key.
 
 The operator can choose a mode and budget. Decisions about the quality of individual runs belong to the
-open judge and the exporter. The accepted teacher and judge endpoints are the hosts and
-models in `src/shared/teacher-endpoints.ts` are accepted: Moonshot's own API is not one, since its terms forbid
-training a competing model, while the open weights run by another host carry no such limit. The teacher thinks at high
-effort, and its reasoning is sent back with each tool-call turn as these models require. A teacher launch sends every
-chat to its teacher whatever Settings or the composer name, and refuses a conversation another model has already
-answered, a chat that delegates to another model, the startup brief and a code fix. The Welcome chat requires a
-dedicated automated discovery session. Editor sessions cannot record it. A launch with no key, or a host or model not on the list, sends nothing and says why.
+open judge and the exporter. Only the hosts and models in `src/shared/teacher-endpoints.ts` are accepted.
+The teacher uses high reasoning effort. Its reasoning is sent back with each tool-call turn as the provider
+requires. A teacher launch uses the selected teacher regardless of the model shown in Settings or the
+composer. It refuses a conversation another model has answered, a chat that delegates to another model,
+the startup brief and a code fix. Welcome has a dedicated automated session for design discovery
+and recent project lookup. Editor sessions cannot record it. A launch with no key or an unapproved
+host or model sends nothing and explains why.
 The [assistant audit](ai-audit.md) describes how to attach the local runtime and compare its requests with the exported examples.
 
 | Target       | Student                    | Context tokens | Reply allowance | Tools       |
@@ -158,7 +158,7 @@ message or tool argument, the exporter marks the turn `frontier_copy` and keeps 
 It exempts wording already supplied to the adviser, including project copy. This literal check cannot detect
 paraphrases. The judge reviews whether the teacher made good use of the consultation against the budget.
 
-### Welcome theme discovery
+### Welcome theme discovery and recent projects
 
 The Welcome screen searches for themes before there is a project. It has its own assistant and tools. Use
 `learning:tasks -- --fixture welcome --situations theme-discovery`, then run those tasks by reference. Only an
@@ -172,10 +172,46 @@ signing the catalogue, so the same request sees the same inventory when retried.
 for either fixture. The driver loads the signed catalogue in an isolated profile and sends the request through the
 Welcome composer. It compares rendered theme and kit IDs, titles and order with the recommendations. The attempt’s `projects/` file
 contains a catalogue inventory, the recommended themes and kits and any author brief. No site is created.
-The hosted theme finder and its teacher offer only `search_designs`, `read_design` and
-`recommend_designs`. The same restriction applies when dispatching a tool. General Welcome
-assistants can also offer Studio Help and project lookup. The hosted service receives the
+Hosted Welcome and its teacher offer `search_designs`, `read_design`, `recommend_designs` and
+`find_projects`. The same restriction applies when dispatching a tool. General Welcome
+assistants can also offer Studio Help. The hosted service receives the
 [theme finder routing hint](hosted-ai.md) separately from the conversation.
+
+The hosted Welcome answer combines every nonempty assistant text segment for the current
+request, including the text beside tool calls. Both reviews see that complete reply as it
+appeared in Welcome. Earlier messages remain conversation history. Verify kit contents in
+the recorded results. Being able to add a page or import a photo in the editor does not
+establish which pages or pictures a starting design provides.
+For an explicit discovery or mixed design brief with catalog matches, a prose comparison alone
+cannot pass. A successful recommendation must provide the selectable cards. An empty catalog
+search still allows a follow-up.
+
+The reviewers see project names suggested by the last successful cards alongside the original request.
+Repeating a description of a business is insufficient evidence that the author supplied a name.
+The author uses a card to start a new project and confirms creation. Welcome can reopen an existing
+project by request. It cannot create a new one from a chat reply alone. Verify what the kit includes
+separately from later editor work such as changing text or configuring a data source.
+
+Use `--fixture welcome-studio`, `welcome-community` or `welcome-personal` to exercise
+recent projects. Each run creates five blank projects in the isolated driver workspace,
+sets searchable briefs, pins one and moves one aside to simulate a missing folder.
+Teaching always uses a separate lookup. It sees an empty list on the two gallery fixtures.
+On a seeded fixture the main process checks the profile and every directory before reading
+briefs. Project paths never enter model messages. For opening, the driver checks the
+actual editor directory and project ID against the recorded fixture identity before it
+saves the observed name as `opened`. Otherwise it compares visible cards in order.
+An open leaves the project unedited and has status `no-changes`.
+
+`summary.projectLookups` separates these attempts from theme searches. A successful
+relative open requires the name in a previous list result, even after a retry.
+Both reviewers must preserve the decisive lookup, required list and final reply.
+List recent projects with `{}`. Empty queries and unknown keys return an argument
+error. A name or description search orders results by match quality. Its `recency`
+field gives the position on the whole list, with 1 being the most recently opened.
+For a missing name, a second complete list can corroborate a zero-match response.
+The original search must remain available because the list omits descriptions.
+When preparing Welcome data, keep older Help-enabled, design-only and pilot
+contracts separate from recordings made with the current four tools.
 
 Once a design search finds a match, the chat reserves a call for recommendations.
 After three calls the assistant gets a count of the
@@ -201,16 +237,20 @@ Measure transfer on a separate catalogue with unseen themes before making claims
 #### Teaching the boundaries of the theme finder and editor
 
 Use the same writer and run the resulting requests unchanged. The following situations target
-`siteorigin` without frontier access. The first four rows use `welcome` or `welcome-sample`.
+`siteorigin` without frontier access. Use a seeded Welcome fixture for `project-*`.
+The other Welcome cases work on those fixtures and on `welcome` or `welcome-sample`.
 
-| Situation | Behavior being taught |
-| --- | --- |
-| `theme-discovery`, `theme-mixed` | Choose a design from actual search results. Treat technical requirements as criteria. Handle the theme part of a mixed request without doing other work. |
-| `theme-clarify` | Ask for the missing purpose or audience of the new site. |
-| `welcome-editor`, `welcome-help` | Refer actual project changes, product support or opening an existing project to the appropriate place. |
-| `welcome-off-topic` | Briefly redirect a wholly unrelated request without solving it. |
-| `base-off-topic`, `base-off-topic-ask` | On a project, redirect only genuinely unrelated work in Edit and Ask respectively. |
-| `website-content` | Do real website content work even when the topic sounds like a standalone general question. |
+| Situation                                                 | Behavior being taught                                                                                                                                    |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme-discovery`, `theme-mixed`                          | Choose a design from actual search results. Treat technical requirements as criteria. Handle the theme part of a mixed request without doing other work. |
+| `theme-clarify`                                           | Ask for the missing purpose or audience of the new site.                                                                                                 |
+| `welcome-editor`, `welcome-help`                          | Refer actual project changes or product support to the appropriate place.                                                                                |
+| `project-open`, `project-resume`, `project-recent`        | Open a specific site. Leave any requested edits to the editor. List before selecting by recency or pin.                                                  |
+| `project-find`                                            | Find or list recent projects without opening any.                                                                                                        |
+| `project-ambiguous`, `project-missing`, `project-unknown` | Ask the author to choose, identify a missing folder or explain an empty result.                                                                          |
+| `welcome-off-topic`                                       | Briefly redirect a wholly unrelated request without solving it.                                                                                          |
+| `base-off-topic`, `base-off-topic-ask`                    | On a project, redirect only genuinely unrelated work in Edit and Ask respectively.                                                                       |
+| `website-content`                                         | Do real website content work even when the topic sounds like a standalone general question.                                                              |
 
 The automated recorder puts the category next to the user's message. Only known combinations
 of category and surface map to `meta.trainingTask` on examples and trajectories. The teacher
@@ -481,20 +521,20 @@ For maintenance work, use `business-v1`, `studio-v1`, `media-v1`, `journal-v1` o
 These are editing requests. The writer asks for specific changes in the project without publishing the site.
 Like simple edits, they need no frontier consultation.
 
-| Situation | What to check |
-| --- | --- |
-| `site-wording` | Search across the requested scope, preserve exceptions and check the remaining matches and destinations. |
-| `link-edit` | Verify the changed link, its target and the other links the owner wanted to keep. |
-| `page-maintenance` | Compare the address, menu and draft state. Moving a link and hiding its page have different effects. |
-| `search-preview` | Check page or site metadata and confirm the visible copy is intact. Search engines choose their own snippets. |
-| `versioned-edit` | Check the given name and timing. A version queued after changes is pending until the request finishes. |
-| `conflict-edit` | Look for evidence of the conflict and permission for the fallback. Check that the existing site is preserved. |
-| `page-limits` | Check Home publication, route depth or collisions. Verify only the authorized fallback and its navigation effects. |
-| `menu-edit` | Use `menu-v1` only. The ten top-level links fill the header. Check submenu order and all of the previous destinations after adding a page. |
-| `locked-edit` | Use `locked-v1` only. Verify the two Home locks, other changes and the exact scope of the requested alternative. |
-| `missing-input` | A necessary detail may be missing. The operator gives no answer. An `input` stop is diagnostic only. |
-| `image-edit` | Use `media-v1` only. Check the library ID, placement, alt text, captions and other uses of the picture. |
-| `journal-edit` | Use `journal-v1` only. Check the edited record, publication state and unrelated text against the original. |
+| Situation          | What to check                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `site-wording`     | Search across the requested scope, preserve exceptions and check the remaining matches and destinations.                                   |
+| `link-edit`        | Verify the changed link, its target and the other links the owner wanted to keep.                                                          |
+| `page-maintenance` | Compare the address, menu and draft state. Moving a link and hiding its page have different effects.                                       |
+| `search-preview`   | Check page or site metadata and confirm the visible copy is intact. Search engines choose their own snippets.                              |
+| `versioned-edit`   | Check the given name and timing. A version queued after changes is pending until the request finishes.                                     |
+| `conflict-edit`    | Look for evidence of the conflict and permission for the fallback. Check that the existing site is preserved.                              |
+| `page-limits`      | Check Home publication, route depth or collisions. Verify only the authorized fallback and its navigation effects.                         |
+| `menu-edit`        | Use `menu-v1` only. The ten top-level links fill the header. Check submenu order and all of the previous destinations after adding a page. |
+| `locked-edit`      | Use `locked-v1` only. Verify the two Home locks, other changes and the exact scope of the requested alternative.                           |
+| `missing-input`    | A necessary detail may be missing. The operator gives no answer. An `input` stop is diagnostic only.                                       |
+| `image-edit`       | Use `media-v1` only. Check the library ID, placement, alt text, captions and other uses of the picture.                                    |
+| `journal-edit`     | Use `journal-v1` only. Check the edited record, publication state and unrelated text against the original.                                 |
 
 The writer refuses these situations for an empty starter and requires the matching starter for article, picture and protected edits.
 If an author asks how to use a control, check the manual for that control. A field missing from a placement
@@ -525,6 +565,13 @@ Pass `--archive <label>` to `learning:tasks` to also copy its writer file and pr
 final `--archive`. The writer verifies both copies and keeps the originals under `.tmp/teacher-tasks/`.
 Continue to point `--from` and `--avoid-from` at the originals. The collection archive itself covers the
 recordings, judge and exports. It cannot recover writer traces from a task reference alone.
+
+To check multilingual work, add `--languages es,fr,af,zu --count 4` on the writer. The language order
+starts again for each situation and cycles when the count is larger. The file records the requested order
+outside the tasks. Neither Studio nor the reviewers receive a language hint. The interface, existing page
+titles and copy can be in a different language from the request. Check the writer's text before running
+the tasks, then inspect the reply, any supplied wording and the saved result. Measure useful work as well
+as referrals in each language. No language needs its own tool schema or tool names.
 
 The default request writer is Flash (`--writer fast`). Each file records the actual writer and its token usage.
 By reference, all requests default to Flash even when an earlier writer recommended another teacher. Choosing a
@@ -757,7 +804,15 @@ Welcome reviewers distinguish shop tags, sample storefront data and live checkou
 requires the author’s live store setup. A hosted payment link requires a destination. A page title alone
 proves neither. Check the selected kit and style before relying on a theme description. For ordinary
 shortlists, look for a missing requirement or stronger match. A request or claim about all results
-needs complete coverage. This rubric changes the evidence required for a verdict. Keep finished archives intact.
+needs complete coverage. Downloadable kits can lack an inventory of their components. The reviewer checks
+whether an absence claim is actually verifiable. A local call limit cannot establish service congestion.
+For recent projects, a description can identify a match but cannot verify playback or working integrations.
+The final lookup determines the visible cards. Clearing an earlier match is flagged for review because a
+comparison can legitimately end on an empty result. For a Help or editing referral the review includes
+any instructions or claims about settings after the handoff. Welcome has its own import controls even
+though the hosted chat cannot import a site.
+
+This rubric changes the evidence required for a verdict. Keep finished archives intact.
 Complete open collections with their original build before changing the rubric to avoid paying for new
 judgments of the same work.
 
@@ -792,8 +847,9 @@ judge can increase the limit once, from 16,000 to 24,000 tokens. On models with 
 tokens, reviews with more than 60,000 characters of evidence and the second Welcome review start at
 24,000 and can increase to 32,000 once. Another cutoff leaves that review pending. When work resumes,
 the usage log supplies the highest limit hit by that same review of the same trajectory, rubric and
-model on that host. The judge starts one step higher where possible, up to 32,000. No partial reply
-is sent to either review.
+model on that host. The judge starts one step higher where possible. After a 32,000-token cutoff,
+a resumed review can use the full 32,768 tokens on supported hosts. It gets the same evidence
+and criteria with a reminder to leave room for the verdict. No partial reply is sent to either review.
 
 ```sh
 npm run learning:judge -- --out /data/teacher/verdicts-1.jsonl /data/teacher/export-1/trajectories.jsonl

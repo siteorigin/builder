@@ -208,6 +208,8 @@ export interface SessionOptions {
   teacher?: TeacherCapture;
   /** In-process only. Make a signed catalogue in this isolated Welcome session, never one named by the shell. */
   welcomeCatalogue?: (folder: string) => Promise<void>;
+  /** Enable lookup only in a fresh driver's own workspace. No path from a task or the parent environment. */
+  welcomeProjects?: boolean;
 }
 
 /** Where, and with what labels, a teacher session's recordings go (SessionOptions.teacher). */
@@ -2937,6 +2939,7 @@ export class Session {
       const dir = join(this.paths.root, 'welcome-catalogue');
       await this.options.welcomeCatalogue(dir);
       env.SITEORIGIN_CATALOGUE_FIXTURE = dir;
+      if (this.options.welcomeProjects) env.SITEORIGIN_WELCOME_PROJECTS = this.paths.projects;
     }
     // A teacher's key is a credential the session knows, as a live provider's is: kept out of every reply and picture.
     for (const k of keys) this.secrets.add(k);

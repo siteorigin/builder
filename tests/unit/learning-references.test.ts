@@ -69,6 +69,37 @@ describe('observations about first component designs in a batch', () => {
     expect(run({ ...home, id: 'wrong' })).toMatchObject({ pageSent: false, pagesRead: [] });
     expect(run({ ...home, sections: [{ id: 'n1', definitionId: 'theme.cards' }] })).toMatchObject({ pageSent: false, pagesRead: [] });
   });
+  it('links a targeted page read only to its returned page, node and project definition', () => {
+    const reads = call('read_component', 'r', { definitionId: 'proj.cards', structure: true });
+    if (reads.role !== 'assistant' || !reads.tool_calls) throw new Error('Missing read');
+    reads.tool_calls.push({
+      id: 'p',
+      type: 'function',
+      function: { name: 'read_page', arguments: { pageId: 'home', nodeId: 'n1' } }
+    });
+    const definition = result('r', { definitionId: 'proj.cards', owner: 'project', structure: {} });
+    const owner = { kind: 'page', id: 'home' };
+    const node = { id: 'n1', definitionId: 'proj.cards', styleOverrides: { root: { base: { paddingBlock: '3.25rem' } } } };
+    const run = (data: Record<string, unknown>) =>
+      componentDesignTrace({
+        messages: [reads, definition, result('p', data), ask, answer, create, built],
+        turns: [0, 3, 5].map((messageIndex) => ({ messageIndex, requestIndex: messageIndex + 1 })),
+        meta: { source: { consultations: [{ parentRequestIndex: 4, toolCallId: 'q' }] } }
+      })?.references[0];
+    expect(run({ owner, node })).toMatchObject({
+      pageSent: true,
+      pagesRead: [{ pageId: 'home', nodeId: 'n1', overrides: true, pageSent: true }]
+    });
+    for (const other of [
+      { owner, node, ok: false },
+      { owner, node: { ...node, id: 'n2' } },
+      { owner, node: { ...node, definitionId: 'theme.cards' } },
+      { owner: { ...owner, kind: 'component' }, node },
+      { owner: { ...owner, id: 'about' }, node },
+      { id: 'home', sections: [node] }
+    ])
+      expect(run(other)).toMatchObject({ pageSent: false, pagesRead: [] });
+  });
   it('does not give credit for a wrong ID, late read, missing results, failed build or inspection of a different component', () => {
     const different = call('consult_frontier', 'q', {
       files: ['siteorigin/pages/about.json', 'siteorigin/components/proj.other/component.json']

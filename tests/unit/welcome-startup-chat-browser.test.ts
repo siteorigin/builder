@@ -612,7 +612,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
       await finder(page).getByRole('button', { name: 'This chat: SiteOrigin AI. Change this chat’s model', exact: true }).waitFor();
       expect(await box(page).getAttribute('placeholder')).toBe('A bakery with online orders and a menu page');
       expect(await finder(page).innerText()).toContain('Describe the site you want');
-      expect(await finder(page).innerText()).not.toMatch(/get help with Studio|open a recent project/);
+      expect(await finder(page).innerText()).toContain('open a recent project');
+      expect(await finder(page).innerText()).not.toContain('get help with Studio');
       await box(page).fill('A site for my choir');
       await box(page).press('Enter');
       await expect

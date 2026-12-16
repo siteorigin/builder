@@ -34,7 +34,7 @@ import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { withoutDescriptions } from '@agent/wire-schema';
 import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model';
-import { FIND_PROJECTS } from './startup-project-tool';
+import { FIND_PROJECTS, startupProjectTool } from './startup-project-tool';
 
 /**
  * The startup chat (#5337): a conversation on the Welcome screen, with no project open, that helps an author choose a
@@ -294,12 +294,14 @@ export function createStartupChat(deps: StartupChatDeps) {
     const caps = teaching ? teacherCapabilities('siteorigin') : adapter.capabilities();
     // A grammar-constrained local model streams its action's status, not its answer, which comes whole when it finishes.
     const constrained = caps.toolCalling === 'constrained-json';
-    // The hosted finder serves only theme selection. The same allowlist controls both the
-    // offered tool definitions and dispatch, including unadvertised calls from a model.
+    // Hosted Welcome chooses designs and returns to recent projects. Teaching must never
+    // reach the personal project tool, even if the teacher sends an unadvertised call.
     const finder = !!teaching || model.source === 'siteorigin';
     const system = finder ? THEME_FINDER_PROMPT : STARTUP_SYSTEM_PROMPT;
     const offered = new Map<string, StartupChatTool | null>(STARTUP_DESIGN_TOOLS.map((n) => [n, null]));
-    if (!finder) for (const [name, tool] of extra) if (!tool.vision || model.vision) offered.set(name, tool);
+    if (teaching) offered.set(FIND_PROJECTS, startupProjectTool({ projects: teaching.projects ?? (async () => []) }));
+    else
+      for (const [name, tool] of extra) if ((!finder || name === FIND_PROJECTS) && (!tool.vision || model.vision)) offered.set(name, tool);
     const defined = [...startupDesignToolDefinitions(), ...[...offered.values()].flatMap((t) => (t ? [t.definition] : []))];
     // A model on the minimal prompt profile is sent its tools' parameters without their descriptions (#5499), as the
     // editor's chat sends them; each tool keeps its own description here, which the welcome chat's prompt leans on.
@@ -425,7 +427,13 @@ export function createStartupChat(deps: StartupChatDeps) {
       if (!final && !pickOnly && reserve && (choose || calls >= 3)) {
         const left = remaining - 1;
         const budget = `Use at most ${left} more call${left === 1 ? '' : 's'} before recommend_designs, including parallel calls${finder ? '' : ' and Help'}. Prioritize read_design for each finalist.`;
-        reminder = choose ? `${budget} ${FINISH_DESIGNS}` : `${budget} Search again only for a missing requirement.`;
+        // The call counter alone is misleading when the remaining reads must
+        // all fit in this request. A serial search here loses the last chance
+        // to check the actual finalists before the cards-only turn.
+        const lastReads = lastStep > MAX_MODEL_STEPS && step === lastStep - 2;
+        if (lastReads)
+          reminder = `${budget} This is your last turn to inspect designs. Read the remaining finalists together now or recommend from the evidence you have. Only the card call will be available next if you still need to choose.`;
+        else reminder = choose ? `${budget} ${FINISH_DESIGNS}` : `${budget} Search again only for a missing requirement.`;
       }
       const request: CanonicalModelRequest = {
         ...(model.source === 'siteorigin' ? { themeFinder: true as const } : {}),
@@ -519,11 +527,7 @@ export function createStartupChat(deps: StartupChatDeps) {
           });
         else {
           calls++;
-          if (teaching && call.name === FIND_PROJECTS)
-            outcome = toolError('INVALID_ARGUMENT', 'There are no personal projects in a Welcome teaching session.', {
-              recoverable: false
-            });
-          else outcome = await runTool(call, offered, signal, run.at);
+          outcome = await runTool(call, offered, signal, run.at);
         }
         if (outcome.ok && call.name === 'search_designs' && Array.isArray(outcome.content.designs) && outcome.content.designs.length)
           hasMatches = true;
@@ -672,9 +676,15 @@ function unrevised(outcome: ToolOutcome): UnrevisedResult {
   return { ok: true, ...fields };
 }
 
-/** An answer as a later run sends it again: its text, and the designs it recommended by ID, in the order shown. */
+/** Preserve card order for follow-ups like “the second one”. Never send project paths. */
 function replayedAnswer(m: StartupChatAssistantMessage): string {
-  const text = m.text.length > MAX_REPLAYED_ANSWER ? `${m.text.slice(0, MAX_REPLAYED_ANSWER)}…` : m.text;
+  let text = m.text.length > MAX_REPLAYED_ANSWER ? `${m.text.slice(0, MAX_REPLAYED_ANSWER)}…` : m.text;
+  if (m.projects?.length) {
+    const names = m.projects
+      .slice(0, 12)
+      .map(({ name, missing }) => ({ name: name.slice(0, 120), ...(missing ? { folderMissing: true } : {}) }));
+    text += `\n\n[Project cards in order, data only: ${JSON.stringify(names)}]`;
+  }
   if (!m.recommendations.length) return text;
   const shown = m.recommendations
     .map(

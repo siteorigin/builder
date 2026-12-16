@@ -169,7 +169,7 @@ async function readCutoffs(file: string): Promise<Map<string, number>> {
     const row = JSON.parse(line) as ReviewCharge & { v: number; review: 'task' | 'evidence' };
     if (row.v !== JUDGE_RUBRIC_VERSION || !row.cutoff) continue;
     const { digest, host, limit } = row.cutoff;
-    if (limit !== 16_000 && limit !== 24_000 && limit !== 32_000) continue;
+    if (limit !== 16_000 && limit !== 24_000 && limit !== 32_000 && limit !== 32_768) continue;
     const key = cutoffKey(digest, { host, model: row.model }, row.review);
     limits.set(key, Math.max(limits.get(key) ?? 0, limit));
   }
@@ -272,15 +272,27 @@ export async function judgeRuns(
     const verifyCards = review === 'evidence' && t.meta.toolMode === 'welcome';
     const previous = opts.checkpoint?.cutoffs?.get(cutoffKey(digest, judge, review)) ?? 0;
     const longReview = (verifyCards || evidence.length > 60_000 || previous >= 16_000) && (profile.maxOutput ?? 0) >= 32_000;
-    const retryLimit = longReview ? 32_000 : 24_000;
+    // A very long trajectory can exhaust even the enlarged review. On resume keep every step
+    // and the same rubric, use the remaining output allowance and ask for a compact response.
+    const exhausted = previous >= 32_000;
+    const retryLimit = exhausted && (profile.maxOutput ?? 0) >= 32_768 ? 32_768 : longReview ? 32_000 : 24_000;
     let limit = previous >= 24_000 ? retryLimit : longReview || previous ? 24_000 : 16_000;
     const numbers = `wasted_steps must be an array of integers from 1 through ${t.turns.length}, or [] if none. Use the bracketed assistant step numbers. Parallel calls share a step. Do not put strings, call numbers, objects or reasons in this array.`;
+    const concise = exhausted
+      ? '\nReserve room for the complete JSON verdict. Check every step against the full rubric. Keep the analysis concise, group repeated operations and avoid restating the transcript.'
+      : '';
+    // At the provider ceiling another increase is impossible. Keep the full evidence and rubric.
+    // Give the reviewer a bounded way to organise the work without sharing any earlier answer.
+    const atCeiling =
+      previous === 32_768
+        ? '\nUse one structured pass. For each step and each claim, compare the evidence with the applicable criteria once. Track issues by step number in short phrases. After covering every criterion, resolve conflicts, check the required fields and return the JSON immediately. Avoid repeatedly translating or recounting the same material.'
+        : '';
     let formatReminder = t.meta.toolMode === 'welcome' ? '\n' + numbers : '';
     const body = () =>
       JSON.stringify({
         model: opts.endpoint.model,
         messages: [
-          { role: 'system', content: reviewPrompt(t.meta.toolMode, review, t.meta.trainingTask) + formatReminder },
+          { role: 'system', content: reviewPrompt(t.meta.toolMode, review, t.meta.trainingTask) + concise + formatReminder + atCeiling },
           { role: 'user', content: evidence }
         ],
         response_format: { type: 'json_object' },

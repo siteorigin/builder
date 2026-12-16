@@ -1256,7 +1256,9 @@ describe('the tools and the prompt', () => {
     expect(THEME_FINDER_PROMPT).toContain('unrelated');
     expect(THEME_FINDER_PROMPT).toContain('editor');
     expect(THEME_FINDER_PROMPT).toContain('website requirements');
-    expect(THEME_FINDER_PROMPT).not.toMatch(/find_projects|builder_help|view_design_cover/);
+    expect(THEME_FINDER_PROMPT).toContain('find_projects');
+    expect(THEME_FINDER_PROMPT).toContain('only when asked');
+    expect(THEME_FINDER_PROMPT).not.toMatch(/builder_help|view_design_cover/);
     for (const name of STARTUP_DESIGN_TOOLS) expect(THEME_FINDER_PROMPT).toContain(name);
     expect(THEME_FINDER_PROMPT.split(/\s+/).length).toBeLessThan(365);
   });

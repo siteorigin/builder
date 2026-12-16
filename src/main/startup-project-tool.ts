@@ -40,11 +40,11 @@ export const LISTED_ROWS = 40;
 /** The most characters of a project's description a result gives. */
 const ABOUT_CHARS = 100;
 
-export const FIND_PROJECTS_ARGS = z.object({
+export const FIND_PROJECTS_ARGS = z.strictObject({
   query: z
     .string()
     .trim()
-    .min(1)
+    .min(1, 'For a list, send {}. Otherwise give a nonempty project name or description.')
     .max(120)
     .optional()
     .describe('The project’s name, or a few words of what it is (such as "bakery"). Leave it out to list every project, newest first.'),
@@ -57,7 +57,7 @@ export const FIND_PROJECTS_ARGS = z.object({
 const DEFINITION = {
   name: FIND_PROJECTS,
   description:
-    'Look through the author’s projects: those Welcome lists as recent projects, never anything else on the computer. With query, the projects whose name or description has every word of it, best first, each with a short description; without, every project, newest first. Each has its name, when it was last opened (lastOpened, daysAgo, beside today and its weekday), whether it is pinned, and whether its folder is missing. With open true, when exactly one project matches and its folder is there, it is opened for the author once you answer; when several match they are shown to choose from, and when none does nothing opens. Nothing is changed.',
+    'Search recent projects on Welcome only. Send {} for the list, newest first, including pins. Never send an empty query. A nonempty query matches every word in the name or description, best matches first. recency 1 means most recently opened, even on the same day. Check folderMissing. Only use open true with a query when asked to open one. Only opening in the result confirms which single available match opens after your reply. If several match, ask which one. No edits.',
   brief:
     'Find the author’s recent projects by name or description (query), or list them all newest first; open: true opens the one match once you answer.',
   parameters: (() => {
@@ -227,9 +227,7 @@ export function startupProjectTool({
       } catch {
         return toolError('INVALID_ARGUMENT', 'Arguments were not valid JSON.');
       }
-      // A blank query is no query: a small model may send one for "every project".
-      if (parsed && typeof parsed === 'object' && 'query' in parsed && (parsed as { query?: unknown }).query === '')
-        delete (parsed as { query?: unknown }).query;
+      // Match the advertised contract. A bad search must never silently expose the whole list.
       const r = FIND_PROJECTS_ARGS.safeParse(parsed);
       if (!r.success)
         return toolError(
@@ -242,7 +240,8 @@ export function startupProjectTool({
       const { query, open } = r.data;
       const listed = await projects();
       const today = new Date(now());
-      const found = query === undefined ? [...listed].sort((a, b) => b.openedAt.localeCompare(a.openedAt)) : matchProjects(listed, query);
+      const recent = [...listed].sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+      const found = query === undefined ? recent : matchProjects(listed, query);
       // A list goes by when each was opened, its descriptions left out to keep it short; a lookup says what each one is.
       const listing = query === undefined;
       const rows = found.slice(0, listing ? LISTED_ROWS : FOUND_ROWS).map((p) => {
@@ -251,6 +250,7 @@ export function startupProjectTool({
         const about = p.description && !listing ? cutAtWord(p.description.replace(/\s+/g, ' ').trim(), ABOUT_CHARS) : '';
         return {
           name: p.name,
+          ...(!listing ? { recency: recent.indexOf(p) + 1 } : {}),
           ...(valid ? { lastOpened: day(at), daysAgo: daysBetween(at, today) } : {}),
           ...(p.pinned ? { pinned: true } : {}),
           ...(p.missing ? { folderMissing: true } : {}),
@@ -264,7 +264,9 @@ export function startupProjectTool({
       const note =
         query === undefined
           ? listed.length
-            ? undefined
+            ? open
+              ? 'This list is newest first, even for projects opened on the same day. Nothing opens from a list. To reopen a requested project, call again with its exact name and open true.'
+              : undefined
             : 'Welcome lists no projects yet.'
           : !found.length
             ? 'No project on the list matches: say so, and name no project.'
@@ -283,7 +285,8 @@ export function startupProjectTool({
           today: day(today),
           weekday: WEEKDAYS[today.getDay()],
           total: listed.length,
-          ...(query === undefined ? {} : { matched: found.length }),
+          ...(query === undefined ? { order: 'newest first' } : { matched: found.length }),
+          ...(opening ? { opening: opening.name } : {}),
           projects: rows,
           ...(found.length > rows.length ? { more: found.length - rows.length } : {}),
           ...(note ? { note } : {})

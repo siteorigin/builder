@@ -855,6 +855,10 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(teacherRunbook({ mode: 'edit', tools: menu('request_tools') })).not.toContain('section_blocks');
     const advice = teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') });
     expect(advice).toContain('one representative page');
+    expect(advice).toContain('the page where that reference is used');
+    expect(advice).toContain('add the destination page');
+    expect(advice).toContain('Keep supplied headings');
+    expect(blocks).not.toContain('add the destination page');
     expect(advice).toContain('Never construct a path from a catalog ID');
     expect(advice).toContain('only if it affects the decision');
     expect(blocks).not.toContain('one representative page');
@@ -919,11 +923,24 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(initial).not.toMatch(/archivePreset|step or tool limit/);
     const last = teacherRunbook({ mode: 'welcome', tools: [] });
     expect(last).toContain('without requesting any more tools');
+    for (const guide of [last, initial, teacherRunbook({ mode: 'ask', tools: base })])
+      expect(guide).toContain('Preserve identifiers and supplied wording exactly');
+    const lookup = teacherRunbook({ mode: 'welcome', tools: menu('find_projects') });
+    expect(lookup).toContain('{"open":false}');
+    expect(lookup).toContain('Omit query');
+    expect(lookup).toContain('pinned flag');
+    expect(lookup).toContain('zero-match');
+    expect(lookup).toContain('verify opening');
+    expect(last).not.toContain('{"open":false}');
+    expect(teacherRunbook({ mode: 'edit', tools: menu('read_project') })).not.toContain('{"open":false}');
     const choosing = teacherRunbook({ mode: 'welcome', tools: menu('search_designs', 'read_design') });
     expect(choosing).toContain('Use nextOffset');
     expect(choosing).toContain('otherKits is only a lead');
     const cards = teacherRunbook({ mode: 'welcome', tools: menu('recommend_designs') });
     expect(cards).toContain('Omit suggestedSiteName');
+    expect(cards).toContain('Wait for the card result');
+    expect(cards).toContain('Missing kit metadata');
+    expect(cards).toContain('import photos');
     expect(cards).toContain('top-level fewer');
     expect(choosing).not.toContain('top-level fewer');
     expect(choosing).toContain('parallel');
@@ -940,6 +957,18 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(choosing).toContain('topLevelComponents');
     expect(choosing).toContain('unconfirmed');
     expect(choosing).toContain('unlabeled');
+    expect(choosing).toContain('kit-specific fact');
+    expect(choosing).toContain('cannot prove a feature is missing');
+    expect(choosing).toContain('comparison or upkeep');
+    for (const guide of [choosing, last]) {
+      expect(guide).toContain('a description of the business');
+      expect(guide).toContain('the author clicks Create');
+      expect(guide).toContain('prices written as ordinary text');
+      expect(guide).toContain('Google Sheets');
+      expect(guide).toContain('Contact form');
+    }
+    expect(choosing).toContain('variation shown on each returned card');
+    expect(choosing).not.toContain('{"open":false}');
     for (const guide of [choosing, last]) {
       expect(guide).toContain('same measure');
       expect(guide).toContain('page title');
@@ -957,6 +986,8 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(initial).not.toContain('ten operations');
     expect(initial).toContain('explicit permission');
     for (const book of [initial, ask]) expect(book).toContain('Ordinary website work');
+    for (const book of [initial, ask]) expect(book).toContain('Reserve output for one concrete next action');
+    expect(choosing).not.toContain('reconstructing the whole site');
     expect(initial).toContain('ask which destination');
     expect(choosing).toContain('cannot establish a collection');
     for (const book of [initial, ask, choosing]) {
@@ -969,6 +1000,10 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') })).toContain('placement constraints');
     expect(initial).toContain('locked');
     expect(teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections') })).toContain('header link');
+    const creating = teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections') });
+    expect(creating).toContain('supplied body copy');
+    expect(creating).toContain('Respect a request for a single section');
+    expect(ask).not.toContain('supplied body copy');
     expect(teacherRunbook({ mode: 'edit', tools: menu('manage_pages') })).toContain('header link');
     expect(initial).toContain('failed call');
     expect(initial).toContain('ask');
@@ -1001,6 +1036,10 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(last).not.toMatch(/read_design|search_designs|recommend_designs|referenceFiles/);
     const pick = teacherRunbook({ mode: 'welcome', tools: menu('recommend_designs') });
     expect(pick).toContain('one recommend_designs');
+    expect(pick).toContain('Only cards are available now');
+    expect(pick).toContain('never a placeholder');
+    expect(teacherRunbook({ mode: 'welcome', tools: menu('read_design', 'recommend_designs') })).toContain('read its details');
+    for (const closed of [pick, last]) expect(closed).not.toMatch(/read its details|Inspect the finalists/);
     expect(pick).not.toMatch(/search_designs|Read promising kits|Read each shortlisted kit|nextOffset|referenceFiles/);
   });
 

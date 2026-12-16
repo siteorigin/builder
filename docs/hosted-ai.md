@@ -69,7 +69,10 @@ Accept: text/event-stream
 
 Hosted Welcome requests include `X-SiteOrigin-Task: theme-finder` on every turn, including
 the last answer with no tools. The editor and Ask omit it. The proposed service can route this
-request to a theme selection LoRA over the same base model. Keep the routing hint outside the
+request to a Welcome LoRA over the same base model. Its two jobs are choosing designs
+and returning to recent projects. It needs `search_designs`, `read_design`, `recommend_designs`
+and `find_projects`. A lookup can disclose project names, descriptions, dates, pin and
+availability. Local paths stay in the app. Keep the routing hint outside the
 model input. The service must check access, limits, allowed tools and the scope of the request
 itself. No client header or model refusal grants or enforces an entitlement.
 

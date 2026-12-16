@@ -1,5 +1,5 @@
 /**
- * npm run learning:tasks -- --situations <name,…> [--count <n>] [--fixture business-v1] [--page-folder <name>] [--topic civics] [--writer strong|fast] [--avoid-from <file>] [--name <label>] [--archive <label>] [--live]
+ * npm run learning:tasks -- --situations <name,…> [--count <n>] [--languages es,fr] [--fixture business-v1] [--page-folder <name>] [--topic civics] [--writer strong|fast] [--avoid-from <file>] [--name <label>] [--archive <label>] [--live]
  *
  * Writes a task file for learning:batch (docs/learning-mode.md, "Writing the requests"): `count` author requests for
  * each situation (scripts/learning/situations.ts), each written by an approved open model on Fireworks, so the
@@ -33,6 +33,7 @@ const {
   SITUATIONS,
   SITUATION_NAMES,
   writerSystem,
+  writerLanguages,
   isAskSituation,
   isSituation,
   readWriterReply,
@@ -45,6 +46,7 @@ const { values: opts } = parseArgs({
   options: {
     situations: { type: 'string' },
     topic: { type: 'string' },
+    languages: { type: 'string' },
     'avoid-from': { type: 'string', multiple: true },
     count: { type: 'string', default: '3' },
     writer: { type: 'string', default: DEFAULT_TEACHER_MODE },
@@ -63,7 +65,7 @@ if (!asked.length || !asked.every(isSituation) || new Set(asked).size !== asked.
   throw new Error(`--situations is a comma-separated list, each named once, of: ${SITUATION_NAMES.join(', ')}.`);
 const names = asked as SituationName[];
 if (names.some((n) => isWelcomeTask(n) !== isWelcomeFixture(opts.fixture)))
-  throw new Error('Use --fixture welcome or welcome-sample for Welcome situations. Other work needs a project fixture.');
+  throw new Error('Use a Welcome fixture for Welcome situations. Other work needs a project fixture.');
 for (const name of names) {
   requestBrief(name, opts.topic);
   const problem = writerFixtureProblem(name, opts.fixture);
@@ -71,6 +73,7 @@ for (const name of names) {
 }
 const count = Number(opts.count);
 if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('--count is a whole number from 1 to 20.');
+const languages = writerLanguages(opts.languages, count);
 if (!Object.hasOwn(FIXTURE_BRIEFS, opts.fixture)) throw new Error(`--fixture is one of ${Object.keys(FIXTURE_BRIEFS).join(', ')}.`);
 if (!/^[A-Za-z0-9_-]{1,40}$/.test(opts.name)) throw new Error('--name is letters, digits, - and _ (at most 40).');
 
@@ -86,6 +89,8 @@ const trainingRoot = storage.archive;
 const dir = join(storage.work, 'teacher-tasks');
 console.log(`Write requests under ${dir}.`);
 if (opts.topic) console.log(`Writer topic: ${opts.topic}. The topic is private to the writer.`);
+if (languages.length)
+  console.log(`Writer language order per situation is ${languages.join(', ')}. Check the messages before spending on attempts.`);
 const previous = new Map<string, string[]>();
 for (const file of opts['avoid-from'] ?? []) {
   const source = await realpath(file);
@@ -149,7 +154,9 @@ async function ask(
           { role: 'system', content: writerSystem(situation) },
           {
             role: 'user',
-            content: writerPrompt(situation, opts.fixture, want, avoid, opts.topic) + (materials ? '\n' + folderEvidence(materials) : '')
+            content:
+              writerPrompt(situation, opts.fixture, want, avoid, opts.topic, languages) +
+              (materials ? '\n' + folderEvidence(materials) : '')
           }
         ],
         max_tokens: WRITER_LIMIT
@@ -197,7 +204,7 @@ async function write(situation: SituationName): Promise<string[]> {
       console.warn(`${situation}: ${reply.error} Trying again.`);
       continue;
     }
-    const read = readWriterReply(reply.text, count - got.length, avoid);
+    const read = readWriterReply(reply.text, count - got.length, avoid, languages.length > 0);
     if (!Array.isArray(read)) {
       console.warn(`${situation}: ${read.error} Trying again.`);
       continue;
@@ -237,10 +244,24 @@ const valid = parseBatchTasks(tasks);
 if ('error' in valid) throw new Error(`The written tasks are not a task file: ${valid.error}`);
 const usage = usageSummary(charges);
 console.log(`Writer usage: ${JSON.stringify(usage)}`);
-await writeFile(file, JSON.stringify({ writer: { host: writer.host, model: writer.model }, tasks, usage, reasoning }, null, 2) + '\n', {
-  flag: 'wx',
-  mode: 0o600
-});
+await writeFile(
+  file,
+  JSON.stringify(
+    {
+      writer: { host: writer.host, model: writer.model },
+      ...(languages.length ? { requestedLanguages: languages } : {}),
+      tasks,
+      usage,
+      reasoning
+    },
+    null,
+    2
+  ) + '\n',
+  {
+    flag: 'wx',
+    mode: 0o600
+  }
+);
 if (opts.archive) console.log(`Verified writer archive: ${await archiveWriterFiles(file, trainingRoot, opts.archive)}`);
 console.log(`Private writer reasoning in ${thoughts}`);
 console.log(`Tasks in ${file}`);

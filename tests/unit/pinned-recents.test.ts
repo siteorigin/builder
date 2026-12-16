@@ -53,6 +53,37 @@ async function twentyMore() {
 }
 
 describe('a pinned project on the Recent projects list (#259)', () => {
+  it('teaches lookup only inside the isolated workspace and rejects a mixed list or a link out', async () => {
+    env.userData = join(root, 'profile');
+    mkdirSync(env.userData);
+    const sites = join(root, 'workspace', 'SiteOrigin');
+    const inside = site('workspace/SiteOrigin/welcome-0');
+    const outside = site('outside');
+    await settings.addRecent(inside, 'Fixture', 'ID');
+    try {
+      vi.stubEnv('SITEORIGIN_WELCOME_PROJECTS', undefined);
+      expect(await settings.recentsToTeach()).toEqual([]);
+      vi.stubEnv('SITEORIGIN_WELCOME_PROJECTS', sites);
+      vi.stubEnv('SITEORIGIN_HOME', join(root, 'workspace'));
+      vi.stubEnv('SITEORIGIN_USER_DATA', env.userData);
+      vi.stubEnv('SITEORIGIN_HEADLESS', '1');
+      expect(await settings.recentsToTeach()).toMatchObject([{ name: 'Fixture' }]);
+      vi.stubEnv('SITEORIGIN_HEADLESS', '0');
+      await expect(settings.recentsToTeach()).rejects.toThrow(/isolated/);
+      vi.stubEnv('SITEORIGIN_HEADLESS', '1');
+      renameSync(inside, inside + '-old');
+      expect(await settings.recentsToTeach()).toMatchObject([{ name: 'Fixture', missing: true }]);
+      symlinkSync(outside, inside, 'junction');
+      await expect(settings.recentsToTeach()).rejects.toThrow(/Unexpected/);
+      rmSync(inside);
+      renameSync(inside + '-old', inside);
+      await settings.addRecent(outside, 'Another project', 'other');
+      await expect(settings.recentsToTeach()).rejects.toThrow(/Unexpected/);
+      expect(await settings.recentsToFind()).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('drops the oldest project once twenty more are opened, as before, unless it is pinned', async () => {
     const longstanding = site('longstanding-client');
     await settings.addRecent(longstanding, 'Longstanding client', 'plong');

@@ -15,6 +15,7 @@ import { STARTUP_DESIGN_TOOLS, SEARCH_DESIGNS_ARGS, READ_DESIGN_ARGS, RECOMMEND_
 import { GROUP_TOOLS, TOOL_GROUPS } from '@agent/tool-groups';
 import type { TrajectoryExample, TrajectoryTurn } from '@agent/learning-export';
 
+const finder = [...STARTUP_DESIGN_TOOLS, 'find_projects'] as const;
 const discovery = {
   search_builder_help: SEARCH_ARGS,
   read_builder_help: SECTION_ARGS,
@@ -36,7 +37,7 @@ export function toolContractDigest() {
   const inputs = Object.fromEntries(
     Object.entries({
       ...TOOL_ARGS,
-      ...Object.fromEntries(STARTUP_DESIGN_TOOLS.map((name) => [`welcome.${name}`, discovery[name]]))
+      ...Object.fromEntries(finder.map((name) => [`welcome.${name}`, discovery[name]]))
     }).map(([name, schema]) => [name, withoutDescriptions(fixedJsonSchema(schema, { io: 'input', unrepresentable: 'any', reused: 'ref' }))])
   );
   return 'sha256:' + sha256Hex(canonicalJson({ inputs, groups: GROUP_TOOLS }));
@@ -79,9 +80,9 @@ function inspect(name: string, args: unknown, welcome: boolean, menu: Trajectory
     return { reason: 'unknown_group', path: 'groups' };
   const path = ignoredKey(decoded, r.data);
   if (path !== undefined) return { reason: 'ignored_field', path };
-  // Historical Welcome recordings could offer Help or project lookup. Preserve parser
+  // Historical Welcome recordings could offer Help. Preserve parser
   // diagnostics above while reporting the hosted finder's narrower tool menu.
-  if (welcome && !STARTUP_DESIGN_TOOLS.some((t) => t === name)) return { reason: 'unavailable_in_finder' };
+  if (welcome && !finder.some((t) => t === name)) return { reason: 'unavailable_in_finder' };
 }
 
 export function compatibilitySummary(tracks: readonly Track[]) {
