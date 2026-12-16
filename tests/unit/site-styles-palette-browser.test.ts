@@ -246,7 +246,27 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     // A site whose colors are light is not offered it.
     p = await open('light', 'dark');
     expect(await p.getByRole('button', { name: /light colors$/ }).count()).toBe(0);
+    // Remaking its dark colors is offered where the palettes are compared (#6762), the way to it beside the switch.
+    expect(await p.locator('.ss-schemes').getByRole('button', { name: 'Make a palette from brand' }).count()).toBe(1);
+  });
+
+  it('makes both palettes from the brand in one step from the dark colors, the light ones first (#6762)', async () => {
+    const p = await open('light', 'dark');
+    // From the dark colors, the way in opens the palette maker on remaking them.
+    await p.locator('.ss-schemes').getByRole('button', { name: 'Make a palette from brand' }).click();
+    const scope = p.getByRole('radiogroup', { name: 'Replace' });
+    await expect.poll(() => scope.getByRole('radio', { checked: true }).innerText()).toBe('Dark colors');
     expect(await p.getByRole('button', { name: 'Remake dark colors' }).count()).toBe(1);
+    // Both: a mood's light colors, then a dark palette made from them, as one step on the revision shown.
+    await scope.getByRole('radio', { name: 'Both' }).click();
+    await p.getByRole('radiogroup', { name: 'Mood' }).getByRole('radio', { name: 'Warm' }).click();
+    const batch = await sent(p, 'Use Warm for light and dark');
+    const last = batch.operations.at(-1);
+    expect(last).toEqual({ type: 'token.setColorScheme', mode: 'toggle', regenerate: true });
+    const light = batch.operations.slice(0, -1);
+    expect(light.length).toBeGreaterThan(0);
+    expect(light.every((op) => op.type === 'token.set' && !('scheme' in op))).toBe(true);
+    expect(batch.expectedRevision).toBe(1);
   });
 
   it('opens on the palette the canvas already previews', async () => {

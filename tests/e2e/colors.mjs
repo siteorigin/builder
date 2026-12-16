@@ -502,7 +502,7 @@ const beforeBackground = await pageBackground();
 const atRest = await settled();
 const chips = async () =>
   Object.fromEntries(await proposedColors.getByRole('listitem').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
-const drawnPage = () => harmony.locator('.ss-harmony-preview').evaluate((el) => getComputedStyle(el).backgroundColor);
+const drawnPage = () => harmony.locator('.ss-harmony-pair .ss-specimen').first().evaluate((el) => getComputedStyle(el).backgroundColor);
 assert.equal(
   await harmony.getByRole('radio', { name: 'Neutral', exact: true }).getAttribute('aria-checked'),
   'true',
@@ -534,9 +534,9 @@ for (const id of [
 ])
   assert.match(proposed[id] ?? '', /^#[0-9a-f]{6}$/, `the preview names ${id}`);
 assert.match(
-  await harmony.locator('.ss-harmony-facts').textContent(),
-  /Every color pair in this preview is readable/,
-  'and says the proposal is readable'
+  await harmony.locator('.ss-harmony-pair .ss-harmony-verdict').first().textContent(),
+  /^Readable$/,
+  'and says, under it, that the proposal is readable'
 );
 assert.equal(await settled(), atRest, 'choosing a mood only previews it');
 assert.deepEqual(await overrides(), beforePalette, 'and saves nothing');
