@@ -61,10 +61,15 @@ describe('opening sections', () => {
     // A style the theme drew none of them in falls back to their own pictures.
     expect(ids(all, { variation: 'mono' })).toEqual(['hero.centered', 'hero.split', 'hero.screenshot']);
   });
+  // The project decides what goes in as a block (its own copy of a component can), over what the theme ships.
   it('leaves out a section with no thumbnail, and one the project inserts as a block', () => {
     const some = pack(heroes, previews(['hero.split', 'hero.screenshot']));
     expect(ids(some)).toEqual(['hero.split', 'hero.screenshot']);
-    expect(ids(all, { isSection: (id) => id !== 'hero.split' })).toEqual(['hero.centered', 'hero.screenshot', 'intro.page']);
+    expect(ids(all, { isSection: (id) => id !== 'hero.split' && id !== 'block.callout' })).toEqual([
+      'hero.centered',
+      'hero.screenshot',
+      'intro.page'
+    ]);
   });
   it('offers none from a theme with no heroes', () => {
     expect(ids(pack([component('content.text', 'content')], previews(['content.text'])))).toEqual([]);
