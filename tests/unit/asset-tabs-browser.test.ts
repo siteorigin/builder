@@ -1,5 +1,5 @@
 /**
- * The Assets panel's five kind tabs (Images, Videos, Fonts, Documents, Audio) all stay inside the sidebar, with their
+ * The Assets panel's five kind tabs (Images, Videos, Audio, Documents, Fonts) all stay inside the sidebar, with their
  * count badges, at the default 260px width and at the narrowest (#2252). The real panel runs in a real browser.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -189,7 +189,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         const panel = (await page.locator('.side-panel').boundingBox())!;
         const bar = (await page.locator('.asset-sections').boundingBox())!;
         let last = bar.x;
-        for (const kind of ['images', 'videos', 'fonts', 'documents', 'audio']) {
+        for (const kind of ['images', 'videos', 'audio', 'documents', 'fonts']) {
           const tab = page.locator(`#asset-section-tab-${kind}`);
           const box = (await tab.boundingBox())!;
           // Tabs never overlap one another, and all five are inside the sidebar before any is chosen, down to its narrowest.
@@ -327,6 +327,29 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     }
   });
 
+  // #6744: the three kinds of media sit together, then documents, then fonts; Images opens first, and the arrow keys
+  // walk the tabs in the order they are drawn.
+  it('opens on Images and walks the tabs with the arrow keys in their drawn order', async () => {
+    const { page, close } = await open(260, false);
+    try {
+      const order = ['images', 'videos', 'audio', 'documents', 'fonts'];
+      expect(await page.locator('.asset-sections [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.id))).toEqual(
+        order.map((kind) => `asset-section-tab-${kind}`)
+      );
+      const images = page.locator('#asset-section-tab-images');
+      expect(await images.getAttribute('aria-selected')).toBe('true');
+      await images.focus();
+      for (const kind of [...order.slice(1), order[0]]) {
+        await page.keyboard.press('ArrowRight');
+        const tab = page.locator(`#asset-section-tab-${kind}`);
+        await expect.poll(() => tab.getAttribute('aria-selected')).toBe('true');
+        expect(await tab.evaluate((t) => t === document.activeElement)).toBe(true);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it('keeps the head on one line at the default width', async () => {
     const { page, close } = await open(260, false);
     try {
@@ -336,7 +359,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     }
   });
 
-  for (const tab of ['images', 'videos', 'fonts', 'documents', 'audio']) {
+  for (const tab of ['images', 'videos', 'audio', 'documents', 'fonts']) {
     it(`keeps the title and the head’s buttons whole on the ${tab} tab at 200px with wider type`, async () => {
       const { page, close } = await open(200, true);
       try {

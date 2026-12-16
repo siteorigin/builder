@@ -173,7 +173,7 @@ const nameOf = (a: AssetRecord) => a.name.trim() || 'Untitled image';
 const DRAG_START = 5;
 
 /** The library's kinds, each shown on its own: a long image grid never buries videos, fonts, documents or recordings. */
-type Section = 'images' | 'videos' | 'fonts' | 'documents' | 'audio';
+type Section = 'images' | 'videos' | 'audio' | 'documents' | 'fonts';
 /** Each view's glyph, on its menu item and on the button that opens the menu. */
 const VIEW_ICONS: Record<AssetView, React.ReactNode> = { grid: <LayoutGrid />, list: <ListRows />, compact: <Grid3x3 /> };
 
@@ -4717,7 +4717,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 {
                   value: 'images',
                   label: <>Images {tabCount(assets.length)}</>,
-                  // Images with missing files are flagged on their tab too, seen from Fonts or Documents.
+                  // Images with missing files are flagged on their tab too, seen from any other tab.
                   extra: damaged.length ? tabWarn : undefined,
                   hint: damaged.length ? `${plural(damaged.length, 'image has', 'images have')} missing files` : undefined,
                   panel: () => imagesView
@@ -4746,6 +4746,73 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                           adding={importing}
                           over={over}
                           devUrl={devUrl}
+                        />
+                      </div>
+                    </>
+                  )
+                },
+                {
+                  value: 'audio',
+                  label: <>Audio {tabCount(recordings.length)}</>,
+                  // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
+                  extra: missingAudio ? tabWarn : undefined,
+                  hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('audio', recordings, 'recording', 'recordings')}
+                      <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
+                        <FileList
+                          view={viewOf('audio')}
+                          onView={setView('audio')}
+                          kind="audio"
+                          state={snap.state}
+                          docs={recordings}
+                          usage={usage}
+                          missingOf={missingOf}
+                          reveal={shownAudio}
+                          onRevealed={audioRevealed}
+                          onAdd={() => void addAudio()}
+                          adding={importing}
+                          over={over}
+                          devUrl={devUrl}
+                        />
+                      </div>
+                    </>
+                  )
+                },
+                {
+                  value: 'documents',
+                  // Five tabs fit the sidebar only with this one's shorter name (CSS swaps it by the bar's width). The form not
+                  // drawn is display:none, so the tab's name is always the word on screen (WCAG 2.5.3).
+                  label: (
+                    <>
+                      <span className="asset-tab-long">Documents</span>
+                      <span className="asset-tab-short">
+                        Docs<span className="sr-only"> (Documents)</span>
+                      </span>{' '}
+                      {tabCount(documents.length)}
+                    </>
+                  ),
+                  // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
+                  extra: missingDocs ? tabWarn : undefined,
+                  hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
+                  panel: () => (
+                    <>
+                      {fileFind('documents', documents, 'document', 'documents')}
+                      <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
+                        <FileList
+                          view={viewOf('documents')}
+                          onView={setView('documents')}
+                          kind="document"
+                          state={snap.state}
+                          docs={documents}
+                          usage={usage}
+                          missingOf={missingOf}
+                          reveal={shownDocument}
+                          onRevealed={revealed}
+                          onAdd={() => void addDocuments()}
+                          adding={importing}
+                          over={over}
                         />
                       </div>
                     </>
@@ -4801,73 +4868,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                             </p>
                           </div>
                         )}
-                      </div>
-                    </>
-                  )
-                },
-                {
-                  value: 'documents',
-                  // Five tabs fit the sidebar only with this one's shorter name (CSS swaps it by the bar's width). The form not
-                  // drawn is display:none, so the tab's name is always the word on screen (WCAG 2.5.3).
-                  label: (
-                    <>
-                      <span className="asset-tab-long">Documents</span>
-                      <span className="asset-tab-short">
-                        Docs<span className="sr-only"> (Documents)</span>
-                      </span>{' '}
-                      {tabCount(documents.length)}
-                    </>
-                  ),
-                  // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
-                  extra: missingDocs ? tabWarn : undefined,
-                  hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
-                  panel: () => (
-                    <>
-                      {fileFind('documents', documents, 'document', 'documents')}
-                      <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
-                        <FileList
-                          view={viewOf('documents')}
-                          onView={setView('documents')}
-                          kind="document"
-                          state={snap.state}
-                          docs={documents}
-                          usage={usage}
-                          missingOf={missingOf}
-                          reveal={shownDocument}
-                          onRevealed={revealed}
-                          onAdd={() => void addDocuments()}
-                          adding={importing}
-                          over={over}
-                        />
-                      </div>
-                    </>
-                  )
-                },
-                {
-                  value: 'audio',
-                  label: <>Audio {tabCount(recordings.length)}</>,
-                  // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
-                  extra: missingAudio ? tabWarn : undefined,
-                  hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
-                  panel: () => (
-                    <>
-                      {fileFind('audio', recordings, 'recording', 'recordings')}
-                      <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
-                        <FileList
-                          view={viewOf('audio')}
-                          onView={setView('audio')}
-                          kind="audio"
-                          state={snap.state}
-                          docs={recordings}
-                          usage={usage}
-                          missingOf={missingOf}
-                          reveal={shownAudio}
-                          onRevealed={audioRevealed}
-                          onAdd={() => void addAudio()}
-                          adding={importing}
-                          over={over}
-                          devUrl={devUrl}
-                        />
                       </div>
                     </>
                   )
