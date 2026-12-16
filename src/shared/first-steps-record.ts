@@ -27,6 +27,11 @@ export interface FirstStepsStart {
   /** The theme's colour tokens, and their own light values and chosen dark ones as JSON (see first-steps colorsOf). */
   colorIds: string[];
   colors: string;
+  /**
+   * The dark palette Studio would make from the starter's light colours, of the theme's colour tokens, as the theme's
+   * release then made it (the editor makes it afresh from the release the site has, see firstStepsDone).
+   */
+  madeDark: Record<string, DarkColorValue>;
   pages: string[];
   /** The home page's main heading (homeHeading). */
   heading?: { pageId: string; nodeId: string; prop: string; value: string };

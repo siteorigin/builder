@@ -15,6 +15,7 @@
  * `anything` here.
  */
 import type { BuilderApi, BuilderTestApi } from './api';
+import type { DarkColorValue } from './types';
 import { parseHelpRef } from './help-docs/ref';
 import { HELP_QUERY_MAX, HELP_SEARCH_LIMIT } from './help-docs/types';
 import { localContextWindow } from './local';
@@ -284,6 +285,7 @@ const firstStepsRecord = shape({
     themeId: str,
     colorIds: strings,
     colors: str,
+    madeDark: arg('a dark palette', (v): v is Record<string, DarkColorValue> => obj.is(v)),
     pages: strings,
     heading: opt(shape({ pageId: str, nodeId: str, prop: str, value: str })),
     headings: strings

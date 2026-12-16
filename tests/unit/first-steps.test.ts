@@ -267,8 +267,14 @@ describe('Get started', () => {
     expect(firstStepsDone(toggled, record).style).toBe(false);
     const single = applyOperations(toggled, [{ type: 'token.setColorScheme', mode: 'single' }]).state;
     expect(firstStepsDone(single, record).style).toBe(false);
-    // Made afresh is still made.
-    const remade = applyOperations(dual, [{ type: 'token.setColorScheme', mode: 'system', regenerate: true }]).state;
+    // Made from a brand colour since put back, the dark colours are a change until they are made afresh.
+    const tried = applyOperations(s, [
+      { type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' },
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: 'color.brand', value: null }
+    ]).state;
+    expect(firstStepsDone(tried, record).style).toBe(true);
+    const remade = applyOperations(tried, [{ type: 'token.setColorScheme', mode: 'system', regenerate: true }]).state;
     expect(firstStepsDone(remade, record).style).toBe(false);
     // A dark colour the author chose is a colour choice.
     const color = record.start.colorIds.find((id) => Object.hasOwn(dual.tokens.darkOverrides ?? {}, id))!;
@@ -279,6 +285,21 @@ describe('Get started', () => {
     expect(firstStepsDone(recolored, record).style).toBe(true);
   });
 
+  it('measures the dark palette Studio made against the theme release the site has (#6758)', () => {
+    const s = fresh();
+    const dual = applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    // As if the starter's release made other dark colours than the release the site has now.
+    const record = recordOf(s);
+    const older: FirstStepsRecord = {
+      start: { ...record.start, madeDark: Object.fromEntries(Object.keys(record.start.madeDark).map((id) => [id, '#101010'])) }
+    };
+    expect(firstStepsDone(dual, older).style).toBe(true);
+    expect(firstStepsDone(dual, older, false, madeDarkPalette(dual)).style).toBe(false);
+    // Made now from a light colour the author changed is still that change.
+    const recolored = applyOperations(dual, [{ type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' }]).state;
+    expect(firstStepsDone(recolored, older, false, madeDarkPalette(recolored)).style).toBe(true);
+  });
+
   it("ticks the brand color step for a variation's dark colour waiting for the dark palette, not an imported component's (#6758)", () => {
     const s = fresh();
     const record = recordOf(s);
@@ -287,6 +308,7 @@ describe('Get started', () => {
       tokens: { ...s.tokens, darkOverrides, darkPending: true }
     });
     expect(firstStepsDone(staged({ 'color.brand': '#e8b4f0' }), record).style).toBe(true);
+    expect(firstStepsDone(staged({ 'color.accent': '#f0d4b4' }), record).style).toBe(true);
     expect(firstStepsDone(staged({ 'color.imported-glow': '#e8b4f0' }), record).style).toBe(false);
     // Turned on, it stays beside the made colours, and still counts.
     const shown = applyOperations(staged({ 'color.brand': '#e8b4f0' }), [{ type: 'token.setColorScheme', mode: 'system' }]).state;
@@ -383,6 +405,7 @@ describe('Get started', () => {
     expect(readFirstSteps({ start: { themeId: 1 } })).toBeNull();
     // Without the dark palette Studio would make, made dark colours can't be told from chosen ones.
     expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: undefined } })).toBeNull();
+    expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: [] } })).toBeNull();
     expect(readFirstSteps('hidden')).toBeNull();
   });
 });

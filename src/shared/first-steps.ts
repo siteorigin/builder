@@ -143,9 +143,16 @@ export function headingTarget(state: ProjectState): Heading | undefined {
 
 /**
  * Which steps the project has done. `visitors` is whether every place showing the goal's form can send
- * (pipeline/visitor-action), which only the website's forms can say.
+ * (pipeline/visitor-action), which only the website's forms can say. `madeDark` is the dark palette Studio would make
+ * from the site's light colours now (engine madeDarkPalette), from the theme release it has: a newer release than the
+ * starter's may make another. Without it, the one the starter's would have made.
  */
-export function firstStepsDone(state: ProjectState, record: FirstStepsRecord, visitors = false): Record<FirstStepId, boolean> {
+export function firstStepsDone(
+  state: ProjectState,
+  record: FirstStepsRecord,
+  visitors = false,
+  madeDark: Record<string, DarkColorValue> = record.start.madeDark
+): Record<FirstStepId, boolean> {
   const { start } = record;
   // Written: the home page's main heading has words, and they are none the starter wrote as a heading or a post's title.
   const now = homeHeading(state);
@@ -153,7 +160,7 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord, vi
   const known = new Set(start.pages);
   return {
     heading,
-    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds, start.madeDark) !== start.colors,
+    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds, madeDark) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     visitors,
     preview: !!record.previewed,
