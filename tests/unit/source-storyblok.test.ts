@@ -423,6 +423,8 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
     expect(api.stories()[0].searchParams.has('resolve_relations')).toBe(false);
   });
 
+  /** The version a page is read at: a newer one than the space said it had, as a redirect leaves it. */
+  const PAGE_CV = 1700000005;
   /** A space whose page names its related stories by UUID only, past the 50 Storyblok sends, each then read by UUID. */
   const overflow = (lookup?: (url: URL, found: unknown[]) => { status?: number; body?: unknown; headers?: Record<string, string> }) => {
     const people = Array.from({ length: 120 }, (_, i) => person(`p-${i}`, `Person ${i}`));
@@ -435,7 +437,7 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
           return {
             body: {
               stories: [post(1, ['p-0', 'p-1', 'gone'], []), post(2, ['p-1'], [])],
-              cv: 1700000000,
+              cv: PAGE_CV,
               // The reply names each once, and the post's other references too: every one is read once.
               rel_uuids: [...people.map((p) => p.uuid), 'p-0', 'gone']
             },
@@ -445,7 +447,7 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
           .split(',')
           .map((u) => known.get(u))
           .filter(Boolean);
-        return lookup ? lookup(url, found) : { body: { stories: found, cv: 1700000000 }, headers: { total: String(found.length) } };
+        return lookup ? lookup(url, found) : { body: { stories: found, cv: PAGE_CV }, headers: { total: String(found.length) } };
       }
     };
   };
@@ -466,7 +468,7 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       expect(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'by_uuids'))).toEqual({
         token: SECRET,
         version: 'published',
-        cv: '1700000000',
+        cv: String(PAGE_CV),
         page: '1',
         per_page: '50'
       });
@@ -477,6 +479,45 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       'gone'
     ]);
     expect(raw[1].content.authors).toEqual([expect.objectContaining({ uuid: 'p-1', name: 'Person 1' })]);
+  });
+
+  it('reads each related story once for the whole read, however many pages name it, and never asks again for one not published', async () => {
+    const people = Array.from({ length: 60 }, (_, i) => person(`p-${i}`, `Person ${i}`));
+    const known = new Map(people.map((p) => [p.uuid, p]));
+    const api = await storyblok((url) => {
+      const uuids = url.searchParams.get('by_uuids');
+      if (uuids !== null) {
+        const found = uuids
+          .split(',')
+          .map((u) => known.get(u))
+          .filter(Boolean);
+        return { body: { stories: found, cv: 1700000000 }, headers: { total: String(found.length) } };
+      }
+      const page = Number(url.searchParams.get('page'));
+      const n = page === 1 ? 100 : 1;
+      const from = (page - 1) * 100;
+      return {
+        body: {
+          stories: Array.from({ length: n }, (_, i) => post(from + i + 1, [`p-${(from + i) % 60}`, 'gone'], [])),
+          cv: 1700000000,
+          rel_uuids: [...people.map((p) => p.uuid), 'gone']
+        },
+        headers: { total: '101' }
+      };
+    });
+    const reply = await run(api.origin, {
+      config: config({ resolveRelations: 'post.authors' }),
+      mapping: { author: 'content.authors.0.content.name' }
+    });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    expect(reply.records.map((r) => r.authors?.[0])).toEqual(Array.from({ length: 101 }, (_, i) => `Person ${i % 60}`));
+    expect(
+      api
+        .stories()
+        .filter((u) => u.searchParams.has('by_uuids'))
+        .map((u) => u.searchParams.get('by_uuids')!.split(',').length)
+    ).toEqual([50, 11]);
   });
 
   it('refuses a read of the related stories that is not whole, of another version, or of other stories', async () => {
@@ -493,34 +534,45 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
       /changed while/
     );
     await failing((_, found) => ({ body: { stories: found }, headers: { total: String(found.length) } }), 'invalid', /which version/);
-    await failing((_, found) => ({ body: { stories: found, cv: 1700000000 } }), 'invalid', /how many stories/);
+    await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV } }), 'invalid', /how many stories/);
     await failing(
-      (_, found) => ({ body: { stories: found.slice(1), cv: 1700000000 }, headers: { total: String(found.length) } }),
+      (_, found) => ({ body: { stories: found.slice(1), cv: PAGE_CV }, headers: { total: String(found.length) } }),
       'failed',
       /stopped before/
     );
-    await failing((_, found) => ({ body: { stories: found, cv: 1700000000 }, headers: { total: '51' } }), 'invalid', /more stories/);
+    await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: '51' } }), 'invalid', /more stories/);
     await failing(
-      (_, found) => ({ body: { stories: [...found.slice(1), story(9)], cv: 1700000000 }, headers: { total: String(found.length) } }),
+      (_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: String(found.length - 1) } }),
+      'invalid',
+      /more stories/
+    );
+    // The version the space said it had is not the one the page was read at.
+    await failing(
+      (_, found) => ({ body: { stories: found, cv: 1700000000 }, headers: { total: String(found.length) } }),
+      'failed',
+      /changed while/
+    );
+    await failing(
+      (_, found) => ({ body: { stories: [...found.slice(1), story(9)], cv: PAGE_CV }, headers: { total: String(found.length) } }),
       'failed',
       /other than the ones asked for/
     );
     await failing(
-      (_, found) => ({ body: { stories: [found[0], ...found.slice(0, -1)], cv: 1700000000 }, headers: { total: String(found.length) } }),
+      (_, found) => ({ body: { stories: [found[0], ...found.slice(0, -1)], cv: PAGE_CV }, headers: { total: String(found.length) } }),
       'failed',
       /other than the ones asked for/
     );
-    await failing(() => ({ body: { cv: 1700000000 }, headers: { total: '0' } }), 'invalid', /no list of records at stories/);
+    await failing(() => ({ body: { cv: PAGE_CV }, headers: { total: '0' } }), 'invalid', /no list of records at stories/);
   });
 
   it('follows the read of related stories to the version its page was read at, never a newer one', async () => {
     const api = await storyblok((url, origin) => {
-      if (url.searchParams.has('by_uuids') && url.searchParams.get('cv') === '1700000000') {
+      if (url.searchParams.has('by_uuids') && url.searchParams.get('cv') === String(PAGE_CV)) {
         const to = new URL(url.href.replace(url.origin, origin));
-        to.searchParams.set('cv', '1700000001');
+        to.searchParams.set('cv', '1700000006');
         return { status: 301, headers: { location: to.href } };
       }
-      return overflow((_, found) => ({ body: { stories: found, cv: 1700000001 }, headers: { total: String(found.length) } })).answer(url);
+      return overflow((_, found) => ({ body: { stories: found, cv: 1700000006 }, headers: { total: String(found.length) } })).answer(url);
     });
     const reply = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) });
     expect(reply).toMatchObject({ ok: false, code: 'failed' });
@@ -528,7 +580,7 @@ describe('a Storyblok source that reads the stories its references name (#5682)'
   });
 
   it('refuses related stories sent as something other than a list of stories', async () => {
-    for (const extra of [{ rels: { a: ANA } }, { rels: [{ name: 'x' }] }, { rel_uuids: 'a-1' }, { rel_uuids: [7] }]) {
+    for (const extra of [{ rels: { a: ANA } }, { rels: [{ name: 'x' }] }, { rel_uuids: 'a-1' }, { rel_uuids: [7] }, { rel_uuids: [''] }]) {
       const api = await storyblok(() => ({ body: { stories: [post(1, ['a-1'], [])], cv: 1700000000, ...extra }, headers: { total: '1' } }));
       expect(await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: false, code: 'invalid' });
     }

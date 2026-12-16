@@ -3516,7 +3516,7 @@ export function SourceDialog({
                   'resolveRelations',
                   'Stories to read in place (optional)',
                   'post.authors,post.categories',
-                  'Fields that reference other stories, each as block.field, read as those stories: post.authors then reads content.authors.0.content.name.'
+                  'Fields that reference other stories, as block.field separated by commas. Each reference is read as the story it names, so with post.authors a byline maps from content.authors.0.content.name.'
                 )}
               </div>
             </>

@@ -221,7 +221,7 @@ describe('the Connect dialog’s settings', () => {
         region: 'us',
         contentType: ' article ',
         startsWith: 'blog/',
-        resolveRelations: ' post.authors,post.categories ',
+        resolveRelations: ' post.authors , post.categories,post.authors ',
         token: 'sb'
       },
       'team'
@@ -264,12 +264,12 @@ describe('the Connect dialog’s settings', () => {
       'sb'
     ]);
     // A kind of source that takes no relations is never sent them.
-    expect(
-      sourceDraft(
-        { ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', resolveRelations: 'post.authors', token: 'cda' },
-        'team'
-      )
-    ).not.toHaveProperty('config.resolveRelations');
+    const other = sourceDraft(
+      { ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', resolveRelations: 'post.authors', token: 'cda' },
+      'team'
+    );
+    expect(other).toMatchObject({ config: { spaceId: 'sp1', contentType: 'person' } });
+    expect(other).not.toHaveProperty('config.resolveRelations');
     expect(sourceForm(state, state.collections.team.settings, undefined).region).toBe('eu');
     // Contentful's content type and token are never carried to Storyblok's server, or back.
     expect(kindChange({ ...form, adapter: 'contentful', contentType: 'teamMember', token: 'cda' }, 'storyblok')).toMatchObject({

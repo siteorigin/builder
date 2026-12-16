@@ -34,7 +34,8 @@ import {
   SOURCE_ADAPTERS,
   sourceOfCollection,
   sourceSecretNames,
-  sourceUrlProblem
+  sourceUrlProblem,
+  storyblokRelations
 } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
@@ -620,7 +621,8 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       if (f.region !== 'eu') config.region = f.region;
       set('contentType', f.contentType);
       set('startsWith', f.startsWith);
-      set('resolveRelations', f.resolveRelations);
+      // Saved as sent, so a space after a comma is no change to what it reads.
+      set('resolveRelations', storyblokRelations(f.resolveRelations)?.join(',') ?? f.resolveRelations);
       break;
     case 'ghost':
       set('url', f.url);

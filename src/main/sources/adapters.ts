@@ -1049,30 +1049,38 @@ const storyblok: SourceAdapter = {
     if (config.resolveRelations !== undefined && !asked)
       throw new AdapterError('invalid', 'the relations it resolves are not a list of a block’s and a field’s names');
     const relations = asked && new Set(asked);
+    // The stories the read's references name, by UUID, kept for every page: each page is of the one version, so a
+    // story named again is never read again, and one asked for and not sent (not published) is never asked again.
+    const related = new Map<string, unknown>();
+    const askedFor = new Set<string>();
     /**
-     * The stories a page's references name, by UUID: those it sent (`rels`) and those it named past the most it sends
-     * (`rel_uuids`), read 50 at a time at version `cv`. Every read must be whole and of that version, as a page is: a
-     * story missing from it is one that is not published, and its references stay UUIDs.
+     * The stories a page's references name, added to `related`: those it sent (`rels`) and those it named past the
+     * most it sends (`rel_uuids`), read 50 at a time at version `cv`. Every read must be whole and of that version, as
+     * a page is: a story missing from it is one that is not published, and its references stay UUIDs. Each story is
+     * put in shape once (storyblokAssets) and shared by every reference to it, never copied for each.
      */
-    const relatedStories = async (body: unknown, cv: number): Promise<Map<string, unknown>> => {
-      const related = new Map<string, unknown>();
+    const relatedStories = async (body: unknown, cv: number): Promise<void> => {
       const rels = readPath(body, 'rels');
       const uuids = readPath(body, 'rel_uuids');
       if ((rels !== undefined && !Array.isArray(rels)) || (uuids !== undefined && !Array.isArray(uuids)))
         throw new AdapterError('invalid', 'Storyblok sent the stories its references name as something other than a list');
-      const add = (s: unknown) => {
+      const uuidOf = (s: unknown) => {
         const uuid = readPath(s, 'uuid');
         if (typeof uuid !== 'string' || !uuid) throw new AdapterError('invalid', 'Storyblok sent a referenced story with no uuid');
-        related.set(uuid, s);
+        return uuid;
       };
-      for (const s of rels ?? []) add(s);
-      const named = new Set<string>();
+      for (const s of rels ?? []) {
+        const uuid = uuidOf(s);
+        if (!related.has(uuid)) related.set(uuid, storyblokAssets(s));
+      }
+      const wanted: string[] = [];
       for (const u of uuids ?? []) {
         if (typeof u !== 'string' || !u) throw new AdapterError('invalid', 'Storyblok named a referenced story with no uuid');
-        if (!related.has(u)) named.add(u);
+        if (related.has(u) || askedFor.has(u)) continue;
+        askedFor.add(u);
+        wanted.push(u);
       }
-      const wanted = [...named];
-      if (wanted.length > MAX_RECORDS) throw new AdapterError('too-large', `its stories name more than ${MAX_RECORDS} other stories`);
+      if (askedFor.size > MAX_RECORDS) throw new AdapterError('too-large', `its stories name more than ${MAX_RECORDS} other stories`);
       for (let i = 0; i < wanted.length; i += STORYBLOK_LOOKUP) {
         const batch = wanted.slice(i, i + STORYBLOK_LOOKUP);
         const u = under(base, 'v2/cdn/stories');
@@ -1098,13 +1106,12 @@ const storyblok: SourceAdapter = {
           throw new AdapterError('invalid', 'Storyblok sent more stories than it says it has');
         if (found.length < total) throw new AdapterError('failed', 'Storyblok stopped before its last story. Sync again');
         for (const s of found) {
-          const uuid = readPath(s, 'uuid');
-          if (typeof uuid !== 'string' || !batch.includes(uuid) || related.has(uuid))
+          const uuid = uuidOf(s);
+          if (!batch.includes(uuid) || related.has(uuid))
             throw new AdapterError('failed', 'Storyblok sent stories other than the ones asked for');
-          add(s);
+          related.set(uuid, storyblokAssets(s));
         }
       }
-      return related;
     };
     const space = under(base, 'v2/cdn/spaces/me');
     space.searchParams.set('token', token);
@@ -1151,16 +1158,14 @@ const storyblok: SourceAdapter = {
         if (seen.has(uuid)) throw new AdapterError('failed', 'Storyblok’s stories changed while they were read. Sync again');
         seen.add(uuid);
       }
-      const related = relations ? await relatedStories(r.body, cv) : null;
+      if (relations) await relatedStories(r.body, cv);
       gather(
         out,
-        stories.map((s) =>
-          storyblokAssets(
-            related && relations && Object.hasOwn(s as object, 'content')
-              ? { ...(s as object), content: storyblokResolve((s as { content: unknown }).content, relations, related) }
-              : s
-          )
-        )
+        stories.map((s) => {
+          // In shape before its references are read: the stories they name are in shape already, and shared.
+          const own = storyblokAssets(s) as Record<string, unknown>;
+          return relations && Object.hasOwn(own, 'content') ? { ...own, content: storyblokResolve(own.content, relations, related) } : own;
+        })
       );
       if (out.length >= total) return out;
     }
