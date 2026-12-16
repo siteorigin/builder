@@ -1,3 +1,4 @@
+import { mediaCueMarkup } from './media-cue';
 import { isBinding, type ComponentDefinition, type ProjectState } from '@shared/types';
 import {
   CALCOM_CODE,
@@ -608,12 +609,21 @@ export function embedFrameSvelte(instrument = false): string {
   const empty = instrument
     ? `
 {:else}
-	<div class={['so-embed', 'so-embed--empty', className]} data-so-editor-only="">
-		<p class="so-embed__message">
-			{String(url ?? '').trim()
-				? 'This address can’t be embedded, so visitors won’t see anything here. Check it in the inspector.'
-				: 'Nothing embedded yet. Paste the address or embed code of a booking calendar, player or form in the inspector. Visitors won’t see this box.'}
-		</p>
+	<div class={['so-embed', 'so-embed--empty', className]} {style} data-so-editor-only="">
+${mediaCueMarkup(
+  {
+    kind: 'embed',
+    label: 'Embed',
+    text: {
+      expr: "String(url ?? '').trim() ? 'This address can’t be embedded. Use the address or embed code the content’s own site gives for sharing it.' : 'Paste the address or embed code of a booking calendar, a player or a form.'"
+    },
+    action: { expr: "String(url ?? '').trim() ? 'Change the address' : 'Add the address'" },
+    prop: 'url',
+    control: { expr: "String(url ?? '').trim() ? 'replace' : 'open'" },
+    problem: "String(url ?? '').trim()"
+  },
+  2
+)}
 	</div>`
     : '';
   const script = instrument
@@ -890,20 +900,18 @@ export function embedFrameSvelte(instrument = false): string {
 	.so-embed__show--editor {
 		cursor: default;
 	}
+	/* The editor's placeholder (generator/media-cue.ts), in the shape the placement chose, drawn by the bridge. */
 	.so-embed--empty {
 		display: grid;
-		min-height: 200px;
-		border-radius: var(--so-radius-lg, 0);
-		background: #f4f4f5;
-		color: #3f3f46;
-		border: 2px dashed #d97706;
+		grid-template-columns: minmax(0, 1fr);
 	}
-	.so-embed__message {
-		place-self: center;
-		padding: 1.5rem;
-		max-width: calc(46ch + 3rem);
-		overflow-wrap: anywhere;
-		text-align: center;
+	.so-embed--empty::before {
+		content: '';
+		grid-area: 1 / 1;
+		width: 100%;
+		min-height: 220px;
+		aspect-ratio: var(--so-embed-ratio, auto);
+		height: var(--so-embed-height, auto);
 	}`
       : `
 	/* A widget that loaded takes the frame's place, as tall as it makes itself. */

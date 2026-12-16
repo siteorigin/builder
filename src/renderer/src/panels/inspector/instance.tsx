@@ -37,7 +37,6 @@ import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video
 import {
   isMapContract,
   mapFieldNotes,
-  MAP_PASTE_HINT,
   MAP_PLACE_PROPS,
   pastedMapProps,
   showsWithGoogle,
@@ -1042,12 +1041,22 @@ export function InstanceInspector({
             {service.problem}
           </Problem>
         )}
+        {/* A media section just inserted has a step to take, said calmly (#6771); an address that failed is a problem. */}
         {video && (video.url?.error || videoEmpty) && (
-          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add a video' : 'Go to video'}>
-            <strong>Visitors see no video yet.</strong>{' '}
-            {videoEmpty
-              ? 'Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.'
-              : `The video isn’t one this ${noun} can play.`}
+          <Problem
+            onGo={() => goToField('url')}
+            go={videoEmpty ? 'Add a video' : 'Go to video'}
+            tone={videoEmpty ? 'todo' : 'danger'}
+          >
+            {videoEmpty ? (
+              <>
+                <strong>Add a video to finish this {noun}.</strong>
+              </>
+            ) : (
+              <>
+                <strong>Visitors see no video yet.</strong> The video isn’t one this {noun} can play.
+              </>
+            )}
           </Problem>
         )}
         {map && (mapError || mapEmpty) && (
@@ -1058,21 +1067,37 @@ export function InstanceInspector({
                 : () => goToField(mapError ?? (mapEmpty ? 'address' : 'latitude'))
             }
             go={mapToGoogle ? 'Use Google Maps' : mapEmpty ? 'Add the place' : 'Go to the setting'}
+            tone={mapEmpty ? 'todo' : 'danger'}
           >
-            <strong>Visitors see no map yet.</strong>{' '}
-            {mapEmpty
-              ? node.props.provider === 'google'
-                ? `Type the address of the place into Address, or ${MAP_PASTE_HINT.replace(/^P/, 'p')}`
-                : `${MAP_PASTE_HINT.replace(/\.$/, '')} into Address.`
-              : mapToGoogle
-                ? 'OpenStreetMap can’t find a place from an address alone. Show the address with Google Maps, or paste a link to the place or its “latitude, longitude” into Address.'
-                : `Its settings don’t name a place this ${noun} can show.`}
+            {mapEmpty ? (
+              <>
+                <strong>Add the place to finish this {noun}.</strong>
+              </>
+            ) : (
+              <>
+                <strong>Visitors see no map yet.</strong>{' '}
+                {mapToGoogle
+                  ? 'OpenStreetMap needs coordinates for this address.'
+                  : `Its settings don’t name a place this ${noun} can show.`}
+              </>
+            )}
           </Problem>
         )}
         {embed && (embed.url?.error || embedEmpty) && (
-          <Problem onGo={() => goToField('url')} go={embedEmpty ? 'Add an address' : 'Go to address'}>
-            <strong>Visitors see nothing embedded yet.</strong>{' '}
-            {embedEmpty ? 'Paste the address or embed code of the content.' : `The address isn’t one this ${noun} can show.`}
+          <Problem
+            onGo={() => goToField('url')}
+            go={embedEmpty ? 'Add an address' : 'Go to address'}
+            tone={embedEmpty ? 'todo' : 'danger'}
+          >
+            {embedEmpty ? (
+              <>
+                <strong>Add an address to finish this {noun}.</strong>
+              </>
+            ) : (
+              <>
+                <strong>Visitors see nothing embedded yet.</strong> The address isn’t one this {noun} can show.
+              </>
+            )}
           </Problem>
         )}
         {/* A button whose link this placement sets: one row each, straight to its link, a list item's row opened for it. */}

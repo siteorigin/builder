@@ -4,12 +4,13 @@ import { selectContents } from './select-contents';
 
 /**
  * What names a content field: the component's property, and for a list item or a table cell, the item (row) and field
- * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker; `replace`: the text control, selected so typing replaces it).
+ * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker; `replace`: the text control, selected so typing replaces it; `open`: the
+ * first control, opened as a press would open it: a choice's list shown, a picker's button pressed).
  */
-export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' | 'replace' };
+export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' | 'replace' | 'open' };
 
 /** The controls a request can name within a field. */
-const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
+const CONTROLS: Record<Exclude<NonNullable<FieldRequest['control']>, 'open'>, string> = {
   alt: 'textarea.insp-alt',
   text: 'textarea, [contenteditable="true"]',
   replace: 'textarea, [contenteditable="true"], input:not([type="hidden"])'
@@ -52,9 +53,9 @@ function scrollToField(box: HTMLElement, target: HTMLElement | null) {
   if (!fits) target?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
-/** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
+/** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed, unless `open` asks. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
-  const named = control ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
+  const named = control && control !== 'open' ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
   // A field that is only a note (a property each entry gives) takes focus itself.
   const target = named ?? fieldControl(slot) ?? slot.querySelector<HTMLElement>('[tabindex="-1"]');
   const box = drawnBox(slot, target);
@@ -62,6 +63,17 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
   target?.focus({ preventScroll: true });
   // Only when the author is to write over what is there (Get started's heading): a rich-text field keeps its caret for link commands.
   if (control === 'replace') selectContents(target);
+  // Asked for by a press that promised the choice itself (an empty media section's button on the canvas, #6771): a
+  // choice's list opens, and a button that opens a picker is pressed. A list the browser won't open leaves the focus.
+  if (control === 'open') {
+    if (target instanceof HTMLSelectElement) {
+      try {
+        target.showPicker();
+      } catch {
+        // Focus is enough.
+      }
+    } else if (target instanceof HTMLButtonElement && !target.disabled) target.click();
+  }
   box.classList.remove('field-located');
   // Restarts the ring when the same field is opened again.
   void box.offsetWidth;

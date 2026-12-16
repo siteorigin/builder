@@ -201,8 +201,9 @@
   .insp-scope.group > svg {
     color: var(--accent-text);
   }
-  /* Setup problems that stop something working on the site: red with their icon, under the header and above every
-     section, so a closed section can't hide them. Always mounted (a live region), and no height while empty. */
+  /* Setup problems that stop something working on the site: red with their icon (blue for a step not yet taken), under
+     the header and above every section, so a closed section can't hide them. Always mounted (a live region), and no
+     height while empty. */
   .insp-problems {
     display: flex;
     flex-direction: column;
@@ -225,15 +226,25 @@
   .insp-scope.danger > svg {
     color: var(--red);
   }
+  /* A step not taken yet (a media section just inserted, #6771): the selection's blue, never the colour of a failure. */
+  .insp-scope.todo {
+    padding: 7px 10px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .insp-scope.todo > svg {
+    color: var(--accent-text);
+  }
   /* In a tinted box the words take the full width and a button sits at the end of its own line. */
-  .insp-scope:is(.shared, .definition, .danger) {
+  .insp-scope:is(.shared, .definition, .danger, .todo) {
     flex-wrap: wrap;
     row-gap: 2px;
   }
-  .insp-scope:is(.shared, .definition, .danger) > .grow {
+  .insp-scope:is(.shared, .definition, .danger, .todo) > .grow {
     flex: 1 1 calc(100% - 20px);
   }
-  .insp-scope:is(.shared, .definition, .danger) > :is(.insp-mini-row, .insp-mini) {
+  .insp-scope:is(.shared, .definition, .danger, .todo) > :is(.insp-mini-row, .insp-mini) {
     margin-block: 0 -3px;
     margin-inline: auto -4px;
   }

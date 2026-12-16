@@ -448,8 +448,8 @@ export interface InspectorFocus {
   prop: string;
   itemId?: string;
   field?: string;
-  /** Which of the field's controls to land on, when not its first: an image's description, or rich text's words. */
-  control?: 'alt' | 'text' | 'replace';
+  /** Which of the field's controls to land on, when not its first: an image's description, or rich text's words; `open` opens the first (field-reveal). */
+  control?: 'alt' | 'text' | 'replace' | 'open';
   /** The field's label, to say it has gone. */
   label: string;
 }

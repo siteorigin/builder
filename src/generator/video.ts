@@ -1,3 +1,4 @@
+import { mediaCueMarkup } from './media-cue';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 
 /**
@@ -196,11 +197,21 @@ export function videoPlayerSvelte(instrument = false): string {
     ? `
 {:else}
 	<div class={['so-video', 'so-video--empty', className]} data-so-editor-only="">
-		<p class="so-video__message">
-			{String(url ?? '').trim()
-				? 'This isn’t a single YouTube or Vimeo video or an MP4 or WebM video file, so visitors won’t see a video here. Paste the address of one video, or choose a video from Assets.'
-				: 'No video yet. Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file, in the inspector. Visitors won’t see this box.'}
-		</p>
+${mediaCueMarkup(
+  {
+    kind: 'video',
+    label: 'Video',
+    text: {
+      expr: "String(url ?? '').trim() ? 'Use a link to one YouTube or Vimeo video, or to an MP4 or WebM file.' : 'Choose one from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.'"
+    },
+    action: { expr: "String(url ?? '').trim() ? 'Change the address' : 'Choose a video'" },
+    prop: 'url',
+    // An address that failed is selected to be typed over; with none, the choice of a video opens.
+    control: { expr: "String(url ?? '').trim() ? 'replace' : 'open'" },
+    problem: "String(url ?? '').trim()"
+  },
+  2
+)}
 	</div>`
     : '';
   const inert = instrument ? ' inert={!live}' : '';
@@ -563,18 +574,11 @@ ${control}
 	}${
     instrument
       ? `
+	/* The editor's placeholder (generator/media-cue.ts) fills the frame's shape, drawn by the bridge. */
 	.so-video--empty {
-		background: #f4f4f5;
-		color: #3f3f46;
-		border: 2px dashed #d97706;
-	}
-	.so-video__message {
-		grid-area: 1 / 1;
-		place-self: center;
-		padding: 1.5rem;
-		max-width: calc(46ch + 3rem);
-		overflow-wrap: anywhere;
-		text-align: center;
+		overflow: visible;
+		background: none;
+		color: inherit;
 	}`
       : ''
   }

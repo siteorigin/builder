@@ -10,6 +10,7 @@ import {
   Lock,
   LockOpen,
   CircleAlert,
+  CircleArrowRight,
   UserPen
 } from 'lucide-react';
 import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema, ComponentDefinition } from '@shared/types';
@@ -327,11 +328,25 @@ export function Problems({ children }: { children: ReactNode }) {
   );
 }
 
-/** One problem: what visitors will experience, then what is missing, with a way to the field when it is here. */
-export function Problem({ children, onGo, go = 'Go to field' }: { children: ReactNode; onGo?: () => void; go?: string }) {
+/**
+ * One problem: what visitors will experience, then what is missing, with a way to the field when it is here. `todo` is
+ * the calm kind (#6771): a step not taken yet, such as a Video just inserted with no video, never an attempt that
+ * failed, which stays `danger`.
+ */
+export function Problem({
+  children,
+  onGo,
+  go = 'Go to field',
+  tone = 'danger'
+}: {
+  children: ReactNode;
+  onGo?: () => void;
+  go?: string;
+  tone?: 'danger' | 'todo';
+}) {
   return (
-    <div className="insp-scope danger">
-      <CircleAlert />
+    <div className={`insp-scope ${tone}`}>
+      {tone === 'todo' ? <CircleArrowRight /> : <CircleAlert />}
       <span className="grow">{children}</span>
       {onGo && (
         <button className="insp-mini" onClick={onGo}>

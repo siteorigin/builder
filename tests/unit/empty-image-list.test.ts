@@ -34,14 +34,16 @@ function withSection(componentId: string, prop: string, rows?: Array<Record<stri
 }
 
 /** What the editor's preview of an empty list says, for each section: in place of the list, only while editing. */
-function showsPlaceholder(componentId: string, prop: string, label: string) {
+function showsPlaceholder(componentId: string, prop: string, label: string, kind: string) {
   const { s, file } = withSection(componentId, prop);
   const src = generateProject(s, { instrument: true }).get(file)!;
   expect(src).toMatch(
     new RegExp(
-      `\\{:else if so_editing\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\}><strong>\\{"${label}"\\}</strong>`
+      `\\{:else if so_editing\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\} data-so-media-cue="${kind}">.*<strong data-so-media-label>\\{"${label}"\\}</strong>`
     )
   );
+  // Its button opens the list's own Choose images in the Inspector (#6771).
+  expect(src).toContain(`<button type="button" data-so-media-action="${prop}">{"Choose images"}</button>`);
   expect(src).toContain('Visitors won’t see this box.');
   expect(src.match(/let so_editing = \$state\(false\);/g)).toHaveLength(1);
   expect(() => compile(src, { filename: file, generate: 'client', runes: true })).not.toThrow();
@@ -51,12 +53,12 @@ function showsPlaceholder(componentId: string, prop: string, label: string) {
 }
 
 const LISTS = [
-  ['media.gallery', 'images', 'No images yet'],
-  ['media.carousel', 'slides', 'No slides yet']
+  ['media.gallery', 'images', 'Images', 'images'],
+  ['media.carousel', 'slides', 'Slides', 'slides']
 ] as const;
 
 describe('an empty list of images in Foundation as it ships', () => {
-  for (const [componentId, prop, label] of LISTS) {
+  for (const [componentId, prop, label, kind] of LISTS) {
     it(`leaves a ${componentId} with no ${prop} a page that compiles while editing, and exports nothing of the editor’s`, () => {
       const { s, file } = withSection(componentId, prop);
       const src = generateProject(s, { instrument: true }).get(file)!;
@@ -68,7 +70,7 @@ describe('an empty list of images in Foundation as it ships', () => {
     // The release's code has no tree to write the placeholder into, so the editor's copy of its file gains the same
     // branch on the list's own condition, in the section where the list goes (#2334).
     it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing`, () =>
-      showsPlaceholder(componentId, prop, label));
+      showsPlaceholder(componentId, prop, label, kind));
 
     it(`puts a ${componentId}'s placeholder in place of its list, inside the section, and nowhere else`, () => {
       const { s, file } = withSection(componentId, prop);
@@ -105,8 +107,9 @@ describe('an empty list of images in the editor preview', () => {
   beforeAll(() => registerManaged('media.gallery', 'media.carousel'));
   afterAll(() => restorePacks());
 
-  for (const [componentId, prop, label] of LISTS) {
-    it(`shows where a managed ${componentId}'s ${prop} will go, only while editing`, () => showsPlaceholder(componentId, prop, label));
+  for (const [componentId, prop, label, kind] of LISTS) {
+    it(`shows where a managed ${componentId}'s ${prop} will go, only while editing`, () =>
+      showsPlaceholder(componentId, prop, label, kind));
   }
 
   it('is left out of a list that is not filled from Assets, though its items hold an image', () => {
@@ -127,7 +130,8 @@ describe('an empty list of images in the editor preview', () => {
     const def = r.state.components[node.definitionId];
     expect(def.componentId).not.toBe('media.gallery');
     const src = generateProject(r.state, { instrument: true }).get(defFile(def))!;
-    expect(src).toContain('data-so-list-empty={"images"}><strong>{"No images yet"}</strong>');
+    expect(src).toContain('data-so-list-empty={"images"} data-so-media-cue="images">');
+    expect(src).toContain('<strong data-so-media-label>{"Images"}</strong>');
   });
 
   it('is left out of a list a feed fills, which has no images to choose', () => {
@@ -144,6 +148,6 @@ describe('an empty list of images in the editor preview', () => {
     const def = Object.values(s.components).find((d) => defFile(d) === file)!;
     delete (def.properties.slides as { label?: string }).label;
     const src = generateProject(s, { instrument: true }).get(file)!;
-    expect(src).toContain('<strong>{"No images yet"}</strong>');
+    expect(src).toContain('<strong data-so-media-label>{"Images"}</strong>');
   });
 });

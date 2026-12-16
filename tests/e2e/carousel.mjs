@@ -45,7 +45,9 @@ try {
   // Not blank on the canvas while it has none (#2334): the editor's cue says where they will go.
   const cue = frame.locator(`[data-so-node="${placed.id}"][data-so-code="true"] section.carousel [data-so-list-empty="slides"]`);
   await eventually(async () => assert.equal(await cue.isVisible(), true, 'the empty Carousel shows where its slides will go'));
-  assert.match(await cue.innerText(), /No slides yet/, 'and names them');
+  assert.match(await cue.innerText(), /Slides/, 'and names them');
+  // Its button (#6771) opens the Inspector's Choose images for the Carousel.
+  assert.equal(await cue.locator('[data-so-media-action="slides"]').innerText(), 'Choose images');
 
   const owner = { kind: 'page', id: home };
   // The starter's sample photos.
