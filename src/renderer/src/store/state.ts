@@ -52,6 +52,7 @@ import type { SlotTarget } from '@shared/slot-target';
 import type { PostRef } from '../lib/posts';
 import type { CanvasDraftOffer } from '../lib/canvas-drafts';
 import type { PreviewPanels } from '../lib/preview-panels';
+import type { PageRoom } from '../lib/page-room';
 import type { FocusWriting } from '../lib/focus-writing';
 import type { ContentRequest, ContentReturn } from '../lib/entry-source';
 import type { ImportPlatformId } from '@shared/import-routes';
@@ -439,6 +440,13 @@ export interface State {
    * them back (lib/preview-panels). Never saved.
    */
   previewPanels: PreviewPanels | null;
+  /**
+   * More room for the page (#6781, lib/page-room): the sidebar's list and the zoom it put away to fit the page beside the
+   * Inspector, while it shows. Never saved.
+   */
+  pageRoom: PageRoom | null;
+  /** The Inspector stepped aside as Insert opened in a window too narrow for the page beside both (#6781, lib/page-room). */
+  insertTookDock: boolean;
   /**
    * The widths the sidebar and the right side were given (lib/layout fits them to the window when it is too small for
    * both). The right side has one width, whichever of the AI, the Inspector and Site styles shows (#3021).

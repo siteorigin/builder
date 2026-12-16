@@ -76,6 +76,7 @@ import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { pageRoomOffered, pageRoomShown, roomListName } from '../lib/page-room';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
@@ -185,6 +186,11 @@ export function Toolbar() {
   const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
   // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
   const fitScale = useStore((s) => s.fitScale);
+  // More room for the page (#6781): on, or offered with the list it would put away.
+  const roomShown = useStore(pageRoomShown);
+  const roomOffered = useStore(pageRoomOffered);
+  const roomList = useStore((s) => roomListName(s.pageRoom?.leftTab ?? s.leftTab));
+  const roomBeside = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const previewScheme = useStore((s) => s.previewScheme);
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   // The column grid over the page (#4514): Edit's alone, so its toggle beside Zoom is pressed only there.
@@ -847,7 +853,23 @@ export function Toolbar() {
       ...(z === 1 && { shortcut: canvasKeys('zoom-100') }),
       disabled: boardOpen,
       onSelect: () => setZoom(z)
-    }))
+    })),
+    // The page fitted where the sidebar was, for as long as it is on (#6781): its row says what it puts away.
+    { separator: true },
+    {
+      id: 'page-room',
+      label: 'More room for the page',
+      checked: roomShown,
+      toggle: true,
+      shortcut: canvasKeys('page-room'),
+      disabled: !roomShown && !roomOffered,
+      description: roomShown
+        ? `${roomList} is put away. Turn this off to show it again.`
+        : roomOffered
+          ? `Puts ${roomList} away and fits the page${roomBeside ? ' beside the Inspector' : ''}.`
+          : 'For the page in Edit, with a sidebar list open.',
+      onSelect: () => void runCanvasCommand('page-room')
+    }
   ];
   // How the page is shown, one group: as a visitor who asks for reduced motion sees it (#3491), the author's view only
   // and never saved, and at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.

@@ -23,6 +23,7 @@ import { postInspectorHost } from '../lib/post-inspector-host';
 import type { PostRef } from '../lib/posts';
 import { chosenLeftTab, previewPutsPanelsAway } from '../lib/preview-panels';
 import { asksForPanel } from '../lib/focus-writing';
+import { insertRoomFollows, pageRoomFollows } from '../lib/page-room';
 import { perfCount, perfOn, perfSelector } from '../lib/perf';
 import type { TemplateMode } from '@shared/template-view';
 import type { LeftTab } from './types';
@@ -193,6 +194,8 @@ const live = create<State>((set) => ({
   focusWriting: null,
   dockSteppedAside: false,
   previewPanels: null,
+  pageRoom: null,
+  insertTookDock: false,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
   styleScope: 'base',
@@ -594,6 +597,9 @@ export const setState = (p: Partial<State>) => {
   // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
   // the window's room makes, nor a write that says what becomes of the mode itself.
   if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
+  // More room for the page (#6781) ends as a list is asked for, or as the canvas stops being the page in Edit: settled
+  // before the panels are, so Preview puts away (and later gives back) the list it gives back.
+  p = pageRoomFollows(before, p, layoutDriven);
   p = withWorkspace(p);
   // A different view cancels a listing still waiting for its route. A project refresh repeats the editing page's ID
   // while publishing a new listing. Only a real change (or an explicit choice in choosePage) cancels the visit.
@@ -617,6 +623,23 @@ export const setState = (p: Partial<State>) => {
   // Compare sizes counts as a panel in a window without room for both side panels, it and the canvas (#5875).
   const compact = () => win && panelsCompact({ ...before, ...p });
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: compact() });
+  // The Inspector steps aside as Insert opens in a window too narrow for the page beside both, and comes back as it
+  // closes (#6781): settled after the SEO view's and Site settings' own step aside, which it hands its claim to, and
+  // before Preview puts the panels away, so Preview records (and later gives back) the panels as the author has them.
+  // Not in a one-panel window, which already holds one of them.
+  if (win && !compact())
+    p = insertRoomFollows(before, p, {
+      layout: layoutDriven,
+      windowWidth: window.innerWidth,
+      fresh: 'screen' in p,
+      rightNamed: named.right
+    });
+  // A one-panel window meanwhile (Compare sizes, a narrowed window) holds the claim while Insert stays: the author
+  // naming the right side, or leaving Insert under the one-panel rules, ends it.
+  else if (before.insertTookDock && !('insertTookDock' in p)) {
+    const leftTab = 'leftTab' in p ? p.leftTab : before.leftTab;
+    if ((named.right && !layoutDriven) || (leftTab !== 'insert' && !before.previewPanels)) p = { ...p, insertTookDock: false };
+  }
   p = previewPutsPanelsAway(before, p, {
     fresh: 'screen' in p,
     layout: layoutDriven,

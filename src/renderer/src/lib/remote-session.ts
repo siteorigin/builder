@@ -307,6 +307,7 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'zoom-out',
   'zoom-fit',
   'zoom-100',
+  'page-room',
   'column-grid',
   'column-grid-settings',
   'column-grid-snap',

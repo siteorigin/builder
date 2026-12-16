@@ -59,9 +59,13 @@ export const studioBoardShown = (
 /** Whether the canvas shows something that puts the side panels away: site Preview, or Component Studio's board. */
 const panelsAwayShown = (s: Parameters<typeof sitePreviewShown>[0]): boolean => sitePreviewShown(s) || studioBoardShown(s);
 
-/** The sidebar's list as the author last chose it: while Preview has it put away, the one it put away. */
-export const chosenLeftTab = (s: Pick<PreviewPanelState, 'leftTab' | 'previewPanels'>): string | null =>
-  s.previewPanels && !s.previewPanels.chose.left ? s.previewPanels.leftTab : s.leftTab;
+/**
+ * The sidebar's list as the author last chose it: while Preview has it put away, the one it put away; so too while More
+ * room for the page has (#6781, lib/page-room).
+ */
+export const chosenLeftTab = (
+  s: Pick<PreviewPanelState, 'leftTab' | 'previewPanels'> & { pageRoom?: { leftTab: string } | null }
+): string | null => (s.previewPanels && !s.previewPanels.chose.left ? s.previewPanels.leftTab : (s.pageRoom?.leftTab ?? s.leftTab));
 
 /**
  * The update `p` made to `before`, with site Preview's panels put away as it shows and given back as it ends. `fresh`:

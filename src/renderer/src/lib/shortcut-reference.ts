@@ -37,6 +37,7 @@ export type ShortcutId =
   | 'zoomOut'
   | 'zoomFit'
   | 'zoom100'
+  | 'pageRoom'
   | 'switchMode'
   | 'columnGrid'
   | 'newProject'
@@ -152,6 +153,7 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         each('Zoom in or out', [canvas('zoom-in'), canvas('zoom-out')], ['zoomIn', 'zoomOut']),
         named('zoomFit', 'Fit to window', [canvas('zoom-fit')]),
         named('zoom100', 'Zoom to 100%', [canvas('zoom-100')]),
+        named('pageRoom', 'More room for the page', [canvas('page-room')]),
         named('switchMode', 'Switch between Edit and Preview', [canvas('switch-mode')]),
         named('columnGrid', 'Show or hide the column grid', [canvas('column-grid')])
       ]
