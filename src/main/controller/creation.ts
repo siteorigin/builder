@@ -37,6 +37,7 @@ import { packFileInfo } from '../packs/files';
 import { themeHolds } from '../packs/theme-holds';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
+import { madeDarkPalette } from '@engine/apply-site';
 import { pageIds } from '@generator/checks';
 import { perf, timed } from '../perf';
 import { trace, traced } from '../trace';
@@ -724,7 +725,7 @@ export class ProjectCreation {
       const firstSteps = seed
         ? {
             firstSteps: {
-              start: firstStepsStart(staged.state, colorIds, baseTokens),
+              start: firstStepsStart(staged.state, colorIds, madeDarkPalette({ ...staged.state, tokens: baseTokens }), baseTokens),
               ...(hidden ? { hidden: true } : {})
             }
           }

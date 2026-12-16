@@ -201,7 +201,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     ).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const record = { start: firstStepsStart(state, colorIds(state)), ...(folded === null ? {} : { folded }) };
+    const record = { start: firstStepsStart(state, colorIds(state), {}), ...(folded === null ? {} : { folded }) };
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js')
@@ -243,7 +243,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
           `window.store.setState({ rightTab: 'styles' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
         );
         await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
-        const heading = firstStepsStart(business, colorIds(business)).heading!;
+        const heading = firstStepsStart(business, colorIds(business), {}).heading!;
         // The Inspector takes the request and puts the caret in the heading's own text.
         await expect
           .poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`))
@@ -275,7 +275,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
   it('hands the heading to the canvas, keeping the right panel closed and the Pages view, and opens its field should the canvas not begin it', async () => {
     const page = await open(business, 280, 820, false, 1440);
     try {
-      const heading = firstStepsStart(business, colorIds(business)).heading!;
+      const heading = firstStepsStart(business, colorIds(business), {}).heading!;
       await page.evaluate(
         `window.store.setState({ dockOpen: false, dockAwaitsPick: true, mode: 'preview' }); window.requests = []; window.takeHeadingEdits((r) => window.requests.push(r)); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
       );
@@ -311,7 +311,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     const page = await open(business, 280, 820);
     try {
       const home = business.site.homePageId;
-      const nodeId = firstStepsStart(business, colorIds(business)).heading!.nodeId;
+      const nodeId = firstStepsStart(business, colorIds(business), {}).heading!.nodeId;
       const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
       await page.evaluate(
         `window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`
@@ -375,7 +375,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
 
   it('shows and counts only the steps Content mode allows', async () => {
     const page = await open({ ...business, manifest: { ...business.manifest, editingMode: 'content' } }, 280, 820);
-    const heading = firstStepsStart(business, colorIds(business)).heading!;
+    const heading = firstStepsStart(business, colorIds(business), {}).heading!;
     try {
       expect(await page.locator('.gs-step-title').allTextContents()).toEqual([
         'Rewrite the main heading',
@@ -813,7 +813,9 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       // What shows is what it is called, and it is whole beside the count and Hide.
       expect(await narrow.getByRole('button', { name: /^Exported/ }).count()).toBe(1);
       expect(
-        await narrow.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); return t.scrollWidth <= t.clientWidth; })()`)
+        await narrow.evaluate<boolean>(
+          `(() => { const t = document.querySelector('.get-started-title'); return t.scrollWidth <= t.clientWidth; })()`
+        )
       ).toBe(true);
     } finally {
       await narrow.context().close();

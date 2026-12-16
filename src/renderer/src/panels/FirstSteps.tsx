@@ -21,6 +21,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
 import { shownFirstSteps } from '../lib/first-steps-shown';
+import { useMadeDark } from '../lib/first-steps-made-dark';
 import { healthDiagnostics } from '../lib/sample-review';
 import { keepingPages } from '../lib/small-window-pages';
 import { headingCodeText, headingElement, headingRef, headingScope, requestHeadingEdit } from '../lib/first-heading';
@@ -261,8 +262,7 @@ function doneTitle(outcome: FirstStepsOutcome | undefined): { full: string; shor
 function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string {
   const all = `You’ve done all ${COUNT_WORDS[steps]} steps`;
   if (outcome === 'live') return `${all}, and visitors can reach your site.`;
-  if (outcome === 'pushed')
-    return `Connect a host that builds from your Git repository so visitors can reach your site. ${all}.`;
+  if (outcome === 'pushed') return `Connect a host that builds from your Git repository so visitors can reach your site. ${all}.`;
   if (outcome === 'exported') return `Upload your site’s files to a host so visitors can reach it. ${all}.`;
   // Every step shown is done and none of them published (Content mode leaves publishing out): nothing is owed.
   return `${all}.`;
@@ -300,7 +300,8 @@ export function GetStartedStatus() {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const content = useStore((s) => contentMode(s.snapshot));
   const route = useVisitorRoute(record, state, content);
-  const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
+  const madeDark = useMadeDark(state);
+  const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
   const forms = formsStep(route, record);
   const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
@@ -378,7 +379,8 @@ export function FirstSteps() {
   const samples = useSamplesLeft();
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
-  const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
+  const madeDark = useMadeDark(state);
+  const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage), madeDark) : null;
   const forms = formsStep(route, record);
   const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
