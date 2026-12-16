@@ -473,6 +473,8 @@ function FilterPopover({
       className="asset-filter-pop"
       role="dialog"
       aria-labelledby={`${id}-title`}
+      // A press on its heading or padding keeps focus in the panel, rather than on the page behind it.
+      tabIndex={-1}
       style={at ? { left: at.left, top: at.top } : { visibility: 'hidden', left: 0, top: 0 }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
