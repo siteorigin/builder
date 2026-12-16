@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { editsElement, ElementLocks, HOST_EDITOR } from '../../src/main/live/element-locks';
+import { lockKey } from '../../src/shared/live/lock-target';
 import {
   LOCK_CHANGED_SCHEMA,
   LOCK_COMMAND_SCHEMA,
-  lockKey,
   readLockChanged,
   readLockView,
   type LockHolder

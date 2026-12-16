@@ -446,7 +446,8 @@ function useWarmCovers(ref: RefObject<HTMLElement | null>, pages: readonly KitCo
       cancel();
       cancels = wanted.map((w) => prefetchCatalogueImage(w.widths, w.picked.width));
     };
-    warm();
+    // Its initial delivery comes after the visible page has picked a width in layout. Let that page take
+    // the first download slot, including when the whole stage moves to a denser display at once.
     const seen = new ResizeObserver(warm);
     seen.observe(el);
     return () => {

@@ -3,7 +3,10 @@
  * post or a page, how the engine checks and stores it, and what the exported `<head>` and sitemap say with it and
  * without it. Everything reads the shared metadata contract (#580), so the resolver and the generated files agree.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as seo from '@shared/seo';
+import { seoHead } from '@generator/routes';
+import { inGenerationRun } from '@generator/structured-data';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,6 +103,29 @@ describe('the shared helpers', () => {
     // A stored value is used only when it is one.
     expect(storedCanonical('https://example.com/a')).toBe('https://example.com/a');
     for (const bad of [undefined, '', 42, 'example.com/a']) expect(storedCanonical(bad)).toBeNull();
+  });
+
+  it('resolves each distinct social locale once per run, including alternates with no territory', () => {
+    const { state } = seoSite();
+    const meta = { ...post(state), language: 'en' };
+    const head = () => seoHead(state, meta, { article: true, alternates: ['en', 'fr', 'fr-FR', 'not a code'] });
+    const expected = head();
+    expect(expected.filter((line) => line.includes('og:locale'))).toEqual([
+      '\t<meta property="og:locale" content="en_US" />',
+      '\t<meta property="og:locale:alternate" content="fr_FR" />'
+    ]);
+    const resolve = vi.spyOn(seo, 'ogLocale');
+    try {
+      inGenerationRun(() => {
+        expect(head()).toEqual(expected);
+        expect(head()).toEqual(expected);
+      });
+      expect(resolve).toHaveBeenCalledTimes(4);
+      expect(inGenerationRun(head)).toEqual(expected);
+      expect(resolve).toHaveBeenCalledTimes(8);
+    } finally {
+      resolve.mockRestore();
+    }
   });
 
   it('writes a language as an Open Graph locale, and a handle as twitter:site names it', () => {

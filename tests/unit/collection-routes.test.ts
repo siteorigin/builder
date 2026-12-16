@@ -23,7 +23,8 @@ import {
   withheldRoutes
 } from '../../src/main/export';
 import { withPublished } from '@shared/published';
-import { deliveredEntries } from '@shared/collections';
+import { countSiteEntryWalks, deliveredEntries, siteEntries } from '@shared/collections';
+import { frozen } from '@shared/frozen';
 import { deliveredArchives } from '@shared/archives';
 import { projectDesign } from './fixtures/packs';
 
@@ -89,6 +90,34 @@ function blogOps(baseUrl = 'https://example.com'): EditOperation[] {
 }
 
 describe('collection entries on the website', () => {
+  it('walks an immutable project once for entry addresses and rechecks every changed or mutable project', () => {
+    const s = frozen(blog());
+    const mutable = structuredClone(s);
+    const other = s.site.pageOrder[1];
+    const collision = frozen({ ...s, pages: { ...s.pages, [other]: { ...s.pages[other], route: '/blog/winter-workshop/' } } });
+    let walks = 0;
+    countSiteEntryWalks(() => walks++);
+    try {
+      const entries = siteEntries(s);
+      const expected = entries.map((item) => item.route);
+      expect(expected).toContain('/blog/winter-workshop/');
+      entries[0].route = '/bad/';
+      entries.pop();
+      expect(siteEntries(s).map((item) => item.route)).toEqual(expected);
+      expect(walks).toBe(1);
+      expect(siteEntries(collision).map((item) => item.route)).toEqual(expected.filter((route) => route !== '/blog/winter-workshop/'));
+      expect(walks).toBe(2);
+      // A shallow freeze leaves entries mutable, as does a draft.
+      Object.freeze(mutable);
+      expect(siteEntries(mutable).map((item) => item.route)).toEqual(expected);
+      mutable.collections.posts.entries.en_winter.slug = 'new-name';
+      expect(siteEntries(mutable).map((item) => item.route)).toContain('/blog/new-name/');
+      expect(walks).toBe(4);
+    } finally {
+      countSiteEntryWalks(null);
+    }
+  });
+
   it('generates a page for every entry, with its date, author and article metadata', () => {
     const s = blog();
     const files = generateProject(s);

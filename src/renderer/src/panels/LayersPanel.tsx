@@ -2,6 +2,7 @@ import './LayersPanel.css';
 import { entryNounLower } from '@shared/content';
 import { hiddenBecause, partRules, partShown } from '../lib/layout-parts';
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDocumentSnapshot } from '../lib/document-snapshot';
 import { flushSync } from 'react-dom';
 import {
   Lock,
@@ -270,7 +271,33 @@ function SizesTag({ text }: { text: string }) {
 }
 
 /** The panel's status voice, for what rows and picks do; set while Layers is mounted. */
-let say: (text: string) => void = () => {};
+// Keep the idle callback outside the panel so it cannot capture the last project's layers.
+const silent = () => {};
+let say: (text: string) => void = silent;
+
+function useLayerAnnouncements() {
+  // What the panel's own commands did, for the status region (a toast is seen, not heard).
+  const [note, setNote] = useState('');
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Results have their own region, apart from the selection count, so neither talks over the other; it empties first
+  // so the same result twice (two Move ups) is heard twice.
+  const announce = useCallback((text: string) => {
+    setNote('');
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => {
+      setNote(text);
+      noteTimer.current = setTimeout(() => setNote(''), 4000);
+    }, 50);
+  }, []);
+  useEffect(() => {
+    say = announce;
+    return () => {
+      clearTimeout(noteTimer.current);
+      if (say === announce) say = silent;
+    };
+  }, [announce]);
+  return { note, announce };
+}
 
 /** Why a pick or a key did nothing: seen in a notice, and heard. */
 const refuse = (why: string) => {
@@ -325,7 +352,11 @@ function conditionsTip(conditions: string[]): string {
  * the view are drawn (#3889), so a key, a type-ahead or a focus that goes to a row goes through these. Set while Layers
  * is mounted.
  */
-let nav: { items: () => readonly ItemRow[]; reveal: (key: string) => HTMLElement | null } = { items: () => [], reveal: () => null };
+const noNavigation: { items: () => readonly ItemRow[]; reveal: (key: string) => HTMLElement | null } = {
+  items: () => [],
+  reveal: () => null
+};
+let nav = noNavigation;
 /** A row's place among the tree's rows, by its key; -1 when it has none. */
 /** Scroll `tree` the least that shows the row with the first of `keys` wholly, and the row with the second too when the
  *  two fit in the view (a row not drawn is not shown). */
@@ -641,11 +672,11 @@ function LayersSubject({
   );
 }
 
-export function LayersPanel() {
+export const LayersPanel = memo(function LayersPanel() {
   const at = useStore(previewAddress);
   // Unmount the tree and its keyboard handlers while the page they act on is out of sight.
   return at === null ? <LayersTree /> : <PreviewLayers path={at} />;
-}
+});
 
 /** A ready-made listing has settings. Only a custom design has layers to edit. */
 function PreviewLayers({ path }: { path: string }) {
@@ -709,7 +740,7 @@ function PreviewLayers({ path }: { path: string }) {
 }
 
 function LayersTree() {
-  const snap = useStore((s) => s.snapshot);
+  const snap = useDocumentSnapshot();
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
@@ -725,29 +756,7 @@ function LayersTree() {
   const typed = useRef({ text: '', at: 0 });
   // Where focus goes once a delete from the selection bar lands: the row then in the first removed layer's place.
   const recoverAt = useRef<number | null>(null);
-  // What the panel's own commands did, for the status region (a toast is seen, not heard).
-  const [note, setNote] = useState('');
-  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Results have their own region, apart from the selection count, so neither talks over the other; it empties first
-  // so the same result twice (two Move ups) is heard twice.
-  const announce = (text: string) => {
-    setNote('');
-    clearTimeout(noteTimer.current);
-    noteTimer.current = setTimeout(() => {
-      setNote(text);
-      noteTimer.current = setTimeout(() => setNote(''), 4000);
-    }, 50);
-  };
-  useEffect(() => {
-    say = announce;
-  });
-  useEffect(
-    () => () => {
-      clearTimeout(noteTimer.current);
-      say = () => {};
-    },
-    []
-  );
+  const { note, announce } = useLayerAnnouncements();
   /** After a change from the selection bar removes what focus was on, put focus back in the tree: on the row now at
    *  `at` (where the first removed layer was), else the tree's tab stop, else Add sections on an empty page. */
   const focusTree = (at = -1) =>
@@ -1065,22 +1074,29 @@ function LayersTree() {
   }, []);
   // The row keyboard focus is on stays drawn wherever the tree scrolls: a rename in it, or the next arrow from it.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  // Focus can move again before React draws the pinned row. Remember the last request immediately.
+  const pinned = useRef<string | null>(null);
   useEffect(() => {
     // Read once focus has settled (a blur to the page itself has no focusin of its own).
     let timer = 0;
+    const pin = (key: string | null) => {
+      if (pinned.current === key) return;
+      pinned.current = key;
+      setFocusedKey(key);
+    };
     const settle = () => {
       const t = document.activeElement;
       // Focus in a menu or dialog (opened from the row) leaves the row drawn, for focus to come back to; anywhere else
       // lets it go, and the tree's tab stop goes back to the selection's row.
-      if (t && treeRef.current?.contains(t)) setFocusedKey(keyOfRow(t));
-      else if (!t?.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')) setFocusedKey(null);
+      if (t && treeRef.current?.contains(t)) pin(keyOfRow(t));
+      else if (!t?.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')) pin(null);
     };
     const onFocus = (e: FocusEvent) => {
       clearTimeout(timer);
       // Into a row: pinned now, before a scroll can take the row away.
       if (e.type === 'focusin' && e.target instanceof Element && treeRef.current?.contains(e.target)) return settle();
       // Let go a little later: a menu or dialog closing gives focus back to its row a tick or a frame after it leaves.
-      timer = window.setTimeout(settle, RELEASE_MS);
+      if (pinned.current !== null) timer = window.setTimeout(settle, RELEASE_MS);
     };
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('focusout', onFocus, true);
@@ -1198,9 +1214,10 @@ function LayersTree() {
     itemsRef.current = items;
   });
   useEffect(() => {
-    nav = { items: () => itemsRef.current, reveal: (key) => rowsApi.current?.reveal(key) ?? null };
+    const active: typeof nav = { items: () => itemsRef.current, reveal: (key) => rowsApi.current?.reveal(key) ?? null };
+    nav = active;
     return () => {
-      nav = { items: () => [], reveal: () => null };
+      if (nav === active) nav = noNavigation;
     };
   }, []);
   // A selection made elsewhere (the canvas, the inspector) scrolls its row into view once its branches have

@@ -3,6 +3,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type HTMLAttributes,
@@ -118,15 +119,19 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   // The row last revealed, kept in the page until the caller keeps it (focused, selected) or another is revealed.
   const revealed = useRef<string | null>(null);
   const frame = useRef(0);
-  // Each row by key, and where it is: its group and index. Made in render, for the render's own use and the handlers'.
-  const at = new Map<string, { group: string; index: number }>();
-  const byKey = new Map<string, T>();
-  for (const b of blocks)
-    if (isGroup(b))
-      b.rows.forEach((r, i) => {
-        at.set(r.key, { group: b.key, index: i });
-        byKey.set(r.key, r);
-      });
+  // Scroll and resize move the window over the same rows. Only a new list changes the
+  // position of a key in it or the row a key names.
+  const { at, byKey } = useMemo(() => {
+    const at = new Map<string, { group: string; index: number }>();
+    const byKey = new Map<string, T>();
+    for (const b of blocks)
+      if (isGroup(b))
+        b.rows.forEach((r, i) => {
+          at.set(r.key, { group: b.key, index: i });
+          byKey.set(r.key, r);
+        });
+    return { at, byKey };
+  }, [blocks]);
   const now = useRef({ blocks, keep, win, at, byKey });
 
   const sizeOf = (r: T) => r.size ?? r.kind;
@@ -134,10 +139,16 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const m = heights.current.get(r.key);
     return m && m.size === sizeOf(r) ? m.h : (guesses.current.get(sizeOf(r)) ?? ROW_GUESS);
   };
+  // Looking up the visible range and drawing its spacers both need the whole group's offsets.
+  // Keep them for scrolls over the same rows while the gap and measured sizes hold.
+  const offsets = useRef(new WeakMap<readonly T[], { gap: number; tops: Float64Array }>());
   /** Each row's top from the group's first, with the gap after it: `tops[i]`, and `tops[rows]` past the last row's gap. */
   const topsOf = (rows: readonly T[], gap: number) => {
+    const cached = offsets.current.get(rows);
+    if (cached?.gap === gap) return cached.tops;
     const tops = new Float64Array(rows.length + 1);
     for (let i = 0; i < rows.length; i++) tops[i + 1] = tops[i] + heightOf(rows[i]) + gap;
+    offsets.current.set(rows, { gap, tops });
     return tops;
   };
   const keptIn = (group: string, keys: ReadonlyArray<string | null | undefined>, where: Map<string, { group: string; index: number }>) => {
@@ -190,6 +201,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const measure = () => {
     if (!shownBox()) return false;
     let changed = false;
+    let resized = false;
     const { byKey } = now.current;
     for (const el of groups.current.values()) {
       for (const child of el.children) {
@@ -204,18 +216,29 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
         const h = rect.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
         const size = sizeOf(r);
         const used = heightOf(r);
-        heights.current.set(key, { h, size });
+        // Even a subpixel resize below the threshold for another layout invalidates the exact
+        // offsets. Measuring a row at its guessed height for the first time does not.
+        const last = heights.current.get(key);
+        if (last?.h !== h || last.size !== size) {
+          if (last || used !== h) resized = true;
+          heights.current.set(key, { h, size });
+        }
         if (!guesses.current.has(size)) {
           guesses.current.set(size, h);
           // Every row of its size not yet drawn moves with it, however slightly.
-          if (h !== ROW_GUESS) changed = true;
+          if (h !== ROW_GUESS) resized = changed = true;
         }
         if (Math.abs(used - h) >= 0.5) changed = true;
       }
     }
     // Rows long gone are forgotten.
     if (heights.current.size > 2 * byKey.size + 200)
-      for (const k of [...heights.current.keys()]) if (!byKey.has(k)) heights.current.delete(k);
+      for (const k of [...heights.current.keys()])
+        if (!byKey.has(k)) {
+          heights.current.delete(k);
+          resized = true;
+        }
+    if (resized) offsets.current = new WeakMap();
     return changed;
   };
 

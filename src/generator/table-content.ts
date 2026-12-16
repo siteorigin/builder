@@ -52,7 +52,8 @@ import {
   walkRendered,
   type Scope
 } from './checks';
-import { prepareLoops, type LoopPlace } from './collection-loops';
+import type { LoopPlace } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { publishedState } from '@engine/published-state';
 

@@ -4,12 +4,11 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { utf8Length } from '@shared/live/messages';
+import { normalizeNoteText, NOTE_TEXT_MAX } from '@shared/live/note-text';
 import {
   applyNoteChanges,
   MAX_NOTES,
   MAX_NOTES_BYTES,
-  normalizeNoteText,
-  NOTE_TEXT_MAX,
   NOTE_SCHEMA,
   type LiveNote,
   type NoteAuthorRole,

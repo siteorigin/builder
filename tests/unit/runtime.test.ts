@@ -64,6 +64,7 @@ const {
   syspolicydCpu
 } = await import('../../src/main/runtime/manager');
 type CheckSample = import('../../src/main/runtime/manager').CheckSample;
+const { publicationTempPrefix } = await import('../../src/main/project/fsutil');
 const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 afterEach(() => {
@@ -550,6 +551,7 @@ describe('preview worker', () => {
     const w = workers[0];
     w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
     await started;
+    expect(w.posted).toContainEqual(expect.objectContaining({ type: 'start', publicationTempPrefix }));
     let held = false;
     const hold = dev.hold().then((release) => ((held = true), release));
     const asked = w.posted.at(-1) as { type: string; id: string };

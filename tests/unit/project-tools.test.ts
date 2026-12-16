@@ -453,7 +453,7 @@ export async function createBuilder(config) { globalThis.__asked = { as: 'build'
       await import('../../src/runtime/worker');
       // A cache other than the default, so nothing but what the editor said can pass.
       const run = { root: tools, viteCache: 'elsewhere/vite-cache' };
-      deliver({ data: { type: 'start', dir: project, tools: run } });
+      deliver({ data: { type: 'start', publicationTempPrefix: '.so-0123456789abcdef-', dir: project, tools: run } });
       await vi.waitFor(() => expect(posted.find((m) => m.type === 'start-failed')).toBeTruthy(), { timeout: 10_000 });
       expect(posted.find((m) => m.type === 'start-failed')?.message).toMatch(/the test Vite stops here/);
       expect(asked()).toMatchObject({ as: 'serve', root: project, cacheDir: 'elsewhere/vite-cache' });
@@ -467,7 +467,7 @@ export async function createBuilder(config) { globalThis.__asked = { as: 'build'
       // A message that does not say where the tools are is refused, never taken to mean the project's own.
       posted.splice(0);
       delete (globalThis as { __asked?: unknown }).__asked;
-      deliver({ data: { type: 'start', dir: project } });
+      deliver({ data: { type: 'start', publicationTempPrefix: '.so-0123456789abcdef-', dir: project } });
       await vi.waitFor(() => expect(posted.find((m) => m.type === 'start-failed')).toBeTruthy(), { timeout: 10_000 });
       expect(posted.find((m) => m.type === 'start-failed')?.message).toMatch(/where the website tools are/);
       expect(asked()).toBeUndefined();

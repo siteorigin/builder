@@ -20,6 +20,16 @@ const DEEP = process.platform === 'win32' ? '' : 'deep';
 const dirs: string[] = [];
 const watches: FolderWatch[] = [];
 
+/** Delay a particular metadata check or give it a file system error. */
+function interceptStats(read: (path: fs.PathLike) => Promise<fs.Stats>) {
+  vi.spyOn(fs, 'lstat').mockImplementation(((path: fs.PathLike, done: (cause: NodeJS.ErrnoException | null, stat?: fs.Stats) => void) => {
+    void read(path).then(
+      (stat) => done(null, stat),
+      (error) => done(error)
+    );
+  }) as typeof fs.lstat);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -620,23 +630,42 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(errors).toEqual([]);
   });
 
+  it('checks quiet files asynchronously with just one callback per path', async () => {
+    const dir = temp();
+    const file = join(dir, 'one.txt');
+    writeFileSync(file, 'old');
+    silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    const callbacks = vi.spyOn(fs, 'lstat');
+    const sync = vi.spyOn(fs, 'lstatSync');
+    const promises = vi.spyOn(fs.promises, 'lstat');
+    vi.advanceTimersByTime(2000);
+    await until(() => vi.getTimerCount() === 1);
+    expect(callbacks.mock.calls.map(([path]) => path)).toEqual([dir, file]);
+    expect(sync).not.toHaveBeenCalled();
+    expect(promises).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it('looks at no more than 32 paths at a time', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'many'));
     for (let i = 0; i < 80; i++) writeFileSync(join(dir, 'many', `${i}.txt`), '');
     silentWatches();
-    const lstat = fs.promises.lstat;
     let open = 0;
     let most = 0;
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
-      if (!String(path).startsWith(join(dir, 'many') + sep)) return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    interceptStats(async (path) => {
+      if (!String(path).startsWith(join(dir, 'many') + sep)) return fs.promises.lstat(path);
       most = Math.max(most, ++open);
       await gate;
       open--;
-      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-    }) as typeof fs.promises.lstat);
+      return fs.promises.lstat(path);
+    });
     const { errors, ready } = start(dir, { tree: true });
     await vi.waitFor(() => expect(open).toBe(32));
     await settle(100);
@@ -668,16 +697,15 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     const held = new Promise<void>((r) => (finish = r));
     let open = 0;
     let most = 0;
-    const lstat = fs.promises.lstat;
-    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+    interceptStats(async (path) => {
       if (String(path).startsWith(dir + sep) && String(path).endsWith('.txt')) {
         most = Math.max(most, ++open);
         await gate;
         if (String(path) === join(pages[slow], 'a.txt')) await held;
         open--;
       }
-      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-    }) as typeof fs.promises.lstat);
+      return fs.promises.lstat(path);
+    });
     const changes = pages.map((d) => relative(dir, join(d, 'a.txt')));
     vi.advanceTimersByTime(2000);
     try {
@@ -699,6 +727,44 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(errors).toEqual([]);
   });
 
+  it('keeps a later poll failure for its turn while the first sibling reports a file change', async () => {
+    const dir = temp();
+    for (const name of ['a', 'b']) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'page.txt'), 'old');
+    }
+    const made = silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    events.length = 0;
+    const [first, last] = [...made.keys()].filter((d) => d !== dir).map((d) => join(d, 'page.txt'));
+    writeFileSync(first, 'changed');
+    const fault = Object.assign(new Error('read failed'), { code: 'EIO' });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let reached = false;
+    interceptStats(async (path) => {
+      if (path === first) await gate;
+      if (path === last) {
+        reached = true;
+        throw fault;
+      }
+      return fs.promises.lstat(path);
+    });
+    vi.advanceTimersByTime(2000);
+    try {
+      await until(() => reached);
+      expect(errors).toEqual([]);
+      expect(events).toEqual([]);
+    } finally {
+      release();
+    }
+    await until(() => errors.length > 0);
+    expect(events).toEqual([relative(dir, first)]);
+    expect(errors).toEqual([fault]);
+  });
+
   it('checks a path failure while the folder is gone, even when a sibling is slow', async () => {
     const dir = temp();
     for (const name of ['a', 'b']) {
@@ -715,8 +781,7 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     const gate = new Promise<void>((r) => (release = r));
     let away = false;
     let swapped = false;
-    const lstat = fs.promises.lstat;
-    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+    interceptStats(async (path) => {
       if (path === join(last, 'page.txt')) await gate;
       if (!swapped && path === join(first, 'page.txt')) {
         // The first folder was replaced with a link to an unsearchable folder between the two stats.
@@ -725,8 +790,8 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
         throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
       }
       if (away && path === first) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-    }) as typeof fs.promises.lstat);
+      return fs.promises.lstat(path);
+    });
     vi.advanceTimersByTime(2000);
     try {
       await until(() => made.get(first)![0].close.mock.calls.length > 0);
@@ -765,7 +830,7 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     writeFileSync(join(dir, 'c', 'old.txt'), 'edited');
     fs.utimesSync(dir, 0, 0);
     fs.utimesSync(join(dir, 'a'), 0, 0);
-    const looks = vi.spyOn(fs.promises, 'lstat');
+    const looks = vi.spyOn(fs, 'lstat');
     vi.advanceTimersByTime(2000);
     await until(() => vi.getTimerCount() === 1);
     expect(looks.mock.calls.map(([path]) => path).filter((path) => String(path).startsWith(join(dir, 'b') + sep))).toEqual([]);
@@ -776,20 +841,87 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(errors).toEqual([]);
   });
 
+  it('waits for both file checks in a two-file route before reporting a poll failure', async () => {
+    const dir = temp();
+    const page = join(dir, 'page.svelte');
+    const data = join(dir, 'page.ts');
+    writeFileSync(page, 'page');
+    writeFileSync(data, 'data');
+    silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    await until(() => vi.getTimerCount() === 1);
+    const failure = Object.assign(new Error('could not read'), { code: 'EIO' });
+    let finish!: () => void;
+    const reading = new Promise<void>((resolve) => (finish = resolve));
+    let checked = 0;
+    interceptStats(async (path) => {
+      if (path === page) {
+        checked++;
+        throw failure;
+      }
+      if (path === data) {
+        checked++;
+        await reading;
+      }
+      return fs.promises.lstat(path);
+    });
+    try {
+      vi.advanceTimersByTime(2000);
+      await until(() => checked === 2);
+      await pass(25);
+      expect(errors).toEqual([]);
+      expect(events).toEqual([]);
+    } finally {
+      finish();
+    }
+    await until(() => errors.length > 0);
+    expect(errors).toEqual([failure]);
+  });
+
+  it('notices each part of a file stamp exactly once while its folder stays still', async () => {
+    const dir = temp();
+    const file = join(dir, 'page.svelte');
+    writeFileSync(file, 'before');
+    silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    await until(() => vi.getTimerCount() === 1);
+    const original = await fs.promises.lstat(file);
+    interceptStats(async (path) => {
+      if (path === file) return original;
+      return fs.promises.lstat(path);
+    });
+    const poll = async () => {
+      vi.advanceTimersByTime(2000);
+      await until(() => vi.getTimerCount() === 1);
+    };
+    events.length = 0;
+    let n = 0;
+    for (const field of ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'] as const) {
+      original[field] += field.endsWith('Ms') ? 0.625 : 8;
+      await poll();
+      await poll();
+      expect(events).toEqual(Array(++n).fill('page.svelte'));
+    }
+    expect(errors).toEqual([]);
+  });
+
   it('starts a poll only once the one before has finished, and rests a full interval after it', async () => {
     const dir = temp();
     silentWatches();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-    const lstat = fs.promises.lstat;
     let looks = 0;
     let hold: Promise<void> | null = null;
-    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+    interceptStats(async (path) => {
       if (String(path) === dir) {
         looks++;
         if (hold) await hold;
       }
-      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-    }) as typeof fs.promises.lstat);
+      return fs.promises.lstat(path);
+    });
     const { errors } = start(dir, { tree: true });
     // The first read of the tree has finished when the wait for the first poll begins.
     await until(() => vi.getTimerCount() === 1);
@@ -825,7 +957,7 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     const { w, events, errors } = start(dir, { tree: true });
     await read.held;
     w.close();
-    const looks = vi.spyOn(fs.promises, 'lstat');
+    const looks = vi.spyOn(fs, 'lstat');
     read.release();
     await settle(2500);
     expect([...made.keys()]).toEqual([dir, join(dir, 'a')]);
@@ -965,13 +1097,12 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     silentWatches();
     const { events, errors, ready } = start(dir, { tree: true });
     await ready;
-    const lstat = fs.promises.lstat;
     let missed = 0;
-    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+    interceptStats(async (path) => {
       if (String(path) === join(dir, 'page.svelte') && !missed++)
         throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
-      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-    }) as typeof fs.promises.lstat);
+      return fs.promises.lstat(path);
+    });
     // Missed once, then found again by a read of its folder: an edit to it after that is still found.
     await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(2), { timeout: 10_000 });
     writeFileSync(join(dir, 'page.svelte'), 'after an edit in place');
@@ -1040,17 +1171,16 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
       const { events, errors, ready } = start(dir, { tree: true });
       await ready;
       // a/b's own poll, its stamp unchanged, finds its files unreachable before any other poll finds a/ replaced.
-      const lstat = fs.promises.lstat;
       let swapped = false;
-      vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      interceptStats(async (path) => {
         if (!swapped && String(path) === join(dir, 'a', 'b', 'x.txt')) {
           swapped = true;
           renameSync(join(dir, 'a'), join(outside, 'aside'));
           symlinkSync(join(outside, 'locked'), join(dir, 'a'));
           fs.chmodSync(join(outside, 'locked'), 0);
         }
-        return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
-      }) as typeof fs.promises.lstat);
+        return fs.promises.lstat(path);
+      });
       try {
         await vi.waitFor(() => expect(made.get(join(dir, 'a', 'b'))![0].close).toHaveBeenCalled(), { timeout: 10_000 });
         writeFileSync(join(dir, 'other', 'later.txt'), '');

@@ -1,6 +1,7 @@
 import type { ElementRef } from '@shared/types';
 import { refLabel } from '@shared/model';
-import { holderName, lockKey, type LockChanged, type LockCommand, type LockHolder, type LockView } from '@shared/live/element-locks';
+import { holderName, lockKey } from '@shared/live/lock-target';
+import type { LockChanged, LockCommand, LockHolder, LockView } from '@shared/live/element-locks';
 import { GUEST_OWNER_KINDS } from '@shared/live/roles';
 import { newId } from '@shared/ids';
 import { api, getState, setState, toast, useStore, type State } from '../store';

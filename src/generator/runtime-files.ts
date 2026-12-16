@@ -1,5 +1,5 @@
 import { IMAGE_APPEAR_PRESETS, type ComponentDefinition, type ProjectState } from '@shared/types';
-import { ofFrozen } from '@engine/draft';
+import { ofFrozen } from '@shared/frozen';
 import { ICONS } from '@shared/icons';
 import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
 import { PAGE_CHANGE_EVENT } from '@shared/integrations';

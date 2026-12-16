@@ -27,13 +27,14 @@ import {
 import { basename, dirname, join, sep } from 'node:path';
 import { _electron as electron } from 'playwright';
 import type { CDPSession, ElectronApplication, FrameLocator, Locator, Page } from 'playwright';
+import { previewLocatorPoint } from '../../tests/driver/act';
 import { desktopInMain, type DesktopCall } from '../../tests/driver/desktop';
 import { killTree, processTable, type ProcessEntry } from '../../tests/driver/processes';
 import { editorWindow, sessionEnv } from '../../tests/driver/session';
 import { headlessSwitches } from '../../src/main/headless-desktop';
 import { HISTORY_LIMIT, type BuilderApi, type ProjectSnapshot } from '../../src/shared/api';
 import type { PerfAttrs, PerfRecord } from '../../src/shared/perf';
-import type { ProjectState } from '../../src/shared/types';
+import type { EntryDoc, ProjectState, SiteRedirect } from '../../src/shared/types';
 import { FONTS_DIR, generateProject, STYLES_DIR } from '../../src/generator/index';
 import type { ChatMessage, Conversation } from '../../src/shared/api';
 import {
@@ -46,6 +47,7 @@ import {
   type MockReply
 } from '../../tests/unit/mock-openai-server';
 import { createStarterState, themeSamples } from '../../src/catalogue/starters';
+import { reviewPages } from '../../src/shared/review-edition';
 import { projectFolderName } from '../../src/shared/project-name';
 import { fixturePng, ROOT, type FixtureSpec } from './fixtures';
 import { isAssetSort, sortAssets } from '../../src/shared/asset-order';
@@ -67,7 +69,8 @@ import {
   syncPhotos
 } from './photos';
 import { atRevision, Collector, counter, delta, forScenario, inProc, median, percentile, type Measured, type Trace } from './results';
-import { WP_DRAFTS, WP_MENU_ITEMS, WP_PAGES, WP_PICTURES, WP_POSTS, wordpressExport, wpPost } from './wordpress';
+import { WP_AUTHORS, WP_UNVERIFIED, WP_DRAFTS, WP_MENU_ITEMS, WP_PAGES, WP_PICTURES, WP_POSTS, wordpressExport, wpPost } from './wordpress';
+import { canvasTarget, selectionGrip } from './canvas';
 import { ATTACHED_PX, readFrame, summarizeOffsets, type FrameReading, type Pixels, type ReadingGeometry } from './outline';
 import { displayName } from '../../src/engine/tree';
 import { layersPage, type LayersPage } from './layers-page';
@@ -1861,25 +1864,25 @@ export const batch: Scenario = {
 // panels
 // ---------------------------------------------------------------------------
 
-/** The editor's panels, as its counters name them (src/renderer/src/lib/perf-panels.tsx): the sidebar's six views, the
- *  post writer and SEO view that cover the canvas, and the dock's four. */
+/** The sidebar views, their workspaces, the AI column and the two dock panels (lib/perf-panels.tsx). */
 export const PANELS = [
   'pages',
   'posts',
   'layers',
   'insert',
+  'components',
   'assets',
   'seo',
+  'site',
   'postWriter',
   'seoView',
+  'siteSettings',
   'chat',
   'inspect',
-  'styles',
-  'project'
+  'styles'
 ] as const;
-/** The one panel on screen in each of `panels`' windows: the dock's Project view for the click (so the Inspector is
- *  hidden too), the Inspector for the edit, which is made there. */
-export const SHOWN_PANELS = { click: 'project', edit: 'inspect' } as const;
+/** Keep just Site styles on screen during selection, so even the Inspector is hidden. Show the Inspector for the edit. */
+export const SHOWN_PANELS = { click: 'styles', edit: 'inspect' } as const;
 /** The placement the canvas click selects, as the canvas, Layers and the Inspector name it. */
 const HERO_NAME = 'Split hero';
 /** The canvas's toolbar for what is selected, which names it. */
@@ -1937,7 +1940,7 @@ const panelsKept = (win: Page): Promise<boolean[]> =>
 
 /**
  * The two windows `panels` times, for `scenario`: from `scenario.start`, a click on the home hero on the canvas (the
- * dock on Project, so the Inspector is hidden too) to the selection shown, then, with the Inspector shown (between the
+ * dock on Site styles, so the Inspector is hidden too) to the selection shown, then, with the Inspector shown (between the
  * windows, in neither), its Heading changed to `heading` there, to the preview showing it; ends at `scenario.end`.
  */
 async function clickThenEdit(ctx: ScenarioContext, scenario: string, before: ProjectSnapshot, heading: string): Promise<void> {
@@ -2024,14 +2027,14 @@ function measureClickThenEdit(trace: Trace, scenario: string) {
 
 /** The sidebar's views and the dock's, each as its rail button chooses it (the right rail's for the dock, #2965), in the order `showEveryPanel` shows them. */
 const EVERY_PANEL = [
-  ...(['posts', 'layers', 'insert', 'assets', 'seo', 'pages'] as const).map((id) => ({
+  ...(['posts', 'layers', 'insert', 'components', 'assets', 'site', 'seo', 'pages'] as const).map((id) => ({
     id,
     trigger: `.rail [data-rail="${id}"]`,
     shown: id === 'seo' ? '.seo-view-holder:not([hidden]) .seo-view' : '#editor-sidebar .side-panel-view:not([hidden]) > *'
   })),
   // The AI has a column of its own (#2895), shown by the right rail's AI button.
   { id: 'chat' as const, trigger: '.rail-right [data-rail="ai"]', shown: '#editor-ai .ai-column-body > *' },
-  ...(['inspect', 'styles', 'project'] as const).map((id) => ({
+  ...(['inspect', 'styles'] as const).map((id) => ({
     id,
     trigger: `.rail-right [data-rail="${id}"]`,
     shown: `#dock-panel-${id}:not([hidden]) > *`
@@ -2039,7 +2042,7 @@ const EVERY_PANEL = [
 ];
 
 /**
- * Every panel of the sidebar and the dock shown once, untimed, ending on Pages and the dock's Project view: the editor
+ * Every panel of the sidebar and the dock shown once, untimed, ending on Pages and the dock's Site styles view: the editor
  * builds a panel the first time it shows (#1042), and these scenarios measure what panels that have been built do while
  * they are hidden. Insert asks for its components' thumbnails as it shows; they are left to finish first.
  */
@@ -2059,7 +2062,7 @@ export const panels: Scenario = {
   name: 'panels',
   after: 'open',
   description:
-    'With every panel hidden but the dock’s Project view, click the home hero on the canvas; then, with the Inspector shown, change its Heading there.',
+    'With every panel hidden but the dock’s Site styles view, click the home hero on the canvas; then, with the Inspector shown, change its Heading there.',
   async run(ctx) {
     const { win } = ctx;
     // Its own heading, never the one another scenario in the chain (edit) may have left.
@@ -2067,14 +2070,13 @@ export const panels: Scenario = {
     const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
     expect(before, 'no project is open');
     // Not timed: every panel shown once, so each is built; then every sidebar view hidden (the open one's rail button
-    // pressed again), the dock open on Project.
+    // pressed again), the dock open on Site styles.
     await showEveryPanel(ctx);
     const pressed = win.locator('.rail button[aria-pressed="true"]');
     if (await pressed.count()) await pressed.first().click();
     await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
     if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
-    await win.getByRole('tab', { name: 'Project', exact: true }).first().click();
-    await win.locator('#dock-panel-project').waitFor({ state: 'visible', timeout: 15_000 });
+    await showDockView(win, 'styles');
     // Nothing of the hero selected (a scenario before this one may have left it so), so the click changes the selection.
     for (let i = 0; i < 4 && (await heroChip(win).count()); i++) await win.keyboard.press('Escape');
     expect(!(await heroChip(win).count()), `the ${HERO_NAME} is still selected, so the click would change nothing`);
@@ -2082,7 +2084,7 @@ export const panels: Scenario = {
     // tagged here and looked for afterwards), so a panel shown again has what it had, not a new copy.
     const views = await tagPanels(win);
     expect(
-      views.length >= 10 && views.every(Boolean),
+      views.length === EVERY_PANEL.length && views.every(Boolean),
       `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
     );
     // Choosing the panels saves the workspace 300 ms later: that save lands before the click, not in it.
@@ -2203,12 +2205,12 @@ export const panelsInUse: Scenario = {
             clientHeight: number;
             querySelector(s: string): unknown;
           };
-          for (let y = 0; y <= body.scrollHeight && !body.querySelector(`[data-post="${id}"]`); y += Math.max(1, body.clientHeight / 2)) {
+          for (let y = 0; y <= body.scrollHeight && !body.querySelector(`[data-entry="${id}"]`); y += Math.max(1, body.clientHeight / 2)) {
             body.scrollTop = y;
             await new Promise((r) => setTimeout(r, 50));
           }
         }, post.entryId);
-      await win.locator(`#editor-sidebar [role="option"][data-post="${post.entryId}"]`).click();
+      await win.locator(`.entry-list [data-entry="${post.entryId}"] .entry-list-title`).click();
       await win.locator('.post-writer-holder').waitFor({ state: 'visible', timeout: 15_000 });
       await writerTitle(win).waitFor({ timeout: 15_000 });
       expect((await writerTitle(win).inputValue()) === postTitle, `the writer does not hold the post “${postTitle}”`);
@@ -2232,13 +2234,12 @@ export const panelsInUse: Scenario = {
       await win.locator(`#editor-sidebar .seo-panel [data-seo="${key}"]`).click();
       await seoDoc(win, key).waitFor({ timeout: 15_000 });
       // Every sidebar view hidden (the SEO view's rail button pressed again), so the writer and the SEO view are both
-      // put away holding the post, and the dock open on Project, so the AI panel is hidden too.
+      // put away holding the post, and the dock open on Site styles, so the AI panel is hidden too.
       await win.locator('.rail [data-rail="seo"]').click();
       await win.locator('#editor-sidebar').waitFor({ state: 'hidden', timeout: 15_000 });
       await win.locator('.seo-view-holder').waitFor({ state: 'hidden', timeout: 15_000 });
       await win.locator('.post-writer-holder').waitFor({ state: 'hidden', timeout: 15_000 });
-      await win.getByRole('tab', { name: 'Project', exact: true }).first().click();
-      await win.locator('#dock-panel-project').waitFor({ state: 'visible', timeout: 15_000 });
+      await showDockView(win, 'styles');
       expect(await seoDoc(win, key).count(), 'the SEO view, put away, no longer holds the post');
       expect(await writerTitle(win).count(), 'the writer, put away, no longer holds the post');
       for (let i = 0; i < 4 && (await heroChip(win).count()); i++) await win.keyboard.press('Escape');
@@ -2248,7 +2249,7 @@ export const panelsInUse: Scenario = {
       // Hidden, not gone: the panels, the writer's title and the SEO view's document stay the same elements throughout.
       const views = await tagPanels(win);
       expect(
-        views.length >= 10 && views.every(Boolean),
+        views.length === EVERY_PANEL.length && views.every(Boolean),
         `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
       );
       await writerTitle(win).evaluate((el) => void ((el as unknown as Tagged).__perfKept = true));
@@ -2325,7 +2326,7 @@ export const panelsInUse: Scenario = {
 const SHOWN_VIEW = '#editor-sidebar .side-panel-view:not([hidden])';
 /**
  * The panels `firstShow` shows for the first time, in this order, after the project opens on its default panels
- * (Pages in the sidebar, the AI in the dock): the rail button or dock tab a person clicks (`trigger`), and what shows
+ * (Pages in the sidebar, the right side closed): the rail button or dock tab a person clicks (`trigger`), and what shows
  * the panel usable (`ready`: content of that panel's own, in the view now shown, laid out: its rows or tiles, or the
  * empty state a fixture without them shows). The SEO view comes last: while it is in front the Inspector shows its
  * guidance rather than the page, and leaving it is work of its own.
@@ -2334,18 +2335,20 @@ export const FIRST_SHOW = [
   {
     id: 'posts',
     trigger: '.rail [data-rail="posts"]',
-    ready: `${SHOWN_VIEW} .posts-panel [role="option"][data-post], ${SHOWN_VIEW} .posts-panel .posts-empty, .post-writer-holder:not([hidden]) .content-start`
+    ready: '.post-writer-holder:not([hidden]) .entry-list [data-entry], .post-writer-holder:not([hidden]) .content-start'
   },
   { id: 'layers', trigger: '.rail [data-rail="layers"]', ready: `${SHOWN_VIEW} .layers-tree [role="treeitem"]` },
   { id: 'insert', trigger: '.rail [data-rail="insert"]', ready: `${SHOWN_VIEW} .insert-body .insert-tile` },
+  { id: 'components', trigger: '.rail [data-rail="components"]', ready: `${SHOWN_VIEW} .components-panel .cmp-body` },
   {
     id: 'assets',
     trigger: '.rail [data-rail="assets"]',
     ready: `${SHOWN_VIEW} .asset-host .asset-grid [data-asset], ${SHOWN_VIEW} .asset-host .asset-body-empty`
   },
+  { id: 'site', trigger: '.rail [data-rail="site"]', ready: '.site-settings-holder:not([hidden]) .site-settings-view' },
+  { id: 'chat', trigger: '.rail-right [data-rail="ai"]', ready: '#editor-ai .ai-column-body .chat-connect-start button' },
   { id: 'inspect', trigger: '.rail-right [data-rail="inspect"]', ready: '#dock-panel-inspect:not([hidden]) .panel-body.insp' },
   { id: 'styles', trigger: '.rail-right [data-rail="styles"]', ready: '#dock-panel-styles:not([hidden]) .panel-body.ss' },
-  { id: 'project', trigger: '.rail-right [data-rail="project"]', ready: '#dock-panel-project:not([hidden]) .brief' },
   { id: 'seo', trigger: '.rail [data-rail="seo"]', ready: '.seo-view-holder:not([hidden]) .seo-view [data-seo-row]' }
 ] as const;
 /** How long a shown panel is left before its window ends, so the work its showing set off (focus, effects) is counted. */
@@ -2355,7 +2358,7 @@ const FIRST_SHOW_SEARCH = 'hero';
 const FIRST_SHOW_SCROLL = 600;
 const FIRST_SHOW_SEARCH_FIELD = `${SHOWN_VIEW} .insert-search input`;
 /** The Posts list's scrolling body. */
-const POSTS_BODY = `${SHOWN_VIEW} .posts-panel > .panel-body`;
+const POSTS_BODY = '.post-writer-holder:not([hidden]) .entry-list-scroll';
 
 /**
  * The first-show watch, run in the editor's page: the time of the click on `trigger` (the event's), and the time it
@@ -2387,19 +2390,23 @@ const watchFirstShow = (trigger: string, ready: string) => `(() => {
  * shows changes (the SEO view's guidance while that is in front), but a new status line is a new Inspector.
  */
 const firstShowHolder = (id: (typeof FIRST_SHOW)[number]['id']) =>
-  id === 'seo'
-    ? '.seo-view-holder .seo-view'
-    : id === 'inspect'
-      ? '#dock-panel-inspect #insp-announce'
-      : id === 'styles' || id === 'project'
-        ? `#dock-panel-${id} > *`
-        : `${SHOWN_VIEW} > *`;
+  id === 'chat'
+    ? '#editor-ai .ai-column-body .chat'
+    : id === 'seo'
+      ? '.seo-view-holder .seo-view'
+      : id === 'site'
+        ? '.site-settings-holder .site-settings-view'
+        : id === 'inspect'
+          ? '#dock-panel-inspect #insp-announce'
+          : id === 'styles'
+            ? `#dock-panel-${id} > *`
+            : `${SHOWN_VIEW} > *`;
 
 export const firstShow: Scenario = {
   name: 'firstShow',
   after: 'open',
   description:
-    'With the project just opened on its default panels (Pages, the Inspector and the AI column), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
+    'With the project just opened on its default panels (Pages, with the right side closed), show each other panel of the sidebar and the dock for the first time, from the click to its content laid out; then each again, kept as it was.',
   async run(ctx) {
     const { win, fixture } = ctx;
     const snap = await snapshotOf(win);
@@ -2410,9 +2417,10 @@ export const firstShow: Scenario = {
       'the project did not open on Pages in the sidebar'
     );
     expect(
-      (await win.locator('#editor-dock').isVisible()) &&
-        (await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed')) === 'true',
-      'the project did not open on the Inspector in the dock'
+      !(await win.locator('#editor-dock').isVisible()) &&
+        !(await win.locator('#editor-ai').isVisible()) &&
+        !(await win.locator('.rail-right [data-rail][aria-pressed="true"]').count()),
+      'the project did not open with all the right rail views closed'
     );
     await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
     await ctx.mark('scenario.start', { scenario: 'firstShow' });
@@ -2440,10 +2448,10 @@ export const firstShow: Scenario = {
         ms: seen.clickAt !== null && seen.readyAt !== null ? seen.readyAt - seen.clickAt : -1
       });
       // Shown with what it is for: the project's posts, the home page's layers, the catalogue, the library, the site's
-      // pages in the SEO overview, the page in the Inspector, Site styles, the brief.
+      // pages in the SEO overview, the page in the Inspector, the AI column, Site styles and Site settings.
       const view = win.locator(p.ready).first();
       if (p.id === 'posts' && fixture.entries)
-        expect(await win.locator(`${SHOWN_VIEW} [role="option"][data-post]`).count(), 'Posts, shown, lists none of the project’s posts');
+        expect(await win.locator(`${POSTS_BODY} [data-entry]`).count(), 'Posts, shown, lists none of the project’s posts');
       if (p.id === 'layers')
         expect(
           await win.locator('#editor-sidebar').getByRole('treeitem', { name: HERO_NAME }).count(),
@@ -2467,7 +2475,7 @@ export const firstShow: Scenario = {
         .first()
         .evaluate((el, id) => void ((el as unknown as { __perfKept?: string }).__perfKept = id), p.id);
       if (p.id === 'insert') await win.locator(FIRST_SHOW_SEARCH_FIELD).first().fill(FIRST_SHOW_SEARCH);
-      if (p.id === 'posts') {
+      if (p.id === 'posts' && fixture.entries) {
         postsScroll = await win
           .locator(POSTS_BODY)
           .first()
@@ -2508,7 +2516,7 @@ export const firstShow: Scenario = {
         const q = await win.locator(FIRST_SHOW_SEARCH_FIELD).first().inputValue();
         expect(q === FIRST_SHOW_SEARCH, `Insert, shown again, searches for “${q}”, not “${FIRST_SHOW_SEARCH}”`);
       }
-      if (p.id === 'posts') {
+      if (p.id === 'posts' && fixture.entries) {
         const top = await win
           .locator(POSTS_BODY)
           .first()
@@ -2690,6 +2698,26 @@ const atLayersSample =
     r.attrs?.edge === edge &&
     (attempt === undefined || r.attrs?.attempt === attempt);
 
+/**
+ * A Layers eye click sends one document patch. Updates to the status of that same revision (for example the
+ * preview catching up) arrive on the same channel. Count their work in the sample. Any further document change,
+ * replacement of the project, reload or different revision contaminates it. A selection sends nothing at all.
+ */
+export function layersSampleClean(trace: Trace, kind: LayersKind, start: number, end: number): boolean {
+  if (trace.first('session.reloadFromDisk', inProc('main'), start, end)) return false;
+  const received = trace.all('renderer.snapshotReceived', inProc('renderer'), start, end);
+  const edits = trace.all('edit.requested', inProc('renderer'), start, end);
+  if (kind !== 'edit') return !received.length && !edits.length;
+  const revision = edits[0]?.attrs?.revision;
+  return (
+    edits.length === 1 &&
+    typeof revision === 'number' &&
+    received.length > 0 &&
+    received[0].t >= edits[0].t &&
+    received.every((r, i) => r.attrs?.revision === revision + 1 && r.attrs.content === (i === 0 ? 'documents' : 'metadata'))
+  );
+}
+
 /** A sample's window in its last attempt, the one measured. */
 export function layersWindow(t: Trace, size: number, kind: LayersKind, i: number): { start?: PerfRecord; end?: PerfRecord } {
   const starts = t.all('layers.sample', atLayersSample(size, kind, i, 'start'));
@@ -2810,8 +2838,8 @@ export const layers: Scenario = {
 
       /**
        * One sample: `act` makes the change, which is done once `done` finds it in the trace; the window then stays open
-       * LAYERS_SETTLE_MS more. A window the project's being read from disk, or another project snapshot, lands in (an
-       * edit's own is its one) is done again from where it started, `undo` putting that back first.
+       * LAYERS_SETTLE_MS more. A window with another change (see layersSampleClean) is done again from where
+       * it started, `undo` putting that back first.
        */
       const sample = async (
         kind: LayersKind,
@@ -2834,12 +2862,9 @@ export const layers: Scenario = {
           const s = t.first('layers.sample', atLayersSample(page.size, kind, i, 'start', attempt));
           const e = t.first('layers.sample', atLayersSample(page.size, kind, i, 'end', attempt));
           expect(s && e, `the ${page.title} ${kind} ${i + 1} window was never marked`);
-          const snapshots = t.all('renderer.snapshotReceived', inProc('renderer'), s.t, e.t).length;
-          if (!t.first('session.reloadFromDisk', inProc('main'), s.t, e.t) && snapshots === (kind === 'edit' ? 1 : 0)) return;
+          if (layersSampleClean(t, kind, s.t, e.t)) return;
           if (attempt >= LAYERS_TRIES)
-            throw new Error(
-              `the project was read from disk during the ${page.title} ${kind} ${i + 1} ${LAYERS_TRIES} times (its files kept changing on disk)`
-            );
+            throw new Error(`unexpected project changes or reloads during ${page.title} ${kind} ${i + 1} in all ${LAYERS_TRIES} attempts`);
           await undo();
           await sleep(QUIET_MS);
         }
@@ -2996,7 +3021,7 @@ export const layers: Scenario = {
               `renderer.snapshotReceived (${what})`,
               trace.first(
                 'renderer.snapshotReceived',
-                (r) => r.proc === 'renderer' && r.attrs?.revision === target,
+                (r) => r.proc === 'renderer' && r.attrs?.revision === target && r.attrs.content === 'documents',
                 req?.t ?? Infinity,
                 e.t
               )
@@ -3728,6 +3753,7 @@ async function checkWebsiteExport(
   expect(after, 'no project is open');
   const made = after.recentExports[0];
   expect(made && !earlier.has(made.path) && dirname(made.path) === parent, 'the export was not listed as a new folder in the chosen place');
+  expect(!made.browserCheck, 'the export left pages unchecked');
   expect(made.kind === 'site' && made.format === 'folder', `the export listed is a ${made.kind} ${made.format}, not a website folder`);
   // Made from the revision it started on (recording the addresses it published may move the project on after).
   expect(made.revision === before.revision, `the export was made from revision ${made.revision}, not the ${before.revision} it started on`);
@@ -3786,7 +3812,8 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       await card.click();
       const result = await websiteExportResult(modal);
       const { files, bytes } = await checkWebsiteExport(ctx, result, before, earlier, parent);
-      await ctx.mark('export.output', { scenario: name, files, bytes });
+      // The fixtures have no drafts. Include the archive pages as well as every page and entry.
+      await ctx.mark('export.output', { scenario: name, files, bytes, pages: reviewPages(before.state).length });
       await sleep(ctx.settleMs);
       await ctx.mark('scenario.end', { scenario: name });
       await ctx.waitTrace(
@@ -3808,8 +3835,14 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       const span = (n: string) => m.need(n, trace.first(n, inProc('main'), from, to));
       const stage = span('export.stage');
       const lock = span('export.lockHeld');
-      const tools = span('export.copyTools');
+      // External installations are linked into the build. A local one is copied. Each export must do exactly one.
+      const phases = [
+        ...trace.all('export.copyTools', inProc('main'), from, to),
+        ...trace.all('export.linkTools', inProc('main'), from, to)
+      ];
+      const tools = m.need('one of export.copyTools or export.linkTools', phases.length === 1 ? phases[0] : undefined);
       const build = span('export.build');
+      const browser = span('export.verify.browser');
       const publish = span('export.publish');
       const cleanup = span('export.cleanup');
       const gap = (metric: string, a: PerfRecord | undefined, b: PerfRecord | undefined) => {
@@ -3820,12 +3853,15 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       // Staging: the site's icons, then the snapshot taken under the writer lock, while no edit can land.
       m.span(`${name}.stage`, stage);
       m.span(`${name}.lockHeld`, lock);
-      // The checks and asset passes on the staged copy, from the snapshot to copying the website tools.
+      // The checks and asset passes on the staged copy, from the snapshot to setting up the website tools.
       gap(`${name}.assets`, stage, tools);
-      m.span(`${name}.copyTools`, tools);
+      m.span(`${name}.${tools?.name === 'export.linkTools' ? 'linkTools' : 'copyTools'}`, tools);
       m.span(`${name}.build`, build);
       // The built website's checks: its pages, its scripts, and its images cleaned again.
       gap(`${name}.verify`, build, publish);
+      m.span(`${name}.browser`, browser);
+      const checked = delta(browser, 'export.pagesChecked');
+      m.count(`${name}.pagesChecked`, checked);
       m.span(`${name}.publish`, publish);
       // Recording the export and starting its preview.
       gap(`${name}.finish`, publish, cleanup);
@@ -3845,6 +3881,7 @@ function exportScenario(name: 'export' | 'exportAgain', after: 'open' | 'export'
       }
       const output = m.need('export.output', trace.first('export.output', forScenario(name, 'main'), to, end?.t));
       if (output) {
+        if (browser && (!checked || checked !== output.attrs?.pages)) m.need('one browser check per exported page', undefined);
         m.count(`${name}.outputFiles`, Number(output.attrs?.files));
         m.count(`${name}.outputBytes`, Number(output.attrs?.bytes), 'bytes');
       }
@@ -4224,11 +4261,18 @@ export const publishStatus: Scenario = {
     await ctx.mark('scenario.start', { scenario: name });
     const reads = (t: Trace) =>
       t.all('publishing.read', inProc('main'), t.first('scenario.start', forScenario(name, 'main'))?.t ?? Infinity).length;
+    // The hidden camera can also have a BrowserWindow. Only the editor listens for a publishing check.
+    const signalFocus = async () => {
+      const handled = await app.evaluate(({ BrowserWindow }, url) => {
+        const editor = BrowserWindow.getAllWindows().find(
+          (w) => !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().split('#')[0] === url
+        );
+        return editor?.emit('focus');
+      }, win.url().split('#')[0]);
+      expect(handled, 'the editor window did not receive the focus event');
+    };
     for (let i = 0; i < PUBLISH_STATUS_FOCUSES; i++) {
-      await app.evaluate(({ BrowserWindow }) => {
-        const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
-        w?.emit('focus');
-      });
+      await signalFocus();
       const t = await ctx.waitTrace((tr) => reads(tr) >= i + 1, 15_000);
       expect(reads(t) === i + 1, `focus ${i + 1} read the publishing state ${reads(t) - i} times, not once`);
       await sleep(PUBLISH_STATUS_GAP_MS);
@@ -4240,11 +4284,7 @@ export const publishStatus: Scenario = {
     expect(await publishStateIs(win, 'live', 5_000), 'the toolbar no longer says the site is live, with nothing changed');
     // A public file of the author's own, added outside the app: the website it would publish changed.
     writeFileSync(join(projectDir, 'static', 'perf-note.txt'), `Added outside the app, iteration ${ctx.iteration}.\n`);
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((x) => !x.isDestroyed())
-        ?.emit('focus')
-    );
+    await signalFocus();
     expect(await publishStateIs(win, 'changes', 15_000), 'a public file added outside the app did not show as a change to publish');
   },
   measure(trace) {
@@ -5096,6 +5136,17 @@ export const noWindow: Scenario = {
       `the window brought up again shows ${back ? `${back.dir} at revision ${back.revision}` : 'no project'}, not the project at revision ${before.revision}`
     );
     expect(back.workspaceKey === before.workspaceKey, 'the window brought up again shows another opening of the project');
+    // At Fit in this 1440px window the Inspector waits for a pick (#3765). Check that the right view
+    // and selection were restored before using the rail to show the panel, without picking anything.
+    expect(back.localState.rightTab === 'inspect', 'the workspace did not keep the Inspector as its right panel');
+    if (ctx.win.viewportSize()?.width === 1440) {
+      await ctx.win.waitForFunction(
+        `document.querySelector('main.canvas')?.getAttribute('data-selected-ref') === ${JSON.stringify(place.selected)}`,
+        null,
+        { timeout: 30_000 }
+      );
+      await showRailView(ctx.win, 'inspect');
+    }
     // The same selection, on the same page, and the Inspector naming it.
     let now = await placeOf(ctx.win);
     for (const until = Date.now() + 30_000; Date.now() < until && (now.selected !== place.selected || now.named !== place.named);) {
@@ -5220,19 +5271,20 @@ export const noWindow: Scenario = {
 
 /** How many edits `memoryPanels` makes to the home hero's Heading, the sidebar's view and the dock's changed before each. */
 export const PANEL_EDITS = 30;
-/** The sidebar's views `memoryPanels` shows once before the edits. Two cover the canvas with a workspace of their own
- *  (the post writer, the SEO view): each is put away again by its own button, and stays hidden from then on, since a
+/** The sidebar's views `memoryPanels` shows once before the edits. Three cover the canvas with a workspace of their own
+ *  (the post writer, Site settings and the SEO view): each is put away again by its own button, and stays hidden from then on, since a
  *  change of what covers the canvas draws every hidden panel afresh. */
-export const PANEL_SIDE_VIEWS = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'] as const;
+export const PANEL_SIDE_VIEWS = ['pages', 'posts', 'layers', 'insert', 'components', 'assets', 'site', 'seo'] as const;
 const COVERING_VIEWS: Partial<Record<(typeof PANEL_SIDE_VIEWS)[number], string>> = {
   posts: '.post-writer-holder',
+  site: '.site-settings-holder',
   seo: '.seo-view-holder'
 };
 /** The sidebar's views shown in turn, one before each edit, the rest hidden at the revision each was last shown at. */
 export const PANEL_SIDE_TURNS = PANEL_SIDE_VIEWS.filter((v) => !COVERING_VIEWS[v]);
 /** The dock's views `memoryPanels` shows in turn, one before each edit, which is made in the Inspector. */
-export const PANEL_DOCK_VIEWS = ['chat', 'styles', 'project'] as const;
-const DOCK_TAB_NAMES = { chat: 'AI', inspect: 'Inspector', styles: 'Site styles', project: 'Project' } as const;
+export const PANEL_DOCK_VIEWS = ['chat', 'styles'] as const;
+const DOCK_TAB_NAMES = { chat: 'AI', inspect: 'Inspector', styles: 'Site styles' } as const;
 /** The readings `memoryPanels` takes at rest: before the first edit and after the last. */
 export const PANEL_READINGS = ['edit0', `edit${PANEL_EDITS}`] as const;
 
@@ -5354,7 +5406,7 @@ export const memoryPanels: Scenario = {
     // Hidden, not gone: every view's content stays the same elements through the edits.
     const views = await tagPanels(win);
     expect(
-      views.length >= 10 && views.every(Boolean),
+      views.length === EVERY_PANEL.length && views.every(Boolean),
       `only ${views.filter(Boolean).length} of the sidebar's and dock's ${views.length} panels are in the page`
     );
     await sleep(WORKSPACE_SAVE_WAIT_MS);
@@ -5429,7 +5481,7 @@ export const memoryPanels: Scenario = {
     await markHeld(ctx, `edit${PANEL_EDITS}`);
     // After the readings, panels shown again catch up at once with what changed while they were hidden: the Inspector
     // with the last edit taken back, Layers with the selection cleared.
-    await showDockView(win, 'project');
+    await showDockView(win, 'styles');
     await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.undo());
     // What the undo put back, as the project holds it (changes of one field a few seconds apart are one step of History).
     let back: string | undefined;
@@ -6110,37 +6162,6 @@ async function settledScroll(frame: FrameLocator): Promise<number> {
   return was;
 }
 
-/** The boxes of an element of the page and each of the editor's elements around it (`data-so-node`), in the page's
- *  pixels; the element is the one at a point of the page, or the first heading of the page with this text. */
-type ChainAt = { point: { x: number; y: number } } | { heading: string };
-async function chainBoxes(frame: FrameLocator, at: ChainAt): Promise<Box[]> {
-  return frame.locator('html').evaluate((_html, at) => {
-    type El = {
-      getAttribute(n: string): string | null;
-      hasAttribute(n: string): boolean;
-      parentElement: El | null;
-      textContent: string | null;
-      getBoundingClientRect(): Box;
-    };
-    const doc = (
-      globalThis as unknown as {
-        document: { elementFromPoint(x: number, y: number): El | null; querySelectorAll(s: string): Iterable<El> };
-      }
-    ).document;
-    let el: El | null =
-      'point' in at
-        ? doc.elementFromPoint(at.point.x, at.point.y)
-        : ([...doc.querySelectorAll('h1')].find((h) => h.textContent?.trim() === at.heading) ?? null);
-    const out: Box[] = [];
-    for (; el; el = el.parentElement) {
-      if (!el.hasAttribute('data-so-node')) continue;
-      const r = el.getBoundingClientRect();
-      out.push({ x: r.x, y: r.y, width: r.width, height: r.height });
-    }
-    return out;
-  }, at);
-}
-
 /** Whether `drawn` (an outline, in the editor) outlines one of `boxes` (the page's, shown at `frame` scaled by `z`), with
  *  the breathing room an outline may have (0 or 6 px). */
 function outlines(drawn: Box, boxes: Box[], frame: Box, z: number): boolean {
@@ -6341,54 +6362,20 @@ export const canvas: Scenario = {
       }
       const at = await settledScroll(frame);
       expect(at > top, 'the page did not scroll before the outlines were checked');
-      const spot = await frame.locator('html').evaluate((_html, heading) => {
-        type El = {
-          contains(o: El): boolean;
-          textContent: string | null;
-          closest(s: string): El | null;
-          parentElement: El | null;
-          getBoundingClientRect(): Box;
-        };
-        const g = globalThis as unknown as {
-          innerWidth: number;
-          innerHeight: number;
-          document: { querySelectorAll(s: string): Iterable<El> };
-          getComputedStyle(el: El): { position: string };
-        };
-        const h1 = [...g.document.querySelectorAll('h1')].find((h) => h.textContent?.trim() === heading);
-        const section = h1?.closest('section') ?? null;
-        // In the page's own content (not the shared header or footer), and in nothing pinned to the view while it scrolls.
-        for (const el of g.document.querySelectorAll('main [data-so-node]')) {
-          if (section && (section.contains(el) || el.contains(section))) continue;
-          let pinned = false;
-          for (let up: El | null = el; up && !pinned; up = up.parentElement)
-            pinned = ['fixed', 'sticky'].includes(g.getComputedStyle(up).position);
-          if (pinned) continue;
-          const r = el.getBoundingClientRect();
-          if (
-            r.width >= 40 &&
-            r.height >= 20 &&
-            r.y >= 10 &&
-            r.y + r.height <= g.innerHeight - 10 &&
-            r.x >= 0 &&
-            r.x + r.width <= g.innerWidth
-          )
-            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        }
-        return null;
-      }, shownHeading);
+      const html = frame.locator('html');
+      const { spot } = await html.evaluate(canvasTarget, { awayFrom: shownHeading });
       expect(spot, 'no element of another section is in view to hover');
       await input(win.mouse.move(box.x + spot.x * z, box.y + spot.y * z), 'a pointer move');
       await win.locator('.ov-hover').first().waitFor({ timeout: 10_000 });
       await sleep(500);
       const selected = await win.locator('.ov-selected').first().boundingBox();
       expect(
-        selected && outlines(selected, await chainBoxes(frame, { heading: shownHeading }), box, z),
+        selected && outlines(selected, (await html.evaluate(canvasTarget, { heading: shownHeading })).boxes, box, z),
         `the selection’s outline (${JSON.stringify(selected)}) is not on the ${HERO_NAME} after the scroll`
       );
       const hovered = await win.locator('.ov-hover').first().boundingBox();
       expect(
-        hovered && outlines(hovered, await chainBoxes(frame, { point: spot }), box, z),
+        hovered && outlines(hovered, (await html.evaluate(canvasTarget, { point: spot })).boxes, box, z),
         `the hover’s outline (${JSON.stringify(hovered)}) is not on what the pointer is over`
       );
     });
@@ -7163,6 +7150,26 @@ async function menuRows(win: Page): Promise<string[]> {
     );
 }
 
+/** Contact has three sections. Home has enough matches to fill the menu's six slots before Show more. */
+export function checkMenuResults(rows: readonly string[], query: typeof CMDK_QUERY | 'home'): void {
+  const sections = rows.filter((r) => /^sec_3a(?!more)/.test(r));
+  const words = rows.filter((r) => r.startsWith('find_3a') && !r.startsWith('find_3aall'));
+  expect(
+    rows.some((r) => r.startsWith('page_3a')),
+    `typing “${query}” lists no page`
+  );
+  expect(words.length === 5, `typing “${query}” lists ${words.length} of the site’s words, not the 5 it previews`);
+  if (query === 'home') {
+    expect(sections.length >= 6, `typing “${query}” lists ${sections.length} sections, fewer than the 6 before Show more`);
+  } else {
+    const labels = ['Contact details', 'Page introduction', 'FAQ'];
+    expect(
+      sections.length === labels.length && labels.every((label) => sections.some((r) => r.endsWith(` ${label}Contact`))),
+      `typing “${query}” did not list all of Contact's sections (${sections.join(', ')})`
+    );
+  }
+}
+
 /** The results mark for a search of `chars` characters, from `from` on. */
 const resultsFor = (chars: number) => (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.chars === chars;
 
@@ -7206,16 +7213,7 @@ export const cmdk: Scenario = {
     expect((await input.inputValue()) === CMDK_QUERY, `the search holds “${await input.inputValue()}”, not what was typed`);
     const typed = await menuRows(win);
     // The search finds a page, sections placed on the site and the site's words, each listed.
-    expect(
-      typed.some((r) => r.startsWith('page_3a')),
-      `typing “${CMDK_QUERY}” lists no page`
-    );
-    // As many sections as the menu lists before Show more, and as many of the site's words as it previews: the search
-    // matches more of both on the large fixture.
-    const sections = typed.filter((r) => /^sec_3a(?!more)/.test(r)).length;
-    const words = typed.filter((r) => r.startsWith('find_3a') && !r.startsWith('find_3aall')).length;
-    expect(sections >= 6, `typing “${CMDK_QUERY}” lists ${sections} sections on the site, not the 6 it lists before Show more`);
-    expect(words >= 5, `typing “${CMDK_QUERY}” lists ${words} of the site’s words, not the 5 it previews`);
+    checkMenuResults(typed, CMDK_QUERY);
     await ctx.mark('scenario.end', { scenario: 'cmdk' });
     await ctx.waitTrace(
       (t) => !!t.first('scenario.end', forScenario('cmdk', 'renderer')) && !!t.first('scenario.end', forScenario('cmdk', 'main'))
@@ -7236,6 +7234,14 @@ export const cmdk: Scenario = {
       JSON.stringify(pasted) === JSON.stringify(typed),
       `the search typed a key at a time lists ${typed.length} rows that differ from the ${pasted.length} the same search entered at once lists`
     );
+    // Untimed, also exercise a search that fills every section slot on today's starter.
+    await input.fill('home');
+    await win
+      .locator('.cmdk-list [role="option"][id*="-sec_3a"]:not([id*="-sec_3amore"])')
+      .nth(5)
+      .waitFor({ state: 'attached', timeout: 15_000 });
+    await win.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached', timeout: 15_000 });
+    checkMenuResults(await menuRows(win), 'home');
     await win.keyboard.press('Escape');
     await win.locator('.cmdk').waitFor({ state: 'detached', timeout: 15_000 });
   },
@@ -7425,6 +7431,9 @@ export const posts: Scenario = {
     expect(Number.isFinite(periodMs) && periodMs > 0, 'the editor drew no frames at rest');
     // Not timed: the Posts list shown, with every post listed newest first.
     await win.locator('.rail [data-rail="posts"]').click();
+    // Content lists the posts in the centre. Open a post to get the list beside the writer (#5910).
+    await win.locator('.entry-list [data-entry] .entry-list-title').first().click();
+    await writerTitle(win).waitFor({ timeout: 15_000 });
     await win.locator(POSTS_ROWS).first().waitFor({ timeout: 15_000 });
     const listed = await listedPosts(win);
     expect(listsPosts(listed, newest), `the Posts list holds ${listedText(listed)}, not the ${POSTS_COUNT} posts newest first`);
@@ -7988,6 +7997,31 @@ export const ASSET_PICKERS = [
   { key: 'imagePicker', label: 'image picker', button: 'Choose image…', root: '.insp-image-pop' },
   { key: 'galleryPicker', label: 'gallery picker', button: 'Choose images…', root: '.insp-pick-many' }
 ] as const;
+/** Use the same scaled, hit-tested point as the Electron driver. Under tsx the driver's probes carry a
+ * function-naming helper from their module. Provide it only while the probes run in the two documents. */
+async function canvasPoint(frame: Locator, target: Locator) {
+  const provided: Locator[] = [];
+  try {
+    for (const inPage of [frame, target]) {
+      const installed = await inPage.evaluate(() => {
+        const globals = globalThis as Record<string, unknown>;
+        if ('__name' in globals) return false;
+        globals.__name = (fn: unknown) => fn;
+        return true;
+      });
+      if (installed) provided.push(inPage);
+    }
+    let point = await previewLocatorPoint(frame, target, null, true);
+    for (let n = 0; !point && n < 20; n++) {
+      await sleep(50);
+      point = await previewLocatorPoint(frame, target, null, false);
+    }
+    return point;
+  } finally {
+    for (const inPage of provided) await inPage.evaluate(() => delete (globalThis as Record<string, unknown>).__name);
+  }
+}
+
 /** The Business starter's gallery on the home page, by its heading. */
 const GALLERY_HEADING = 'Recent projects';
 /** The canvas's toolbar for the section chosen, whichever it is. */
@@ -8041,7 +8075,7 @@ const pickerPictured = (sel: string): boolean => {
 };
 
 /**
- * What an open picker (`sel`) shows: its first and last option in its grid's view (their titles), and whether the grid
+ * What an open picker (`sel`) shows: its first and last option in its grid's view (their accessible names), and whether the grid
  * is scrolled to its top and to its end. A function with no functions inside it (see pickerPictured).
  */
 const pickerView = (sel: string): { first: string | null; last: string | null; top: boolean; end: boolean; scrollTop: number } => {
@@ -8063,8 +8097,8 @@ const pickerView = (sel: string): { first: string | null; last: string | null; t
   for (const o of grid.querySelectorAll('[role="option"]')) {
     const r = o.getBoundingClientRect();
     if (r.bottom <= box.top || r.top >= box.bottom) continue;
-    first ??= o.getAttribute('title');
-    last = o.getAttribute('title');
+    first ??= o.getAttribute('aria-label');
+    last = o.getAttribute('aria-label');
   }
   return {
     first,
@@ -8326,13 +8360,12 @@ export const assets: Scenario = {
             level: pk.key === 'imagePicker' ? 1 : 2
           })
           .first();
-        await section.evaluate((h) =>
-          (h as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' })
-        );
-        // Clicked where it now is: the click's own scroll would put it back under the header.
-        const where = await section.boundingBox();
-        expect(where, `the ${pk.label}'s section heading has no box on the page`);
-        await win.mouse.click(where.x + Math.min(where.width / 2, 40), where.y + where.height / 2);
+        // The preview can be scaled while both sides are open. Map the heading through the frame
+        // and hit-test the point on the page and in the editor before sending the real click.
+        const frame = win.locator('.frame-box iframe');
+        const point = await canvasPoint(frame, section);
+        expect(point, `the ${pk.label}'s section heading cannot be clicked on the canvas`);
+        await win.mouse.click(point.x, point.y);
         await showRailView(win, 'inspect');
         const open = win.locator('#dock-panel-inspect').getByRole('button', { name: pk.button, exact: true }).first();
         await open.waitFor({ timeout: 15_000 });
@@ -8899,8 +8932,8 @@ export const drag: Scenario = {
         .evaluate(() => (globalThis as unknown as { scrollTo(o: object): void }).scrollTo({ top: 0, behavior: 'instant' }));
       expect((await settledScroll(frame)) === 0, 'the page would not go back to its top before the drag');
       await sleep(500);
-      const grip = await win.locator('.ov-chip [aria-label="Drag to move"]').boundingBox();
-      expect(grip, 'the selection’s chip shows no grip to drag it by');
+      const grip = await selectionGrip(win);
+      expect(grip, 'the selection shows no grip to drag it by');
       const v = await win.locator('.canvas-scroll').boundingBox();
       const w = await win.locator('.frame-wrap').boundingBox();
       expect(v && w, 'the canvas has no box');
@@ -9074,21 +9107,26 @@ export const drag: Scenario = {
 // colour
 // ---------------------------------------------------------------------------
 
-/** `colour`'s drag in the native picker: this many steps, one every STEP_MS, around the hue circle. */
+/** `colour`'s hue drag, one step every STEP_MS. */
 export const COLOUR_STEPS = 60;
-/** The picker's steps: hues 5° apart at one saturation and lightness, as six-digit hex the picker reports. */
-export function colourPath(steps = COLOUR_STEPS): string[] {
-  const hex = (h: number, s: number, l: number) => {
-    const a = s * Math.min(l, 1 - l);
-    const f = (n: number) => {
-      const k = (n + h / 30) % 12;
-      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+/** Aim 5° apart, at whole pixels of the slider. Predict the colours from the starting channels, independently
+ * of what the picker reports. A change of hue keeps the brightest and darkest channels' values. */
+export function colourPath(start: string, rail: Pick<Box, 'x' | 'width'>) {
+  const channels = [1, 3, 5].map((i) => parseInt(start.slice(i, i + 2), 16));
+  const high = Math.max(...channels),
+    low = Math.min(...channels);
+  return Array.from({ length: COLOUR_STEPS }, (_, i) => {
+    const x = Math.max(Math.ceil(rail.x), Math.round(rail.x + (rail.width * i * 5) / 360));
+    const hue = Math.round((360 * (x - rail.x)) / rail.width);
+    const rgb = [0, 240, 120].map((offset) => {
+      const h = (hue + offset) % 360;
+      const weight = Math.max(0, Math.min(1, (120 - Math.min(h, 360 - h)) / 60));
+      return Math.round(low + (high - low) * weight)
         .toString(16)
         .padStart(2, '0');
-    };
-    return `#${f(0)}${f(8)}${f(4)}`;
-  };
-  return Array.from({ length: steps }, (_, i) => hex((i * 5) % 360, 0.65, 0.45));
+    });
+    return { x, hue, hex: '#' + rgb.join('') };
+  });
 }
 /** A six-digit hex as the browser reports a computed colour. */
 const rgbOf = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
@@ -9122,19 +9160,18 @@ export const colour: Scenario = {
   name: 'colour',
   after: 'open',
   description:
-    'In Site styles, drag the Brand color’s native picker around the hue circle and let go, until the preview shows the last color picked; check it is saved as one step that one undo takes back.',
+    'In Site styles, drag the Brand color’s hue slider around the hue circle and let go, until the preview shows the last color picked; check it is saved as one step that one undo takes back.',
   async run(ctx) {
     const { win, projectDir } = ctx;
     const frame = preview(win);
-    const path = colourPath();
-    const last = path[path.length - 1];
-    if (!(await win.locator('#editor-dock').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
-    // Site styles from the right rail (#2965), left alone when it already shows: pressing it then would hide it.
-    if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true')
-      await win.locator('.rail-right [data-rail="styles"]').click();
-    const section = win.locator('#dock-panel-styles .section').filter({ has: win.locator('button.section-head', { hasText: 'Basics' }) });
-    const picker = section.locator('[data-ss-row]').first().locator('input[type="color"]');
-    await picker.waitFor({ timeout: 15_000 });
+    await showDockView(win, 'styles');
+    await win.locator('#site-styles-row-tok-basics').click();
+    const brand = win.locator('#site-styles-panel-tok-basics [data-ss-row]').first();
+    await brand.locator('button.color-pick').click();
+    const pop = win.locator('.color-pop');
+    const picker = pop.locator('input.color-pop-hex');
+    const slider = pop.getByRole('slider', { name: 'Hue' });
+    await slider.waitFor({ timeout: 15000 });
     const cta = () =>
       frame
         .locator('.so-btn--primary')
@@ -9153,27 +9190,30 @@ export const colour: Scenario = {
       const wasValue = was.state.tokens.overrides[BRAND];
       const wasSteps = was.history.entries.length;
       const wasPaint = await cta();
-      expect(wasPaint !== rgbOf(last), `the preview already shows ${last} before the drag`);
-      await ctx.mark('colour.window', { scenario: 'colour', point: 'start', attempt });
-      // The native picker's drag: an input event for each step, then a change event as it is let go.
-      for (const hex of path) {
-        await input(
-          picker.evaluate((el, hex) => {
-            const input = el as unknown as { dispatchEvent(e: Event): boolean };
-            // Through the element's own setter, as the picker sets it: React reads a change from it.
-            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, hex);
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-          }, hex),
-          'a step of the picker'
-        );
-        await sleep(STEP_MS);
-      }
-      await input(
-        picker.evaluate(
-          (el) => void (el as unknown as { dispatchEvent(e: Event): boolean }).dispatchEvent(new Event('change', { bubbles: true }))
-        ),
-        'the picker let go'
+      const start = (await picker.inputValue()).trim().toLowerCase();
+      expect(
+        /^#[0-9a-f]{6}$/.test(start) && wasPaint === rgbOf(start),
+        `the Brand picker starts at ${start} and the button at ${wasPaint}`
       );
+      const rail = await slider.boundingBox();
+      expect(rail, 'the Brand picker has no hue slider');
+      const path = colourPath(start, rail);
+      expect(new Set(path.map((p) => p.hex)).size === COLOUR_STEPS, 'the hue drag would not pick a different colour at every step');
+      const last = path[path.length - 1].hex;
+      expect(wasPaint !== rgbOf(last), `the preview already shows ${last} before the drag`);
+      const y = rail.y + rail.height / 2;
+      await win.mouse.move(path[0].x, y);
+      await ctx.mark('colour.window', { scenario: 'colour', point: 'start', attempt });
+      await input(win.mouse.down(), 'a press on the hue slider');
+      try {
+        for (const step of path.slice(1)) {
+          await sleep(STEP_MS);
+          await input(win.mouse.move(step.x, y), 'a step of the hue slider');
+        }
+        await sleep(STEP_MS);
+      } finally {
+        await input(win.mouse.up(), 'the picker let go');
+      }
       await ctx.mark('colour.window', { scenario: 'colour', point: 'release', attempt });
       // Settled: the last colour picked saved and on the page, every save landed, the revision still.
       const deadline = Date.now() + 120_000;
@@ -9201,7 +9241,14 @@ export const colour: Scenario = {
         after.state.tokens.overrides[BRAND] === last,
         `the project holds ${String(after.state.tokens.overrides[BRAND])}, not the last color picked (${last})`
       );
-      expect((await picker.inputValue()) === last, `the picker shows ${await picker.inputValue()}, not the last color picked (${last})`);
+      expect(
+        (await slider.getAttribute('aria-valuenow')) === String(path[path.length - 1].hue),
+        'the hue slider did not reach the final step'
+      );
+      expect(
+        (await picker.inputValue()).trim().toLowerCase() === last,
+        `the picker shows ${await picker.inputValue()}, not the last color picked (${last})`
+      );
       const onDisk = JSON.parse(readFileSync(join(projectDir, 'siteorigin', 'tokens.json'), 'utf8')) as {
         overrides?: Record<string, unknown>;
       };
@@ -10281,8 +10328,8 @@ export const styleLatency: Scenario = {
     // Site styles: the Brand colour's hue scrubbed in its picker, four steps a scrub.
     if ((await win.locator('.rail-right [data-rail="styles"]').getAttribute('aria-pressed')) !== 'true')
       await win.locator('.rail-right [data-rail="styles"]').click();
-    // Site styles shows one tab at a time: Basics, whose first row is Brand.
-    await win.locator('#site-styles-tab-tok-basics').click();
+    // Open Basics in Site styles. Its first row is Brand.
+    await win.locator('#site-styles-row-tok-basics').click();
     const row = win.locator('#site-styles-panel-tok-basics [data-ss-row]').first();
     const pop = win.locator('.color-pop');
     const cta = '.so-btn--primary';
@@ -10415,27 +10462,16 @@ const rootsState =
   };
 
 /** A point of an element of the page, in the window: the frame's box plus the element's place in the page, scaled. */
-async function pointInPage(win: Page, el: Locator, fx: number, fy: number): Promise<{ x: number; y: number }> {
-  const f = await win.locator('.frame-box iframe').boundingBox();
-  expect(f, 'the canvas shows no preview frame');
-  // An address wrapper laid out as `display: contents` has no box of its own: what it shows is its painted descendants'.
-  const r = await el.evaluate((e) => {
-    type El = { getBoundingClientRect(): Box; children: Iterable<El> };
-    const stack = [e as unknown as El];
-    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-    while (stack.length) {
-      const x = stack.pop()!;
-      const b = x.getBoundingClientRect();
-      if (b.width > 0 && b.height > 0) {
-        [left, top] = [Math.min(left, b.x), Math.min(top, b.y)];
-        [right, bottom] = [Math.max(right, b.x + b.width), Math.max(bottom, b.y + b.height)];
-      } else stack.push(...x.children);
-    }
-    return { x: left, y: top, width: right - left, height: bottom - top, vw: (globalThis as unknown as { innerWidth: number }).innerWidth };
-  });
-  expect(Number.isFinite(r.x) && r.width > 0, 'an element of the page shows nothing to point at');
-  const k = f.width / r.vw;
-  return { x: f.x + (r.x + r.width * fx) * k, y: f.y + (r.y + r.height * fy) * k };
+async function pointInPage(win: Page, el: Locator, fx: number, fy: number) {
+  const frame = await win.locator('.frame-box iframe').boundingBox();
+  expect(frame, 'the canvas shows no preview frame');
+  const {
+    boxes: [r],
+    viewWidth
+  } = await el.evaluate(canvasTarget, { element: true as const });
+  expect(r && r.width > 0 && r.height > 0, 'an element of the page shows nothing to point at');
+  const scale = frame.width / viewWidth;
+  return { x: frame.x + (r.x + r.width * fx) * scale, y: frame.y + (r.y + r.height * fy) * scale, frame, scale };
 }
 
 export const insertLatency: Scenario = {
@@ -10540,18 +10576,23 @@ export const insertLatency: Scenario = {
       // The canvas scrolled so the section dragged past sits in the middle of what it shows.
       const view = await win.locator('.canvas-scroll').boundingBox();
       expect(view, 'the canvas has no box');
+      // The fitted page scrolls inside the frame. Moving the surrounding editor alone can leave
+      // the entire target below the frame, where no release can put a section after it.
       const mid = await pointInPage(win, target, 0.5, 0.5);
-      await win
-        .locator('.canvas-scroll')
-        .evaluate(
-          (el, dy) => (el as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, dy),
-          mid.y - (view.y + view.height / 2)
-        );
+      const top = Math.max(view.y, mid.frame.y);
+      const bottom = Math.min(view.y + view.height, mid.frame.y + mid.frame.height);
+      expect(top < bottom, 'the canvas shows none of the preview frame');
+      await frame.locator('html').evaluate(
+        (_html, dy) => {
+          (globalThis as unknown as { scrollBy(o: object): void }).scrollBy({ top: dy, behavior: 'instant' });
+        },
+        (mid.y - (top + bottom) / 2) / mid.scale
+      );
+      await settledScroll(frame);
       await sleep(300);
-      // The toolbar's grip, or the one on the outline when the toolbar is laid along the canvas's top (OutlineGrip).
-      const grips = win.locator('.ov-chip .icon-btn.grip, [data-testid="canvas-move-grip"]').first();
-      await grips.waitFor({ state: 'visible', timeout: 15_000 });
-      const grip = await grips.boundingBox();
+      const aim = await pointInPage(win, target, 0.5, 0.75);
+      expect(aim.y > top && aim.y < bottom, `the drop target is at ${aim.y}, outside the visible canvas (${top} to ${bottom})`);
+      const grip = await selectionGrip(win);
       expect(grip, 'the selection shows no grip to drag it by');
       await structural(
         'reorder',
@@ -12128,7 +12169,7 @@ export function galleryComponent(i: number): Record<string, unknown> {
 export function galleryPlacements(definitions: string[]): Array<Record<string, unknown>> {
   const owner = { kind: 'page', id: GALLERY_PAGE.pageId };
   return [
-    { type: 'page.create', pageId: GALLERY_PAGE.pageId, title: GALLERY_PAGE.title, route: GALLERY_PAGE.route, starter: 'empty' },
+    { type: 'page.create', pageId: GALLERY_PAGE.pageId, title: GALLERY_PAGE.title, route: GALLERY_PAGE.route },
     ...definitions.flatMap((definitionId, n) => [
       { type: 'node.insert', owner, parentId: null, componentId: 'layout.section', newNodeId: `n_gals${two(n + 1)}` },
       { type: 'node.insert', owner, parentId: `n_gals${two(n + 1)}`, slot: 'content', definitionId, newNodeId: `n_galc${two(n + 1)}` }
@@ -12655,7 +12696,7 @@ export const POSTS_IMPORT_READINGS = [
 const POSTS_REVIEW_MS = 120_000;
 const POSTS_COMMIT_MS = 300_000;
 
-/** Choose Import… → WordPress export in the Posts panel, with the chooser answered by `file`. */
+/** Choose Import… and the file option in the Posts panel, with the chooser answered by `file`. */
 async function choosePostsImport(ctx: ScenarioContext, file: string): Promise<void> {
   const { win, app } = ctx;
   const answer: DesktopCall = { op: 'setAnswers', answers: [{ dialog: 'open', paths: [file] }], request: null };
@@ -12665,12 +12706,62 @@ async function choosePostsImport(ctx: ScenarioContext, file: string): Promise<vo
   // The head's Import… while there is no collection yet; the collection's options menu once there is.
   const head = panel.getByTestId('posts-import');
   if (await head.isVisible()) await head.click();
-  else
+  else {
     await panel
       .getByRole('button', { name: / options$/ })
       .first()
       .click();
-  await win.getByRole('menuitem', { name: /WordPress export/ }).click();
+    await win.getByRole('menuitem', { name: /^Import…/ }).click();
+  }
+  await win.getByRole('dialog', { name: 'Import', exact: true }).getByRole('button', { name: 'Choose a file…', exact: true }).click();
+}
+
+/** Facts shown up front in the review, and the source under Import details. */
+export function checkImportSummary(summary: string, details: string, created: boolean): void {
+  const facts = [
+    new RegExp(`Posts\\s+${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} published and ${WP_DRAFTS} drafts`),
+    new RegExp(`Pictures\\s+${WP_PICTURES} found`),
+    created ? /Into\s+Posts, a new collection at \/blog\// : /Into\s+Posts at \/blog\//,
+    new RegExp(`Pages\\s+${WP_PAGES} published`),
+    new RegExp(
+      `Old addresses\\s+${(WP_POSTS - WP_DRAFTS + WP_PAGES + WP_AUTHORS.length).toLocaleString('en-US')} keep working, ${WP_DRAFTS} once their posts are published, ${WP_UNVERIFIED.length} unverified`
+    ),
+    new RegExp(`${WP_MENU_ITEMS} menu items: they are in no menu the import can bring\\.`)
+  ];
+  for (const fact of facts)
+    expect(fact.test(summary), `the review does not say ${fact.source}: ${summary.replace(/\s+/g, ' ').slice(0, 400)}`);
+  expect(!summary.includes('missing'), 'the review says pictures are missing');
+  expect(/From\s+export\.xml \(https:\/\/harbour-notes\.example\)/.test(details), 'Import details do not name the export and its site');
+}
+
+/**
+ * Every old address survives, including a draft's rule that takes effect only when published. Catch a wrong target
+ * even when the count of rules is right. This runs after the timed import.
+ */
+export function checkImportAddresses(
+  entries: readonly Pick<EntryDoc, 'id' | 'draft' | 'slug'>[],
+  redirects: readonly SiteRedirect[]
+): void {
+  const byPath = new Map(redirects.map((r) => [r.from, r]));
+  const bySlug = new Map(entries.map((e) => [e.slug, e]));
+  const archives = [...WP_AUTHORS, ...WP_UNVERIFIED];
+  expect(
+    byPath.size === redirects.length && byPath.size === WP_POSTS + archives.length + 1,
+    'the old post, archive and feed addresses were not each kept once'
+  );
+  for (let i = 1; i <= WP_POSTS; i++) {
+    const post = wpPost(i);
+    const entry = bySlug.get(post.slug);
+    expect(
+      entry && !!entry.draft === post.draft && byPath.get(post.path)?.entryId === entry.id,
+      `the old address ${post.path} does not lead to its post with the expected publication status`
+    );
+  }
+  for (const from of archives) {
+    const rule = byPath.get(from);
+    expect(rule?.archiveOf === 'posts' && rule.to === `/blog${from}`, `the old address ${from} does not lead to its archive`);
+  }
+  expect(byPath.get('/feed/')?.to === '/rss.xml', 'the old feed address does not lead to the feed');
 }
 
 /** The review of the export, open and saying what it would bring; the digest of what it shows. */
@@ -12680,19 +12771,10 @@ async function checkPostsReview(ctx: ScenarioContext, created: boolean): Promise
   await modal
     .getByRole('heading', { name: `Import ${WP_POSTS.toLocaleString('en-US')} posts and ${WP_PAGES} pages`, exact: true })
     .waitFor({ timeout: POSTS_REVIEW_MS });
-  const summary = await modal.locator('.import-summary').innerText();
-  const facts = [
-    new RegExp(`Posts\\s+${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} published · ${WP_DRAFTS} drafts`),
-    new RegExp(`Pictures\\s+${WP_PICTURES} found`),
-    created ? /Into\s+Posts, a new collection at \/blog\// : /Into\s+Posts at \/blog\//,
-    /From\s+export\.xml \(https:\/\/harbour-notes\.example\)/,
-    new RegExp(`Pages\\s+${WP_PAGES} published`),
-    new RegExp(`Old addresses\\s+${(WP_POSTS - WP_DRAFTS + WP_PAGES).toLocaleString('en-US')} keep working`),
-    new RegExp(`${WP_MENU_ITEMS} menu items: only posts and pages are imported\\.`)
-  ];
-  for (const fact of facts)
-    expect(fact.test(summary), `the review does not say ${fact.source}: ${summary.replace(/\s+/g, ' ').slice(0, 400)}`);
-  expect(!summary.includes('missing'), 'the review says pictures are missing');
+  const summary = await modal.locator('.import-summary').first().innerText();
+  const details = modal.getByTestId('post-import-details');
+  await details.locator('summary').click();
+  checkImportSummary(summary, await details.innerText(), created);
   expect(!(await modal.getByTestId('post-import-problems').count()), 'the review says the posts can’t be imported');
   return digestOf(await modal.innerText());
 }
@@ -12765,13 +12847,20 @@ export const postsImport: Scenario = {
     await choosePostsImport(ctx, exp.file);
     const again = await checkPostsReview(ctx, created);
     expect(again === digest, 'the second review of the same export does not show what the first did');
-    const toast = win.locator('.toast').filter({ hasText: `Imported ${WP_POSTS.toLocaleString('en-US')} posts` });
+    // The result stays open until acknowledged. Measure through the visible result, then dismiss it before
+    // taking the resting sample. The old address and saved content checks below still apply after closing it.
+    const result = modal.getByTestId('post-import-result-lead');
     await probe.peak('commit', async () => {
       await ctx.mark('postsImport.commit', { scenario: 'postsImport' });
       await modal.getByTestId('post-import-confirm').click();
-      await modal.waitFor({ state: 'detached', timeout: POSTS_COMMIT_MS });
-      await toast.first().waitFor({ timeout: 30_000 });
+      await result.waitFor({ timeout: POSTS_COMMIT_MS });
+      await modal
+        .getByRole('heading', { name: `Imported ${WP_POSTS.toLocaleString('en-US')} posts and ${WP_PAGES} pages`, exact: true })
+        .waitFor({ timeout: 30_000 });
+      expect((await result.innerText()).startsWith('The import is done.'), 'the result did not confirm a complete import');
     });
+    await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await modal.waitFor({ state: 'detached', timeout: 15_000 });
     const after = await snapshotOf(win);
     expect(after, 'no project is open after the import');
     const had = Object.keys(before.state.collections.posts?.entries ?? {}).length;
@@ -12793,9 +12882,10 @@ export const postsImport: Scenario = {
     );
     const pictures = Object.keys(after.state.assets.assets).length - Object.keys(before.state.assets.assets).length;
     expect(pictures === WP_PICTURES, `the import added ${pictures} pictures, not ${WP_PICTURES}`);
-    expect(
-      (after.state.site.redirects ?? []).length - (before.state.site.redirects ?? []).length === WP_POSTS - WP_DRAFTS,
-      'the import did not keep every published post’s old address'
+    const hadRules = new Set(before.state.site.redirects?.map((r) => r.from));
+    checkImportAddresses(
+      added,
+      (after.state.site.redirects ?? []).filter((r) => !hadRules.has(r.from))
     );
     // Each post's text whole, its picture in it, on disk as in the project.
     const sample = wpPost(4);
@@ -12988,7 +13078,7 @@ export const photoReads: Scenario = {
     await settledAgain(ctx);
     // Assets shown on its images, as each window that uses it starts.
     await showSidebar(win, 'Assets');
-    const search = win.getByRole('searchbox', { name: 'Search images by name or description' });
+    const search = win.locator('#editor-sidebar .asset-host').getByRole('searchbox', { name: 'Search images', exact: true });
     await search.waitFor({ timeout: 15_000 });
     await sleep(WORKSPACE_SAVE_WAIT_MS);
     await ctx.mark('scenario.start', { scenario: 'photoReads', photos: library.hash });
@@ -13025,7 +13115,7 @@ export const photoReads: Scenario = {
         const note = ((await win.getByTestId('asset-large-note').textContent()) ?? '').replace(/\s+/g, ' ');
         expect(await offer.count(), `${p.name}'s details offer no web-sized copy: “${note}”`);
         expect(
-          note.includes(`A web-sized copy (JPEG · ${offeredSize(p.turned)}) keeps it light.`),
+          note.includes(`A web-sized copy (JPEG, ${offeredSize(p.turned)}) keeps it light.`),
           `${p.name}'s details do not offer a ${offeredSize(p.turned)} JPEG: “${note}”`
         );
         for (let i = 0; i < 300 && (await traceCount('controller.photoMetadata', 'select')) < n + 1; i++) await sleep(100);
@@ -13837,7 +13927,8 @@ export function themesScenario(count: number): Scenario {
       const last = `Café ${count}`;
       expect((await cards.last().locator('strong').innerText()) === last, 'the final design is missing at the bottom');
       await search.focus();
-      await win.evaluate(watchDesign('input', count, `1 of ${all}`));
+      // The compact, visible count omits “designs” for a filtered list.
+      await win.evaluate(watchDesign('input', count, `1 of ${count}`));
       await win.keyboard.insertText(THEME_QUERY);
       await read('search');
       expect(

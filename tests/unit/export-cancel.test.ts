@@ -176,6 +176,37 @@ const delivered = (c: InstanceType<typeof Controller>, dir: string) => ({
 });
 
 describe('calling a website export off (#1891)', () => {
+  it('fills a free browser slot while the first page is still starting and reports checks in page order', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let starts = 0;
+    let active = 0;
+    let peak = 0;
+    const { c, pages, stages } = await site(async () => {
+      const index = starts++;
+      peak = Math.max(peak, ++active);
+      // Only the second slot is free to work through the remaining pages.
+      if (index === 0 || index === 2) await held;
+      else await Promise.resolve();
+      active--;
+      return { status: 'unchecked', detail: `check ${index}` };
+    });
+    expect(pages).toBeGreaterThan(3);
+    const exporting = c.buildStaticTo(join(temp('out'), 'site'), 'folder', undefined, 'run-slots');
+    try {
+      await vi.waitFor(() => expect(starts).toBe(pages), { timeout: 5000 });
+      expect(active).toBe(2);
+      expect(stages.at(-1)).toMatchObject({ phase: 'browser', done: pages - 2, total: pages });
+    } finally {
+      release();
+      await exporting;
+    }
+    const result = await exporting;
+    expect(result.ok && result.browserCheck?.unchecked.map((p) => p.detail)).toEqual(Array.from({ length: pages }, (_, i) => `check ${i}`));
+    expect(peak).toBe(3);
+    expect(active).toBe(0);
+  });
+
   it('stops while its pages are being opened, ending the checks under way, and delivers and records nothing; the same export goes through when asked again', async () => {
     let first!: () => void;
     const opened = new Promise<void>((r) => (first = r));

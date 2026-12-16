@@ -15,7 +15,7 @@ const sorted = (xs: Iterable<string>) => [...xs].sort();
 
 /** Every literal the union's discriminator accepts, one per option. */
 function unionTypes(): string[] {
-  return EditOperationSchema.options.map((o) => {
+  return EditOperationSchema.unwrap().options.map((o) => {
     const values = [...(o.shape.type as unknown as { values: Set<string> }).values];
     expect(values).toHaveLength(1);
     return values[0];

@@ -8,8 +8,8 @@
  * even its clean-up), and the repository opened again by a fresh instance, as a restarted worker would, told that the
  * stopped one's process is gone (the stopped write ran in this test's own process, which is still running).
  */
-import { createHash } from 'node:crypto';
-import {
+import { createHash, randomBytes } from 'node:crypto';
+import filesOnDisk, {
   existsSync,
   promises as fsp,
   linkSync,
@@ -30,7 +30,7 @@ import { deflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openRepo, type RepoOptions } from '../../src/main/git/repo';
 import { GitError, VERSIONS_BRANCH, type FileInput, type Identity } from '../../src/main/git/protocol';
-import { HOST, type FaultPoint } from '../../src/main/git/fs';
+import { HOST, repoFs, type FaultPoint } from '../../src/main/git/fs';
 
 const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const PUBLISH = 'refs/heads/siteorigin-publish';
@@ -286,6 +286,175 @@ describe('writing and reading versions', () => {
     writeFileSync(path, deflateSync(Buffer.from('blob 5\0other')));
     expect(await again.writeFiles([{ path: 'static/photo.jpg', bytes }])).toBe(tree);
     expect(Buffer.from(await openRepo(root).readBlob(tree, 'static/photo.jpg')).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it('verifies a small loose document in the worker once per stamp and checks changed content again', async () => {
+    const repo = openRepo(root);
+    await repo.init();
+    const bytes = text('a small document');
+    const files = [{ path: 'file.txt', bytes }];
+    const tree = await repo.writeFiles(files);
+    const oid = blobOid(bytes);
+    const path = join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2));
+    const worker = openRepo(root);
+    const opened = vi.spyOn(filesOnDisk, 'openSync');
+    const verified = () => opened.mock.calls.filter(([p]) => p === path).length;
+    try {
+      expect(await worker.writeFiles(files)).toBe(tree);
+      expect(verified()).toBe(1);
+      expect(await worker.writeFiles(files)).toBe(tree);
+      expect(verified()).toBe(1);
+      await fsp.writeFile(path, deflateSync(Buffer.from('blob 1\0x')));
+      expect(await worker.writeFiles(files)).toBe(tree);
+      expect(verified()).toBe(2);
+    } finally {
+      opened.mockRestore();
+    }
+    expect(Buffer.from(await openRepo(root).readBlob(tree, 'file.txt')).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it.each(['photo', 'text'])('checks a large %s to the end without reading the loose object all at once', async (kind) => {
+    const repo = openRepo(root);
+    await repo.init();
+    const bytes = kind === 'photo' ? randomBytes(700000) : Buffer.alloc(700000, 65);
+    const files = [{ path: 'file', bytes }];
+    const tree = await repo.writeFiles(files);
+    const oid = blobOid(bytes);
+    const path = join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2));
+    // The second worker has no memory of having checked this object.
+    const reads = vi.spyOn(fsp, 'readFile');
+    const buffered = vi.spyOn(filesOnDisk, 'openSync');
+    const renames = vi.spyOn(fsp, 'rename');
+    try {
+      expect(await openRepo(root).writeFiles(files)).toBe(tree);
+      expect(reads.mock.calls.some(([p]) => p === path)).toBe(false);
+      expect(buffered.mock.calls.some(([p]) => p === path)).toBe(false);
+      expect(renames.mock.calls.some(([, p]) => p === path)).toBe(false);
+    } finally {
+      reads.mockRestore();
+      buffered.mockRestore();
+      renames.mockRestore();
+    }
+    // One cut short just at the trailer, and one whole but different at the last byte, must both be repaired.
+    const whole = readFileSync(path);
+    const changed = Buffer.from(bytes);
+    changed[changed.length - 1] ^= 1;
+    for (const damaged of [whole.subarray(0, -1), deflateSync(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), changed]))]) {
+      writeFileSync(path, damaged);
+      expect(await openRepo(root).writeFiles(files)).toBe(tree);
+      expect(Buffer.from(await openRepo(root).readBlob(tree, 'file')).equals(bytes)).toBe(true);
+    }
+  });
+
+  it('stores a large photo in a few bounded writes', async () => {
+    const repo = openRepo(root);
+    await repo.init();
+    const bytes = randomBytes(1024 * 1024);
+    const parts: number[] = [];
+    const open = fsp.open.bind(fsp);
+    const spy = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      const file = await open(...args);
+      if (args[1] === 'wx') {
+        const write = file.write.bind(file) as (chunk: Uint8Array, at: number, length: number) => Promise<{ bytesWritten: number }>;
+        file.write = (async (chunk: Uint8Array, at: number, length: number) => {
+          const res = await write(chunk, at, length);
+          parts.push(res.bytesWritten);
+          return res;
+        }) as typeof file.write;
+      }
+      return file;
+    }) as typeof fsp.open);
+    try {
+      const tree = await repo.writeFiles([{ path: 'photo', bytes }]);
+      expect(Buffer.from(await repo.readBlob(tree, 'photo')).equals(bytes)).toBe(true);
+      expect(Math.max(...parts)).toBeGreaterThan(64 * 1024);
+      expect(Math.max(...parts)).toBeLessThanOrEqual(512 * 1024);
+      expect(parts.length).toBeLessThan(20);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('refuses to name objects after the caller catches a failed stage', async () => {
+    await openRepo(root).init();
+    const files = repoFs(gitdir());
+    const open = fsp.open.bind(fsp);
+    const failure = new Error('disk full on sync');
+    const spy = vi.spyOn(fsp, 'open').mockImplementationOnce((async (...args: Parameters<typeof fsp.open>) => {
+      const file = await open(...args);
+      file.sync = async () => {
+        throw failure;
+      };
+      return file;
+    }) as typeof fsp.open);
+    const put = (i: number) => {
+      const bytes = text(String(i));
+      const oid = blobOid(bytes);
+      return files.stage(join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2)), [
+        deflateSync(Buffer.concat([Buffer.from('blob ' + bytes.length + '\0'), bytes]))
+      ]);
+    };
+    try {
+      const stageSeveral = async () => {
+        for (let i = 0; i < 8; i++) await put(i);
+      };
+      await expect(stageSeveral()).rejects.toBe(failure);
+      await expect(put(9)).rejects.toBe(failure);
+      await expect(files.flush()).rejects.toBe(failure);
+      expect(objects()).toEqual([]);
+      expect(temporaries()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      await files.discard();
+    }
+    await put(0);
+    await files.flush();
+    expect(objects()).toHaveLength(1);
+  });
+
+  it('waits for every object in a failed flush and closes the batch without naming any of it', async () => {
+    const repo = openRepo(root);
+    await repo.init();
+    const files = Array.from({ length: 12 }, (_, i) => ({ path: `entry${i}.txt`, bytes: text(`file ${i}`) }));
+    const open = fsp.open.bind(fsp);
+    let handles = 0,
+      started = 0,
+      flushed = 0,
+      first = 0;
+    const spy = vi.spyOn(fsp, 'open').mockImplementation((async (...args: Parameters<typeof fsp.open>) => {
+      const file = await open(...args);
+      if (args[1] === 'wx') {
+        const index = ++started;
+        handles++;
+        const sync = file.sync.bind(file);
+        const close = file.close.bind(file);
+        file.sync = async () => {
+          first ||= started;
+          flushed++;
+          if (index === 2) throw Object.assign(new Error('object sync failed'), { code: 'EIO' });
+          await sync();
+        };
+        file.close = async () => {
+          await close();
+          handles--;
+        };
+      }
+      return file;
+    }) as typeof fsp.open);
+    try {
+      await expect(repo.writeFiles(files)).rejects.toThrow(/object sync failed/);
+      expect(first).toBeGreaterThan(1);
+      expect(first).toBeLessThan(files.length);
+      expect(started).toBe(first);
+      expect(flushed).toBe(started);
+      expect(handles).toBe(0);
+      expect(objects()).toEqual([]);
+      expect(temporaries()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    const next = await repo.writeFiles(files);
+    expect(await repo.readTree(next)).toHaveLength(files.length);
   });
 
   it('writes again a folder’s tree it would reuse when the copy there is damaged (#1153)', async () => {

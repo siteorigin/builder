@@ -1144,6 +1144,35 @@ describe('web-sized copies', () => {
     expect(Object.keys(copies.stats!.formatMs).sort()).toEqual(['image/avif', 'image/jpeg', 'image/webp']);
   });
 
+  it('finishes a shared width before decoding another and drops a failed optional set whole', async () => {
+    const buf = await photo(560, 350);
+    const proto = Object.getPrototypeOf(sharp()) as { toBuffer: (...args: unknown[]) => Promise<Buffer> };
+    const toBuffer = proto.toBuffer;
+    const actions: string[] = [];
+    let fail = false;
+    const spy = vi.spyOn(proto, 'toBuffer').mockImplementation(async function (
+      this: { options: { formatOut: string } },
+      ...args: unknown[]
+    ) {
+      const format = this.options.formatOut;
+      actions.push(format);
+      if (format === 'webp' && fail) throw new Error('no WebP');
+      if (format === 'webp') fail = true;
+      return toBuffer.apply(this, args);
+    });
+    try {
+      const copies = await renderVariants(buf, 'image/jpeg', 560);
+      expect(actions.slice(0, 5)).toEqual(['raw', 'jpeg', 'webp', 'heif', 'raw']);
+      // The second WebP failed. A partial WebP set and an AVIF set with no comparison cannot ship.
+      expect(actions.filter((x) => x === 'raw')).toHaveLength(2);
+      expect(actions.filter((x) => x === 'heif')).toHaveLength(1);
+      expect(actions.filter((x) => x === 'webp')).toHaveLength(2);
+      expect(pairs(copies)).toEqual(['160 jpeg', '480 jpeg']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('makes one AVIF copy at a time, however many pictures are in hand, and the same copies as one by one', async () => {
     const photos = await Promise.all([halves(1100, 800, 'jpeg'), halves(1000, 700, 'png'), halves(1200, 800, 'jpeg')]);
     const mimes = ['image/jpeg', 'image/png', 'image/jpeg'];

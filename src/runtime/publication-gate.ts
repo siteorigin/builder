@@ -108,7 +108,8 @@ export type GateCount = (
   by?: number
 ) => void;
 /** The temporary files atomicWrite (src/main/project/fsutil.ts) writes beside the file it replaces. */
-const TEMP_FILE = /[\\/]\.[0-9a-f]{12}\.tmp$/;
+// Count the publisher's private names as well as ordinary atomic writes, even if a watch filter misses them.
+const TEMP_FILE = /[\\/]\.(?:so-[0-9a-f]{16}-)?[0-9a-f]{12}\.tmp$/;
 
 /** The gate's timing marks for the benchmark: a batch's events handed to Vite, and its update sent to the pages. */
 export type GateMark = (name: 'runtime.gateHanded' | 'runtime.gateSent') => void;

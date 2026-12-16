@@ -18,7 +18,7 @@ import { DRAWN_ICON_FILES } from '@shared/site-icons';
 import { siteIconSet } from '@generator/site-icons';
 import type { IconSpec, IconsResult } from './media-client';
 import { countMediaRead, perf } from '../perf';
-import { stampOf, statTrusted } from './stable-read';
+import { sameStamp, stampOf, statTrusted } from './stable-read';
 
 /**
  * Draws square PNG icons of a picture, one for each spec, in order. `untrusted` says the picture is a file of the
@@ -169,7 +169,7 @@ async function readFavicon(dir: string, a: AssetRecord, seen: SeenPictures, sett
       countMediaRead(bytes.length);
       // Kept only when the path showed the very stat it was looked at with until the file was opened, and the file
       // did not change while it was read.
-      trusted &&= stampOf(there) === stamp && stampOf(await handle.stat({ bigint: true })) === stampOf(st);
+      trusted &&= stampOf(there) === stamp && sameStamp(await handle.stat({ bigint: true }), st);
     } finally {
       await handle.close();
     }

@@ -7,18 +7,8 @@
 import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, ProjectState } from '@shared/types';
-import {
-  AUTHOR_BIO,
-  AUTHOR_ID,
-  AUTHOR_NAME,
-  AUTHOR_ROLE,
-  AUTHOR_SAME_AS,
-  AUTHOR_SLUG,
-  AUTHOR_URL,
-  authorReferences,
-  projectAuthors,
-  type AuthorWriteGrant
-} from '@shared/authors';
+import { AUTHOR_BIO, AUTHOR_ID, AUTHOR_NAME, AUTHOR_ROLE, AUTHOR_SAME_AS, AUTHOR_SLUG, AUTHOR_URL } from '@shared/author-schemas';
+import { authorReferences, projectAuthors, type AuthorWriteGrant } from '@shared/authors';
 import { applyFailure, toolError, type ToolOutcome } from './result';
 import type { ToolHost } from './tools';
 

@@ -22,7 +22,7 @@ import {
   type PreviewStartMark,
   type PreviewStartStep
 } from '@shared/preview-start';
-import { safeJoin, sha } from '../project/fsutil';
+import { publicationTempPrefix, safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
@@ -2594,6 +2594,7 @@ export class DevServer {
       proc.postMessage({
         type: 'start',
         dir: this.dir,
+        publicationTempPrefix,
         tools: toolsRun(this.dir),
         ...(toolsLocation(this.dir).placement === 'external'
           ? { compileCache: mainCodeCacheDir(app.getPath('userData'), mainCodeBuild(app.getVersion())) }

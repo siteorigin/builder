@@ -199,23 +199,38 @@ function boundProps(state: ProjectState, read: EntryReadContext, node: InstanceN
   });
 }
 
-/** The entry's page as a tree of literal values: the template read for `entry`. `template` is never changed. */
+/**
+ * The template read for `entry`. The generator only reads the resulting tree, so it can share literals and the
+ * entry's rich text. Give other callers a detached tree. The template itself is never changed.
+ */
 export function materializeTemplate(
   state: ProjectState,
   collection: Collection,
   entry: EntryDoc,
   neighbours: EntryNeighbours,
-  opts: { body?: boolean } = {}
+  opts: { body?: boolean; readOnly?: boolean } = {}
 ): NodeTree {
   const template = collection.settings.template;
   // Without the entry's text where it is placed (`body: false`), for checks that read the entry's own text on their
   // own. Everything else, conditions on the text or its reading time included, is as the website has it.
   const withoutBody = opts.body === false;
-  const nodes: Record<string, GraphNode> = structuredClone(template?.nodes && typeof template.nodes === 'object' ? template.nodes : {});
+  const source = template?.nodes && typeof template.nodes === 'object' ? template.nodes : {};
+  const nodes: Record<string, GraphNode> = opts.readOnly ? { ...source } : structuredClone(source);
+  const literal = (value: unknown) => (opts.readOnly || !value || typeof value !== 'object' ? value : structuredClone(value));
   const read: EntryReadContext = { state, collection, entry, neighbours };
   const hidden = new Set<string>();
-  for (const node of Object.values(nodes)) {
+  for (const id of Object.keys(nodes)) {
+    let node = nodes[id];
     if (!node || typeof node !== 'object') continue;
+    // Bindings and conditions change the node and these three maps. Filtering visible children makes new arrays.
+    if (opts.readOnly) {
+      node = nodes[id] = { ...node };
+      if (node.kind === 'instance') {
+        if (node.props) node.props = { ...node.props };
+        if (node.variants) node.variants = { ...node.variants };
+        if (node.slots) node.slots = { ...node.slots };
+      }
+    }
     const r = node as unknown as Record<string, unknown>;
     // Conditions: an entry's value decides them here, once; anything else a template cannot read shows the element.
     for (const key of ['when', 'unless'] as const) {
@@ -242,7 +257,7 @@ export function materializeTemplate(
     if (node.kind === 'instance') {
       for (const [prop, value] of boundProps(state, read, node, withoutBody)) {
         if (value === undefined) delete (node.props as Record<string, unknown>)[prop];
-        else (node.props as Record<string, unknown>)[prop] = structuredClone(value);
+        else (node.props as Record<string, unknown>)[prop] = literal(value);
       }
       // A placement's variant reads nothing of an entry: one bound by hand falls back to the design's default.
       for (const [axis, v] of Object.entries(node.variants ?? {})) if (isBindingRef(v)) delete node.variants![axis];
@@ -270,7 +285,7 @@ export function materializeTemplate(
           ? boundValue(read, node, field, v.$entry, undefined, withoutBody)
           : emptyFor(node, field);
       if (value === undefined) delete r[field];
-      else r[field] = structuredClone(value);
+      else r[field] = literal(value);
     }
   }
   // Leave out what is hidden, and a collapsing element left with nothing to show.

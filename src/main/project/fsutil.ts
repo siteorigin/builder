@@ -52,18 +52,41 @@ export async function eachAtMost<T>(limit: number, items: readonly T[], fn: (ite
   if (failed) throw (failed as { error: unknown }).error;
 }
 
+/** Each newly made folder has a name to flush in its parent, starting with the deepest. */
+function* parentsOfNewDirs(dir: string, first: string): Iterable<string> {
+  for (let d = dir; dirname(d) !== d; d = dirname(d)) {
+    yield dirname(d);
+    if (d.length <= first.length) break;
+  }
+}
+
+async function prepareFolder(dir: string, parents: Set<string>): Promise<void> {
+  const first = await fs.mkdir(dir, { recursive: true });
+  if (first) for (const parent of parentsOfNewDirs(dir, first)) parents.add(parent);
+}
+
+/** A descendant's path is always longer than its parent's. Flush children before parents. */
+function deepestFirst(parents: Set<string>): string[] {
+  return [...parents].sort((a, b) => b.length - a.length);
+}
+
 /**
- * Make the folders the project-relative `paths` go in, durably, one after another in the order they first appear,
- * each checked to be inside `root` just before it is made: files then written into them at the same time each return
- * only once the file, and every folder on its way, is on disk.
+ * Make the folders for a group of writes, checking each is inside the project just before making it.
+ * No files go in until all those folders are durable. Siblings (such as hundreds of post routes) can
+ * therefore share one flush of their parent. Flush even if a later folder could not be made.
  */
 export async function ensureParents(root: string, paths: readonly string[]): Promise<void> {
   const made = new Set<string>();
-  for (const p of paths) {
-    const dir = posix.dirname(p.split(sep).join('/'));
-    if (dir === '.' || made.has(dir)) continue;
-    made.add(dir);
-    await ensureDir(safeJoin(root, dir));
+  const parents = new Set<string>();
+  try {
+    for (const p of paths) {
+      const dir = posix.dirname(p.split(sep).join('/'));
+      if (dir === '.' || made.has(dir)) continue;
+      made.add(dir);
+      await prepareFolder(safeJoin(root, dir), parents);
+    }
+  } finally {
+    for (const parent of deepestFirst(parents)) await syncDir(parent);
   }
 }
 
@@ -298,10 +321,7 @@ const DIR_SYNC_UNSUPPORTED = new Set(['EPERM', 'EISDIR', 'EINVAL', 'ENOTSUP']);
 export async function ensureDir(dir: string, opts: { durable?: boolean } = {}): Promise<void> {
   const first = await fs.mkdir(dir, { recursive: true });
   if (!first || opts.durable === false) return;
-  for (let d = dir; dirname(d) !== d; d = dirname(d)) {
-    await syncDir(dirname(d));
-    if (d.length <= first.length) break;
-  }
+  for (const parent of parentsOfNewDirs(dir, first)) await syncDir(parent);
 }
 
 export interface RenameReplacingOptions {
@@ -692,19 +712,34 @@ export interface StagedWrite {
  * atomicWrite does), the folders on the way made and recorded in their parents, the data written to a temporary file
  * beside the file it replaces and flushed. Several staged at once flush together.
  */
-export async function stageWrite(path: string, data: string | Buffer, opts: { mode?: number; within?: string } = {}): Promise<StagedWrite> {
+export function stageWrite(path: string, data: string | Buffer, opts: { mode?: number; within?: string } = {}): Promise<StagedWrite> {
+  return stage(path, data, opts);
+}
+
+// Vite watches the project during a publication. Keep its private temporary names distinct from a
+// user's .tmp files and another running editor's writes. Each file still has its own random suffix.
+export const publicationTempPrefix = `.so-${randomBytes(8).toString('hex')}-`;
+
+async function stage(
+  path: string,
+  data: string | Buffer,
+  opts: { mode?: number; within?: string; parents?: Set<string>; identities?: Map<StagedWrite, string>; publication?: boolean }
+): Promise<StagedWrite> {
+  const { parents, identities } = opts;
   const target = inAppFolder(path) ? null : await targetOf(path, opts.within);
   const real = target?.real ?? path;
   const dir = dirname(real);
-  await ensureDir(dir);
-  // The file it replaces, by identity when there is one; a new one by its folder's real path (a folder link can give one
-  // file two paths, StagedWrite's `file`).
-  const file = target?.st
-    ? `${target.st.dev}:${target.st.ino}`
-    : target
-      ? join(await fs.realpath(dir).catch(() => resolve(dir)), basename(real))
-      : resolve(real);
-  const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
+  if (parents) await prepareFolder(dir, parents);
+  else await ensureDir(dir);
+  // Only an all-or-nothing group checks for aliases. Existing files are identified by inode,
+  // new ones by the real path of their folder so a folder link cannot give a file two names.
+  let identity: string | undefined;
+  if (identities) {
+    if (target?.st) identity = `${target.st.dev}:${target.st.ino}`;
+    else if (target) identity = join(await fs.realpath(dir).catch(() => resolve(dir)), basename(real));
+    else identity = resolve(real);
+  }
+  const tmp = join(dir, `${opts.publication ? publicationTempPrefix : '.'}${randomBytes(6).toString('hex')}.tmp`);
   try {
     await writeTemp(tmp, data, target?.st ?? null, path, { mode: opts.mode, durable: true });
   } catch (e) {
@@ -745,12 +780,9 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
       await fs.rm(tmp, { force: true }).catch(() => undefined);
     }
   };
-  fileOf.set(write, file);
+  if (identity !== undefined) identities?.set(write, identity);
   return write;
 }
-
-/** Which file each staged write replaces (stageWrite), to tell two that lead to one file apart. */
-const fileOf = new WeakMap<StagedWrite, string>();
 
 /** How many files are written or flushed at once: enough to overlap their flushes, few enough to keep handles free. */
 const AT_ONCE = 16;
@@ -781,14 +813,16 @@ export async function stageWrites(
   opts: { within?: string } = {}
 ): Promise<StagedWrite[]> {
   const staged: StagedWrite[] = new Array(files.length);
+  const identities = new Map<StagedWrite, string>();
+  const group = { ...opts, identities };
   try {
     await eachAtOnce(files, async (f, i) => {
-      staged[i] = await stageWrite(f.path, f.data, opts);
+      staged[i] = await stage(f.path, f.data, group);
     });
     // Two that lead to one file (a link to another of them) would leave it holding whichever went last.
     const seen = new Set<string>();
     for (const s of staged) {
-      const file = fileOf.get(s)!;
+      const file = identities.get(s)!;
       if (seen.has(file)) throw new WriteRefused(s.path, 'same-file');
       seen.add(file);
     }
@@ -809,11 +843,31 @@ export async function stageEach(
   opts: { within?: string } = {}
 ): Promise<Array<StagedWrite | { error: unknown }>> {
   const staged: Array<StagedWrite | { error: unknown }> = new Array(files.length);
+  // A publication can create thousands of sibling routes. Only temporary files exist until this
+  // returns. Flush the new folder entries once per parent before any caller can install a file.
+  const parents = files.length > 1 ? new Set<string>() : undefined;
+  const group = { ...opts, parents, publication: true };
   await eachAtOnce(files, async (f, i) => {
     staged[i] = await Promise.resolve()
-      .then(() => stageWrite(f.path(), f.data, opts))
+      .then(() => stage(f.path(), f.data, group))
       .catch((error: unknown) => ({ error }));
   });
+  if (!parents?.size) return staged;
+  for (const parent of deepestFirst(parents)) {
+    try {
+      await syncDir(parent);
+    } catch (error) {
+      // Keep failures per file. In particular a directory that disappeared can be retried by the publisher
+      // without losing the writes staged elsewhere. Never offer to install a file under a failed parent.
+      const prefix = parent.endsWith(sep) ? parent : parent + sep;
+      await eachAtOnce(staged, async (write, i) => {
+        if (!('error' in write) && (write.dir === parent || write.dir.startsWith(prefix))) {
+          await write.discard();
+          staged[i] = { error };
+        }
+      });
+    }
+  }
   return staged;
 }
 
@@ -835,6 +889,46 @@ export async function syncStaged(staged: Iterable<StagedWrite>): Promise<void> {
       lost.map((s) => s.path),
       failed[0].cause
     );
+}
+
+export type NewFile = { path: string; content: string | Buffer };
+
+/**
+ * An independent group of a new project's files. Make their folders durable before starting. Each file is
+ * flushed before it takes its name. The renames can share a flush of their folder, which all of them wait
+ * for before the next group starts. Even on failure, wait for the writes under way and flush those that landed.
+ */
+export async function writeNewFiles(dir: string, files: readonly NewFile[]): Promise<void> {
+  await ensureParents(
+    dir,
+    files.map((f) => f.path)
+  );
+  await withSharedSync(dir, (put) => eachAtMost(WRITES_AT_ONCE, files, ({ path, content }) => put(path, content)));
+}
+
+/**
+ * Writes that can share the flush of each folder. The caller decides the order and waits for all puts,
+ * including on failure. Each put flushes its own file and checks the path again before replacing it.
+ * A caller that may withdraw a write gets the last word before the rename and on each retry.
+ */
+export async function withSharedSync(
+  dir: string,
+  group: (put: (path: string, content: string | Buffer, beforeReplace?: () => Promise<boolean>) => Promise<boolean>) => Promise<void>
+): Promise<void> {
+  const landed: StagedWrite[] = [];
+  try {
+    await group(async (path, content, beforeReplace) => {
+      const write = await stageWrite(safeJoin(dir, path), content, { within: dir });
+      const replaced = await write.replace(async () => {
+        safeJoin(dir, path);
+        return beforeReplace ? beforeReplace() : true;
+      });
+      if (replaced) landed.push(write);
+      return replaced;
+    });
+  } finally {
+    if (landed.length) await syncStaged(landed);
+  }
 }
 
 /**

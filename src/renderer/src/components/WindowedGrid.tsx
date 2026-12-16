@@ -22,6 +22,8 @@ export interface GridMeasures {
   key: string;
   heights: Map<number, number>;
   guess: number;
+  /** Shared by range selection and spacers until a height or the layout changes. */
+  offsets?: { tops: Float64Array; gap: number };
 }
 export const gridMeasures = (): GridMeasures => ({ key: '', heights: new Map(), guess: 0 });
 
@@ -98,9 +100,11 @@ function readLayout(grid: HTMLElement, scroller: HTMLElement): Layout | null {
 
 /** Each row's top from the first's, with the gap after it: `tops[r]`, and `tops[rows]` past the last row's gap. */
 function rowTops(rows: number, gap: number, m: GridMeasures): Float64Array {
+  if (m.offsets?.gap === gap && m.offsets.tops.length === rows + 1) return m.offsets.tops;
   const guess = m.guess || ROW_GUESS;
   const tops = new Float64Array(rows + 1);
   for (let r = 0; r < rows; r++) tops[r + 1] = tops[r] + (m.heights.get(r) ?? guess) + gap;
+  m.offsets = { tops, gap };
   return tops;
 }
 
@@ -148,7 +152,13 @@ export function windowFor(
   const from = l.viewTop - l.top - over;
   const to = l.viewBottom - l.top + over;
   let a = 0;
-  while (a < rows - 1 && tops[a + 1] - l.gap <= from) a++;
+  // The first row whose bottom is below the leading edge, or the last row.
+  let end = rows - 1;
+  while (a < end) {
+    const mid = Math.floor((a + end) / 2);
+    if (tops[mid + 1] - l.gap <= from) a = mid + 1;
+    else end = mid;
+  }
   let b = a + 1;
   while (b < rows && tops[b] < to) b++;
   return withKept([[a, b]], keep, l.cols, count);
@@ -207,6 +217,7 @@ export function WindowedGrid({
     if (cache.key !== key) {
       cache.key = key;
       cache.heights.clear();
+      cache.offsets = undefined;
       cache.guess = 0;
       changed = true;
     }
@@ -225,6 +236,9 @@ export function WindowedGrid({
         // estimate for every row not yet drawn).
         const used = cache.heights.get(r) ?? (cache.guess || ROW_GUESS);
         cache.heights.set(r, h);
+        // A tile just scrolled into view usually confirms the estimate. Only rebuild positions when it differs,
+        // even by a fraction that does not by itself warrant another render.
+        if (used !== h) cache.offsets = undefined;
         if (!cache.guess) {
           cache.guess = h;
           changed = true;

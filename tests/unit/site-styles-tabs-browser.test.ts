@@ -31,6 +31,7 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   // The panel as the dock holds it, at the width the test names.
   // The project changing under the mounted panel, as an undo or a change of theme does.
+  'window.refresh = (fields) => flushSync(() => useStore.setState(({snapshot})=>({ snapshot: { ...snapshot, ...fields } })));',
   "window.update = (state) => flushSync(() => useStore.setState({ snapshot: { state, revision: 2, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "window.mount = (state, width) => { flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } })); flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { className: 'dock', style: { width: width + 'px', height: '860px', display: 'flex', flexDirection: 'column' } }, h('div', { className: 'dock-panel', style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }, h(SiteStyles))))); };"
 ].join('\n');
@@ -62,6 +63,10 @@ async function bundle(): Promise<{ script: string; styles: string }> {
       {
         name: 'site-styles-tabs',
         enforce: 'pre',
+        transform(code, id) {
+          if (!id.replaceAll('\\', '/').endsWith('/panels/SiteStyles.tsx')) return null;
+          return code.replace('function ThemedSiteStyles() {', '$&\nglobalThis.panelDraws = (globalThis.panelDraws ?? 0) + 1;');
+        },
         resolveId: (id) => (id === '\0entry' ? id : null),
         load: (id) => (id === '\0entry' ? ENTRY : null)
       }
@@ -141,6 +146,20 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
   const activeId = () => page.evaluate<string | undefined>('document.activeElement?.id');
   const nav = () => page.getByRole('navigation', { name: 'Site styles sections' });
   const NAMES = ['Basics', 'Colors', 'Text', 'Elements', 'Buttons', 'Layout', 'Motion', 'Yours'];
+
+  it('redraws the styles for new permissions and skips an unrelated diagnostics refresh', async () => {
+    await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${PANEL_DEFAULTS.right})`);
+    const draws = await page.evaluate<number[]>(`(()=>{
+      const before=window.panelDraws;
+      window.refresh({diagnostics:[]});
+      const refreshed=window.panelDraws;
+      window.refresh({readOnly:true});
+      return [before,refreshed,window.panelDraws];
+    })()`);
+    expect(draws[0]).toBeGreaterThan(0);
+    expect(draws[1]).toBe(draws[0]);
+    expect(draws[2]).toBeGreaterThan(draws[1]);
+  });
 
   it('opens on the scope note and one column of section rows, each ending in a chevron, with no tabs (#6719)', async () => {
     await page.evaluate(`window.mount(${JSON.stringify(starter)}, ${PANEL_DEFAULTS.right})`);
@@ -397,21 +416,35 @@ describe.skipIf(!browserInstalled)('Site styles’ sections (#2896, #6719)', { t
     const id = home.rootIds[0];
     const section = home.nodes[id];
     if (section.kind !== 'instance') throw new Error('Home opens with a placed section');
-    section.overrides = { root: { base: { background: '#e8f0ec' }, phone: { color: { token: 'color.primary' } } } };
+    section.overrides = { root: { base: { background: '#e8f0ec' }, phone: { color: { token: 'color.brand' } } } };
     await page.evaluate(`window.mount(${JSON.stringify(state).replace(/</g, '\\u003c')}, ${PANEL_DEFAULTS.right})`);
     await page.locator('#site-styles-row-tok-custom').click();
     const own = page.locator('#site-styles-panel-tok-custom .ss-own');
     await expect.poll(() => own.isVisible()).toBe(true);
-    const row = own.locator(`.ss-own-row[data-own-node="${id}"]`);
-    expect(await row.count()).toBe(1);
-    expect(await own.locator('.ss-own-row').count()).toBe(1);
-    // Grouped under the page it is on, with what it keeps and which of those a change to Site styles passes by.
-    expect(await own.locator('.ss-own-place').allTextContents()).toEqual([home.title]);
-    expect(await row.locator('.ss-own-sum').textContent()).toBe('1 custom value and 1 site style');
-    expect(await row.locator('.ss-own-rule.custom .ss-own-source').textContent()).toBe('Custom value');
-    expect(await row.locator('.ss-own-rule.token .ss-own-source').textContent()).toMatch(/^Follows /);
-    expect(await row.locator('button.ss-own-open').isVisible()).toBe(true);
-    expect(await own.locator('.ss-custom-intro').textContent()).not.toMatch(/^No element/);
+    // One element groups both editable values. Each opens its own control and names where its value comes from.
+    const block = own.locator(`.ss-own-block[data-own-node="${id}"]`);
+    expect(await block.count()).toBe(1);
+    expect(await own.locator('.ss-own-block').count()).toBe(1);
+    expect(await own.locator('.ss-own-place-name').allTextContents()).toEqual([home.title]);
+    expect(await block.locator('.ss-own-row').count()).toBe(2);
+    const custom = block.getByRole('button', { name: /, custom value$/ });
+    const linked = block.getByRole('button', { name: /, follows a site style$/ });
+    expect(await custom.isVisible()).toBe(true);
+    expect(await linked.isVisible()).toBe(true);
+    expect(await custom.locator('.ss-own-value').textContent()).toMatch(/#e8f0ec/i);
+    expect(await linked.locator('.ss-own-value.linked').isVisible()).toBe(true);
+    expect(await linked.locator('.ss-own-value.linked').textContent()).toMatch(/brand/i);
+    expect(await linked.locator('.ss-own-where').textContent()).toMatch(/phone/i);
+    expect(await own.locator('.ss-custom-intro').textContent()).toBe(
+      'A chosen site style follows changes to that style. A custom value stays fixed when site styles change. Open an element to reset it.'
+    );
+    // Two replacement snapshots at the same revision both reach the mounted panel.
+    for (const color of ['#99bbcc', '#112233']) {
+      section.overrides.root.base = { background: color };
+      await page.evaluate(`window.update(${JSON.stringify(state).replace(/</g, '\\u003c')})`);
+      await expect.poll(() => custom.locator('.ss-own-value').textContent()).toMatch(new RegExp(color, 'i'));
+      expect(await linked.isVisible()).toBe(true);
+    }
   });
 
   it('say in Yours that nothing keeps style values of its own in a new project (#4083)', async () => {

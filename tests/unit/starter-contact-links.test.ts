@@ -139,6 +139,24 @@ describe('the kit’s own contact links (#6416)', () => {
 });
 
 describe('the kit’s contact links as recorded', () => {
+  it('looks through the theme only when the starter has a contact to check, once for all its links', () => {
+    registerHarbour();
+    const pack = defaultTheme();
+    let reads = 0;
+    const watched = {
+      ...pack,
+      toJSON() {
+        reads++;
+        return pack;
+      }
+    };
+    registerPacks(listThemes().map((t) => (t === pack ? watched : t)));
+    expect(createStarterState('business', 'Test Studio', false).manifest.starterKit?.contacts).toBeUndefined();
+    expect(reads).toBe(0);
+    expect(createStarterState('harbour', 'Test Studio', false).manifest.starterKit?.contacts).toHaveLength(2);
+    expect(reads).toBe(1);
+  });
+
   it('take in an address only copied in, and leave out one made from the site’s name', () => {
     registerHarbour([
       {

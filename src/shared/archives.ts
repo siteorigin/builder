@@ -31,7 +31,7 @@ import {
   isTermId,
   siteEntries
 } from './collections';
-import { hasTerm } from './entry-feed';
+import { entryTermIds } from './entry-feed';
 import { archiveEntries, datedArchiveEntries } from './archive-sort';
 import { addressKey, validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
@@ -326,8 +326,16 @@ export function archivePages(state: ProjectState, today?: string): ArchivePage[]
     series({}, (n) => archiveRoute(prefix, undefined, n), all);
     if (hasTermArchives(collection.settings))
       for (const taxonomy of archiveGroupings(collection)) {
-        for (const { id: term } of archiveTerms(collection, taxonomy)) {
-          const listed = all.filter((e) => hasTerm(e, taxonomy, term));
+        // Group in one walk of the published entries, preserving the order of both terms and
+        // entries. A repeated ID on an entry still lists it only once in that archive.
+        const groups = new Map<string, EntryDoc[]>();
+        for (const { id } of archiveTerms(collection, taxonomy)) groups.set(id, []);
+        if (!groups.size) continue;
+        for (const entry of all) {
+          const ids = entryTermIds(entry, taxonomy);
+          for (const id of ids.length > 1 ? new Set(ids) : ids) groups.get(id)?.push(entry);
+        }
+        for (const [term, listed] of groups) {
           const which = { taxonomy, id: term };
           if (listed.length) series({ term: which }, (n) => archiveRoute(prefix, which, n), listed);
         }

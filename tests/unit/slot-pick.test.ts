@@ -3,8 +3,8 @@ import type { ElementNode, ElementRef, OwnerRef, ProjectState } from '@shared/ty
 import { refKey, sameRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { breadcrumb } from '@shared/breadcrumb';
 import {
-  breadcrumb,
   clickTargetIn,
   createComponentTarget,
   definitionPick,

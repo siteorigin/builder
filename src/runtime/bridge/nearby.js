@@ -91,24 +91,24 @@ export function nearbyBoxes(el, box, pictures = true, far = REACH, nearFirst = f
       run(following, step, clip);
       continue;
     }
-    const style = type === Node.ELEMENT_NODE ? getComputedStyle(node) : null;
-    if (!style || style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') {
-      run(following, step, clip);
-      continue;
-    }
     run(following, step, clip);
+    if (type !== Node.ELEMENT_NODE) continue;
+    // Most siblings on a long page are beyond the name's reach. Look up their styles only if they can matter.
+    // A box with no height (including display:contents) can still have a child in reach.
+    const r = Element.prototype.getBoundingClientRect.call(node);
+    if (r.height && (r.bottom <= from || r.top >= to)) continue;
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') continue;
     // A box placed out of the flow is not clipped by one that holds it only in the flow (not positioned itself).
     const placed = style.position === 'absolute' || style.position === 'fixed';
     let inner = placed && !clip.holds ? page : clip;
     if (style.display !== 'contents') {
-      const r = Element.prototype.getBoundingClientRect.call(node);
       if (PICTURES.has(readers.name.call(node))) {
         if (pictures) add(r, inner);
         continue;
       }
       // Text kept for screen readers alone, clipped to a pixel.
       if (r.width <= 1 && r.height <= 1 && style.overflow !== 'visible') continue;
-      if (r.height && (r.bottom <= from || r.top >= to)) continue;
       // A box that clips what it holds (a carousel's track) shows none of what is past its edges.
       const x = style.overflowX !== 'visible';
       const y = style.overflowY !== 'visible';

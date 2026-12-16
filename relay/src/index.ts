@@ -2,7 +2,7 @@ import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newRoomId, PREVIEW_HOST_LABEL_RE, previewHostLabel } from '../../src/shared/live/crypto';
 import { DISPLAY_NAME_MAX, LIVE_PROTOCOL_VERSION, MAX_PREVIEW_HEADERS, ROOM_ID_RE } from '../../src/shared/live/limits';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
-import { NOTE_TEXT_MAX } from '../../src/shared/live/notes';
+import { NOTE_TEXT_MAX } from '../../src/shared/live/note-text';
 import {
   formatInviteLink,
   HOST_SOCKET_PATH,

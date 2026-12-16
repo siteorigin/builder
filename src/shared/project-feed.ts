@@ -1,4 +1,4 @@
-import { isFrozenThrough } from '@engine/draft';
+import { isFrozenThrough } from './frozen';
 import type { ProjectSnapshot } from './api';
 import type { ProjectState } from './types';
 

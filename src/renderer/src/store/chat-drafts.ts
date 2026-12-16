@@ -13,7 +13,7 @@ import {
   imagesFor,
   withDraft
 } from '../lib/chatDrafts';
-import { keptWithQueue } from '../lib/chatQueue';
+import { keptWithQueue } from '../lib/chat-queue-state';
 import { carryPick, type ChatModel } from '../lib/chatModel';
 import { moveAttachedCopy } from '../lib/chatCopiedComponent';
 import type { State } from './state';

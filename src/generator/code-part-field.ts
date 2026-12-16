@@ -6,7 +6,8 @@
 import type { Binding, ComponentDefinition } from '@shared/types';
 import { repeatedPartList } from '@shared/item-styles';
 import { parseCodeTextPath } from '@shared/code-text';
-import { braceEnd, codePartImage, tagAttrs, type TagAttr } from './checks';
+import { codePartImage } from './checks';
+import { braceEnd, tagAttrs, type TagAttr } from '@shared/component-tag';
 
 /**
  * The field a part shows: a property (`{ $prop }`), an object property's field (`{ $prop, field }`) or a field of the

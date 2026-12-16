@@ -10,7 +10,7 @@
  * Values are compared field for field (`sameValue`), never by their JSON: a key holding `undefined` can read
  * differently from a missing one. The reads a file made of one object (a page, a node, an entry) are checked together:
  * while that object is the very one they were last found the same in, and it is frozen through (as the session holds
- * every state, src/engine/draft.ts), nothing it holds can have changed, so none of them is looked up again.
+ * every state, src/shared/frozen.ts), nothing it holds can have changed, so none of them is looked up again.
  *
  * A derived value (`derived`) is recorded the same way: worked out from a view of its own, it stands for a new state
  * while everything it read is the same, and is worked out again only when something it read changed. One declared
@@ -24,7 +24,7 @@
 import type { ProjectState } from '@shared/types';
 import { sameValue } from '@shared/same';
 import { todayDate } from '@shared/dates';
-import { isFrozenThrough } from '@engine/draft';
+import { isFrozenThrough } from '@shared/frozen';
 import { packsGeneration } from '@catalogue/index';
 
 /**
@@ -34,11 +34,13 @@ import { packsGeneration } from '@catalogue/index';
 interface Shape {
   [key: string]: Shape;
 }
+// A view whose fields are all read whole needs no table of child views.
+const LEAF: Shape = {};
 const SHAPE: Shape = {
-  pages: { '*': { nodes: { '*': {} } } },
-  components: { '*': {} },
-  site: {},
-  collections: { '*': { settings: {}, entries: { '*': {} } } }
+  pages: { '*': { nodes: { '*': LEAF } } },
+  components: { '*': LEAF },
+  site: LEAF,
+  collections: { '*': { settings: LEAF, entries: { '*': LEAF } } }
 };
 
 /**
@@ -50,6 +52,8 @@ type Kind = '=' | '?' | 'h' | '#' | '*' | '@';
 
 /** Every field is set when it is made (newDep(), child(), intern()), so none is added later outside the object itself. */
 interface Dep {
+  /** The last pruning pass that reached this read from a file. */
+  kept: number;
   /** Its number, for telling groups of the same reads apart (intern). */
   id: number;
   kind: Kind;
@@ -98,7 +102,7 @@ interface Holder {
  * has a number past `max`: one that changed since has a number newer than every number there was then. The same
  * reads with the same `max` are therefore the same reads at the same versions, and are one group, whichever files and
  * derived values made them (intern): hundreds of posts read the same fields of the site. Nothing in a group changes
- * once it is made but `seen`, which says no more than its reads do.
+ * once it is made but `seen`, which says no more than its reads do, and the pruning mark `kept`.
  */
 interface Group {
   holder: Holder | null;
@@ -106,8 +110,8 @@ interface Group {
   seen: number | undefined;
   deps: Dep[];
   max: number;
-  /** What intern() files it under: worked out from the holder, the reads and `max`. */
-  hash: number;
+  /** The last pruning pass that reached this group from a file. */
+  kept: number;
 }
 
 interface Entry {
@@ -202,7 +206,7 @@ function view<T extends object>(target: T, holder: Holder, shape: Shape, rec: Re
   const note = (kind: Kind, key: string) => {
     if (rec.deps) rec.deps.add(rec.read(holder, kind, key));
   };
-  // A frozen object (as the session holds every state, src/engine/draft.ts) is read through a stand-in of its own: a
+  // A frozen object (as the session holds every state, src/shared/frozen.ts) is read through a stand-in of its own: a
   // proxy of the object itself would have to give each of its fixed fields back as it is, read whole.
   const standIn = Object.isFrozen(target);
   /** The shape of an own object field handed out as a view; none for a field that must be handed out as it is. */
@@ -214,8 +218,9 @@ function view<T extends object>(target: T, holder: Holder, shape: Shape, rec: Re
     return d && 'value' in d && isObject(d.value) && (standIn || d.configurable || d.writable) ? sub : undefined;
   };
   /** Each key's view, once made, or null for a key whose value is handed out as it is (a state never changes while it is read). */
-  const children = new Map<string, object | null>();
+  const children = shape === LEAF ? null : new Map<string, object | null>();
   const child = (key: string): object | null => {
+    if (!children) return null;
     let c = children.get(key);
     if (c === undefined) {
       const sub = nested(key);
@@ -318,6 +323,7 @@ export class GenerationCache {
   private derivations = new Map<string, Dep>();
   /** Every group a cached file or derived value holds, by its hash: one of each. */
   private interned = new Map<number, Group | Group[]>();
+  private pass = 0;
   private counter = 0;
   /** The last number given to a thing read and to a holder. */
   private lastDep = 0;
@@ -348,6 +354,7 @@ export class GenerationCache {
 
   private newDep(kind: Kind, key: string, holder: Holder | null): Dep {
     return {
+      kept: 0,
       id: ++this.lastDep,
       kind,
       key,
@@ -460,17 +467,11 @@ export class GenerationCache {
       return g;
     }
     // Copied to its length: an array grown one push at a time keeps room for more.
-    const g: Group = { holder, seen, deps: deps.slice(), max, hash };
-    this.file(g);
-    return g;
-  }
-
-  /** File a group not filed yet. */
-  private file(g: Group) {
-    const filed = this.interned.get(g.hash);
-    if (filed === undefined) this.interned.set(g.hash, g);
+    const g: Group = { holder, seen, deps: deps.slice(), max, kept: 0 };
+    if (filed === undefined) this.interned.set(hash, g);
     else if (Array.isArray(filed)) filed.push(g);
-    else this.interned.set(g.hash, [filed, g]);
+    else this.interned.set(hash, [filed, g]);
+    return g;
   }
 
   /**
@@ -632,34 +633,38 @@ export class GenerationCache {
     const finish = () => {
       const other = instrument ? '#clean' : '#dev';
       for (const key of this.entries.keys()) if (!used.has(key) && !key.endsWith(other)) this.entries.delete(key);
-      // What a file read, and what each derived value it read read in turn.
-      const live = new Set<Dep>();
-      // Only the groups still held stay filed, each looked at once however many files share it.
-      this.interned.clear();
-      const filed = new Set<Group>();
-      const keepGroup = (g: Group) => {
-        if (filed.has(g)) return;
-        filed.add(g);
-        this.file(g);
-        for (const dep of g.deps) keep(dep);
+      // A save usually changes only a few of thousands of groups. Mark the reads reachable from either variant
+      // in place, then drop just the rest. Follow the current reads even when a derived value stayed the same.
+      const pass = ++this.pass;
+      const keep = (g: Group) => {
+        if (g.kept === pass) return;
+        g.kept = pass;
+        for (const dep of g.deps) {
+          if (dep.kept === pass) continue;
+          dep.kept = pass;
+          if (dep.reads) for (const group of dep.reads) keep(group);
+        }
       };
-      const keep = (dep: Dep) => {
-        if (live.has(dep)) return;
-        live.add(dep);
-        for (const g of dep.reads ?? []) keepGroup(g);
-      };
-      for (const e of this.entries.values()) for (const g of e.groups) keepGroup(g);
-      for (const [name, dep] of this.derivations) if (!live.has(dep)) this.derivations.delete(name);
+      for (const e of this.entries.values()) for (const g of e.groups) keep(g);
+      this.interned.forEach((filed, hash) => {
+        // Only a hash collision holds more than one group.
+        if (Array.isArray(filed)) {
+          const live = filed.filter((g) => g.kept === pass);
+          if (!live.length) this.interned.delete(hash);
+          else this.interned.set(hash, live.length === 1 ? live[0] : live);
+        } else if (filed.kept !== pass) this.interned.delete(hash);
+      });
+      for (const [name, dep] of this.derivations) if (dep.kept !== pass) this.derivations.delete(name);
       // Each holder keeps what is still read of it and the holders under it that do; one that keeps nothing goes. And
       // nothing of the state stays between runs: each holder is looked up again in the next state (by its number, it
       // can still tell the object it last found).
       const prune = (h: Holder): boolean => {
         h.state = undefined;
         h.at = undefined;
-        if (h.keys && !live.has(h.keys)) h.keys = undefined;
+        if (h.keys && h.keys.kept !== pass) h.keys = undefined;
         let kept = !!h.keys;
         for (const by of Object.values(h.reads ?? {})) {
-          for (const [key, dep] of by) if (!live.has(dep)) by.delete(key);
+          for (const [key, dep] of by) if (dep.kept !== pass) by.delete(key);
           kept ||= by.size > 0;
         }
         for (const [key, c] of h.children ?? []) if (!prune(c)) h.children!.delete(key);

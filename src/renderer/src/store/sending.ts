@@ -124,6 +124,12 @@ export function recordOwnRevision(opening: string, revision: number): void {
   ownRevisions.set(opening, seen.slice(-OWN_REVISIONS));
 }
 
+export function forgetOwnRevisions(): void {
+  latestOwnSave.clear();
+  ownSaves.clear();
+  ownRevisions.clear();
+}
+
 /** Saves can answer out of order, and before the window receives the project they saved. */
 export function latestOwnRevision(opening: string): number {
   return Math.max(0, ...(ownRevisions.get(opening) ?? []));

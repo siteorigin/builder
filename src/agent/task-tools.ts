@@ -8,17 +8,8 @@
 import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from '@shared/types';
-import {
-  MAX_TASKS,
-  newTaskId,
-  projectTasks,
-  TASK_ID_RE,
-  TASK_NOTE,
-  TASK_SITE_FIELDS,
-  TASK_TITLE,
-  taskTargetFound,
-  type TaskWriteGrant
-} from '@shared/tasks';
+import { TASK_NOTE, TASK_TITLE } from '@shared/task-schemas';
+import { MAX_TASKS, newTaskId, projectTasks, TASK_ID_RE, TASK_SITE_FIELDS, taskTargetFound, type TaskWriteGrant } from '@shared/tasks';
 import { findEntry } from '@shared/collections';
 import { estimateTokens } from '@shared/tokens';
 import { pageIdFor } from './context';

@@ -96,6 +96,7 @@ describe('checking a release on real task threads', () => {
     expect(here).not.toBeInstanceOf(Error);
     expect(there).toEqual(here);
     expect(seen.started).toBeGreaterThan(1);
+    expect(seen.started).toBe(2);
     expect([...seen.tasks].sort()).toEqual(['pack-files', 'pack-manifest']);
 
     const [found] = await scanPacks([bundled(root)]);
@@ -171,9 +172,42 @@ function deferred() {
 }
 
 describe('the first problem, in the manifest’s order', () => {
+  it('checks Foundation in parallel with two workers and stops as soon as either reports a problem', async () => {
+    const { root, dir } = foundationCopy();
+    const listed = listedOf(dir);
+    damage(dir, listed[1]);
+    rmSync(join(dir, listed[100]));
+    const release = deferred();
+    const second = deferred();
+    const { batches } = controlled({
+      hold: (i) => (i === 1 ? undefined : release.promise),
+      answered: (i) => {
+        if (i === 1) second.resolve();
+      }
+    });
+    const outcome = loadPackDir(dir, bundled(root)).then(
+      () => null,
+      (e: Error) => e
+    );
+    await second.promise;
+    release.resolve();
+    expect((await outcome)?.message).toContain(listed[1] + ' does not match the hash the pack lists');
+    expect(batches).toEqual([listed.slice(0, 64), listed.slice(64, 128)]);
+  });
+
   it('lets a damaged file in an early batch decide over a later batch that fails first, and starts no batch after it', async () => {
     const { root, dir } = foundationCopy();
     const listed = listedOf(dir);
+    // Make this a many-batch release. Only later listings grow. All three initial
+    // batches still read the real files and fail in exactly the same positions.
+    edit(dir, (m) => {
+      const later = listed
+        .slice(192)
+        .filter((name) => name.startsWith('previews/'))
+        .slice(0, 48);
+      expect(later).toHaveLength(48);
+      for (const name of later) m.files[name].size = LIMITS.previewBytes;
+    });
     damage(dir, listed[1]);
     // In the second batch, which answers while the first and third are held back.
     rmSync(join(dir, listed[100]));

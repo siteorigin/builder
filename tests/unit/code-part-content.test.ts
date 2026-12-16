@@ -8,7 +8,8 @@ import type { ComponentDefinition, ElementRef, InstanceNode, ProjectState } from
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
-import { codePartImageProps, codePartIsLink, codePartItemFields, codePartLinkProps } from '@generator/checks';
+import { codePartIsLink } from '@shared/component-tag';
+import { codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { clickedListItem, descOf, selectionFromChain } from '@shared/model';
 
 const themeDef = (s: ProjectState, name: string) => getTheme(s.site.themeId).components.find((d) => d.name === name)!;

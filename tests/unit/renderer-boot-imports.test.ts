@@ -26,6 +26,47 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     expect(files.filter((f) => f.startsWith('src/renderer/src/panels/'))).toEqual(['src/renderer/src/panels/DialogSkeleton.tsx']);
   });
 
+  it('can read names, tasks and note text without constructing the editor’s validation schemas', () => {
+    expect(packages.has('zod')).toBe(false);
+    expect(files).not.toContain('src/shared/live/messages.ts');
+    const { packages: editor } = atLaunch('src/renderer/src/editor-entry.ts');
+    expect(editor.has('zod')).toBe(true);
+  });
+
+  it('draws a Showcase sketch without building a starter', () => {
+    expect(files).toContain('src/catalogue/showcase-pages.ts');
+    expect(files).not.toContain('src/catalogue/showcase.ts');
+  });
+
+  it('keeps track of the post in view without the tools for editing it', () => {
+    expect(files).not.toContain('src/renderer/src/lib/posts.ts');
+  });
+
+  it('leaves generating and checking a website to the editor', () => {
+    for (const file of [
+      'src/generator/index.ts',
+      'src/shared/first-steps.ts',
+      'src/generator/checks.ts',
+      'src/generator/resolve.ts',
+      'src/generator/prepare-loops.ts',
+      'src/renderer/src/lib/page-navigation.ts',
+      'src/renderer/src/components/RenameOffer.tsx'
+    ])
+      expect(files).not.toContain(file);
+    const editor = atLaunch('src/renderer/src/editor-entry.ts');
+    expect(editor.files).toContain('src/renderer/src/components/RenameOffer.tsx');
+    expect(editor.files).toContain('src/renderer/src/lib/page-navigation.ts');
+  });
+
+  it('keeps unsent drafts without loading the follow-up checks or resolving a chat target', () => {
+    expect(files).toContain('src/renderer/src/lib/chat-queue-state.ts');
+    for (const name of ['chatQueue', 'result', 'chatTarget']) expect(files).not.toContain(`src/renderer/src/lib/${name}.ts`);
+  });
+
+  it('checks icon names without loading the drawings for the editor', () => {
+    expect(files).not.toContain('src/shared/icons.ts');
+  });
+
   it('loads the settings panels together when the dialog is opened', () => {
     const { files: settings } = atLaunch('src/renderer/src/panels/SettingsModal.tsx');
     expect(settings.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([

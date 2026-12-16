@@ -62,7 +62,7 @@ import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { checkVideoValue } from '@shared/video';
 import { parseEmbedUrl } from '@shared/embed';
-import { visitorTextFor } from '@shared/visitor-text';
+import { visitorTextPiece } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
 import { shownComparePlans } from './compare-plans';
 
@@ -648,7 +648,7 @@ export function pageMarkdown(
       if (!at) return;
       if (at.address) addPlain(at.address);
       // In the page's words for it, as the map's link says it.
-      add(`[${inline(visitorTextFor(state.site, pageLanguage(state.site, page)).mapDirections)}](${mapDirectionsUrl(at)})`);
+      add(`[${inline(visitorTextPiece(state.site, pageLanguage(state.site, page), 'mapDirections'))}](${mapDirectionsUrl(at)})`);
     };
     // As the compact map shows them: the map's address and link, then its caption.
     if (which === 'block.map') return void (readMap(props) && (place(), addPlain(props.caption)));

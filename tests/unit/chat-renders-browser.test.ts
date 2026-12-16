@@ -32,6 +32,16 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
+  `import { useCanvasBranch } from ${src('renderer/src/panels/CanvasBranchStatus')};`,
+  `import { FormRoutingHost } from ${src('renderer/src/components/FormRoutingHost')};`,
+  "import { Profiler } from 'react';",
+  `window.mountHosts = () => {
+    window.draws = { branch: 0, routing: 0 };
+    const host = (id, child) => h(Profiler, {id,onRender:()=>window.draws[id]++}, h(child));
+    function Branch(){return h('strong',{id:'selected-branch'},useCanvasBranch()?.title)}
+    const root=createRoot(document.body.appendChild(document.createElement('aside')));
+    flushSync(()=>root.render(h('div',{},host('branch',Branch),host('routing',FormRoutingHost))));
+  };`,
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { applyAiEvent, getConfirm, pendingConfirms, stopAiRun, useStore } from ${src('renderer/src/store')};`,
   `import { trackApply } from ${src('renderer/src/lib/pending')};`,
@@ -273,6 +283,14 @@ async function bundle(): Promise<string> {
       {
         name: 'chat-renders',
         enforce: 'pre',
+        // Count the real composer separately from the log, without adding a counter to every edit in the app.
+        transform(code, id) {
+          if (!id.replaceAll('\\', '/').endsWith('/panels/chat/Composer.tsx')) return null;
+          return code.replace(
+            /(export function Composer\([\s\S]*?\) \{)/,
+            '$1\nglobalThis.composerRenders = (globalThis.composerRenders ?? 0) + 1;'
+          );
+        },
         resolveId: (id, importer) =>
           id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
@@ -351,6 +369,67 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await live()).toContain('Here is what I found.'.slice(0, at));
       expect((await renders()) - before).toBe(i + 1);
     }
+  });
+
+  it('updates the branch name and routing prompt on changes to them, without redrawing them for every word', async () => {
+    await page.evaluate(`so.patch({snapshot:{...so.state('snapshot'),designOwner:'c_r'}});
+      so.show({...so.conv(),title:'First',lineage:{parentId:'first',rootId:'first',parentTitle:'Parent'}});
+      window.mountHosts()`);
+    const title = page.locator('#selected-branch');
+    expect(await title.textContent()).toBe('First');
+    const draws = () => page.evaluate<{ branch: number; routing: number }>('window.draws');
+    const before = await draws();
+    expect(before.branch).toBeGreaterThan(0);
+    expect(before.routing).toBeGreaterThan(0);
+    await page.evaluate("so.stream('One'); so.stream(' two',3)");
+    expect(await live()).toContain('One two');
+    expect(await draws()).toEqual(before);
+    await page.evaluate("so.show({...so.conv(),title:'Second'})");
+    expect(await title.textContent()).toBe('Second');
+    await page.evaluate("so.patch({runStatus:'awaiting-input'})");
+    expect((await draws()).routing).toBeGreaterThan(before.routing);
+  });
+
+  it('updates each piece immediately without drawing the empty composer again', async () => {
+    await page.evaluate("so.stream('One')");
+    expect(await live()).toContain('One');
+    const controls = () => page.evaluate<number>('window.composerRenders');
+    const before = await controls();
+    expect(before).toBeGreaterThan(0);
+    const previous = await renders();
+    await page.evaluate("so.stream(' two',3)");
+    expect(await live()).toContain('One two');
+    expect(await renders()).toBe(previous + 1);
+    await page.evaluate("so.stream(' three',7)");
+    expect(await live()).toContain('One two three');
+    expect(await renders()).toBe(previous + 2);
+    expect(await controls()).toBe(before);
+    await page.evaluate('so.done()');
+    expect(await controls()).toBeGreaterThan(before);
+    expect(await live()).toContain('One two three');
+  });
+
+  it('uses the latest words with a draft and takes a replacement even when it starts over at the same length', async () => {
+    await page.evaluate("so.stream('One')");
+    await page.evaluate("so.stream(' two',3)");
+    const controls = () => page.evaluate<number>('window.composerRenders');
+    const before = await controls();
+    await page.evaluate("so.stream('A reply')");
+    expect(await live()).toContain('A reply');
+    expect(await controls()).toBeGreaterThan(before);
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.fill('Can you explain?');
+    const typing = await controls();
+    await page.evaluate("so.stream(' follows',7)");
+    expect(await live()).toContain('A reply follows');
+    expect(await controls()).toBeGreaterThan(typing);
+    expect(await box.inputValue()).toBe('Can you explain?');
+    await box.fill('');
+    const empty = await controls();
+    await page.evaluate("so.stream(' here',15)");
+    expect(await live()).toContain('A reply follows here');
+    expect(await controls()).toBe(empty);
+    expect(await page.evaluate("so.conv().messages.find(m=>m.id==='m_live').text")).toBe('A reply follows here');
   });
 
   it('renders and reads only the blocks of a streaming reply still coming in (#4306)', async () => {

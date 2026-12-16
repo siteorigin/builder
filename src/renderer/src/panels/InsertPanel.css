@@ -1342,6 +1342,10 @@
     transform-origin: 0 0;
     pointer-events: none;
   }
+  /* Keep the paint underneath away from the antialiased corners of the sketch. */
+  .insert-live[data-preview-state='loading'] iframe {
+    clip-path: inset(0 8%);
+  }
   .insert-live.cropped::after {
     content: '';
     position: absolute;
@@ -1354,6 +1358,9 @@
   }
   .insert-live-wait {
     position: absolute;
+    /* Cover the iframe instead of hiding it. Chromium can throttle the animation
+       frames its layout check needs while it is waiting to be shown. */
+    background: var(--panel-2);
     inset: 0;
   }
   .insert-live-wait > .sketch {

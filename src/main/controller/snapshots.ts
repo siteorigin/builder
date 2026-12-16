@@ -27,7 +27,7 @@ import {
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
 import { guestEditProblem, guestStepProblem, reroutedForm } from '@engine/guest-edits';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { narrower, type GuestRole } from '@shared/live/limits';
 import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
 import type { LiveHistoryStep } from '@shared/live/capabilities';
@@ -419,6 +419,9 @@ export class SnapshotFeed {
   /** The editor's copy of the project is gone (its window closed, the project closed): the next one sent is whole. */
   forgetEditorCopy() {
     this.feed.reset();
+    this.feedTo = null;
+    // A late version match would send another snapshot and start Project health again with nobody to read it.
+    this.versionMatch.forget();
     this.forgetAdvice();
     this.dropHold();
     this.dropSchedule();

@@ -11,7 +11,7 @@ import { defFile } from '@shared/component-paths';
 import { derived } from '@generator/cache';
 import * as fonts from '@catalogue/fonts';
 import { GenerationCache } from '@generator/cache';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { usedIcons } from '@generator/runtime-files';
 import * as seoMetadata from '@generator/seo-metadata';
@@ -486,6 +486,22 @@ describe('incremental generation (#183)', () => {
     });
   }
 
+  it('tracks whole fields on a leaf view for each file that reads them', () => {
+    const first = frozen(createStarterState('business', 'Leaf fields', false));
+    const site = { ...first.site, baseUrl: 'https://example.org/' };
+    const cache = new GenerationCache();
+    const read = (state: ProjectState) => {
+      const run = cache.run(state, false);
+      // A different file has already looked through all the fields of the same view.
+      run.file('all', (s) => Object.keys(s.site).join(','));
+      const content = run.file('address', (s) => Object.getOwnPropertyDescriptor(s.site, 'baseUrl')?.value ?? '');
+      run.finish();
+      return content;
+    };
+    expect(read(first)).toBe(first.site.baseUrl ?? '');
+    expect(read(frozen({ ...first, site }))).toBe(site.baseUrl);
+  });
+
   it('follows every way a generator can ask about a key', () => {
     const { s } = multiPageSite();
     const unset = structuredClone(s);
@@ -543,6 +559,33 @@ describe('incremental generation (#183)', () => {
     expect(once(['a', 'b'])).toEqual(['a', 'b']);
     expect(once(['a'])).toEqual([]);
     expect(once(['a', 'b'])).toEqual(['b']);
+  });
+
+  it('prunes obsolete reads when the same output starts following another page, keeping both variants live', () => {
+    const { s: site, home, about } = multiPageSite();
+    const cache = new GenerationCache();
+    const title = (s: ProjectState, id: string) => derived(s, 'title:' + id, (t) => t.pages[id].title);
+    const current = (s: ProjectState) => derived(s, 'current', (t) => title(t, t.site.homePageId));
+    const run = (s: ProjectState, dev = false) => {
+      const r = cache.run(s, dev);
+      const value = dev ? r.file('title#dev', (t) => title(t, home)) : r.file('title#clean', current);
+      r.finish();
+      return value;
+    };
+    const first = frozen({ ...site, pages: { ...site.pages, [about]: { ...site.pages[about], title: site.pages[home].title } } });
+    const second = frozen({ ...first, site: { ...first.site, homePageId: about } });
+    expect(run(first)).toBe(first.pages[home].title);
+    expect(run(first, true)).toBe(first.pages[home].title);
+    expect(run(second)).toBe(first.pages[home].title);
+    expect(cache.made).toEqual([]);
+    expect(cache.derivedFor(first, 'title:' + home)).toBe(first.pages[home].title);
+    // Dropping the dev file releases the last read of the old page. Clean follows the new page now.
+    cache.run(second, true).finish();
+    expect(cache.derivedFor(first, 'title:' + home)).toBeUndefined();
+    expect(cache.derivedFor(second, 'title:' + about)).toBe(first.pages[home].title);
+    const last = frozen({ ...second, pages: { ...second.pages, [about]: { ...second.pages[about], title: 'New title' } } });
+    expect(run(last)).toBe('New title');
+    expect(run(last, true)).toBe(first.pages[home].title);
   });
 
   it('gives back a derived value a run worked out for that very state, and for no other (#964)', () => {

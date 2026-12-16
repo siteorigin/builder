@@ -100,6 +100,42 @@ describe('reading the outline and its element off a drawn frame', () => {
     expect(b - a).toBeGreaterThan(0.25);
   });
 
+  it('requires both halves of the selection colour and their neighbours on a scaled page', () => {
+    // Chromium at 1x with the page fitted to the editor. These are four consecutive pixels
+    // down the same column on two frames, with the white inside and the ink outside.
+    const drawn = (rows: Rgb[]) =>
+      outlineBottoms(
+        frame(20, 100, (put) => rows.forEach((p, i) => put(0, 20, 46 + i, p))),
+        5,
+        0,
+        100,
+        1
+      );
+    const moving: Rgb[] = [
+      [182, 206, 234],
+      [62, 126, 199],
+      [26, 83, 149],
+      [85, 104, 129]
+    ];
+    const fitted: Rgb[] = [
+      [197, 216, 238],
+      [73, 134, 206],
+      [23, 84, 155],
+      [70, 93, 123]
+    ];
+    for (const rows of [moving, fitted]) {
+      const [light, upper, lower, dark] = rows;
+      expect(drawn(rows)).toEqual([50]);
+      expect(drawn([dark, lower, upper, light])).toEqual([]);
+      expect(drawn([light, lower, upper, dark])).toEqual([]);
+      expect(drawn([light, upper, PAGE, dark])).toEqual([]);
+      expect(drawn([light, PAGE, lower, dark])).toEqual([]);
+      expect(drawn([dark, upper, lower, dark])).toEqual([]);
+      expect(drawn([light, upper, lower, light])).toEqual([]);
+      expect(drawn([light, HOVER, HOVER, dark])).toEqual([]);
+    }
+  });
+
   it('reads blended keylines at two device pixels a CSS pixel', () => {
     // Each keyline twice as tall, the edge between device pixels.
     const img = frame(20, 200, (put) => {

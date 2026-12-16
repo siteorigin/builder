@@ -13,7 +13,7 @@ import type { WebCopyPlan } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { sha } from './fsutil';
 import { cleanPhoto, type PhotoCredits, type PhotoMetadata } from './photo-metadata';
-import { stampOf, statTrusted } from './stable-read';
+import { sameStamp, stampOf, statTrusted } from './stable-read';
 import { countMediaRead } from '../perf';
 
 /** The largest library file read for its metadata: well past the importer's 25 MB limit. */
@@ -86,9 +86,9 @@ export async function readLibraryFile(
       // Every byte read counts, a read that is thrown away included.
       counted(got);
     }
-    if (got !== size || stampOf(await handle.stat({ bigint: true })) !== stampOf(st)) return 'changed';
+    if (got !== size || !sameStamp(await handle.stat({ bigint: true }), st)) return 'changed';
     const there = await fs.lstat(path, { bigint: true }).catch(() => null);
-    if (!there || stampOf(there) !== stampOf(looked)) return 'changed';
+    if (!there || !sameStamp(there, looked)) return 'changed';
     return bytes.subarray(0, size);
   } catch {
     return null;
@@ -216,7 +216,7 @@ export class LibraryImageReader {
           this.remember(
             path,
             f,
-            statTrusted(looked, started, this.settleMs()) && stamp === stampOf(looked) && !!there && stampOf(there) === stampOf(looked)
+            statTrusted(looked, started, this.settleMs()) && stamp === stampOf(looked) && !!there && sameStamp(there, looked)
               ? stampOf(looked)
               : null
           );

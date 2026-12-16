@@ -22,10 +22,9 @@ import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
 import { PURPOSE_NAMES, asksConsent, integrationPurpose, runsAdvertising, setsCookies, usableIntegrations } from '@shared/integrations';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
-import { SOURCE_ADAPTERS, sourceReadSecretNames } from '@shared/sources';
+import { SOURCE_ADAPTERS, secretEnvName, sourceReadSecretNames } from '@shared/sources';
 import { checkCollectionComments, commentAdapter, commentOwnOrigins } from '@shared/comments';
 import { hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
-import { secretEnvName } from './sources/standalone';
 
 /** The heading of the section, which `isGeneratedReadme` reads to take it off before it compares the rest. */
 export const HANDOVER_HEADING = '## Handover: services and accounts';

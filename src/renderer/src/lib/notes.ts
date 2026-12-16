@@ -1,5 +1,6 @@
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
-import { notesChecklist, type LiveNote, type LiveNoteResult, type NoteDraft } from '@shared/live/notes';
+import { notesChecklist } from '@shared/live/note-text';
+import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, confirmDialog, getState, setState, setViewport, showLayer, toast, type State } from '../store';
 import { VIEWPORT_LIMITS } from './layout';

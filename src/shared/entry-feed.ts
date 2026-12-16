@@ -297,10 +297,16 @@ export function termsNamed(collection: Collection, taxonomy: string, wanted: str
   return [...found];
 }
 
+// The IDs as stored. A missing or malformed grouping assigns nothing. Only a matching string
+// can select an archive, even when a hand edit has put values of another kind in this array.
+export function entryTermIds(entry: EntryDoc, taxonomy: string): readonly string[] {
+  const ids = own(entry.terms, taxonomy);
+  return Array.isArray(ids) ? ids : [];
+}
+
 /** Whether an entry has the term `termId` of `taxonomy`. */
 export function hasTerm(entry: EntryDoc, taxonomy: string, termId: string): boolean {
-  const ids = own(entry.terms, taxonomy);
-  return Array.isArray(ids) && ids.includes(termId);
+  return entryTermIds(entry, taxonomy).includes(termId);
 }
 
 /** Newest first by publication date; entries of the same day by title, as the editor lists them (`compareSameDayEntries`). */

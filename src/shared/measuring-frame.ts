@@ -7,13 +7,6 @@ import type { PaletteScheme } from '@shared/color-scheme';
 export const MEASURE_AT_ONCE = 3;
 
 /**
- * Where a measuring frame sits in the hidden window that holds it (main/layout-inspection-page,
- * main/component-inspection-page): in the window, transparent and behind its page, rather than outside it or
- * `visibility: hidden`. Chromium does not render a frame of another origin that is either (the
- * preview is one), so it gets no animation frames, resize or intersection callbacks: the page would be measured unlike
- * the preview shows it, after waiting out its deadline for frames that never come (#976).
- */
-/**
  * How a measuring frame's name (its bridge's session) starts. The frame keeps its name through a reload, so its page's
  * bridge knows from its first moment that it does not speak for the canvas (see `measuring` in runtime/bridge/state.js).
  */
@@ -27,6 +20,10 @@ export const MEASURING_SESSION_PREFIX = 'so-measure-';
 export const BOARD_SESSION_PREFIX = `${MEASURING_SESSION_PREFIX}board-`;
 
 /**
+ * The inspection window never shows or takes focus. Let the preview fill its viewport there,
+ * with no transparency or obstruction. Chromium can otherwise draw a cross-origin frame just
+ * once a second (or never if outside the window, #976), delaying every layout measurement.
+ *
  * `scheme`: on a site with a dark palette, the palette the page shows. The frame's own color scheme is what the page's
  * prefers-color-scheme reads, as on the canvas (PageFrames.tsx), whatever this computer's setting.
  */
@@ -38,8 +35,6 @@ export function measuringFrameStyle(width: number, scheme?: PaletteScheme): Reco
     width: `${width}px`,
     height: '900px',
     border: '0',
-    opacity: '0',
-    zIndex: '-1',
     pointerEvents: 'none',
     ...(scheme ? { colorScheme: scheme } : {})
   };

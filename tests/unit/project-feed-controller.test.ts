@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectFeedReader, type ProjectChange } from '@shared/project-feed';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));

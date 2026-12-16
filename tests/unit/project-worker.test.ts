@@ -13,7 +13,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { applyOperations } from '@pipeline/apply';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { applyState, diffState, ProjectFeed, ProjectFeedReader } from '@shared/project-feed';
 import {
   createProjectWorkerBridge,

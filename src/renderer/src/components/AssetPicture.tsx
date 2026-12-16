@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ImageIcon } from 'lucide-react';
 import type { AssetRecord } from '@shared/types';
 import { AssetImage } from './AssetImage';
@@ -8,6 +8,12 @@ import { AssetImage } from './AssetImage';
 export function fitFor(a: AssetRecord): { contain: boolean; alpha: boolean } {
   const ratio = a.width && a.height ? a.width / a.height : 1;
   return { contain: a.mime === 'image/svg+xml' || ratio > 1.8 || ratio < 0.56, alpha: /svg|png|webp|gif|avif/.test(a.mime) };
+}
+
+// Loading a tile only changes the background behind its pixels. No other part of the picture
+// needs to render again. The image's key below resets this class whenever the file changes.
+function showChecker(e: SyntheticEvent<HTMLImageElement>) {
+  e.currentTarget.classList.add('alpha');
 }
 
 /**
@@ -30,24 +36,25 @@ export function Picture({
   original?: boolean;
   fallback?: ReactNode;
 }) {
-  const [load, setLoad] = useState<'wait' | 'ok' | 'error'>('wait');
-  useEffect(() => setLoad('wait'), [a.file, devUrl]);
-  if (!devUrl || load === 'error') return fallback ?? <ImageIcon className="asset-noimg" aria-hidden="true" />;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [a.file, devUrl]);
+  if (!devUrl || failed) return fallback ?? <ImageIcon className="asset-noimg" aria-hidden="true" />;
+  const { contain, alpha } = fitFor(a);
   // Browsed at the size it is shown: a tile loads a small copy, a framed preview (`maxHeight` is the tallest it
   // gets) a larger one. `original` is for looking closely. The original file is kept either way.
   return (
     <AssetImage
+      key={`${devUrl}\n${a.file}\n${a.mime}`}
       asset={a}
       devUrl={devUrl}
-      cover={lazy && !fitFor(a).contain}
+      cover={lazy && !contain}
       original={original}
       maxHeight={maxHeight}
-      className={fitFor(a).alpha && load === 'ok' ? 'alpha' : undefined}
       alt=""
       loading={lazy ? 'lazy' : undefined}
       draggable={false}
-      onLoad={() => setLoad('ok')}
-      onError={() => setLoad('error')}
+      onLoad={alpha ? showChecker : undefined}
+      onError={() => setFailed(true)}
     />
   );
 }

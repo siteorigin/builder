@@ -2,6 +2,7 @@
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
 import { workingClickAction } from '@shared/button-actions';
+import { braceEnd, tagAttrs, type TagAttr } from '@shared/component-tag';
 import { withEnclosingParts } from '@shared/code-part-nesting';
 import { responsiveScopesAt } from '@shared/responsive-scopes';
 import { hasConditionalDefaults, placementDefault, propRuleState, UNKNOWN } from '@shared/prop-rules';
@@ -619,10 +620,13 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
   const gatesIn = new Map<string, ReturnType<typeof optionalTabGates>>();
   const gatesOf = (def: ComponentDefinition) =>
     gatesIn.get(def.id) ?? gatesIn.set(def.id, optionalTabGates(state, def, keptMemo)).get(def.id)!;
-  const walk = (frame: Frame, id: string, path: Set<string>) => {
+  // The walk is synchronous. Keep just the current chain, so a deeply nested page does not
+  // copy all of its ancestors for each child. Siblings and repeated rows can visit a node anew.
+  const active = new Set<string>();
+  const walk = (frame: Frame, id: string) => {
     const n = frame.tree.nodes[id];
     const key = `${frame.n}:${id}`;
-    if (!n || path.has(key)) return;
+    if (!n || active.has(key)) return;
     const kept = !!frame.kept?.has(id);
     // A page's own nodes always render, but for what a row of one of its lists decides (Visit.loops).
     const shows =
@@ -638,7 +642,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (!shows && !frame.scope.keptHidden) frame = { ...frame, scope: { ...frame.scope, keptHidden: true } };
     if (frame.def && !frame.scope.unrowed && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
-    const inner = new Set(path).add(key);
+    active.add(key);
     const reportId = frame.reportId ?? n.id;
     const page = !frame.def;
     if (page) visit.enter?.(n);
@@ -658,7 +662,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         if (n.rich && visit.id) for (const id of headingIds(evaluate(n.text, frame.scope))) visit.id(id, reportId);
         break;
       case 'element':
-        for (const c of n.children) walk(frame, c, inner);
+        for (const c of n.children) walk(frame, c);
         break;
       case 'repeat': {
         if (!frame.def) {
@@ -667,13 +671,12 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           const rows = visit.loops?.get(n.id);
           const repeats = (frame.scope.repeats ?? 0) + 1;
           if (!rows && visit.loopsOnce)
-            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats, unrowed: true } }, c, inner);
+            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats, unrowed: true } }, c);
           for (const item of rows?.rows ?? [])
             for (const c of n.children)
               walk(
                 { ...frame, origin: undefined, scope: { ...frame.scope, item, fields: rows!.schema.fields, repeats, computed: true } },
-                c,
-                inner
+                c
               );
           break;
         }
@@ -691,7 +694,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           const listName = isBinding(n.list) && '$prop' in n.list ? n.list.$prop : undefined;
           const computed = (schema?.type === 'list' && !!schema.feed) || (!!listName && !!frame.scope.fedLists?.has(listName)) || undefined;
           for (const c of n.children)
-            walk({ ...frame, scope: { ...frame.scope, item, fields, list, repeats, occurrence, path, computed } }, c, inner);
+            walk({ ...frame, scope: { ...frame.scope, item, fields, list, repeats, occurrence, path, computed } }, c);
         }
         break;
       }
@@ -699,7 +702,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const from = frame.slots;
         // Left empty by the placement, the slot shows the design's own fallback for it, as part of the design.
         if (suppliesNothing(from, n.slot)) {
-          for (const c of slotFallback(n)) walk(frame, c, inner);
+          for (const c of slotFallback(n)) walk(frame, c);
           break;
         }
         if (!from) break;
@@ -740,7 +743,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             ...(codeSlot ? { codeSlot } : {})
           }
         };
-        for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c, inner);
+        for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c);
         break;
       }
       case 'instance': {
@@ -811,7 +814,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
             n: ++frames,
             defs: new Set(frame.defs).add(def.id)
           };
-          for (const r of def.tree.rootIds) walk(child, r, inner);
+          for (const r of def.tree.rootIds) walk(child, r);
         } else {
           visit.code?.(
             def,
@@ -845,7 +848,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
                 }
               : frame;
           for (const slot of Object.keys(n.slots ?? {}))
-            for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c, inner);
+            for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c);
         }
         break;
       }
@@ -858,9 +861,10 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     if (ownId && n.kind !== 'instance' && n.kind !== 'repeat' && n.kind !== 'slot') visit.id?.(ownId, reportId);
     visit.done?.(n, frame.scope, reportId);
     if (page) visit.leave?.(n);
+    active.delete(key);
   };
   const top: Frame = { tree, scope: { props: {} }, n: 0, defs: new Set() };
-  for (const r of visit.roots ?? tree.rootIds) walk(top, r, new Set());
+  for (const r of visit.roots ?? tree.rootIds) walk(top, r);
 }
 
 /** A question and its answer, as an FAQ on a page shows them. */
@@ -3995,99 +3999,6 @@ export function codePartItemFields(def: ComponentDefinition, partId: string): st
   return shows ? out : [];
 }
 
-/**
- * Whether a code component's part is a link of its own: a component tag that is the part takes a `link`, whatever it
- * is (`<SoLink link={item.link} card="div">` around a card's picture), or may through a spread. A click inside it
- * reaches it as a step of its own (see layoutPart).
- */
-export function codePartIsLink(def: ComponentDefinition, partId: string): boolean {
-  if (def.kind !== 'code' || !def.source || partId === 'root' || !Object.hasOwn(def.parts, partId)) return false;
-  return codePartTags(def.source, partId).some((tag) => {
-    const name = /^<[A-Z][\w$]*/.exec(tag);
-    if (!name) return false;
-    // Attributes that can't be told (a spread) may pass one.
-    const read = tagAttrs(tag, name[0].length);
-    return !read || read.attrs.has('link');
-  });
-}
-
-/** The end of a `{...}` expression that opens at `from` (just past its end), past nested braces, strings and comments; -1 if it never closes. */
-export function braceEnd(s: string, from: number): number {
-  let depth = 0;
-  for (let i = from; i < s.length; i++) {
-    const c = s[i];
-    if (c === '"' || c === "'" || c === '`') {
-      for (i++; i < s.length && s[i] !== c; i++) if (s[i] === '\\') i++;
-    } else if (c === '/' && (s[i + 1] === '*' || s[i + 1] === '/')) {
-      const end = s[i + 1] === '*' ? s.indexOf('*/', i + 2) + 1 : s.indexOf('\n', i);
-      if (end <= 0) return -1;
-      i = end;
-    } else if (c === '{') depth++;
-    else if (c === '}' && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-
-/** An attribute of a markup tag: a bare one, a plain string (`text`), or an expression (`expr`, a string with one in it too). */
-export type TagAttr = { bare: true } | { text: string } | { expr: string };
-
-/**
- * A tag's attributes, from just past its name, by name, with where the tag ends and whether it closes itself; null for
- * a spread, an attribute named twice, or a tag that never ends.
- */
-export function tagAttrs(s: string, from: number): { attrs: Map<string, TagAttr>; end: number; selfClosing: boolean } | null {
-  const attrs = new Map<string, TagAttr>();
-  const set = (name: string, value: TagAttr) => !attrs.has(name) && !!attrs.set(name, value);
-  let i = from;
-  for (;;) {
-    while (/\s/.test(s[i] ?? '')) i++;
-    if (i >= s.length) return null;
-    if (s[i] === '>') return { attrs, end: i + 1, selfClosing: false };
-    if (s.startsWith('/>', i)) return { attrs, end: i + 2, selfClosing: true };
-    if (s[i] === '{') {
-      const end = braceEnd(s, i);
-      if (end < 0) return null;
-      const inner = s.slice(i + 1, end - 1).trim();
-      // `{...rest}` can carry any attribute; `{image}` is `image={image}`.
-      if (!/^[A-Za-z_$][\w$]*$/.test(inner) || !set(inner, { expr: inner })) return null;
-      i = end;
-      continue;
-    }
-    const name = s.slice(i).match(/^[^\s=/>{"']+/)?.[0];
-    if (!name) return null;
-    i += name.length;
-    while (/\s/.test(s[i] ?? '')) i++;
-    if (s[i] !== '=') {
-      if (!set(name, { bare: true })) return null;
-      continue;
-    }
-    i++;
-    while (/\s/.test(s[i] ?? '')) i++;
-    const q = s[i];
-    if (q === '{') {
-      const end = braceEnd(s, i);
-      if (end < 0 || !set(name, { expr: s.slice(i + 1, end - 1) })) return null;
-      i = end;
-      continue;
-    }
-    // A quoted string (its expressions skipped whole, so a `>` or quote inside one ends nothing), or an unquoted one.
-    const start = q === '"' || q === "'" ? i + 1 : i;
-    let j = start;
-    let dynamic = false;
-    while (j < s.length && (start > i ? s[j] !== q : !/[\s>]/.test(s[j]) && !s.startsWith('/>', j))) {
-      if (s[j] === '{') {
-        dynamic = true;
-        j = braceEnd(s, j);
-        if (j < 0) return null;
-      } else j++;
-    }
-    if (j >= s.length) return null;
-    const text = s.slice(start, j);
-    if (!set(name, dynamic ? { expr: `\`${text}\`` } : { text })) return null;
-    i = start > i ? j + 1 : j;
-  }
-}
-
 /** A `sizes` the head's preload writes as it is: widths and media conditions, nothing a page escapes or reads otherwise. */
 const SIZES_TEXT = /^(?=.*\S)[\w\s().,:%+-]+$/;
 
@@ -6576,6 +6487,7 @@ export function planSectionPick(
  */
 export function entryArticle(state: ProjectState, collection: Collection, entry: EntryDoc, opts: { body?: boolean } = {}): NodeTree {
   const tree = materializeTemplate(state, collection, entry, entryNeighbours(state, collection.settings.id, entry.id), {
+    readOnly: true,
     body: opts.body === true
   });
   entryTrees.set(tree, { collectionId: collection.settings.id, entryId: entry.id });

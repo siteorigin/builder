@@ -2,38 +2,38 @@
   "schemaVersion": 1,
   "rows": {
     "renderer.script": {
-      "raw": 3345735,
-      "gzip": 1007896,
+      "raw": 2644878,
+      "gzip": 801748,
       "files": []
     },
     "renderer.style": {
-      "raw": 229559,
-      "gzip": 41329,
+      "raw": 251949,
+      "gzip": 44919,
       "files": []
     },
     "renderer.later": {
-      "raw": 10849978,
-      "gzip": 3151923,
+      "raw": 13600950,
+      "gzip": 3960211,
       "files": []
     },
     "main": {
-      "raw": 8424056,
-      "gzip": 2574000,
+      "raw": 8920214,
+      "gzip": 2732524,
       "files": []
     },
     "preload": {
-      "raw": 59239,
-      "gzip": 15184,
+      "raw": 63566,
+      "gzip": 16409,
       "files": []
     },
     "worker.code-intel-worker": {
-      "raw": 14423,
-      "gzip": 6248,
+      "raw": 14422,
+      "gzip": 6246,
       "files": []
     },
     "worker.compile-worker": {
       "raw": 2824,
-      "gzip": 1692,
+      "gzip": 1691,
       "files": []
     },
     "worker.dictation-worker": {
@@ -42,33 +42,33 @@
       "files": []
     },
     "worker.git-worker": {
-      "raw": 174921,
-      "gzip": 59168,
+      "raw": 182506,
+      "gzip": 61373,
       "files": []
     },
     "worker.media-worker": {
-      "raw": 139165,
-      "gzip": 50657,
+      "raw": 140664,
+      "gzip": 51198,
       "files": []
     },
     "worker.posts-import-worker": {
-      "raw": 4892109,
-      "gzip": 1506607,
+      "raw": 5338393,
+      "gzip": 1649131,
       "files": []
     },
     "worker.runtime-worker": {
-      "raw": 589608,
-      "gzip": 172706,
+      "raw": 662204,
+      "gzip": 197546,
       "files": []
     },
     "worker.source-sync-worker": {
-      "raw": 382327,
-      "gzip": 129186,
+      "raw": 906103,
+      "gzip": 272440,
       "files": []
     },
     "worker.thread-worker": {
-      "raw": 3813,
-      "gzip": 1831,
+      "raw": 3911,
+      "gzip": 1850,
       "files": []
     },
     "worker.tools-worker": {

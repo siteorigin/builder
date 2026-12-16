@@ -15,7 +15,8 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { AUTHORS_FILE, authorsDocProblem, isAuthorOp, newAuthorId } = await import('@shared/authors');
+const { authorsDocProblem } = await import('@shared/author-schemas');
+const { AUTHORS_FILE, isAuthorOp, newAuthorId } = await import('@shared/authors');
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');

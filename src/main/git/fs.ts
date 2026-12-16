@@ -19,6 +19,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import type { PromiseFsClient } from 'isomorphic-git';
@@ -104,13 +105,29 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
     if (BigInt(Date.now()) * 1_000_000n - before > 2_000_000_000n) flushed.set(dir, before); // a coarse clock's same tick
     return true;
   };
-  /**
-   * Staged objects' flushes, still going: an object's bytes are flushed while the next is read and compressed, a few at
-   * a time, since each takes a few milliseconds of the disk's time and very little of the worker's.
-   */
-  const syncing = new Set<Promise<void>>();
-  /** The first such flush that failed since the last flush or discard: nothing more is staged once one has. */
+  // Stage a handful before issuing their syncs together. Each file keeps its own handle and must be flushed
+  // before any name is published. Even on failure, all the handles are closed before cleanup.
+  const waiting: FileHandle[] = [];
+  // Even if the Git library catches a failed stage, that write must never publish its objects.
   let syncFailed: { error: unknown } | null = null;
+  async function syncObjects() {
+    if (syncFailed) throw syncFailed.error;
+    if (!waiting.length) return;
+    const results = await Promise.allSettled(
+      waiting.splice(0).map(async (file) => {
+        try {
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+      })
+    );
+    for (const r of results)
+      if (r.status === 'rejected') {
+        syncFailed = { error: r.reason };
+        throw r.reason;
+      }
+  }
 
   async function stage(path: string, chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>) {
     inside(path);
@@ -141,28 +158,9 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
       throw e;
     }
     pending.set(path, tmp);
-    const entry: Promise<void> = handle
-      .sync()
-      // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
-      .finally(() => handle.close())
-      .then(
-        () => void syncing.delete(entry),
-        (error) => {
-          syncing.delete(entry);
-          syncFailed ??= { error };
-        }
-      );
-    syncing.add(entry);
-    while (syncing.size >= FLUSHES_AT_ONCE) await Promise.race(syncing);
+    waiting.push(handle);
+    if (waiting.length >= FLUSHES_AT_ONCE) await syncObjects();
   }
-
-  /** Wait for every staged object's flush to settle; the first that failed is thrown. */
-  const synced = async () => {
-    await Promise.all(syncing);
-    const failed = syncFailed;
-    syncFailed = null;
-    if (failed) throw failed.error;
-  };
 
   async function flush() {
     const batch = [...pending];
@@ -171,7 +169,11 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
     reused.clear();
     let named = 0;
     try {
-      await synced();
+      try {
+        await syncObjects();
+      } finally {
+        syncFailed = null;
+      }
       const relied = [...reliedOn];
       for (const [path, tmp] of batch) {
         if (fault) await fault('object-written', path);
@@ -217,7 +219,8 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
     const batch = [...pending.values()];
     pending.clear();
     reused.clear();
-    await synced().catch(() => undefined);
+    syncFailed = null;
+    await Promise.allSettled(waiting.splice(0).map((file) => file.close()));
     await Promise.all(batch.map((tmp) => fs.rm(tmp, { force: true }).catch(() => undefined)));
   }
 

@@ -5,7 +5,7 @@
  * headings, a list, a quote and a picture), written with the curly quotes and dashes WordPress stores, filed under a
  * category or two and a few tags, with its old address, two comments and the post meta an export carries; every
  * fourth has a featured picture, every 20th is a draft, and some link to other posts of the export. Beside them, the
- * attachments of the 10 pictures (small JPEGs in `uploads/`), a few pages and menu items, which the import leaves out.
+ * attachments of the 10 pictures (small JPEGs in `uploads/`), a few pages, and menu items without a menu to import.
  * Made once per machine, keyed by this recipe and the encoder's version, under `.tmp/perf/wordpress/`.
  */
 import { createHash } from 'node:crypto';
@@ -19,7 +19,7 @@ export const WP_DRAFT_EVERY = 20;
 export const WP_DRAFTS = Math.floor(WP_POSTS / WP_DRAFT_EVERY);
 /** The pictures in its uploads folder, each shown in the text of every WP_PICTURES-th post. */
 export const WP_PICTURES = 10;
-/** Pages and menu items the export holds besides its posts: the import counts them and leaves them out. */
+/** The pages come in at their old addresses. The unattached menu items stay out. */
 export const WP_PAGES = 5;
 export const WP_MENU_ITEMS = 12;
 /** The old site's address. */
@@ -82,6 +82,10 @@ const slugOf = (s: string) =>
     .replace(/[^\w\s-]/g, '')
     .trim()
     .replace(/\s+/g, '-');
+
+/** The author archives have known addresses. The export gives no evidence for where tags and categories were served. */
+export const WP_AUTHORS = AUTHORS.map(([login]) => `/author/${login}/`);
+export const WP_UNVERIFIED = [...CATEGORIES.map((c) => `/category/${slugOf(c)}/`), ...TAGS.map((t) => `/tag/${slugOf(t)}/`)];
 
 /** What post `i` (from 1) is: its id, title, slug, date, old address, status, terms and the posts it links to. */
 export function wpPost(i: number) {

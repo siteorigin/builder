@@ -32,6 +32,8 @@ export class VersionMatch {
   private shown: { key: MatchKey; ids: string[] | null } | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
+  /** The current editor has asked for an answer, including while the previous editor’s pass winds down. */
+  private wanted = false;
   private files = 0;
   /** The documents' hashes, kept across passes for the open project: a pass hashes only what changed. */
   private hashes: { session: ProjectSession; map: Map<string, { text: string; hash: string }> } | null = null;
@@ -75,14 +77,16 @@ export class VersionMatch {
 
   /** The IDs of the versions `s` matches as it is now; undefined while that isn't known, and a pass is then asked for. */
   ids(s: ProjectSession): string[] | undefined {
+    this.wanted = true;
     const key = this.keyOf(s);
     if (this.shown && sameKey(this.shown.key, key)) return this.shown.ids ?? undefined;
     this.soon();
     return undefined;
   }
 
-  /** Let the open project go: nothing of it is kept, and a pass under way is dropped when it ends. */
+  /** The editor went away. Drop the documents and withdraw even a pass already under way. */
   forget() {
+    this.wanted = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.shown = null;
@@ -107,8 +111,8 @@ export class VersionMatch {
     const hashes = this.hashes.map;
     this.running = true;
     let ids: string[] | null;
-    // Wanted only while the site is still the one it is worked out for.
-    const stop = () => this.current() !== s || !sameKey(key, this.keyOf(s));
+    // Forgetting the editor drops the map, even when the same session stays open without a window.
+    const stop = () => this.hashes?.map !== hashes || this.current() !== s || !sameKey(key, this.keyOf(s));
     try {
       ids = await s.matchingVersions(hashes, stop);
     } catch {
@@ -116,10 +120,12 @@ export class VersionMatch {
     } finally {
       this.running = false;
     }
-    // Another project was opened meanwhile: its own pass, which this one held up, goes now.
-    if (this.current() !== s) return void (this.current() && this.soon());
-    // The site moved on meanwhile: worked out again for the site as it is now.
-    if (!sameKey(key, this.keyOf(s))) return this.soon();
+    if (!this.wanted) return;
+    // The site changed or a new editor asked for its own pass while this one was running.
+    if (stop()) {
+      if (this.current()) this.soon();
+      return;
+    }
     this.shown = { key, ids };
     if (ids) this.changed();
   }

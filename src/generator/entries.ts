@@ -16,7 +16,7 @@ import { toRichText } from '@shared/richtext';
 import { entryRoute } from '@shared/collections';
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import type { EntryNeighbours } from '@shared/entry-fields';
-import { prepareLoops } from './collection-loops';
+import { prepareLoops } from './prepare-loops';
 import { archiveLoopIds } from './collection-browse';
 import { hasMarkdownMirror } from './llms';
 import { entryMetadata } from './seo-metadata';
@@ -46,7 +46,10 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const file = entryFile(route);
   const here = { collectionId, entryId };
   const neighbours = entryNeighbours(state, collectionId, entryId);
-  const { tree, loops } = prepareLoops(state, materializeTemplate(state, collection, entry, neighbours), { state, entry: here });
+  const { tree, loops } = prepareLoops(state, materializeTemplate(state, collection, entry, neighbours, { readOnly: true }), {
+    state,
+    entry: here
+  });
   const ctx: EmitCtx = {
     state,
     file,

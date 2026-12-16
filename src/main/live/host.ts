@@ -110,7 +110,8 @@ import {
 } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
 import { editsElement, ElementLocks, HOST_EDITOR, type LockMoved } from './element-locks';
-import { holderName, LOCK_COMMAND_SCHEMA, type LockChanged, type LockHolder, type LockView } from '@shared/live/element-locks';
+import { holderName } from '@shared/live/lock-target';
+import { LOCK_COMMAND_SCHEMA, type LockChanged, type LockHolder, type LockView } from '@shared/live/element-locks';
 import { chunkJson, encodeWith, SnapshotWire } from './snapshot-wire';
 
 /**

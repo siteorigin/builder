@@ -40,7 +40,7 @@ import type { AssetSort } from '@shared/asset-order';
 import type { SerpView } from '../lib/serp-page';
 import type { ColumnGridSettings, SiteGrid } from '../lib/column-grid';
 import type { ChatDraftSettings, ChatDrafts, ChatImages, ChatScreenshots, ChatTextFiles } from '../lib/chatDrafts';
-import type { ChatQueue } from '../lib/chatQueue';
+import type { ChatQueue } from '../lib/chat-queue-state';
 import type { ChatModel } from '../lib/chatModel';
 import type { RevealedItem, TypedText } from '../lib/reveal';
 import type { AltReviewRecord } from '../lib/alt-review-saved';

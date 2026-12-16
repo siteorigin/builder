@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { inBatches, isPlainFile, projectInventory, type ExportHashes } from './export';
 import { eachAtMost } from './project/fsutil';
-import { hashFileAt, lookAt, readFileAt, stampOf, statTrusted } from './project/stable-read';
+import { hashFileAt, lookAt, readFileAt, sameStamp, stampOf, statTrusted } from './project/stable-read';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { CUSTOM_SOURCE_RE, isCanonicalPath } from './project/documents';
 
@@ -148,7 +148,7 @@ export async function takeInputs(
       typeof read !== 'string' &&
       read.hash === vercel.hash &&
       typeof after !== 'string' &&
-      stampOf(after) === stampOf(st)
+      sameStamp(after, st)
     )
       inputs[VERCEL_CONFIG_FILE] = { stamp: stampOf(st), hash: vercel.hash, trusted: statTrusted(st, started, opts.settleMs) };
   }

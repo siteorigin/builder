@@ -101,6 +101,7 @@ function stubSwitch(on: boolean, later?: DescriberRoute) {
     accepting: () => on,
     admitting: () => (on ? (later && asked++ > 0 ? later : ROUTE) : null),
     kick: () => undefined,
+    detach: () => undefined,
     admit: (s: unknown, _current: unknown, assets: Array<{ id: string }>, route: DescriberRoute | null) =>
       void admitted.push({ s, ids: assets.map((a) => a.id), route }),
     refresh: async () => undefined
@@ -184,6 +185,22 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     const sample = s.state.assets.assets[sampleId('kitchen')];
     expect(sample).toMatchObject({ kind: 'image', altSuggestion: kitchen.alt });
     expect(sample.altPending).toBeUndefined();
+  });
+
+  it('rechecks the open project when the model returns, and releases it once it closes', async () => {
+    const { c, s } = await openProject();
+    const choice: DescriberChoice = { ...ROUTE, ok: true, label: 'GPT-6 Luna', providerName: 'OpenAI', leaves: true };
+    const auto = createAutoAlt({ route: () => ROUTE, choose: async () => choice, describe: vi.fn() });
+    c.autoAlt = auto;
+    const current = vi.fn(() => c.session === s);
+    auto.kick(s, current);
+    current.mockClear();
+    await auto.refresh();
+    expect(current).toHaveBeenCalled();
+    await c.close();
+    current.mockClear();
+    await auto.refresh();
+    expect(current).not.toHaveBeenCalled();
   });
 
   it('describes an imported picture once it lands, in the background, and Undo of the import leaves nothing of it', async () => {

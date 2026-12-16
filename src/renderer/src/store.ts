@@ -159,6 +159,7 @@ export {
   trackedRun,
   detachedRun,
   applyAiEvent,
+  conversationForControls,
   showConversation,
   navigationMark,
   claimNavigation,

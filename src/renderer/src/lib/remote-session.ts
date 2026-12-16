@@ -48,7 +48,7 @@ import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pendi
 import { fieldKey } from '@shared/held';
 import { keptDraftsIn } from './kept-drafts';
 import { aiFeaturesOn } from './ai-features';
-import { postAt, type PostRef } from './posts';
+import { postAt, type PostRef } from './post-view';
 import type { RemoteApi } from './transport';
 import { viewAsRefusal, viewAsRole } from './view-as';
 

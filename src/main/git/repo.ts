@@ -17,13 +17,14 @@
  * disk has no hard links (a FAT drive), the lock is made the plain way, and one left behind stays until removed.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { promises as fs, type BigIntStats } from 'node:fs';
+import { createReadStream, promises as fs, type BigIntStats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import { constants as zlibConstants, createDeflate, deflateSync, inflateSync } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { constants as zlibConstants, createDeflate, createInflate, deflateSync, inflateSync } from 'node:zlib';
 import git from 'isomorphic-git';
 import { eachAtMost, ensureDir, RenameConflict, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
-import { openRegularFile, readAtMost } from '../regular-file';
+import { openRegularFile, readAtMost, readRegularBytesSync } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
 import {
   KEEP_NOTE,
@@ -128,6 +129,9 @@ const MAX_REF_LENGTH = 200;
  */
 const incompressible = (bytes: Uint8Array) =>
   bytes.byteLength >= SAMPLE_BYTES && deflateSync(bytes.subarray(0, SAMPLE_BYTES), { level: 1 }).byteLength > SAMPLE_BYTES * 0.97;
+
+/** Enough to work on a photo in pieces without a stream for each small document. */
+const OBJECT_CHUNK = 256 * 1024;
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const isMissing = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '');
@@ -404,9 +408,9 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const stampOf = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) =>
     `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   /** Whether the loose object there (`st`) is whole: known from an earlier look while it is unchanged, or read back now. */
-  const wholeAt = async (path: string, oid: Oid, st: Parameters<typeof stampOf>[0]): Promise<boolean> => {
+  const wholeAt = async (path: string, oid: Oid, st: Parameters<typeof stampOf>[0], contentBytes = 0): Promise<boolean> => {
     if (intact.get(oid) === stampOf(st)) return true;
-    if (!(await holds(path, oid))) return false;
+    if (!(await holds(path, oid, Math.max(st.size, contentBytes)))) return false;
     intact.set(oid, stampOf(st));
     return true;
   };
@@ -642,25 +646,40 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     const there = await looseExists(oid);
     // One already there is reused only once it has been read back whole as this content (once per worker): a copy cut
     // short or damaged is written again, so a new version never leans on bytes that would fail its restore.
-    if (there && (await wholeAt(path, oid, there))) {
+    if (there && (await wholeAt(path, oid, there, bytes.byteLength))) {
       gfs.reuse(path, there.mtimeMs);
       return oid;
     }
     // In a pack: there already, and written loose again would undo the pack (#3895).
     if (!there && (await isPacked(oid))) return oid;
-    const deflate = createDeflate({ level: incompressible(bytes) ? 0 : zlibConstants.Z_DEFAULT_COMPRESSION });
+    // Large objects otherwise reach the file a 16 KiB piece at a time. Keep the smaller allocation for documents.
+    const deflate = createDeflate({
+      level: incompressible(bytes) ? 0 : zlibConstants.Z_DEFAULT_COMPRESSION,
+      ...(bytes.byteLength >= OBJECT_CHUNK ? { chunkSize: OBJECT_CHUNK } : {})
+    });
     await gfs.stage(path, Readable.from([header, bytes], { objectMode: false }).pipe(deflate));
     return oid;
   };
 
   /** Whether the loose object file at `path` inflates to content whose name is `oid`. */
-  const holds = async (path: string, oid: Oid): Promise<boolean> => {
+  const holds = async (path: string, oid: Oid, size: number): Promise<boolean> => {
     try {
-      return (
-        createHash('sha1')
-          .update(inflateSync(await fs.readFile(path)))
-          .digest('hex') === oid
-      );
+      const hash = createHash('sha1');
+      // In the versions worker a small object can be read and inflated together without a series of
+      // round trips to the thread pool. The read is bounded and we still yield between files.
+      if (size < OBJECT_CHUNK) hash.update(inflateSync(readRegularBytesSync(path, size)));
+      else {
+        // A version of a photo can already have the original in memory. Read the stored object back to the
+        // end, checking the same full content without holding compressed and inflated copies of it as well.
+        await pipeline(
+          createReadStream(path, { highWaterMark: OBJECT_CHUNK }),
+          createInflate({ chunkSize: OBJECT_CHUNK }),
+          async (chunks) => {
+            for await (const part of chunks) hash.update(part);
+          }
+        );
+      }
+      return hash.digest('hex') === oid;
     } catch {
       return false;
     }

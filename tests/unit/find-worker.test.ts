@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { packsGeneration } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { copyEditableProps } from '@engine/copy-editor';
 import type { ProjectState } from '@shared/types';
 import { contentFields, findContent, findContentSteps, planReplace, sampleContactMatches } from '@shared/find-content';

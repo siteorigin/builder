@@ -115,6 +115,21 @@ describe('VersionMatch (#4216)', () => {
     expect(ids(s)).toEqual(['v2']);
   });
 
+  it('drops a pending match even if the same project needs one again before it finishes', async () => {
+    const s = session(['v1']);
+    const { m, ids, told } = setup(s);
+    s.hold = true;
+    ids(s);
+    await until(() => s.asked === 1);
+    m.forget();
+    expect(ids(s)).toBeUndefined();
+    s.hold = false;
+    s.release();
+    await until(() => told() === 1);
+    expect(s.asked).toBe(2);
+    expect(ids(s)).toEqual(['v1']);
+  });
+
   it('works out the next project’s answer once a pass for the one closed meanwhile ends', async () => {
     const a = session(['va']);
     const b = session(['vb']);

@@ -4,6 +4,7 @@
  */
 export { Editor, handleShortcut, stepOutOfArtboard } from './Editor';
 export { frameTextFocus, inlineEdit, stepVisitor } from './panels/Canvas';
+export { RenameOffer } from './components/RenameOffer';
 export { forgetCopy } from './lib/clipboard';
 export { runPreviewControl } from './lib/preview-control';
 export { runCanvasCommand } from './lib/canvas-commands';

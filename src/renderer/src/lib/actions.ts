@@ -537,7 +537,9 @@ type EditorPlace = Pick<ReturnType<typeof getState>, 'snapshot' | 'selection' | 
  * they are in what Layers shows (the page open, or the component being edited everywhere). An Undo can bring back a
  * page whose layers were selected while another page is open: they are not acted on from there.
  */
-export function liveGroup(s: EditorPlace = getState()): Group | null {
+export function liveGroup(
+  s: Omit<EditorPlace, 'snapshot'> & { snapshot: Pick<ProjectSnapshot, 'state'> | null } = getState()
+): Group | null {
   const set = s.layerSet;
   if (!set || !s.snapshot) return null;
   const shown = s.definitionMode

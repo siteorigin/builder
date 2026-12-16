@@ -56,14 +56,23 @@ const errorCode = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code ?? '
 const PATH_CODES = new Set(['EACCES', 'EPERM', 'ELOOP']);
 
 /** What a folder is, so one put in place of another under the same name is told apart from it. */
-const identity = (stat: fs.Stats) => `${stat.dev}:${stat.ino}`;
+type Identity = Pick<fs.Stats, 'dev' | 'ino'>;
+const identity = ({ dev, ino }: Identity): Identity => ({ dev, ino });
+const sameIdentity = (a: Identity, b: Identity | undefined) => !!b && a.dev === b.dev && a.ino === b.ino;
 
-/** When a folder's list of entries last changed: unchanged, only its files' own metadata need looking at. */
-const folderStamp = (stat: fs.Stats) => `${stat.mtimeMs}:${stat.ctimeMs}`;
+// Keep the numeric fields only. A quiet poll can compare them without formatting thousands of
+// timestamps and inode numbers, and without retaining a Stats object for every file.
+type FolderStamp = Pick<fs.Stats, 'mtimeMs' | 'ctimeMs'>;
+type FileStamp = FolderStamp & Identity & Pick<fs.Stats, 'size'>;
+const sameTime = (a: FolderStamp, b: FolderStamp | undefined) => a.mtimeMs === b?.mtimeMs && a.ctimeMs === b.ctimeMs;
 
-/** What a file is and when it last changed; null for a folder, which is no file to watch. */
-const fileStamp = (stat: fs.Stats | null) =>
-  !stat || stat.isDirectory() ? null : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+/** What a file is and when it last changed. Reuse the stamp while all five fields match. */
+function fileStamp(stat: fs.Stats | null, previous?: FileStamp): FileStamp | null {
+  if (!stat || stat.isDirectory()) return null;
+  const { dev, ino, size, mtimeMs, ctimeMs } = stat;
+  if (previous && sameIdentity(stat, previous) && size === previous.size && sameTime(stat, previous)) return previous;
+  return { dev, ino, size, mtimeMs, ctimeMs };
+}
 
 /**
  * Changed after `since` (a time from Date.now()), so not as it was then. The clock gives whole milliseconds, rounded
@@ -92,13 +101,16 @@ const PENDING_LIMIT = 1000;
  * A path's own metadata (a link's, not what it leads to), or null when it is not there: also when a folder on the way
  * to it has been replaced by a link that leads round in a loop, so the path no longer reaches anything.
  */
-async function lstat(path: string): Promise<fs.Stats | null> {
-  try {
-    return await fs.promises.lstat(path);
-  } catch (e) {
-    if (isGone(e) || errorCode(e) === 'ELOOP') return null;
-    throw e;
-  }
+function lstat(path: string): Promise<fs.Stats | null> {
+  // There can be thousands of these in a quiet poll. Resolve a single promise from the
+  // non-blocking stat callback, including the common case of a path that has just gone.
+  return new Promise((resolve, reject) => {
+    fs.lstat(path, (error, stat) => {
+      if (!error) resolve(stat);
+      else if (isGone(error) || error.code === 'ELOOP') resolve(null);
+      else reject(error);
+    });
+  });
 }
 
 /**
@@ -106,6 +118,21 @@ async function lstat(path: string): Promise<fs.Stats | null> {
  * `stopped` says so or one has failed, and returns (or throws the first failure) only when every look begun has ended.
  */
 async function lookAtAll<T, R>(items: readonly T[], look: (item: T) => Promise<R>, stopped: () => boolean): Promise<R[]> {
+  // Most route folders have just a page and its data. They fit in a single batch, so each
+  // look can supply its promise directly. Drain them all on failure as the workers below do.
+  if (items.length <= STAT_LIMIT) {
+    const reads: Promise<R>[] = [];
+    try {
+      for (const item of items) {
+        if (stopped()) break;
+        reads.push(look(item));
+      }
+      return await Promise.all(reads);
+    } catch (error) {
+      await Promise.allSettled(reads);
+      throw error;
+    }
+  }
   const answers = new Array<R>(items.length);
   let next = 0;
   let failure = null as { error: unknown } | null;
@@ -149,12 +176,12 @@ type Report = 'quiet' | 'new' | 'all';
  */
 class TreeWatch extends EventEmitter implements FolderWatch {
   /** Every watched folder, by absolute path, with what the folder its watch was made for is. */
-  private readonly folders = new Map<string, { watcher: Handle; id: string }>();
+  private readonly folders = new Map<string, { watcher: Handle; id: Identity }>();
   /** Entries last read in each folder, so a quiet platform watch can be caught up by a scan. */
   private readonly entries = new Map<string, Set<string>>();
   /** File metadata last seen in each folder: an in-place edit need not change its parent directory's stamp. */
-  private readonly files = new Map<string, Map<string, string>>();
-  private readonly stamps = new Map<string, string>();
+  private readonly files = new Map<string, Map<string, FileStamp>>();
+  private readonly stamps = new Map<string, FolderStamp>();
   private readonly root: string;
   /**
    * Folders whose own watch said they were moved or removed, with that watch: watched afresh once the events read with
@@ -380,7 +407,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         else entries.delete(name);
       }
       const files = this.files.get(dir);
-      const stamp = fileStamp(stat);
+      const stamp = fileStamp(stat, files?.get(name));
       if (files) {
         if (stamp) files.set(name, stamp);
         else files.delete(name);
@@ -449,11 +476,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
    * Report files in order as soon as we can. Only a rescan needs all the other slots back for its own STAT_LIMIT.
    */
   private async pollBatch(batch: string[]) {
-    const reads = batch.map((dir) =>
-      this.pollOne(dir)
-        .catch((error: unknown) => this.lost(dir, error))
-        .catch((error: unknown) => ({ error }))
-    );
+    const reads = batch.map((dir) => this.pollOne(dir));
     let settled: Promise<unknown> | undefined;
     for (const [i, read] of reads.entries()) {
       const change = await read;
@@ -474,33 +497,40 @@ class TreeWatch extends EventEmitter implements FolderWatch {
 
   /** Read metadata without reporting anything until this folder's turn. */
   private async pollOne(dir: string) {
-    const folder = this.folders.get(dir);
-    if (!folder) return;
-    const stat = await lstat(dir);
-    if (this.closed) return;
-    if (!stat) return () => this.gone(dir);
-    if (!stat.isDirectory() || identity(stat) !== folder.id || this.stamps.get(dir) !== folderStamp(stat)) return 'rescan' as const;
-    const files = this.files.get(dir);
-    if (!files?.size) return;
-    const names = [...files.keys()];
-    const stampOf = async (name: string) => fileStamp(await lstat(join(dir, name)));
-    const stamps = names.length === 1 ? [await stampOf(names[0])] : await lookAtAll(names, stampOf, () => this.closed);
-    if (names.length === 1 && stamps[0] === files.get(names[0])) return;
-    return () => {
-      for (const [i, name] of names.entries()) {
-        // A listener told of one may have closed the watch.
-        if (this.closed || this.files.get(dir) !== files) return;
-        const stamp = stamps[i];
-        if (!files.has(name) || stamp === files.get(name)) continue;
-        if (stamp) files.set(name, stamp);
-        else {
-          files.delete(name);
-          // Read the folder again at the next poll: had the file only seemed gone for a moment, it is followed again.
-          this.stamps.delete(dir);
+    try {
+      const folder = this.folders.get(dir);
+      if (!folder) return;
+      const stat = await lstat(dir);
+      if (this.closed) return;
+      if (!stat) return () => this.gone(dir);
+      if (!stat.isDirectory() || !sameIdentity(stat, folder.id) || !sameTime(stat, this.stamps.get(dir))) return 'rescan' as const;
+      const files = this.files.get(dir);
+      if (!files?.size) return;
+      const names = [...files.keys()];
+      const stampOf = (name: string) => lstat(join(dir, name)).then((stat) => fileStamp(stat, files.get(name)));
+      const stamps = names.length === 1 ? [await stampOf(names[0])] : await lookAtAll(names, stampOf, () => this.closed);
+      // Do not make a notification closure on every poll of an unchanged folder.
+      if (names.every((name, i) => stamps[i] === files.get(name))) return;
+      return () => {
+        for (const [i, name] of names.entries()) {
+          // A listener told of one may have closed the watch.
+          if (this.closed || this.files.get(dir) !== files) return;
+          const stamp = stamps[i];
+          if (!files.has(name) || stamp === files.get(name)) continue;
+          if (stamp) files.set(name, stamp);
+          else {
+            files.delete(name);
+            // Read the folder again at the next poll: had the file only seemed gone for a moment, it is followed again.
+            this.stamps.delete(dir);
+          }
+          this.report(stamp ? 'change' : 'rename', join(dir, name));
         }
-        this.report(stamp ? 'change' : 'rename', join(dir, name));
-      }
-    };
+      };
+    } catch (error) {
+      // A path failure needs attention even while an earlier sibling is still being read.
+      // Save any fatal error for our turn, without two more promises for every quiet folder.
+      return this.lost(dir, error).catch((error: unknown) => ({ error }));
+    }
   }
 
   /** Watch a folder afresh once the events read with this one are handled, once however many asked for it. */
@@ -546,7 +576,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (known) this.gone(path);
       return;
     }
-    if (known?.id === identity(stat) && !rearm) {
+    if (sameIdentity(stat, known?.id) && !rearm) {
       // Read again: it may hold folders whose making was not told, or have become unreadable.
       return this.scan(path, 'new');
     }
@@ -557,7 +587,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /** Watch a folder below the root, and the folders in it. */
-  private async add(dir: string, id: string, report: Report) {
+  private async add(dir: string, id: Identity, report: Report) {
     // A listener may have closed the watch while it was told of this folder, and it is never watched twice.
     if (this.closed || this.folders.has(dir)) return;
     let watcher: Handle;
@@ -607,7 +637,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
 
   private async read(dir: string, report: Report) {
     const known = () => !this.closed && this.folders.has(dir);
-    const same = (stat: fs.Stats | null) => !!stat?.isDirectory() && identity(stat) === this.folders.get(dir)?.id;
+    const same = (stat: fs.Stats | null) => !!stat?.isDirectory() && sameIdentity(stat, this.folders.get(dir)?.id);
     // Its stamp is taken before it is read, so a change made while it is read still differs from it at the next poll.
     const before = await lstat(dir);
     if (!known()) return;
@@ -632,14 +662,14 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     const after = await lstat(dir);
     if (!known()) return;
     if (!same(after)) return this.gone(dir);
-    this.stamps.set(dir, folderStamp(before!));
+    this.stamps.set(dir, { mtimeMs: before!.mtimeMs, ctimeMs: before!.ctimeMs });
     // Changed after the watch began and before it was read: what went from it no watch can have told of.
     if (report === 'quiet' && changedSince(after!, this.started)) {
       this.report(dir === this.root ? 'change' : 'rename', dir === this.root ? null : dir);
       if (!known()) return;
     }
     const previous = this.entries.get(dir) ?? new Set<string>();
-    const previousFiles = this.files.get(dir) ?? new Map<string, string>();
+    const previousFiles = this.files.get(dir) ?? new Map<string, FileStamp>();
     const present = names.flatMap((name, i) => (stats[i] ? [{ name, stat: stats[i] }] : []));
     // Listed, then gone before it was looked at: told of, since what reads it may have found it in between.
     if (report !== 'quiet') {
@@ -649,7 +679,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       }
     }
     const current = new Set(present.map((entry) => entry.name));
-    const currentFiles = new Map<string, string>();
+    const currentFiles = new Map<string, FileStamp>();
     this.entries.set(dir, current);
     if (report === 'new') {
       for (const name of previous) {
@@ -666,7 +696,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       const path = join(dir, name);
       if (!stat.isDirectory()) {
         // A file, or a link (to a folder or not), which is not followed.
-        const stamp = fileStamp(stat)!;
+        const stamp = fileStamp(stat, previousFiles.get(name))!;
         currentFiles.set(name, stamp);
         if (report === 'all' || (report === 'new' && !previous.has(name))) this.report('rename', path);
         else if (report === 'new' && previousFiles.get(name) !== stamp) this.report('change', path);
@@ -674,7 +704,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         continue;
       }
       const watched = this.folders.get(path);
-      if (watched?.id === identity(stat)) continue;
+      if (sameIdentity(stat, watched?.id)) continue;
       // Another folder put in the place of one watched, whose own watch has not told of it (yet): watched in its place.
       if (watched) this.forget(path);
       if (report !== 'quiet' || watched) this.report('rename', path);
@@ -724,7 +754,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   /** The folder watched at `dir` is still the one there. */
   private async stillSame(dir: string) {
     const stat = await lstat(dir);
-    return !!stat?.isDirectory() && identity(stat) === this.folders.get(dir)?.id;
+    return !!stat?.isDirectory() && sameIdentity(stat, this.folders.get(dir)?.id);
   }
 
   /**

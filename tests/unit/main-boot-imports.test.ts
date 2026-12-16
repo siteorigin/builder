@@ -21,6 +21,12 @@ describe('what the main process evaluates before its window', () => {
     expect(app).toBeGreaterThan(on);
   });
 
+  it('can describe the sources in a handover without loading the standalone sync program', () => {
+    const handover = atLaunch('src/main/handover.ts');
+    expect(handover.files).toContain('src/shared/sources.ts');
+    expect(handover.files).not.toContain('src/main/sources/standalone.ts');
+  });
+
   it('loads the manifest schema only when a task checks a manifest', () => {
     const hashes = atLaunch('src/main/thread-tasks/pack-files.ts');
     expect(hashes.files).toContain('src/main/packs/verify.ts');

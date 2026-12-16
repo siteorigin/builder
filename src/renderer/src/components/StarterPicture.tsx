@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
-import { showcaseHome, showcasePages } from '@catalogue/showcase';
+import { showcaseHome, showcasePages } from '@catalogue/showcase-pages';
 import { isSketch, kitSheetPages, sheetPreviewFile, type SheetPart, type SheetSection, type SketchMark } from '@catalogue/kit-sheets';
 import type { KitCoverPage } from '@catalogue/kit-covers';
 import { siteLookVars } from '@catalogue/site-look';
@@ -27,7 +27,7 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
   }
   const kinds = showcasePages(themeId);
   return [
-    { name: 'Home', sections: showcaseHome(themeId).map((componentId) => ({ componentId })) },
+    { name: 'Home', sections: showcaseHome(kinds).map((componentId) => ({ componentId })) },
     ...kinds.map((k) => ({
       name: k.title,
       sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ componentId: c.componentId }))

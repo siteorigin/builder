@@ -134,7 +134,7 @@ describe('a preview on website tools kept outside the project', () => {
   it('starts, serves the tools and nothing else of their folder, hot-updates, reports errors, and builds, writing nothing into the tools', async () => {
     const before = listing(tools);
     expect(toolsRun(project)).toMatchObject({ root: tools });
-    deliver({ data: { type: 'start', dir: project, tools: toolsRun(project) } });
+    deliver({ data: { type: 'start', publicationTempPrefix: '.so-0123456789abcdef-', dir: project, tools: toolsRun(project) } });
     await vi.waitFor(() => expect(posted.find((m) => m.type === 'ready' || m.type === 'start-failed')).toBeTruthy(), { timeout: 30_000 });
     expect(posted.find((m) => m.type === 'start-failed')?.message).toBeUndefined();
     const url = posted.find((m) => m.type === 'ready')!.url!;

@@ -32,6 +32,7 @@ import { sha } from '../../src/main/project/fsutil';
 import { packFileInfo } from '../../src/main/packs/files';
 import { REOPEN_RECORD, ReopenMemo, reopenKey, setReopenRecords } from '../../src/main/project/reopen-record';
 import { setSiteIconRenderer, SITE_ICON_PATHS, type SiteIconRenderer } from '../../src/main/project/site-icons';
+import { watchFileReads } from './helpers/file-reads';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
@@ -103,25 +104,12 @@ async function open(dir: string) {
     const abs = String(p);
     return abs.startsWith(devRoot(dir)) ? 'dev:' + relative(devRoot(dir), abs) : relative(dir, abs);
   };
-  const open = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<Awaited<ReturnType<typeof fsp.open>>>;
-  const opened = new Map<number, string>();
-  const spy = vi.spyOn(fsp, 'open').mockImplementation((async (p: unknown, ...rest: unknown[]) => {
-    const handle = await open(p, ...rest);
-    opened.set(handle.fd, name(p));
-    return handle;
-  }) as typeof fsp.open);
-  const probe = await open(join(dir, 'siteorigin', 'site.json'), 'r');
-  const proto = Object.getPrototypeOf(probe) as { readFile: (...a: unknown[]) => Promise<unknown> };
-  await probe.close();
-  const readFile = proto.readFile;
-  const readSpy = vi.spyOn(proto, 'readFile').mockImplementation(function (this: { fd: number }, ...a: unknown[]) {
-    reads.push(opened.get(this.fd) ?? '?');
-    return readFile.apply(this, a);
-  });
+  const stopReading = await watchFileReads(dir, (path) => reads.push(name(path)));
   const s = await ProjectSession.open(dir, 'test');
   sessions.push(s);
   const generated = generate.mock.calls.length;
-  for (const m of [generate, spy, readSpy]) m.mockRestore();
+  generate.mockRestore();
+  stopReading();
   const website = (p: string) =>
     p.startsWith('src/') || p.startsWith('static/') || (p.startsWith('dev:') && p !== 'dev:.clean-hashes.json');
   return { s, generated, reads: reads.filter(website) };

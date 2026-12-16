@@ -18,7 +18,7 @@ import type { StarterAsset } from '@catalogue/starters';
 import { newId } from '@shared/ids';
 import type { AssetRecord } from '@shared/types';
 import { importAsset, MEDIA_PARALLEL } from './assets';
-import { atomicWrite, eachAtMost, ensureParents, renameReplacing, safeJoin, sha, WRITES_AT_ONCE } from './fsutil';
+import { eachAtMost, ensureParents, renameReplacing, sha, writeNewFiles } from './fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 
 /**
@@ -367,11 +367,13 @@ export async function importSamples(
   // Told before anything is written to the project, as some photos are to be encoded (creation installs the website
   // tools meanwhile, beside a project that holds no pictures yet).
   if (missing.length) encoding?.();
-  // Each kept photo's files durably, once each, as the importer writes them, a few at a time, into the folder made
-  // first: one flush need not wait for the one before. Each path is checked to be in the project as it is written.
-  const writes = [...seen].map(([rel, data]) => ({ rel, data }));
-  await ensureParents(projectDir, writes.length ? writes.map((w) => w.rel) : [`${ASSETS_FOLDER}/.`]);
-  await eachAtMost(WRITES_AT_ONCE, writes, (w) => atomicWrite(safeJoin(projectDir, w.rel), w.data));
+  // The photos already encoded are independent. Flush their folder once after all their files are in place.
+  if (seen.size)
+    await writeNewFiles(
+      projectDir,
+      [...seen].map(([path, content]) => ({ path, content }))
+    );
+  else await ensureParents(projectDir, [`${ASSETS_FOLDER}/.`]);
   const imported: Array<Awaited<ReturnType<typeof importAsset>>> = [];
   if (missing.length) {
     // Each photo imported from the very bytes its entry is named by: one changed meanwhile is refused, never kept.

@@ -14,7 +14,7 @@ import {
   waitingGuests
 } from './live-session';
 import { shownView } from '@shared/template-view';
-import { postAt, postShown, postWorkspace } from './posts';
+import { postAt, postShown, postWorkspace } from './post-view';
 import { entryRoute } from '@shared/collections';
 
 /**

@@ -13,13 +13,19 @@ export function previewFile(
   dpr: number,
   failed?: ReadonlySet<string>
 ): string {
-  const variants = (a.variants ?? []).filter((v) => !failed?.has(v.file));
-  if (!variants.length || !(cssWidth > 0)) return a.file;
+  if (!a.variants?.length || !(cssWidth > 0)) return a.file;
   const need = Math.ceil(cssWidth * (dpr > 0 ? dpr : 1));
-  const best = [...variants].sort((x, y) => x.width - y.width).find((v) => v.width >= need);
-  if (!best) return a.file;
-  // The original is the better pick when it is already large enough and smaller than the copy chosen.
-  return a.width && a.width >= need && a.width < best.width ? a.file : best.file;
+  // The original wins if it fits and is smaller. On a tie take a copy, in file order.
+  let width = a.width && a.width >= need ? a.width : Infinity;
+  let best: string | undefined;
+  for (const copy of a.variants) {
+    const w = copy.width;
+    if (w >= need && (w < width || (best === undefined && w === width)) && !failed?.has(copy.file)) {
+      width = w;
+      best = copy.file;
+    }
+  }
+  return best ?? a.file;
 }
 
 /**

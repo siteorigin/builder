@@ -69,7 +69,7 @@ import { PAYMENT_PRICE_MAX, paymentLinkProblem, priceText } from '@shared/paymen
 import { newId } from '@shared/ids';
 import { isCalendarDate } from '@shared/dates';
 import { fail, topLevelCount } from './tree';
-import { ICONS } from '@shared/icons';
+import { ICON_NAMES } from '@shared/icon-names';
 import { unknownIconMessage } from '@shared/icon-suggest';
 import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/asset-icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
@@ -931,7 +931,7 @@ export function requireValue<T>(schema: PropSchema, v: T, label: string, stored?
  * project's Assets as `asset:<assetId>` (#2112). Every place that takes an icon checks it here, so the rule is one rule.
  */
 export function iconProblem(state: ProjectState, v: unknown): string | undefined {
-  if (typeof v === 'string' && Object.hasOwn(ICONS, v)) return undefined;
+  if (typeof v === 'string' && ICON_NAMES.has(v)) return undefined;
   if (typeof v === 'string' && v.startsWith(ASSET_ICON_PREFIX)) return assetIconProblem(state.assets.assets, v);
   return unknownIconMessage(v);
 }

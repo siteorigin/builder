@@ -74,8 +74,11 @@ export class ProjectOpening {
   /** The setup files each trust prompt was shown for, by folder (configHash): trusting allows those alone (#6371). */
   trustAsked = new Map<string, string>();
 
-  /** Every open under way, so its window going can call off a project ZIP file being opened. */
-  openAborts = new Set<AbortController>();
+  /**
+   * Every open under way, so its window going can call it off. Once an open starts checking the
+   * canonical folder for cloud-only files, fetching its picture need not start the same scan again.
+   */
+  openAborts = new Map<AbortController, string | undefined>();
 
   /**
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
@@ -100,7 +103,7 @@ export class ProjectOpening {
   ): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
-    this.openAborts.add(abort);
+    this.openAborts.set(abort, undefined);
     // The preview started for the project pointed at on Welcome is this open's when it opens that project, and stops
     // now when it opens anything else; taken in this same turn, so no other open, and no later pointing, can have it.
     const warm = this.peers.earlyStarts.takeWarm(dirArg, opts);
@@ -198,6 +201,7 @@ export class ProjectOpening {
     dir = canonicalDir(dir);
     trace('open', `asked to open ${dir}`);
     // Before anything of the project is read: its configuration is, next.
+    this.openAborts.set(abort, dir);
     const offloaded = await this.peers.unpacker.downloadOffloaded(dir, abort);
     if (offloaded) return offloaded;
     // Another project than the one looked for (two clients' of one name, say) is said before it is trusted or opened.
@@ -229,7 +233,7 @@ export class ProjectOpening {
 
   /** Its window went: call off every project ZIP file being opened. Before a copy is in place, what it wrote is removed. */
   cancelOpen() {
-    for (const abort of this.openAborts) abort.abort();
+    for (const abort of this.openAborts.keys()) abort.abort();
   }
 
   async trustAndOpen(
@@ -238,11 +242,12 @@ export class ProjectOpening {
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Its window going calls off a download of the project's files, as for any open.
     const abort = new AbortController();
-    this.openAborts.add(abort);
+    this.openAborts.set(abort, undefined);
     try {
       const dir = canonicalDir(opened);
       trace('open', `trusted and opening ${dir}`);
       // Again: a cloud drive may have left files in the cloud only while the trust prompt was up (or it was never asked).
+      this.openAborts.set(abort, dir);
       const offloaded = await this.peers.unpacker.downloadOffloaded(dir, abort);
       if (offloaded) return offloaded;
       const hash = await configHash(dir);

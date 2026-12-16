@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { ProjectSession } from '../../src/main/project/session';

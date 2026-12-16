@@ -247,7 +247,7 @@ edit waited on before `changed` (`sweepsAwaited`, their time `sweepAwaited`) and
 (`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the preview's server did from the
 scenario's start to its end (counted in the worker, `src/runtime/publication-gate.ts`, `worker.ts` and `dev-plugin.ts`,
 and added to the main process's counters as `preview.…`): `previewWatchEvents` (the watcher's add, change and unlink
-events), `previewTmpEvents` (those of atomicWrite's `.<hex>.tmp` files), `previewSettleTimeouts` (a released batch
+events), `previewTmpEvents` (atomic writes matching `.<hex>.tmp` or `.so-<publisher>-<hex>.tmp`), `previewSettleTimeouts` (a released batch
 waiting out a file the watcher never reported), `previewCollectTimeouts` (a batch whose updates were not gathered in
 time, shown by reloading the page), `previewUpdates` and `previewFullReloads` (what the page was sent),
 `previewOutsideHashes` (project files hashed to see whether they were edited outside the app), `previewCatchUp` and
@@ -320,7 +320,7 @@ differences of `app.getAppMetrics()` cumulative CPU seconds by process and creat
 counts from zero. A missing counter, a process lost between readings or an editor that changes processes fails the run.
 Helpers Electron does not list or that start and exit entirely between readings are outside this total. Elapsed times,
 median edit to preview and picture capture times, longest main-process stall, pictures and windows are guards.
-Only after both CPU windows, read the memory of *all* processes at rest (`edited`, as in `memory`).
+Only after both CPU windows, read the memory of _all_ processes at rest (`edited`, as in `memory`).
 
 **`batch`** (after `open`): in the AI panel, in Edit mode limited to the home page (This page), ask for a change that the
 scripted model (no live provider) makes as one `apply_operations` call of 30 operations, the most one call may carry:
@@ -395,24 +395,21 @@ stretches), by the second copy's own preview process; `canvasReady` (the headlin
 preview process gone, which the second's start need not wait for but which must always happen); the longest
 main-process stall.
 
-**`firstShow`** (after `open`, and first of every scenario that follows it): with the project just opened on its default
-panels (Pages in the sidebar, the AI in the dock), show each other panel for the first time, one after the other, by its
-rail button or dock tab: Posts, Layers, Insert, Assets, the Inspector, Site styles, Project and last the SEO view over the
-canvas (while it is in front the Inspector shows its guidance, not the page). Each from the click (the event's time) to
-the moment a watch the scenario puts in the editor's page, looking at every animation frame, first sees content of that
-panel's own laid out in the view shown (its rows or tiles, or the empty state of a fixture without them; the time read as
-it is seen, so the layout the look forces is in it); then 300 ms more, so the work its showing set off is counted, and
-after Insert until its components' thumbnails are drawn. Checks: the project opened on Pages and the AI; each panel
-shown is on screen with what it is for (the project's posts listed, the home hero in Layers, the library's images in
-Assets, every page of the site and the home page among them in the SEO overview); and afterwards (untimed) each, shown
-again, is the content it showed before, with Insert's search and the Posts list's scroll position as they were left (the
-list scrolled part of the way down on a fixture with posts). It shows Insert, which asks for thumbnails, so it is never
-run in a launch with `thumbs`, and nor are `panels` and `panelsInUse` (`perf:run` refuses). Per panel: `firstShow.<panel>.ms`, `.renders` (every component React
-rendered) and `.rendererCommits`; `firstShow.totalMs`, the eight added up. The time a panel takes to be usable the first
-time it is chosen, which the editor's memory at open is traded against (#1042).
+**`firstShow`** runs first after `open`, with Pages visible and the right side closed. Open Posts, Layers, Insert,
+Components, Assets, Site settings, AI, Inspector, Site styles and finally SEO using their rail buttons. For each
+click, the editor checks every animation frame until that panel's content has a layout in the visible view. The
+time includes any layout this forces. Leave another 300 ms to count work started by the click and wait for Insert's
+thumbnails to finish. Verify the project's own content, including the posts, home hero, library images and every
+page in SEO. Reopen the panels outside the timed windows and check that their content, Insert's search and the Posts
+list's scroll position survive. Scroll the list part of the way down on a fixture with posts.
+
+`firstShow.<panel>.ms`, `.renders` (all React components) and `.rendererCommits` report the cost of making each panel
+usable for the first time. `firstShow.totalMs` sums the ten waits. These costs matter when trading against memory at
+open (#1042). Run `thumbs` in a separate launch from `firstShow`, `panels` and `panelsInUse` because all three load
+Insert's thumbnails. The runner enforces this.
 
 **`panels`** (after `open`): every panel of the sidebar and the dock shown once (untimed, Insert's thumbnails left to
-finish), so each is built; then with the sidebar closed and the dock on its Project view, so every other panel is hidden,
+finish), so each is built; then with the sidebar closed and the dock on Site styles, so every other panel is hidden,
 click the home hero on the canvas; then show the Inspector and change the hero's Heading there. Checks: every sidebar
 view and dock panel is in the page before, and the same elements after (hidden, not unmounted or replaced), the canvas's selection toolbar names
 the hero after the click, the Inspector names it the moment it is shown again, the edit moved exactly one revision with
@@ -422,16 +419,16 @@ once. Times: `click.commit` (the canvas reporting the click to the commit that s
 sent. Per panel, in the click's window and in the edit's: `renders.<panel>` (its components React rendered) and
 `renderMs.<panel>` (React's time rendering it, in the updates its probes render in: every store update and every
 render of what holds it; a render of the panel's own state alone is counted but not timed), with `hiddenRenders` and `hiddenRenderMs`, their sums over the panels not
-shown in that window (all but Project for the click, all but the Inspector for the edit), `renders` (every component
-rendered) and React commits. The panels are the sidebar's six views, the post writer and SEO view over the canvas, and
-the dock's four. Showing the Inspector between the two windows is in neither.
+shown in that window (all but Site styles for the click, all but the Inspector for the edit), `renders` (every component
+rendered) and React commits. There are eight sidebar views, the post writer, SEO and Site settings over the canvas, the AI column
+and the two dock panels. Showing the Inspector between the two windows is in neither.
 
 **`panelsInUse`** (after `open`): as `panels`, with the panels it leaves out of use each holding work. Before the timed
 part: the scripted model connected as a local provider (no live provider; nothing is sent to it) and the window reloaded
 to take it, every panel shown once as in `panels`, the AI panel in Edit mode offering its starters, a post (the fixture's first, or one made for it when the
 fixture has none) opened in the writer from Posts and chosen in the SEO view, then every sidebar view hidden (the SEO
-view's rail button pressed again), so the writer and the SEO view are put away holding the post, and the dock on its
-Project view, so the AI panel is hidden too. Then the same click and edit as `panels`. Checks: as `panels` (Layers
+view's rail button pressed again), so the writer and the SEO view are put away holding the post, and the dock on
+Site styles, so the AI panel is hidden too. Then the same click and edit as `panels`. Checks: as `panels` (Layers
 aside), and the writer's title field and the SEO view's document stay the same elements; afterwards the AI panel, shown
 again, offers starters about the hero the click selected, and with the post renamed while both are hidden, the SEO view
 and then the writer, each shown again, have the new title at once. The same metrics as `panels`, named
@@ -528,13 +525,16 @@ the folder holds a page for every page and entry, the home hero's heading, and n
 markup in its HTML or scripts, no `node_modules`, `.siteorigin` or `.svelte-kit`). Times: `total` (the main process's
 whole export, `controller.exportStatic`), `stage` (the site's icons and the snapshot), `lockHeld` (the snapshot taken
 under the writer lock, while no edit can land), `assets` (the checks and asset passes on the staged copy, from the
-snapshot to copying the tools), `copyTools`, `build` (the production build), `verify` (the built site's pages, scripts
+snapshot to setting up the tools), `linkTools` (external installation) or `copyTools` (local installation),
+`build` (the production build), `verify` (the built site's pages, scripts
 and images checked again), `publish` (the folder put in place), `finish` (the export recorded and its preview started)
 and `cleanup` (the staging folder removed). Counts: files and bytes the export read in the main process (`filesRead`,
 `bytesRead`; copies are not reads), the same under the lock (`lockFilesRead`, `lockBytesRead`), file writes, the
-files and links it copied (`filesCopied`) and of those the website tools' (`toolsCopied`, during `copyTools`), the
+files and links it copied (`filesCopied`) and of those the website tools' (`toolsCopied`, zero for a link), the
 library's files and bytes beside them, and the files and bytes of the exported folder; the longest main-process stall.
-The fixture has no drafts, and only the folder format is measured.
+The fixture has no drafts, and only the folder format is measured. Within `verify`, `browser` times opening the
+built pages. An incomplete check fails the run. The completed check count (`pagesChecked`) must match the number
+of pages in the project, including entries and archive pages.
 
 **`publish`** (after `open`): publish the website to a fake Netlify from the toolbar's one-click Publish (#2650), to the
 popover saying it is live. Before the timed part the fake host is put in the provider's place through the hosting test
@@ -596,10 +596,11 @@ encoder (`sips`, which turns their pixels upright and keeps their credits; `phot
 lists all 20 to be converted, and each arrives as a 2560-pixel JPEG web-sized copy, as `import`'s do, by way of the
 system's decoder (`sips`, into a TIFF the worker reads). It runs only on macOS.
 
-**`cmdk`** (after `open`): with nothing else open, press the command menu's shortcut and type "contact" one key every
-100 ms, until the menu lists the results for the whole search. Checks: the search has the focus and holds what was
-typed, the results list a page, a section placed on the site and some of the site's words, and the same search entered
-at once (untimed, afterwards) lists the same rows in the same order. Times from `cmdk.requested` (the shortcut taken):
+**`cmdk`** runs after `open` with all overlays closed. Open the command menu with the shortcut and type "contact"
+one key every 100 ms. The focused search must hold the full query, with a page, Contact details, Page introduction,
+FAQ and five text matches in the results. In a fresh menu, enter the whole query at once and check the same rows in
+the same order. Also search for "home" to exercise a full six sections alongside five text matches and a page.
+Only the first search is timed. The opening times start at `cmdk.requested` when the shortcut is taken.
 `openMs` (to the menu's first commit, `cmdk.shown`) and `openPaintMs` (to the frame after it, `cmdk.painted`); per key,
 `keyMs` (median `cmdk.keystroke` span: the key's update with the React render and commit it sets off) and `keyMsTotal`,
 `resultsMs` (median, from a key to the commit listing its search's results, `cmdk.results`, which may come after the
@@ -624,6 +625,12 @@ publication, and `routeServed`, the page fetched from the preview until it serve
 to the page ready); `mainStallMax` is the longest main-process stall of either. Counts, totals over the two switches of
 each kind: `documentLoads` (pages the frame loaded in full, `canvas.ready`), `readyRequests` (requests
 `previewRouteReady` made of the preview), `rendererCommits`, `renders` (components rendered) and `selectorRuns`.
+
+**`posts`** runs after `open` on `large`. Start with all 500 entries ordered newest first in the main content list.
+Edit the home page while that list is mounted. Type "number 12" into search with 100 ms between keys and verify the
+11 matching entries. Check title order and restore newest first. Open entry 499 in the writer and append " and a
+little more" to its text. Verify the focused writer holds the whole change before autosave, that the change is saved
+only once and that the final text agrees on disk. The five windows are `edit`, `find`, `sort`, `type` and `save`.
 
 **`assets`** (after `open`, on `large` alone): in Assets, with the library at the fixture's 300 images (`at300`) and
 then at 1,000 (`at1000`: 700 more drawn as the fixture's are, written into the project and added as one change through
@@ -679,7 +686,9 @@ Metrics: each reading's, as `memory`'s, with the peak's as `memory.export.peak.*
 − `canvas`: what the export left behind, beside one more edit); `exportMemory.total` and `exportMemory.build` (the
 export's and its build's spans, taken while the peak samples, so compare them only with each other's); and
 `exportMemory.editAfter`, from the editor sending the edit after the export to the canvas reporting it applied (the
-preview usable at once). The fixture has no drafts, and only the folder format is measured.
+preview usable at once). The fixture has no drafts, and only the folder format is measured. Within `verify`, `browser` times opening the
+built pages. An incomplete check fails the run. The completed check count (`pagesChecked`) must match the number
+of pages in the project, including entries and archive pages.
 
 **`noWindow`** (after `launch`, a memory scenario, macOS only: elsewhere the last window closing quits): the app with a
 project open and no window, as it is after its window is closed and the app is left in the Dock. Readings at rest: a
@@ -691,7 +700,9 @@ where it was left (`reopened`). Then the window is closed again, that page's fil
 heading, renamed over it as in `edits`), and the window brought back. Checks: everything `open` checks; the project's
 lock in place and this app's while it has no window; the window brought up again on the same opening of the project at
 the same revision, its canvas reporting the page it was left on ready at that revision, with the same selection on it
-(the canvas's own record of it) and the Inspector naming it; the change made outside the app taken once the window is
+(the canvas's own record of it) and the Inspector naming it. At Fit on a laptop the right panel waits for the first
+pick (#3765), so the rail opens it after the selection is verified, outside the timed return to the canvas.
+The change made outside the app must be taken once the window is
 back, one revision on, as the step Undo takes back. A busy machine's file watch can lose the system's word of a save:
 the change is then saved again with the window still closed, as a person would, but never when the app's watch went
 off for the save and the change was still not taken, which fails the iteration; no save is made once the window is
@@ -805,10 +816,9 @@ the other frames share only while Chromium puts them in the same process (their 
 way).
 
 **`memoryPanels`** (after `launch`, on its own like `memory`): what hidden panels keep as edits and panel switches
-interleave (#1041). The fixture opened from its card, untimed; every dock view (AI, Site styles, Project) and sidebar
-view shown once, the two that cover the canvas (Posts' writer, the SEO view) put away again by their own buttons and
-hidden from then on (a change of what covers the canvas draws every hidden panel afresh); the hero chosen in Layers and
-the Inspector shown: at rest (`edit0`). Then 30 changes of the hero's Heading in the Inspector, before each another dock
+interleave (#1041). Open the fixture from its card outside the timed interval. Show AI, Site styles and each sidebar
+view once. Close the workspaces over the canvas using their own rail buttons and leave them hidden. Choose the
+hero in Layers, show the Inspector and take a reading at rest (`edit0`). Then 30 changes of the hero's Heading in the Inspector, before each another dock
 view and another of Pages, Layers, Insert and Assets shown, so each hidden panel holds the revision it was last shown
 at, each change applied and left 600 ms; at rest (`edit30`). Checks: everything `open` checks, the Inspector shown again
 before each change naming the hero and holding the heading before it, each change shown in the preview and reported
@@ -933,13 +943,13 @@ pictures, found in an `uploads/` folder beside the export (small JPEGs), 5 pages
 from its card, untimed, with the Posts panel shown: at rest (`canvas`); the peak from choosing Import… → WordPress
 export (the chooser answered through the driver) to the review saying what it would bring (`read`); at rest with the
 review open (`review`); at rest once it is cancelled (`cancelled`); then read again, unsampled, and imported: the peak
-from Import to the dialog gone and the toast saying it is done (`commit`), and at rest after (`imported`). Checks:
-everything `open` checks; each review says 950 published and 50 drafts, 10 pictures found and none missing, the
-collection they go into (a new one at /blog/ on `small`, the fixture's own on `large`), the export and its site, 950
-old addresses kept working, the pages and menu items left out, and no problem, and the second shows exactly what the
-first did; cancelling changed nothing; the import moved the project one revision, as one step in History, and added
-1,000 posts, 50 of them drafts, 10 pictures and 950 old addresses, and a sample post's text came in whole, in the
-project and on disk. Metrics: each reading's, as `memory`'s, and growth: `memory.review.growth.*` (`review` − `canvas`:
+from Import until the result confirms 1,000 posts and five pages (`commit`), and at rest after closing that result
+(`imported`). Verify everything `open` checks. Each review must agree on the site, export, collection, 950 published
+posts, 50 drafts, ten pictures, five pages, the 12 menu items that cannot be brought in, and the address breakdown.
+Of the old addresses, 958 keep working immediately, 50 depend on publication and 72 category and tag addresses need
+checking. Verify that cancelling changes nothing and that the import advances exactly one revision and one History
+step. Check the added posts, drafts, pages, pictures, old addresses, archives and feed, and verify a sample post's
+text and picture in the project and on disk. Metrics: each reading's, as `memory`'s, and growth: `memory.review.growth.*` (`review` − `canvas`:
 what holding the review open costs), `memory.cancel.growth.*` (`cancelled` − `canvas`: what a cancelled review leaves)
 and `memory.import.growth.*` (`imported` − `canvas`). The reader process's own peak resident memory once its answer
 was sent, the copy sending it made included (`postsImport.readerPeakRss`, `process.resourceUsage().maxRSS`, which the
@@ -959,9 +969,10 @@ moves each, paced the same way. Each window starts from the page's top. The poin
 selection's spacing handles and Add buttons, which take the wheel when they pass under it. Checks: the page scrolled
 as far as the notches went and back to its top, the hero is still selected, at least one hover was outlined in the
 sweep, and, scrolled part of the way down from the top with the pointer on an element of another of the page's sections
-(none pinned to the view), the selection's outline
+(wholly visible, under the pointer and outside anything pinned to the view), the selection's outline
 sits on the hero (half out of view) and the hover's on an element under the pointer, each within 1.5 px (and the 6 px of
-room a part gets). Per window (`canvas.scroll.*`, `canvas.sweep.*`): `ms` (its length), `canvasRenders` (the canvas
+room a part gets). For a section marked on a `display: contents` wrapper the check measures the union of its
+children's boxes in the page. Per window (`canvas.scroll.*`, `canvas.sweep.*`): `ms` (its length), `canvasRenders` (the canvas
 component rendered), `rectReports` (the page's reports of where its outlines are), `rectReportsSame` (those identical
 to the report before), `hoverReports` (the page saying the pointer reached another element), `rendererCommits`,
 `renders` (every component React rendered), `storeUpdates` (changes of the editor's state) and `selectorRuns` (the
@@ -997,7 +1008,10 @@ frame is read (`outline.ts`): the hero's bottom edge from the earliest marker ed
 only hide its first rows), and the outline's bottom edge from its keylines (ink, the selection colour, white): by the centre of the selection
 colour's keyline, which an outline drawn in the page blends into its neighbours as it moves by fractions of a pixel with
 the page, taken for a bottom edge when the ink is below it and the white above, every outline found in the column read
-within 100 px of the hero's edge. Checks: the hero is still selected, the wheel moved the
+within 100 px of the hero's edge. On a fitted page at one device pixel per CSS pixel, even both rows of the blue
+keyline can be blended. When there is no core, the reader requires two adjacent blends of the selection colour,
+one towards white and the other towards ink, with light above and dark below. A lone hairline does not count.
+The hero is still selected, the wheel moved the
 page most of the way down and back, every frame shows the hero's edge and an outline (one hidden while the page moves
 trails nothing, and fails), at least 10 frames show the page moving, the outline sits within 1.5 px of the hero's edge in
 the frame before the scroll and in the last one, once everything has stopped, and afterwards the outline's box in the
@@ -1042,7 +1056,7 @@ runs, the npm dependency trees worked out (`idealTrees`, and in the dialog's che
 tools; the longest main-process stall. Run them on `small` alone:
 the project made is the same whatever the fixture.
 
-**`drag`** (after `open`): with the home hero selected by a click on it and the page at its top, press its chip's grip and
+**`drag`** (after `open`): with the home hero selected by a click on it and the page at its top, press its selection grip (on the toolbar or outline) and
 drag it: 10 moves down the canvas, 15 into the band along its bottom edge (28 px inside it, about 440 px a second),
 120 held there a pixel either way while the page scrolls under the pointer, and 15 back up to the middle of the
 canvas, one move every 16 ms; 400 ms later, let it go. Checks: the page scrolled at least 300 px while the pointer was
@@ -1058,9 +1072,10 @@ measure), `rendererCommits`, `renders`, and from the frame watch `frames`, `drop
 length over its frames), `longestFrameMs`, `longTasks` and `longTaskMs`; the frame period at rest,
 `drag.framePeriodMs`.
 
-**`colour`** (after `open`): in Site styles, the Brand color's native picker (the first row of Basics) dragged around the
-hue circle: 60 steps 5° apart, an `input` event every 16 ms as the native picker sends them, then `change` as it is let
-go; until the project, the picker and the preview's primary button show the last color picked, every save has landed
+**`colour`** (after `open`): in Site styles, the Brand color's hue slider (the first row of Basics) dragged through
+60 distinct colours. A press and 59 moves, aiming 5° apart at whole pixels every 16 ms, then release.
+The expected colour is calculated from the slider geometry and the starting colour. Wait until the project, the
+picker and the preview's primary button show that last colour, every save has landed
 and the revision has stopped moving. Checks: the project, the picker and `tokens.json` on disk hold the last color
 picked, the drag made one step in History, and one undo puts the color back, in the project and the preview; the main
 process began at least one of the edits before the picker was let go (the page follows a drag). Run once: a reload
@@ -1124,7 +1139,7 @@ rewrite a stylesheet (the probe's own check that it watches the files a site sty
 disk must end on the colour last saved.
 `insertLatency`, in each of 20 rounds, with the home hero selected in Layers, inserts a Paragraph from the command menu
 (`insert`, from the click on _Insert Paragraph Element_: a section of its own after the hero), duplicates that section
-with ⌘D (`duplicate`), drags the copy by its grip past the section after it on the canvas and lets it go once the drop
+with ⌘D (`duplicate`), scrolls the next section into view in the preview frame, drags the copy by its grip past it and lets it go once the drop
 label says it goes after that section (`reorder`, from the release), and deletes the copy from its row in Layers with
 Backspace (`delete`); then deletes the inserted section, untimed, waits for the page to show it, and checks the home
 page's sections are as they were. The frame reads the page's sections in the order it shows them; each edit is checked

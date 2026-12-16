@@ -27,7 +27,7 @@ import { perfCount, perfOn, perfSelector } from '../lib/perf';
 import type { TemplateMode } from '@shared/template-view';
 import type { LeftTab } from './types';
 import type { State } from './state';
-import { StoreViewContext, overlay } from './overlay';
+import { StoreViewContext, overlay, type StoreView } from './overlay';
 
 /** The image order is this person's choice on this computer, kept across projects and restarts. */
 const ASSET_SORT_KEY = 'siteorigin.assetSort';
@@ -312,9 +312,17 @@ const live = create<State>((set) => ({
   setState: (p) => set(slotFollows(oneSelection(p)))
 }));
 
+// A control can start or stop needing a value while keeping its focus and other local state.
+// Keep the hook in place but subscribe to nothing, and never call the selector, while disabled.
+const inactive: StoreView = { getState: live.getState, getInitialState: live.getInitialState, subscribe: () => () => {} };
+const absent = () => undefined;
+
 /** The part of the state `selector` picks, re-rendering when it changes, as the component's view of the store has it. */
-function useStoreView<T>(selector: (s: State) => T): T {
-  return useStoreOf(useContext(StoreViewContext) ?? live, perfOn ? perfSelector(selector) : selector);
+function useStoreView<T>(selector: (s: State) => T): T;
+function useStoreView<T>(selector: (s: State) => T, enabled: boolean): T | undefined;
+function useStoreView<T>(selector: (s: State) => T, enabled = true): T | undefined {
+  const view = useContext(StoreViewContext) ?? live;
+  return useStoreOf<StoreView, T | undefined>(enabled ? view : inactive, enabled ? (perfOn ? perfSelector(selector) : selector) : absent);
 }
 // Each change of the editor's state, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
 if (perfOn)

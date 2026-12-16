@@ -14,7 +14,7 @@ import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { MissingAssetFiles } from '@shared/api';
 import { assetUsages as assetUsagesOf, captureClipboard, type Clipboard } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { getTheme, NO_THEME, packsGeneration, themePinProblem } from '@catalogue/index';
 import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';

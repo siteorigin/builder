@@ -325,6 +325,23 @@ function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
  * words'.
  */
 export function cleanSpans(spans: RichSpan[]): RichSpan[] {
+  // An ordinary paragraph often has a single span with its spacing already canonical. Rebuild
+  // its marks as usual and give the caller its own span, without splitting and rejoining the text.
+  if (spans.length === 1) {
+    const s = spans[0];
+    if (
+      s &&
+      typeof s === 'object' &&
+      typeof s.text === 'string' &&
+      s.text &&
+      !s.id &&
+      !s.text.startsWith(' ') &&
+      !s.text.endsWith(' ') &&
+      !/[\t\r\f\n]|  /.test(s.text)
+    ) {
+      return [span(s.text, s)];
+    }
+  }
   const mergeInto = (out: RichSpan[], p: RichSpan) => {
     const last = out[out.length - 1];
     if (last && !p.id && sameMarks(last, p)) last.text += p.text;
@@ -337,9 +354,12 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
   for (const s of spans) {
     if (!s || typeof s !== 'object') continue;
     // Only what HTML itself collapses: a non-breaking space ("10 kg") is deliberate. Code within a line is one line.
-    const text = String(s.text ?? '')
-      .replace(/\r\n/g, '\n')
-      .replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
+    // A single ordinary space already has the right spelling. Avoid replacing every space
+    // in a long paragraph just to put the same spaces back.
+    let text = String(s.text ?? '');
+    if (text.includes('  ') || /[\t\r\f]/.test(text) || (s.code && text.includes('\n'))) {
+      text = text.replace(/\r\n/g, '\n').replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
+    }
     place = placeId(s) ?? place;
     if (!text) continue;
     if (place === undefined || !/[^ \n]/.test(text)) mergeInto(runs, { ...s, id: undefined, text });
@@ -377,7 +397,10 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
   if (!merged.some((s) => /[^ \n]/.test(s.text))) return [];
   // A space is never doubled across a mark boundary or kept beside a break, and a run neither starts nor ends with one.
   for (let i = 0; i < merged.length; i++) {
-    merged[i].text = merged[i].text.replace(/ {2,}/g, ' ').replace(/ ?\n ?/g, '\n');
+    // Merging runs can have introduced a second space, even in otherwise canonical text.
+    const run = merged[i];
+    if (run.text.includes('  ')) run.text = run.text.replace(/ {2,}/g, ' ');
+    if (run.text.includes('\n')) run.text = run.text.replace(/ ?\n ?/g, '\n');
     if (i === 0) continue;
     if (/[ \n]$/.test(merged[i - 1].text)) merged[i].text = merged[i].text.replace(/^ /, '');
     if (merged[i].text.startsWith('\n')) merged[i - 1].text = merged[i - 1].text.replace(/ $/, '');

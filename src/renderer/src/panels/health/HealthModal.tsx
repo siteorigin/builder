@@ -46,7 +46,7 @@ import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
 import type { GuestRole } from '@shared/live/limits';
-import { breadcrumb } from '@shared/model';
+import { breadcrumb } from '@shared/breadcrumb';
 import { themeToName } from '../../lib/theme-source';
 import { otherReleaseSections } from '../../lib/other-release-sections';
 import { themeUpdateLines } from '../../lib/theme-update-description';

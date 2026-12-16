@@ -7,6 +7,7 @@ import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, LinkValue, ProjectState, RichText } from '@shared/types';
 import {
   cleanBlocks,
+  cleanSpans,
   linkFromTarget,
   mergeLists,
   parseRichText,
@@ -83,6 +84,36 @@ const managedAs = (s: ProjectState, spec: DesignSpec): ComponentDefinition => {
 const p = (...spans: Array<string | Record<string, unknown>>) => ({
   type: 'p',
   spans: spans.map((x) => (typeof x === 'string' ? { text: x } : x))
+});
+
+describe('canonical single spans', () => {
+  it('keeps the text and marks, removes unused fields and returns an independent span', () => {
+    const link: LinkValue = { type: 'url', target: 'https://example.com' };
+    const source = Object.freeze({ text: 'The first 10\u00a0kg', strong: true, em: false, code: true, link, other: true });
+    const [value] = cleanSpans([source]);
+    expect(value).toEqual({ text: source.text, strong: true, code: true, link });
+    value.text = 'Changed';
+    expect(source.text).toBe('The first 10\u00a0kg');
+  });
+  it('collapses spaces that only become neighbours after runs join', () => {
+    expect(cleanSpans([{ text: 'one ' }, { text: ' two' }, { text: '\n three ' }])).toEqual([{ text: 'one two\nthree' }]);
+    expect(cleanSpans([{ text: 'one ' }, { text: ' two ', strong: true }, { text: ' three' }])).toEqual([
+      { text: 'one ' },
+      { text: 'two', strong: true },
+      { text: ' three' }
+    ]);
+    expect(cleanSpans([{ text: 'a\nb', code: true }, { text: '\u00a0c' }])).toEqual([{ text: 'a b', code: true }, { text: '\u00a0c' }]);
+  });
+
+  it('still cleans empty, marked, broken and anchored runs', () => {
+    expect(cleanSpans([{ text: '' }])).toEqual([]);
+    expect(cleanSpans([{ text: '  \n ' }])).toEqual([]);
+    expect(cleanSpans([{ text: '  once   twice\tthree\fmore ', strong: true }])).toEqual([{ text: 'once twice three more', strong: true }]);
+    expect(cleanSpans([{ text: 'one\rtwo\r\nthree' }])).toEqual([{ text: 'one two\nthree' }]);
+    expect(cleanSpans([{ text: 'x\ny', code: true }])).toEqual([{ text: 'x y', code: true }]);
+    expect(cleanSpans([{ text: 'word', id: 'bad id' }])).toEqual([{ text: 'word' }]);
+    expect(cleanSpans([{ text: 'word', id: 'here' }])).toEqual([{ text: 'word', id: 'here' }]);
+  });
 });
 
 describe('rich text input', () => {

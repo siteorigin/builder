@@ -33,7 +33,7 @@ import type {
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName, instancesOf } from '@engine/tree';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { lockedChange } from '@engine/locks';
 import { findRemoval, restoreRemoval } from '@engine/restore';
 import { revertedReview, reviewOnlyChange, settleTranslationReview, withReview } from '@engine/translation-review';

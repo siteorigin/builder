@@ -161,7 +161,10 @@ export function createTransport(local: () => BuilderApi): Transport {
   };
   const onChange = (payload: unknown) => {
     const change = payload as ProjectChange;
-    perfMark('renderer.snapshotReceived', { revision: change.revision });
+    perfMark('renderer.snapshotReceived', {
+      revision: change.revision,
+      content: change.base === null ? 'whole' : change.state ? 'documents' : 'metadata'
+    });
     // Sent before the page's first copy was made, which holds it already; and a change older than the copy held.
     if (floor && change.seq <= floor) return;
     floor = 0;

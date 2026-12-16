@@ -7,7 +7,7 @@ import { refExists, refFromDesc, refLabel, selectionFromChain } from '@shared/mo
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { ChatContext, ChatMention } from '@shared/api';
 import { MAX_MENTIONS, mentionSpans, messageMentions, sameMention } from '@shared/chat-mentions';
-import { normalizeNoteText, NOTE_TEXT_MAX } from '@shared/live/notes';
+import { normalizeNoteText, NOTE_TEXT_MAX } from '@shared/live/note-text';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '@shared/live/limits';
 import type { ChatScreenshot } from '@shared/chat-screenshots';
 import {

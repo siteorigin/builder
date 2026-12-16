@@ -393,6 +393,33 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(check).toHaveBeenCalledTimes(1);
   });
 
+  it('decodes the kept picture during the open’s cloud scan without starting a second scan', async () => {
+    const dir = await makeProject('one-look');
+    const drive = cloudDrive();
+    drive.holdLook(1);
+    const { c } = controller();
+    c.keepPages({ store: new KeptPageStore(temp('kept')), shoot: async () => ({ ok: false }) as never, build: () => 'build' });
+    const check = vi.spyOn(KeptPages.prototype, 'check').mockResolvedValue(null);
+    const picture = { token: 'kept-1', format: 'png' as const, bytes: Buffer.from('picture') };
+    vi.spyOn(KeptPages.prototype, 'peek').mockResolvedValue(picture);
+    const opening = c.trustAndOpen(dir);
+    await until(() => drive.looks.length > 0, 'the open to begin its look');
+    try {
+      expect(await c.keptPicture(dir)).toEqual({ token: picture.token, type: 'image/png', bytes: new Uint8Array(picture.bytes) });
+      expect(drive.looks).toEqual(['all']);
+      expect(check).not.toHaveBeenCalled();
+    } finally {
+      drive.answer();
+      await opening;
+    }
+    expect(await opening).toEqual({ ok: true });
+    expect(check).toHaveBeenCalledWith(dir, expect.any(Number));
+    expect(drive.looks).toEqual(['all']);
+    // A new request after this opening must once again check for cloud-only files.
+    await c.keptPicture(dir);
+    expect(drive.looks).toEqual(['all', 'first']);
+  });
+
   it("hands Welcome's newest card its kept picture as it is, looking at nothing and beginning no check", async () => {
     const dir = await makeProject('recent-card');
     const drive = cloudDrive();

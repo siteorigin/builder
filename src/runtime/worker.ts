@@ -51,6 +51,7 @@ type Msg =
   /** `tools`: the website tools the editor named for the project (project-tools.ts). */
   | {
       type: 'start';
+      publicationTempPrefix: string;
       compileCache?: string;
       dir: string;
       tools: ToolsRun;
@@ -289,7 +290,7 @@ function useRealProjectDir(dir: string): string {
   return real;
 }
 
-async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = true, compileCache?: string) {
+async function start(dir: string, tools: ToolsRun, publicationTempPrefix: string, wantedPort = 0, packaged = true, compileCache?: string) {
   // Once the folder is moved, renamed or deleted, nothing this server runs makes it again at its old address (#1454).
   guardProjectFolder(dir);
   const root = toolsRoot(tools);
@@ -320,7 +321,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   mark('runtime.viteLoaded');
   step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
-  const ignored = unwatched(dir);
+  const ignored = unwatched(dir, process.platform, publicationTempPrefix);
   const held = createPublicationGate({ root: dir, ignored, ...(marks ? { count, mark } : {}) });
   // Never while a request is being answered or a save is on its way to the pages, and only once the heap has grown.
   const growth = heapGrowth(IDLE_COLLECT.growthBytes);
@@ -554,7 +555,7 @@ port.on(
           if (isShopView(m.shopView)) shopView = m.shopView;
           mark('runtime.started');
           try {
-            await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false, m.compileCache);
+            await start(useRealProjectDir(m.dir), m.tools, m.publicationTempPrefix, m.port, m.packaged !== false, m.compileCache);
           } catch (e) {
             // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
             // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.

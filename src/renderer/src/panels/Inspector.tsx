@@ -1,5 +1,6 @@
 import './Inspector.css';
-import { type ReactNode, useMemo, useEffect } from 'react';
+import { memo, type ReactNode, useMemo, useEffect } from 'react';
+import { useDocumentSnapshot } from '../lib/document-snapshot';
 import { MousePointerClick } from 'lucide-react';
 import { activeWorkspace } from '../lib/workspace';
 import { recoverInspectorFocus } from '../lib/inspector-focus';
@@ -33,7 +34,7 @@ import { selectedEarly } from '../lib/stand-ins';
 import { PostInspectorHost } from '../lib/post-inspector';
 import { DraftStopsAt } from '../components/DraftStopsAt';
 
-export function Inspector() {
+export const Inspector = memo(function Inspector() {
   useFocusRecovery();
   return (
     <>
@@ -45,7 +46,7 @@ export function Inspector() {
       <PostInspectorHost />
     </>
   );
-}
+});
 
 /**
  * The language of what the Inspector shows (the selection's page or header version, or the page shown), so its prose
@@ -88,7 +89,7 @@ function placeFor(at: Pick<ElementRef, 'owner' | 'instancePath' | 'nodeId' | 'it
 }
 
 function InspectorBody() {
-  const snap = useStore((s) => s.snapshot);
+  const snap = useDocumentSnapshot();
   // Text handed to a page's settings from elsewhere (an inline rename too long to save) is shown by them afresh.
   const handoff = useStore((s) => s.keptHandoff);
   const selection = useStore((s) => s.selection);

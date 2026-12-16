@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** A README without its handover section (#2134), which is written from the project itself. */
 const withoutHandoverSection = (text: string): string => text.replace(/\n## Handover: services and accounts\n[\s\S]*?(?=\n## )/, '');
-import {
+import nodeFs, {
   chmodSync,
   linkSync,
   mkdtempSync,
@@ -61,6 +61,7 @@ import {
   readLibraryImage,
   projectFingerprint,
   projectInventory,
+  listFiles,
   inventoryChanged,
   projectReadme,
   type ExportHashes,
@@ -2302,6 +2303,69 @@ describe('the export’s fingerprint, remembered by each file’s stamp', () => 
   /** Long enough that a file just written was changed before the next pass looked at it (settleMs 0). */
   const settle = () => new Promise((r) => setTimeout(r, 25));
 
+  it('overlaps sibling reads within a bound and still lists every file in directory order', async () => {
+    const dir = temp();
+    for (let i = 0; i < 50; i++) {
+      const folder = 'src/r' + String(i).padStart(2, '0');
+      write(dir, folder + '/a/inside', 'child');
+      write(dir, folder + '/b', 'page');
+    }
+    write(dir, 'src/a', 'first');
+    write(dir, 'src/z', 'last');
+    const source = join(dir, 'src');
+    const expected = (at: string): string[] =>
+      readdirSync(join(source, at), { withFileTypes: true }).flatMap((e) => {
+        const name = join(at, e.name);
+        return e.isDirectory() ? expected(name) : [name];
+      });
+    const order = expected('');
+    const read = fsPromises.readdir;
+    let busy = 0,
+      peak = 0;
+    const spy = vi.spyOn(fsPromises, 'readdir').mockImplementation((async (...args: Parameters<typeof read>) => {
+      peak = Math.max(peak, ++busy);
+      try {
+        return await read(...args);
+      } finally {
+        busy--;
+      }
+    }) as typeof read);
+    try {
+      expect(await listFiles(source)).toEqual(order);
+      expect(busy).toBe(0);
+      expect(spy).toHaveBeenCalledTimes(101);
+      expect(peak).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    const { hashes } = await projectInventory(dir);
+    expect([...hashes.keys()]).toEqual(order.sort().map((name) => 'src/' + name.split('\\').join('/')));
+  });
+
+  it('names the same files in a warm inventory, keeping portable keys and the exact fingerprint', async () => {
+    const dir = temp();
+    const paths = ['src/lib/site/item.ts', 'static/images/a b.jpg', 'siteorigin/pages/Home page.json'];
+    for (const path of paths) write(dir, path, path);
+    write(dir, 'src/a.tmp', 'not published');
+    write(dir, 'README.md', 'docs');
+    const roots = ['unknown', 'README.md'];
+    const hashes = [...paths.map((path) => [path, sha(path)]), ['README.md', sha('docs')], ['unknown', '-']];
+    const fingerprint = sha(
+      hashes
+        .map(([file, hash]) => {
+          const [top, ...rest] = file.split('/');
+          return (rest.length ? top + '/' + join(...rest) : top) + ':' + hash;
+        })
+        .join('\n')
+    );
+    const cache = new Map();
+    for (const saved of [undefined, cache, cache]) {
+      const inv = await projectInventory(dir, { roots, cache: saved, settleMs: 0 });
+      expect([...inv.hashes]).toEqual(hashes);
+      expect(inv.fingerprint).toBe(fingerprint);
+    }
+  });
+
   it('takes a settled file’s hash from the last pass while its stamp stands, and reads it again once it changes', async () => {
     const dir = temp();
     write(dir, 'src/a.js', 'aaaa');
@@ -2329,6 +2393,42 @@ describe('the export’s fingerprint, remembered by each file’s stamp', () => 
     writeFileSync(abs, readFileSync(join(dir, 'src/a.next')));
     rmSync(join(dir, 'src/a.next'));
     expect((await projectInventory(dir, { cache, settleMs: 0 })).hashes.get('src/a.js')).toBe(sha('cccc'));
+  });
+
+  it('checks every cached file with a fresh bigint stat and reads from disk when the check fails', async () => {
+    const dir = temp();
+    const names = Array.from({ length: 19 }, (_, i) => `src/entry-${i}.js`);
+    for (const name of names) write(dir, name, name);
+    const cache: ExportHashes = new Map();
+    await projectInventory(dir, { cache, settleMs: 0 });
+    const changed = names[3];
+    write(dir, changed, 'outside');
+    const stat = nodeFs.stat.bind(nodeFs);
+    const seen: string[] = [];
+    const spy = vi.spyOn(nodeFs, 'stat').mockImplementation(((
+      path: string,
+      opts: { bigint: true },
+      done: (e: NodeJS.ErrnoException | null) => void
+    ) => {
+      if (typeof path === 'string' && path.startsWith(dir)) {
+        if (opts.bigint) seen.push(path);
+        if (path === join(dir, changed)) {
+          setImmediate(() => done(new Error('unavailable stamp')));
+          return;
+        }
+      }
+      return stat(path, opts, done);
+    }) as typeof nodeFs.stat);
+    try {
+      const next = await projectInventory(dir, { cache, settleMs: 0 });
+      expect(seen.sort()).toEqual(names.map((n) => join(dir, n)).sort());
+      expect(next.hashes.size).toBe(names.length);
+      expect(next.hashes.get(changed)).toBe(sha('outside'));
+      expect(next.stamps.get(changed)).toEqual({ trusted: false, stamp: null });
+      expect(cache.has(join(dir, changed))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('sees a file written and put back as it was between two passes, which the fingerprint alone cannot', async () => {

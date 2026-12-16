@@ -4,7 +4,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { stateToDocs } from '../../src/main/project/documents';
-import { frozen } from '@engine/draft';
+import { frozen } from '@shared/frozen';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

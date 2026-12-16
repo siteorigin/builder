@@ -4,6 +4,7 @@
  * route prefix plus its slug, and those addresses share one namespace with the pages and the old page addresses kept
  * working, so nothing here lets two of them claim the same address.
  */
+import { isFrozenThrough } from './frozen';
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
 import { addressKey, addressSlug, isDeviceName, numberedSlug, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
@@ -308,12 +309,24 @@ export function isEntryPath(collection: Collection, entry: EntryDoc): boolean {
   return typeof entry?.slug === 'string' && !validateSegment(entry.slug) && !validateRoute(`${prefix}${entry.slug}/`);
 }
 
+// The address list includes drafts and scheduled entries, so it depends only on the documents, never the clock.
+// Only session states frozen throughout can be reused. Drafts and the views that track a generated file's reads
+// must still make every read. The list and its records are private, each caller can reorder or annotate its own.
+const addresses = new WeakMap<ProjectState, SiteEntry[]>();
+
 /**
  * The entries the site has a page for, drafts included (as draft pages are, until the website leaves them out): the
  * collections by ID, and each one's entries in its own order. An entry at an address the site cannot have (a slug or
  * prefix edited by hand), or at one a page or an earlier entry holds, has none, so no two files share a place.
  */
 export function siteEntries(state: ProjectState): SiteEntry[] {
+  if (!isFrozenThrough(state)) return collectEntries(state);
+  let entries = addresses.get(state);
+  if (!entries) addresses.set(state, (entries = collectEntries(state)));
+  return entries.map(({ collection, entry, route }) => ({ collection, entry, route }));
+}
+
+function collectEntries(state: ProjectState): SiteEntry[] {
   countWalk?.();
   // A page whose address a hand edit damaged holds none (validation names it).
   const used = new Set(Object.values(state.pages).flatMap((p) => (typeof p?.route === 'string' ? [p.route.toLowerCase()] : [])));
