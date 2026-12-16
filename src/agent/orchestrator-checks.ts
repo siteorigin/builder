@@ -58,12 +58,20 @@ export function notCreated(w: MissingPage) {
 
 export function notMade(attempt: RunAttempt): ChatCheck[] {
   return [...[...attempt.macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...missing(attempt).map(notCreated)].map(
-    (text) => ({
-      status: 'issue',
-      text
-    })
+    stillToDo
   );
 }
+
+/** Part of the request still to do, as the card lists it under Not finished (#6772): an issue with the site as it stands. */
+export const stillToDo = (text: string): ChatCheck => ({ status: 'issue', text, remaining: true });
+
+/** The limit a run stopped at before the request was finished: why the rest is not done, not what the rest is. */
+export const stoppedAt = (what: string): ChatCheck => ({
+  status: 'issue',
+  text: `Stopped at ${what} before the request was finished.`,
+  remaining: true,
+  stop: true
+});
 
 /** Links an earlier request left on other pages, which a run limited to one page may not connect. */
 export function leftWaiting(attempt: RunAttempt, route: string) {

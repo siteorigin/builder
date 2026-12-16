@@ -289,7 +289,12 @@ describe('the result card after a check of chosen elements', () => {
     log.record(home, 'phone', true, { viewport: 'phone', scope: 'elements', report: { issues: [] } }, undefined, true);
     log.record(home, 'phone', false, { error: 'INVALID_ARGUMENT', viewport: 'phone' }, undefined, true);
     expect(log.checks(state)).toEqual(
-      before.map((c) => ({ status: 'unverified', text: `${c.text.replace(/\.$/, '')}, before later changes.` }))
+      before.map((c) => ({
+        status: 'unverified',
+        text: `${c.text.replace(/\.$/, '')}, before later changes.`,
+        pageId: home,
+        viewport: 'phone'
+      }))
     );
     // A page only ever checked element by element has no row, whether the checks passed or failed.
     const other = new InspectionLog();

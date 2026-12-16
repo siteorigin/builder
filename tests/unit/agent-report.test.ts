@@ -998,8 +998,8 @@ describe('check results', () => {
       report: { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 } }
     });
     expect(log.checks(state)).toEqual([
-      { status: 'pass', text: 'Fits the screen at phone width on Home.' },
-      { status: 'pass', text: 'The image loads at phone width on Home.' }
+      { status: 'pass', text: 'Fits the screen at phone width on Home.', pageId: home, viewport: 'phone' },
+      { status: 'pass', text: 'The image loads at phone width on Home.', pageId: home, viewport: 'phone' }
     ]);
     // A later check that could not run replaces an earlier pass (with a report): the final state is unknown.
     log.record(home, 'desktop', true, { viewport: 'desktop', report: { issues: [] } });
@@ -1040,7 +1040,12 @@ describe('check results', () => {
       { status: 'unverified', text: "Couldn't check the layout at phone width on /about/team/marcus-lee/." },
       { status: 'unverified', text: "Couldn't check the layout at phone width." },
       { status: 'unverified', text: "Couldn't check the layout at that width." },
-      { status: 'unverified', text: `Couldn't check the layout at phone width on ${state.pages[about].title}.` }
+      {
+        status: 'unverified',
+        text: `Couldn't check the layout at phone width on ${state.pages[about].title}.`,
+        pageId: about,
+        viewport: 'phone'
+      }
     ]);
   });
 
@@ -1056,12 +1061,19 @@ describe('check results', () => {
     // The broken image was replaced afterwards: the failure no longer describes the page.
     log.invalidate(new Set([home]));
     expect(log.checks(state)).toEqual([
-      { status: 'unverified', text: `Fits the screen at phone width on ${state.pages[home].title}, before later changes.` },
       {
         status: 'unverified',
-        text: `An image failed to load at phone width on ${state.pages[home].title} (old.jpg), before later changes.`
+        text: `Fits the screen at phone width on ${state.pages[home].title}, before later changes.`,
+        pageId: home,
+        viewport: 'phone'
       },
-      { status: 'pass', text: `Fits the screen at phone width on ${state.pages[about].title}.` }
+      {
+        status: 'unverified',
+        text: `An image failed to load at phone width on ${state.pages[home].title} (old.jpg), before later changes.`,
+        pageId: home,
+        viewport: 'phone'
+      },
+      { status: 'pass', text: `Fits the screen at phone width on ${state.pages[about].title}.`, pageId: about, viewport: 'phone' }
     ]);
     // Checked again: the latest result stands.
     log.record(home, 'phone', true, {

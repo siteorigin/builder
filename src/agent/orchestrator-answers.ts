@@ -29,6 +29,7 @@ import {
   previewCheck,
   rebuildCheck,
   roomToFix,
+  stillToDo,
   unfinishedPages
 } from './orchestrator-checks';
 import {
@@ -414,7 +415,7 @@ async function keepChanges(attempt: RunAttempt, checked: CheckedChanges) {
     ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))),
     ...(rebuilt ? [rebuilt.row] : []),
     ...motion.rows,
-    ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))
+    ...unfinished.map(stillToDo)
   ];
   // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
   const changes = [
@@ -471,7 +472,7 @@ async function keepChanges(attempt: RunAttempt, checked: CheckedChanges) {
       : 'completed';
   // A request left partly for Developer mode is not finished either: no client review edition of it.
   const review = await captureReview(attempt, unfinished.length > 0 || !!left.needs || refusedAfterStep);
-  const notDone: ChatCheck[] = refusedAfterStep ? [{ status: 'issue', text: FOLLOW_UP_REFUSED }] : [];
+  const notDone: ChatCheck[] = refusedAfterStep ? [stillToDo(FOLLOW_UP_REFUSED)] : [];
   // An unfinished request already says so; its check says why no edition was captured.
   await finish(attempt, status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, {
     changes: [...stepChanges(attempt), ...(unfinished.length && !committed ? [] : changes)],
@@ -502,10 +503,7 @@ async function finishStepped(attempt: RunAttempt, stepped: NonNullable<RunAttemp
     );
   // A change it tried after the step and never made, a page it did not build, or what it says waits on Developer
   // mode (#2049), leaves it partly done (#2012).
-  const left = [
-    ...notMade(attempt),
-    ...(attempt.followUpRefused ? [{ status: 'issue', text: FOLLOW_UP_REFUSED } satisfies ChatCheck] : [])
-  ];
+  const left = [...notMade(attempt), ...(attempt.followUpRefused ? [stillToDo(FOLLOW_UP_REFUSED)] : [])];
   const dev = needs(attempt, attempt.finalText, true);
   const review = await captureReview(attempt, left.length > 0 || !!dev.needs);
   await finish(attempt, left.length || dev.needs ? 'partial' : 'completed', `${attempt.finalText || `${said}.`}${reviewSaid(review)}`, {
@@ -597,11 +595,7 @@ async function finishUnchanged(
       {
         usage: attempt.usage,
         ...kept,
-        checks: [
-          ...attempt.inspections.checks(session.state),
-          ...unfinished.map((text): ChatCheck => ({ status: 'issue', text })),
-          ...review.checks
-        ],
+        checks: [...attempt.inspections.checks(session.state), ...unfinished.map(stillToDo), ...review.checks],
         incomplete: true,
         unfinished: unfinishedPages(attempt),
         pendingLinks: macros.pendingLinks,

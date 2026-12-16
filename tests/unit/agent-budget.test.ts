@@ -139,7 +139,9 @@ describe('run budget, parallel calls and validation', () => {
     expect(result).toMatchObject({ status: 'partial', incomplete: true, error: 'tool limit', canUndo: true });
     expect(result?.checks).toContainEqual({
       status: 'issue',
-      text: `Stopped at the limit of ${LIMITS.toolCalls} tool calls before the request was finished.`
+      text: `Stopped at the limit of ${LIMITS.toolCalls} tool calls before the request was finished.`,
+      remaining: true,
+      stop: true
     });
     expect(Object.values(session.state.pages).some((p) => p.title === 'Pricing')).toBe(true);
     expect(session.historyInfo().entries.length).toBe(before + 1);
@@ -583,10 +585,10 @@ describe('run budget, parallel calls and validation', () => {
     expect(result!.changes.flatMap((c) => c.operations)).toEqual(['node.insert', 'node.setContent']);
     // Every check is said once, with its final state, and the stored lines are the same checks.
     expect(result!.checks).toEqual([
-      { status: 'pass', text: 'Fits the screen at phone width on Home.' },
-      { status: 'pass', text: 'The image loads at phone width on Home.' },
-      { status: 'pass', text: 'Fits the screen at desktop width on Home.' },
-      { status: 'pass', text: 'The image loads at desktop width on Home.' },
+      { status: 'pass', text: 'Fits the screen at phone width on Home.', pageId: homeId, viewport: 'phone' },
+      { status: 'pass', text: 'The image loads at phone width on Home.', pageId: homeId, viewport: 'phone' },
+      { status: 'pass', text: 'Fits the screen at desktop width on Home.', pageId: homeId, viewport: 'desktop' },
+      { status: 'pass', text: 'The image loads at desktop width on Home.', pageId: homeId, viewport: 'desktop' },
       { status: 'pass', text: 'Project structure, links and references are valid.' },
       { status: 'pass', text: 'All components build without errors.' }
     ]);
@@ -628,8 +630,13 @@ describe('run budget, parallel calls and validation', () => {
     const { result } = await env.run('Change the hero heading');
     expect(result?.status).toBe('completed');
     expect(result!.checks?.slice(0, 2)).toEqual([
-      { status: 'unverified', text: 'Fits the screen at phone width on Home, before later changes.' },
-      { status: 'pass', text: 'Fits the screen at phone width on About.' }
+      {
+        status: 'unverified',
+        text: 'Fits the screen at phone width on Home, before later changes.',
+        pageId: homeId,
+        viewport: 'phone'
+      },
+      { status: 'pass', text: 'Fits the screen at phone width on About.', pageId: aboutId, viewport: 'phone' }
     ]);
   });
 
@@ -654,14 +661,20 @@ describe('run budget, parallel calls and validation', () => {
     );
     homeId = env.session.state.site.homePageId;
     const { result } = await env.run('Add a gallery page');
+    const galleryId = Object.values(env.session.state.pages).find((p) => p.title === 'Gallery')!.id;
     // Named by page: the run changed another page (Gallery) than the one it checked.
     expect(result!.checks).toEqual([
-      { status: 'pass', text: 'Fits the screen at phone width on Home.' },
-      { status: 'issue', text: 'An image failed to load at phone width on Home (gone.jpg).' },
-      { status: 'pass', text: 'Fits the screen at desktop width on Gallery.' },
+      { status: 'pass', text: 'Fits the screen at phone width on Home.', pageId: homeId, viewport: 'phone' },
+      {
+        status: 'issue',
+        text: 'An image failed to load at phone width on Home (gone.jpg).',
+        pageId: homeId,
+        viewport: 'phone'
+      },
+      { status: 'pass', text: 'Fits the screen at desktop width on Gallery.', pageId: galleryId, viewport: 'desktop' },
       { status: 'pass', text: 'Project structure, links and references are valid.' },
       { status: 'pass', text: 'All components build without errors.' },
-      { status: 'issue', text: 'Gallery still has no sections.' }
+      { status: 'issue', text: 'Gallery still has no sections.', remaining: true }
     ]);
   });
 });
@@ -1314,12 +1327,19 @@ describe('a run stopped at its time limit (#741)', () => {
       expect(result?.summary).toMatch(/10-minute time limit/);
       expect(result?.checks).toContainEqual({
         status: 'issue',
-        text: 'Stopped at the 10-minute time limit before the request was finished.'
+        text: 'Stopped at the 10-minute time limit before the request was finished.',
+        remaining: true,
+        stop: true
       });
       // The changed page was measured as the run left it, after its time had run out.
       expect(inspected).toContainEqual([homeId, 1280, 1]);
       expect(afterLimit).toBe(1);
-      expect(result?.checks).toContainEqual({ status: 'pass', text: 'Fits the screen at desktop width on Home.' });
+      expect(result?.checks).toContainEqual({
+        status: 'pass',
+        text: 'Fits the screen at desktop width on Home.',
+        pageId: homeId,
+        viewport: 'desktop'
+      });
       expect(env.events.filter((e) => e.kind === 'status' && e.runId === runId).at(-1)?.status).toBe('partial');
       // Kept as one step under the partial label, and the project as it was before the request is one undo away.
       expect(JSON.stringify(env.session.state.pages[homeId])).not.toBe(before);

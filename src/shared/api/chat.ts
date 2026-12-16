@@ -331,6 +331,17 @@ export type CheckStatus = 'pass' | 'issue' | 'unverified';
 export interface ChatCheck {
   status: CheckStatus;
   text: string;
+  /**
+   * An issue that names part of the request still to do (a page not built, a link with nowhere to go, the run stopping
+   * before the end), rather than a problem a check found in what was done: the card lists it under Not finished (#6772).
+   */
+  remaining?: boolean;
+  /** Of what is still to do, why the run ended before it (a limit it reached), rather than a task left: said on its own. */
+  stop?: boolean;
+  /** The page a layout check measured, while it is a page of the site: the card opens it there (#6772). */
+  pageId?: string;
+  /** The width it measured the page at: a preview preset (`phone`, `tablet`, `desktop`, `wide`) or a width in pixels. */
+  viewport?: string;
 }
 
 /**

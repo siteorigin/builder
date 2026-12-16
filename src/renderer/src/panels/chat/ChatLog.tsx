@@ -367,11 +367,11 @@ export function ChatLog(chat: {
                     onReview={onReviewTurn}
                     continueNote={configured && notice ? noticeId : undefined}
                     onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
-                    // Continue sends the request it carries on with that request's own reach: said on the button when it is
-                    // the whole site and the composer, beside it, now says less.
-                    continueLabel={
+                    // Continue sends the request it carries on with that request's own reach: said beside it when it is the
+                    // whole site and the composer, below it, now says less.
+                    continueReach={
                       m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
-                        ? 'Continue whole-site edit'
+                        ? 'carries on across the whole site'
                         : undefined
                     }
                     onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}

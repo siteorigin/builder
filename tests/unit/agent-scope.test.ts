@@ -1399,7 +1399,7 @@ describe('page scope (#513)', () => {
       const { result } = await env.run('continue', { scope: 'site' });
       expect(result).toMatchObject({ status: 'failed', error: 'turn limit', canUndo: false });
       expect(result?.incomplete).toBeUndefined();
-      expect(result?.summary).toBe('Stopped after the limit of 2 steps without making any changes.');
+      expect(result?.summary).toBe('Stopped after the limit of 2 model replies without making any changes.');
     } finally {
       LIMITS.modelTurns = turns;
     }

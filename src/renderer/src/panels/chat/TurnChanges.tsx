@@ -1,4 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronRight, RotateCcw } from 'lucide-react';
 import type { AiTurnChanges, AiTurnRow, ChatChange, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
@@ -6,7 +7,7 @@ import { itemsUndone } from '@shared/turns';
 import { api, getState, revertAiTurn, toast, useStore } from '../../store';
 import { appliedCount } from '../../lib/history-steps';
 import { FIX_LINES_SHOWN, fixLines } from '../../lib/conflict-versions';
-import { canOpen } from '../../lib/result';
+import { canOpen, changeText } from '../../lib/result';
 import { isRemoteShell } from '../../lib/remote-session';
 import {
   STANDING_LABEL,
@@ -22,6 +23,7 @@ import {
 } from '../../lib/turn-changes';
 import { openChange } from './Locations';
 import { Tooltip } from '../../components/Tooltip';
+import { useRevealOnOpen } from './layout';
 
 /**
  * What each AI turn changed, as History's step holds it (#4549), with the revision it was read at. What a step changed
@@ -92,7 +94,8 @@ export function TurnChanges({
   latest,
   sourceNote,
   onUndoTurn,
-  onReview
+  onReview,
+  actionsSlot
 }: {
   runId: string;
   /** The turn's History step. */
@@ -108,6 +111,11 @@ export function TurnChanges({
   sourceNote?: ReactNode;
   onUndoTurn: () => void;
   onReview: (entryId: string, items?: string[]) => void;
+  /**
+   * The card's row of actions, where Keep all and Undo all go beside Continue (#6772): the decision about the whole
+   * turn is made in one place. Without it they stay at the head of the list.
+   */
+  actionsSlot?: HTMLElement | null;
 }) {
   const got = useTurnChanges(entryId, workspaceKey);
   const history = useStore((s) => s.snapshot?.history);
@@ -127,7 +135,7 @@ export function TurnChanges({
   const wholeOnly = got?.state === 'found' ? got.wholeOnly : undefined;
   const counts = rows ? turnCounts(rows) : null;
   // Each row's toggle, which keeps focus once the row's own buttons go.
-  const toggles = useRef(new Map<string, HTMLButtonElement>());
+  const toggles = useRef(new Map<string, HTMLElement>());
   const head = useRef<HTMLSpanElement>(null);
 
   /** What went wrong, said; a change that can't go back on its own opens its review, which says why. */
@@ -192,6 +200,32 @@ export function TurnChanges({
 
   const off = locked || busy;
   const label = conflicted && !ask ? 'Changes kept' : 'Changes';
+  const keepAll = ask && pending.length > 0 && (
+    <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending, true)}>
+      <Check aria-hidden="true" /> Keep all
+    </button>
+  );
+  const undoAllButton = (
+    <button className="btn btn-sm" disabled={off} onClick={undoAll}>
+      <RotateCcw aria-hidden="true" /> Undo all
+    </button>
+  );
+  // Beside Continue, Undo all comes first, so the choice between them stays one pair however the row wraps.
+  const actions = canChange && (!rows || left.length > 0) && (
+    <span className="turn-changes-actions">
+      {actionsSlot ? (
+        <>
+          {undoAllButton}
+          {keepAll}
+        </>
+      ) : (
+        <>
+          {keepAll}
+          {undoAllButton}
+        </>
+      )}
+    </span>
+  );
   return (
     <div className="turn-changes" role="group" aria-labelledby={headId}>
       <div className="turn-changes-head">
@@ -200,21 +234,38 @@ export function TurnChanges({
           {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted && !ask ? ' kept' : ''}` : label}
         </span>
         {counts && <Counts counts={counts} />}
-        {canChange && (!rows || left.length > 0) && (
-          <span className="turn-changes-actions">
-            {ask && pending.length > 0 && (
-              <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending, true)}>
-                <Check aria-hidden="true" /> Keep all
-              </button>
-            )}
-            <button className="btn btn-sm" disabled={off} onClick={undoAll}>
-              <RotateCcw aria-hidden="true" /> Undo all
-            </button>
-          </span>
-        )}
+        {actions && !actionsSlot && actions}
       </div>
+      {actions && actionsSlot && createPortal(actions, actionsSlot)}
+      {/* History no longer holds the step's changes: the turn's own record of them is listed instead, so what Undo all
+          takes back, and what Continue keeps, is still said (#6772). */}
       {got?.state === 'gone' && (
-        <p className="result-hint">History no longer holds what this turn changed, so its changes can’t be shown here.</p>
+        <>
+          {changes.length > 0 && (
+            <ul className="changes" aria-label="Changes">
+              {changes.map((c, i) => {
+                const { label: text } = changeText(c);
+                return (
+                  <li key={i}>
+                    {canOpen(c) ? (
+                      <button className="change-link" onClick={() => openChange(c)}>
+                        <span className="change-label">{text}</span>
+                        <ChevronRight className="change-go" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="change-label">{text}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="result-hint">
+            {canChange && (!rows || left.length > 0)
+              ? 'History no longer holds the details of these changes. Undo all still takes them back together.'
+              : 'History no longer holds the details of these changes.'}
+          </p>
+        </>
       )}
       {rows && rows.length > 0 && (
         <ul className="turn-rows" aria-label={label}>
@@ -281,35 +332,56 @@ function TurnRow({
   /** It goes back only with the whole turn. */
   whole: boolean;
   off: boolean;
-  toggleRef: (el: HTMLButtonElement | null) => void;
+  toggleRef: (el: HTMLElement | null) => void;
   onUndo: () => void;
   onKeep: () => void;
 }) {
   const [opened, setOpened] = useState(false);
   const diffId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  // What it changed opens under the row, scrolled into view when it would open out of sight.
+  useRevealOnOpen(opened, toggle);
   const gone = standing === 'undone';
+  // A change that changed one thing, with no code to compare, says that thing on its row (#6772): "Link in Header:
+  // added “Pricing”" rather than "Changed", with nothing more to open.
+  const one = !row.text && row.kind !== 'endpoint' && row.changes.length === 1 ? rowChangeText(row.changes[0], row.name) : null;
+  const parts = (
+    <>
+      {/* Spaces between the parts keep the row's name in words; the row's layout spaces them on screen. */}
+      <span className="turn-row-name">{row.name}</span> <span className="turn-row-kind">{one ?? rowKindText(row)}</span>{' '}
+      <Counts counts={rowCounts(row)} />{' '}
+      {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
+      {!elsewhere &&
+        (standing !== 'pending' ? (
+          <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
+        ) : (
+          <span className="sr-only">{STANDING_LABEL[standing]}</span>
+        ))}
+    </>
+  );
   return (
     <li className={`turn-row ${standing}`}>
       <div className="turn-row-head">
-        <button
-          ref={toggleRef}
-          className="turn-row-toggle"
-          aria-expanded={opened}
-          aria-controls={opened ? diffId : undefined}
-          onClick={() => setOpened(!opened)}
-        >
-          {/* Spaces between the parts keep the button's name in words; the row's layout spaces them on screen. */}
-          <ChevronRight className="caret" aria-hidden="true" />
-          <span className="turn-row-name">{row.name}</span> <span className="turn-row-kind">{rowKindText(row)}</span>{' '}
-          <Counts counts={rowCounts(row)} />{' '}
-          {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
-          {!elsewhere &&
-            (standing !== 'pending' ? (
-              <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
-            ) : (
-              <span className="sr-only">{STANDING_LABEL[standing]}</span>
-            ))}
-        </button>
+        {one ? (
+          // Focus comes back here once its own buttons go, as it does to a row that opens.
+          <span ref={toggleRef} tabIndex={-1} className="turn-row-toggle turn-row-plain">
+            {parts}
+          </span>
+        ) : (
+          <button
+            ref={(el) => {
+              toggle.current = el;
+              toggleRef(el);
+            }}
+            className="turn-row-toggle"
+            aria-expanded={opened}
+            aria-controls={diffId}
+            onClick={() => setOpened(!opened)}
+          >
+            <ChevronRight className="caret" aria-hidden="true" />
+            {parts}
+          </button>
+        )}
         <span className="turn-row-actions">
           {!gone && target && canOpen(target) && (
             <button className="btn btn-sm turn-row-open" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
@@ -330,15 +402,19 @@ function TurnRow({
           )}
         </span>
       </div>
-      {opened && (
-        <div id={diffId} className="turn-row-diff">
-          {row.text && <CodeDiff text={row.text} name={row.name} />}
-          {(!row.text || row.kind === 'endpoint' || row.changes.length > 1) && (
-            <ul className="turn-row-changes" aria-label={`What changed in ${row.name}`}>
-              {row.changes.map((c, i) => (
-                <li key={i}>{rowChangeText(c, row.name)}</li>
-              ))}
-            </ul>
+      {!one && (
+        <div id={diffId} className="turn-row-diff" hidden={!opened}>
+          {opened && (
+            <>
+              {row.text && <CodeDiff text={row.text} name={row.name} />}
+              {(!row.text || row.kind === 'endpoint' || row.changes.length > 1) && (
+                <ul className="turn-row-changes" aria-label={`What changed in ${row.name}`}>
+                  {row.changes.map((c, i) => (
+                    <li key={i}>{rowChangeText(c, row.name)}</li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       )}

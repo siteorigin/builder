@@ -35,6 +35,8 @@ import {
   notMade,
   previewCheck,
   rebuildCheck,
+  stillToDo,
+  stoppedAt,
   unfinishedPages
 } from './orchestrator-checks';
 import { privateFolder } from './orchestrator-conversations';
@@ -621,11 +623,7 @@ export async function revertAndFinish(
     return;
   }
   // Pages the request still lacks are named, so "Edit and try again" knows what is left.
-  const lost = [
-    ...evidence,
-    ...keptFiles,
-    ...(status === 'failed' ? missing(attempt).map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])
-  ];
+  const lost = [...evidence, ...keptFiles, ...(status === 'failed' ? missing(attempt).map((w) => stillToDo(notCreated(w))) : [])];
   // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
   // that could not be confirmed undone are checked first, so the request is not offered again until they are. One
   // the provider could not take is offered again as it was only when the run left nothing a rollback cannot take
@@ -676,7 +674,9 @@ export async function ended(end: Promise<void>): Promise<Round> {
 export function nextStep(attempt: RunAttempt): Round | Promise<Round> {
   const { run, signal, limitMs, timeLimit } = attempt;
   if (signal.aborted) throw new Error('Canceled');
-  if (++attempt.turns > LIMITS.modelTurns) return ended(stopAtLimit(attempt, `the limit of ${LIMITS.modelTurns} steps`, 'turn limit'));
+  // Counted as the model's replies, not steps: the card's steps are the activity it lists, a different count (#6772).
+  if (++attempt.turns > LIMITS.modelTurns)
+    return ended(stopAtLimit(attempt, `the limit of ${LIMITS.modelTurns} model replies`, 'turn limit'));
   attempt.activeMs += Date.now() - attempt.lastResume;
   attempt.lastResume = Date.now();
   if (attempt.activeMs > limitMs) return ended(stopAtLimit(attempt, timeLimit, 'time limit'));
@@ -798,13 +798,13 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
         error,
         usage: attempt.usage,
         changes: stepChanges(attempt),
-        checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }]
+        checks: [stoppedAt(what)]
       });
     else
       await finish(attempt, 'failed', `Stopped after ${what} without making any changes.`, {
         error,
         usage: attempt.usage,
-        checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }]
+        checks: [stoppedAt(what)]
       });
     return;
   }
@@ -821,12 +821,7 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
       `I reached ${what} before finishing. “${kept}” is built, shows at phone and desktop widths and is kept in Your components, and you can undo it in one step. Ask for any change still to make to it in a new request, or edit it in Component Studio.`,
       {
         changes: [...stepChanges(attempt), ...changes],
-        checks: [
-          ...buildChecks(attempt, diags, unresolved),
-          ...(rebuilt ? [rebuilt.row] : []),
-          ...motion.rows,
-          { status: 'issue', text: `Stopped at ${what} before the request was finished.` }
-        ],
+        checks: [...buildChecks(attempt, diags, unresolved), ...(rebuilt ? [rebuilt.row] : []), ...motion.rows, stoppedAt(what)],
         canUndo: committed,
         usage: attempt.usage,
         error
@@ -844,10 +839,10 @@ export async function stopAtLimit(attempt: RunAttempt, what: string, error: stri
         ...buildChecks(attempt, diags, unresolved),
         ...(rebuilt ? [rebuilt.row] : []),
         ...motion.rows,
-        ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
-        ...missing(attempt).map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })),
+        ...links.missing.map((r) => stillToDo(`Links to ${r} do not go anywhere yet.`)),
+        ...missing(attempt).map((w) => stillToDo(notCreated(w))),
         ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) })),
-        { status: 'issue', text: `Stopped at ${what} before the request was finished.` }
+        stoppedAt(what)
       ],
       canUndo: committed,
       usage: attempt.usage,

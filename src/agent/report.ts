@@ -1799,7 +1799,7 @@ export class InspectionLog {
   /** `good`: the last measurement that ran, kept while a later check of the unchanged page could not run. */
   private latest = new Map<
     string,
-    { pageId: string; ok: boolean; content: unknown; report?: unknown; stale: boolean; good?: { report?: unknown } }
+    { pageId: string; viewport: string; ok: boolean; content: unknown; report?: unknown; stale: boolean; good?: { report?: unknown } }
   >();
   /**
    * Component checks (inspect_component), by component and sample, each window of cases kept by its offset;
@@ -1820,7 +1820,7 @@ export class InspectionLog {
     const known = this.latest.get(key);
     const good = ok || !known || known.stale ? undefined : known.ok ? { report: known.report } : known.good;
     // Setting an existing key keeps the order of first inspection while the result is the latest one.
-    this.latest.set(key, { pageId, ok, content, report, stale: false, ...(good ? { good } : {}) });
+    this.latest.set(key, { pageId, viewport, ok, content, report, stale: false, ...(good ? { good } : {}) });
   }
 
   /**
@@ -1866,7 +1866,7 @@ export class InspectionLog {
    */
   checks(state: ProjectState): ChatCheck[] {
     const stale = (rows: ChatCheck[]) =>
-      rows.map((r): ChatCheck => ({ status: 'unverified', text: `${r.text.replace(/\.$/, '')}, before later changes.` }));
+      rows.map((r): ChatCheck => ({ ...r, status: 'unverified', text: `${r.text.replace(/\.$/, '')}, before later changes.` }));
     const unknownRows = new Set<string>();
     const pages = [...this.latest.values()].flatMap((e) => {
       const page = Object.hasOwn(state.pages, e.pageId) ? state.pages[e.pageId] : undefined;
@@ -1884,7 +1884,11 @@ export class InspectionLog {
         e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content,
         on ? ` on ${on}` : ''
       );
-      const said = e.stale ? stale(rows) : rows;
+      // A page of the site says where it was measured, so the card can open it there (#6772).
+      const placed = page
+        ? rows.map((r): ChatCheck => ({ ...r, pageId: e.pageId, ...(e.viewport ? { viewport: e.viewport } : {}) }))
+        : rows;
+      const said = e.stale ? stale(placed) : placed;
       // Refused targets are keyed by their raw arguments, so several can come to the same words.
       return page || entry || index ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
     });

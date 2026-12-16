@@ -1004,6 +1004,10 @@
   .reply-toggle[aria-expanded='true'] .caret {
     transform: rotate(180deg);
   }
+  .reply-details[hidden],
+  .turn-row-diff[hidden] {
+    display: none;
+  }
   .reply-details {
     display: flex;
     flex-direction: column;
@@ -1712,6 +1716,19 @@
     color: var(--text-3);
     transition: transform 120ms;
   }
+  /* A change that changed one thing says it on its row, and has nothing more to open. Focus comes back to it once its
+     own buttons go, shown as the list's heading shows it. */
+  .turn-row-plain:focus {
+    outline: none;
+  }
+  .turn-row-plain:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  /* An undone turn's report, folded away under Before the undo: laid out as the body's own sections once open. */
+  .result-report:not([hidden]) {
+    display: contents;
+  }
   .turn-row-toggle[aria-expanded='true'] .caret {
     transform: rotate(90deg);
   }
@@ -1724,9 +1741,17 @@
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
+  /* Narrow, a row's name and where it stands share its first line, and what changed reads under them (#6772). */
   @container result-body (width < 354px) {
-    .turn-row-name {
+    .turn-row-toggle .turn-row-state {
+      order: 1;
+    }
+    .turn-row-kind {
+      order: 2;
       flex-basis: 100%;
+    }
+    .turn-row-toggle .turn-counts {
+      order: 3;
     }
   }
   .turn-row.undone .turn-row-name {
@@ -1840,10 +1865,10 @@
   /* What the checks found, under the summary: an issue in strong ink with its warning glyph, found at a glance after the
      header's count; a check that could not run in the quieter ink with its question mark. They are notes, not things to
      press, so they take no face or edge: a filled row here means something to press. */
-  .result-body > .checks {
+  .result-section > .checks {
     gap: 4px;
   }
-  .result-body > .checks li {
+  .result-section > .checks li {
     display: flex;
     align-items: flex-start;
     gap: 8px;
@@ -1851,26 +1876,44 @@
     line-height: 18px;
     color: var(--text-2);
   }
-  .result-body > .checks svg {
+  .result-section > .checks svg {
     flex: none;
     width: 13px;
     height: 13px;
     margin-top: 2.5px;
     color: var(--text-3);
   }
-  .result-body > .checks li.issue {
+  .result-section > .checks li.issue {
     color: var(--text);
     font-weight: 500;
   }
-  .result-body > .checks li.issue svg {
+  .result-section > .checks li.issue svg {
     color: var(--text);
   }
-  .result-body > .checks li.unverified {
+  .result-section > .checks li.unverified {
     color: var(--text-2);
   }
   /* Amber means site-wide in this app, so a check that could not run takes a neutral mark and its own words. */
-  .result-body > .checks li.unverified svg {
+  .result-section > .checks li.unverified svg {
     color: var(--text-2);
+  }
+  /* What is still to do (#6772): in the outcome's own ink and its dashed mark, the part of the request Continue picks up. */
+  .result-section > .checks li.remaining {
+    color: var(--text);
+  }
+  .result-section > .checks li.remaining svg {
+    color: var(--text-2);
+  }
+  /* A check that measured a page opens it there: its Open sits at the row's end, level with the text's first line. */
+  .result-section > .checks li .check-text {
+    flex: 1;
+  }
+  .result-section > .checks .check-open {
+    flex: none;
+    margin-block: -3px;
+    padding-inline: 6px;
+    color: var(--accent-text);
+    font-weight: 400;
   }
   .checks-toggle {
     display: inline-flex;
@@ -1901,12 +1944,32 @@
     border-top: 1px solid var(--border);
     background: var(--panel-2);
   }
+  /* Continue's note sits above the actions it is read with: Continue, then Undo all beside it (#6772). */
+  .result-foot-note {
+    flex-basis: 100%;
+    margin: 0 0 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .result-foot-slot,
+  .result-foot-slot .turn-changes-actions {
+    display: contents;
+  }
+  .result-foot-slot .turn-changes-actions svg {
+    width: 14px;
+    height: 14px;
+  }
+  /* A footer with nothing left in it (the list's actions gone once every change is undone) is not drawn. */
+  .result-foot:not(:has(button)) {
+    display: none;
+  }
   .result-qualifier.reverted {
     color: var(--text);
     font-weight: 600;
   }
   /* Long unbroken values (a URL, a file name) wrap inside the card rather than clip. */
-  .result-body > :is(.checks, .changes) li > span,
+  .result-section > .checks li > span,
   .result-body .changes li > span,
   .result-section li,
   .answered {
