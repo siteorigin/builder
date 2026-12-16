@@ -162,7 +162,11 @@ describe('requests that create pages over several steps (#88)', () => {
     expect(first.result?.summary).toContain('not finished');
     expect(first.result?.summary).toContain('Reader requests (/reader-requests/) was not created');
     expect(first.result?.summary).not.toContain('Both pages are ready');
-    expect(first.result?.checks).toContainEqual({ status: 'issue', text: 'The page Reader requests (/reader-requests/) was not created.' });
+    expect(first.result?.checks).toContainEqual({
+      status: 'issue',
+      text: 'The page Reader requests (/reader-requests/) was not created.',
+      remaining: true
+    });
     expect(pageAt(session.state, '/reader-requests/')).toBeUndefined();
     // What it did build is kept, as one step that says it is partial.
     expect(pageAt(session.state, '/staff-picks/')).toBeDefined();
@@ -227,8 +231,8 @@ describe('requests that create pages over several steps (#88)', () => {
     expect(result?.summary).toContain('nothing was changed');
     expect(result?.summary).toContain('The page Staff picks was not created.');
     expect(result?.checks).toEqual([
-      { status: 'issue', text: 'The page Staff picks was not created.' },
-      { status: 'issue', text: 'The page Reader requests (/reader-requests/) was not created.' }
+      { status: 'issue', text: 'The page Staff picks was not created.', remaining: true },
+      { status: 'issue', text: 'The page Reader requests (/reader-requests/) was not created.', remaining: true }
     ]);
     const next = await run('Make the headings bigger');
     expect(adapter.requests).toHaveLength(4);
@@ -393,7 +397,11 @@ describe('requests that create pages over several steps (#88)', () => {
     ]);
     const first = await run('Add Staff picks with a link to a new Reader requests page');
     expect(first.result?.pendingLinks).toHaveLength(1);
-    expect(first.result?.checks).toContainEqual({ status: 'issue', text: 'Links to /reader-requests/ do not go anywhere yet.' });
+    expect(first.result?.checks).toContainEqual({
+      status: 'issue',
+      text: 'Links to /reader-requests/ do not go anywhere yet.',
+      remaining: true
+    });
     const { result } = await run('Continue');
     expect(result?.status).toBe('completed');
     expect(result?.incomplete).toBeUndefined();
@@ -435,7 +443,11 @@ describe('requests that create pages over several steps (#88)', () => {
     expect(first.result?.pendingLinks).toEqual([
       expect.objectContaining({ route: '/reader-requests/', pageId: staff.id, nodeId: staff.rootIds[0], prop: 'primaryLink' })
     ]);
-    expect(first.result?.checks).toContainEqual({ status: 'issue', text: 'Links to /reader-requests/ do not go anywhere yet.' });
+    expect(first.result?.checks).toContainEqual({
+      status: 'issue',
+      text: 'Links to /reader-requests/ do not go anywhere yet.',
+      remaining: true
+    });
     expect(cta().props.primaryLink).toEqual({ type: 'none', target: '' });
     const { result } = await run('Continue');
     expect(result?.status).toBe('completed');

@@ -1873,7 +1873,14 @@ describe('read-only questions (#203)', () => {
     expect(measured).toEqual([[session.state.site.homePageId, 390]]);
     // The card lists the layout check it ran, as an edit's does.
     expect(result?.checks).toEqual(
-      expect.arrayContaining([{ status: 'issue', text: 'Content is wider than the screen at phone width on Home.' }])
+      expect.arrayContaining([
+        {
+          status: 'issue',
+          text: 'Content is wider than the screen at phone width on Home.',
+          pageId: session.state.site.homePageId,
+          viewport: 'phone'
+        }
+      ])
     );
     expect(lock).toEqual([]);
     expect(session.revision).toBe(asked);
@@ -1956,8 +1963,18 @@ describe('read-only questions (#203)', () => {
     // Neither measurement is a pass on the card.
     expect(result?.checks?.some((c) => c.status === 'pass')).toBe(false);
     expect(result?.checks).toEqual([
-      { status: 'unverified', text: "Couldn't check the layout at phone width on Home, before later changes." },
-      { status: 'unverified', text: "Couldn't check the layout at tablet width on Home, before later changes." }
+      {
+        status: 'unverified',
+        text: "Couldn't check the layout at phone width on Home, before later changes.",
+        pageId: session.state.site.homePageId,
+        viewport: 'phone'
+      },
+      {
+        status: 'unverified',
+        text: "Couldn't check the layout at tablet width on Home, before later changes.",
+        pageId: session.state.site.homePageId,
+        viewport: 'tablet'
+      }
     ]);
   });
 
@@ -1982,7 +1999,14 @@ describe('read-only questions (#203)', () => {
     );
     sessionRef = session;
     const { result } = await run('Does the home page fit a phone?', { mode: 'ask' });
-    expect(result?.checks).toEqual([{ status: 'unverified', text: 'Fits the screen at phone width on Home, before later changes.' }]);
+    expect(result?.checks).toEqual([
+      {
+        status: 'unverified',
+        text: 'Fits the screen at phone width on Home, before later changes.',
+        pageId: session.state.site.homePageId,
+        viewport: 'phone'
+      }
+    ]);
   });
 
   it('reads what the last export measured of the site and of one page, in a question and an edit, and says when nothing is measured (#1488)', async () => {

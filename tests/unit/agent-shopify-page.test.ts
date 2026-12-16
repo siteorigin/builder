@@ -270,7 +270,8 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
     expect(result?.summary).toContain('Product grid on About shows visitors nothing: no collection is chosen.');
     expect(result?.checks).toContainEqual({
       status: 'issue',
-      text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.'
+      text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.',
+      remaining: true
     });
   });
 
