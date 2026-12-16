@@ -1170,25 +1170,23 @@
     scrollbar-gutter: stable;
     scroll-padding-block: 4px;
   }
-  /* One height a row, whatever its words: the name drawn in its family on one line, what it is on the next. */
-  /* The two lines sit together in the middle of the row, so a detail reads with its own name, not the next one. */
+  /* One height a row, whatever its words: the family's name and kind in the app's type, then the specimen's headline
+   * drawn in the family, up to two lines, so every candidate is read in the same words (#6750). */
   .font-library-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    align-content: center;
-    column-gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     row-gap: 2px;
     width: 100%;
-    height: 52px;
-    padding: 0 10px;
+    height: 70px;
+    padding: 4px 10px 0;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     text-align: start;
   }
-  .font-library-row:hover:not(:disabled) {
+  .font-library-row:hover:not(:disabled, [aria-pressed='true']) {
     background: var(--hover);
   }
   /* The pick is marked as the app's selected rows are: the accent tint and a 1px accent ring, never a tint alone. */
@@ -1210,29 +1208,75 @@
   .font-library-row:focus-visible {
     outline-offset: -2px;
   }
+  /* The name is read first and never cut before its kind is: the kind gives way. */
+  .font-library-row-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 18px;
+  }
   .font-library-name {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    font-size: 17px;
-    line-height: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .font-library-row .badge {
+    flex: none;
     height: 18px;
   }
   .font-library-detail {
-    grid-column: 1 / -1;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-2);
     white-space: nowrap;
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
   }
-  /* Its bar takes what is left under seven whole rows (430 − 7 × 52 − 6 × 2), so no row is cut across its letters. */
+  .font-library-row-pin {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--text-2);
+  }
+  .font-library-row-short {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--text-2);
+  }
+  /* Two lines kept for the words, so the name sits in the same place on every row whatever its words' length. */
+  .font-library-phrase {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 19px;
+    line-height: 23px;
+    overflow-wrap: break-word;
+  }
+  /* Until its family is drawn the words wait, faint, rather than pass off the app's font as the family's. */
+  .font-library-phrase[data-loading] {
+    color: var(--text-3);
+  }
+  .font-library-phrase[data-unavailable] {
+    font-size: 12px;
+    line-height: 23px;
+    color: var(--text-2);
+  }
+  /* Above Show more, the list holds five whole rows (5 × 70 + 4 × 2), so none is sliced across its words at the bar. */
+  .font-library-column:has(> .font-library-more) .font-library-list {
+    flex: 0 1 358px;
+  }
+  /* Under the list, a bar for Show more: the rows above it scroll. */
   .font-library-more {
     flex: none;
     display: flex;
@@ -1301,7 +1345,7 @@
   }
   .font-library-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     min-width: 0;
   }
@@ -1317,10 +1361,248 @@
   .font-library-head .badge {
     flex: none;
   }
+  .font-library-pin {
+    flex: none;
+    margin-inline-start: auto;
+  }
   .font-library-preview p {
     margin: 0;
   }
-  /* Two lines kept for the facts and description, so stepping through families doesn't move the specimen under them. */
+  /* The specimen: the site's own headline and paragraph, drawn in the family and typed over where they are drawn.
+   * It takes what the pane leaves and scrolls what does not fit, so the facts and note under it never move. */
+  .font-library-specimen {
+    flex: 1 1 0;
+    min-height: 150px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 10px 16px 16px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+  }
+  .font-library-specimen-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .font-library-specimen-bar .link-btn {
+    margin-inline-start: auto;
+    flex: none;
+  }
+  .font-library-face {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  /* The pinned family under the one shown, parted by a hairline, in the same words at the same sizes. */
+  .font-library-pinned {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .font-library-face-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .font-library-face-name > svg {
+    width: 13px;
+    height: 13px;
+  }
+  .font-library-face-name > :is(.icon-btn, .link-btn) {
+    margin-inline-start: auto;
+  }
+  .font-library-face-name .link-btn {
+    font-weight: 400;
+  }
+  /* A family for another script: a line in that script, named, under the author's words. */
+  .font-library-script-sample {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .font-library-script-label {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .font-library-script-sample > span + span {
+    font-size: 22px;
+    line-height: 32px;
+    color: var(--text);
+  }
+  /* Words drawn as they would be on the page: a headline, then body text. As fields they look like the words until
+   * pointed at or focused, when they show the edge of a field. */
+  .font-library-preview .font-library-sample,
+  .font-library-preview .font-library-body-sample {
+    display: block;
+    width: calc(100% + 12px);
+    margin: 0 -6px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    overflow-wrap: break-word;
+    resize: none;
+    field-sizing: content;
+  }
+  .font-library-sample {
+    font-size: 32px;
+    line-height: 40px;
+  }
+  /* Drawn, not typed in: the words keep the line breaks and spaces they were typed with, as in the field. */
+  p.font-library-sample,
+  p.font-library-body-sample {
+    white-space: pre-wrap;
+  }
+  .font-library-body-sample {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  textarea.font-library-sample:hover:not(:disabled, :focus),
+  textarea.font-library-body-sample:hover:not(:disabled, :focus) {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  textarea.font-library-sample::placeholder,
+  textarea.font-library-body-sample::placeholder {
+    color: var(--text-3);
+  }
+  /* Compared, two faces share the pane: each steps down a size and keeps two lines of its paragraph, so both read
+   * whole without scrolling. */
+  /* Two whole faces, each name, headline and two lines of paragraph, fit the pane at the dialog's usual height. */
+  .font-library-preview[data-comparing] .font-library-specimen {
+    gap: 8px;
+    padding-block: 10px;
+  }
+  .font-library-preview[data-comparing] .font-library-pinned {
+    padding-top: 8px;
+  }
+  .font-library-preview[data-comparing] .font-library-face-name {
+    height: 18px;
+  }
+  .font-library-preview[data-comparing] .font-library-face {
+    gap: 4px;
+  }
+  .font-library-preview[data-comparing] .font-library-sample {
+    font-size: 24px;
+    line-height: 30px;
+  }
+  .font-library-preview[data-comparing] .font-library-body-sample {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  /* The headlines take the same room, so the pinned family stays put as the one above it changes. */
+  /* Two lines whatever the words' length, so a longer headline in one face never moves the pinned one under it; a
+   * focused field scrolls to show the rest. */
+  .font-library-preview[data-comparing] .font-library-sample {
+    box-sizing: border-box;
+    min-height: 64px;
+    max-height: 64px;
+    overflow: hidden;
+  }
+  .font-library-preview[data-comparing] textarea.font-library-sample:focus {
+    overflow-y: auto;
+  }
+  .font-library-preview[data-comparing] .font-library-body-sample {
+    box-sizing: border-box;
+    min-height: 44px;
+    max-height: 44px;
+    overflow: hidden;
+  }
+  .font-library-preview[data-comparing] textarea.font-library-body-sample:focus {
+    overflow-y: auto;
+  }
+  .font-library-pinned-state {
+    min-height: 112px;
+  }
+  /* Shorter still, one of the words is compared at a time (headline first, a switch for the paragraph), then the
+   * headline steps down a size. */
+  .font-library-specimen {
+    container: font-specimen / size;
+  }
+  /* The switch for which words to compare shows only where the pane is too short for both. */
+  .font-library-compare-role {
+    display: none;
+  }
+  .font-library-face-name .segmented button {
+    height: 24px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .font-library-face-label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  @container font-specimen (max-height: 280px) {
+    .font-library-preview[data-comparing] .font-library-compare-role {
+      display: block;
+    }
+    /* Room for the switch's 24px targets. */
+    .font-library-preview[data-comparing] .font-library-face:not(.font-library-pinned) .font-library-face-name {
+      height: 24px;
+    }
+    .font-library-preview[data-compare-role='headline'] .font-library-body-sample:not(:focus),
+    .font-library-preview[data-compare-role='paragraph'] .font-library-sample:not(:focus) {
+      display: none;
+    }
+    .font-library-preview[data-compare-role='headline'] .font-library-pinned-state {
+      min-height: 64px;
+    }
+    .font-library-preview[data-compare-role='paragraph'] .font-library-pinned-state {
+      min-height: 44px;
+    }
+  }
+  @container font-specimen (max-height: 200px) {
+    /* The pane's heading already names the family shown; its switch and reset stay. */
+    .font-library-preview[data-comparing] .font-library-face:not(.font-library-pinned) .font-library-face-label {
+      display: none;
+    }
+    .font-library-preview[data-comparing] .font-library-face {
+      gap: 2px;
+    }
+    .font-library-preview[data-comparing] .font-library-pinned {
+      padding-top: 6px;
+    }
+    .font-library-preview[data-comparing] .font-library-sample {
+      min-height: 48px;
+      max-height: 48px;
+      font-size: 18px;
+      line-height: 22px;
+    }
+    .font-library-preview[data-compare-role='headline'] .font-library-pinned-state {
+      min-height: 48px;
+    }
+  }
+  .font-library-weights {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    font-size: 20px;
+    line-height: 28px;
+    color: var(--text);
+  }
+  /* Characters of the specimen's words the family hasn't, said rather than passed off as its own. */
+  .font-library-missing {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  /* What the family has, under its specimen, so facts arriving never move the words above them. */
   .font-library-about {
     display: flex;
     flex-direction: column;
@@ -1338,62 +1620,17 @@
   .font-library-facts .fact {
     white-space: nowrap;
   }
-  .font-library-facts .fact:has(> .font-library-scripts) {
+  .font-library-facts .fact:has(.font-library-scripts) {
     white-space: normal;
+  }
+  .font-library-facts .link-btn {
+    font-size: inherit;
   }
   .font-library-description {
     margin: 0;
     font-size: 13px;
     line-height: 18px;
     color: var(--text);
-  }
-  /* The specimen takes what the rest of the pane leaves and scrolls what does not fit, so growing words never push
-     the field they are typed in, or what is said about them, out of the pane (#5987). It keeps room for a line of
-     display type however short the window. */
-  .font-library-specimen {
-    flex: 1 1 0;
-    min-height: 110px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    margin-top: 4px;
-    padding: 16px 16px 14px;
-    border-radius: var(--r-md);
-    background: var(--panel-2);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border-control) transparent;
-  }
-  /* Too long for its room, it is a keyboard stop: its ring is drawn inside, clear of the pane's edge. */
-  .font-library-specimen:focus-visible {
-    outline-offset: -2px;
-  }
-  .font-library-sample {
-    font-size: 36px;
-    line-height: 44px;
-    color: var(--text);
-    overflow-wrap: break-word;
-  }
-  .font-library-weights {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 18px;
-    font-size: 20px;
-    line-height: 28px;
-    color: var(--text);
-  }
-  .font-library-body-sample {
-    font-size: 15px;
-    line-height: 24px;
-    color: var(--text);
-    overflow-wrap: break-word;
-  }
-  /* Characters of the author's words the family hasn't, said rather than passed off as its own. */
-  .font-library-missing {
-    margin: 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--text-2);
   }
   .font-library-preview-state {
     display: flex;
@@ -1402,65 +1639,6 @@
     font-size: 12px;
     line-height: 18px;
     color: var(--text-2);
-  }
-  /* Where even the shortest specimen leaves too little room (app zoom, a long name), the pane scrolls under the
-     words field and its warning, which hold to its bottom edge (#5987). */
-  .font-library-editor {
-    position: sticky;
-    bottom: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-block-end: 3px;
-    background: var(--panel);
-  }
-  /* With no specimen to grow there is nothing to hold against, and held it could cover Try again. */
-  .font-library-preview:has(.font-library-preview-state) .font-library-editor {
-    position: static;
-  }
-  /* Shorter still (400% app zoom), the dialog reaches below the window, and so would the edge held to. */
-  @media (max-height: 320px) {
-    .font-library-editor {
-      position: static;
-    }
-  }
-  .font-library-words {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-  }
-  .font-library-words label {
-    flex: none;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  .font-library-words-field {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-  }
-  .font-library-words-field .input {
-    width: 100%;
-  }
-  /* Clear sits at the panel's end while the input runs the way its words do (`dir="auto"`), so the room for it
-     follows the panel's direction: a logical side on the input would follow the words away from it (#5988). */
-  .font-library-words-field.has-text:dir(ltr) .input {
-    padding-right: 28px; /* physical: where Clear is in a left-to-right panel */
-  }
-  .font-library-words-field.has-text:dir(rtl) .input {
-    padding-left: 28px; /* physical: where Clear is in a right-to-left panel */
-  }
-  .font-library-words-field .icon-btn {
-    position: absolute;
-    inset-inline-end: 1px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--text-3);
-  }
-  .font-library-words-field .icon-btn:hover:not(:disabled) {
-    color: var(--text);
   }
   .font-library-note {
     font-size: 12px;
@@ -1475,12 +1653,12 @@
     .font-library-preview {
       padding-inline-start: 0;
       border-inline-start: 0;
-      /* So the words field holds to the bottom of the dialog's body. */
       overflow: visible;
     }
-    /* The dialog's body scrolls here, and the specimen is as tall as its words. */
+    /* The dialog's body scrolls here, and the specimen is as tall as its words: no height to query. */
     .font-library-specimen {
       flex: 1 0 auto;
+      container-type: normal;
     }
   }
   /* Removing a used file: the choices are the app's option cards in a fieldset whose legend asks the question. */

@@ -238,138 +238,88 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     expect(await calls()).toEqual([]);
   });
 
-  it.each(['ltr', 'rtl'] as const)('keeps Clear off the preview words, whichever way they run in a %s interface (#5988)', async (ui) => {
+  it.each(['ltr', 'rtl'] as const)('runs the specimen’s words their own way, whichever way a %s interface runs (#5988)', async (ui) => {
     await open();
     await page.setViewportSize({ width: 1100, height: 700 });
     await page.addStyleTag({ content: appCss('panels/AssetsPanel.css') });
     await page.evaluate(`document.documentElement.dir = '${ui}'`);
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
-    const words = dialog.getByRole('textbox', { name: 'Preview text' });
-    const clear = dialog.getByRole('button', { name: 'Clear preview text' });
-    /** Where the words may be drawn and selected (the input's content box), and Clear, in screen pixels. */
-    const boxes = async () => {
-      const field = await words.evaluate((el) => {
-        const { getComputedStyle } = globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> };
-        const r = (el as unknown as { getBoundingClientRect(): { left: number; right: number } }).getBoundingClientRect();
-        const s = getComputedStyle(el);
-        return {
-          direction: s.direction,
-          left: r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft),
-          right: r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight)
-        };
-      });
-      const button = (await clear.boundingBox())!;
-      return { ...field, button };
-    };
-    const check = async (text: string, direction: 'ltr' | 'rtl') => {
+    const words = dialog.getByRole('textbox', { name: 'Headline' });
+    await dialog.locator('[data-font-library-sample]').waitFor();
+    const direction = () =>
+      words.evaluate(
+        (el) => (globalThis as unknown as { getComputedStyle(e: unknown): { direction: string } }).getComputedStyle(el).direction
+      );
+    const check = async (text: string, runs: 'ltr' | 'rtl') => {
       await expect.poll(() => words.inputValue()).toBe(text);
-      const { left, right, button, direction: runs } = await boxes();
-      expect(runs).toBe(direction);
-      expect(ui === 'ltr' ? button.x - right : left - (button.x + button.width)).toBeGreaterThanOrEqual(0);
+      expect(await direction()).toBe(runs);
       // A click on the first letters puts the caret there: the words stay.
       const box = (await words.boundingBox())!;
-      await page.mouse.click(direction === 'ltr' ? left + 2 : right - 2, box.y + box.height / 2);
+      await page.mouse.click(runs === 'ltr' ? box.x + 8 : box.x + box.width - 8, box.y + box.height / 2);
       expect(await words.inputValue()).toBe(text);
     };
     await words.fill('الطين والخزف');
     await check('الطين والخزف', 'rtl');
     await words.fill('Bridge Pottery');
     await check('Bridge Pottery', 'ltr');
-    // Replacing the first strong letter turns the field round while it is being edited, and back.
-    const replaceFirst = async (letter: string) => {
-      await words.evaluate((el) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(0, 1));
-      await words.press('Delete');
-      await words.pressSequentially(letter);
-    };
-    await words.fill('a ورشة');
-    await check('a ورشة', 'ltr');
-    await replaceFirst('و');
-    await check('و ورشة', 'rtl');
-    await replaceFirst('a');
-    await check('a ورشة', 'ltr');
-    // Clear keeps a target of its own.
-    await clear.click();
-    expect(await words.inputValue()).toBe('');
+    // The rows carry the words, running the same way.
+    await expect.poll(() => dialog.locator('[aria-pressed="true"] .font-library-phrase').textContent()).toBe('Bridge Pottery');
   });
 
-  it('keeps the preview words field, Clear and the fallback warning in view while the specimen grows (#5987)', async () => {
+  it('draws the site’s own name and words in each family, edited where they are drawn, and compares two faces on them (#5987, #6750)', async () => {
     await open();
     await page.setViewportSize({ width: 1100, height: 700 });
     await page.addStyleTag({ content: appCss('panels/AssetsPanel.css') });
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     await dialog.getByRole('button', { name: /^Work Sans/ }).click();
-    const words = dialog.getByRole('textbox', { name: 'Preview text' });
+    const headline = dialog.getByRole('textbox', { name: 'Headline' });
+    const paragraph = dialog.getByRole('textbox', { name: 'Paragraph' });
     const pane = dialog.locator('[data-font-library-preview]');
-    const sample = dialog.locator('[data-font-library-sample]');
-    await sample.waitFor();
-    /** Each is wholly inside the preview pane, with the pane never scrolled to get it there. */
-    const inPane = async (...items: Locator[]) => {
-      const box = (await pane.boundingBox())!;
-      for (const item of items) {
-        const b = (await item.boundingBox())!;
-        expect(b.y).toBeGreaterThanOrEqual(box.y - 0.5);
-        expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
-      }
-      expect(await pane.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop)).toBe(0);
-    };
-    const clear = dialog.getByRole('button', { name: 'Clear preview text' });
-    const sentence = 'Clay, colour and fire. An evening with the potters of Bridge Studio and the neighbours who use our kiln.';
-    await words.click();
-    for (const phrase of sentence.match(/\S+\s*/g)!) {
-      await words.pressSequentially(phrase);
-      await inPane(words, clear);
-    }
-    await words.press('Backspace');
-    await inPane(words, clear);
-    // A long paste the family cannot draw: the warning is read beside the field, and the specimen scrolls.
+    await dialog.locator('[data-font-library-sample]').waitFor();
+    // The specimen is the site's own name, and every row carries it in its family.
+    await expect.poll(() => headline.inputValue()).toBe(state.site.name);
+    if (state.site.description.trim()) expect(await paragraph.inputValue()).toBe(state.site.description.trim());
+    await expect.poll(() => dialog.locator('[data-font-library="outfit"] .font-library-phrase').textContent()).toBe(state.site.name);
+    // Typed over, the words reach the rows on screen once typing stops.
+    await headline.fill('Bridge Studio');
+    await expect.poll(() => dialog.locator('[data-font-library="outfit"] .font-library-phrase').textContent()).toBe('Bridge Studio');
+    await expect.poll(() => page.evaluate<Array<[string, string | null]>>('window.previews')).toContainEqual(['outfit', 'Bridge Studio']);
+    // Long words the family cannot draw: the specimen scrolls, and the warning under it stays in the pane.
     const japanese = 'ぼくたちの工房では、土と色と火を楽しむ夕べを開きます。'.repeat(7).slice(0, 167);
     await page.evaluate(`window.previewMissing = ${JSON.stringify([...new Set(japanese)].slice(0, 12).join(''))}`);
-    await words.fill(japanese);
+    await paragraph.fill(japanese);
     const warning = dialog.locator('.font-library-missing');
     await warning.waitFor();
-    await inPane(words, clear, warning);
-    const specimen = pane.locator('.font-library-specimen');
+    const box = (await pane.boundingBox())!;
+    const b = (await warning.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(box.y - 0.5);
+    expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
     expect(
-      await specimen.evaluate((el) => {
+      await pane.locator('.font-library-specimen').evaluate((el) => {
         const s = el as unknown as { scrollHeight: number; clientHeight: number };
         return s.scrollHeight - s.clientHeight;
       })
     ).toBeGreaterThan(0);
-    // App zoom leaves less than the pane's parts need, side by side and then stacked: the field and Clear still show.
-    for (const size of [
-      { width: 733, height: 467 },
-      { width: 629, height: 400 }
-    ]) {
-      await page.setViewportSize(size);
-      await words.fill('');
-      // Stacked, the dialog's body scrolls: it is scrolled to the family shown, as someone reading it would be.
-      await pane.evaluate((el) => (el as unknown as { scrollIntoView(): void }).scrollIntoView());
-      await words.pressSequentially('Bridge');
-      await words.fill(japanese);
-      await warning.waitFor();
-      const body = (await dialog.locator('.modal-body').boundingBox())!;
-      for (const item of [words, clear]) {
-        const b = (await item.boundingBox())!;
-        expect(b.y).toBeGreaterThanOrEqual(body.y - 0.5);
-        expect(b.y + b.height).toBeLessThanOrEqual(body.y + body.height + 0.5);
-      }
-    }
-    // Where the field holds to the body's edge only while there are words to grow: not over Try again, nor off a window
-    // the dialog is taller than.
-    const held = () =>
-      pane
-        .locator('.font-library-editor')
-        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el).position);
-    expect(await held()).toBe('sticky');
-    await page.setViewportSize({ width: 629, height: 300 });
-    expect(await held()).toBe('static');
-    await page.setViewportSize({ width: 629, height: 400 });
-    await page.evaluate('window.previewFails = true');
+    await page.evaluate('window.previewMissing = ""');
+    // Back to the site's words, focus staying in the specimen.
+    await dialog.getByRole('button', { name: 'Use your site’s words' }).click();
+    await expect.poll(() => headline.inputValue()).toBe(state.site.name);
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.getAttribute("aria-label") ?? null')).toBe('Headline');
+    // Pinned, a family stays under the next one chosen, in the same words.
+    await dialog.getByRole('button', { name: 'Pin to compare' }).click();
     await dialog.getByRole('button', { name: /^Outfit/ }).click();
+    const pinned = dialog.locator('[data-font-library-pinned="work-sans"]');
+    await expect.poll(() => pinned.locator('.font-library-sample').textContent()).toBe(state.site.name);
+    expect(await dialog.locator('[data-font-library-sample]').getAttribute('data-font-library-sample')).toBe('outfit');
+    await dialog.getByRole('button', { name: 'Unpin Work Sans' }).click();
+    await expect.poll(() => pinned.count()).toBe(0);
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.textContent ?? null')).toBe('Pin to compare');
+    // A preview that cannot be drawn says so, with a way to try again.
+    await page.evaluate('window.previewFails = true');
+    await dialog.getByRole('button', { name: /^Syne/ }).click();
     await dialog.getByRole('button', { name: 'Try again' }).waitFor();
-    expect(await held()).toBe('static');
   });
 
   it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {
@@ -384,15 +334,19 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
         );
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Monospace' }).click();
     expect(await ids()).toEqual(FONT_LIBRARY.filter((f) => f.category === 'monospace').map((f) => f.id));
-    // The sample is the family's own until the author types theirs, and again once it is cleared.
+    // The headline is the site's name until the author types theirs, and again once they go back to it.
     const sample = dialog.locator('[data-font-library-sample]');
-    await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
-    await dialog.getByRole('textbox', { name: 'Preview text' }).fill('Acme & Co. 2026');
-    await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
+    await expect.poll(() => sample.inputValue()).toBe(state.site.name);
+    await dialog.getByRole('textbox', { name: 'Headline' }).fill('Acme & Co. 2026');
+    await expect.poll(() => sample.inputValue()).toBe('Acme & Co. 2026');
     // The files those words need are asked for once typing stops, and the family stays drawn meanwhile.
     await expect
-      .poll(() => page.evaluate<Array<[string, string | null]>>('window.previews'))
-      .toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
+      .poll(() =>
+        page.evaluate<boolean>(
+          "window.previews.some(([id, text]) => id === 'jetbrains-mono' && (text ?? '').startsWith('Acme & Co. 2026\\n'))"
+        )
+      )
+      .toBe(true);
     expect(
       await sample.evaluate((el) => {
         const { document } = globalThis as unknown as { document: { fonts: Iterable<{ family: string; status: string }> } };
@@ -401,8 +355,8 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
         return [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
       })
     ).toBe(true);
-    await dialog.getByRole('textbox', { name: 'Preview text' }).fill('');
-    await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
+    await dialog.getByRole('button', { name: 'Use your site’s words' }).click();
+    await expect.poll(() => sample.inputValue()).toBe(state.site.name);
     // Fontsource's handwriting families; a filter and a search together.
     await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Handwriting' }).click();
@@ -522,9 +476,13 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await page.keyboard.press('ArrowUp');
     expect(await pressed()).toBe('alpha-serif');
     expect(await stops()).toEqual(['alpha-serif']);
-    // One Tab leaves the list for the family's Preview text, then the dialog's buttons.
+    // One Tab leaves the list for the family's pin and its headline and paragraph, then the dialog's buttons.
     await page.keyboard.press('Tab');
-    expect(await page.evaluate<string | null>('document.activeElement?.getAttribute("placeholder") ?? null')).toBe('Type your own words');
+    expect(await focused()).toBe('Pin to compare');
+    for (const field of ['Headline', 'Paragraph']) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate<string | null>('document.activeElement?.getAttribute("aria-label") ?? null')).toBe(field);
+    }
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('Cancel');
     await page.keyboard.press('Tab');

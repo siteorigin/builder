@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, Library, Search, SearchX, X } from 'lucide-react';
+import { Download, Library, Pin, PinOff, Search, SearchX, TriangleAlert, X } from 'lucide-react';
 import './AssetsPanel.css';
 import { downloadKey, type SavedFont } from '@shared/downloads';
 import { cancelDownload, startDownload, useDownloads, useSavedFonts } from '../lib/app-downloads';
@@ -66,11 +66,14 @@ function ownScript(subsets: readonly string[], family: string): string | undefin
   const own = familyScript(subsets, family, (s) => !!SCRIPT_SAMPLES[s]);
   return own ? (scriptLabels([own])[0] ?? own.charAt(0).toUpperCase() + own.slice(1).replace(/-/g, ' ')) : undefined;
 }
-/** The scripts a family covers, by name: an extended script only when its base is not there, past four a count of the rest. */
-function scriptsText(subsets: readonly string[]): string {
-  const names = scriptLabels(subsets.filter((s) => !(s.endsWith('-ext') && subsets.includes(s.slice(0, -4)))));
-  return names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more scripts` : names.join(', ');
+/** The scripts a family covers, by name: an extended script only when its base is not there. */
+function scriptNames(subsets: readonly string[]): string[] {
+  return scriptLabels(subsets.filter((s) => !(s.endsWith('-ext') && subsets.includes(s.slice(0, -4)))));
 }
+/** Text in Latin letters (with figures, punctuation and symbols), which a family with no Latin cannot set. */
+const LATIN_TEXT = /^[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]*$/u;
+/** Past four scripts, the first three are named and the rest counted until asked for. */
+const SCRIPTS_SHOWN = 3;
 /** Fontsource families are listed this many at a time: Show more lists the next. */
 const PAGE = 120;
 /** A paragraph to judge body text by, in a family that sets Latin. */
@@ -89,19 +92,12 @@ const WEIGHT_NAMES: Record<number, string> = {
 };
 const LICENSE_NAMES: Record<string, string> = { 'OFL-1.1': 'SIL Open Font License', 'Apache-2.0': 'Apache License 2.0' };
 const popularity = new Map(FONTSOURCE_POPULAR.map((id, i) => [id, i]));
-/** A capitalised word as it reads after a comma ("Works offline" becomes "works offline"); a name like "Cyrillic" is not passed here. */
-const afterComma = (t: string) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
-/** An included family's kind and description, the kind left out when the description starts with it ("Monospace for code"). */
-const kindAndDescription = (category: string, description: string) =>
-  description.toLowerCase().startsWith(categoryLabel(category).toLowerCase())
-    ? description
-    : `${categoryLabel(category)}, ${afterComma(description)}`;
 
 const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({
   ref: { source: 'bundled' as const, id: f.id },
   name: f.name,
   category: f.category,
-  detail: kindAndDescription(f.category, f.description),
+  detail: categoryLabel(f.category),
   description: f.description,
   subsets: f.subsets,
   scripts: scriptLabels(f.subsets).join(' '),
@@ -179,7 +175,7 @@ function startsWord(text: string, part: string): boolean {
 function rowMatches(r: Row, q: string): boolean {
   if (!q) return true;
   const name = searchText(r.name);
-  const detail = searchText(`${r.detail}, ${r.scripts}`);
+  const detail = searchText(`${r.detail}, ${r.description ?? ''}, ${r.scripts}`);
   // How a person may type the kind written `Sans-serif`.
   const query = q.replace(/\bsans serif\b/g, 'sans-serif');
   return name.includes(query) || startsWord(detail, query) || query.split(' ').every((t) => name.includes(t) || startsWord(detail, t));
@@ -206,6 +202,8 @@ interface Drawn {
   sample?: string;
   facts?: FontFacts;
   failed?: string;
+  /** A row's preview could not be drawn: the row says so rather than show its words in another font. */
+  rowFailed?: boolean;
   /**
    * What became of the author's words, by the words: the characters the family has no file for, and whether a file
    * they needed could not be loaded (so they draw in another font).
@@ -256,7 +254,8 @@ function usePreviews() {
     const fail = (message: string) => {
       asked.current.delete(ask);
       if (kind === 'sample') update({ failed: message });
-      if (kind === 'words') wordsSaid({ missing: '', partial: true });
+      if (kind === 'name') update({ rowFailed: true });
+      if (kind !== 'sample') wordsSaid({ missing: '', partial: true });
     };
     if (kind === 'sample') update({ failed: undefined });
     void (async () => {
@@ -292,8 +291,14 @@ function usePreviews() {
         const short = loaded.some((l) => l.status === 'rejected');
         if (short) asked.current.delete(ask);
         if (!fam.faces.size) return fail('The preview could not be drawn.');
-        update({ drawn: true, facts: r.facts, ...(variable ? { variable } : {}), ...(kind === 'sample' ? { sample: r.sample } : {}) });
-        if (kind === 'words') wordsSaid({ missing: r.missing, partial: r.partial || short });
+        update({
+          drawn: true,
+          rowFailed: false,
+          facts: r.facts,
+          ...(variable ? { variable } : {}),
+          ...(kind === 'sample' ? { sample: r.sample } : {})
+        });
+        if (kind !== 'sample') wordsSaid({ missing: r.missing, partial: r.partial || short });
       } catch {
         fail('The preview could not be drawn.');
       }
@@ -362,8 +367,20 @@ export function FontLibraryDialog({
   const [category, setCategory] = useState<CategoryFilter>('all');
   /** Fontsource's families most used first, or by name. */
   const [order, setOrder] = useState<'popular' | 'name'>('popular');
-  /** The author's own words to preview in, in place of each family's sample. */
-  const [sampleText, setSampleText] = useState('');
+  /**
+   * The specimen's words: the site's own name and description until the author types over them (null until then).
+   * The headline is carried through every row of the list, so faces are compared on the same words.
+   */
+  const [headlineEdit, setHeadlineEdit] = useState<string | null>(null);
+  const [paragraphEdit, setParagraphEdit] = useState<string | null>(null);
+  const siteName = useStore((s) => (downloads ? '' : (s.snapshot?.state.site.name ?? '').trim()));
+  const siteDescription = useStore((s) => (downloads ? '' : (s.snapshot?.state.site.description ?? '').trim()));
+  /** A family kept in view under the one shown, set in the same words, so two faces are compared side by side. */
+  const [pinned, setPinned] = useState<Row | null>(null);
+  /** Every script the family shown covers, asked for past the first few. */
+  const [allScripts, setAllScripts] = useState(false);
+  /** In a pane too short for two whole faces, which of the words the two are compared on. */
+  const [compareRole, setCompareRole] = useState<'headline' | 'paragraph'>('headline');
   const [selected, setSelected] = useState<LibraryFontRef>(downloads ? { source, id: '' } : bundledRows[0].ref);
   const [shownCount, setShownCount] = useState(PAGE);
   const [onlineListing, setListing] = useState<
@@ -449,14 +466,56 @@ export function FontLibraryDialog({
   const current = adding ?? shown.find((r) => r.ref.id === selected.id) ?? shown[0];
   useEffect(() => {
     if (current) load(current.ref, 'sample');
+    setAllScripts(false);
   }, [current?.ref.source, current?.ref.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The files the author's own words need, once they stop typing.
-  const words = sampleText.trim();
+  const p = current ? drawn(current.ref) : undefined;
+  /** A family for another script also shows a line in that script, under the author's words. */
+  const ownSample = p?.sample && p.sample !== LIBRARY_SAMPLE ? p.sample : undefined;
+  const defaultHeadline = siteName || LIBRARY_SAMPLE;
+  /** One headline and paragraph for every family, so the list, the specimen and a pinned family read the same words. */
+  const headline = headlineEdit ?? defaultHeadline;
+  const paragraph = paragraphEdit ?? (siteDescription || BODY_SAMPLE);
+  const edited = headlineEdit !== null || paragraphEdit !== null;
+  /** A family that sets no Latin at all shows its own script until the author types words of their own. */
+  const scriptOnly = (r: Row) => {
+    // The site's own words in another script are kept: a family for that script is chosen to set them.
+    if (r.subsets.includes('latin') || !LATIN_TEXT.test(`${defaultHeadline} ${paragraph}`)) return undefined;
+    const own = familyScript(r.subsets, r.name, (x) => !!SCRIPT_SAMPLES[x]);
+    return own ? SCRIPT_SAMPLES[own] : undefined;
+  };
+  /** The words a family is shown in: the shared headline and paragraph, or its own script's where it has no Latin. */
+  const wordsFor = (r: Row) => {
+    const own = scriptOnly(r);
+    return {
+      headline: headlineEdit !== null || !own ? headline : own,
+      paragraph: paragraphEdit !== null || !own ? paragraph : own
+    };
+  };
+  /** The words a row shows in its family: the headline the specimen shows it in. */
+  /** With the headline cleared, the rows show the paragraph's first line, so every candidate still has words to judge. */
+  const clearedHeadline = headlineEdit !== null && !headlineEdit.trim();
+  const paragraphLine =
+    paragraph
+      .split('\n')
+      .find((l) => l.trim())
+      ?.trim() ?? '';
+  const rowPhrase = (r: Row) =>
+    headlineEdit?.trim() ? headlineEdit.trim() : clearedHeadline ? paragraphLine || defaultHeadline : wordsFor(r).headline;
+  const shownWords = current ? wordsFor(current) : { headline, paragraph };
+  const pinnedWords = pinned ? wordsFor(pinned) : undefined;
+  // The files the specimen's words need, in the family shown and the one pinned, once the author stops typing.
   useEffect(() => {
-    if (!current || !words) return;
-    const t = setTimeout(() => load(current.ref, 'words', words), 250);
+    if (pinned) load(pinned.ref, 'sample');
+  }, [pinned?.ref.source, pinned?.ref.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const words = `${shownWords.headline}\n${shownWords.paragraph}`.trim();
+  const pinnedText = pinnedWords ? `${pinnedWords.headline}\n${pinnedWords.paragraph}`.trim() : '';
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (current && words) load(current.ref, 'words', words);
+      if (pinned && pinnedText) load(pinned.ref, 'words', pinnedText);
+    }, 250);
     return () => clearTimeout(t);
-  }, [current?.ref.source, current?.ref.id, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [current?.ref.source, current?.ref.id, pinned?.ref.source, pinned?.ref.id, words, pinnedText]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The project's own fonts and its theme's, by the family they declare and the name a person knows them by
   // ("Inter Variable", "Inter").
@@ -475,7 +534,6 @@ export function FontLibraryDialog({
       ? installedFonts(state).find((f) => [f.name, f.family].some((n) => n.toLowerCase() === current.name.toLowerCase()))
       : undefined;
   const inProject = current ? own.get(current.name.toLowerCase()) : undefined;
-  const p = current ? drawn(current.ref) : undefined;
   const busy = !!adding;
   const download = current?.ref.source === 'fontsource' ? { kind: 'font' as const, id: current.ref.id } : null;
   const job = useDownloads((s) => (download ? s.jobs.get(downloadKey(download)) : undefined));
@@ -536,8 +594,10 @@ export function FontLibraryDialog({
   const noteId = `${id}-note`;
   const list = useRef<HTMLUListElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const wordsBox = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const headlineBox = useRef<HTMLTextAreaElement>(null);
+  const paragraphBox = useRef<HTMLTextAreaElement>(null);
+  const pinButton = useRef<HTMLButtonElement>(null);
   /** The family arrow keys in the search box chose, said aloud since focus stays in the box. */
   const [spoken, setSpoken] = useState('');
   /** The first row Show more listed, which takes focus once it is drawn. */
@@ -547,10 +607,14 @@ export function FontLibraryDialog({
     list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[revealed.current]?.focus();
     revealed.current = null;
   }, [shownCount]);
-  // Each row's name is drawn in its family once it has been on screen for a moment: a fast scroll past hundreds of
+  // Each row's words are drawn in its family once it has been on screen for a moment: a fast scroll past hundreds of
   // Fontsource families asks for none of them.
   const rowsByKey = useRef(new Map<string, Row>());
   rowsByKey.current = new Map(shown.map((r) => [keyOf(r.ref), r]));
+  const phraseOf = useRef(rowPhrase);
+  phraseOf.current = rowPhrase;
+  /** The rows on screen, which new words are drawn in as soon as the author stops typing. */
+  const onScreen = useRef(new Set<string>());
   useEffect(() => {
     const root = list.current;
     if (!root || typeof IntersectionObserver === 'undefined') return;
@@ -562,13 +626,16 @@ export function FontLibraryDialog({
           if (!e.isIntersecting) {
             clearTimeout(timers.get(e.target));
             timers.delete(e.target);
+            onScreen.current.delete(key);
             continue;
           }
           timers.set(
             e.target,
             setTimeout(() => {
               const r = rowsByKey.current.get(key);
-              if (r) load(r.ref, 'name', r.name);
+              if (!r) return;
+              onScreen.current.add(key);
+              load(r.ref, 'name', phraseOf.current(r));
             }, 120)
           );
         }
@@ -579,8 +646,20 @@ export function FontLibraryDialog({
     return () => {
       io.disconnect();
       for (const t of timers.values()) clearTimeout(t);
+      onScreen.current.clear();
     };
   }, [shown.length, source, query, category, order, listing.status, saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  // New words in the headline are drawn in the rows on screen once typing stops; the rest as they scroll in.
+  const typedHeadline = headlineEdit?.trim() || (clearedHeadline ? paragraphLine : '');
+  useEffect(() => {
+    const t = setTimeout(() => {
+      for (const key of onScreen.current) {
+        const r = rowsByKey.current.get(key);
+        if (r) load(r.ref, 'name', phraseOf.current(r));
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [typedHeadline]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const switchSource = (v: Source) => {
     setSource(v);
@@ -656,19 +735,28 @@ export function FontLibraryDialog({
     const d = drawn(ref);
     return d?.drawn ? `${d.alias}, var(--font)` : undefined;
   };
-  const shownWords = words ? sampleText : p?.sample;
-  const latinSample = !words && p?.sample === LIBRARY_SAMPLE;
+  /** A family pinned and another shown: both are set in the same words, one under the other. */
+  const pinnedHere = !!pinned && !!current && sameRef(pinned.ref, current.ref);
+  const comparing = !!pinned && !!current && !pinnedHere;
+  const scripts = current ? scriptNames(current.subsets) : [];
   // The strip's names are English: drawn only in a family that sets Latin.
   const steps = p?.facts && p.variable && current?.subsets.includes('latin') ? weightSteps(p.facts.weights) : [];
-  // What became of the author's words in this family, said under the field they were typed in.
-  const said = words ? p?.words?.[words] : undefined;
-  const wordsNote = !said
-    ? ''
-    : said.partial
-      ? 'Some of these characters could not be loaded, so they show in another font.'
-      : said.missing
-        ? `Not in ${current?.name}: ${[...said.missing].join(' ')}. These show in another font.`
-        : '';
+  const pd = comparing ? drawn(pinned!.ref) : undefined;
+  // What became of the specimen's words in each family shown, said under them.
+  const noteOf = (name: string, said: { missing: string; partial: boolean } | undefined) =>
+    !said
+      ? ''
+      : said.partial
+        ? `Some of these characters could not be loaded in ${name}, so they show in another font.`
+        : said.missing
+          ? `Not in ${name}: ${[...said.missing].join(' ')}. These show in another font.`
+          : '';
+  const wordsNote = [
+    current ? noteOf(current.name, words ? p?.words?.[words] : undefined) : '',
+    pinned && comparing ? noteOf(pinned.name, pinnedText ? pd?.words?.[pinnedText] : undefined) : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
   const saidNote = useRef('');
   useEffect(() => {
     // A note said aloud is taken back when it no longer holds, so the status never repeats a stale one.
@@ -677,6 +765,46 @@ export function FontLibraryDialog({
     saidNote.current = wordsNote;
   }, [wordsNote]);
   const where = current ? whereIs(current.name) : null;
+  // Back to the site's words, the headline keeping focus so the place in the dialog is not lost.
+  const resetWords = edited ? (
+    <button
+      type="button"
+      className="link-btn"
+      disabled={busy}
+      onClick={() => {
+        setHeadlineEdit(null);
+        setParagraphEdit(null);
+        // To the field still in view: compared on the paragraph in a short pane, the headline is hidden.
+        requestAnimationFrame(() => {
+          const h = headlineBox.current;
+          (h && h.offsetParent ? h : paragraphBox.current)?.focus();
+        });
+      }}
+    >
+      {siteName ? 'Use your site’s words' : 'Reset words'}
+    </button>
+  ) : null;
+  // Compared, the family shown is named over its words, with the way back to the site's words and, where the pane is
+  // too short for both, which words the two are compared on (the switch shows only then).
+  const currentLabel = current ? (
+    <p className="font-library-face-name">
+      <span className="font-library-face-label">{current.name}</span>
+      <span className="font-library-compare-role">
+        <Segmented<'headline' | 'paragraph'>
+          radio
+          value={compareRole}
+          onChange={setCompareRole}
+          ringed
+          label="Compare on"
+          options={[
+            { value: 'headline', label: 'Headline', disabled: busy },
+            { value: 'paragraph', label: 'Paragraph', disabled: busy }
+          ]}
+        />
+      </span>
+      {resetWords}
+    </p>
+  ) : null;
 
   let body;
   if (source === 'fontsource' && listing.status === 'loading')
@@ -692,7 +820,7 @@ export function FontLibraryDialog({
         <SearchX aria-hidden="true" />
         <strong>Fontsource’s families could not be loaded</strong>
         <span>{listing.message}</span>
-        <button className="btn btn-sm" onClick={() => switchSource(saved.size ? 'saved' : 'bundled')}>
+        <button className="btn btn-sm" onClick={() => (switchSource(saved.size ? 'saved' : 'bundled'), searchBox.current?.focus())}>
           {saved.size ? 'Show downloaded fonts' : 'Show included fonts'}
         </button>
         {!offline && (
@@ -762,6 +890,18 @@ export function FontLibraryDialog({
           >
             {shown.map((r, i) => {
               const at2 = whereIs(r.name);
+              const d = drawn(r.ref);
+              const phrase = rowPhrase(r);
+              // What became of these words in this family: a row says when it cannot set them, rather than show them
+              // in another font, and names characters it lacks.
+              const said = d?.words?.[phrase];
+              // Judged by its letters where it has any (an ampersand or a year it can draw says nothing about a name).
+              const chars = [...new Set(phrase.replace(/\s/g, ''))];
+              const letters = chars.filter((c) => /\p{L}/u.test(c));
+              const unavailable =
+                (!d?.drawn && !!d?.rowFailed) ||
+                (!!said && !said.partial && chars.length > 0 && (letters.length ? letters : chars).every((c) => said.missing.includes(c)));
+              const short = !unavailable && !!said && (!!said.missing || said.partial);
               return (
                 <li key={keyOf(r.ref)}>
                   <button
@@ -774,11 +914,32 @@ export function FontLibraryDialog({
                     disabled={busy}
                     onClick={() => (setSelected(r.ref), setError(null))}
                   >
-                    <span className="font-library-name" style={{ fontFamily: fontOf(r.ref) }}>
-                      {r.name}
+                    <span className="font-library-row-head">
+                      <span className="font-library-name">{r.name}</span>
+                      <span className="font-library-detail">{r.detail}</span>
+                      {at2 && <span className="badge">{at2 === 'project' ? 'In your fonts' : 'In your theme'}</span>}
+                      {short && (
+                        <Tooltip label="Some of these characters show in another font">
+                          <TriangleAlert className="font-library-row-short" aria-label="Missing characters" role="img" />
+                        </Tooltip>
+                      )}
+                      {pinned && sameRef(pinned.ref, r.ref) && <Pin className="font-library-row-pin" aria-label="Pinned for comparison" />}
                     </span>
-                    {at2 && <span className="badge">{at2 === 'project' ? 'In your fonts' : 'In your theme'}</span>}
-                    <span className="font-library-detail">{r.detail}</span>
+                    {unavailable ? (
+                      <span className="font-library-phrase" data-unavailable="">
+                        {d?.drawn ? 'Can’t set these words' : 'Preview unavailable'}
+                      </span>
+                    ) : (
+                      <span
+                        className="font-library-phrase"
+                        aria-hidden="true"
+                        dir="auto"
+                        data-loading={!d?.drawn || undefined}
+                        style={{ fontFamily: fontOf(r.ref) }}
+                      >
+                        {phrase}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -805,121 +966,225 @@ export function FontLibraryDialog({
           )}
         </div>
         {current && (
-          <div className="font-library-preview" data-font-library-preview={current.ref.id}>
+          <div
+            className="font-library-preview"
+            data-font-library-preview={current.ref.id}
+            data-comparing={comparing || undefined}
+            data-compare-role={comparing ? compareRole : undefined}
+          >
             <div className="font-library-head">
               <h3 style={{ fontFamily: fontOf(current.ref) }}>{current.name}</h3>
               {where && <span className="badge">{where === 'project' ? 'In your fonts' : 'In your theme'}</span>}
+              <button
+                type="button"
+                ref={pinButton}
+                className="btn btn-sm font-library-pin"
+                aria-pressed={pinnedHere}
+                disabled={busy}
+                onClick={() => setPinned(pinnedHere ? null : current)}
+              >
+                {pinnedHere ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                {pinnedHere ? 'Unpin' : pinned ? 'Pin this instead' : 'Pin to compare'}
+              </button>
             </div>
+            <div className="font-library-specimen">
+              {p?.sample ? (
+                <>
+                  {!comparing && (
+                    <div className="font-library-specimen-bar">
+                      <span>
+                        {edited
+                          ? 'Your words. Click them to keep editing.'
+                          : scriptOnly(current)
+                            ? `A sample in ${ownScript(current.subsets, current.name) ?? 'its own script'}. Click it to try your own words.`
+                            : siteName
+                              ? siteDescription
+                                ? 'Your site’s name and description. Click to edit.'
+                                : 'Your site’s name and a sample paragraph. Click to edit.'
+                              : 'Click the words to try your own.'}
+                      </span>
+                      {resetWords}
+                    </div>
+                  )}
+                  <div className="font-library-face">
+                    {comparing && currentLabel}
+                    {/* The words are typed over where they are drawn; they run in their own direction. */}
+                    <textarea
+                      ref={headlineBox}
+                      className="font-library-sample"
+                      aria-label="Headline"
+                      aria-describedby={wordsNote ? `${id}-words-note` : undefined}
+                      dir="auto"
+                      rows={1}
+                      spellCheck={false}
+                      maxLength={120}
+                      placeholder="Type a headline"
+                      disabled={busy}
+                      data-font-library-sample={current.ref.id}
+                      style={{ fontFamily: `${p.alias}, var(--font)` }}
+                      value={shownWords.headline}
+                      onChange={(e) => setHeadlineEdit(e.target.value.replace(/\n/g, ' '))}
+                      // Compared, it shows its first two lines again once editing ends.
+                      onBlur={(e) => (e.currentTarget.scrollTop = 0)}
+                    />
+                    <textarea
+                      className="font-library-body-sample"
+                      ref={paragraphBox}
+                      aria-label="Paragraph"
+                      aria-describedby={wordsNote ? `${id}-words-note` : undefined}
+                      dir="auto"
+                      rows={1}
+                      spellCheck={false}
+                      maxLength={400}
+                      placeholder="Type a paragraph"
+                      disabled={busy}
+                      style={{ fontFamily: `${p.alias}, var(--font)` }}
+                      value={shownWords.paragraph}
+                      onChange={(e) => setParagraphEdit(e.target.value)}
+                      // Compared, it shows its first two lines again once editing ends.
+                      onBlur={(e) => (e.currentTarget.scrollTop = 0)}
+                    />
+                    {/* A family for another script shows a line in it too: the reason to choose it. */}
+                    {!comparing && ownSample && !scriptOnly(current) && (
+                      <p
+                        className="font-library-script-sample"
+                        dir="auto"
+                        lang={familyScript(current.subsets, current.name, (x) => !!SCRIPT_SAMPLES[x])}
+                      >
+                        <span className="font-library-script-label">{ownScript(current.subsets, current.name)}</span>
+                        <span style={{ fontFamily: `${p.alias}, var(--font)` }}>{ownSample}</span>
+                      </p>
+                    )}
+                    {!comparing && steps.length > 0 && (
+                      <p
+                        className="font-library-weights"
+                        style={{ fontFamily: `${p.alias}, var(--font)` }}
+                        aria-label={`Weights: ${steps.map((w) => WEIGHT_NAMES[w]).join(', ')}`}
+                      >
+                        {steps.map((w) => (
+                          <span key={w} style={{ fontWeight: w }} aria-hidden="true">
+                            {WEIGHT_NAMES[w]}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                // Compared, the family shown keeps the room a drawn face takes, so the pinned one under it stays put.
+                <div className={comparing ? 'font-library-face' : 'font-library-face-state'}>
+                  {comparing && currentLabel}
+                  {p?.failed ? (
+                    <p className={`font-library-preview-state${comparing ? ' font-library-pinned-state' : ''}`}>
+                      {p.failed}{' '}
+                      <button
+                        className="link-btn"
+                        disabled={busy}
+                        onClick={() => (
+                          load(current.ref, 'sample'),
+                          list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[at]?.focus()
+                        )}
+                      >
+                        Try again
+                      </button>
+                    </p>
+                  ) : (
+                    <p className={`font-library-preview-state${comparing ? ' font-library-pinned-state' : ''}`}>
+                      <Spinner decorative /> {comparing ? `Loading ${current.name}…` : 'Loading preview…'}
+                    </p>
+                  )}
+                </div>
+              )}
+              {/* The pinned family stays while the one above it loads or fails: it is the reference. */}
+              {comparing && (
+                <div className="font-library-face font-library-pinned" data-font-library-pinned={pinned!.ref.id}>
+                  <p className="font-library-face-name">
+                    <Pin aria-hidden="true" />
+                    <span>{pinned!.name}</span>
+                    <Tooltip label="Unpin">
+                      <button
+                        type="button"
+                        className="icon-btn sm"
+                        aria-label={`Unpin ${pinned!.name}`}
+                        disabled={busy}
+                        onClick={() => (setPinned(null), requestAnimationFrame(() => pinButton.current?.focus()))}
+                      >
+                        <X />
+                      </button>
+                    </Tooltip>
+                  </p>
+                  {pd?.drawn ? (
+                    <>
+                      <p className="font-library-sample" dir="auto" style={{ fontFamily: fontOf(pinned!.ref) }}>
+                        {pinnedWords!.headline}
+                      </p>
+                      <p className="font-library-body-sample" dir="auto" style={{ fontFamily: fontOf(pinned!.ref) }}>
+                        {pinnedWords!.paragraph}
+                      </p>
+                    </>
+                  ) : pd?.failed ? (
+                    <p className="font-library-preview-state font-library-pinned-state">
+                      {pd.failed}{' '}
+                      <button
+                        className="link-btn"
+                        disabled={busy}
+                        onClick={() => (load(pinned!.ref, 'sample'), pinButton.current?.focus())}
+                      >
+                        Try again
+                      </button>
+                    </p>
+                  ) : (
+                    <p className="font-library-preview-state font-library-pinned-state">
+                      <Spinner decorative /> Loading {pinned!.name}…
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+            {wordsNote && (
+              <p className="font-library-missing" id={`${id}-words-note`}>
+                {wordsNote}
+              </p>
+            )}
             <div className="font-library-about">
               {/* Facts set apart by spacing (several hold commas of their own); only the scripts may break inside. */}
               <p className="font-library-facts">
                 <Facts>
                   {[
-                    categoryLabel(current.category),
-                    ...(p?.facts ? [weightsText(p.facts.weights, p.facts.steps), ...(p.facts.italic ? ['Italics'] : [])] : []),
-                    scriptsText(current.subsets),
-                    ...(p?.facts ? [LICENSE_NAMES[p.facts.license] ?? p.facts.license] : [])
-                  ]
-                    .filter(Boolean)
-                    .map((f) =>
-                      f === scriptsText(current.subsets) ? (
-                        <span key={f} className="font-library-scripts">
-                          {f}
-                        </span>
-                      ) : (
-                        <span key={f}>{f}</span>
-                      )
-                    )}
+                    <span key="kind">{categoryLabel(current.category)}</span>,
+                    ...(p?.facts
+                      ? [
+                          <span key="weights">{weightsText(p.facts.weights, p.facts.steps)}</span>,
+                          ...(p.facts.italic ? [<span key="italic">Italics</span>] : [])
+                        ]
+                      : []),
+                    ...(scripts.length
+                      ? [
+                          <span key="scripts" className="font-library-scripts">
+                            {scripts.length > SCRIPTS_SHOWN + 1 ? (
+                              <>
+                                {allScripts ? `${scripts.join(', ')} ` : `${scripts.slice(0, SCRIPTS_SHOWN).join(', ')} and `}
+                                {/* One toggle, kept in place either way, so focus stays on it. */}
+                                <button
+                                  type="button"
+                                  className="link-btn"
+                                  aria-expanded={allScripts}
+                                  onClick={() => setAllScripts(!allScripts)}
+                                >
+                                  {allScripts ? 'show fewer' : `${scripts.length - SCRIPTS_SHOWN} more scripts`}
+                                </button>
+                              </>
+                            ) : (
+                              scripts.join(', ')
+                            )}
+                          </span>
+                        ]
+                      : []),
+                    ...(p?.facts ? [<span key="license">{LICENSE_NAMES[p.facts.license] ?? p.facts.license}</span>] : [])
+                  ]}
                 </Facts>
               </p>
               {current.description && <p className="font-library-description">{current.description}</p>}
-            </div>
-            <div className="font-library-specimen">
-              {p?.sample ? (
-                <>
-                  {/* The words run in their own direction; the weight strip's English stays left to right. */}
-                  <p
-                    className="font-library-sample"
-                    dir="auto"
-                    data-font-library-sample={current.ref.id}
-                    style={{ fontFamily: `${p.alias}, var(--font)` }}
-                  >
-                    {shownWords}
-                  </p>
-                  {steps.length > 0 && (
-                    <p
-                      className="font-library-weights"
-                      style={{ fontFamily: `${p.alias}, var(--font)` }}
-                      aria-label={`Weights: ${steps.map((w) => WEIGHT_NAMES[w]).join(', ')}`}
-                    >
-                      {steps.map((w) => (
-                        <span key={w} style={{ fontWeight: w }} aria-hidden="true">
-                          {WEIGHT_NAMES[w]}
-                        </span>
-                      ))}
-                    </p>
-                  )}
-                  <p className="font-library-body-sample" dir="auto" style={{ fontFamily: `${p.alias}, var(--font)` }}>
-                    {latinSample ? BODY_SAMPLE : shownWords}
-                  </p>
-                </>
-              ) : p?.failed ? (
-                <p className="font-library-preview-state">
-                  {p.failed}{' '}
-                  <button
-                    className="link-btn"
-                    disabled={busy}
-                    onClick={() => (
-                      load(current.ref, 'sample'),
-                      list.current?.querySelectorAll<HTMLButtonElement>('.font-library-row')[at]?.focus()
-                    )}
-                  >
-                    Try again
-                  </button>
-                </p>
-              ) : (
-                <p className="font-library-preview-state">
-                  <Spinner decorative /> Loading preview…
-                </p>
-              )}
-            </div>
-            {/* The words and what is said of them stay in view while the specimen grows (#5987). */}
-            <div className="font-library-editor">
-              <div className="font-library-words">
-                <label htmlFor={`${id}-words`}>Preview text</label>
-                <div className={`font-library-words-field${sampleText ? ' has-text' : ''}`}>
-                  <input
-                    id={`${id}-words`}
-                    ref={wordsBox}
-                    className="input sm"
-                    type="text"
-                    dir="auto"
-                    disabled={busy}
-                    aria-describedby={wordsNote ? `${id}-words-note` : undefined}
-                    placeholder="Type your own words"
-                    value={sampleText}
-                    maxLength={200}
-                    onChange={(e) => setSampleText(e.target.value)}
-                  />
-                  {sampleText && (
-                    <Tooltip label="Clear">
-                      <button
-                        className="icon-btn sm"
-                        aria-label="Clear preview text"
-                        disabled={busy}
-                        onClick={() => (setSampleText(''), wordsBox.current?.focus())}
-                      >
-                        <X />
-                      </button>
-                    </Tooltip>
-                  )}
-                </div>
-              </div>
-              {wordsNote && (
-                <p className="font-library-missing" id={`${id}-words-note`}>
-                  {wordsNote}
-                </p>
-              )}
             </div>
             <p className="font-library-note" id={noteId}>
               {downloads
@@ -1001,6 +1266,7 @@ export function FontLibraryDialog({
         <div className="font-library-tools">
           <Segmented<Source>
             radio
+            ringed
             value={source}
             onChange={switchSource}
             label="Where fonts come from"
@@ -1016,6 +1282,8 @@ export function FontLibraryDialog({
               className="input"
               type="search"
               ref={searchBox}
+              // Typing on opening searches; arrow keys from here move through the families.
+              data-autofocus
               placeholder={
                 source === 'bundled' ? 'Search included fonts' : source === 'saved' ? 'Search downloaded fonts' : 'Search Fontsource'
               }
@@ -1060,6 +1328,7 @@ export function FontLibraryDialog({
         <div className="font-library-filters">
           <Segmented<CategoryFilter>
             radio
+            ringed
             value={category}
             onChange={(c) => {
               setCategory(c);
