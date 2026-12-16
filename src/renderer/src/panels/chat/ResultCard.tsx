@@ -1,9 +1,11 @@
 import { useContext, useId, useRef, useState, type ReactNode } from 'react';
+import { type ChatCheck } from '@shared/api';
 import {
   ArrowRightLeft,
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   CircleHelp,
   Columns2,
   ExternalLink,
@@ -17,7 +19,8 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import { type ChatMessage } from '@shared/api';
-import { api, getState, setState, toast, useStore } from '../../store';
+import { api, getState, setState, setViewport, toast, useStore } from '../../store';
+import { selectPage } from '../../lib/actions';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
 import { branchReadNote } from '../../lib/canvas-branch';
 import { SWITCH_LABEL, openSwitch, placementRef } from '../../lib/switch-placements';
@@ -29,7 +32,8 @@ import { storedGeneratedFiles } from '@shared/chat-downloads';
 import {
   canOpen,
   changeText,
-  checksOf,
+  checkGroups,
+  checkPlace,
   ownChanges as turnOwnChanges,
   storedLocations,
   picturedEntryId,
@@ -68,7 +72,7 @@ export function ResultCard({
   onContinue,
   onRetry,
   continueNote,
-  continueLabel,
+  continueReach,
   children
 }: {
   m: ChatMessage;
@@ -85,8 +89,8 @@ export function ResultCard({
   onRetry?: () => void;
   /** The note Continue and Resend now are read with: what goes with them, when that is news to the model. */
   continueNote?: string;
-  /** Continue's words, when the request it carries on reaches further than the composer does now. */
-  continueLabel?: string;
+  /** How Continue carries on ("carries on across the whole site"), said beside it when the request reaches further than the composer does now. */
+  continueReach?: string;
   children?: ReactNode;
 }) {
   const history = useStore((s) => s.snapshot?.history);
@@ -166,7 +170,16 @@ export function ResultCard({
       : undefined;
   const openAiSettings = () =>
     setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
-  const { issues, unverified, passes } = checksOf(r);
+  // Grouped as the card shows them (#6772): what is still to do, what needs a look, and the checks that passed.
+  const groups = checkGroups(r);
+  const left = groups.left.map((c) => c.text);
+  const stops = groups.stops.map((c) => c.text);
+  const issues = groups.attention.filter((c) => c.status === 'issue').map((c) => c.text);
+  const unverified = groups.attention.filter((c) => c.status === 'unverified').map((c) => c.text);
+  const passes = groups.passes.map((c) => c.text);
+  const continueId = useId();
+  /** The card's actions row: Continue, and the turn's change list puts Undo all (and Keep all) beside it. */
+  const [actionsSlot, setActionsSlot] = useState<HTMLSpanElement | null>(null);
   const locations = storedLocations(r.locations);
   /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
@@ -178,6 +191,7 @@ export function ResultCard({
   const lostUndo = !rowsShown && !undone && undoDropped(m, history);
   const [reportOpened, setShowReport] = useState(false);
   const reportToggle = useRef<HTMLButtonElement>(null);
+  const reportId = useId();
   // The report opens under its toggle, in the card's body, with what follows it there.
   useRevealOnOpen(reportOpened, reportToggle, (t) => t.parentElement);
   // Find in the transcript opens the steps, and an undone turn's report, while they hold what it looks for (#4541).
@@ -231,7 +245,11 @@ export function ResultCard({
   // an issue or could not run, the row counts that exception instead, so a mixed result never reads as a clean pass
   // once its header has scrolled away; the passes are still listed under it.
   const exceptions = issues.length + unverified.length > 0;
-  const checksText = exceptions
+  // What is still to do and what needs a look are listed in the card's body, under its outcome (#6772), so the steps
+  // count and list only the checks that passed; an undone turn's report, folded away, leaves them all to its steps.
+  const inBody = !reverted || showReport;
+  const exceptionsBelow = exceptions && !inBody;
+  const checksText = exceptionsBelow
     ? [
         issues.length ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}` : '',
         unverified.length ? `${unverified.length} not checked` : ''
@@ -239,11 +257,14 @@ export function ResultCard({
         .filter(Boolean)
         .join(', ')
     : passes.length
-      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'}`
+      ? // Beside the body's issues the count says its checks passed, so it is never read as all of them (#6772).
+        exceptions
+        ? `${passes.length}`
+        : `${passes.length} ${passes.length === 1 ? 'check' : 'checks'}`
       : '';
-  const passed = !exceptions && passes.length > 0;
+  const passed = !exceptionsBelow && passes.length > 0;
   const stepsText = steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '';
-  const checkCount = issues.length + unverified.length + passes.length;
+  const checkCount = (exceptionsBelow ? issues.length + unverified.length : 0) + passes.length;
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
   // Not beside Open billing: rewording the request cannot add credit, and Resend now sends it once there is some.
   // An edit the AI reported but never applied is recorded as no changes with an issue. Give it a way back to
@@ -267,6 +288,171 @@ export function ResultCard({
         <Pencil /> Edit and try again
       </button>
     </Tooltip>
+  );
+  // What the turn reported: its summary, what is left and needs a look, and its changes.
+  const report = (
+    <>
+      <div className="result-summary">
+        <Md text={resultText} />
+      </div>
+      {compare && (
+        <button type="button" className="link-btn" onClick={compare}>
+          Compare these variations
+        </button>
+      )}
+      {!reverted && note && (
+        <p id={reviewId} className="result-standing">
+          {note}
+        </p>
+      )}
+      {locations.length > 0 && <Locations list={locations} />}
+      <AnswerSources m={m} reverted={reverted} />
+      <DesignDirections m={m} />
+      {/* What is still to do, then what needs a look, before the list of changes (#6772): each in its own words,
+                not left to the summary. */}
+      {/* A task left is listed as one; the limit a run stopped at says why the rest is not done, under them, or on
+                its own when the run can't say what the rest is. */}
+      {left.length > 0 && (
+        <div className="result-section">
+          <span className="result-label" aria-hidden="true">
+            Not finished
+          </span>
+          <ul className="checks remaining" aria-label="Not finished">
+            {left.map((v, i) => (
+              <li key={`l${i}`} className="remaining">
+                <CircleDashed aria-hidden="true" />
+                <span>{v}</span>
+              </li>
+            ))}
+          </ul>
+          {stops.map((v, i) => (
+            <p key={`s${i}`} className="result-hint">
+              {v}
+            </p>
+          ))}
+        </div>
+      )}
+      {!left.length && stops.length > 0 && (
+        <div className="result-section">
+          <span className="result-label" aria-hidden="true">
+            Why it stopped
+          </span>
+          <ul className="checks remaining" aria-label="Why it stopped">
+            {stops.map((v, i) => (
+              <li key={`s${i}`} className="remaining">
+                <CircleDashed aria-hidden="true" />
+                <span>{v}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {groups.attention.length > 0 && <NeedsLook checks={groups.attention} />}
+      {rowsShown ? (
+        <TurnChanges
+          runId={m.runId!}
+          entryId={entryId!}
+          workspaceKey={workspaceKey!}
+          changes={r.changes}
+          conflicted={r.status === 'conflicted'}
+          latest={undoable}
+          sourceNote={
+            elsewhere &&
+            (original ? (
+              <>
+                {reading ? 'These changes are from another chat.' : 'To undo, switch to the original design.'}{' '}
+                <Tooltip
+                  label="Open original chat"
+                  state={
+                    reading ? `Read “${original.title}” without switching designs.` : `Switch to “${original.title}” to review its changes.`
+                  }
+                >
+                  <button className="link-btn" type="button" onClick={original.open}>
+                    Open original chat
+                  </button>
+                </Tooltip>
+              </>
+            ) : elsewhere === chat ? (
+              reading ? (
+                'The canvas is showing a different design.'
+              ) : (
+                'To undo, put this conversation’s design on the canvas first.'
+              )
+            ) : (
+              'These changes belong to another conversation.'
+            ))
+          }
+          onUndoTurn={() => onUndo(m.runId!)}
+          onReview={onReview}
+          actionsSlot={actionsSlot}
+        />
+      ) : (
+        r.changes.length > 0 &&
+        !reverted &&
+        (undone && ownChanges.length > 0 ? (
+          <div className="result-section">
+            <span className="result-label">Undone</span>
+            <ul aria-label="Changes that were undone">
+              {ownChanges.map((c, i) => (
+                <li key={i} className="faint">
+                  {changeText(c).label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="result-section">
+            {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way.
+                Every other list is labelled too, so a change that can't be opened still reads as one, not as prose. */}
+            <span className="result-label">{r.status === 'conflicted' ? 'Changes kept' : 'Changes'}</span>
+            <ul className="changes" aria-label={r.status === 'conflicted' ? 'Changes kept for your review' : 'Changes'}>
+              {r.changes.map((c, i) => {
+                const { label, operations } = changeText(c);
+                return (
+                  <li key={i}>
+                    {/* A change that can be shown is a row that goes there, marked with the way; one that can't is its words. */}
+                    {canOpen(c) ? (
+                      <button className="change-link" onClick={() => openChange(c)}>
+                        <span className="change-label">{label}</span>
+                        <ChevronRight className="change-go" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="change-label">{label}</span>
+                    )}
+                    {/* Technical detail: the operations behind the change, for people working on the site's code. */}
+                    {devMode && operations.length > 0 && (
+                      <code className="change-ops">
+                        <span className="sr-only">Operations: </span>
+                        {operations.join(', ')}
+                      </code>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {lostUndo && !note && (
+              <p className="result-hint" data-undo-dropped>
+                History no longer holds these changes, so they can’t be undone from here.
+              </p>
+            )}
+            {/* Kept changes with no History entry to review them in are reviewed where they are. Without an undo
+                      of their own, the card says so beside them, so nothing promises a way back that isn't there. */}
+            {r.status === 'conflicted' && !reviewEntry && (!r.canUndo || r.changes.some(canOpen)) && (
+              <p className="result-hint">
+                {[
+                  r.canUndo ? '' : 'These changes can’t be undone from here.',
+                  r.changes.some(canOpen) ? 'Open a change to check it on the page.' : ''
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </p>
+            )}
+          </div>
+        ))
+      )}
+      {/* The components the turn changed, as they looked before it and after it (#3477). */}
+      {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
+    </>
   );
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
@@ -318,6 +504,7 @@ export function ResultCard({
               ref={reportToggle}
               className="checks-toggle report-toggle"
               aria-expanded={showReport}
+              aria-controls={reportId}
               onClick={() => setShowReport(!showReport)}
             >
               Before the undo
@@ -325,154 +512,13 @@ export function ResultCard({
             </button>
           </>
         )}
-        {(!reverted || showReport) && (
-          <>
-            <div className="result-summary">
-              <Md text={resultText} />
-            </div>
-            {compare && (
-              <button type="button" className="link-btn" onClick={compare}>
-                Compare these variations
-              </button>
-            )}
-            {!reverted && note && (
-              <p id={reviewId} className="result-standing">
-                {note}
-              </p>
-            )}
-            {locations.length > 0 && <Locations list={locations} />}
-            <AnswerSources m={m} reverted={reverted} />
-            <DesignDirections m={m} />
-            {issues.length + unverified.length > 0 && (
-              <ul className="checks" aria-label="Checks that need attention">
-                {/* Anything that needs attention comes before the list of changes. */}
-                {issues.map((v, i) => (
-                  <li key={`i${i}`} className="issue">
-                    <TriangleAlert aria-hidden="true" />
-                    <span>
-                      <span className="sr-only">Issue: </span>
-                      {v}
-                    </span>
-                  </li>
-                ))}
-                {/* A check that could not run says nothing about the site, so it is not counted as a problem or a pass. */}
-                {unverified.map((v, i) => (
-                  <li key={`u${i}`} className="unverified">
-                    <CircleHelp aria-hidden="true" />
-                    <span>
-                      <span className="sr-only">Not checked: </span>
-                      {v}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {rowsShown ? (
-              <TurnChanges
-                runId={m.runId!}
-                entryId={entryId!}
-                workspaceKey={workspaceKey!}
-                changes={r.changes}
-                conflicted={r.status === 'conflicted'}
-                latest={undoable}
-                sourceNote={
-                  elsewhere &&
-                  (original ? (
-                    <>
-                      {reading ? 'These changes are from another chat.' : 'To undo, switch to the original design.'}{' '}
-                      <Tooltip
-                        label="Open original chat"
-                        state={
-                          reading
-                            ? `Read “${original.title}” without switching designs.`
-                            : `Switch to “${original.title}” to review its changes.`
-                        }
-                      >
-                        <button className="link-btn" type="button" onClick={original.open}>
-                          Open original chat
-                        </button>
-                      </Tooltip>
-                    </>
-                  ) : elsewhere === chat ? (
-                    reading ? (
-                      'The canvas is showing a different design.'
-                    ) : (
-                      'To undo, put this conversation’s design on the canvas first.'
-                    )
-                  ) : (
-                    'These changes belong to another conversation.'
-                  ))
-                }
-                onUndoTurn={() => onUndo(m.runId!)}
-                onReview={onReview}
-              />
-            ) : (
-              r.changes.length > 0 &&
-              !reverted &&
-              (undone && ownChanges.length > 0 ? (
-                <div className="result-section">
-                  <span className="result-label">Undone</span>
-                  <ul aria-label="Changes that were undone">
-                    {ownChanges.map((c, i) => (
-                      <li key={i} className="faint">
-                        {changeText(c).label}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <div className="result-section">
-                  {/* A conflicted turn kept its changes for the author: they are what to review, so they are labelled that way.
-                Every other list is labelled too, so a change that can't be opened still reads as one, not as prose. */}
-                  <span className="result-label">{r.status === 'conflicted' ? 'Changes kept' : 'Changes'}</span>
-                  <ul className="changes" aria-label={r.status === 'conflicted' ? 'Changes kept for your review' : 'Changes'}>
-                    {r.changes.map((c, i) => {
-                      const { label, operations } = changeText(c);
-                      return (
-                        <li key={i}>
-                          {/* A change that can be shown is a row that goes there, marked with the way; one that can't is its words. */}
-                          {canOpen(c) ? (
-                            <button className="change-link" onClick={() => openChange(c)}>
-                              <span className="change-label">{label}</span>
-                              <ChevronRight className="change-go" aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <span className="change-label">{label}</span>
-                          )}
-                          {/* Technical detail: the operations behind the change, for people working on the site's code. */}
-                          {devMode && operations.length > 0 && (
-                            <code className="change-ops">
-                              <span className="sr-only">Operations: </span>
-                              {operations.join(', ')}
-                            </code>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {lostUndo && (
-                    <p className="result-hint" data-undo-dropped>
-                      History no longer holds these changes, so they can’t be undone from here.
-                    </p>
-                  )}
-                  {/* Kept changes with no History entry to review them in are reviewed where they are. Without an undo
-                      of their own, the card says so beside them, so nothing promises a way back that isn't there. */}
-                  {r.status === 'conflicted' && !reviewEntry && (!r.canUndo || r.changes.some(canOpen)) && (
-                    <p className="result-hint">
-                      {[
-                        r.canUndo ? '' : 'These changes can’t be undone from here.',
-                        r.changes.some(canOpen) ? 'Open a change to check it on the page.' : ''
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    </p>
-                  )}
-                </div>
-              ))
-            )}
-            {/* The components the turn changed, as they looked before it and after it (#3477). */}
-            {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
-          </>
+        {/* Undone, the report is folded away under its toggle, which controls it; otherwise it is the card's body. */}
+        {reverted ? (
+          <div id={reportId} className="result-report" hidden={!showReport}>
+            {showReport && report}
+          </div>
+        ) : (
+          report
         )}
         {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
@@ -491,7 +537,7 @@ export function ResultCard({
                 <span className="reply-label">
                   {passed && <Check aria-hidden="true" className="turn-check-mark" />}
                   {checksText}
-                  {passed && <span className="turn-check-word"> passed</span>}
+                  {passed && <span className={exceptions ? undefined : 'turn-check-word'}> passed</span>}
                   {checksText && stepsText ? ', ' : ''}
                   {stepsText}
                 </span>
@@ -510,48 +556,52 @@ export function ResultCard({
             {inlineRetry && <span className="turn-retry-row">{editRequest}</span>}
           </div>
         )}
-        {open && (
-          <div id={stepsId} className="reply-details">
-            {steps.length > 0 && <Steps items={steps} stopped={stopped} failed={r.status === 'failed'} />}
-            {/* The row's two counts, apart: the checks are labelled under the steps, not run on from them. A mixed result
+        {(steps.length > 0 || checkCount > 0) && (
+          <div id={stepsId} className="reply-details" hidden={!open}>
+            {open && (
+              <>
+                {steps.length > 0 && <Steps items={steps} stopped={stopped} failed={r.status === 'failed'} />}
+                {/* The row's two counts, apart: the checks are labelled under the steps, not run on from them. A mixed result
                 lists every check, what needs attention first and the passes after it. */}
-            {checkCount > 0 && steps.length > 0 && (
-              <span className="result-label" aria-hidden="true">
-                {exceptions ? 'Checks' : 'Checks passed'}
-              </span>
+                {checkCount > 0 && steps.length > 0 && (
+                  <span className="result-label" aria-hidden="true">
+                    {exceptionsBelow ? 'Checks' : 'Checks passed'}
+                  </span>
+                )}
+                {checkCount > 0 && (
+                  <ul className="checks" aria-label={exceptionsBelow ? 'Checks' : 'Checks passed'}>
+                    {(exceptionsBelow ? issues : []).map((v, i) => (
+                      <li key={`i${i}`} className="issue">
+                        <TriangleAlert aria-hidden="true" />
+                        <span>
+                          <span className="sr-only">Issue: </span>
+                          {v}
+                        </span>
+                      </li>
+                    ))}
+                    {(exceptionsBelow ? unverified : []).map((v, i) => (
+                      <li key={`u${i}`} className="unverified">
+                        <CircleHelp aria-hidden="true" />
+                        <span>
+                          <span className="sr-only">Not checked: </span>
+                          {v}
+                        </span>
+                      </li>
+                    ))}
+                    {passes.map((v, i) => (
+                      <li key={`p${i}`}>
+                        <Check aria-hidden="true" />
+                        <span>
+                          {exceptionsBelow && <span className="sr-only">Passed: </span>}
+                          {v}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {recipient && <HandledBy recipient={recipient} />}
+              </>
             )}
-            {checkCount > 0 && (
-              <ul className="checks" aria-label={exceptions ? 'Checks' : 'Checks passed'}>
-                {issues.map((v, i) => (
-                  <li key={`i${i}`} className="issue">
-                    <TriangleAlert aria-hidden="true" />
-                    <span>
-                      <span className="sr-only">Issue: </span>
-                      {v}
-                    </span>
-                  </li>
-                ))}
-                {unverified.map((v, i) => (
-                  <li key={`u${i}`} className="unverified">
-                    <CircleHelp aria-hidden="true" />
-                    <span>
-                      <span className="sr-only">Not checked: </span>
-                      {v}
-                    </span>
-                  </li>
-                ))}
-                {passes.map((v, i) => (
-                  <li key={`p${i}`}>
-                    <Check aria-hidden="true" />
-                    <span>
-                      {exceptions && <span className="sr-only">Passed: </span>}
-                      {v}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {recipient && <HandledBy recipient={recipient} />}
           </div>
         )}
       </div>
@@ -560,8 +610,31 @@ export function ResultCard({
         <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />
       )}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {!inlineRetry && (footUndo || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
+      {!inlineRetry && (footUndo || rowsShown || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
         <div className="result-foot">
+          {/* What Continue keeps, read before the choice between it and Undo all, which sit together (#6772). */}
+          {onContinue && (
+            <p id={continueId} className="result-foot-note">
+              {continueText(ownChanges.length > 0 && r.canUndo, continueReach)}
+            </p>
+          )}
+          {onContinue && (
+            // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={onContinue}
+              aria-describedby={[continueId, continueNote].filter(Boolean).join(' ')}
+            >
+              <Play /> Continue
+            </button>
+          )}
+          {/* The turn's change list puts its Undo all, and Keep all, here: the card's one row of actions. */}
+          {rowsShown && <span ref={setActionsSlot} className="result-foot-slot" />}
+          {footUndo && (
+            <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
+              <RotateCcw /> Undo all
+            </button>
+          )}
           {edition && <SaveReviewSheet editionId={edition} />}
           {canCompare && rebuilt && (
             <button
@@ -580,12 +653,6 @@ export function ResultCard({
           {canSwitch && rebuilt && (
             <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
               <ArrowRightLeft /> {SWITCH_LABEL}
-            </button>
-          )}
-          {onContinue && (
-            // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
-            <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
-              <Play /> {continueLabel ?? 'Continue'}
             </button>
           )}
           {repair === 'key' && (
@@ -612,11 +679,6 @@ export function ResultCard({
               </button>
             </Tooltip>
           )}
-          {footUndo && (
-            <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
-              <RotateCcw /> Undo all
-            </button>
-          )}
           {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}
           {reviewEntry && (
             <button className="btn btn-sm" onClick={() => onReview(reviewEntry)} aria-describedby={note ? reviewId : undefined}>
@@ -626,6 +688,57 @@ export function ResultCard({
           {editRequest}
         </div>
       )}
+    </div>
+  );
+}
+
+/** What Continue does, said before it is pressed (#6772): it keeps what the turn did and carries on from the site now. */
+function continueText(kept: boolean, reach?: string): string {
+  if (reach) return kept ? `Continue keeps these changes and ${reach}.` : `Continue ${reach}.`;
+  return kept ? 'Continue keeps these changes and picks up where it stopped.' : 'Continue picks up where it stopped.';
+}
+
+/**
+ * What a check found, or could not check, each with the way to see it (#6772): a problem the check measured on a page of
+ * the site opens that page at the width it was measured at.
+ */
+function NeedsLook({ checks }: { checks: ChatCheck[] }) {
+  const state = useStore((s) => s.snapshot?.state);
+  return (
+    <div className="result-section">
+      <span className="result-label" aria-hidden="true">
+        Needs a look
+      </span>
+      <ul className="checks attention" aria-label="Needs a look">
+        {checks.map((c, i) => {
+          const issue = c.status === 'issue';
+          const place = checkPlace(state, c);
+          const where = place ? `${place.title}${place.view ? ` in ${place.view}` : ''}` : '';
+          return (
+            <li key={i} className={issue ? 'issue' : 'unverified'}>
+              {issue ? <TriangleAlert aria-hidden="true" /> : <CircleHelp aria-hidden="true" />}
+              <span className="check-text">
+                {/* A check that could not run says nothing about the site, so it is not counted as a problem or a pass. */}
+                <span className="sr-only">{issue ? 'Issue: ' : 'Not checked: '}</span>
+                {c.text}
+              </span>
+              {place && (
+                <button
+                  type="button"
+                  className="btn btn-sm check-open"
+                  aria-label={`Open ${where}`}
+                  onClick={() => {
+                    selectPage(place.pageId);
+                    if (place.width) setViewport(place.width);
+                  }}
+                >
+                  Open
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

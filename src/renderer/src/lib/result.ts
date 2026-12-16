@@ -1,5 +1,6 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
-import type { ChatChange, ChatChangeView, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
+import type { ChatChange, ChatChangeView, ChatCheck, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
+import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, type ViewportPreset } from '@shared/styles';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { entryNoun, hasArchivePages, hasDetailPages, inSentence, postEntryNoun, withArticle } from '@shared/collections';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
@@ -23,6 +24,37 @@ export function checksOf(r: Pick<NonNullable<ChatMessage['result']>, 'checks'>) 
     issues: checks.filter((c) => c.status === 'issue').map((c) => c.text),
     unverified: checks.filter((c) => c.status === 'unverified').map((c) => c.text),
     passes: checks.filter((c) => c.status === 'pass').map((c) => c.text)
+  };
+}
+
+/**
+ * A finished turn's checks, grouped the way its card shows them (#6772): the part of the request still to do and why the
+ * run stopped before it, what needs
+ * a look (a problem a check found, then a check that could not run) and the checks that passed.
+ */
+export function checkGroups(r: Pick<NonNullable<ChatMessage['result']>, 'checks'>) {
+  const checks = Array.isArray(r.checks) ? r.checks.filter((c) => !!c && typeof c.text === 'string') : [];
+  return {
+    left: checks.filter((c) => c.status === 'issue' && c.remaining === true && c.stop !== true),
+    stops: checks.filter((c) => c.status === 'issue' && c.remaining === true && c.stop === true),
+    attention: [...checks.filter((c) => c.status === 'issue' && c.remaining !== true), ...checks.filter((c) => c.status === 'unverified')],
+    passes: checks.filter((c) => c.status === 'pass')
+  };
+}
+
+/** Where a check measured a page, while the page is still in the site: its title, and the width to show it at. */
+export function checkPlace(
+  state: ProjectState | undefined,
+  c: Pick<ChatCheck, 'pageId' | 'viewport'>
+): { pageId: string; title: string; width: number | null; view: string | null } | null {
+  if (!state || typeof c.pageId !== 'string' || !Object.hasOwn(state.pages, c.pageId)) return null;
+  const preset = typeof c.viewport === 'string' && Object.hasOwn(VIEWPORT_PRESETS, c.viewport) ? (c.viewport as ViewportPreset) : null;
+  const px = !preset && typeof c.viewport === 'string' && /^\d{3,4}$/.test(c.viewport) ? Number(c.viewport) : null;
+  return {
+    pageId: c.pageId,
+    title: state.pages[c.pageId].title,
+    width: preset ? VIEWPORT_PRESETS[preset] : px,
+    view: preset ? `${VIEWPORT_PRESET_NAMES[preset].toLowerCase()} view` : px ? `${px} px` : null
   };
 }
 
@@ -266,7 +298,10 @@ export function standingNote(
   // Some of them undone on their own (#4549): undoing that step puts them back.
   if (turn.partlyUndone)
     return last ? 'Some of these changes were undone, so this request can only be continued once they are back.' : undefined;
-  return `History no longer shows whether these changes are in the site.${again}`;
+  // Its changes may or may not still be there: each is opened to see, before any of it is asked for again (#6772).
+  return last
+    ? 'History no longer holds these changes, so you can’t undo them or continue this request here. Check which are still in the site before asking for the rest.'
+    : 'History no longer holds these changes, so they can’t be undone from here.';
 }
 
 /**

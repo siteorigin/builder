@@ -139,7 +139,9 @@ describe('run budget, parallel calls and validation', () => {
     expect(result).toMatchObject({ status: 'partial', incomplete: true, error: 'tool limit', canUndo: true });
     expect(result?.checks).toContainEqual({
       status: 'issue',
-      text: `Stopped at the limit of ${LIMITS.toolCalls} tool calls before the request was finished.`
+      text: `Stopped at the limit of ${LIMITS.toolCalls} tool calls before the request was finished.`,
+      remaining: true,
+      stop: true
     });
     expect(Object.values(session.state.pages).some((p) => p.title === 'Pricing')).toBe(true);
     expect(session.historyInfo().entries.length).toBe(before + 1);
@@ -1314,7 +1316,9 @@ describe('a run stopped at its time limit (#741)', () => {
       expect(result?.summary).toMatch(/10-minute time limit/);
       expect(result?.checks).toContainEqual({
         status: 'issue',
-        text: 'Stopped at the 10-minute time limit before the request was finished.'
+        text: 'Stopped at the 10-minute time limit before the request was finished.',
+        remaining: true,
+        stop: true
       });
       // The changed page was measured as the run left it, after its time had run out.
       expect(inspected).toContainEqual([homeId, 1280, 1]);

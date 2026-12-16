@@ -76,7 +76,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onContinue,
   onRetry,
   continueNote,
-  continueLabel
+  continueReach
 }: {
   m: ChatMessage;
   /** The first turn of the thread to go to its model, or one that went to another model than the turn before. */
@@ -96,8 +96,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   /** Send the request before this turn again (given this turn's ID), when it can be. */
   onRetry?: (id: string) => void;
   continueNote?: string;
-  /** Continue's words when the request it carries on reaches further than the composer does now. */
-  continueLabel?: string;
+  /** How far Continue reaches, when the request it carries on reaches further than the composer does now. */
+  continueReach?: string;
 }) {
   perfCount('chat.messageRenders');
   const r = m.result;
@@ -184,7 +184,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           onContinue={onContinue && (() => onContinue(m.id))}
           onRetry={onRetry && (() => onRetry(m.id))}
           continueNote={continueNote}
-          continueLabel={continueLabel}
+          continueReach={continueReach}
         >
           {answers.length > 0 ? answers : null}
         </ResultCard>
