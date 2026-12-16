@@ -333,9 +333,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     const { page, close } = await open(260, false);
     try {
       const order = ['images', 'videos', 'audio', 'documents', 'fonts'];
-      expect(await page.locator('.asset-sections [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.id))).toEqual(
-        order.map((kind) => `asset-section-tab-${kind}`)
-      );
+      expect(
+        await page.locator('.asset-sections [role="tab"]').evaluateAll((tabs) => tabs.map((t) => (t as unknown as { id: string }).id))
+      ).toEqual(order.map((kind) => `asset-section-tab-${kind}`));
       const images = page.locator('#asset-section-tab-images');
       expect(await images.getAttribute('aria-selected')).toBe('true');
       await images.focus();
@@ -344,7 +344,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         const tab = page.locator(`#asset-section-tab-${kind}`);
         await expect.poll(() => tab.getAttribute('aria-selected')).toBe('true');
         // Focus follows on the next frame.
-        await expect.poll(() => tab.evaluate((t) => t === document.activeElement)).toBe(true);
+        await expect
+          .poll(() => tab.evaluate((t) => t === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement))
+          .toBe(true);
       }
     } finally {
       await close();
