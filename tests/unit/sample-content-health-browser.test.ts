@@ -120,9 +120,14 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
 
   const open = async (
     readOnly = false,
-    { section, diagnostics = found, project = state }: { section?: string; diagnostics?: object[]; project?: typeof state } = {}
+    {
+      section,
+      diagnostics = found,
+      project = state,
+      height = 900
+    }: { section?: string; diagnostics?: object[]; project?: typeof state; height?: number } = {}
   ) => {
-    page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    page = await (await browser.newContext({ viewport: { width: 1280, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
@@ -504,6 +509,58 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await open(false, { section: 'warnings', diagnostics: [...found, blank, problem] });
     expect(await warnings().count()).toBe(1);
     await expect.poll(focused).toBe('summary');
+  });
+
+  it('keeps Sample content’s heading in view as checks above it come in, until the author scrolls (#6783)', async () => {
+    // Opened from Get started at Sample content, before the checks above it have all come in.
+    await open(false, { section: 'samples', height: 800 });
+    const heading = () => panel().locator('h3');
+    await expect.poll(() => heading().and(page.locator(':focus')).count()).toBe(1);
+    // Where the heading and the start of its list sit in the dialog's scroller.
+    const place = () =>
+      page.evaluate(`(() => {
+        const body = document.querySelector('.health-body').getBoundingClientRect();
+        const group = document.querySelector('[data-group="samples"]');
+        const head = group.querySelector('h3').getBoundingClientRect();
+        const first = group.querySelector('.sample-area-toggle, .health-row').getBoundingClientRect();
+        return { head: head.top - body.top, first: first.bottom - body.top, height: body.height };
+      })()`) as Promise<{ head: number; first: number; height: number }>;
+    // The project's own warnings, listed above Sample content once they come in.
+    const blanks = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        severity: 'warning',
+        code: 'PAGE_EMPTY',
+        message: `Page ${i + 1}: the page is blank.`,
+        owner: { kind: 'page', id: state.site.homePageId }
+      }));
+    await page.evaluate(`window.__send(${json([...found, ...blanks(12)])})`);
+    await page.locator('[data-group="warnings"] .health-row').first().waitFor();
+    // The heading and the start of its list are still in view, with the heading near the top.
+    await expect
+      .poll(async () => {
+        const at = await place();
+        return at.head >= 0 && at.head < at.height / 3 && at.first <= at.height;
+      })
+      .toBe(true);
+    // Search & AI readiness coming in above does not move it out of view either.
+    await page.locator('[data-group="seo"]').waitFor();
+    await expect
+      .poll(async () => {
+        const at = await place();
+        return at.head >= 0 && at.head < at.height / 3 && at.first <= at.height;
+      })
+      .toBe(true);
+    expect(await heading().and(page.locator(':focus')).count()).toBe(1);
+
+    // Once the author scrolls, where they scrolled to is theirs: more coming in above doesn't bring the heading back.
+    await page.locator('.health-body').hover();
+    await page.mouse.wheel(0, -400);
+    await expect.poll(async () => (await place()).head).toBeGreaterThan(200);
+    await page.evaluate(`window.__send(${json([...found, ...blanks(20)])})`);
+    await expect.poll(() => page.locator('[data-group="warnings"] .health-row').count()).toBeGreaterThan(12);
+    // Past the frame a correction would land in.
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))');
+    expect((await place()).head).toBeGreaterThan(200);
   });
 
   it('leads from a link to a hidden section to the link’s field and to the section (#6028)', async () => {
