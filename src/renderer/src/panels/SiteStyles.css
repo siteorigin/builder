@@ -690,18 +690,10 @@
     display: block;
     overflow: visible;
   }
-  /* The picked theme, before the switch: as its pack draws it, and in the site's own colours and font. */
+  /* The picked theme, before a new copy or a download: as its pack draws it. */
   .ss-theme-preview {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    align-items: start;
-  }
-  .ss-theme-preview[data-single] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ss-theme-preview[data-single] .ss-theme-sample {
-    aspect-ratio: 3 / 1;
   }
   .ss-theme-preview figure {
     display: flex;
@@ -712,43 +704,6 @@
   }
   .ss-theme-preview .ss-theme-shot {
     width: 100%;
-  }
-  /* The site's name in the theme's display font, its button and palette, framed like the pack's picture beside it. */
-  .ss-theme-sample {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-    aspect-ratio: 2 / 1;
-    min-width: 0;
-    padding: 0 10px;
-    overflow: hidden;
-    border-radius: var(--r-xs);
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent),
-      0 0 0 1px var(--border);
-  }
-  .ss-theme-sample-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-    font-size: 14px;
-    line-height: 1.15;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
-  .ss-theme-sample-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .ss-theme-sample-button {
-    padding: 2px 8px;
-    border-radius: 99px;
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1.4;
   }
   .ss-theme-preview figcaption {
     font-size: 11px;

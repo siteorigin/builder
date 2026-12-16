@@ -159,6 +159,39 @@ if (await chooser.count()) {
     await pause(500);
     await shot('picked', `${PANEL} .ss-theme`);
     await shot('picked-context', `${PANEL} .ss-theme`, { whole: true, themes: ['light'] });
+    // The picked theme on the site's own pages, beside the theme it has (#6763): a photo-heavy page and a text page,
+    // at a desktop's and a phone's width, then closed again with nothing changed.
+    const compare = win.locator(`${PANEL} [data-theme-compare="atelier"]`);
+    if (await compare.count()) {
+      const themeNow = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.themeId);
+      await compare.first().click();
+      const ready = '.release-compare[data-state="ready"]';
+      const settle = async () => {
+        await win.locator(ready).waitFor({ timeout: 60000 });
+        await pause(1500);
+      };
+      await settle();
+      await shot('compare-home-desktop', ready, { whole: true });
+      await win.getByRole('radiogroup', { name: 'Page width' }).getByRole('radio', { name: 'Phone' }).click();
+      await settle();
+      await shot('compare-home-phone', ready, { whole: true, themes: ['light'] });
+      const pageSelect = win.locator('.release-compare-page select');
+      const options = await pageSelect.locator('option').allTextContents();
+      const textPage = options.find((o) => /about/i.test(o)) ?? options.find((o) => !/home/i.test(o));
+      if (!textPage) throw new Error(`no second page to compare among ${JSON.stringify(options)}`);
+      await pageSelect.selectOption({ label: textPage });
+      await settle();
+      await shot('compare-text-phone', ready, { whole: true, themes: ['light'] });
+      await win.getByRole('radiogroup', { name: 'Page width' }).getByRole('radio', { name: 'Desktop' }).click();
+      await settle();
+      await shot('compare-text-desktop', ready, { whole: true, themes: ['light'] });
+      // The way back: Keep closes the comparison alone, the picker still open where it was, and nothing switched.
+      await win.locator('.modal-foot .btn:not(.btn-primary)').last().click();
+      await pause(600);
+      const themeAfter = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.themeId);
+      if (themeAfter !== themeNow) throw new Error(`closing the comparison changed the theme to ${themeAfter}`);
+      await shot('compare-closed', `${PANEL} [data-theme-compare="atelier"]`, { themes: ['light'] });
+    }
   }
   await win.keyboard.press('Escape');
   await pause(300);
@@ -183,7 +216,16 @@ if (await chooser.count()) {
   await pause(300);
   await win.locator(`${PANEL} [data-theme-option="atelier"]`).first().click();
   await pause(300);
-  await switchButton.first().click();
+  // Through the comparison when the card offers it (#6763): the switch made from the site's own pages, with the
+  // style changes above on both sides; else the card's own Switch theme.
+  const preview = win.locator(`${PANEL} [data-theme-compare="atelier"]`);
+  if (await preview.count()) {
+    await preview.first().click();
+    await win.locator('.release-compare[data-state="ready"]').waitFor({ timeout: 60000 });
+    await pause(1500);
+    await shot('compare-changed', '.release-compare[data-state="ready"]', { whole: true, themes: ['light'] });
+    await win.locator('[data-theme-compare-take]').click();
+  } else await switchButton.first().click();
 } else await win.locator(`${PANEL} select.ss-theme-switch`).selectOption('atelier');
 await pause(2500);
 const after = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.themeId);

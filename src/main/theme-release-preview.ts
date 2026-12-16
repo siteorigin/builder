@@ -19,21 +19,29 @@ import { applyOperations } from '@pipeline/apply';
 import { cachedCodeNames } from './code-names-cache';
 import { packFileInfo } from './packs/files';
 
-/** What to compare: the update (themeReleaseOperation), the revision it was offered at, and the page asked for. */
+/** What a comparison prepares the site after: a newer release of its theme, or a switch to another theme (#6763). */
+export type ThemeChangeOperation = Op<'theme.refresh'> | Op<'theme.apply'>;
+
+/**
+ * What to compare: the update (themeReleaseOperation) or the switch, the revision it was offered at, and the page asked
+ * for.
+ */
 export interface ThemeReleaseAsk {
-  operation: Op<'theme.refresh'>;
+  operation: ThemeChangeOperation;
   revision: number;
   pageId: string | null;
 }
 
-/** A comparison asked for, kept only when it is of an update to a release of the site's theme. */
+/** A comparison asked for, kept only when it is of an update to a release of the site's theme, or a switch of theme. */
 export function themeReleaseAsk(v: unknown): ThemeReleaseAsk | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const { operation, revision, pageId } = v as Record<string, unknown>;
   if (!Number.isSafeInteger(revision) || !(pageId === null || (typeof pageId === 'string' && pageId.length <= 1000))) return null;
   const checked = validateOperation(operation);
-  if (!checked.ok || checked.op.type !== 'theme.refresh' || !checked.op.release) return null;
-  return { operation: checked.op, revision: revision as number, pageId: pageId as string | null };
+  if (!checked.ok) return null;
+  const op = checked.op;
+  if (!(op.type === 'theme.apply' || (op.type === 'theme.refresh' && op.release))) return null;
+  return { operation: op, revision: revision as number, pageId: pageId as string | null };
 }
 
 /** The site before and after the update, neither of them the project: `before` is never changed, and `after` is a copy. */
@@ -46,7 +54,7 @@ export interface ThemeReleaseSides {
  * `state` before and after `operation`, with the code read as the project reads it when it takes the update
  * (ProjectSession.apply). Throws what the update would be refused with.
  */
-export function themeReleaseSides(state: ProjectState, operation: Op<'theme.refresh'>): ThemeReleaseSides {
+export function themeReleaseSides(state: ProjectState, operation: ThemeChangeOperation): ThemeReleaseSides {
   return { before: state, after: applyOperations(state, [operation], { codeNames: cachedCodeNames }).state };
 }
 

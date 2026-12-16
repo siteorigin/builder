@@ -277,6 +277,8 @@ export function sendRects() {
       width: innerWidth,
       height: innerHeight,
       scrollY,
+      // How far down the page goes: a comparison of two pages follows one by how far through it is (#6763).
+      docHeight: document.documentElement.scrollHeight,
       ...(bridge.renderBroken ? { broken: true } : {}),
       // Where Design Variations put it to follow another artboard (#5175), not scrolled by the author here.
       ...(bridge.followedTo !== null && scrollY === bridge.followedTo ? { followed: true } : {})

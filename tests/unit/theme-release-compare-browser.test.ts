@@ -242,7 +242,7 @@ describe.skipIf(!browserInstalled)('comparing pages before and after a theme rel
     await dialog().getByRole('combobox').selectOption('p_home');
     await expect.poll(async () => (await calls('prepare')).length).toBe(2);
     await ready();
-    expect(await frame('after').getAttribute('title')).toBe('“Home” after the update, 390 px wide');
+    expect(await frame('after').getAttribute('title')).toBe('“Home” after the update, in Studio 1.1.0, 390 px wide');
     expect((await calls('release')).map((c) => c[1])).toHaveLength(2);
 
     await dialog().getByRole('button', { name: 'Close', exact: true }).last().click();
