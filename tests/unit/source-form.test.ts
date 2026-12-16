@@ -215,11 +215,25 @@ describe('the Connect dialog’s settings', () => {
     });
     // Storyblok (#5366): Europe is saved as no region, and blank filters are no filters.
     const sb = sourceDraft(
-      { ...form, adapter: 'storyblok', region: 'us', contentType: ' article ', startsWith: 'blog/', token: 'sb' },
+      {
+        ...form,
+        adapter: 'storyblok',
+        region: 'us',
+        contentType: ' article ',
+        startsWith: 'blog/',
+        resolveRelations: ' post.authors,post.categories ',
+        token: 'sb'
+      },
       'team'
     );
     expect(sb).toMatchObject({
-      config: { region: 'us', contentType: 'article', startsWith: 'blog/', credentials: { token: { $secret: 'sb' } } }
+      config: {
+        region: 'us',
+        contentType: 'article',
+        startsWith: 'blog/',
+        resolveRelations: 'post.authors,post.categories',
+        credentials: { token: { $secret: 'sb' } }
+      }
     });
     expect(
       sourceDocProblem({
@@ -231,14 +245,31 @@ describe('the Connect dialog’s settings', () => {
         config: (sb as { config: object }).config
       } as never)
     ).toBeNull();
-    const eu = sourceDraft({ ...form, adapter: 'storyblok', region: 'eu', contentType: '', startsWith: '  ', token: 'sb' }, 'team');
+    const eu = sourceDraft(
+      { ...form, adapter: 'storyblok', region: 'eu', contentType: '', startsWith: '  ', resolveRelations: ' ', token: 'sb' },
+      'team'
+    );
     expect(eu).toMatchObject({ config: { credentials: { token: { $secret: 'sb' } } } });
     expect(Object.keys((eu as { config: object }).config)).toEqual(['credentials']);
     const back = sourceForm(state, state.collections.team.settings, {
       adapter: 'storyblok',
-      config: { region: 'ap', startsWith: 'news/', credentials: { token: { $secret: 'sb' } } }
+      config: { region: 'ap', startsWith: 'news/', resolveRelations: 'post.authors', credentials: { token: { $secret: 'sb' } } }
     } as never);
-    expect([back.adapter, back.region, back.startsWith, back.contentType, back.token]).toEqual(['storyblok', 'ap', 'news/', '', 'sb']);
+    expect([back.adapter, back.region, back.startsWith, back.contentType, back.resolveRelations, back.token]).toEqual([
+      'storyblok',
+      'ap',
+      'news/',
+      '',
+      'post.authors',
+      'sb'
+    ]);
+    // A kind of source that takes no relations is never sent them.
+    expect(
+      sourceDraft(
+        { ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', resolveRelations: 'post.authors', token: 'cda' },
+        'team'
+      )
+    ).not.toHaveProperty('config.resolveRelations');
     expect(sourceForm(state, state.collections.team.settings, undefined).region).toBe('eu');
     // Contentful's content type and token are never carried to Storyblok's server, or back.
     expect(kindChange({ ...form, adapter: 'contentful', contentType: 'teamMember', token: 'cda' }, 'storyblok')).toMatchObject({
