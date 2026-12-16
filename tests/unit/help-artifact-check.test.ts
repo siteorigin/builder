@@ -27,6 +27,9 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const ASKED = 'do my WordPress plugins still work afterwards';
 const TASK_CHUNK = 'out/main/chunks/help-search-Bx1.js';
 const SHARED_CHUNK = 'out/main/chunks/resources-C0m.js';
+/** Imported by the shared chunk with `export * from`, and lazily by the task's chunk. */
+const DEEP_CHUNK = 'out/main/chunks/sha256-Dj.js';
+const LAZY_CHUNK = 'out/main/chunks/ref-Bg.js';
 
 /** The files of an app folder as the build writes them, by their place in it. */
 function appFiles(build: HelpBuild = help, version = VERSION): Map<string, string | Uint8Array> {
@@ -34,13 +37,22 @@ function appFiles(build: HelpBuild = help, version = VERSION): Map<string, strin
     ['package.json', JSON.stringify({ name: 'siteorigin-studio', version })],
     [
       ARCHIVE_THREAD_WORKER,
-      'import"./chunks/rolldown-runtime-Cl.js";const t={"./thread-tasks/handshake.ts":()=>import(`./chunks/handshake-CJ.js`).then(e=>e.default),' +
+      // A string shaped like the task map is no task.
+      'import"./chunks/rolldown-runtime-Cl.js";const s=`"./thread-tasks/help-search.ts":()=>import("./chunks/help-search-Old.js")`;' +
+        'const t={"./thread-tasks/handshake.ts":()=>import(`./chunks/handshake-CJ.js`).then(e=>e.default),' +
         '"./thread-tasks/help-search.ts":()=>import(`./chunks/help-search-Bx1.js`).then(e=>e.default)};'
     ],
     ['out/main/chunks/rolldown-runtime-Cl.js', 'export const r=1;'],
     ['out/main/chunks/handshake-CJ.js', 'export default 1;'],
-    [TASK_CHUNK, 'import{r as e}from"./rolldown-runtime-Cl.js";import{i as t}from"./resources-C0m.js";export default t;'],
-    [SHARED_CHUNK, 'import{join as o}from"node:path";export const i=o;']
+    [
+      TASK_CHUNK,
+      // Text shaped like an import is no import.
+      'import"./rolldown-runtime-Cl.js";import{i as t}from"./resources-C0m.js";const g=`from "./ghost.js"`;' +
+        'export const l=()=>import(`./ref-Bg.js`);export default t;'
+    ],
+    [SHARED_CHUNK, 'import{join as o}from"node:path";export*from"./sha256-Dj.js";export const i=o;'],
+    [DEEP_CHUNK, 'export const h=1;'],
+    [LAZY_CHUNK, 'export const f=1;']
   ]);
   for (const f of build.files) files.set(`out/main/help/${f.file}`, f.text);
   for (const f of build.assets) files.set(`out/main/help/${f.file}`, f.bytes);
@@ -69,7 +81,7 @@ describe('the Help layout check of a packaged app', () => {
     expect(checked.version).toBe(VERSION);
     expect(checked.files.map((f) => f.file)).toEqual(ARCHIVE_HELP_FILES);
     expect(checked.files.every((f) => f.bytes > 0)).toBe(true);
-    expect(checked.searchChunks).toEqual([TASK_CHUNK, 'out/main/chunks/rolldown-runtime-Cl.js', SHARED_CHUNK]);
+    expect(checked.searchChunks).toEqual([TASK_CHUNK, 'out/main/chunks/rolldown-runtime-Cl.js', SHARED_CHUNK, LAZY_CHUNK, DEEP_CHUNK]);
     expect(checked.keyword[ASKED]).toEqual([]);
     expect(checked.keyword['import wordpress']).toContain('importing.wordpress#existing-project');
   });
@@ -81,18 +93,33 @@ describe('the Help layout check of a packaged app', () => {
     expect(problems.filter((p) => p.includes(file))).toHaveLength(1);
   });
 
-  it.each([ARCHIVE_THREAD_WORKER, TASK_CHUNK, SHARED_CHUNK])('fails with %s missing, and names it', async (file) => {
-    const files = without(file);
-    // A chunk of an older build, by the task's name, stands in for nothing.
-    files.set('out/main/chunks/help-search-Old.js', 'export default 0;');
-    const { problems } = await checkPackagedHelp(await pack(files));
-    expect(problems).toEqual([expect.stringMatching(new RegExp(`^${file.replace(/[.]/g, '\\.')} is missing from the archive`))]);
-  });
+  it.each([ARCHIVE_THREAD_WORKER, TASK_CHUNK, SHARED_CHUNK, DEEP_CHUNK, LAZY_CHUNK])(
+    'fails with %s missing, and names it',
+    async (file) => {
+      const files = without(file);
+      // A chunk of an older build, by the task's name, stands in for nothing.
+      files.set('out/main/chunks/help-search-Old.js', 'export default 0;');
+      const { problems } = await checkPackagedHelp(await pack(files));
+      expect(problems).toEqual([expect.stringMatching(new RegExp(`^${file.replace(/[.]/g, '\\.')} is missing from the archive`))]);
+    }
+  );
 
   it('fails when the task thread has no Help search to load', async () => {
     const files = appFiles();
     files.set(ARCHIVE_THREAD_WORKER, 'const t={"./thread-tasks/handshake.ts":()=>import(`./chunks/handshake-CJ.js`)};');
     expect((await checkPackagedHelp(await pack(files))).problems).toEqual([`${ARCHIVE_THREAD_WORKER} has no help-search task to load`]);
+  });
+
+  it.each([
+    ['an empty version', JSON.stringify({ version: '' }), 'package.json in the archive has no version'],
+    ['no version', JSON.stringify({ name: 'siteorigin-studio' }), 'package.json in the archive has no version'],
+    ['JSON that is not', '{', expect.stringMatching(/^package\.json in the archive is not valid JSON/)]
+  ])('fails for a package.json with %s, and checks no Help against it', async (_, text, said) => {
+    const files = appFiles();
+    files.set('package.json', text);
+    const checked = await checkPackagedHelp(await pack(files));
+    expect(checked.problems).toEqual([said]);
+    expect(checked.files).toEqual([]);
   });
 
   it('fails when a Help file is unpacked beside the archive, where Electron would read it without a word', async () => {
@@ -105,6 +132,16 @@ describe('the Help layout check of a packaged app', () => {
     files.set('out/main/help/semantic/model.safetensors', new Uint8Array(8));
     expect((await checkPackagedHelp(await pack(files))).problems).toEqual([
       "out/main/help/semantic/model.safetensors is in the archive's Help, which its manifest does not name"
+    ]);
+  });
+
+  it('fails when the Help folder holds a folder its manifest does not name', async () => {
+    const files = appFiles();
+    files.set('out/main/help/models/.keep', '');
+    const { problems } = await checkPackagedHelp(await pack(files));
+    expect(problems).toEqual([
+      "out/main/help/models is in the archive's Help, which its manifest does not name",
+      "out/main/help/models/.keep is in the archive's Help, which its manifest does not name"
     ]);
   });
 

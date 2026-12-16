@@ -150,7 +150,9 @@ async function studioHelpOffline(resources) {
   assert.equal(checked.status, 0, 'the layout check passes');
   assert.deepEqual(layout.keyword?.[HELP_MEANING_ONLY], [], 'the packaged keyword index alone finds nothing for the question');
 
-  // The network, refused and recorded: the editor's own requests, and the main process's.
+  // The network, refused and recorded: the editor's own requests, and the main process's. A task thread's own Node
+  // fetch is out of its reach, which the thread is given no address for; a disconnected run (docs/releasing.md) covers it.
+  let requested = null;
   await app.evaluate(({ BrowserWindow, net }, marker) => {
     const { Worker } = process.getBuiltinModule('node:worker_threads');
     const { appendFileSync, writeFileSync } = process.getBuiltinModule('node:fs');
@@ -265,13 +267,17 @@ async function studioHelpOffline(resources) {
         { dir: join(archive, 'out', 'main', 'help'), appVersion: seen.version },
         'each search is given the Help inside app.asar, for this version'
       );
-    assert.deepEqual(seen.requests, [], 'Help asked the network for nothing');
     console.log('help', `offline: WordPress opens its section; "${HELP_MEANING_ONLY}" finds ${HELP_MEANING_ANSWER} by meaning`);
   } finally {
-    await app.evaluate(() => {
-      for (const restore of globalThis.__packagedHelp.restore.splice(0)) restore();
-    });
+    // Taken off, with every request it refused, a late one included. A failure above stays the one reported.
+    requested = await app
+      .evaluate(() => {
+        for (const restore of globalThis.__packagedHelp.restore.splice(0)) restore();
+        return globalThis.__packagedHelp.requests;
+      })
+      .catch(() => null);
   }
+  assert.deepEqual(requested, [], 'Help asked the network for nothing');
 }
 
 /**

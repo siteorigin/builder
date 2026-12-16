@@ -20,8 +20,9 @@
  * `--keyword` adds the sections the archive's keyword index alone finds for a text (no meaning), which the packaged
  * smoke compares with the app's answer to show it searched by meaning; `--json` prints the result as one JSON line.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { join, posix, resolve, sep } from 'node:path';
+import { parse, type Node } from 'acorn';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HELP_MANIFEST_FILE, HELP_PART_FILES, openHelpPackage, type HelpManifest } from '@shared/help-docs/package';
@@ -82,11 +83,52 @@ function archiveEntries(archive: string): Map<string, ArchiveEntry> {
   return out;
 }
 
-/** Relative imports a built chunk makes: static (`from"./x.js"`, `import"./x.js"`) and dynamic (`import(\`./x.js\`)`). */
-function relativeImports(code: string): string[] {
+type AnyNode = Node & Record<string, unknown>;
+
+/** Every node of the syntax tree under `node`, itself included. */
+function* nodesIn(node: unknown): Generator<AnyNode> {
+  if (Array.isArray(node)) for (const n of node) yield* nodesIn(n);
+  else if (node && typeof node === 'object' && typeof (node as AnyNode).type === 'string') {
+    yield node as AnyNode;
+    for (const [key, value] of Object.entries(node)) if (key !== 'type' && value && typeof value === 'object') yield* nodesIn(value);
+  }
+}
+
+/** The text of a string literal, or of a template literal with nothing put into it, or null. */
+function constantString(node: unknown): string | null {
+  const n = node as AnyNode | null;
+  if (n?.type === 'Literal' && typeof n.value === 'string') return n.value;
+  if (n?.type === 'TemplateLiteral' && !(n.expressions as unknown[]).length)
+    return ((n.quasis as Array<{ value: { cooked: string } }>)[0]?.value.cooked ?? null) as string | null;
+  return null;
+}
+
+/** A built module's syntax tree; it throws when the code isn't a module. */
+const parseModule = (code: string) => parse(code, { ecmaVersion: 'latest', sourceType: 'module' });
+
+/** What each module the code imports is named, statically (`import`, `export … from`) and by `import()` of a constant. */
+function importedSpecifiers(tree: Node): string[] {
   const found = new Set<string>();
-  for (const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'`]+)\1/g)) found.add(m[2]);
+  for (const n of nodesIn(tree)) {
+    const from =
+      n.type === 'ImportDeclaration' ||
+      n.type === 'ExportAllDeclaration' ||
+      n.type === 'ExportNamedDeclaration' ||
+      n.type === 'ImportExpression'
+        ? constantString(n.source)
+        : null;
+    if (from) found.add(from);
+  }
   return [...found];
+}
+
+/** The modules the task map in the worker's tree loads `key` from: each `"key": () => import(…)` property. */
+function taskModules(tree: Node, key: string): string[][] {
+  const tasks: string[][] = [];
+  for (const n of nodesIn(tree))
+    if (n.type === 'Property' && constantString(n.key) === key)
+      tasks.push([...nodesIn(n.value)].filter((m) => m.type === 'ImportExpression').map((m) => constantString(m.source) ?? '(computed)'));
+  return tasks;
 }
 
 /**
@@ -112,12 +154,14 @@ export async function checkPackagedHelp(
     return result;
   }
 
+  // @electron/asar finds a path inside the archive by this system's separator.
+  const extract = (path: string): Buffer => asar.extractFile(archive, path.split('/').join(sep));
   /** Why `path` can't be read from inside the archive, or null when it can. */
   const unreadable = (path: string): string | null => {
     const entry = entries.get(path);
     if (!entry) return `${path} is missing from the archive`;
     if (entry.files) return `${path} is a folder in the archive, not a file`;
-    if (entry.link) return `${path} is a link in the archive, not a file`;
+    if ('link' in entry) return `${path} is a link in the archive, not a file`;
     if (entry.unpacked) return `${path} is unpacked beside the archive, not packed inside it`;
     return null;
   };
@@ -127,14 +171,21 @@ export async function checkPackagedHelp(
       problem(why);
       return null;
     }
-    return asar.extractFile(archive, path);
+    return extract(path);
   };
 
   const pkg = read('package.json');
   if (pkg) {
-    const version = (JSON.parse(pkg.toString('utf8')) as { version?: unknown }).version;
-    if (typeof version === 'string') result.version = version;
-    else problem('package.json in the archive has no version');
+    let version: unknown;
+    let parsed = true;
+    try {
+      version = (JSON.parse(pkg.toString('utf8')) as { version?: unknown }).version;
+    } catch (err) {
+      parsed = false;
+      problem(`package.json in the archive is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+    }
+    if (typeof version === 'string' && version.trim()) result.version = version;
+    else if (parsed) problem('package.json in the archive has no version');
   }
 
   // Each Help file is named by its place in the archive, and once: a file that is missing or unpacked is not named
@@ -149,7 +200,7 @@ export async function checkPackagedHelp(
   };
   const readHelp = (file: string): Buffer | null => {
     const why = unreadable(inHelp(file));
-    if (!why) return asar.extractFile(archive, inHelp(file));
+    if (!why) return extract(inHelp(file));
     if (!absent.has(file)) problem(why);
     absent.add(file);
     return null;
@@ -176,36 +227,49 @@ export async function checkPackagedHelp(
   else {
     if (helpDir.unpacked) problem(`${ARCHIVE_HELP_DIR} is unpacked beside the archive, not packed inside it`);
     const expected = new Set(ARCHIVE_HELP_FILES);
+    const folders = new Set(ARCHIVE_HELP_FILES.map((f) => posix.dirname(f)));
     for (const [path, entry] of entries)
-      if (path.startsWith(`${ARCHIVE_HELP_DIR}/`) && !entry.files && !expected.has(path))
+      if (path.startsWith(`${ARCHIVE_HELP_DIR}/`) && !(entry.files ? folders.has(path) : expected.has(path)))
         problem(`${path} is in the archive's Help, which its manifest does not name`);
   }
   if (opened && !result.problems.length) result.files = ARCHIVE_HELP_FILES.map((file) => ({ file, bytes: entries.get(file)?.size ?? 0 }));
 
   // The task thread, the chunk its task map loads `help-search` from, and every chunk that one imports, all packed.
   const worker = read(ARCHIVE_THREAD_WORKER);
-  if (worker) {
-    const escaped = HELP_SEARCH_TASK_KEY.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    const task = worker
-      .toString('utf8')
-      .match(new RegExp(`["'\`]${escaped}["'\`]\\s*:\\s*\\(\\)\\s*=>\\s*import\\(\\s*(["'\`])(\\.{1,2}/[^"'\`]+)\\1`));
-    if (!task) problem(`${ARCHIVE_THREAD_WORKER} has no help-search task to load`);
-    else {
-      const queue = [posix.join(posix.dirname(ARCHIVE_THREAD_WORKER), task[2])];
-      const seen = new Set<string>();
-      while (queue.length) {
-        const chunk = queue.shift()!;
-        if (seen.has(chunk)) continue;
-        seen.add(chunk);
-        result.searchChunks.push(chunk);
-        const why = unreadable(chunk);
-        if (why) {
-          problem(`${why}: ${ARCHIVE_THREAD_WORKER} loads it to search Help`);
-          continue;
-        }
-        const code = asar.extractFile(archive, chunk).toString('utf8');
-        for (const spec of relativeImports(code)) queue.push(posix.join(posix.dirname(chunk), spec));
+  let tasks: string[][] = [];
+  if (worker)
+    try {
+      tasks = taskModules(parseModule(worker.toString('utf8')), HELP_SEARCH_TASK_KEY);
+      if (tasks.length !== 1 || tasks[0].length !== 1)
+        problem(
+          tasks.length
+            ? `${ARCHIVE_THREAD_WORKER} loads its help-search task in a way this check can't follow: ${JSON.stringify(tasks)}`
+            : `${ARCHIVE_THREAD_WORKER} has no help-search task to load`
+        );
+    } catch (err) {
+      problem(`${ARCHIVE_THREAD_WORKER} can't be parsed (${err instanceof Error ? err.message : String(err)})`);
+    }
+  if (tasks.length === 1 && tasks[0].length === 1) {
+    const queue = [posix.join(posix.dirname(ARCHIVE_THREAD_WORKER), tasks[0][0])];
+    const seen = new Set<string>();
+    while (queue.length) {
+      const chunk = queue.shift()!;
+      if (seen.has(chunk)) continue;
+      seen.add(chunk);
+      result.searchChunks.push(chunk);
+      const why = unreadable(chunk);
+      if (why) {
+        problem(`${why}: ${ARCHIVE_THREAD_WORKER} loads it to search Help`);
+        continue;
       }
+      let imports: string[];
+      try {
+        imports = importedSpecifiers(parseModule(extract(chunk).toString('utf8')));
+      } catch (err) {
+        problem(`${chunk} can't be parsed (${err instanceof Error ? err.message : String(err)})`);
+        continue;
+      }
+      for (const spec of imports) if (/^\.{1,2}\//.test(spec)) queue.push(posix.join(posix.dirname(chunk), spec));
     }
   }
 
@@ -214,7 +278,7 @@ export async function checkPackagedHelp(
     const builtManifest = join(built, HELP_MANIFEST_FILE);
     if (!existsSync(builtManifest)) problem(`${builtManifest} is not there: build the app first`);
     else if (entries.has(inHelp(HELP_MANIFEST_FILE)) && !unreadable(inHelp(HELP_MANIFEST_FILE))) {
-      const packed = asar.extractFile(archive, inHelp(HELP_MANIFEST_FILE)).toString('utf8');
+      const packed = extract(inHelp(HELP_MANIFEST_FILE)).toString('utf8');
       if (packed !== readFileSync(builtManifest, 'utf8'))
         problem(`${inHelp(HELP_MANIFEST_FILE)} is not the one built at ${builtManifest}: the archive carries another build's Help`);
     }
@@ -259,4 +323,12 @@ async function main(argv: string[]): Promise<number> {
   return failed ? 1 : 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = await main(process.argv.slice(2));
+/** Whether this module is the script Node was asked to run, by its real path, links and all. */
+const isMain = (() => {
+  try {
+    return !!process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]));
+  } catch {
+    return false;
+  }
+})();
+if (isMain) process.exitCode = await main(process.argv.slice(2));
