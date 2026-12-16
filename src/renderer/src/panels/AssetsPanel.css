@@ -2203,17 +2203,23 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 5px 14px;
+    padding: 0 14px;
     border-top: 1px solid var(--border);
     background: var(--panel);
   }
+  /* Its 5px inset above and below is its content's (1px here and the 4px gap), so where the panel leaves it no room it
+     closes to the divider. */
+  .asset-storage::before,
+  .asset-storage::after {
+    content: '';
+    flex: none;
+    height: 1px;
+  }
   /* Unfolded, it never takes the room the files above need: a quarter of a short panel, more where there is more
-     (#5983), and it scrolls past that. In a panel far too short for all of it, it gives its line up before the images
-     do, scrolling in what is left; Tab still reaches it. */
+     (#5983), and it scrolls past that. In a panel far too short for all of it (under 160px), it gives its line up to
+     the images, which keep the 130px they need, and scrolls in what is left. */
   .asset-host > .asset-storage {
-    flex: 0 1 auto;
-    min-height: 0;
-    max-height: max(25%, 100% - 520px);
+    max-height: max(min(25%, 100% - 130px), 100% - 520px);
     overflow-y: auto;
   }
   .asset-storage > * {
