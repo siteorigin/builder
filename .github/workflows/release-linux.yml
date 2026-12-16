@@ -79,6 +79,13 @@ jobs:
       # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
       - name: Check the Electron fuses
         run: node scripts/release/verify-fuses.mjs dist
+      # Studio Help (#5816), checked inside the app.asar this job ships: its manifest, catalogue, content and keyword
+      # index, its tokenizer, query data and postings, each the file its manifest names and packed in the archive, the
+      # task thread's entry and the chunk it searches Help with, and the very Help this build wrote. A layout check, not
+      # a runtime test: the macOS and Windows packaged smoke also searches and reads that Help in the running app, and
+      # docs/releasing.md says how to run it on Linux.
+      - name: Check the app's Help (layout, not a runtime test)
+        run: npx tsx --tsconfig tsconfig.node.json scripts/release/verify-help.ts dist/linux-unpacked/resources/app.asar --built out/main/help
       # No theme ships with the app (#5017); the Linux build has no packaged smoke
       # to check that, so its layout is checked here.
       - name: Check the app carries no theme

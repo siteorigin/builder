@@ -28,7 +28,7 @@ And after it:
 
 ## The release workflows
 
-A `vX.Y.Z` tag starts three independent workflows. Each runs every Vitest suite, unit, browser and slow (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green. On macOS (each architecture on its own runner, after signing and notarization) and on Windows, the build job also runs the packaged smoke test (`tests/e2e/packaged.mjs`) against the app it is about to upload: it launches with no system Node or Git and with no theme, loads its Git and image library, installs Foundation's committed release (signed with the production release key) from a theme file with no request to the catalogue, and creates and previews a starter project from it. The Linux job, which has no packaged smoke, checks that its app carries no theme. A failure stops that OS's upload and publish, and keeps whichever of the window's screenshot and the app's log it got to as a `packaged-smoke-*` artifact (a launch that fails before the app writes either leaves none):
+A `vX.Y.Z` tag starts three independent workflows. Each runs every Vitest suite, unit, browser and slow (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green. On macOS (each architecture on its own runner, after signing and notarization) and on Windows, the build job also runs the packaged smoke test (`tests/e2e/packaged.mjs`) against the app it is about to upload: it launches with no system Node or Git and with no theme, loads its Git and image library, installs Foundation's committed release (signed with the production release key) from a theme file with no request to the catalogue, and creates and previews a starter project from it. It also searches and reads the app's Studio Help with the network refused (below). The Linux job, which has no packaged smoke, checks that its app carries no theme and checks the layout of its Help. A failure stops that OS's upload and publish, and keeps whichever of the window's screenshot and the app's log it got to as a `packaged-smoke-*` artifact (a launch that fails before the app writes either leaves none):
 
 | Workflow | Builds | Feed |
 | --- | --- | --- |
@@ -46,6 +46,41 @@ Publishing (`.github/actions/publish-release`) uploads to the R2 bucket `siteori
 4. **Website.** It tells the website to read the new feed, when that's set up.
 
 A `vX.Y.Z-rc.N` or `-beta.N` tag publishes to `rc-*.yml` or `beta-*.yml` instead of `latest-*`. The feed files follow electron-updater's format and naming, and every build bundles the feed's address (`resources/app-update.yml`). The installed app reads it (`src/main/app-updates.ts`): it checks the feed 30 seconds after launch and four hours after each check ends (not while a downloaded update waits), and from Check for Updates… (in the app menu on macOS, in Help elsewhere); downloads a newer version on the same channel, checked against the feed's SHA-512; and asks to restart to install it. On macOS an update put off installs at the next quit; on Windows and Linux it waits for Restart to Install Update…, and an AppImage is copied beside the running one and renamed over it under the same name, so a copy that fails leaves the old one in place, and the new one starts once the old has exited. Windows and Linux installers are checked only against the feed's SHA-512 until they are signed (#3843): whoever controls the download domain controls what they install, as with a first download. A build run from the source and every automated launch never check.
+
+## Studio Help checks
+
+Studio Help is built into every app from `documentation/` (`scripts/help-build.ts`) and read from inside `app.asar`: no download, no account and no runtime beyond the app's own. None of them is required of a pull request; they are the focused ones to run when Help, its search or the packaging changes. The release workflows run the layout check and the packaged smoke, as the table under **Each target** shows; the editor's flows are e2e, run by the stabilize pass.
+
+| What | Command | Kind |
+| --- | --- | --- |
+| The source | `npm run help:check` | Builds Help in memory and reports each problem by file and line |
+| A lookup | `npm run help:check -- --search "do my WordPress plugins still work afterwards"`, `--read importing.wordpress#pictures` | What a search finds, and one section as the reader gets it |
+| The build | `npm run build`, then `npm run help:check -- --built` | `out/main/help/` is this source's Help |
+| The ranking | `npm run help:relevance` | Optional: the relevance set's scores (docs/help-search-relevance.md) |
+| The package's layout | `npx tsx --tsconfig tsconfig.node.json scripts/release/verify-help.ts <app.asar> --built out/main/help` | A layout check, not a runtime test (below) |
+| The packaged app | `npm run pack`, then `npm run test:packaged` | The runtime test: the packaged smoke |
+| The editor's flows | `npm run build`, then `node tests/e2e/no-themes.mjs`, `node tests/e2e/help-search.mjs`, `node tests/e2e/export.mjs` | Headless, with a fake provider and no paid call |
+
+**The layout check** (`scripts/release/verify-help.ts`) reads an `app.asar` without starting the app. It opens the archive's Help for the archive's own version as the app does: the manifest, catalogue, content and keyword index, the tokenizer, query data and postings, each the size and SHA-256 the manifest names, the postings bound to exactly those sections. Every one of them has to be packed inside the archive, the Help folder has to hold nothing else, and the task thread's entry (`out/main/thread-worker.js`) and the chunk it loads Help's search from, with every chunk that imports, have to be there. Given `--built`, the archive must carry the Help that folder holds, so an archive left from an earlier build fails. Each failure names its file. `tests/unit/help-artifact-check.test.ts` takes each of those away from a disposable archive in turn.
+
+**The runtime test** is the packaged smoke (`tests/e2e/packaged.mjs`). On its clean profile, before a theme is installed, it runs the layout check on its own archive, then refuses and records every request to the network, from the editor and from the main process. Requests made through Node's own `http`, `https` or a task thread's `fetch` are out of the recorder's reach; the disconnected Linux run below shows Help still works with them failing, though not that none was tried. It opens Help › Studio Help, searches for WordPress, opens Import into this project at its heading and closes with Escape, with no file chooser and nothing handed to the desktop. It asks a question the archive's keyword index alone answers with nothing (`do my WordPress plugins still work afterwards`) and must get Bring the pictures too, which only the packaged semantic data finds, so a keyword answer standing in for a missing file fails. That section must read directly too. Each search is checked to have been given the Help inside `app.asar`, for this version, and nothing may have reached the network. At the end it searches again, so a Help search thread is running, and quits: the app must tell that thread to end, and exit by itself with code 0.
+
+**The editor's flows** run in a checkout's build. `no-themes.mjs` reads, searches and follows Help at Welcome and in a project with AI off, and has a fake provider answer from Help at Welcome and in a project chat. Each answer cites the right section, which opens Help there and the place it is about, with no file chosen and nothing edited. `help-search.mjs` starts Help's search thread only for a search, and quits with one idle or loading. `export.mjs` checks that no export carries any of Studio Help's files.
+
+**Each target:**
+
+| Target | Archive | Layout check | Runtime test |
+| --- | --- | --- | --- |
+| macOS arm64 | `dist/mac-arm64/SiteOrigin Studio.app/Contents/Resources/app.asar` | In the packaged smoke | `release-macos.yml` (`macos-15`) and the local stabilize pass |
+| macOS x64 | `dist/mac/SiteOrigin Studio.app/Contents/Resources/app.asar` | In the packaged smoke | `release-macos.yml` (`macos-15-intel`) |
+| Windows x64 | `dist/win-unpacked/resources/app.asar` | In the packaged smoke | `release-windows.yml` |
+| Linux x64 | `dist/linux-unpacked/resources/app.asar` | `release-linux.yml` | By hand, below |
+
+**On Linux,** the release workflow runs only the layout check. To run the packaged smoke, offline, on a Linux x64 machine with Node 24 and Xvfb:
+
+1. With the network on, install and build: `npm ci`, then `npm run pack -- --linux --x64`.
+2. Disconnect: take the machine off the network, or run the rest in a container started with `--network none` that has the checkout, its `node_modules` and Xvfb.
+3. Run `xvfb-run -a npm run test:packaged`. It finds the app at `dist/linux-unpacked/siteorigin-studio`, starts it with `--no-sandbox` and a fresh profile, and checks Help as above, then the rest of the smoke, none of which downloads anything.
 
 ## One-time setup
 
