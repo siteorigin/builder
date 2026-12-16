@@ -59,6 +59,15 @@ const { app, win, errors } = await launch(WORK, {}, { viewport: { width: 1440, h
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 const pause = (ms) => win.waitForTimeout(ms);
 const view = '.side-panel-view:not([hidden])';
+/** Assets' Format, Group and Series are in the panel Filter opens (#6805): open it, change them, and close it. */
+const inFilter = async (scope, fn) => {
+  await win
+    .locator(`${scope} .asset-tools`)
+    .getByRole('button', { name: /^Filter/ })
+    .click();
+  await fn(win.getByRole('dialog', { name: 'Filter images' }));
+  await win.keyboard.press('Escape');
+};
 const written = [];
 const facts = {};
 
@@ -216,20 +225,21 @@ try {
 
   // A series and a format in force, then one of the series opened.
   await browseWide();
-  const seriesMenu = win.locator(`${view} select.asset-series`).first();
-  const seriesKey = await seriesMenu.evaluate((s) => [...s.options].find((o) => /fabric/i.test(o.textContent ?? ''))?.value ?? '');
-  if (!seriesKey) throw new Error('no fabric swatch series to choose');
-  await seriesMenu.selectOption(seriesKey);
-  await win.locator(`${view} select.asset-format`).selectOption('photos');
+  await inFilter(view, async (pop) => {
+    const seriesMenu = pop.locator('select.asset-series').last();
+    const seriesKey = await seriesMenu.evaluate((s) => [...s.options].find((o) => /fabric/i.test(o.textContent ?? ''))?.value ?? '');
+    if (!seriesKey) throw new Error('no fabric swatch series to choose');
+    await seriesMenu.selectOption(seriesKey);
+    await pop.locator('select.asset-format').selectOption('photos');
+  });
   await pause(400);
   await thumbs();
   await measure('filtered-1440');
-  await shot('filtered', [`${view} .asset-series.active`, `${view} .asset-format.active`], { themes: ['light'] });
+  await shot('filtered', [`${view} .asset-filter.active`], { themes: ['light'] });
   await open('swatch 2', 'click-filtered-swatch');
   await shot('detail-filtered', `${view} .asset-detail`, { themes: ['light'] });
   await browseWide();
-  await seriesMenu.selectOption('');
-  await win.locator(`${view} select.asset-format`).selectOption('all');
+  await win.locator(`${view} .asset-tools`).getByRole('button', { name: 'Clear filters' }).click();
   await pause(300);
 
   // Escape: the first closes the details, the next puts Assets back in the sidebar.

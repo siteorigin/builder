@@ -2255,23 +2255,11 @@
   .asset-storage-toggle:focus-visible {
     outline-offset: -2px;
   }
-  /* Free and Review alt text, at the line's end, going under the total together when they don't fit beside it, and
-     each under the other when they don't fit beside each other. */
-  .asset-storage-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
+  /* Review alt text (#6805) keeps the end of the total's line, with or without a total, so it never moves; Free follows
+     it there, or goes under the total. */
+  .asset-storage-head > .asset-review-alt {
     margin-inline-start: auto;
-  }
-  /* Review alt text on its own keeps the line's start, where the total would be. */
-  .asset-storage-aside .asset-storage-actions {
-    margin-inline: -8px auto;
-  }
-  .asset-review-alt {
-    gap: 4px;
-    padding-inline: 8px;
+    padding-inline: 6px;
   }
   .asset-storage-total {
     margin-inline-start: 4px;

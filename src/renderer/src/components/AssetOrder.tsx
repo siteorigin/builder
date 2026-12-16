@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ListFilter, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import { assetGroups, type AssetGroup } from '@shared/asset-groups';
 import { IMAGE_FORMATS, isImageFormat, type ImageFormat } from '@shared/asset-search';
@@ -327,8 +327,14 @@ export function AssetSortFilter(props: OrderProps) {
             // Said whole, with how many are on: "Filter, 2 on".
             aria-label={on ? `Filter, ${on} on` : 'Filter'}
             onClick={() => setOpen((o) => !o)}
+            onKeyDown={(e) => {
+              // Open with focus back here (a press on Filter itself), Escape still closes the panel first.
+              if (e.key !== 'Escape' || !open) return;
+              e.preventDefault();
+              e.stopPropagation();
+              close(false);
+            }}
           >
-            <ListFilter aria-hidden="true" />
             Filter
             {on > 0 && (
               <span className="asset-filter-count" aria-hidden="true">
@@ -417,8 +423,12 @@ function FilterPopover({
       window.removeEventListener('resize', place);
     };
   });
+  // The first field takes focus once the panel is placed: it is hidden until then, and a hidden field can't take it.
+  const placed = !!at;
   useEffect(() => {
-    firstField()?.focus({ preventScroll: true });
+    if (placed) firstField()?.focus({ preventScroll: true });
+  }, [placed]);
+  useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
       if (box.current?.contains(t) || anchor.current?.contains(t)) return;

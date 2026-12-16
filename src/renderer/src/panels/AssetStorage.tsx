@@ -82,9 +82,7 @@ export function StorageSummary({ info, onFree, aside }: { info: StorageInfo | nu
   if (!info || (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes))
     return aside ? (
       <div className="asset-storage asset-storage-aside">
-        <div className="asset-storage-head">
-          <span className="asset-storage-actions">{aside}</span>
-        </div>
+        <div className="asset-storage-head">{aside}</div>
       </div>
     ) : null;
   const { rows, total } = storageBreakdown(info);
@@ -103,16 +101,12 @@ export function StorageSummary({ info, onFree, aside }: { info: StorageInfo | nu
             Storage <span className="asset-storage-total">{formatBytes(total)}</span>
           </button>
         </h4>
-        {(info.reclaim || aside) && (
-          // Free and what sits beside it go under the total together when they don't share its line, each kept whole.
-          <span className="asset-storage-actions">
-            {info.reclaim && (
-              <button className="btn btn-sm asset-storage-free" onClick={onFree}>
-                Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
-              </button>
-            )}
-            {aside}
-          </span>
+        {/* What sits beside the total keeps the end of its line; Free follows it, or goes under the total. */}
+        {aside}
+        {info.reclaim && (
+          <button className="btn btn-sm asset-storage-free" onClick={onFree}>
+            Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
+          </button>
         )}
       </div>
       <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>

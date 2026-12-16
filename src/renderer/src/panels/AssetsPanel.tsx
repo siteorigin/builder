@@ -35,7 +35,6 @@ import {
   Plus,
   RefreshCw,
   Replace,
-  ScanText,
   Search,
   Sparkles,
   Trash2,
@@ -4513,7 +4512,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // nothing to report.
   const reviewAlt = section === 'images' && !hosted && assets.length > 0 && (
     <button className="btn btn-sm btn-ghost asset-review-alt" onClick={() => setState({ modal: { kind: 'alt-text' } })}>
-      <ScanText aria-hidden="true" /> Review alt text
+      Review alt text
     </button>
   );
   /** What takes a paste: the library's head and body, never a hosted source's. */

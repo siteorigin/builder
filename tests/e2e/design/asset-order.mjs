@@ -80,7 +80,7 @@ const waitThumbs = async (scope) => {
 async function menus(state, scope) {
   const text = await win.evaluate((s) => {
     const root = document.querySelector(s);
-    const row = root?.querySelector('.asset-order');
+    const row = root?.querySelector('.asset-order, .asset-sort-filter');
     if (!row) return '(no order controls)';
     const out = [`row text: ${JSON.stringify(row.innerText)}`];
     for (const sel of row.querySelectorAll('select')) {
@@ -152,24 +152,32 @@ await pause(1500);
 // ---- Assets ----
 const panel = 'aside.side-panel';
 const seriesIn = (scope) => win.locator(`${scope} select.asset-series`);
-/** Choose the series whose name matches `re`. */
+/** Choose the series whose name matches `re`: in Assets, from the panel Filter opens (#6805), closing it after. */
 const pickSeries = async (scope, re) => {
-  const value = await seriesIn(scope).evaluate((s, src) => [...s.options].find((o) => new RegExp(src, 'i').test(o.textContent))?.value, re);
+  const assets = scope === view;
+  if (assets)
+    await win
+      .locator(`${scope} .asset-tools`)
+      .getByRole('button', { name: /^Filter/ })
+      .click();
+  const menu = assets ? win.getByRole('dialog', { name: 'Filter images' }).locator('select.asset-series').last() : seriesIn(scope);
+  const value = await menu.evaluate((s, src) => [...s.options].find((o) => new RegExp(src, 'i').test(o.textContent))?.value, re);
   if (!value) throw new Error(`no series matching ${re}`);
-  await seriesIn(scope).selectOption(value);
+  await menu.selectOption(value);
+  if (assets) await win.keyboard.press('Escape');
 };
 await win.locator(`${view} [data-asset]`).first().waitFor();
 await waitThumbs(panel);
-await shot('assets-rest', panel, `${view} .asset-order`, { scope: view });
+await shot('assets-rest', panel, `${view} .asset-sort-filter`, { scope: view });
 await pickSeries(view, 'swatch');
 await pause(400);
 await waitThumbs(panel);
-await shot('assets-series', panel, `${view} .asset-order`, { scope: view });
+await shot('assets-series', panel, `${view} .asset-sort-filter`, { scope: view });
 // The long-named series: how its name sits in the closed control.
 await pickSeries(view, 'harbour');
 await pause(400);
 await waitThumbs(panel);
-await shot('assets-series-long', panel, `${view} .asset-order`, { themes: ['light'], scope: view });
+await shot('assets-series-long', panel, `${view} .asset-sort-filter`, { themes: ['light'], scope: view });
 
 // The sidebar at its narrowest, the long series still chosen, then with none.
 const grip = win.getByRole('separator', { name: 'Resize sidebar' });
@@ -177,10 +185,10 @@ await grip.focus();
 await win.keyboard.press('Home');
 await pause(500);
 await waitThumbs(panel);
-await shot('assets-narrow-series', panel, `${view} .asset-order`, { themes: ['light'], scope: view });
-await seriesIn(view).selectOption('');
+await shot('assets-narrow-series', panel, `${view} .asset-sort-filter`, { themes: ['light'], scope: view });
+await win.locator(`${view} .asset-tools`).getByRole('button', { name: 'Clear filters' }).click();
 await pause(400);
-await shot('assets-narrow-rest', panel, `${view} .asset-order`, { themes: ['light'], scope: view });
+await shot('assets-narrow-rest', panel, `${view} .asset-sort-filter`, { themes: ['light'], scope: view });
 await grip.focus();
 await win.keyboard.press('End');
 await pause(300);
