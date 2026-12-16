@@ -1,6 +1,7 @@
 // Design capture for the font library dialog and the Assets panel's Fonts tab it feeds: the tab empty, the dialog's
-// Included list, a picked family, the author's own sample text, a kind of font, a search with no matches and the whole
-// of Fontsource, then the tab with the family it added (open and closed) and with three families. Opt-in only, never
+// Included list in a site with a long business name, two similar sans faces and a very different serif, the author's own
+// headline typed over the specimen, a family pinned and compared with two others, a kind of font, a search with no
+// matches and the whole of Fontsource, then the tab with the family it added (open and closed) and with three families. Opt-in only, never
 // part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/font-library.mjs
@@ -25,7 +26,7 @@ const BOTH = ['light', 'dark'];
 const { WORK, cleanup } = scratch('design-font-library');
 const { app, win, errors } = await launch(WORK, {}, { viewport: { width: 1280, height: 800 } });
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
-await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'blank' });
+await createProject(win, { name: 'Harbour Lane Sourdough & Coffee Roasters', parentDir: join(WORK, 'sites'), starter: 'blank' });
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
 const panel = win.locator('aside.side-panel');
@@ -70,7 +71,7 @@ const kind = (name) =>
     .or(win.locator('[data-testid="font-library"]').getByRole('button', { name, exact: true }));
 const source = (name) => win.locator('[data-testid="font-library"]').getByRole('radio', { name, exact: true });
 const search = () => win.locator('[data-testid="font-library"]').getByRole('searchbox');
-const sampleBox = () => win.locator('[data-testid="font-library"]').getByRole('textbox', { name: /sample|preview text/i });
+const sampleBox = () => win.locator('[data-testid="font-library"]').getByRole('textbox', { name: /^(headline|preview text)$/i });
 const openLibrary = async () => {
   await panel
     .getByRole('button', { name: /^(Font library|Browse font library)$/ })
@@ -92,15 +93,48 @@ await openLibrary();
 await previewReady();
 await shot('lib-included', '[data-font-library-sample]', { el: modal });
 
+// Two similar sans faces, then a very different serif.
+await win.locator('[data-font-library="manrope"]').click();
+await previewReady('manrope');
+await shot('lib-similar', '[data-font-library-sample="manrope"]', { el: modal, themes: ['light'] });
+
 await win.locator('[data-font-library="cormorant-garamond"]').click();
 await previewReady('cormorant-garamond');
 await shot('lib-picked', '[data-font-library-sample="cormorant-garamond"]', { el: modal });
 
-await sampleBox().fill('Harbour Lane Studio — fresh bread & coffee since 1998');
-await pause(800);
+await sampleBox().fill('Fresh sourdough & coffee since 1998');
+await pause(1200);
 await win.evaluate(() => document.fonts.ready);
 await shot('lib-sample', '[data-font-library-sample="cormorant-garamond"]', { el: modal, themes: ['light'] });
-await sampleBox().fill('');
+// Back to the site's own words.
+const reset = win.locator('[data-testid="font-library"]').getByRole('button', { name: /^(Use your site’s words|Reset words)$/ });
+if (await reset.count()) await reset.click();
+else await sampleBox().fill('');
+await pause(400);
+
+// Comparing: Work Sans pinned, Manrope shown under the same words (where the dialog offers a pin).
+const pin = win.locator('[data-testid="font-library"]').getByRole('button', { name: 'Pin to compare' });
+if (await pin.count()) {
+  await win.locator('[data-font-library="work-sans"]').click();
+  await previewReady('work-sans');
+  await pin.click();
+  await win.locator('[data-font-library="manrope"]').click();
+  await previewReady('manrope');
+  await win.locator('[data-font-library-pinned="work-sans"] .font-library-sample').waitFor({ timeout: 20000 });
+  await pause(600);
+  await shot('lib-compare', '[data-font-library-pinned]', { el: modal });
+  await win.locator('[data-font-library="cormorant-garamond"]').click();
+  await previewReady('cormorant-garamond');
+  await pause(600);
+  await shot('lib-compare-serif', '[data-font-library-pinned]', { el: modal, themes: ['light'] });
+  // A shorter window: the two headlines stay in view together.
+  await win.setViewportSize({ width: 1280, height: 600 });
+  await pause(600);
+  await shot('lib-compare-short', '[data-font-library-pinned]', { el: modal, themes: ['light'] });
+  await win.setViewportSize({ width: 1280, height: 800 });
+  await pause(400);
+  await win.locator('[data-testid="font-library"]').getByRole('button', { name: 'Unpin Work Sans' }).click();
+}
 
 await kind('Serif').click();
 await pause(400);
