@@ -351,7 +351,7 @@ describe.skipIf(!browserInstalled)('Project health’s on-demand checks (#5307)'
     await group.getByRole('button', { name: 'Remove Teal' }).click();
     await expect
       .poll(() => page.evaluate('window.__applied'))
-      .toEqual([[{ operations: [{ type: 'token.remove', tokenId: 'color.custom-teal' }] }, 'Remove Teal']]);
+      .toEqual([[{ operations: [{ type: 'token.remove', tokenId: 'color.custom-teal' }] }, 'Remove Teal color']]);
     // Said in the footer, with its Undo: pressed, it takes back that step once, and says the style is back.
     const receipt = page.locator('.health-receipt-line').first();
     await expect.poll(() => receipt.locator('[id$="-did"]').textContent()).toBe('Removed “Teal”.');
