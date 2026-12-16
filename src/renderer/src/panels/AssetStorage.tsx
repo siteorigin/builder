@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ban, CircleMinus, HardDrive, Info, ShieldCheck, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { ReclaimPlan, StorageInfo } from '@shared/api';
 import { api, getState, toast, useStore } from '../store';
@@ -72,13 +72,21 @@ const focusStorageFooter = () =>
  * Free adds up from the breakdown. Every figure says what it is in its own words. It starts folded to the one line, so
  * the files above keep the room; Free stays in that line whenever there is space to free.
  */
-export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: () => void }) {
+export function StorageSummary({ info, onFree, aside }: { info: StorageInfo | null; onFree: () => void; aside?: ReactNode }) {
   const [shown, setShown] = useState(breakdownOpen);
   const setOpen = (open: boolean) => {
     breakdownOpen = open;
     setShown(open);
   };
-  if (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes) return null;
+  // With nothing to report yet, or at all, what sits beside the total keeps the footer's line to itself.
+  if (!info || (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes))
+    return aside ? (
+      <div className="asset-storage asset-storage-aside">
+        <div className="asset-storage-head">
+          <span className="asset-storage-actions">{aside}</span>
+        </div>
+      </div>
+    ) : null;
   const { rows, total } = storageBreakdown(info);
   return (
     <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
@@ -95,10 +103,16 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
             Storage <span className="asset-storage-total">{formatBytes(total)}</span>
           </button>
         </h4>
-        {info.reclaim && (
-          <button className="btn btn-sm" onClick={onFree}>
-            Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
-          </button>
+        {(info.reclaim || aside) && (
+          // Free and what sits beside it go under the total together when they don't share its line, each kept whole.
+          <span className="asset-storage-actions">
+            {info.reclaim && (
+              <button className="btn btn-sm asset-storage-free" onClick={onFree}>
+                Free {formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}…
+              </button>
+            )}
+            {aside}
+          </span>
         )}
       </div>
       <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
@@ -220,7 +234,7 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
     onClose();
     requestAnimationFrame(() => {
       if (footerGoes) document.querySelector<HTMLElement>('.side-panel-view:not([hidden]) .asset-add')?.focus();
-      else if (freed || !document.querySelector('[data-testid="asset-storage"] .asset-storage-head .btn')) focusStorageFooter();
+      else if (freed || !document.querySelector('[data-testid="asset-storage"] .asset-storage-free')) focusStorageFooter();
     });
   };
   // What stops freeing now comes first; a refusal from the last attempt says nothing was deleted.

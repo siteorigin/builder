@@ -81,7 +81,7 @@ import { inSeries, sortAssets } from '@shared/asset-order';
 import { imageFormatWords, inImageFormat, matchesSearch, searchTerms, type ImageFormat } from '@shared/asset-search';
 import { FILE_VIEW, FileFind, NoFiles, type FileView } from '../components/FileFind';
 import { groupKey, inGroup } from '@shared/asset-groups';
-import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
+import { AssetSortFilter, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
 import { AssetPrimary } from '../components/AssetPrimary';
 import { Picture, Thumb } from '../components/AssetPicture';
@@ -3244,16 +3244,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </button>
           </Tooltip>
         )}
-        {/* What every image on the site says to a screen reader, its uses in pages and posts included (#4143). */}
-        {!replacing && (
-          <Tooltip side="right" label="Review alt text">
-            <button className="icon-btn" aria-label="Review alt text" onClick={() => setState({ modal: { kind: 'alt-text' } })}>
-              <ScanText />
-            </button>
-          </Tooltip>
-        )}
       </div>
-      <AssetOrderControls
+      <AssetSortFilter
         series={series.list}
         value={series.key}
         onSeries={series.choose}
@@ -3787,98 +3779,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               'Not used anywhere yet'
             )}
           </p>
-          {(editable || !gone?.original) && (
-            <div className="asset-edit-row">
-              {/* What the file's tools reach is said where they are, not only in their tooltips: every place it is used. */}
-              {used > 0 && (
-                <p className="asset-meta asset-edit-scope" data-testid="asset-edit-scope">
-                  Changes to the file show in {onePlace ? 'the place' : `all ${places.length || used} places`} it is used.
-                </p>
-              )}
-              {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
-              {!gone?.original && (
-                <Tooltip
-                  side="right"
-                  state={
-                    snap.readOnly
-                      ? snap.readOnly.reason
-                      : 'Shows a new version of the picture everywhere it is used. Its uses and alt text stay.'
-                  }
-                >
-                  <button
-                    className="btn btn-sm"
-                    data-testid="asset-replace-file"
-                    disabled={!!snap.readOnly || fixing || editing}
-                    onClick={() => void locateFile(sel, true)}
-                  >
-                    <FileUp /> Replace file…
-                  </button>
-                </Tooltip>
-              )}
-              {editable && (
-                <Tooltip
-                  side="right"
-                  state={
-                    snap.readOnly
-                      ? snap.readOnly.reason
-                      : originalUnusable(gone) && !sel.edit
-                        ? 'Locate the file to crop or rotate this image'
-                        : !devUrl
-                          ? 'The picture appears once the site preview is running'
-                          : 'Crops or rotates the picture everywhere it is used. The original is kept.'
-                  }
-                >
-                  <button
-                    className="btn btn-sm"
-                    data-testid="asset-crop"
-                    // An edited image is made again from its original, so one whose own file has gone can still be cropped.
-                    disabled={!devUrl || !!snap.readOnly || (originalUnusable(gone) && !sel.edit) || editing || fixing}
-                    onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
-                  >
-                    <Crop /> Crop and rotate…
-                  </button>
-                </Tooltip>
-              )}
-              {editable && convertTargets(sel).length > 0 && (
-                <Tooltip
-                  side="right"
-                  state={
-                    snap.readOnly
-                      ? snap.readOnly.reason
-                      : contentMode(snap)
-                        ? 'Content mode protects how pictures look: unlock design editing to convert one.'
-                        : originalUnusable(gone)
-                          ? 'Locate the file to convert this image'
-                          : `Makes it ${convertTargets(sel)
-                              .map((m) => CONVERT_LABELS[m])
-                              .join(' or ')} to load faster, everywhere it is used.`
-                  }
-                >
-                  <button
-                    className="btn btn-sm"
-                    data-testid="asset-convert"
-                    disabled={!!snap.readOnly || contentMode(snap) || originalUnusable(gone) || convertBusy || fixing}
-                    onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
-                  >
-                    <FileType /> Convert format…
-                  </button>
-                </Tooltip>
-              )}
-              {editable && sel.edit && (
-                <p className="asset-meta" data-testid="asset-edited">
-                  {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the{' '}
-                  {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
-                  <button
-                    className="link-btn"
-                    disabled={editing || fixing || !!snap.readOnly}
-                    onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}
-                  >
-                    Restore original
-                  </button>
-                </p>
-              )}
-            </div>
-          )}
         </div>
         {gone && (
           <div className="asset-note asset-missing" role="note">
@@ -4130,7 +4030,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               files are whole, as Replace everywhere and the gallery picker require; while a missing file or an alt text
               check asks for something, placing it again is not the next step, so it gives up the primary. */}
           <button
-            className={`btn btn-sm${gone || altToCheck.length ? '' : ' btn-primary'}`}
+            className={`btn btn-sm asset-place-btn${gone || altToCheck.length ? '' : ' btn-primary'}`}
             disabled={!placement.at || !!gone}
             aria-describedby="asset-place-where"
             onClick={() => void place()}
@@ -4165,7 +4065,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {aiOn && (
             <Tooltip side="right" state={originalUnusable(gone) ? undefined : 'Attaches this image to your next AI message'}>
               <button
-                className="btn btn-sm btn-ghost asset-to-chat"
+                className="btn btn-sm btn-ghost asset-action asset-to-chat"
                 disabled={originalUnusable(gone)}
                 aria-describedby={originalUnusable(gone) ? 'asset-place-where' : undefined}
                 onClick={() => attachToChat(snap.workspaceKey, sel.id)}
@@ -4175,6 +4075,98 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </Tooltip>
           )}
         </div>
+        {(editable || !gone?.original) && (
+          <div className="asset-edit-row">
+            {/* What the file's tools reach is said where they are, not only in their tooltips: every place it is used. */}
+            {used > 0 && (
+              <p className="asset-meta asset-edit-scope" data-testid="asset-edit-scope">
+                Changes to the file show in {onePlace ? 'the place' : `all ${places.length || used} places`} it is used.
+              </p>
+            )}
+            {/* A missing file is located from its note; a present one gets a new version here, and every use follows. */}
+            {!gone?.original && (
+              <Tooltip
+                side="right"
+                state={
+                  snap.readOnly
+                    ? snap.readOnly.reason
+                    : 'Shows a new version of the picture everywhere it is used. Its uses and alt text stay.'
+                }
+              >
+                <button
+                  className="btn btn-sm btn-ghost asset-action"
+                  data-testid="asset-replace-file"
+                  disabled={!!snap.readOnly || fixing || editing}
+                  onClick={() => void locateFile(sel, true)}
+                >
+                  <FileUp /> Replace file…
+                </button>
+              </Tooltip>
+            )}
+            {editable && (
+              <Tooltip
+                side="right"
+                state={
+                  snap.readOnly
+                    ? snap.readOnly.reason
+                    : originalUnusable(gone) && !sel.edit
+                      ? 'Locate the file to crop or rotate this image'
+                      : !devUrl
+                        ? 'The picture appears once the site preview is running'
+                        : 'Crops or rotates the picture everywhere it is used. The original is kept.'
+                }
+              >
+                <button
+                  className="btn btn-sm btn-ghost asset-action"
+                  data-testid="asset-crop"
+                  // An edited image is made again from its original, so one whose own file has gone can still be cropped.
+                  disabled={!devUrl || !!snap.readOnly || (originalUnusable(gone) && !sel.edit) || editing || fixing}
+                  onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
+                >
+                  <Crop /> Crop and rotate…
+                </button>
+              </Tooltip>
+            )}
+            {editable && convertTargets(sel).length > 0 && (
+              <Tooltip
+                side="right"
+                state={
+                  snap.readOnly
+                    ? snap.readOnly.reason
+                    : contentMode(snap)
+                      ? 'Content mode protects how pictures look: unlock design editing to convert one.'
+                      : originalUnusable(gone)
+                        ? 'Locate the file to convert this image'
+                        : `Makes it ${convertTargets(sel)
+                            .map((m) => CONVERT_LABELS[m])
+                            .join(' or ')} to load faster, everywhere it is used.`
+                }
+              >
+                <button
+                  className="btn btn-sm btn-ghost asset-action"
+                  data-testid="asset-convert"
+                  disabled={!!snap.readOnly || contentMode(snap) || originalUnusable(gone) || convertBusy || fixing}
+                  onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
+                >
+                  <FileType /> Convert format…
+                </button>
+              </Tooltip>
+            )}
+            {editable && sel.edit && (
+              <p className="asset-meta" data-testid="asset-edited">
+                {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the{' '}
+                {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
+                <button
+                  className="link-btn"
+                  disabled={editing || fixing || !!snap.readOnly}
+                  onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}
+                >
+                  Restore original
+                </button>
+              </p>
+            )}
+          </div>
+        )}
         <section className="asset-fields" aria-labelledby="asset-fields-title">
           <h5 id="asset-fields-title">Details</h5>
           <Field label="Name" error={nameError}>
@@ -4516,6 +4508,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // images for a group picks from the library alone, so the switcher and its hosts step aside then.
   const switchable = !remoteShell && browsing && !choosing && !picking;
   const hosted = switchable && shownSource !== PROJECT_SOURCE ? (mediaHosts.connections?.find((c) => c.id === shownSource) ?? null) : null;
+  // What every image on the site says to a screen reader, its uses in pages and posts included (#4143). It covers the
+  // whole site, as Storage does, so it sits on Storage's line by name (#6805), and keeps that line when Storage has
+  // nothing to report.
+  const reviewAlt = section === 'images' && !hosted && assets.length > 0 && (
+    <button className="btn btn-sm btn-ghost asset-review-alt" onClick={() => setState({ modal: { kind: 'alt-text' } })}>
+      <ScanText aria-hidden="true" /> Review alt text
+    </button>
+  );
   /** What takes a paste: the library's head and body, never a hosted source's. */
   const pasteProps = hosted ? {} : { 'data-assets-paste': '' };
   // The images and, widened, an image's details beside them (#5229), under the bar, which spans both so nothing in it moves
@@ -4877,9 +4877,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           ) : (
             imagesView
           )}
-          {browsing && storage.info && (
+          {browsing && (storage.info || reviewAlt) && (
             <StorageSummary
               info={storage.info}
+              aside={reviewAlt}
               onFree={() => {
                 // The dialog shows the figures as they are when it opens.
                 storage.refresh();

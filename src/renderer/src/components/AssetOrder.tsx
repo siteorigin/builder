@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ListFilter, X } from 'lucide-react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import { assetGroups, type AssetGroup } from '@shared/asset-groups';
 import { IMAGE_FORMATS, isImageFormat, type ImageFormat } from '@shared/asset-search';
 import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
 import { Tooltip } from './Tooltip';
+import { openMenus } from './ui';
 
 /**
  * A name shortened to at most `room` characters for a thumbnail caption. Versions, sizes and numbers live at the end
@@ -101,27 +104,104 @@ export function useAssetGroup(images: readonly AssetRecord[], opening: unknown) 
   );
 }
 
-/**
- * How images are ordered, and which numbered series to show when the library has any. Assets and the Inspector's
- * pickers show the same controls, and changing the order in one changes it in both.
- *
- * Each control is a labelled row on one grid (label, then a menu the whole width of the row), so choosing a series never
- * moves the menus or the grid under the pointer, and the closed menu has the row to show the series' name. A series in
- * force is drawn neutrally, never in the accent (blue stays keyboard focus): the menu's value in full ink and semibold
- * with the raised lift; with none chosen, "All images" reads quieter, like an unset field, and choosing it again is how
- * a series is cleared. Options carry each series' whole name and its count (in words in the closed menu's tooltip),
- * under a group heading that says what a series is, so the explanation is in the open menu where the choice is made.
- */
-export function AssetOrderControls({
+/** The order, in words: the closed menu says how the images are sorted. Changing it here changes it everywhere. */
+function SortSelect({ id, label }: { id?: string; label?: string }) {
+  const sort = useStore((s) => s.assetSort);
+  return (
+    <select
+      id={id}
+      aria-label={label}
+      className="select sm asset-order-sort"
+      value={sort}
+      onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}
+    >
+      {ASSET_SORTS.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function FormatSelect({ id, format, onFormat }: { id: string; format: ImageFormat; onFormat: (format: ImageFormat) => void }) {
+  return (
+    <select
+      id={id}
+      className={`select sm asset-format${format === 'all' ? '' : ' active'}`}
+      value={format}
+      onChange={(e) => isImageFormat(e.target.value) && onFormat(e.target.value)}
+    >
+      {IMAGE_FORMATS.map((f) => (
+        <option key={f.value} value={f.value}>
+          {f.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function GroupSelect({ id, groups, group, onGroup }: { id: string; groups: AssetGroup[]; group: string; onGroup: (key: string) => void }) {
+  const inGroup = groups.find((g) => g.key === group);
+  return (
+    <Tooltip side="right" label={inGroup ? `${inGroup.label} (${countWords(inGroup.count)})` : undefined} clipped>
+      <select
+        id={id}
+        className={`select sm asset-series asset-group-filter${inGroup ? ' active' : ''}`}
+        value={inGroup ? group : ''}
+        onChange={(e) => onGroup(e.target.value)}
+      >
+        {/* No group chosen shows every image, grouped or not; choosing it again clears a group. */}
+        <option value="">All images</option>
+        <optgroup label="Your groups">
+          {groups.map((g) => (
+            <option key={g.key} value={g.key}>
+              {g.label} ({g.count})
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    </Tooltip>
+  );
+}
+
+function SeriesSelect({
+  id,
   series,
   value,
-  onSeries,
-  groups = [],
-  group = '',
-  onGroup,
-  format = 'all',
-  onFormat
+  onSeries
 }: {
+  id: string;
+  series: AssetSeries[];
+  value: string;
+  onSeries: (key: string) => void;
+}) {
+  const chosen = series.find((s) => s.key === value);
+  return (
+    // The whole name when the closed menu has to cut it.
+    <Tooltip side="right" label={chosen ? `${chosen.label} (${countWords(chosen.count)})` : undefined} clipped>
+      <select
+        id={id}
+        className={`select sm asset-series${chosen ? ' active' : ''}`}
+        value={value}
+        onChange={(e) => onSeries(e.target.value)}
+      >
+        {/* No series chosen shows every image, series or not; choosing it again clears a series. */}
+        <option value="">All images</option>
+        <optgroup label="Named alike apart from a number">
+          {series.map((s) => (
+            // Whole names and a bare count, so the closed menu shows the name at the narrowest sidebar.
+            <option key={s.key} value={s.key}>
+              {s.label} ({s.count})
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    </Tooltip>
+  );
+}
+
+type OrderProps = {
   series: AssetSeries[];
   value: string;
   onSeries: (key: string) => void;
@@ -132,49 +212,28 @@ export function AssetOrderControls({
   /** The kind of picture shown, where it can be narrowed (browsing Assets). */
   format?: ImageFormat;
   onFormat?: (format: ImageFormat) => void;
-}) {
-  const sort = useStore((s) => s.assetSort);
-  const chosen = series.find((s) => s.key === value);
-  const inGroup = groups.find((g) => g.key === group);
-  const id = useId();
+};
+
+/** The Format, Group and Series fields, each a labelled row on one grid, for whichever of them the library offers. */
+function FilterFields({
+  id,
+  series,
+  value,
+  onSeries,
+  groups = [],
+  group = '',
+  onGroup,
+  format = 'all',
+  onFormat
+}: OrderProps & { id: string }) {
   return (
-    <div className="asset-order">
-      {/* Each label with its menu: rows of one grid in the sidebar (the pair adds no box of its own there), and pairs
-          side by side on one line where Assets is widened (#5229). */}
-      <span className="asset-order-item">
-        <label className="asset-order-label" htmlFor={`${id}-sort`}>
-          Sort
-        </label>
-        <select
-          id={`${id}-sort`}
-          className="select sm asset-order-sort"
-          value={sort}
-          onChange={(e) => isAssetSort(e.target.value) && setAssetSort(e.target.value)}
-        >
-          {ASSET_SORTS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </span>
+    <>
       {onFormat && (
         <span className="asset-order-item">
           <label className="asset-order-label" htmlFor={`${id}-format`}>
             Format
           </label>
-          <select
-            id={`${id}-format`}
-            className={`select sm asset-format${format === 'all' ? '' : ' active'}`}
-            value={format}
-            onChange={(e) => isImageFormat(e.target.value) && onFormat(e.target.value)}
-          >
-            {IMAGE_FORMATS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+          <FormatSelect id={`${id}-format`} format={format} onFormat={onFormat} />
         </span>
       )}
       {groups.length > 0 && onGroup && (
@@ -182,24 +241,7 @@ export function AssetOrderControls({
           <label className="asset-order-label" htmlFor={`${id}-group`}>
             Group
           </label>
-          <Tooltip side="right" label={inGroup ? `${inGroup.label} (${countWords(inGroup.count)})` : undefined} clipped>
-            <select
-              id={`${id}-group`}
-              className={`select sm asset-series asset-group-filter${inGroup ? ' active' : ''}`}
-              value={inGroup ? group : ''}
-              onChange={(e) => onGroup(e.target.value)}
-            >
-              {/* No group chosen shows every image, grouped or not; choosing it again clears a group. */}
-              <option value="">All images</option>
-              <optgroup label="Your groups">
-                {groups.map((g) => (
-                  <option key={g.key} value={g.key}>
-                    {g.label} ({g.count})
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </Tooltip>
+          <GroupSelect id={`${id}-group`} groups={groups} group={group} onGroup={onGroup} />
         </span>
       )}
       {series.length > 0 && (
@@ -207,29 +249,238 @@ export function AssetOrderControls({
           <label className="asset-order-label" htmlFor={`${id}-series`}>
             Series
           </label>
-          {/* The whole name when the closed menu has to cut it. */}
-          <Tooltip side="right" label={chosen ? `${chosen.label} (${countWords(chosen.count)})` : undefined} clipped>
-            <select
-              id={`${id}-series`}
-              className={`select sm asset-series${chosen ? ' active' : ''}`}
-              value={value}
-              onChange={(e) => onSeries(e.target.value)}
-            >
-              {/* No series chosen shows every image, series or not; choosing it again clears a series. */}
-              <option value="">All images</option>
-              <optgroup label="Named alike apart from a number">
-                {series.map((s) => (
-                  // Whole names and a bare count, so the closed menu shows the name at the narrowest sidebar.
-                  <option key={s.key} value={s.key}>
-                    {s.label} ({s.count})
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </Tooltip>
+          <SeriesSelect id={`${id}-series`} series={series} value={value} onSeries={onSeries} />
         </span>
       )}
+    </>
+  );
+}
+
+/**
+ * How images are ordered, and which numbered series to show when the library has any, in the Inspector's pickers. The
+ * order is shared: changing it in one place changes it in Assets too.
+ *
+ * Each control is a labelled row on one grid (label, then a menu the whole width of the row), so choosing a series never
+ * moves the menus or the grid under the pointer, and the closed menu has the row to show the series' name. A series in
+ * force is drawn neutrally, never in the accent (blue stays keyboard focus): the menu's value in full ink and semibold
+ * with the raised lift; with none chosen, "All images" reads quieter, like an unset field, and choosing it again is how
+ * a series is cleared. Options carry each series' whole name and its count (in words in the closed menu's tooltip),
+ * under a group heading that says what a series is, so the explanation is in the open menu where the choice is made.
+ */
+export function AssetOrderControls(props: OrderProps) {
+  const id = useId();
+  return (
+    <div className="asset-order">
+      <span className="asset-order-item">
+        <label className="asset-order-label" htmlFor={`${id}-sort`}>
+          Sort
+        </label>
+        <SortSelect id={`${id}-sort`} />
+      </span>
+      <FilterFields id={id} {...props} />
     </div>
+  );
+}
+
+/** How many of the Format, Group and Series filters are narrowing the images now, counting only those offered. */
+export function filtersOn({ series, value, groups = [], group = '', onGroup, format = 'all', onFormat }: OrderProps): number {
+  return (
+    (onFormat && format !== 'all' ? 1 : 0) +
+    (onGroup && groups.some((g) => g.key === group) ? 1 : 0) +
+    (series.some((s) => s.key === value) ? 1 : 0)
+  );
+}
+
+/**
+ * Assets' order and filters on one line (#6805), so the images start near the top: the order in words in its own menu,
+ * then Filter, which opens a small panel with Format, Group and Series (the ones the library has). Filter says how many
+ * are on, and while any are, a button beside it clears them all in one press. With nothing to filter, Sort has the line.
+ */
+export function AssetSortFilter(props: OrderProps) {
+  const { series, onSeries, groups = [], onGroup, onFormat } = props;
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const offered = !!onFormat || (groups.length > 0 && !!onGroup) || series.length > 0;
+  const on = filtersOn(props);
+  const clear = () => {
+    if (onFormat && props.format && props.format !== 'all') onFormat('all');
+    if (onGroup && props.group) onGroup('');
+    if (props.value) onSeries('');
+  };
+  const close = useCallback((refocus: boolean) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="asset-sort-filter">
+      <SortSelect label="Sort" />
+      {offered && (
+        <span className="asset-filter-pair">
+          <button
+            ref={trigger}
+            type="button"
+            className={`btn btn-sm asset-filter${on ? ' active' : ''}`}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? `${id}-filters` : undefined}
+            // Said whole, with how many are on: "Filter, 2 on".
+            aria-label={on ? `Filter, ${on} on` : 'Filter'}
+            onClick={() => setOpen((o) => !o)}
+          >
+            <ListFilter aria-hidden="true" />
+            Filter
+            {on > 0 && (
+              <span className="asset-filter-count" aria-hidden="true">
+                {on}
+              </span>
+            )}
+          </button>
+          {on > 0 && (
+            <Tooltip label="Clear filters">
+              <button
+                type="button"
+                className="icon-btn sm asset-filter-clear"
+                aria-label="Clear filters"
+                onClick={() => {
+                  clear();
+                  trigger.current?.focus({ preventScroll: true });
+                }}
+              >
+                <X />
+              </button>
+            </Tooltip>
+          )}
+        </span>
+      )}
+      {open && offered && (
+        <FilterPopover id={`${id}-filters`} anchor={trigger} onClose={close} on={on} onClear={clear}>
+          <FilterFields id={id} {...props} />
+        </FilterPopover>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The small panel Filter opens, under it and kept 8px inside the window (portalled, since the bar it opens from scrolls
+ * and clips). The first field takes focus. Escape, or Tab past either end, closes it and goes back to Filter; a press
+ * outside closes it and leaves focus where the press put it. Global shortcuts stand aside while it is open.
+ */
+function FilterPopover({
+  id,
+  anchor,
+  onClose,
+  on,
+  onClear,
+  children
+}: {
+  id: string;
+  anchor: RefObject<HTMLButtonElement | null>;
+  onClose: (refocus: boolean) => void;
+  on: number;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const firstField = () => box.current?.querySelector<HTMLElement>('select:not(:disabled)');
+
+  useEffect(() => {
+    openMenus.count++;
+    return () => {
+      openMenus.count--;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = box.current;
+      const from = anchor.current;
+      if (!el) return;
+      if (!from?.isConnected || from.closest('[inert]')) return close.current(false);
+      const a = from.getBoundingClientRect();
+      const h = el.offsetHeight;
+      const w = el.offsetWidth;
+      const below = a.bottom + 4;
+      const top = below + h <= innerHeight - 8 ? below : Math.max(8, a.top - 4 - h);
+      // Its end lines up with Filter's, so it opens over the panel rather than past its edge.
+      const left = Math.max(8, Math.min(a.right - w, innerWidth - 8 - w));
+      setAt((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  });
+  useEffect(() => {
+    firstField()?.focus({ preventScroll: true });
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (box.current?.contains(t) || anchor.current?.contains(t)) return;
+      close.current(false);
+    };
+    // A press in the page preview moves focus into its frame without a pointer event here.
+    const frame = () =>
+      setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) close.current(false);
+      }, 0);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('blur', frame);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('blur', frame);
+    };
+  }, [anchor]);
+
+  return createPortal(
+    <div
+      ref={box}
+      id={id}
+      className="asset-filter-pop"
+      role="dialog"
+      aria-labelledby={`${id}-title`}
+      style={at ? { left: at.left, top: at.top } : { visibility: 'hidden', left: 0, top: 0 }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          // Its own, before Assets reads it as leaving the details, the selection or a replacement.
+          e.preventDefault();
+          e.stopPropagation();
+          return close.current(true);
+        }
+        if (e.key !== 'Tab') return;
+        const stops = [...(box.current?.querySelectorAll<HTMLElement>('select, button') ?? [])].filter(
+          (n) => n.tabIndex >= 0 && !(n as HTMLButtonElement).disabled
+        );
+        const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+        if (edge && document.activeElement !== edge) return;
+        e.preventDefault();
+        close.current(true);
+      }}
+    >
+      <h5 className="asset-filter-title" id={`${id}-title`}>
+        Filter images
+      </h5>
+      <div className="asset-order">{children}</div>
+      {on > 0 && (
+        <button
+          type="button"
+          className="btn btn-sm asset-filter-reset"
+          onClick={() => {
+            onClear();
+            // The button goes with the filters: the first field keeps the panel's focus.
+            requestAnimationFrame(() => firstField()?.focus({ preventScroll: true }));
+          }}
+        >
+          Clear filters
+        </button>
+      )}
+    </div>,
+    document.body
   );
 }
 
