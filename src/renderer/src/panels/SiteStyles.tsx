@@ -83,7 +83,7 @@ import {
 import { afterEditsSettle } from '../lib/pending';
 import { styleName } from '../lib/edit-label';
 import { settleEdits } from '../lib/leave';
-import { ColorPick, opacityWords } from '../components/ColorPick';
+import { ColorPick, OPEN_PICK_EVENT, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
 import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Spinner, openSection, useMenu } from '../components/ui';
@@ -106,7 +106,18 @@ import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from 
 import { siteMotion } from '@shared/motion';
 import { themeMotion } from '@catalogue/motion';
 import { usePreviewStack } from '../lib/editor-fonts';
-import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
+import {
+  BrandContrast,
+  ContrastDetail,
+  ContrastFix,
+  ContrastFlags,
+  buildContrastModel,
+  contrastOwners,
+  hasContrastDetail,
+  shadeFor,
+  summaryLead,
+  useContrastStatus
+} from './ContrastNotes';
 import {
   compositeOver,
   contrastBetween,
@@ -116,7 +127,7 @@ import {
   type ContrastPair,
   type ForegroundSuggestion
 } from '@shared/contrast';
-import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
+import { ELEMENT_DEFAULT_LABELS, elementContrastPairs, elementOfPair } from '@shared/element-defaults';
 import { SiteElementsControls, type ElementLook, type ElementSampleKit } from './SiteElements';
 import './SiteStyles.css';
 import {
@@ -203,14 +214,27 @@ const NO_PAIRS: readonly ContrastPair[] = [];
 
 /** Colour roles grouped by purpose, brand first: it is the one most owners change. Unknown ids go last. */
 const COLOR_GROUPS: Array<{ label: string; ids: string[] }> = [
-  { label: 'Brand and accent', ids: ['color.brand', 'color.brand-strong', 'color.on-brand', 'color.accent'] },
-  { label: 'Backgrounds', ids: ['color.background', 'color.surface', 'color.surface-alt'] },
-  { label: 'Text', ids: ['color.text', 'color.muted'] },
-  { label: 'Dark areas', ids: ['color.inverse', 'color.on-inverse'] },
-  { label: 'Lines and focus', ids: ['color.border', 'color.focus'] },
-  { label: 'Form errors', ids: ['color.error', 'color.error-on-inverse'] },
-  { label: 'Secondary buttons', ids: ['color.button-secondary', 'color.button-secondary-edge'] }
+  { label: 'Brand', ids: ['color.brand', 'color.brand-strong', 'color.on-brand', 'color.accent'] },
+  { label: 'Page', ids: ['color.background', 'color.surface', 'color.surface-alt', 'color.text', 'color.muted', 'color.border'] },
+  { label: 'Dark sections', ids: ['color.inverse', 'color.on-inverse'] },
+  {
+    label: 'Buttons, forms and focus',
+    ids: ['color.button-secondary', 'color.button-secondary-edge', 'color.error', 'color.error-on-inverse', 'color.focus']
+  }
 ];
+
+/** Where a colour's picker in Colors is opened at: its value, its link, its fix, its contrast details. */
+const PICK_AT = {
+  value: '.color-pop-hex',
+  link: '.ss-pick-link select',
+  // Its fix's button, or the advice itself when the fix is a way to move it rather than a button.
+  fix: '.ss-contrast-fix button || .ss-pick-contrast',
+  contrast: '.ss-contrast-block'
+} as const;
+
+/** Open a colour's picker in Colors, its row brought into view and focused first, with focus at `at` inside it. */
+const openColor = (id: string, at: keyof typeof PICK_AT | null) =>
+  openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] [data-color-pick]`, pick: at ? PICK_AT[at] : '' });
 
 /**
  * The kinds of style, in the order the panel lists them, each opening a section of its own. Their ids are what the rest
@@ -2407,7 +2431,6 @@ function ThemedSiteStyles() {
   // changes (#4301). Yours reads the same answer, so its counts and the places it names are always one state's.
   const usage = useProjectAnswer(tokenUsageQuery, snap?.state ?? null, tokenUsage, 'tokenUses');
   const uses = usage.value?.places ?? NO_USES;
-  const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // The Elements row shown open: one at a time, as Text's rows; Project health opens the one its finding is about.
   const [openElement, setOpenElement] = useState<ElementDefaultTag | null>(null);
@@ -2502,9 +2525,9 @@ function ThemedSiteStyles() {
       if (hasDarkPalette(getState().snapshot?.state.tokens)) setState({ previewScheme: scheme });
       // An element default's colour (#5386): its row in Elements, at the colour it chose.
       if (element) return (setOpenElement(element), openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` }));
-      // At the colour's contrast, in its details, as the palette's own contrast list opens it.
-      if (token) setOpenDetail(token);
-      openSection('tok-color', token ? { focus: `[data-token-id="${CSS.escape(token)}"] .ss-contrast-block` } : {});
+      // At the colour's contrast, in its picker's details, as the palette's own contrast summary opens it.
+      if (token) openColor(token, 'contrast');
+      else openSection('tok-color', {});
     };
     window.addEventListener(SHOW_COLORS_EVENT, onShow);
     return () => window.removeEventListener(SHOW_COLORS_EVENT, onShow);
@@ -2589,7 +2612,7 @@ function ThemedSiteStyles() {
   }, []);
   // Opened from elsewhere (a change in Review, Project health, Get started, a result in chat): its section is shown, then
   // the control asked for is brought into view in its pane and focused, or the section's back button when none was named.
-  const [landing, setLanding] = useState<{ id: string; focus?: string } | null>(null);
+  const [landing, setLanding] = useState<{ id: string; focus?: string; pick?: string } | null>(null);
   /** A section chosen from its row in the list: shown, with focus on its back button. */
   const openFromList = (id: string) => {
     setLanding(null);
@@ -2608,13 +2631,13 @@ function ThemedSiteStyles() {
   // Listening from the render that draws the panel, so a request sent as it first shows is heard.
   useLayoutEffect(() => {
     const onOpen = (e: Event) => {
-      const detail = (e as CustomEvent<string | { id: string; scroll?: boolean; focus?: string }>).detail;
-      const { id, scroll = true, focus } = typeof detail === 'string' ? { id: detail } : (detail ?? { id: '' });
+      const detail = (e as CustomEvent<string | { id: string; scroll?: boolean; focus?: string; pick?: string }>).detail;
+      const { id, scroll = true, focus, pick } = typeof detail === 'string' ? { id: detail } : (detail ?? { id: '' });
       // Only a section this theme has (Buttons only when it declares a button style).
       if (!tabsNow.current.some((t) => t.id === id)) return;
       chooseTab(id);
       // A later request, or leaving for the list, takes the place of one still on its way.
-      setLanding(scroll ? { id, focus } : null);
+      setLanding(scroll ? { id, focus, pick } : null);
     };
     window.addEventListener(OPEN_SECTION_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_SECTION_EVENT, onOpen);
@@ -2648,6 +2671,9 @@ function ThemedSiteStyles() {
       pane.scrollTo(inView ? { top: pane.scrollTop, behavior: 'instant' } : { top: Math.max(0, top), behavior });
       if (control) control.focus({ preventScroll: true });
       if (!control || document.activeElement !== control) partOf('back', landing.id)?.focus({ preventScroll: true });
+      // A colour's swatch, asked for at a part of its picker: the picker opens there, from the swatch it returns to.
+      if (control && landing.pick !== undefined && control.matches('[data-color-pick]'))
+        control.dispatchEvent(new CustomEvent(OPEN_PICK_EVENT, { detail: landing.pick }));
     };
     frame = requestAnimationFrame(land);
     return () => cancelAnimationFrame(frame);
@@ -2749,9 +2775,11 @@ function ThemedSiteStyles() {
   /** Take a suggested text color: one change of its own, refused if the project moved on while the author chose. */
   const chooseReadable = (s: ForegroundSuggestion, trigger: HTMLElement) => {
     const label = nameOf(s.token);
-    // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics.
+    // The offer goes once it is taken, so focus moves to the colour's own row, or to Brand in Basics, or in a colour's
+    // picker to its value.
     const row = trigger.closest('[data-ss-row]');
     const panel = trigger.closest('.ss-pane');
+    const pop = trigger.closest<HTMLElement>('.color-pop');
     const op: Op<'token.set'> = {
       type: 'token.set',
       tokenId: s.token,
@@ -2766,18 +2794,18 @@ function ThemedSiteStyles() {
       trigger,
       row,
       null,
-      () => panel?.querySelector<HTMLElement>('.ss-color.compact input.ss-hex, .ss-color.compact .ss-follows .link-btn') ?? null
+      () =>
+        (pop?.isConnected ? (pop.querySelector<HTMLElement>(PICK_AT.value) ?? pop) : null) ??
+        panel?.querySelector<HTMLElement>('.ss-color.compact input.ss-hex, .ss-color.compact .ss-follows .link-btn') ??
+        null
     );
   };
   /**
-   * Open a colour's row in Colors and put focus on its value, or, when it follows another colour, on the link in its
-   * details (opened). `scheme` names the palette whose colour it is, when that is not the one shown.
+   * Open a colour's picker in Colors and put focus on its value, or, when it follows another colour, on what it links
+   * to. `scheme` names the palette whose colour it is, when that is not the one shown.
    */
-  const jumpTo = (id: string, scheme?: 'light' | 'dark') => {
-    const linked = !!refOf((scheme === 'light' ? byId(id) : shownById(id))?.value);
-    if (linked) setOpenDetail(id);
-    openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] ${linked ? '.ss-detail select' : 'input.ss-hex'}` });
-  };
+  const jumpTo = (id: string, scheme?: 'light' | 'dark') =>
+    openColor(id, refOf((scheme === 'light' ? byId(id) : shownById(id))?.value) ? 'link' : 'value');
   /** Open where a changed style is edited, from its line in the review: its row, its text style, or its font in Basics. */
   const jumpToToken = (id: string) => {
     const t = byId(id);
@@ -3012,7 +3040,66 @@ function ThemedSiteStyles() {
     ];
   };
 
-  const colorRow = (light: TokenDef, compact = false) => {
+  /** The colours whose pickers hold the fix for what is hard to read, in the palette shown. */
+  const fixOwners = contrastOwners(contrast);
+
+  /** What a colour links to, in its picker in Colors: another colour, the text around it, or its own. */
+  const linkField = (t: TokenDef, d: ColorRowData) => (
+    <div className="ss-pick-link">
+      <Field
+        label="Link to"
+        hint={
+          d.lost
+            ? 'The color it followed is no longer available. Choose another, or give it its own color.'
+            : 'A linked color changes when the one it follows does.'
+        }
+      >
+        {/* Its own for each palette, as the value's field is: a choice begun in one never lands in the other. */}
+        <select
+          key={`link-${palette}`}
+          // A colour whose link is lost has nothing else to begin with: its picker opens here.
+          data-autofocus={d.lost ? true : undefined}
+          className="select sm"
+          value={d.ref ?? (d.textual ? TEXT_CHOICE : '')}
+          onChange={(e) =>
+            void relinkShown(
+              t.id,
+              e.target.value === TEXT_CHOICE
+                ? d.textValue
+                : e.target.value
+                  ? { token: e.target.value }
+                  : (!d.textual && d.value) || d.own || themeHex(t.id) || '#000000'
+            )
+          }
+        >
+          {d.lost && (
+            <option value={d.ref!} disabled>
+              No longer available
+            </option>
+          )}
+          <option value="">Its own color</option>
+          {/* The theme's way back to following the text, while it is not what the colour does. */}
+          {(d.textValue || d.textual) && (
+            <option value={TEXT_CHOICE} disabled={!d.textValue}>
+              The text around it
+            </option>
+          )}
+          {colorIds
+            // The colour it follows stays listed, and chosen, even where it is no longer one to link to anew.
+            .filter((id) => (id === d.ref && !d.lost) || (id !== t.id && !d.loops.has(id) && !!shownHex(id) && !followsText(shownHex(id))))
+            .map((id) => (
+              <option key={id} value={id}>
+                {byId(id)?.label}
+              </option>
+            ))}
+        </select>
+      </Field>
+    </div>
+  );
+
+  /** Everything a colour's row and picker are worked out from, in the palette shown. */
+  type ColorRowData = ReturnType<typeof colorRowData>;
+  const colorRowData = (light: TokenDef) => {
     // The colour as the palette shown has it: its own dark value, or its light one shown again.
     const t = shownById(light.id) ?? light;
     const value = shownHex(t.id);
@@ -3040,33 +3127,119 @@ function ThemedSiteStyles() {
         : null;
     // Gone, or followed through a chain that ends nowhere: either way there is no colour to show.
     const lost = !!ref && (!byId(ref) || !value);
+    return { t, value, ref, textual, own, textValue, follows, lost, loops: followers(t.id) };
+  };
+
+  /** A changed colour's reset: to the theme's colour, or in the dark palette to its light one. */
+  const colorReset = (t: TokenDef) =>
+    shownChanged(t.id) &&
+    (palette === 'dark' ? (
+      <ResetDot
+        label={`${t.label} (dark colors)`}
+        from="light"
+        theme={
+          refOf(byId(t.id)?.value)
+            ? `color, ${show('color', null, byId(t.id)?.value)} in the dark colors`
+            : `color, ${show('color', null, hex(t.id))}`
+        }
+        onReset={() => setShown(t.id, null)}
+      />
+    ) : (
+      <ResetDot
+        label={t.label}
+        theme={`color, ${show('color', null, themeHex(t.id))}`}
+        from={resetFrom(t.id)}
+        onReset={() => reset(t.id)}
+      />
+    ));
+
+  /**
+   * A colour in Colors: one row, its swatch, name and value, that opens its picker. Everything else about the colour
+   * (what it is for, what is hard to read and its fix, linking, contrast and where it is used) is in that picker, so
+   * the list stays one line a colour. A changed colour keeps its reset on the row.
+   */
+  const listColorRow = (light: TokenDef) => {
+    const d = colorRowData(light);
+    const { t, value, ref, textual, own, follows, lost } = d;
     const darkShown = palette === 'dark';
     const desc = (theme.id.startsWith('foundation') ? FOUNDATION_USES[t.id] : undefined) ?? t.description;
-    const open = !compact && openDetail === t.id;
-    const detailId = `${uid}-detail-${t.id}`;
-    const loops = followers(t.id);
     // How see-through it is, in words beside what it colours: the swatch shows it, this says how much.
     const opacity = textual ? null : opacityWords(value);
+    const owned = fixOwners.get(t.id);
+    const owns = !!owned;
+    const uses = usesBlock(t.id);
+    const pairs = hasContrastDetail(contrast, t.id);
+    const label = `${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark)' : ''}`;
+    // A value it has no colour of its own for says what it shows instead, in a word or two.
+    const shown = lost ? 'Not available' : textual ? (/^currentcolor$/i.test(value.trim()) ? 'Text color' : 'Text shade') : value;
     return (
-      <div
-        className={`ss-color${shownChanged(t.id) ? ' set' : ''}${open ? ' open' : ''}${compact ? ' compact' : ''}${follows ? ' linked' : ''}`}
-        key={t.id}
-        data-ss-row
-        data-token-id={compact ? undefined : t.id}
-      >
-        {!compact && (
-          <Tooltip label="Details" state="Linking, contrast and where it is used">
-            <button
-              className="ss-disclose"
-              aria-expanded={open}
-              aria-controls={detailId}
-              aria-label={`${t.label}: linking, contrast and where it is used`}
-              onClick={() => setOpenDetail(open ? null : t.id)}
-            >
-              <DisclosureMark />
-            </button>
-          </Tooltip>
-        )}
+      <div className={`ss-color-row${shownChanged(t.id) ? ' set' : ''}`} key={t.id} data-ss-row data-token-id={t.id}>
+        {/* Each palette has its own picker: a pick or a draft under way never carries over to the other. */}
+        <ColorPick
+          key={`picker-${palette}`}
+          value={textual ? '' : value}
+          follows={follows}
+          onFollowed={lost || !ref ? undefined : () => jumpTo(ref)}
+          onOwn={own ? () => relinkShown(t.id, own) : undefined}
+          onPick={(next) => setShown(t.id, next, 'picker')}
+          onPreview={(next) => previewPick(t.id, next)}
+          onLiveText={(v) => liveShown(t.id, v)}
+          presets={colorPresets(t.id)}
+          compactPresets
+          label={label}
+          alert={owned ? `${summaryLead(owned).toLowerCase()}, its fix is in its picker` : undefined}
+          row={
+            <>
+              <span className="ss-color-name">{t.label}</span>
+              {owns && (
+                <span className="ss-color-warn" aria-hidden="true">
+                  <TriangleAlert />
+                </span>
+              )}
+              <span className="ss-color-value mono">{shown}</span>
+            </>
+          }
+          extras={{
+            about: (desc || opacity) && (
+              <Facts>
+                {desc}
+                {opacity && <span className="ss-nowrap">{opacity}</span>}
+              </Facts>
+            ),
+            fix: owns && <ContrastFix model={contrast} tokenId={t.id} onUse={chooseReadable} onJump={jumpTo} />,
+            foot: (
+              <div className="ss-pick-foot">
+                {linkField(t, d)}
+                {(pairs || uses) && (
+                  <Disclosure
+                    className="ss-pick-fold"
+                    summary={pairs && uses ? 'Contrast and where it’s used' : pairs ? 'Contrast' : 'Where it’s used'}
+                  >
+                    <div className="ss-pick-fold-body">
+                      <ContrastDetail model={contrast} tokenId={t.id} />
+                      {uses}
+                    </div>
+                  </Disclosure>
+                )}
+              </div>
+            )
+          }}
+        />
+        {colorReset(t)}
+      </div>
+    );
+  };
+
+  /**
+   * A colour where it is changed beside other styles (Brand in Basics, the secondary button's in Buttons): its swatch,
+   * name and value field, with what it follows below. Its details are in its picker in Colors.
+   */
+  const colorRow = (light: TokenDef, compact = false) => {
+    if (!compact) return listColorRow(light);
+    const { t, value, ref, textual, own, follows, lost } = colorRowData(light);
+    const darkShown = palette === 'dark';
+    return (
+      <div className={`ss-color compact${shownChanged(t.id) ? ' set' : ''}${follows ? ' linked' : ''}`} key={t.id} data-ss-row>
         {/* Each palette has its own picker and field: a pick or a draft under way never carries over to the other. */}
         <ColorPick
           key={`picker-${palette}`}
@@ -3079,52 +3252,19 @@ function ThemedSiteStyles() {
           presets={colorPresets(t.id)}
           label={`${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark)' : ''}`}
         />
-        {/* The name opens the row's details too, as its fold's chevron does; the chevron stays the one Tab stop. */}
-        <div
-          className="ss-color-text"
-          onClick={compact ? undefined : (e) => !(e.target as HTMLElement).closest('button, a, input') && setOpenDetail(open ? null : t.id)}
-        >
+        <div className="ss-color-text">
           <div className="ss-name">
             <NameWithReset
-              label={compact ? `${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark colors)' : ''}` : t.label}
-              reset={
-                shownChanged(t.id) &&
-                (darkShown ? (
-                  <ResetDot
-                    label={`${t.label} (dark colors)`}
-                    from="light"
-                    theme={
-                      refOf(byId(t.id)?.value)
-                        ? `color, ${show('color', null, byId(t.id)?.value)} in the dark colors`
-                        : `color, ${show('color', null, hex(t.id))}`
-                    }
-                    onReset={() => setShown(t.id, null)}
-                  />
-                ) : (
-                  <ResetDot
-                    label={t.label}
-                    theme={`color, ${show('color', null, themeHex(t.id))}`}
-                    from={resetFrom(t.id)}
-                    onReset={() => reset(t.id)}
-                  />
-                ))
-              }
+              label={`${t.label}${/\bcolor$/i.test(t.label) ? '' : ' color'}${darkShown ? ' (dark colors)' : ''}`}
+              reset={colorReset(t)}
             />
           </div>
-          {(desc || opacity) && (
-            <div className="ss-desc">
-              <Facts>
-                {desc}
-                {opacity && <span className="ss-nowrap">{opacity}</span>}
-              </Facts>
-            </div>
-          )}
         </div>
         {follows ? (
           <Tooltip
             state={
               lost
-                ? 'The color it followed is no longer available. Open its details to choose another.'
+                ? 'The color it followed is no longer available. Choose another in Colors.'
                 : `Follows ${follows}. Choose “Use its own color” to set it separately.`
             }
           >
@@ -3141,7 +3281,7 @@ function ThemedSiteStyles() {
             ariaLabel={`${t.label.replace(/\s+colou?rs?$/i, '')} color value${darkShown ? ', dark palette' : ''}`}
           />
         )}
-        {/* Below the row, under the name: what it follows, and what is unreadable. Never squeezed beside the value. */}
+        {/* Below the row, under the name: what it follows. Never squeezed beside the value. */}
         {follows && (
           <div className="ss-follows ss-color-extra">
             <Link2 aria-hidden="true" />
@@ -3156,112 +3296,24 @@ function ThemedSiteStyles() {
                 </button>
               )}
             </span>
-            {/* With nothing to keep (the colour it followed is gone), the way out is to choose another colour in its details. */}
-            {lost && !open && (
-              <>
-                <button
-                  className="link-btn"
-                  aria-controls={compact ? undefined : detailId}
-                  aria-expanded={compact ? undefined : false}
-                  onClick={() => {
-                    // Opens the colour's details (in Colors, from Basics) and puts focus on the choice itself.
-                    setOpenDetail(t.id);
-                    if (compact) openSection('tok-color', { focus: `[data-token-id="${CSS.escape(t.id)}"] .ss-detail select` });
-                    else requestAnimationFrame(() => document.getElementById(detailId)?.querySelector<HTMLElement>('select')?.focus());
-                  }}
-                >
-                  Choose another<span className="sr-only"> color for {t.label}</span>
-                </button>
-              </>
+            {/* With nothing to keep (the colour it followed is gone), the way out is to choose another colour in its picker. */}
+            {lost && (
+              <button className="link-btn" onClick={() => openColor(t.id, 'link')}>
+                Choose another<span className="sr-only"> color for {t.label}</span>
+              </button>
             )}
             {own && (
-              <>
-                <button
-                  className="link-btn"
-                  onClick={(e) => {
-                    const row = e.currentTarget.closest('[data-ss-row]');
-                    const trigger = e.currentTarget;
-                    void relinkShown(t.id, own);
-                    refocus(trigger, row, null, () => null);
-                  }}
-                >
-                  Use its own color
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        {!compact && (
-          <div className="ss-color-extra ss-flags-slot">
-            <ContrastFlags
-              model={contrast}
-              tokenId={t.id}
-              onUse={chooseReadable}
-              onJump={jumpTo}
-              onShowAll={() => (
-                setOpenDetail(t.id),
-                requestAnimationFrame(() => document.getElementById(detailId)?.querySelector<HTMLElement>('.ss-contrast-block')?.focus())
-              )}
-              expanded={open}
-              controls={detailId}
-            />
-          </div>
-        )}
-        {!compact && (
-          <div className="ss-detail" id={detailId} hidden={!open}>
-            {open && (
-              <>
-                <Field
-                  label="Link to another color"
-                  hint={
-                    lost
-                      ? 'The color it followed is no longer available. Choose another, or give it its own color.'
-                      : 'Follows another color, and changes when it does.'
-                  }
-                >
-                  {/* Its own for each palette, as the value's field is: a choice begun in one never lands in the other. */}
-                  <select
-                    key={`link-${palette}`}
-                    className="select sm"
-                    value={ref ?? (textual ? TEXT_CHOICE : '')}
-                    onChange={(e) =>
-                      void relinkShown(
-                        t.id,
-                        e.target.value === TEXT_CHOICE
-                          ? textValue
-                          : e.target.value
-                            ? { token: e.target.value }
-                            : (!textual && value) || own || themeHex(t.id) || '#000000'
-                      )
-                    }
-                  >
-                    {lost && (
-                      <option value={ref!} disabled>
-                        No longer available
-                      </option>
-                    )}
-                    <option value="">Its own color</option>
-                    {/* The theme's way back to following the text, while it is not what the colour does. */}
-                    {(textValue || textual) && (
-                      <option value={TEXT_CHOICE} disabled={!textValue}>
-                        The text around it
-                      </option>
-                    )}
-                    {colorIds
-                      // The colour it follows stays listed, and chosen, even where it is no longer one to link to anew.
-                      .filter(
-                        (id) => (id === ref && !lost) || (id !== t.id && !loops.has(id) && !!shownHex(id) && !followsText(shownHex(id)))
-                      )
-                      .map((id) => (
-                        <option key={id} value={id}>
-                          {byId(id)?.label}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <ContrastDetail model={contrast} tokenId={t.id} />
-                {usesBlock(t.id)}
-              </>
+              <button
+                className="link-btn"
+                onClick={(e) => {
+                  const row = e.currentTarget.closest('[data-ss-row]');
+                  const trigger = e.currentTarget;
+                  void relinkShown(t.id, own);
+                  refocus(trigger, row, null, () => null);
+                }}
+              >
+                Use its own color
+              </button>
             )}
           </div>
         )}
@@ -4053,10 +4105,7 @@ function ThemedSiteStyles() {
                           tokenId={t.id}
                           onUse={chooseReadable}
                           onJump={jumpTo}
-                          onShowAll={() => (
-                            setOpenDetail(t.id),
-                            openSection('tok-color', { focus: `[data-token-id="${CSS.escape(t.id)}"] .ss-contrast-block` })
-                          )}
+                          onShowAll={() => openColor(t.id, 'contrast')}
                         />
                       </div>
                     </div>
@@ -4594,24 +4643,14 @@ function ThemedSiteStyles() {
           contrast={contrast}
           otherContrast={otherContrast}
           revision={snap.revision}
-          onJump={(id, fix) =>
-            fix
-              ? openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-fix button` })
-              : (setOpenDetail(id), openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-block` }))
-          }
+          onJump={(id, fix, pairId) => {
+            // A pair only an element default makes: that element's colour, in Elements, as Project health goes there.
+            const element = pairId ? elementOfPair(pairId, { elementDefaults: elementTokens }, tokens) : null;
+            if (element)
+              return (setOpenElement(element), openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` }));
+            openColor(id, fix ? 'fix' : 'contrast');
+          }}
         />
-        {/* A palette is made for the light colors; under Dark it says so, and the dark ones have their own remake. */}
-        {/* A whole new palette is an occasional, big step: folded, so the colours themselves come first on every visit. */}
-        <Disclosure className="ss-harmony-fold" summary="Make a palette from brand" testId="ss-harmony-fold">
-          <PaletteHarmony
-            tokens={tokens}
-            pairs={pairs ?? NO_PAIRS}
-            dark={dual ? (st.tokens.darkOverrides ?? {}) : null}
-            revision={snap.revision}
-            shown={palette}
-            onShowLight={() => choosePalette('light')}
-          />
-        </Disclosure>
         {[...COLOR_GROUPS, { label: 'Other colors', ids: colorIds.filter((id) => !COLOR_GROUPS.some((g) => g.ids.includes(id))) }]
           .map((g) => ({ ...g, list: g.ids.map(byId).filter((t): t is TokenDef => !!t && t.group === 'color') }))
           .filter((g) => g.list.length)
@@ -4626,9 +4665,21 @@ function ThemedSiteStyles() {
                   </span>
                 )}
               </div>
-              {g.list.map((t) => colorRow(t))}
+              <div className="ss-color-list">{g.list.map((t) => colorRow(t))}</div>
             </div>
           ))}
+        {/* A palette is made for the light colors; under Dark it says so, and the dark ones have their own remake. */}
+        {/* A whole new palette is an occasional, big step: folded under the colours, which come first on every visit. */}
+        <Disclosure className="ss-harmony-fold" summary="Make a palette from brand" testId="ss-harmony-fold">
+          <PaletteHarmony
+            tokens={tokens}
+            pairs={pairs ?? NO_PAIRS}
+            dark={dual ? (st.tokens.darkOverrides ?? {}) : null}
+            revision={snap.revision}
+            shown={palette}
+            onShowLight={() => choosePalette('light')}
+          />
+        </Disclosure>
       </div>
     ),
     'tok-text': (

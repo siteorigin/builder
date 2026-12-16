@@ -132,7 +132,7 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
   /** The page background's color as its row shows it. */
   const background = (p: Page) =>
     p.evaluate<string>(
-      `(() => { const el = document.querySelector('[data-token-id="color.background"] .ss-hex'); return el.value ?? el.textContent; })()`
+      `(() => { const el = document.querySelector('[data-token-id="color.background"] .ss-color-value'); return el.textContent; })()`
     );
   const preview = (p: Page, scheme: 'system' | 'light' | 'dark') =>
     p.evaluate(`window.__store.setState({ previewScheme: ${JSON.stringify(scheme)} })`);

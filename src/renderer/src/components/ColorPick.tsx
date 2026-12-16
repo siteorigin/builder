@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react';
@@ -40,6 +41,22 @@ const LANDED_MS = 500; // how long a pick stays in flight after its save succeed
 const SAVE_WAIT_MS = 30000;
 /** Where a value with nothing to start from opens: mid grey, with no thumb until a colour is chosen. */
 const START: Hsva = { h: 0, s: 0, v: 0.5, a: 1 };
+
+/**
+ * Asks a swatch's picker to open, sent to its trigger (`[data-color-pick]`) once it is in view: the event's detail is a
+ * selector inside the picker to put focus on (its value field, a fix, the details), or null for where it starts.
+ */
+export const OPEN_PICK_EVENT = 'color-pick-open';
+
+/** What a site colour's picker holds besides the colour (Site styles' Colors): each slot is left out where it is empty. */
+export interface PickExtras {
+  /** Under the name: what the colour is for. */
+  about?: ReactNode;
+  /** After the colour and its value: what is hard to read, and its fix. */
+  fix?: ReactNode;
+  /** Last: linking, and the fold with its contrast and where it is used. */
+  foot?: ReactNode;
+}
 
 /** A site colour the picker offers to copy. */
 export interface ColorPreset {
@@ -138,6 +155,11 @@ export function ColorPick({
   opaque,
   paint,
   onLive,
+  onLiveText,
+  row,
+  alert,
+  extras,
+  compactPresets,
   label = 'Color',
   title,
   className = ''
@@ -182,6 +204,19 @@ export function ColorPick({
   paint?: (css: string) => string | undefined;
   /** Each step of a gradient being dragged, before anything is saved, and null when the drag is called off. */
   onLive?: (css: string | null) => void;
+  /** Each value typed in the picker's field that could be saved, as it is typed, and null when it is put back. */
+  onLiveText?: (css: string | null) => void;
+  /**
+   * The trigger as a whole row (a list of colours): the swatch, then this (a name, the value), one button that opens the
+   * picker. `className` is then the row's.
+   */
+  row?: ReactNode;
+  /** A problem the row shows as an icon, said with the trigger's name ("hard to read"). */
+  alert?: string;
+  /** A site colour's own parts in its picker (PickExtras). A linked colour with them opens too, for its linking. */
+  extras?: PickExtras;
+  /** The site colours to copy as a row of chips, named in their tooltips. */
+  compactPresets?: boolean;
   /** What the colour is for, such as "Brand color": the swatch and the picker are named after it. */
   label?: string;
   title?: string;
@@ -211,10 +246,24 @@ export function ColorPick({
   }, [value]);
   useEffect(() => () => clearTimeout(timer.current), []);
   // Nothing to edit any more (it now follows another colour, or became read-only): the picker closes.
-  const canOpen = linked ? !!(onOwn || onFollowed) : !!onPick;
+  const canOpen = linked ? !!(onOwn || onFollowed || extras) : !!onPick;
   useEffect(() => {
-    if (!canOpen || (linked && open && !onOwn && !onFollowed)) setOpen(false);
-  }, [canOpen, linked, open, onOwn, onFollowed]);
+    if (!canOpen || (linked && open && !onOwn && !onFollowed && !extras)) setOpen(false);
+  }, [canOpen, linked, open, onOwn, onFollowed, extras]);
+  /** Where focus goes in the picker opened by OPEN_PICK_EVENT, and which request it is, so a second one is heard while open. */
+  const asked = useRef<string | null>(null);
+  const [ask, setAsk] = useState(0);
+  useEffect(() => {
+    const el = trigger.current;
+    if (!el) return;
+    const onAsk = (e: Event) => {
+      asked.current = (e as CustomEvent<string | null>).detail ?? null;
+      setOpen(true);
+      setAsk((n) => n + 1);
+    };
+    el.addEventListener(OPEN_PICK_EVENT, onAsk);
+    return () => el.removeEventListener(OPEN_PICK_EVENT, onAsk);
+  }, [canOpen]);
 
   /** Send a colour, worked out from the last one sent (or the saved value) so a drag never snaps back. */
   const pick = (next: Hsva | string, withAlpha = false) => {
@@ -260,7 +309,7 @@ export function ColorPick({
   };
 
   const opacity = opacityWords(shown);
-  const named = `${label}, ${linked ? `same as ${follows}${empty ? '' : `, ${shown}`}` : empty ? 'not set' : shown}${opacity ? `, ${opacity}` : ''}`;
+  const named = `${label}, ${linked ? `same as ${follows}${empty ? '' : `, ${shown}`}` : empty ? 'not set' : shown}${opacity ? `, ${opacity}` : ''}${alert ? `, ${alert}` : ''}`;
   // What the swatch paints: a drag's step while one is shown, with each site colour it names written out.
   const painted = (css: string) => paint?.(css) ?? css;
   const well = painted(live ?? shown);
@@ -272,8 +321,19 @@ export function ColorPick({
       <Link2 />
     </span>
   );
+  const swatchOf = (
+    <span className={`color-pick${state}`} aria-hidden="true">
+      {fill}
+      {mark}
+    </span>
+  );
   if (!canOpen)
-    return (
+    return row ? (
+      <span className={`color-pick-row${className ? ` ${className}` : ''}`} data-color-pick>
+        {swatchOf}
+        {row}
+      </span>
+    ) : (
       <Tooltip state={title ?? (linked ? `Same as ${follows}` : undefined)}>
         <span className={`color-pick${state}${className ? ` ${className}` : ''}`} data-color-pick>
           {fill}
@@ -281,29 +341,48 @@ export function ColorPick({
         </span>
       </Tooltip>
     );
+  const onTriggerKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Escape' || !open) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(false);
+  };
   return (
     <>
-      <Tooltip state={title ?? (linked ? `Same as ${follows}` : opacity ? `${shown}, ${opacity}` : undefined)}>
+      {row ? (
+        // The whole row opens the picker: its words name the colour and its value, so it needs no tooltip of its own.
         <button
           ref={trigger}
           type="button"
-          className={`color-pick${state}${className ? ` ${className}` : ''}`}
+          className={`color-pick-row${open ? ' open' : ''}${className ? ` ${className}` : ''}`}
           aria-label={named}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-color-pick
           onClick={() => setOpen(!open)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || !open) return;
-            e.preventDefault();
-            e.stopPropagation();
-            setOpen(false);
-          }}
+          onKeyDown={onTriggerKey}
         >
-          {fill}
-          {mark}
+          {swatchOf}
+          {row}
         </button>
-      </Tooltip>
+      ) : (
+        <Tooltip state={title ?? (linked ? `Same as ${follows}` : opacity ? `${shown}, ${opacity}` : undefined)}>
+          <button
+            ref={trigger}
+            type="button"
+            className={`color-pick${state}${className ? ` ${className}` : ''}`}
+            aria-label={named}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            data-color-pick
+            onClick={() => setOpen(!open)}
+            onKeyDown={onTriggerKey}
+          >
+            {fill}
+            {mark}
+          </button>
+        </Tooltip>
+      )}
       {open && trigger.current && (
         <ColorPopover
           anchor={trigger.current}
@@ -328,6 +407,11 @@ export function ColorPick({
           }}
           pick={pick}
           busy={() => inflight.current.length > 0}
+          extras={extras}
+          compactPresets={!!compactPresets}
+          onLiveText={onLiveText}
+          asked={asked}
+          ask={ask}
           onClose={(refocus) => {
             setLive(null);
             setOpen(false);
@@ -363,6 +447,11 @@ function ColorPopover({
   live,
   pick,
   busy,
+  extras,
+  compactPresets,
+  onLiveText,
+  asked,
+  ask,
   onClose
 }: {
   anchor: HTMLElement;
@@ -385,6 +474,13 @@ function ColorPopover({
   live: (css: string | null) => void;
   pick: (next: Hsva | string, withAlpha?: boolean) => void;
   busy: () => boolean;
+  extras?: PickExtras;
+  compactPresets: boolean;
+  onLiveText?: (css: string | null) => void;
+  /** Where OPEN_PICK_EVENT asked focus to go, taken once it is there. */
+  asked: { current: string | null };
+  /** Which request that was: a new one while open moves focus again. */
+  ask: number;
   onClose: (refocus: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -532,11 +628,31 @@ function ColorPopover({
   }, [anchor]);
 
   // Focus moves in once it is placed (hidden while it is measured, it cannot take focus): to the colour area, or
-  // for a linked colour to its first action.
+  // for a linked colour to its first action. Opened for a part of it (a fix, the details), to that part, its fold
+  // opened, and scrolled into view inside the card when the window is short.
   const placedAt = !!at;
   useEffect(() => {
-    if (placedAt) box.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
-  }, [placedAt, follows]);
+    if (!placedAt) return;
+    const want = asked.current;
+    asked.current = null;
+    // A request may name fallbacks, the first that is there taken: "a fix's button || the advice itself".
+    const el =
+      (want
+        ?.split('||')
+        .map((sel) => sel.trim())
+        .filter(Boolean)
+        .map((sel) => box.current?.querySelector<HTMLElement>(sel))
+        .find(Boolean) ??
+        null) ||
+      box.current?.querySelector<HTMLElement>('[data-autofocus]') ||
+      null;
+    if (!el) return;
+    const fold = el.closest('details');
+    if (fold && !fold.open) fold.open = true;
+    el.focus({ preventScroll: true });
+    if (want) el.scrollIntoView?.({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placedAt, follows, ask]);
 
   const flush = () => {
     gradient.current?.flush();
@@ -618,11 +734,18 @@ function ColorPopover({
       onKeyDown={(e) => {
         if (e.key === 'Tab') {
           // Tabbing past either end leaves the picker for its swatch, so the place in the panel is kept.
-          const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button, [tabindex]') ?? [])].filter(
+          const stops = [...(box.current?.querySelectorAll<HTMLElement>('input, button, select, [tabindex]') ?? [])].filter(
             (n) => n.tabIndex >= 0 && !(n as HTMLButtonElement).disabled && n.offsetParent
           );
-          const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
-          if (edge && document.activeElement !== edge) return;
+          // By place, not by identity: focus put on a part that is no stop (the contrast list) is past the edge too.
+          const at = document.activeElement;
+          const beyond = stops.some(
+            (n) =>
+              n !== at &&
+              !!at &&
+              !!(at.compareDocumentPosition(n) & (e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING))
+          );
+          if (beyond) return;
           e.preventDefault();
           flush();
           close.current(true);
@@ -654,35 +777,39 @@ function ColorPopover({
       <div className="color-pop-head" id={titleId}>
         {label}
       </div>
+      {extras?.about && <div className="color-pop-about">{extras.about}</div>}
       {follows ? (
-        <div className="color-pop-follows">
-          <p className="color-pop-note">
-            <Link2 aria-hidden="true" />
-            <span>
-              Same as <strong>{follows}</strong>, and changes when it does.
-            </span>
-          </p>
-          <div className="color-pop-actions">
-            {onOwn && (
-              <button type="button" className="btn btn-sm" data-autofocus onClick={() => void onOwn()}>
-                Use its own color
-              </button>
-            )}
-            {onFollowed && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                data-autofocus={onOwn ? undefined : true}
-                onClick={() => {
-                  close.current(false);
-                  void onFollowed();
-                }}
-              >
-                Go to {follows}
-              </button>
-            )}
+        <>
+          <div className="color-pop-follows">
+            <p className="color-pop-note">
+              <Link2 aria-hidden="true" />
+              <span>
+                Same as <strong>{follows}</strong>, and changes when it does.
+              </span>
+            </p>
+            <div className="color-pop-actions">
+              {onOwn && (
+                <button type="button" className="btn btn-sm" data-autofocus onClick={() => void onOwn()}>
+                  Use its own color
+                </button>
+              )}
+              {onFollowed && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  data-autofocus={onOwn ? undefined : true}
+                  onClick={() => {
+                    close.current(false);
+                    void onFollowed();
+                  }}
+                >
+                  Go to {follows}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+          {extras?.fix}
+        </>
       ) : (
         <>
           {gradients && (
@@ -800,10 +927,13 @@ function ColorPopover({
             value={text ?? shown}
             ariaLabel={`${label} value`}
             onSave={(v) => take(v)}
+            onLive={onLiveText}
           />
+          {extras?.fix}
           {mode === 'color' && !!presets?.length && (
             <Presets
               presets={presets}
+              compact={compactPresets}
               onPoint={onPresetPoint}
               onChoose={(v) => {
                 take(v);
@@ -814,6 +944,7 @@ function ColorPopover({
           )}
         </>
       )}
+      {extras?.foot}
     </div>,
     document.body
   );

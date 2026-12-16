@@ -173,11 +173,11 @@ await apply(
   'Design capture: colours'
 );
 
-// ---- Site styles → Colors: the swatches as they sit in their rows ----
+// ---- Site styles → Colors: the swatches as they sit in their rows, each row the picker's trigger (#6742) ----
 await showStylesSection(win, 'tok-color');
 await pause(500);
-const rowSel = (id) => `${STYLES} .ss-color:not(.compact)[data-token-id="${id}"]`;
-const swatchOf = (id) => `${rowSel(id)} .color-pick`;
+const rowSel = (id) => `${STYLES} .ss-color-row[data-token-id="${id}"]`;
+const swatchOf = (id) => `${rowSel(id)} [data-color-pick]`;
 await win.locator(rowSel('color.brand')).first().waitFor({ timeout: 15000 });
 await scrollTo(rowSel('color.brand'));
 // The swatch in each state it has: plain (Brand), white (Text on brand color), followed (Accent), see-through (Muted).
@@ -219,7 +219,8 @@ if (await ownPicker(swatchOf('color.brand'))) {
     swatchOf('color.brand')
   );
   if (!tabbedBack) throw new Error('pop-keyboard: Shift+Tab out of the picker did not return to the swatch');
-  // Tab forward from the site colours (the last stop), from the first and from one chosen with the arrows, does the same.
+  // Tab forward past the last stop (the fold under the site colours and the link), from the first site colour and from
+  // one chosen with the arrows, does the same.
   for (const arrows of [0, 2]) {
     await win.keyboard.press('Enter');
     await win.locator(POP).first().waitFor({ timeout: 5000 });
@@ -227,7 +228,8 @@ if (await ownPicker(swatchOf('color.brand'))) {
     for (let i = 0; i < 12 && !(await win.evaluate(() => document.activeElement?.classList.contains('color-pop-preset'))); i++)
       await win.keyboard.press('Tab');
     for (let i = 0; i < arrows; i++) await win.keyboard.press('ArrowDown');
-    await win.keyboard.press('Tab');
+    for (let i = 0; i < 6 && (await win.evaluate(() => !!document.activeElement?.closest('.color-pop'))); i++)
+      await win.keyboard.press('Tab');
     await pause(300);
     const forward = await win.evaluate(
       (s) => document.activeElement === document.querySelector(s) && !document.querySelector('.color-pop'),

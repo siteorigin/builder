@@ -1,6 +1,6 @@
-// Design capture for the contrast notes in Site styles (ContrastNotes.tsx): the flag under a colour that is
-// hard to read somewhere, the offer of a colour that reads, the "Contrast where it is used" list, and the
-// brand colour's own block in Basics. Opt-in only, never part of `npm run test:e2e`:
+// Design capture for the contrast notes in Site styles (ContrastNotes.tsx): the warning on the colour in Colors
+// that owns a fix, the fix in that colour's picker, the "Contrast where it is used" list in the picker's fold
+// (#6742), and the brand colour's own block in Basics. Opt-in only, never part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/contrast-notes.mjs
 //
@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { showRightPanel } from '../harness.mjs';
+import { showRightPanel, showStylesSection } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('contrast notes capture: set DESIGN_CAPTURE=1 to run');
@@ -25,7 +25,8 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-contrast-')));
 const THEMES = ['light', 'dark'];
 const PANEL = '#dock-panel-styles';
 const SCROLLER = `${PANEL} .panel-body`;
-const row = (id) => `${PANEL} .ss-color[data-token-id="${id}"]`;
+const row = (id) => `${PANEL} .ss-color-row[data-token-id="${id}"]`;
+const POP = '.color-pop';
 
 const app = await electron.launch({
   args: ['.'],
@@ -63,8 +64,8 @@ const scrollToEl = async (sel, offset = 150) => {
   await win.evaluate(([scr, t]) => (document.querySelector(scr).scrollTop = t), [SCROLLER, top]);
 };
 
-/** Capture `state` per theme: the dock alone, scrolled so `at` sits under the sticky header. */
-async function shot(state, check, { themes = THEMES, at, offset = 150, keepFocus = false } = {}) {
+/** Capture `state` per theme: the dock alone (with an open picker, the two together), scrolled so `at` sits under the sticky header. */
+async function shot(state, check, { themes = THEMES, at, offset = 150, keepFocus = false, pop = false } = {}) {
   for (const theme of themes) {
     await setTheme(theme);
     if (at) await scrollToEl(at, offset);
@@ -77,7 +78,16 @@ async function shot(state, check, { themes = THEMES, at, offset = 150, keepFocus
       .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
-    const b = await win.locator('.dock').boundingBox();
+    const dock = await win.locator('.dock').boundingBox();
+    const card = pop ? await win.locator(POP).boundingBox() : null;
+    const b = card
+      ? (({ x, y, r, btm }) => ({ x, y, width: r - x, height: btm - y }))({
+          x: Math.min(dock.x, card.x),
+          y: Math.min(dock.y, card.y),
+          r: Math.max(dock.x + dock.width, card.x + card.width),
+          btm: Math.max(dock.y + dock.height, card.y + card.height)
+        })
+      : dock;
     const { data } = await cdp.send('Page.captureScreenshot', {
       format: 'png',
       clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
@@ -102,15 +112,29 @@ const reset = (ids) =>
     'Design capture: reset'
   );
 
-/** Open every collapsed section in the panel. */
-async function expandAll() {
-  for (let i = 0; i < 20; i++) {
-    const closed = win.locator(`${PANEL} .section-head[aria-expanded="false"]`);
-    if (!(await closed.count())) break;
-    await closed.first().click();
-    await pause(120);
-  }
-}
+/** Open a colour's picker from its row in Colors, as a person does. */
+const openPick = async (id) => {
+  await showStylesSection(win, 'tok-color');
+  await scrollToEl(row(id), 130);
+  await win.locator(`${row(id)} [data-color-pick]`).click();
+  await win.locator(POP).waitFor();
+  await pause(300);
+};
+const closePick = async () => {
+  await win.keyboard.press('Escape');
+  await win.locator(POP).waitFor({ state: 'detached' });
+};
+/** Open the picker's fold: contrast, with samples and ratios, and where the colour is used. */
+const openFold = async () => {
+  await win.locator(`${POP} .ss-pick-fold > summary`).click();
+  await pause(300);
+};
+/** A colour that owns no fix says nothing about contrast, in its row or its picker. */
+const quiet = async (id) => {
+  if (await win.locator(`${row(id)} .ss-color-warn`).count()) throw new Error(`${id} carries a warning it does not own`);
+  await openPick(id);
+  if (await win.locator(`${POP} .ss-pick-contrast`).count()) throw new Error(`${id}'s picker repeats a problem it does not own`);
+};
 
 // ---- A populated business site, open in the editor, Site styles showing every section ----
 await win.evaluate(
@@ -122,51 +146,62 @@ await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 await showRightPanel(win, 'styles');
 await pause(600);
-await expandAll();
 
-// ---- 1. A brand colour the button text cannot be read on: the brand block in Basics, and the rows in Colors ----
+// ---- 1. A brand colour the button text cannot be read on: the brand block in Basics, then Colors ----
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], 'Design capture: low contrast brand');
+await showStylesSection(win, 'tok-basics');
 await shot('brand-block', `${PANEL} .ss-contrast .ss-pair.fail`, { at: `${PANEL} .ss-contrast`, offset: 230 });
-await shot('brand-row', `${row('color.brand')} .ss-flag`, { at: row('color.brand'), offset: 130 });
-await shot('on-brand-row', `${row('color.on-brand')} .ss-flag`, { at: row('color.on-brand'), offset: 130, themes: ['light'] });
+await showStylesSection(win, 'tok-color');
+// The summary at the top, and one warning, on Brand: the colour whose shade fixes it.
+await shot('summary', `${PANEL} .ss-palette-contrast .ss-verdict.fail`, { at: `${PANEL} .ss-schemes`, offset: 60 });
+await shot('brand-row', `${row('color.brand')} .ss-color-warn`, { at: row('color.brand'), offset: 130 });
+await openPick('color.brand');
+await shot('brand-pick', `${POP} .ss-pick-contrast .ss-contrast-fix`, { pop: true, keepFocus: true });
+await closePick();
+// Text on brand color is part of the problem, and says nothing about it: the fix is Brand's.
+await quiet('color.on-brand');
+await shot('on-brand-pick', `${POP} .ss-pick-foot`, { pop: true, keepFocus: true, themes: ['light'] });
+await closePick();
 
-// ---- 2. Primary text too light for every ground: the flag with "Show all", the offer, and a ground's pointer ----
+// ---- 2. Primary text too light for every ground: its picker's fix, Show the fix by keyboard, and its fold ----
 await reset(['color.brand']);
 await mustApply([{ type: 'token.set', tokenId: 'color.text', value: '#8d8d8d' }], 'Design capture: light text');
-await shot('text-row', `${row('color.text')} .ss-flag`, { at: row('color.text'), offset: 130 });
-await shot('ground-row', `${row('color.surface-alt')} .ss-flag`, { at: row('color.surface-alt'), offset: 130, themes: ['light'] });
-
-// "Show all", by keyboard, as a keyboard user reaches it: the details open and focus lands on the list.
-const showAll = win.locator(`${row('color.text')} button`, { hasText: 'Show all' }).first();
-await showAll.focus();
+await shot('text-row', `${row('color.text')} .ss-color-warn`, { at: row('color.text'), offset: 130 });
+await quiet('color.surface-alt');
+await closePick();
+// "Show the fix", by keyboard, as a keyboard user reaches it: the picker opens with focus on the fix.
+const showFix = win.locator(`${PANEL} .ss-palette-contrast button`, { hasText: 'Show the fix' }).first();
+await showFix.focus();
 await win.keyboard.press('Enter');
-await pause(400);
-const focusedList = await win.evaluate(() => !!document.activeElement?.closest('.ss-detail'));
-if (!focusedList) throw new Error('Show all did not move focus into the details');
-await shot('text-detail', `${row('color.text')} .ss-detail:not([hidden]) .ss-pair.fail`, {
-  at: row('color.text'),
-  offset: 110,
-  keepFocus: true
-});
+await pause(600);
+if (!(await win.evaluate(() => !!document.activeElement?.closest('.color-pop .ss-contrast-fix'))))
+  throw new Error('Show the fix did not move focus to the fix in the picker');
+await shot('show-the-fix', `${POP} .ss-contrast-fix button`, { pop: true, keepFocus: true });
+await openFold();
+await shot('text-detail', `${POP} .ss-pick-fold .ss-pair.fail`, { pop: true, keepFocus: true });
+await closePick();
 
 // ---- 3. A ground that cannot be measured: the list with a pair that can't be checked ----
 await mustApply(
   [{ type: 'token.set', tokenId: 'color.surface', value: 'color-mix(in srgb, currentColor 6%, white)' }],
   'Design capture: unmeasurable surface'
 );
-await shot('unknown-detail', `${row('color.text')} .ss-detail:not([hidden]) .ss-pair.unknown`, { at: row('color.text'), offset: 110 });
-// A colour whose only trouble is a pair that cannot be measured: its collapsed row says so, quietly.
+await openPick('color.text');
+await openFold();
+await shot('unknown-detail', `${POP} .ss-pick-fold .ss-pair.unknown`, { pop: true, keepFocus: true });
+await closePick();
 // Basics, with links on that ground unmeasurable: the brand block says so beside three readable previews.
+await showStylesSection(win, 'tok-basics');
 await shot('unknown-brand', `${PANEL} .ss-contrast .ss-flag.unknown`, { at: `${PANEL} .ss-contrast`, offset: 230, themes: ['light'] });
-await shot('unknown-row', `${row('color.muted')} .ss-flag.unknown`, { at: row('color.muted'), offset: 130, themes: ['light'] });
 await reset(['color.text', 'color.surface']);
 await pause(600);
 
-// ---- 4. A readable colour's details: every pair passes ----
-await win.locator(`${row('color.muted')} .ss-disclose`).click();
-await pause(300);
-await shot('pass-detail', `${row('color.muted')} .ss-detail:not([hidden]) .ss-pair.pass`, { at: row('color.muted'), offset: 110 });
-await win.locator(`${row('color.muted')} .ss-disclose`).click();
+// ---- 4. A readable colour's details: every pair passes, and the list says nothing ----
+await openPick('color.muted');
+await openFold();
+await shot('pass-detail', `${POP} .ss-pick-fold .ss-pair.pass`, { pop: true, keepFocus: true });
+await closePick();
+if (await win.locator(`${PANEL} .ss-color-warn`).count()) throw new Error('a readable palette shows a warning in the list');
 
 // ---- 5. The narrowest dock, with the brand failing ----
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], 'Design capture: low contrast brand');
@@ -179,8 +214,13 @@ if (box) {
   await win.mouse.up();
   await pause(500);
 }
+await showStylesSection(win, 'tok-basics');
 await shot('narrow-brand-block', `${PANEL} .ss-contrast .ss-pair.fail`, { at: `${PANEL} .ss-contrast`, offset: 230, themes: ['light'] });
-await shot('narrow-brand-row', `${row('color.brand')} .ss-flag`, { at: row('color.brand'), offset: 130, themes: ['light'] });
+await showStylesSection(win, 'tok-color');
+await shot('narrow-rows', `${row('color.brand')} .ss-color-warn`, { at: row('color.brand'), offset: 130, themes: ['light'] });
+await openPick('color.brand');
+await shot('narrow-brand-pick', `${POP} .ss-contrast-fix`, { pop: true, keepFocus: true, themes: ['light'] });
+await closePick();
 
 await reset(['color.brand', 'color.text', 'color.surface']);
 await app.close();

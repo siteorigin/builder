@@ -28,10 +28,16 @@ let ContrastFlags: FunctionComponent<FlagProps>;
 let summaryLead: (failing: Array<{ pair: ContrastPair }>) => string;
 let BrandContrast: FunctionComponent<{ model: Model; onUse: () => void; onJump?: () => void }>;
 let ContrastDetail: FunctionComponent<{ model: Model; tokenId: string }>;
+let ContrastFix: FunctionComponent<{ model: Model; tokenId: string; onUse: () => void; onJump?: () => void }>;
+let contrastOwners: (model: Model) => Map<string, Array<{ pair: ContrastPair }>>;
 
 beforeAll(async () => {
-  ({ buildContrastModel, ContrastFlags, BrandContrast, ContrastDetail, summaryLead } = (await import(/* @vite-ignore */ NOTES_PATH)) as {
+  ({ buildContrastModel, ContrastFlags, BrandContrast, ContrastDetail, ContrastFix, contrastOwners, summaryLead } = (await import(
+    /* @vite-ignore */ NOTES_PATH
+  )) as {
     ContrastDetail: typeof ContrastDetail;
+    ContrastFix: typeof ContrastFix;
+    contrastOwners: typeof contrastOwners;
     summaryLead: typeof summaryLead;
     buildContrastModel: typeof buildContrastModel;
     ContrastFlags: typeof ContrastFlags;
@@ -231,5 +237,181 @@ describe('a colour’s row in Colors', () => {
     const detail = text(renderToStaticMarkup(createElement(ContrastDetail, { model: m, tokenId: 'color.background' })));
     expect(detail).toContain('Contrast where it is used');
     for (const said of [row, detail]) expect(said).not.toContain(own[0].use);
+  });
+});
+
+describe('a colour’s picker in Colors (#6742)', () => {
+  const fix = (m: Model, tokenId: string) =>
+    text(renderToStaticMarkup(createElement(ContrastFix, { model: m, tokenId, onUse: noop, onJump: noop })));
+
+  it('says a problem once, on the colour whose shade fixes it, never on the colours it touches', () => {
+    const m = model({ 'color.brand': '#f4d35e' });
+    const owners = contrastOwners(m);
+    // Brand's darker shade fixes the button text on it and the links in it: Brand owns them all.
+    expect([...owners.keys()]).toEqual(['color.brand']);
+    const t = fix(m, 'color.brand');
+    expect(t).toMatch(/hard to read/i);
+    expect(t).toContain('Darken Brand');
+    expect(t).toContain('#826a00');
+    // One plain sentence: the ratios are in the fold, under the fix.
+    expect(t).not.toMatch(/\d:1/);
+    expect(fix(m, 'color.on-brand')).toBe('');
+    expect(fix(m, 'color.background')).toBe('');
+  });
+
+  it('puts the text on several backgrounds under the text colour, in one sentence', () => {
+    const m = model({ 'color.text': '#8d8d8d', 'color.button-secondary': '#000000', 'color.button-secondary-edge': '#000000' });
+    expect([...contrastOwners(m).keys()]).toEqual(['color.text']);
+    const t = fix(m, 'color.text');
+    expect(t).toContain('Text is hard to read in 4 places.');
+    expect(t).toContain('Darken Primary text#6d6d6d');
+    expect(t).not.toMatch(/\d:1/);
+    expect(fix(m, 'color.surface-alt')).toBe('');
+  });
+
+  it('says nothing for a palette that reads everywhere', () => {
+    const m = model({});
+    expect(contrastOwners(m).size).toBe(0);
+    for (const id of ['color.brand', 'color.text', 'color.background']) expect(fix(m, id)).toBe('');
+  });
+
+  it('leaves a pair an element default makes to Elements', () => {
+    const foundation = getTheme('foundation');
+    const own = elementContrastPairs({ elementDefaults: { p: { color: { token: 'color.background' } } } }, foundation.tokens);
+    const m = buildContrastModel(foundation.tokens, [...(foundation.contrastPairs ?? []), ...own]);
+    expect(contrastOwners(m).size).toBe(0);
+  });
+
+  it('gives the text colour the pairs a secondary button takes from the text around it, so its shade is offered once', () => {
+    // Foundation's secondary button follows the surrounding text (currentColor): Primary text's shade fixes it too.
+    const m = model({ 'color.text': '#8d8d8d' });
+    const owners = contrastOwners(m);
+    // The button's hover pairs go with Primary text; only its edge, a faint mix of the text, is its own to change.
+    expect(owners.has('color.button-secondary')).toBe(false);
+    expect(owners.get('color.text')!.map((r) => r.pair.id)).toEqual(
+      expect.arrayContaining(['text-background', 'secondary-button-hover-background', 'secondary-button-hover-surface'])
+    );
+    expect(fix(m, 'color.text')).toContain('Darken Primary text');
+    expect(fix(m, 'color.button-secondary')).toBe('');
+  });
+
+  it('sends a colour linked to its own background to its link, not to the background it follows', () => {
+    const m = model({ 'color.error': { token: 'color.background' } as unknown as string });
+    const owners = contrastOwners(m);
+    // Every pair Errors fails is said on Errors, the link to break; none on the background it follows.
+    expect([...owners.keys()]).toEqual(['color.error']);
+    expect(owners.get('color.error')!.length).toBe(6);
+    const t = fix(m, 'color.error');
+    expect(t).toMatch(/It and Background come to the same color through a link/);
+    expect(t).toContain('Choose its own color in Link to');
+  });
+
+  it('only ever puts a problem on a colour Colors lists', () => {
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const stroke = { ...base, id: 'border.stroke', group: 'border', label: 'Stroke', value: '#eeeeee' } as TokenDef;
+    const pair: ContrastPair = {
+      id: 'stroke-page',
+      use: 'Strokes on the page',
+      fg: 'border.stroke',
+      bg: 'color.background',
+      state: 'rest',
+      group: 'stroke'
+    };
+    const m = buildContrastModel([...foundation.tokens, stroke], [pair]);
+    const owners = contrastOwners(m);
+    expect(owners.size).toBe(1);
+    expect(owners.has('border.stroke')).toBe(false);
+    expect([...owners.keys()][0]).toMatch(/^color\./);
+    // Its picker says what to do, not the problem alone.
+    expect(fix(m, [...owners.keys()][0])).toMatch(/Darken|Lighten|Move .* further from/);
+  });
+
+  it('sends a background that follows the text on it to its own link, naming the text', () => {
+    const m = model({ 'color.background': { token: 'color.text' } as unknown as string });
+    const owners = contrastOwners(m);
+    expect(owners.get('color.background')!.map((r) => r.pair.id)).toContain('text-background');
+    expect(owners.get('color.text')?.some((r) => r.pair.id === 'text-background') ?? false).toBe(false);
+    expect(fix(m, 'color.background')).toMatch(
+      /It and Primary text come to the same color through a link\. Choose its own color in Link to\./
+    );
+  });
+
+  it('never ties text to a tint that barely shows in its background', () => {
+    // The callout is 6% Brand over Cards: Brand following Primary text is no reason the text is hard to read there.
+    const m = model({ 'color.text': '#222222', 'color.surface': '#333333', 'color.brand': { token: 'color.text' } as unknown as string });
+    const callout = [...contrastOwners(m)].find(([, rs]) => rs.some((r) => r.pair.id === 'callout-text'));
+    expect(callout).toBeDefined();
+    expect(callout![0]).not.toBe('color.brand');
+    expect(fix(m, 'color.brand')).not.toMatch(/come to the same color/);
+  });
+
+  it('says nothing in Colors of a pair drawn with no colour it lists', () => {
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const stroke = { ...base, id: 'border.stroke', group: 'border', label: 'Stroke', value: '#f4f4f4' } as TokenDef;
+    const ground = { ...base, id: 'border.ground', group: 'border', label: 'Ground', value: '#ffffff' } as TokenDef;
+    const pair: ContrastPair = {
+      id: 'stroke-ground',
+      use: 'Strokes on the ground',
+      fg: 'border.stroke',
+      bg: 'border.ground',
+      state: 'rest',
+      group: 'stroke'
+    };
+    expect(contrastOwners(buildContrastModel([...foundation.tokens, stroke, ground], [pair])).size).toBe(0);
+  });
+
+  it('ties text to a background’s main colour when both its colours follow the text', () => {
+    // Brand and Cards both follow Primary text: the callout (6% Brand over Cards) parts from the text only by Cards.
+    const link = { token: 'color.text' } as unknown as string;
+    const m = model({ 'color.text': '#000000', 'color.brand': link, 'color.surface': link });
+    const callout = [...contrastOwners(m)].find(([, rs]) => rs.some((r) => r.pair.id === 'callout-text'));
+    expect(callout?.[0]).toBe('color.surface');
+  });
+
+  it('ties text to the smaller colour of its background when the main one is the text’s own', () => {
+    // A ground of 51% Ink and 49% Tint, with Tint following Ink: only Tint's own colour parts them.
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const ink = { ...base, id: 'color.ink', label: 'Ink', value: '#000000' } as TokenDef;
+    const tint = { ...base, id: 'color.tint', label: 'Tint', value: { token: 'color.ink' } } as unknown as TokenDef;
+    const pair: ContrastPair = {
+      id: 'ink-tint',
+      use: 'Ink on tint',
+      fg: 'color.ink',
+      bg: { mix: ['color.ink', 51, 'color.tint'] },
+      state: 'rest',
+      group: 'ink'
+    };
+    const m = buildContrastModel([...foundation.tokens, ink, tint], [pair]);
+    expect([...contrastOwners(m).keys()]).toEqual(['color.tint']);
+    expect(fix(m, 'color.tint')).toMatch(/It and Ink come to the same color through a link/);
+  });
+
+  it('still says what to do about a pair a text offer leaves failing', () => {
+    const foundation = getTheme('foundation');
+    const base = foundation.tokens.find((t) => t.id === 'color.muted')!;
+    const ink = { ...base, id: 'color.ink', label: 'Ink', value: '#777777' } as TokenDef;
+    const pairs: ContrastPair[] = [
+      { id: 'ink-page', use: 'Ink on the page', fg: 'color.ink', bg: 'color.background', state: 'rest', group: 'ink' },
+      {
+        id: 'ink-dark',
+        use: 'Ink in dark sections',
+        fg: 'color.ink',
+        bg: 'color.inverse',
+        state: 'rest',
+        group: 'ink-dark',
+        fixable: false,
+        min: 7
+      },
+      { id: 'grounds', use: 'Page text on dark', fg: 'color.background', bg: 'color.inverse', state: 'rest', group: 'grounds' }
+    ];
+    const m = buildContrastModel([...foundation.tokens, ink], pairs);
+    const owned = contrastOwners(m).get('color.ink') ?? [];
+    expect(owned.map((r) => r.pair.id).sort()).toEqual(['ink-dark', 'ink-page']);
+    const t = fix(m, 'color.ink');
+    // The dark-section pair no text offer fixes still gets its way: lighten Ink.
+    expect(t).toMatch(/lighter|lighten/i);
   });
 });

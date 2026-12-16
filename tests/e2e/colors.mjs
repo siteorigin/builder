@@ -164,16 +164,16 @@ await undo();
 await eventually(async () => assert.equal(await saved(), 'rgb(209, 65, 49)', 'the whole run is one undo step'));
 
 step('each format survives closing and reopening the project');
-const named = (name) => ({
-  text: section('Colors').locator(`input.ss-hex[aria-label="${name} color value"]`),
-  picker: section('Colors').locator(`button.color-pick[aria-label^="${name} color,"]`),
-  fill: section('Colors').locator(`button.color-pick[aria-label^="${name} color,"] .color-pick-fill`)
-});
-/** A row in Colors by its own name: a note on another row can mention a color by name, so matching text would pick that row too. */
+/** A colour in Colors: its row, which opens its picker (#6742), the value it shows and its swatch. */
+const named = (name) => {
+  const picker = section('Colors').locator(`button.color-pick-row[aria-label^="${name} color,"]`);
+  return { picker, value: picker.locator('.ss-color-value'), fill: picker.locator('.color-pick-fill') };
+};
+/** A row in Colors by its own name: another row's picker can mention a color by name, so matching text would pick that row too. */
 const colorRow = (name) =>
   section('Colors')
     .locator('[data-ss-row]')
-    .filter({ has: win.locator('.ss-name', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*$`) }) });
+    .filter({ has: win.locator('.ss-color-name', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*$`) }) });
 const reopenCases = [
   { name: 'Accent', value: '#d43', fill: 'rgb(221, 68, 51)' },
   { name: 'Cards and panels', value: '#d14131', fill: 'rgb(209, 65, 49)' },
@@ -181,8 +181,8 @@ const reopenCases = [
 ];
 await showTab('Colors');
 for (const c of reopenCases) {
-  await named(c.name).text.fill(c.value);
-  await named(c.name).text.press('Enter');
+  // Typed in the colour's picker, the one place it is changed in Colors.
+  await typeInPicker(c.value, named(c.name).picker);
   await eventually(async () =>
     assert.equal(
       await win.evaluate(
@@ -210,7 +210,7 @@ await eventually(async () =>
 assert.equal(await swatch(), 'rgb(209, 65, 49)', 'the reopened swatch shows the saved red');
 for (const c of reopenCases) {
   const row = named(c.name);
-  await eventually(async () => assert.equal(await row.text.inputValue(), c.value, `${c.name}: the saved text is still there`));
+  await eventually(async () => assert.equal(await row.value.innerText(), c.value, `${c.name}: the saved text is still there`));
   await eventually(async () =>
     assert.equal((await pickerState(row.picker)).text, c.value, `${c.name}: the reopened picker opens on the saved color, not black`)
   );
@@ -288,11 +288,29 @@ await eventually(
     ),
   20000
 );
-const onBrandRow = colorRow('Text on brand color');
-assert.equal(await onBrandRow.locator('.ss-flag').count(), 1, 'the Text on brand color row carries the flag too');
+// In Colors each problem is said once, on the colour to change, and the list holds no warning text (#6742). No shade
+// of a white brand fixes both, so the links are Brand's to fix and the button text is Text on brand color's.
 await showTab('Colors');
 await colorRow('Border').waitFor();
-assert.equal(await colorRow('Border').locator('.ss-flag').count(), 0, 'a color in no pair carries no flag');
+await eventually(async () =>
+  assert.equal(await colorRow('Brand').locator('.ss-color-warn').count(), 1, 'Brand carries a warning for the links in it')
+);
+assert.equal(
+  await colorRow('Text on brand color').locator('.ss-color-warn').count(),
+  1,
+  'Text on brand color carries one for the button text it can fix'
+);
+assert.equal(await colorRow('Border').locator('.ss-color-warn').count(), 0, 'a color in no pair carries no warning');
+assert.equal(await section('Colors').locator('.ss-flag').count(), 0, 'the list says what is wrong only in a picker');
+await openPicker(colorRow('Brand').locator('[data-color-pick]'));
+const brandSays = await pop.locator('.ss-pick-contrast').innerText();
+assert.match(brandSays, /links/i, "Brand's picker says its links are hard to read");
+assert.doesNotMatch(brandSays, /button text/i, 'and leaves the button text to the colour that fixes it');
+await closePicker();
+await openPicker(colorRow('Text on brand color').locator('[data-color-pick]'));
+assert.match(await pop.locator('.ss-pick-contrast').innerText(), /button text/i, 'the button text is said in its own picker');
+assert.equal(await pop.getByRole('button', { name: /Use dark text/ }).count(), 1, 'with the dark text that fixes it');
+await closePicker();
 await showTab('Basics');
 assert.match(
   await basics().innerText(),
@@ -323,13 +341,16 @@ assert.match(
 );
 assert.match(await basics().innerText(), /Brand \(strong\)/, 'with the other color to change for it named');
 await showTab('Colors');
+await openPicker(colorRow('Brand (strong)').locator('[data-color-pick]'));
+await pop.locator('.ss-pick-fold > summary').click();
 await eventually(async () =>
   assert.match(
-    await colorRow('Brand (strong)').innerText(),
-    /Hard to read in \d+ places\. Worst: .*button text on hover/i,
-    "the hover color's own row carries the hover flag"
+    await pop.locator('.ss-contrast-block').innerText(),
+    /Button text on hover[\s\S]*Needs 4\.5:1/i,
+    "the hover color's picker lists the hover pair, with its ratio, in its fold"
   )
 );
+await closePicker();
 await eventually(
   async () =>
     assert.deepEqual(
@@ -360,14 +381,17 @@ await paste('rgba(209, 65, 49, 0.5)');
 step('a color that follows another stays linked');
 await paste('rgba(209, 65, 49, 0.5)');
 await showTab('Colors');
-await colorRow('Brand (strong)').locator('.ss-disclose').click();
-await colorRow('Brand (strong)').getByRole('combobox').selectOption('color.brand');
+// Linked from its picker, where Colors keeps everything about a colour (#6742).
+await openPicker(colorRow('Brand (strong)').locator('[data-color-pick]'));
+await pop.getByRole('combobox', { name: 'Link to' }).selectOption('color.brand');
+await eventually(async () => assert.match(await pop.innerText(), /Same as Brand/, 'the open picker turns to the link'));
+await closePicker();
 const linked = colorRow('Brand (strong)');
 await eventually(async () =>
   assert.match(await linked.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'a linked color is drawn as linked')
 );
 await eventually(async () =>
-  assert.match(await linked.locator('.color-pick').getAttribute('aria-label'), /same as Brand/, 'and its swatch says what it follows')
+  assert.match(await linked.locator('[data-color-pick]').getAttribute('aria-label'), /same as Brand/, 'and its row says what it follows')
 );
 await eventually(async () =>
   assert.equal(
@@ -376,7 +400,7 @@ await eventually(async () =>
     'it shows the color it follows, opacity included'
   )
 );
-await openPicker(linked.locator('.color-pick'));
+await openPicker(linked.locator('[data-color-pick]'));
 assert.match(await pop.innerText(), /Same as Brand/, 'its picker says what it follows, with no controls of its own');
 assert.equal(await pop.locator('.color-pop-area').count(), 0, 'nothing to drag');
 await closePicker();

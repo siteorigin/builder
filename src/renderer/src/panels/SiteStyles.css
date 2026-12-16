@@ -1110,32 +1110,101 @@
   .ss-token.set .ss-token-text > .ss-name {
     font-weight: 500;
   }
-  /* Colours: one row per role. details (linking, contrast, where it is used), swatch (the picker), name and what it colours, then value. */
+  /* Colors: one line a colour in a card, as Text's and Yours' lists are. The row is its picker's trigger: swatch, name, a
+     warning on the colour that owns a contrast fix, and the value, quiet. Its reset sits beside it, a button of its own. */
+  .ss-color-list {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .ss-color-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-inline-end: 6px;
+  }
+  .ss-color-row + .ss-color-row {
+    border-top: 1px solid var(--border);
+  }
+  .ss-color-row:has(> .color-pick-row:hover) {
+    background: var(--hover);
+  }
+  /* Its picker open: the whole row tinted, its reset included, as one thing. */
+  .ss-color-row:has(> .color-pick-row.open) {
+    background: var(--accent-soft);
+  }
+  .ss-color-row > .color-pick-row.open {
+    background: none;
+  }
+  .ss-color-row > .color-pick-row {
+    flex: 1;
+    min-width: 0;
+  }
+  .ss-color-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-color-row.set .ss-color-name {
+    font-weight: 500;
+  }
+  .ss-color-warn {
+    display: grid;
+    flex: none;
+    color: var(--red);
+  }
+  .ss-color-warn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .ss-color-value {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* In a colour's picker in Colors: linking, then the fold with its contrast and where it is used, ruled off below the colour. */
+  .ss-pick-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-pick-fold-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 8px;
+  }
+  .color-pop > .ss-pick-contrast {
+    margin: 0;
+  }
+  /* Where a colour is changed beside other styles (Brand in Basics): a large swatch, the name, the value field. */
   .ss-color {
     display: grid;
-    grid-template-columns: 24px 28px minmax(0, 1fr) 76px;
+    grid-template-columns: 44px minmax(0, 1fr) 76px;
     align-items: center;
-    column-gap: 9px;
+    column-gap: 10px;
     row-gap: 4px;
     min-height: 44px;
     padding: 5px 0;
-    margin-inline-start: -6px;
-  }
-  .ss-color.compact {
-    grid-template-columns: 44px minmax(0, 1fr) 76px;
-    column-gap: 10px;
-    margin-inline-start: 0;
   }
   .ss-color.compact .color-pick {
     width: 44px;
     height: 44px;
   }
   .ss-color > .ss-color-extra {
-    grid-column: 3 / -1;
-    min-width: 0;
-  }
-  .ss-color.compact > .ss-color-extra {
     grid-column: 2 / -1;
+    min-width: 0;
   }
   .ss-flags-slot:empty {
     display: none;
@@ -1154,37 +1223,9 @@
     color: var(--text-2);
     outline-offset: 1px;
   }
-  .ss-detail[hidden],
   .ss-text-body[hidden],
   .ss-review[hidden] {
     display: none;
-  }
-  .ss-disclose {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: none;
-    color: var(--text-3);
-  }
-  /* :has() can't nest, so Reset is left out of the name's hover from outside. */
-  .ss-disclose:hover,
-  .ss-color:not(.compact):has(> .ss-color-text:hover):not(:has(.reset-dot:hover)) > .ss-disclose {
-    background: var(--hover);
-    color: var(--text);
-  }
-  .ss-detail {
-    grid-column: 2 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 4px 0 4px;
-    padding: 10px 12px;
-    border-radius: var(--r-md);
-    background: var(--panel-2);
   }
   .ss-detail-label {
     font-size: 12px;

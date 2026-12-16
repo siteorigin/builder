@@ -5,7 +5,7 @@ import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/c
 import { isFailing } from '@shared/contrast';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
-import { shadeOwner, type ContrastModel } from './ContrastNotes';
+import { contrastOwners, summaryLead, type ContrastModel } from './ContrastNotes';
 
 type DualMode = Exclude<ColorSchemeMode, 'single'>;
 
@@ -18,14 +18,15 @@ const MODE_HINTS: Record<ColorSchemeMode, string> = {
 
 /** How a palette's contrast reads in a line: what is hard to read, and what cannot be checked. */
 function verdict(model: ContrastModel): { icon: 'pass' | 'fail' | 'unknown'; text: string } {
-  const failing = model.results.filter(isFailing).length;
+  const failed = model.results.filter(isFailing);
+  const failing = failed.length;
   const unknown = model.results.filter((r) => r.status === 'unknown').length;
   // Both counts when both apply, so a pair that can't be checked is not found only after the others are fixed.
   // Counted in places, as the rows below count them.
   if (failing)
     return {
       icon: 'fail',
-      text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unknown ? `; ${unknown} can’t be checked` : ''}`
+      text: `${summaryLead(failed)} in ${failing} ${failing === 1 ? 'place' : 'places'}${unknown ? `; ${unknown} can’t be checked` : ''}`
     };
   if (unknown) return { icon: 'unknown', text: `${unknown} ${unknown === 1 ? 'pair' : 'pairs'} can’t be checked` };
   return model.results.length ? { icon: 'pass', text: 'Readable' } : { icon: 'unknown', text: 'Nothing to check' };
@@ -44,12 +45,14 @@ function Verdict({
   model: ContrastModel;
   name: string;
   onShow?: () => void;
-  onJump?: (tokenId: string, fix?: boolean) => void;
+  onJump?: (tokenId: string, fix?: boolean, pairId?: string) => void;
 }) {
   const v = verdict(model);
-  const first = model.results.find(isFailing);
-  // To the row with the fix when one colour's shade makes it readable (Brand, not the text on it), else the text colour's.
-  const owner = first ? shadeOwner(model, first) : null;
+  // To the colour whose picker has the fix for the first pair that fails (Brand, not the text on it). A pair only an
+  // element default makes is fixed in Elements: with nothing else failing, the way on is to that element's colour.
+  const [owned] = contrastOwners(model).keys();
+  const first = owned ? undefined : model.results.find(isFailing);
+  const owner = owned ?? null;
   const Icon = v.icon === 'pass' ? CircleCheck : v.icon === 'fail' ? TriangleAlert : CircleHelp;
   return (
     <li className={`ss-verdict ${v.icon}`}>
@@ -66,12 +69,19 @@ function Verdict({
           </>
         ) : (
           onJump &&
-          first && (
+          (owner || first) && (
             <>
               {'. '}
-              <button type="button" className="link-btn" onClick={() => onJump(owner ?? first.pair.fg, !!owner)}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => (owner ? onJump(owner, true) : onJump(first!.pair.fg, false, first!.pair.id))}
+              >
                 {owner ? 'Show the fix' : 'Show the first'}
-                <span className="sr-only"> {owner ? 'for the first pair' : 'pair'} that is hard to read</span>
+                <span className="sr-only">
+                  {' '}
+                  {owner ? 'for the first pair' : 'pair'} that is {summaryLead(model.results.filter(isFailing)).toLowerCase()}
+                </span>
               </button>
             </>
           )
@@ -103,8 +113,8 @@ export function ColorSchemeControls({
   contrast: ContrastModel;
   otherContrast: ContrastModel | null;
   /** Open a colour's row in Colors at its contrast details, and put focus there. */
-  /** To a colour's row; with `fix`, to the fix offered there rather than its details. */
-  onJump: (tokenId: string, fix?: boolean) => void;
+  /** To a colour's row; with `fix`, to the fix offered there rather than its details; with an element's pair, to it. */
+  onJump: (tokenId: string, fix?: boolean, pairId?: string) => void;
 }) {
   const uid = useId();
   const mode = colorSchemeMode(state.tokens);
