@@ -147,6 +147,7 @@ import { slotIdent, detachedClasses } from '@shared/component-names';
 import { PLACED_LINK_CLASS } from '@shared/element-defaults';
 import { FOOTER_NEWSLETTER_SLOT, declaresFooterNewsletter } from '@shared/footer-newsletter';
 import { orderlessJson } from '@shared/orderless-json';
+import { mediaCueMarkup } from './media-cue';
 
 /** The appearances the runtime's link draws as something other than a text link (runtime Link.svelte). */
 const NOT_TEXT_LINKS: ReadonlySet<string> = new Set(['primary', 'secondary', 'text', 'light', 'plain']);
@@ -3279,8 +3280,18 @@ function emptyImageListMarker(ctx: EmitCtx, node: GraphNode & { kind: 'element' 
 /** The placeholder for an empty list of images from Assets (see emptyImageListMarker and withEmptyListCue). */
 function imageListPlaceholder(listProp: string, schema: PropSchema): string {
   // A definition saved by hand may have lost its label.
-  const label = ((typeof schema.label === 'string' && schema.label.trim()) || 'Images').toLowerCase();
-  return `<div class="so-list-empty" data-so-editor-only="" data-so-list-empty={${js(listProp)}}><strong>{${js(`No ${label} yet`)}}</strong><span>{${js('Choose images from Assets in the inspector. Visitors won’t see this box.')}}</span></div>`;
+  const label = (typeof schema.label === 'string' && schema.label.trim()) || 'Images';
+  return mediaCueMarkup(
+    {
+      kind: /slide/i.test(label) ? 'slides' : 'images',
+      label,
+      text: 'Choose the pictures to show from Assets.',
+      action: 'Choose images',
+      prop: listProp
+    },
+    null,
+    `class="so-list-empty" data-so-editor-only="" data-so-list-empty={${js(listProp)}}`
+  );
 }
 
 /**

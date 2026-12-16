@@ -103,6 +103,18 @@ export function installEditMode() {
         send('openShopifySettings', {});
         return;
       }
+      // An empty media section's own button (#6771: a Video, Map, Embed or a list of images with nothing chosen yet), in
+      // the editor-only placeholder where its content will show: it selects the section and opens the field that fills it.
+      const mediaAction = e.target.closest && e.target.closest('[data-so-media-action]');
+      if (mediaAction && bridge.mode === 'edit') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (bridge.editing) commitEdit();
+        const prop = String(mediaAction.getAttribute('data-so-media-action') || '').slice(0, 100);
+        const control = mediaAction.getAttribute('data-so-media-control') === 'replace' ? 'replace' : 'open';
+        send('mediaAction', { chain: chainFrom(eventTarget(e), true), prop, control });
+        return;
+      }
       // Its way to what visitors see without a store (#6474): the editor shows the shop that way, and selects nothing.
       const shopView = e.target.closest && e.target.closest('[data-so-shop-view]');
       if (shopView) {
@@ -217,8 +229,9 @@ export function installEditMode() {
       e.stopPropagation();
       // In Comment pin mode each click has dropped its pin: nothing is edited (#4547).
       if (bridge.comment) return;
-      // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
-      if (e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
+      // The shop section's way to its store, and an empty media section's button, have no text to edit: each of their
+      // clicks has answered.
+      if (e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]')) return;
       // The embedded frame under the pointer, as a click picks it: its chain, and no text of what is behind it.
       const target = eventTarget(e);
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY) };
@@ -320,9 +333,10 @@ export function installEditMode() {
           e.stopPropagation();
           return;
         }
-        // A tap on a shop section's way to its store is let through to the click it makes (#4224): a cancelled touch
-        // makes none.
-        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view]')) return;
+        // A tap on a shop section's way to its store (#4224), or on an empty media section's button (#6771), is let through
+        // to the click it makes: a cancelled touch makes none.
+        if (t === 'touchstart' && e.target.closest && e.target.closest('[data-so-shopify-settings], [data-so-shop-view], [data-so-media-action]'))
+          return;
         if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
       },
       { capture: true, passive: false }

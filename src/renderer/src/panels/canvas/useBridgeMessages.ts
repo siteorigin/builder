@@ -6,7 +6,7 @@ import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
 import { standInReport } from '../../lib/stand-ins';
 import { frameReady, scrollMotionJumpLeft, settleScrollMotionJump, visitorMovedOn } from '../../lib/scroll-motion-preview';
-import { clickTargetIn, clickedListItem } from '@shared/model';
+import { clickTargetIn, clickedListItem, treeFor } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import {
@@ -15,6 +15,7 @@ import {
   commitDraft,
   getOverlay,
   getState,
+  inspectorFocusRequest,
   markDraft,
   queryKey,
   setOverlay,
@@ -1510,6 +1511,32 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // Only while the canvas is the page in view.
           if (!s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s)) || !isShopView(p.view)) break;
           void switchShopView(p.view);
+          break;
+        }
+        case 'mediaAction': {
+          // An empty media section's own button on the canvas (#6771, the editor-only placeholder a Video, Map, Embed or a
+          // list of images shows until it has content): the section, selected, with the Inspector open on the field that
+          // fills it, opened as the button promised (a choice's list shown, Choose images pressed). Only while the canvas is the
+          // page in view, and only for a field the section has.
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) break;
+          const prop = typeof p.prop === 'string' ? p.prop.slice(0, 100) : '';
+          // An address that failed is selected to be typed over; otherwise the field's choice opens.
+          const control = p.control === 'replace' ? 'replace' : 'open';
+          const at = pick(chainOf(p.chain), false);
+          const opening = s.snapshot?.workspaceKey;
+          if (!at || !prop || !opening || at.instancePath.length || at.partId) break;
+          const node = treeFor(st, at.owner)?.nodes[at.nodeId];
+          const def = node?.kind === 'instance' ? st.components[node.definitionId] : undefined;
+          const schema = def?.properties[prop];
+          if (!schema) break;
+          pagePick();
+          selectOnPage(at);
+          setState({
+            mode: 'edit',
+            rightTab: 'inspect',
+            dockOpen: true,
+            inspectorFocus: inspectorFocusRequest({ opening, owner: at.owner, nodeId: at.nodeId, prop, control, label: schema.label ?? prop })
+          });
           break;
         }
         case 'openShopifySettings': {

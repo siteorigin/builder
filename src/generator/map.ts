@@ -1,3 +1,4 @@
+import { mediaCueMarkup } from './media-cue';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 
 /**
@@ -157,13 +158,31 @@ export function mapFrameSvelte(instrument = false): string {
     ? `
 {:else}
 	<div class={['so-map', 'so-map--empty', className]} data-so-editor-only="">
-		<p class="so-map__message">
-			{hasSettings
-				? 'This map’s settings don’t name a place it can show, so visitors won’t see a map here. Check the address and coordinates in the inspector.'
+${mediaCueMarkup(
+  {
+    kind: 'map',
+    label: 'Map',
+    text: {
+      expr: `hasSettings
+				? fixField === 'address'
+					? 'These settings don’t name a place the map can show.'
+					: noCoordinates
+						? 'OpenStreetMap needs coordinates to show this place. Paste a link to it, or its latitude and longitude.'
+						: fixMissing
+							? 'Add the ' + fixField + ' to complete this place, or paste a link to it.'
+							: 'This ' + fixField + ' isn’t one the map can use. Paste a link to the place, or its latitude and longitude.'
 				: provider === 'google'
-					? 'No place yet. Type the address, or paste a link to the place, in the inspector. Visitors won’t see this box.'
-					: 'No place yet. Paste a link to the place, or its latitude and longitude, in the inspector. Visitors won’t see this box.'}
-		</p>
+					? 'Type the address of the place, or paste a link to it from Google Maps.'
+					: 'Paste a link to the place from Google Maps or OpenStreetMap, or its latitude and longitude.'`
+    },
+    action: {
+      expr: "!hasSettings ? 'Add the place' : noCoordinates ? 'Add coordinates' : fixField === 'address' ? 'Fix the place' : (fixMissing ? 'Add the ' : 'Fix the ') + fixField"
+    },
+    prop: { expr: "fixField" },
+    problem: 'hasSettings'
+  },
+  2
+)}
 	</div>`
     : '';
   return `<script>
@@ -185,7 +204,25 @@ export function mapFrameSvelte(instrument = false): string {
 	const directions = $derived(place ? mapDirectionsUrl(place) : '');
 	// The map's name for screen readers and the frame's title: the author's, else the place's.
 	const name = $derived((typeof title === 'string' ? title.replace(/[\\s\\u200b-\\u200d\\u2060\\ufeff]+/g, ' ').trim() : '') || fill(text().mapOf, { place: place ? place.address || place.lat + ', ' + place.lon : '' }));${
-    instrument ? `\n\tconst hasSettings = $derived([address, latitude, longitude].some((v) => String(v ?? '').trim()));` : ''
+    instrument
+      ? `\n\tconst hasSettings = $derived([address, latitude, longitude].some((v) => String(v ?? '').trim()));` +
+        // Where the editor's placeholder sends the author, by readMap's own rules: a coordinate it can't use or that is
+        // missing (OpenStreetMap finds no place from an address alone), else the address.
+        `\n\tconst given = (v) => String(v ?? '').trim() !== '';` +
+        `\n\tconst usable = (lat, lon) => readMap({ provider: 'google', address: 'x', latitude: lat, longitude: lon }) !== null;` +
+        `\n\tconst noCoordinates = $derived(provider !== 'google' && !given(latitude) && !given(longitude));` +
+        `\n\tconst fixField = $derived(` +
+        `\n\t\tgiven(latitude) && !usable(latitude, '0')` +
+        `\n\t\t\t? 'latitude'` +
+        `\n\t\t\t: given(longitude) && !usable('0', longitude)` +
+        `\n\t\t\t\t? 'longitude'` +
+        `\n\t\t\t\t: given(latitude) !== given(longitude)` +
+        `\n\t\t\t\t\t? given(latitude) ? 'longitude' : 'latitude'` +
+        `\n\t\t\t\t\t: hasSettings && noCoordinates ? 'latitude' : 'address'` +
+        `\n\t);` +
+        // A coordinate left out, rather than one given that the map can't use.
+        `\n\tconst fixMissing = $derived(fixField !== 'address' && !given(fixField === 'latitude' ? latitude : longitude));`
+      : ''
   }
 	/** The map address the visitor chose to show: another place shows its own button again. */
 	let shown = $state('');
@@ -333,20 +370,17 @@ export function mapFrameSvelte(instrument = false): string {
 	}${
     instrument
       ? `
+	/* The editor's placeholder (generator/media-cue.ts), in the map's own shape, drawn by the bridge. */
 	.so-map--empty {
 		display: grid;
-		min-height: 200px;
-		border-radius: var(--so-radius-lg, 0);
-		background: #f4f4f5;
-		color: #3f3f46;
-		border: 2px dashed #d97706;
+		grid-template-columns: minmax(0, 1fr);
 	}
-	.so-map__message {
-		place-self: center;
-		padding: 1.5rem;
-		max-width: calc(46ch + 3rem);
-		overflow-wrap: anywhere;
-		text-align: center;
+	.so-map--empty::before {
+		content: '';
+		grid-area: 1 / 1;
+		width: 100%;
+		aspect-ratio: 16 / 10;
+		min-height: 220px;
 	}`
       : ''
   }
