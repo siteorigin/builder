@@ -295,8 +295,14 @@ describe('Get started', () => {
     };
     expect(firstStepsDone(dual, older).style).toBe(true);
     expect(firstStepsDone(dual, older, false, madeDarkPalette(dual)).style).toBe(false);
-    // Made now from a light colour the author changed is still that change.
-    const recolored = applyOperations(dual, [{ type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' }]).state;
+    // Made by the starter's release and kept through an update to one that makes others, it is still made.
+    const newer = Object.fromEntries(Object.keys(record.start.madeDark).map((id) => [id, '#202020']));
+    expect(firstStepsDone(dual, record, false, newer).style).toBe(false);
+    // Made afresh from a light colour the author changed is still that change.
+    const recolored = applyOperations(dual, [
+      { type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' },
+      { type: 'token.setColorScheme', mode: 'system', regenerate: true }
+    ]).state;
     expect(firstStepsDone(recolored, older, false, madeDarkPalette(recolored)).style).toBe(true);
   });
 
@@ -405,7 +411,7 @@ describe('Get started', () => {
     expect(readFirstSteps({ start: { themeId: 1 } })).toBeNull();
     // Without the dark palette Studio would make, made dark colours can't be told from chosen ones.
     expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: undefined } })).toBeNull();
-    expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: [] } })).toBeNull();
+    expect(readFirstSteps({ ...record, start: { ...record.start, madeDark: ['#101010'] } })).toBeNull();
     expect(readFirstSteps('hidden')).toBeNull();
   });
 });

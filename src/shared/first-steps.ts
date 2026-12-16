@@ -90,15 +90,16 @@ function shownHeading(state: ProjectState, n: GraphNode | undefined): unknown {
 /**
  * What the colour of the site is made of, with tokens document `tokens`: the theme colours' own light values, and the
  * dark colours someone chose (the author, or a variation, shown or waiting for the dark palette). A dark colour as
- * Studio makes it from the starter's light colours (`madeDark`), when visitors are first given a dark palette, is no
- * colour chosen, and nor is which palettes visitors see (#6758). A colour of an imported component's is its own.
+ * Studio makes it from the starter's light colours (any of `madeDark`, one per theme release), when visitors are first
+ * given a dark palette, is no colour chosen, and nor is which palettes visitors see (#6758). A colour of an imported
+ * component's is its own.
  */
-function colorsOf(tokens: TokensDoc, ids: string[], madeDark: Record<string, DarkColorValue>): string {
+function colorsOf(tokens: TokensDoc, ids: string[], ...madeDark: Record<string, DarkColorValue>[]): string {
   const own = Object.fromEntries(ids.filter((id) => Object.hasOwn(tokens.overrides, id)).map((id) => [id, tokens.overrides[id]]));
   const kept = tokens.darkOverrides && typeof tokens.darkOverrides === 'object' ? tokens.darkOverrides : {};
   // Staged dark colours were never made: on the theme's colours, only a variation stages them.
   const made = (id: string) =>
-    !tokens.darkPending && Object.hasOwn(madeDark, id) && JSON.stringify(madeDark[id]) === JSON.stringify(kept[id]);
+    !tokens.darkPending && madeDark.some((m) => Object.hasOwn(m, id) && JSON.stringify(m[id]) === JSON.stringify(kept[id]));
   const dark = Object.fromEntries(ids.filter((id) => Object.hasOwn(kept, id) && !made(id)).map((id) => [id, kept[id]]));
   return JSON.stringify({ own, dark });
 }
@@ -145,13 +146,13 @@ export function headingTarget(state: ProjectState): Heading | undefined {
  * Which steps the project has done. `visitors` is whether every place showing the goal's form can send
  * (pipeline/visitor-action), which only the website's forms can say. `madeDark` is the dark palette Studio would make
  * from the site's light colours now (engine madeDarkPalette), from the theme release it has: a newer release than the
- * starter's may make another. Without it, the one the starter's would have made.
+ * starter's may make another. A dark palette made by either release is a made one.
  */
 export function firstStepsDone(
   state: ProjectState,
   record: FirstStepsRecord,
   visitors = false,
-  madeDark: Record<string, DarkColorValue> = record.start.madeDark
+  madeDark?: Record<string, DarkColorValue>
 ): Record<FirstStepId, boolean> {
   const { start } = record;
   // Written: the home page's main heading has words, and they are none the starter wrote as a heading or a post's title.
@@ -160,7 +161,9 @@ export function firstStepsDone(
   const known = new Set(start.pages);
   return {
     heading,
-    style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds, madeDark) !== start.colors,
+    style:
+      state.site.themeId !== start.themeId ||
+      colorsOf(state.tokens, start.colorIds, start.madeDark, ...(madeDark ? [madeDark] : [])) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
     visitors,
     preview: !!record.previewed,

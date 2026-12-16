@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { madeDarkPalette } from '@engine/apply-site';
+import { siteTheme } from '@catalogue/index';
 import type { DarkColorValue, ProjectState } from '@shared/types';
 
 /**
@@ -10,15 +11,23 @@ import type { DarkColorValue, ProjectState } from '@shared/types';
  */
 export function useMadeDark(state: ProjectState | undefined): Record<string, DarkColorValue> | undefined {
   const tokens = state?.tokens;
-  const site = state?.site;
+  const dark = !!tokens?.darkOverrides && typeof tokens.darkOverrides === 'object';
+  // The release the palette is made with: an update or a catalogue reload changes it without touching the tokens.
+  const theme = (() => {
+    try {
+      return state && dark ? siteTheme(state) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   return useMemo(() => {
-    if (!state || !tokens?.darkOverrides || typeof tokens.darkOverrides !== 'object') return undefined;
+    if (!state || !theme) return undefined;
     try {
       return madeDarkPalette(state);
     } catch {
       return undefined;
     }
-    // Only the tokens and the site's theme decide the palette, not every change to the pages.
+    // Only the tokens and the theme release decide the palette, not every change to the pages.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tokens, site]);
+  }, [tokens, theme]);
 }
