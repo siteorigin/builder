@@ -26,9 +26,9 @@ function message(over: Partial<BridgeMessage> = {}): BridgeMessage {
 function event(data: unknown, from: { source?: unknown; origin?: string } = {}) {
   return { data, source: 'source' in from ? from.source : frameWindow, origin: from.origin ?? ORIGIN };
 }
-// A click on a shop section's way to its store (#4224) is about the page as it showed: one from a page or revision the
-// editor has moved past (a store since connected) opens nothing.
-const VIEW_TYPES = ['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult', 'openShopifySettings'];
+// A click on a shop section's way to its store (#4224), or on an empty media section's button (#6771), is about the page
+// as it showed: one from a page or revision the editor has moved past (a store since connected) opens nothing.
+const VIEW_TYPES = ['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult', 'openShopifySettings', 'mediaAction'];
 const EDIT_TYPES = ['textCommit', 'textCancel', 'linkDropped', 'checkLink'];
 const accept = (data: unknown, from: { source?: unknown; origin?: string } = {}, v: FrameView | null | undefined = view) =>
   acceptMessage(event(data, from), frame, ORIGIN, SESSION, v);

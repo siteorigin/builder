@@ -334,8 +334,9 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
       await expect.poll(() => site.evaluate<number>(`document.querySelectorAll('[data-so-list-empty]').length`)).toBe(2);
       const lists = await site.evaluate<List[]>(LISTS);
       expect(lists.map((l) => l.list)).toEqual(['images', 'slides']);
-      expect(lists[0].text).toContain('No images yet');
-      expect(lists[1].text).toContain('No slides yet');
+      expect(lists[0].text).toContain('Images');
+      expect(lists[0].text).toContain('Choose images');
+      expect(lists[1].text).toContain('Slides');
       // A dashed box tall enough to see, across the section's column, that says visitors never see it.
       for (const l of lists) {
         expect(l.height, JSON.stringify(l)).toBeGreaterThanOrEqual(160);
