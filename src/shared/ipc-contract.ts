@@ -1101,6 +1101,7 @@ export const IPC = {
   'ai:tryVariations': ch('ai.tryVariations', str, chatContext, oneOf(2, 3), opt(str), opt(recipient)),
   'ai:branchDirections': ch('ai.branchDirections', str, str, str, strings, opt(recipient)),
   'ai:chooseTextFiles': ch('ai.chooseTextFiles'),
+  'ai:choosePageFolder': ch('ai.choosePageFolder'),
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.
   'ai:captureScreenshot': ch('ai.captureScreenshot', anything, str),
   'ai:screenshot': ch('ai.screenshot', anything, str),
@@ -1112,7 +1113,7 @@ export const IPC = {
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),
   'ai:steer': ch('ai.steer', str, str),
   'ai:undoTurn': ch('ai.undoTurn', str),
-  'ai:fixCode': ch('ai.fixCode', str, opt(str)),
+  'ai:fixCode': ch('ai.fixCode', str, opt(obj)),
   'ai:cancelFix': ch('ai.cancelFix'),
   'ai:describeImage': ch(
     'ai.describeImage',

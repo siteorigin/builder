@@ -93,7 +93,7 @@ export type ConsultFrontierArgs = z.infer<typeof CONSULT_FRONTIER_ARGS>;
 
 // Keep this workflow on the caller's tool. The adviser only receives the question and its attachments.
 const COMPONENT_DESIGN =
-  'At both budgets, for a new custom component whose design is open, use search_components and read_component with structure:true and the best matching placement first. Include siteorigin/tokens.json, siteorigin/pages/<pageId>.json and the relevant component.json from referenceFiles. Summarize catalogue-only patterns in the question. Ask for the initial responsive design. Build it, use inspect_component on desktop and phone, then refine it yourself.';
+  'At both budgets, for a new custom component whose design is open, use search_components and read_component with structure:true and the best matching placement first. Include siteorigin/tokens.json, siteorigin/pages/<pageId>.json and the relevant component.json from referenceFiles. Summarize catalog-only patterns in the question. Ask for the initial responsive design. Build it, use inspect_component on desktop and phone, then refine it yourself.';
 export const CONSULT_FRONTIER_BRIEF =
   'Ask one focused question about a complex decision and its trade-offs. Include the goal, constraints and relevant files. ' +
   SHORT_ADVICE +

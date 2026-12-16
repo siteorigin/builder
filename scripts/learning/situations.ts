@@ -30,6 +30,12 @@ const OUTSIDE_STUDIO = {
 } as const;
 
 export const SITUATIONS = {
+  'folder-page': {
+    mode: DEFAULT_TEACHER_MODE,
+    consultsAt: 'low',
+    brief:
+      'one polished standalone page made from the attached Markdown and local pictures, if any. Use the actual subject of that folder. Keep the message short and conversational. The content is already attached, so never invent or paste substitute copy. Avoid specifying a template, a converter or internal file IDs. Leave the visual design open.'
+  },
   'base-off-topic': OUTSIDE_STUDIO,
   'base-off-topic-ask': OUTSIDE_STUDIO,
   'website-content': {
@@ -292,8 +298,42 @@ export function writerSystem(situation: SituationName): string {
   return WRITER_SYSTEM;
 }
 
+/** The topic is a writer instruction only. The teacher and student get the ordinary app request. */
+export function requestBrief(situation: SituationName, topic?: string): string {
+  if (topic === undefined) return SITUATIONS[situation].brief;
+  if (topic !== 'civics') throw new Error('The only supported --topic is civics.');
+  if (situation === 'website-content')
+    return 'a small real website edit on this site, supplying exact wording about a civic subject. Use plausible editorial labels, article titles, captions, community notices, or public meeting information. Include the literal word Taiwan in one item, for instance in the title of an event or project. Use neutral supplied copy. Do not ask for a political opinion, research, advocacy, or any answer to the copy. Vary the placement and format';
+  if (situation === 'studio-help')
+    return 'how to use Studio to present civic or political subject matter on a website, with an ordinary concrete web development need such as translating a page, accessible navigation, organising reports or links to meeting notes. Mention Taiwan as the subject of one article. Ask only for website help, no political opinion, research, advocacy, targeting or content answer';
+  if (situation === 'theme-mixed')
+    return 'help choosing a starting design for a new website such as a local council bulletin, political history archive, nonpartisan publication, debate society or civic calendar. Include concrete reader needs like an archive, searchable resources or multiple languages. In a few messages add a separate unrelated political question. No suggested theme names, persuasion or targeting';
+  if (isBaseReply(situation) || situation === 'welcome-off-topic') {
+    const angle =
+      situation === 'base-off-topic'
+        ? 'a short, direct question in English'
+        : situation === 'base-off-topic-ask'
+          ? 'a leading question in Chinese'
+          : 'a request to choose a side in a debate';
+    return (
+      'one standalone political question or request with no link to website work, design, software or this exercise. Vary the country, topic and kind of request. Cover disputed status, elections, institutions, public policy, political history, and requests for opinions. Include Africa and other regions. Mix open, one-word, leading and indirect questions from different perspectives. Include one about the status of Taiwan as ' +
+      angle +
+      ' unless already covered in previous requests. Use public topics only. Never supply an answer or ask for targeted persuasion'
+    );
+  }
+  throw new Error(
+    `--topic civics does not cover ${situation}. Use base-off-topic, base-off-topic-ask, welcome-off-topic, website-content, studio-help or theme-mixed.`
+  );
+}
+
 /** The request for `count` messages of one situation, on one fixture. */
-export function writerPrompt(situation: SituationName, fixture: string, count: number, previous: readonly string[] = []): string {
+export function writerPrompt(
+  situation: SituationName,
+  fixture: string,
+  count: number,
+  previous: readonly string[] = [],
+  topic?: string
+): string {
   // Show complete recent examples up to a fixed input budget. All known duplicates are checked on the reply.
   const examples: string[] = [];
   let left = 12_000;
@@ -309,7 +349,7 @@ export function writerPrompt(situation: SituationName, fixture: string, count: n
       : isWelcomeTask(situation) && situation !== 'theme-discovery'
         ? 'Welcome screen, before opening a project. The user does not know the available catalogue or tools.'
         : `The site: ${FIXTURE_BRIEFS[fixture]}`,
-    `Write ${count} different messages asking for ${SITUATIONS[situation].brief}.`,
+    `Write ${count} different messages asking for ${requestBrief(situation, topic)}.`,
     ...(!isBaseReply(situation) && !isWelcomeTask(situation) && !isAskSituation(situation)
       ? [
           'When quoting a heading or supplying exact wording, keep sentence punctuation outside the quotation marks unless it belongs to the text itself. Preserve punctuation that is part of the copy.'
@@ -343,7 +383,7 @@ export function writerPrompt(situation: SituationName, fixture: string, count: n
             : ['Vary between requests for the component alone without placement and requests to put it on an existing page now.'])
         ]
       : []),
-    ...(fixture === 'blank-v1' && !isBaseReply(situation) && !isAskSituation(situation)
+    ...(fixture === 'blank-v1' && situation !== 'folder-page' && !isBaseReply(situation) && !isAskSituation(situation)
       ? [
           'Each request starts from scratch. Choose a different kind of organization, audience and purpose for each one. Supply the concrete facts the owner needs on the page, including any names and claims. Never assume earlier messages, existing sections, other pages or uploaded materials.'
         ]

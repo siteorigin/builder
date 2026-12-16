@@ -886,8 +886,11 @@ describe('paste style', () => {
     expect(planStylePaste(s, copy, section(s, 'content.media'), 'every').rows.find((r) => r.property === 'background')).toMatchObject({
       status: 'change'
     });
-    // A variable that was never a site style is the author's own: it pastes.
-    const own = style(s, hero, 'tablet', 'background', 'linear-gradient(var(--so-color-optional), #ffffff)');
+    // An author's own CSS variable still pastes. A bare project variable must be declared before use.
+    const gradient = 'linear-gradient(var(--so-color-optional), #ffffff)';
+    expect(() => style(s, hero, 'tablet', 'background', gradient)).toThrow(/--so-color-optional/);
+    const declared = applyOperations(s, [{ type: 'site.update', globalCss: ':root { --so-color-optional: #176b72; }' }]).state;
+    const own = style(declared, hero, 'tablet', 'background', gradient);
     expect(planStylePaste(own, captureStyle(own, hero)!, section(own, 'content.media'), 'tablet').operations).toHaveLength(1);
     // Its own use is cleared (the style can't be removed while CSS names it), then the style is removed.
     s = style(s, hero, 'base', 'background', null);

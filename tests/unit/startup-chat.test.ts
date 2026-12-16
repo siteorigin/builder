@@ -735,6 +735,24 @@ describe('a startup chat run', () => {
     expect(adapter.requests[6].tools.map((t) => t.name)).toContain('recommend_designs');
     expect(adapter.requests.at(-1)?.tools).toEqual([]);
   });
+  it('reserves the final tool-enabled turn for cards even when multiple calls remain', async () => {
+    const search: [string, unknown] = ['search_designs', { query: 'business' }];
+    const adapter = new FakeAdapter([
+      ...Array.from({ length: 4 }, () => calls('', search, search)),
+      calls('', search),
+      calls('', search),
+      calls('', ['recommend_designs', { designs: [BUSINESS], fewer: FEWER }]),
+      said('Here.')
+    ]);
+    const h = harness({ configured: adapter });
+    const answer = await h.ended(await started(h.chat, 'A business site'));
+    expect(answer).toMatchObject({ type: 'answer', message: { recommendations: [{ kitId: 'business' }] } });
+    expect(adapter.requests[5].tools.map((t) => t.name)).toContain('read_design');
+    expect(adapter.requests[6].tools.map((t) => t.name)).toEqual(['recommend_designs']);
+    expect(adapter.requests[6].system.slice(STARTUP_SYSTEM_PROMPT.length)).not.toContain('more call');
+    expect(adapter.requests[7].tools).toEqual([]);
+  });
+
   it('reserves a recommendation call as the tool budget runs low after parallel searches', async () => {
     const search = () =>
       calls('', ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}], ['search_designs', {}]);

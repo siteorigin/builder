@@ -1,7 +1,6 @@
 /** Welcome has no document, edit history or editor tool groups. Use the same open teacher, request
  * recorder and hosted profile, with the Welcome tool set and no access to the frontier adviser. */
 import { recordedStream, type ChatRecorder, type LearnSink } from '@agent/learning';
-import { LIMITS, RETRY_WAIT_CAP_MS, sleep } from '@agent/orchestrator-shared';
 import { teacherFor, teacherNote, teacherRefusal, teacherTools, withTeacherNote } from '@agent/teacher';
 import { teacherServerKey, type TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { AgentModelAdapter, CanonicalModelRequest, ToolDefinition, ModelEvent } from '@agent/types';
@@ -62,6 +61,8 @@ export function welcomeTeacher(
     async *turn(adapter, request, full, step, signal) {
       const refusal = teacherRefusal('siteorigin', request);
       if (refusal) throw new Error(refusal.message);
+      // Opening Welcome without starting a teacher run should leave the editor's run modules unloaded.
+      const { LIMITS, RETRY_WAIT_CAP_MS, sleep } = await import('@agent/orchestrator-shared');
       const student = { text: request.system, stable: request.stableSystem ?? 0, tools: request.tools };
       const tools = teacherTools(request.tools, full);
       const guide = recorder.teacherRunbook ? { mode: 'welcome' as const, tools } : undefined;

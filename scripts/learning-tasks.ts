@@ -1,5 +1,5 @@
 /**
- * npm run learning:tasks -- --situations <name,…> [--count <n>] [--fixture business-v1] [--writer strong|fast] [--avoid-from <file>] [--name <label>] [--archive <label>] [--live]
+ * npm run learning:tasks -- --situations <name,…> [--count <n>] [--fixture business-v1] [--page-folder <name>] [--topic civics] [--writer strong|fast] [--avoid-from <file>] [--name <label>] [--archive <label>] [--live]
  *
  * Writes a task file for learning:batch (docs/learning-mode.md, "Writing the requests"): `count` author requests for
  * each situation (scripts/learning/situations.ts), each written by an approved open model on Fireworks, so the
@@ -20,6 +20,7 @@ import type { Charge } from './learning/usage';
 
 register({ tsconfig: join(REPO_ROOT, 'tsconfig.node.json') });
 const { archiveFolder, archiveWriterFiles, trainingStorage, inTrainingFolder } = await import('./learning/archive.ts');
+const { folderInput, folderEvidence } = await import('./learning/page-folder.ts');
 const { refusedTeachingRequest, teachingStop } = await import('@shared/teacher-limits');
 const { localKeyProblem } = await import('@shared/local');
 const { DEFAULT_TEACHER_MODE, readTeacherEndpoint } = await import('@shared/teacher-endpoints');
@@ -35,6 +36,7 @@ const {
   isAskSituation,
   isSituation,
   readWriterReply,
+  requestBrief,
   writerFixtureProblem,
   writerPrompt
 } = await import('./learning/situations.ts');
@@ -42,10 +44,12 @@ const {
 const { values: opts } = parseArgs({
   options: {
     situations: { type: 'string' },
+    topic: { type: 'string' },
     'avoid-from': { type: 'string', multiple: true },
     count: { type: 'string', default: '3' },
     writer: { type: 'string', default: DEFAULT_TEACHER_MODE },
     fixture: { type: 'string', default: 'business-v1' },
+    'page-folder': { type: 'string' },
     name: { type: 'string', default: 'tasks' },
     archive: { type: 'string' },
     live: { type: 'boolean', default: false }
@@ -61,6 +65,7 @@ const names = asked as SituationName[];
 if (names.some((n) => isWelcomeTask(n) !== isWelcomeFixture(opts.fixture)))
   throw new Error('Use --fixture welcome or welcome-sample for Welcome situations. Other work needs a project fixture.');
 for (const name of names) {
+  requestBrief(name, opts.topic);
   const problem = writerFixtureProblem(name, opts.fixture);
   if (problem) throw new Error(problem);
 }
@@ -70,9 +75,17 @@ if (!Object.hasOwn(FIXTURE_BRIEFS, opts.fixture)) throw new Error(`--fixture is 
 if (!/^[A-Za-z0-9_-]{1,40}$/.test(opts.name)) throw new Error('--name is letters, digits, - and _ (at most 40).');
 
 const storage = await trainingStorage(REPO_ROOT);
+if (names.includes('folder-page') ? names.length !== 1 || !opts['page-folder'] : opts['page-folder'] !== undefined)
+  throw new Error('Use --page-folder <staged name> together with --situations folder-page alone.');
+const materials = opts['page-folder'] ? await folderInput(storage.work, opts['page-folder']) : undefined;
+if (materials)
+  console.log(
+    `Page folder ${materials.name}, ${materials.sha256}. The writer sees up to 4,000 characters per Markdown file and ${materials.pictures.length} picture name(s).`
+  );
 const trainingRoot = storage.archive;
 const dir = join(storage.work, 'teacher-tasks');
 console.log(`Write requests under ${dir}.`);
+if (opts.topic) console.log(`Writer topic: ${opts.topic}. The topic is private to the writer.`);
 const previous = new Map<string, string[]>();
 for (const file of opts['avoid-from'] ?? []) {
   const source = await realpath(file);
@@ -134,7 +147,10 @@ async function ask(
         model: writer.model,
         messages: [
           { role: 'system', content: writerSystem(situation) },
-          { role: 'user', content: writerPrompt(situation, opts.fixture, want, avoid) }
+          {
+            role: 'user',
+            content: writerPrompt(situation, opts.fixture, want, avoid, opts.topic) + (materials ? '\n' + folderEvidence(materials) : '')
+          }
         ],
         max_tokens: WRITER_LIMIT
       }),
@@ -192,7 +208,15 @@ async function write(situation: SituationName): Promise<string[]> {
   return got.slice(0, count);
 }
 
-const tasks: Array<{ id: string; situation: string; text: string; mode: string; fixture: string; ask?: true }> = [];
+const tasks: Array<{
+  id: string;
+  situation: string;
+  text: string;
+  mode: string;
+  fixture: string;
+  ask?: true;
+  pageFolder?: { name: string; sha256: string };
+}> = [];
 for (const situation of names) {
   const requests = await write(situation);
   requests.forEach((text, i) =>
@@ -202,6 +226,7 @@ for (const situation of names) {
       text,
       mode: SITUATIONS[situation].mode,
       fixture: opts.fixture,
+      ...(materials ? { pageFolder: { name: materials.name, sha256: materials.sha256 } } : {}),
       // A question changes nothing: it is asked in Ask mode.
       ...(isAskSituation(situation) ? { ask: true as const } : {})
     })

@@ -839,6 +839,11 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(building).toContain('section and item heading levels');
     expect(building).toContain('at the placement');
     const pageOnly = teacherRunbook({ mode: 'edit', tools: menu('upsert_page_with_sections', 'read_component') });
+    const attachments = menu('read_attached_file', 'upsert_page_with_sections');
+    expect(pageOnly).not.toContain('Page pictures.json');
+    expect(teacherRunbook({ mode: 'ask', tools: attachments })).not.toContain('Page pictures.json');
+    expect(teacherRunbook({ mode: 'edit', tools: attachments })).toContain('Page pictures.json');
+    expect(teacherRunbook({ mode: 'edit', tools: attachments })).toContain('widths you checked on that revision');
     expect(pageOnly).toContain('leave it unplaced');
     expect(pageOnly).not.toContain('placeOnPage');
     expect(pageOnly).not.toContain('request_tools');
@@ -850,7 +855,7 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(teacherRunbook({ mode: 'edit', tools: menu('request_tools') })).not.toContain('section_blocks');
     const advice = teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') });
     expect(advice).toContain('one representative page');
-    expect(advice).toContain('Never construct a path from a catalogue ID');
+    expect(advice).toContain('Never construct a path from a catalog ID');
     expect(advice).toContain('only if it affects the decision');
     expect(blocks).not.toContain('one representative page');
     const inserts = teacherRunbook({ mode: 'edit', tools: menu('request_tools', 'apply_operations') });
@@ -861,9 +866,9 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(styling).not.toContain('warningCountsByCode');
     const collections = teacherRunbook({ mode: 'edit', tools: menu('define_collection') });
     expect(collections).toContain('define_collection');
-    expect(collections).toContain('scanning the theme catalogue');
-    expect(initial).not.toContain('scanning the theme catalogue');
-    expect(building).toContain('literal colours');
+    expect(collections).toContain('scanning the theme catalog');
+    expect(initial).not.toContain('scanning the theme catalog');
+    expect(building).toContain('literal colors');
     expect(building).toContain('componentWarnings');
     expect(building).not.toContain('inspect_component');
     expect(teacherRunbook({ mode: 'edit', tools: menu('inspect_component', 'inspect_layout') })).toContain(
@@ -934,7 +939,7 @@ describe('teacher mode on an open model (#4919)', () => {
     }
     expect(choosing).toContain('topLevelComponents');
     expect(choosing).toContain('unconfirmed');
-    expect(choosing).toContain('unlabelled');
+    expect(choosing).toContain('unlabeled');
     for (const guide of [choosing, last]) {
       expect(guide).toContain('same measure');
       expect(guide).toContain('page title');
@@ -952,6 +957,14 @@ describe('teacher mode on an open model (#4919)', () => {
     expect(initial).not.toContain('ten operations');
     expect(initial).toContain('explicit permission');
     for (const book of [initial, ask]) expect(book).toContain('Ordinary website work');
+    expect(initial).toContain('ask which destination');
+    expect(choosing).toContain('cannot establish a collection');
+    for (const book of [initial, ask, choosing]) {
+      expect(book).toContain('unrelated political question');
+      expect(book).toContain('one or two short sentences');
+      expect(book).toContain('web search');
+      expect(book).toContain('website work');
+    }
     expect(choosing).toContain('when choosing a website design');
     expect(teacherRunbook({ mode: 'edit', tools: menu('consult_frontier') })).toContain('placement constraints');
     expect(initial).toContain('locked');

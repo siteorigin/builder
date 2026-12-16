@@ -311,6 +311,72 @@ describe('define_collection', () => {
     expect(now().collections.team.settings.fields.notes.type).toBe('string');
   });
 
+  it('defines a numeric range independently of row counts, reports the bounds and protects existing values', async () => {
+    const { h, now } = host(team());
+    const add = (range: Record<string, number>, type = 'number', name = 'width') =>
+      tool(h, 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name, type, numberRange: range }] });
+    const before = now();
+    expect((await add({ min: 2, max: 1 })).ok).toBe(false);
+    expect((await add({})).ok).toBe(false);
+    expect((await add({ min: 0 }, 'string')).ok).toBe(false);
+    expect((await add({ min: 0 }, 'list')).ok).toBe(false);
+    expect(now()).toBe(before);
+    const numberRange = { min: 0, max: 1000 };
+    expect((await add(numberRange)).ok).toBe(true);
+    expect(now().collections.team.settings.fields.width).toMatchObject({ type: 'number', default: 0, ...numberRange });
+    expect(projectSummary(now(), 1).collections?.find((c) => c.id === 'team')?.fields).toContainEqual(
+      expect.objectContaining({ name: 'width', numberRange })
+    );
+    const write = (value: number) =>
+      tool(h, 'upsert_collection_entry', {
+        collectionId: 'team',
+        entryId: 'en_ana',
+        values: [{ field: 'width', value }]
+      });
+    expect((await write(1000)).ok).toBe(true);
+    const stored = now();
+    expect((await write(1001)).ok).toBe(false);
+    expect((await write(-1)).ok).toBe(false);
+    expect((await add({ max: 42 })).ok).toBe(false);
+    expect(now()).toBe(stored);
+    expect((await add(numberRange)).ok).toBe(true);
+    expect((await add({ min: -5.5, max: 5.5 }, 'number', 'offset')).ok).toBe(true);
+    expect(now().collections.team.settings.fields.offset).toMatchObject({ min: -5.5, max: 5.5 });
+  });
+
+  it('distinguishes a numeric list cell limit from the number of rows', async () => {
+    const { h, now } = host(team());
+    const add = (max: number, type = 'number') =>
+      tool(h, 'define_collection', {
+        action: 'update',
+        collectionId: 'team',
+        fields: [
+          {
+            name: 'stages',
+            type: 'list',
+            max: 5,
+            cells: [{ name: 'hours', type, numberRange: { min: 0, max } }]
+          }
+        ]
+      });
+    expect((await add(200, 'string')).ok).toBe(false);
+    expect((await add(200)).ok).toBe(true);
+    expect(now().collections.team.settings.fields.stages).toMatchObject({
+      max: 5,
+      fields: { hours: { type: 'number', min: 0, max: 200 } }
+    });
+    expect(projectSummary(now(), 1).collections?.find((c) => c.id === 'team')?.fields).toContainEqual(
+      expect.objectContaining({
+        name: 'stages',
+        max: 5,
+        cells: [expect.objectContaining({ name: 'hours', numberRange: { min: 0, max: 200 } })]
+      })
+    );
+    const before = now();
+    expect((await add(120)).ok).toBe(false);
+    expect(now()).toBe(before);
+  });
+
   it('points to multiple when changing the number of entries in an existing reference', async () => {
     const { h, now } = host(team());
     const update = (settings: Record<string, unknown>) =>
@@ -1103,6 +1169,40 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
       ).ok
     ).toBe(true);
     expect(now().collections.team.entries.en_ana).toMatchObject({ values: { role: 'Kiln lead' }, terms: { departments: ['studio'] } });
+  });
+
+  it('writes and reads a custom picture description or decorative flag without changing the library', async () => {
+    const s = applyOperations(team(), [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          ...structuredClone(team().collections.team.settings.fields),
+          photo: { type: 'image', label: 'Photo' },
+          episode: { type: 'audio', label: 'Episode' }
+        }
+      }
+    ] as EditOperation[]).state;
+    const { h, now } = host(s);
+    const who = { collectionId: 'team', entryId: 'en_ana' };
+    const set = (value: unknown, field = 'photo') => tool(h, 'upsert_collection_entry', { ...who, values: [{ field, value }] });
+    const photo = { assetId: ANA.id, alt: 'Ana turns the rim of the bowl' };
+    expect((await set(photo)).ok).toBe(true);
+    expect(now().collections.team.entries.en_ana.values.photo).toEqual(photo);
+    expect((await tool(h, 'read_collection_entry', { ...who, field: 'photo' })).content).toMatchObject({ value: photo });
+    expect((await set({ assetId: ANA.id, decorative: true })).ok).toBe(true);
+    expect(now().collections.team.entries.en_ana.values.photo).toEqual({ ...photo, decorative: true });
+    expect((await set({ assetId: ANA.id, alt: '', decorative: false })).ok).toBe(true);
+    expect(now().collections.team.entries.en_ana.values.photo).toEqual({ assetId: ANA.id, alt: '' });
+    expect(now().assets.assets[ANA.id].altSuggestion).toBe('Ana smiling');
+    const before = now();
+    expect((await set({ ...photo, assetId: 'a_missing' })).ok).toBe(false);
+    expect((await set({ ...photo, caption: 'A gallery only field' })).ok).toBe(false);
+    expect((await set({ ...photo, assetId: '   ' })).ok).toBe(false);
+    expect((await set({ url: 'https://example.com/photo.jpg' })).ok).toBe(false);
+    expect((await set(photo, 'episode')).ok).toBe(false);
+    expect((await set(photo, 'role')).ok).toBe(false);
+    expect(now()).toBe(before);
   });
 
   it('writes every kind of custom value, and reads long text and links back as they can be written', async () => {

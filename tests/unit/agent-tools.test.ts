@@ -1620,6 +1620,8 @@ describe('update_site_brand', () => {
       expect(description).toContain('catalogue');
       expect(description).toContain('offset');
       expect(description).toContain('pageIndex, redirects and tasks');
+      expect(description).toContain('tokens');
+      expect(description).toContain('nextOffset');
     }
   });
 

@@ -3,7 +3,7 @@ import { ArrowRight, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-reac
 import type { ProjectState } from '@shared/types';
 import { parseRedirectImport } from '@shared/redirect-import';
 import type { RedirectTrace, TraceEnd } from '@shared/redirects';
-import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
+import { redirectImportSteps, type RedirectImportPlan } from '@pipeline/redirect-import';
 import { createRedirectTracer, type CheckedTrace } from '@generator/redirect-trace';
 import { isScheduledEntry } from '@shared/collections';
 import { todayDate } from '@shared/dates';
@@ -24,7 +24,7 @@ const SHOWN_LINES = 500;
 /**
  * Import redirects (#4551): a migration's redirects pasted at once, one per line, as `old-address destination` with
  * 301 or 302 after them if wanted, or a spreadsheet's or CSV file's rows. Every line is checked as it would be added
- * (engine/redirect-import.ts), against the project as it is now, while the author pastes or types: the lines that can't
+ * (pipeline/redirect-import.ts), against the project as it is now, while the author pastes or types: the lines that can't
  * be added say why, and those that will be left out of the website for now say so. Adding them is one change, which one
  * Undo takes back.
  */

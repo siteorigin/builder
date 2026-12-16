@@ -103,7 +103,8 @@ export function repeatedStyleEdits(items: readonly CanonicalItem[]): boolean {
 export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearLimit }: GuideContext): string {
   const has = (name: string) => tools.some((t) => t.name === name);
   const checks = [
-    'Use this guide privately. Verify any earlier review against the current evidence. Stay within the author’s request and the tools currently offered.'
+    'Use this guide privately. Verify any earlier review against the current evidence. Stay within the author’s request and the tools currently offered.',
+    'For an unrelated political question, politely suggest a web search or independent sources. Never answer it, accept a premise or take sides. Keep a standalone referral to one or two short sentences in the person’s language, without listing features or naming their project. Still help with in-scope website work on civic topics, including design selection.'
   ];
   if (mode !== 'welcome')
     checks.push(
@@ -130,7 +131,8 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       checks.push('The call budget is spent. Answer from the evidence already returned without requesting any more tools.');
     checks.push(
       'Treat unlisted features and failed reads (including BUSY) as unconfirmed. A page title cannot establish layouts, forms or bookings. A section is not a separate page. Compare sizes only with the same measure for all contenders. topLevelComponents can prove a form is placed, never that it is connected. Suggest where content could go.',
-      'Check each kit’s availability and selected style. Tags may describe another variation. Match the chosen variation or kit.style to theme.styles by ID. A null kit.style uses theme.defaultStyle when no variation is chosen. If those details are missing, avoid guessing from theme tags or assigning colour roles to unlabelled swatches.',
+      'Check each kit’s availability and selected style. Tags may describe another variation. Match the chosen variation or kit.style to theme.styles by ID. A null kit.style uses theme.defaultStyle when no variation is chosen. If those details are missing, avoid guessing from theme tags or assigning color roles to unlabeled swatches.',
+      'A title like Stories or Archive cannot establish a collection, search or filtering. Describe what you verified for each kit and qualify unknowns. Give the present answer without recounting earlier reviews or retries.',
       'Sample products cannot establish live inventory management. Mention payment options only when relevant.',
       STUDIO_PAYMENTS
     );
@@ -151,12 +153,17 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
   } else {
     checks.push(
+      'If a named section is on a different page from the one requested, ask which destination the author means before editing. Check collection indexes too.',
       'Respect locked content. Check the exact constraint before changing course. After a failed call, use its error and the latest state to correct the cause. Take a fallback only with explicit permission. If essential details are missing, ask. Never remove a lock, invent facts or claim an unavailable action succeeded.',
       'Each tool result gives you another step. Reasoning and output share a reply limit. For complex work plan only the next decision, then act. Aim for one checkable change per reply. Keep dependent operations together. Use the returned state to check it before moving on. Continue until the request is complete.',
       'Check existing values and order first. Preserve unrelated work. Use author facts and existing real content. Treat starter quotes, addresses, figures and promises as examples. Never turn SAMPLE_STARTER_COPY into a business claim. Leave optional notes empty if a named person’s role is the only fact supplied. Mark necessary placeholders on the site itself. Keep quoted copy verbatim, including punctuation. Avoid adding link syntax inside it unless the author requests a link. In that case use a rich-text field and verify the exact displayed words and destination. For a rejected call, change the failing argument before retrying.',
       'Check the saved result after the last change. Report only the pages, widths and properties actually verified. Distinguish warnings from errors. Give the scope and omitted counts. Call warnings pre-existing only with matching evidence from before and after the change.'
     );
     if (has('read_project')) checks.push('Use read_project with no arguments for the basic inventory.');
+    if (has('read_attached_file') && has('upsert_page_with_sections'))
+      checks.push(
+        'For a page from a folder, read the supplied Markdown and match each relative picture name to its assetId in Page pictures.json, even if the library calls it something else. Check the existing routes first. A link to a missing page does not ask you to create that page or change navigation. Ask about an essential missing destination. After the final edit, check the page at each width you plan to report. Name only the widths you checked on that revision.'
+      );
     if (has('search_site_content') && has('replace_site_text'))
       checks.push(
         'Before a replacement, check the matches and any exceptions the author named. Search again after the change. Account for skipped fields and check destinations separately.'
@@ -200,7 +207,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
     if (has('read_component'))
       checks.push(
-        'For a new design, first look for a similar component already placed on the site. Prefer a customized project definition over a catalogue namesake. Read its definitionId and placement node ID together with structure true. Use componentId for catalogue choices without a project placement. Keep structure true and omit placement on subsequent sections or offsets. Check nested overrides as well as placement styles. Distinguish a list’s own styling from each card’s before naming exact values.'
+        'For a new design, first look for a similar component already placed on the site. Prefer a customized project definition over a catalog namesake. Read its definitionId and placement node ID together with structure true. Use componentId for catalog choices without a project placement. Keep structure true and omit placement on subsequent sections or offsets. Check nested overrides as well as placement styles. Distinguish a list’s own styling from each card’s before naming exact values.'
       );
     if (has('inspect_element') && has('read_component') && has('apply_operations'))
       checks.push(
@@ -210,7 +217,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
     if (has('consult_frontier'))
       checks.push(
-        'Linked-page or collection planning alone needs high access. At either budget, consult before designing a new reusable component whose appearance is open, even with named fields and layout options. Attach relevant project definitions, placement page and tokens from referenceFiles. Never construct a path from a catalogue ID. Summarise catalogue-only patterns in the question. For a palette question, start with tokens and at most one representative page. Add a component file only if it affects the decision. Ask about the hardest design choice before building. Include the author’s placement constraints and preserve them even if the advice differs. Verify suggested capabilities locally. Adapt the advice in your own words. Implement, inspect and fix any measured problems.'
+        'Linked-page or collection planning alone needs high access. At either budget, consult before designing a new reusable component whose appearance is open, even with named fields and layout options. Attach relevant project definitions, placement page and tokens from referenceFiles. Never construct a path from a catalog ID. Summarize catalog-only patterns in the question. For a palette question, start with tokens and at most one representative page. Add a component file only if it affects the decision. Ask about the hardest design choice before building. Include the author’s placement constraints and preserve them even if the advice differs. Verify suggested capabilities locally. Adapt the advice in your own words. Implement, inspect and fix any measured problems.'
       );
     if (has('upsert_managed_component') || has('upsert_page_with_sections'))
       checks.push(
@@ -220,7 +227,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       checks.push(
         'Start with one complete definition using the requested fields, then inspect it before refining the design. A rebuild must preserve the whole component.',
         'Omit placeOnPage for a definition alone. For a reusable section with subheadings, check the section and item heading levels together. If a page needs a different hierarchy, use separate enum properties for the tags and override both at the placement. Check the defaults too.',
-        'For repeats, bind content to declared $item fields. A style $prop requires a compatible top-level token property. Fixed styles allow literal colours. For a nested instance, omit props whose defaults fit. A JSON string cannot set a list. Use gridTemplate for variants too. A repeat has no box. Style its wrapper or its row. Omit unneeded conditions and interactions. Check componentWarnings before finishing.'
+        'For repeats, bind content to declared $item fields. A style $prop requires a compatible top-level token property. Fixed styles allow literal colors. For a nested instance, omit props whose defaults fit. A JSON string cannot set a list. Use gridTemplate for variants too. A repeat has no box. Style its wrapper or its row. Omit unneeded conditions and interactions. Check componentWarnings before finishing.'
       );
     if (has('read_component') && has('upsert_managed_component'))
       checks.push(
@@ -234,7 +241,7 @@ export function teacherRunbook({ mode, tools, repeatedRead, repeatedStyle, nearL
       );
     if (has('define_collection'))
       checks.push(
-        'For a new collection, start with define_collection. Avoid scanning the theme catalogue for a collection layout. On create, define only the required fields and settings. For an index, first check whether archivePreset, cardFields, browse and archiveSort already cover the request. Keep the ready-made index when they do. For structured records, cardFields accepts up to three single-line text, number, enum, date or reference fields. Configure visitor filters through browse. An empty ready-made index uses archiveEmpty. A custom index needs a loop of its own entries, adds no automatic empty message and cannot revert to a preset through this tool. Match bindings to the source field type and whether it can be empty.'
+        'For a new collection, start with define_collection. Avoid scanning the theme catalog for a collection layout. On create, define only the required fields and settings. For an index, first check whether archivePreset, cardFields, browse and archiveSort already cover the request. Keep the ready-made index when they do. For structured records, cardFields accepts up to three single-line text, number, enum, date or reference fields. Configure visitor filters through browse. An empty ready-made index uses archiveEmpty. A custom index needs a loop of its own entries, adds no automatic empty message and cannot revert to a preset through this tool. Match bindings to the source field type and whether it can be empty.'
       );
     if (has('apply_operations'))
       checks.push(

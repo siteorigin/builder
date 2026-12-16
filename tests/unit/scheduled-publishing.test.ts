@@ -20,7 +20,7 @@ import { isDraftEntry, isScheduledEntry, scheduleClock } from '@shared/collectio
 import { inGenerationDay, nextScheduledTime } from '@shared/generation-day';
 import { guestEditProblem } from '@engine/guest-edits';
 import { parseRedirectImport } from '@shared/redirect-import';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport } from '@pipeline/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
 import { draftLinksStop, draftSourceNotes, heldDraftAssetsNote, leaveOutDrafts, withheldRoutes } from '../../src/main/export';

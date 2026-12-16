@@ -15,7 +15,7 @@ import type { ApplyResult } from '@shared/ops';
 
 type Node = { type: string; start?: number; end?: number; [k: string]: unknown };
 
-export type MotionWarningCode = NonNullable<ApplyResult['codeWarnings']>[number]['code'];
+export type MotionWarningCode = Extract<NonNullable<ApplyResult['codeWarnings']>[number]['code'], `MOTION_${string}`>;
 
 export interface MotionWarning {
   code: MotionWarningCode;

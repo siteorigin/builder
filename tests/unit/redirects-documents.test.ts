@@ -16,7 +16,7 @@ import { generateHostRedirects } from '@generator/host-redirects';
 import { publishedState } from '@engine/published-state';
 import { settleOldUrls } from '@engine/old-urls';
 import { publishedGalleryFiles } from '@engine/published-files';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport } from '@pipeline/redirect-import';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { liveRedirects, resolveRedirects, traceRedirect } from '@shared/redirects';
 import { redirectsRead } from '@agent/context';

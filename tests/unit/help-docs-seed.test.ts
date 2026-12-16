@@ -176,6 +176,17 @@ describe('the shipped Help source', () => {
     expect(assignment).toContain('32');
   });
 
+  it('points a page folder request to the right workflow and keeps manual edits easy to find', () => {
+    const help = compileHelp(corpus);
+    const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;
+    for (const q of ['page folder', 'attach a folder', 'how can I build a page from Markdown and photos'])
+      expect(first(q), q).toMatch(/^editing\.page-folder(?:#(?:prepare|attach))?$/);
+    expect(section('editing.page-folder#prepare').text).toContain('64');
+    expect(section('editing.page-folder#attach').text).toContain('Page pictures.json');
+    expect(first('edit the text')).toBe('editing.first-edits#edit-text');
+    expect(first('image')).toBe('editing.first-edits#replace-picture');
+  });
+
   it('distinguishes ordinary pages and navigation from collection entries and their shared index', () => {
     const help = compileHelp(corpus);
     const first = (text: string) => searchHelp(help, { text, locale: 'en' })[0]?.ref;

@@ -841,6 +841,12 @@ export function withThemeUpdates(
   return u ? { themeUpdates: u } : {};
 }
 
+function numberLimits({ min, max }: { min?: number; max?: number }) {
+  return min !== undefined || max !== undefined
+    ? { numberRange: { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) } }
+    : {};
+}
+
 /** A collection's custom field as the assistant reads it: its type, label, and what it takes (options, the collection it names). */
 function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
   // A document edited by hand can hold anything: what cannot be read is left out, never read as a field.
@@ -858,6 +864,7 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
         }
       : {}),
     ...(f.type === 'reference' ? { collection: f.collection, ...(f.multiple ? { multiple: true } : {}) } : {}),
+    ...(f.type === 'number' ? numberLimits(f) : {}),
     // A date that holds a time of day too (#4228): "YYYY-MM-DDTHH:MM", and helpers.dateTime in a converter.
     ...(f.type === 'date' && f.time === true ? { time: true } : {}),
     // A list's rows: what one is called, its limits, and each cell by name (its entry's rows are read with read_collection_entry).
@@ -874,6 +881,7 @@ function collectionFieldSummary(name: string, f: CollectionFieldSchema) {
                     name: cell,
                     type: c.type,
                     label: c.label,
+                    ...(c.type === 'number' ? numberLimits(c) : {}),
                     ...(c.required ? { required: true } : {}),
                     ...(c.type === 'enum'
                       ? {

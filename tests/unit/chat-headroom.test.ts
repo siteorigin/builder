@@ -118,6 +118,8 @@ describe('composer headroom for a local model', () => {
       const widened = { toolCalling: 'native' as const, contextWindowTokens: FOCUSED_WINDOW_TOKENS, prompt: 'minimal' as const };
       const reserve = MINIMAL_OVERHEAD_TOKENS[kind === 'page' ? 'widePage' : 'wideSite'];
       const wide = Math.max(...(await Promise.all(routes.map((route) => overhead(widened, route)))));
+      const charged = requestOverhead(FOCUSED_WINDOW_TOKENS, 'native', true, kind === 'page', kind === 'site', false, 'minimal');
+      expect(charged, `composer on a wide ${kind} request`).toBeGreaterThanOrEqual(wide);
       expect(wide, `wide ${kind}`).toBeLessThanOrEqual(reserve);
       expect(reserve - wide, `wide ${kind}`).toBeLessThan(2048);
     }

@@ -596,6 +596,8 @@ export interface DocMatch {
 }
 
 interface SavedPicture {
+  /** Present when a child or slot placement owns the picture. */
+  nodeId?: string;
   prop: string;
   index?: number;
   itemId?: string;
@@ -629,7 +631,7 @@ export interface ProjectDocs {
       anchor?: string;
       variants?: Record<string, string>;
       itemCount?: number;
-      /** Images saved in the placement's own properties and list rows, in order. */
+      /** Explicit images in this section, including its slots, children and list rows. */
       pictures?: SavedPicture[];
       morePictures?: boolean;
     }[];
@@ -693,6 +695,28 @@ function savedPictures(props: Record<string, unknown>, limit: number): { picture
       for (const [field, v] of Object.entries(row)) {
         if (!add(key, v, row, index, field)) return { pictures, morePictures: true };
       }
+    }
+  }
+  return pictures.length ? { pictures } : {};
+}
+
+/** Traverse only the saved placement tree. Do not follow definition defaults, unused nodes or arbitrary references. */
+function sectionPictures(root: string, nodes: Record<string, unknown>, seen: Set<string>, limit: number) {
+  const pictures: SavedPicture[] = [];
+  const stack = [root];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (seen.has(id) || !Object.hasOwn(nodes, id)) continue;
+    seen.add(id);
+    const node = objectValue(nodes[id]);
+    const props = node.kind === 'image' ? { image: node.image } : objectValue(node.props);
+    const next = savedPictures(props, limit - pictures.length);
+    for (const image of next.pictures ?? []) pictures.push(id === root ? image : { ...image, nodeId: cut(id) });
+    if (next.morePictures) return { pictures, morePictures: true };
+    const groups = [node.children, ...Object.values(objectValue(node.slots))];
+    for (const children of groups.reverse()) {
+      if (!Array.isArray(children)) continue;
+      for (let i = children.length - 1; i >= 0; --i) if (typeof children[i] === 'string') stack.push(children[i]);
     }
   }
   return pictures.length ? { pictures } : {};
@@ -822,11 +846,12 @@ export async function readProjectDocs(
     }
     if (opts.sections && Array.isArray(p.rootIds)) {
       const nodes = objectValue(p.nodes);
+      const seen = new Set<string>();
       page.sections = p.rootIds.slice(0, sectionsLeft).map((root: unknown) => {
         const id = typeof root === 'string' ? root : '';
         const node = objectValue(nodes[id]);
         const props = objectValue(node.props);
-        const images = savedPictures(props, picturesLeft);
+        const images = sectionPictures(id, nodes, seen, picturesLeft);
         picturesLeft -= images.pictures?.length ?? 0;
         const variants = Object.entries(objectValue(node.variants))
           .slice(0, 12)

@@ -1,4 +1,5 @@
 import { isVariableCss } from './part-variables';
+import { cssLiteralProblem } from './css-literals';
 import { isFocusValue } from './focus';
 import { normalSettings } from './font-features';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
@@ -2541,7 +2542,7 @@ const CUSTOM_CSS_PROPS = new Set(
     'padding-inline padding-inline-end padding-inline-start place-content place-items place-self rotate row-gap scale ' +
     'text-align text-decoration text-decoration-color text-decoration-line text-decoration-style text-decoration-thickness ' +
     'text-indent text-overflow text-shadow text-transform text-underline-offset text-wrap transform transform-origin transition ' +
-    'transition-behavior transition-delay transition-duration transition-property transition-timing-function translate vertical-align ' +
+    'transition-behavior transition-delay transition-duration transition-property transition-timing-function translate unicode-bidi vertical-align ' +
     'white-space width word-break word-spacing writing-mode'
   ).split(' ')
 );
@@ -2609,8 +2610,13 @@ export function parseCustomCss(text: string): { decls: string[]; error: string |
       !functionsAllowed(value, CUSTOM_CSS_FUNCTIONS)
     )
       return bad(`The value of ${prop} is not allowed in custom CSS.`);
+    const literalProblem = cssLiteralProblem(prop, value);
+    if (literalProblem) return bad(literalProblem);
     // These can load a resource, so a variable (whose value is set elsewhere) cannot stand in for their value.
-    if (prop === 'background-image' && !isValidGradient(value)) return bad('background-image in custom CSS must be a gradient.');
+    if (prop === 'background-image' && value !== 'none' && !isValidGradient(value))
+      return bad('background-image in custom CSS must be none or a gradient.');
+    // A paragraph of posted text may determine its own direction. Never force a reading order on the visitor.
+    if (prop === 'unicode-bidi' && value !== 'plaintext' && value !== 'normal') return bad('Use plaintext or normal for unicode-bidi.');
     if (NO_VARIABLE_PROPS.has(prop) && /var\(/i.test(value)) return bad(`The value of ${prop} cannot use var() in custom CSS.`);
     decls.push(`${prop}: ${value}`);
   }
@@ -2894,6 +2900,32 @@ export const STRICT_COLOR_PROPS: ReadonlySet<string> = new Set(['outlineColor', 
 /** A strict colour, or the variable the generator writes for a rule that follows a component's colour property. */
 const isEmittedColor = (value: string) => /^var\(--_so-prop-[a-zA-Z0-9_-]+\)$/.test(value) || isStrictColor(value);
 
+/** A border shorthand has at most one width, line style and color, in any order.
+ * A CSS variable may supply any of those or the entire shorthand. The Inspector's
+ * parseBorder covers only the subset its individual controls can edit. */
+function borderLiteral(s: string): boolean {
+  if (CSS_WIDE.has(s.toLowerCase())) return true;
+  const parts = splitTop(s, (ch) => /\s/.test(ch));
+  if (!parts.length || parts.length > 3) return false;
+  const used = new Set<string>();
+  for (const part of parts) {
+    if (/^var\(\s*--[\w-]+\s*[,)]/i.test(part) && wholeCall(part)) continue;
+    let kind: string;
+    if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(part)) kind = 'line';
+    else if (
+      /^(thin|medium|thick)$/i.test(part) ||
+      (!part.includes('%') &&
+        (isTokenLength(part, { negative: false }) || (/^(?:min|max|clamp|calc)\(/i.test(part) && wholeCall(part) && /var\(/i.test(part))))
+    )
+      kind = 'width';
+    else if (isColorText(part) || (/^(?:color|light-dark|hwb)\(/i.test(part) && wholeCall(part))) kind = 'color';
+    else return false;
+    if (used.has(kind)) return false;
+    used.add(kind);
+  }
+  return true;
+}
+
 /** Validate a literal style value. Returns an error message or null. */
 export function validateStyleValue(propId: string, value: StyleValue): string | null {
   const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
@@ -2942,6 +2974,12 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     if (!isSafeCssValue(s)) return colorError(s);
   }
   if (!isSafeCssValue(s)) return `Invalid characters in ${def.label}.`;
+  if ((def.kind === 'border' || def.kind === 'shadow' || def.kind === 'font') && /^(?:border|shadow|font)\.[a-z0-9-]+$/i.test(s))
+    return `Use { "token": "${s}" } for a site style. A token ID by itself is invalid CSS.`;
+  if (def.kind === 'shadow' || def.kind === 'border') {
+    const error = cssLiteralProblem(propId, s);
+    if (error) return error;
+  }
   switch (def.kind) {
     case 'boolean':
       return typeof value === 'boolean' ? null : `${def.label} must be true or false.`;
@@ -3033,8 +3071,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       return TEXT_TOKEN_RE.test(s)
         ? null
         : `${def.label} must be a text token reference such as { "token": "text.h2" }, not "${s.slice(0, 40)}".`;
-    case 'shadow':
     case 'border':
+      if (s.length >= 200) return `${def.label} value is too long.`;
+      return borderLiteral(s) ? null : `${def.label} needs a CSS border such as 1px solid #ddd, none or a border token reference.`;
+    case 'shadow':
     case 'font':
       return s.length < 200 ? null : `${def.label} value is too long.`;
     case 'fontFeatures':
@@ -3056,6 +3096,11 @@ function cssValue(v: StyleValue): string {
 
 /** Fixed-grammar properties: a hand-edited document that breaks the grammar writes nothing. */
 const CHECKED_AT_OUTPUT = new Set([
+  'border',
+  'borderInlineStart',
+  'borderInlineEnd',
+  'borderBlockStart',
+  'borderBlockEnd',
   'aspectRatio',
   'containerType',
   'gridTemplate',
@@ -4288,7 +4333,9 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         const v = displayOf(styleToCss('layout', d.value));
         if (v) candidates.push({ d, order: styleDeclOrder('layout'), value: v });
       } else if (d.prop === 'customCss' && typeof d.value === 'string') {
-        const v = displayOf(parseCustomCss(d.value).decls);
+        // A browser ignores a bad display value. For the cascade only, check each declaration
+        // separately, so it cannot erase a valid display earlier in the same rule.
+        const v = displayOf(d.value.split(';').flatMap((part) => parseCustomCss(part).decls));
         if (v) candidates.push({ d: tabletAndUpAgain(d), order: styleDeclOrder('customCss'), value: v });
       } else if (d.prop === 'hidden' && d.value === false) {
         // The display a show writes: the layout the layers give it, or what the theme gives its kind of element.

@@ -12,7 +12,7 @@ You can change a page by hand: click it on the canvas, then use the toolbar that
 
 ## Edit page content {#edit-text}
 
-To change the words on a page, double-click them and type. Then:
+To **edit the text** on a page, double-click the words and type. You can keep or cancel the change.
 
 - **Keep the change:** choose **Done** or click somewhere else. Cmd+Enter (Ctrl+Enter on Windows and Linux) works too, and so does Enter in unformatted text.
 - **Cancel:** press Escape while the caret is in the text. The old words come back.
@@ -30,7 +30,7 @@ Changing the words on the page leaves the amount charged at checkout alone. Chec
 
 ## Replace a picture {#replace-picture}
 
-To change a photo or any other picture:
+To replace a photo or illustration, look for its **Image** field. Start on the page.
 
 1. Double-click it on the page.
 2. In that panel, the **Inspector**, choose the button that starts **Show in** or **Open** and ends **list**. If there is none, select the whole section in **Layers** and open the list, by its name, under **Content**.

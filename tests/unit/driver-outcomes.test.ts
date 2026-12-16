@@ -383,6 +383,30 @@ describe('the project on disk', () => {
     });
   });
 
+  it('finds pictures inside layout slots and native children, ignoring unused nodes and repeated or cyclic references', async () => {
+    const dir = project();
+    const shot = { assetId: 'oak', alt: 'Oak sample', note: 'never repeat this' };
+    write(dir, 'siteorigin/pages/work.json', {
+      id: 'work',
+      route: '/work/',
+      rootIds: ['wrap'],
+      nodes: {
+        wrap: { definitionId: 'section', slots: { content: ['group', 'group', 'broken'] } },
+        group: { kind: 'element', children: ['hero', 'card', 'wrap'] },
+        hero: { kind: 'image', image: shot },
+        card: { definitionId: 'media', props: { items: [{ photo: { assetId: 'limestone', alt: 'Smooth stone' } }] } },
+        spare: { kind: 'image', image: { assetId: 'unused', alt: 'never repeat this' } }
+      }
+    });
+    const page = (await readProjectDocs(dir, { sections: true })).pages.find((p) => p.id === 'work')!;
+    expect(page.sections![0].pictures).toEqual([
+      { nodeId: 'hero', prop: 'image', assetId: 'oak', alt: 'Oak sample' },
+      { nodeId: 'card', prop: 'items', field: 'photo', index: 0, assetId: 'limestone', alt: 'Smooth stone' }
+    ]);
+    expect(JSON.stringify(page)).not.toContain('never repeat this');
+    expect((await readProjectDocs(dir)).pages.find((p) => p.id === 'work')).not.toHaveProperty('sections');
+  });
+
   it('lists the saved images on a teacher page by property and list position, without including the rest of each item', async () => {
     const dir = project();
     const shot = { assetId: 'oak', alt: 'Oak chair', note: 'private field' };

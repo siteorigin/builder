@@ -96,6 +96,7 @@ import { videoAssetId } from '@shared/video';
 import { audioAssetId } from '@shared/audio';
 import { resolveFontStack } from '@catalogue/fonts';
 import { findSiteTheme, findTheme } from '@catalogue/index';
+import { styleTokenProblem } from '@catalogue/token-reads';
 import { effectiveTokens } from './effective-tokens';
 import { elementTextStyle } from '@shared/element-defaults';
 import { isCarouselTrack } from '@engine/card-links';
@@ -107,7 +108,7 @@ import { canonicalGridAreas } from '@shared/grid-areas';
 import { canonicalClipPath } from '@shared/clip-path';
 import { canonicalEasing } from '@shared/easing';
 import { insertsInline, tagKindProblem } from './semantic-tags';
-import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
+import { loopNode, pruneChoiceSources, loopMembers, holdsRowLoop } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
 import { framed, hoverPresetTarget, settleZoomFrame } from './hover-presets';
@@ -881,11 +882,7 @@ export function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
   // Inside a group that hides when everything in it is hidden, the new container hides with what it holds, so the group
   // still hides (and a list's placeholder for its images moves to it).
   // A collection's layout hides its containers the same way (by the entry's own values).
-  if (
-    (def || (op.owner.kind === 'template' && !loopMembers(tree).has(parent?.id ?? ''))) &&
-    parent?.kind === 'element' &&
-    parent.collapseEmpty
-  )
+  if ((op.owner.kind !== 'template' || !loopMembers(tree).has(parent?.id ?? '')) && parent?.kind === 'element' && parent.collapseEmpty)
     wrapper.collapseEmpty = true;
   tree.nodes[wrapper.id] = wrapper;
   run.list.splice(run.start, run.ids.length, wrapper.id);
@@ -1603,6 +1600,16 @@ export function checkedStyleValue(state: ProjectState, property: string, value: 
     const missing = missingScrimColor(state, value);
     if (missing) fail(`${STYLE_PROP_MAP[property].label} names ${missing}, which is not one of the site's colors.`);
   }
+  // Transforms, gradients and shadows can read variables too. Checking the containing
+  // JSON as CSS would mask its strings and hide those reads.
+  const strings = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+  for (const literal of strings(value)) {
+    if (!/--so-/i.test(literal)) continue;
+    const css = (findSiteTheme(state)?.baseCss ?? '') + '\n' + (state.site.globalCss ?? '');
+    const issue = styleTokenProblem(literal, effectiveTokens(state), css);
+    if (issue) fail(`${STYLE_PROP_MAP[property].label}: ${issue.message}`);
+  }
   // A link is stored token first, its strength only when below full, so equal links compare equal.
   if (typeof value === 'object') value = canonicalStyleValue(value);
   // Column sizes are kept on one line with single spaces, as the inspector's field shows them.
@@ -2182,13 +2189,22 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       return {};
     }
     case 'collapseEmpty': {
-      // A component's design leaves a container out by the conditions inside it (generator childrenCondition), and a
-      // collection's layout by its entry's (entry-template materializeTemplate). A row of a collection loop is decided
-      // only as the page renders, after the layout's containers are settled, so its containers never collapse.
-      if (node.kind !== 'element' || !(def || owner.kind === 'template'))
+      // A detail template is materialized once, before its inner loops. Pages and
+      // archive cards can instead test child conditions inside each rendered row.
+      if (
+        node.kind !== 'element' ||
+        !(
+          def ||
+          owner.kind === 'template' ||
+          owner.kind === 'archive' ||
+          loopMembers(tree).has(node.id) ||
+          holdsRowLoop(tree, node) ||
+          (node.collapseEmpty && v === false)
+        )
+      )
         fail('Only containers in a component’s design or a collection’s layout can hide when every item inside is hidden.');
       // One already set there (moved in) can always be turned off.
-      if (v === true && !def && loopMembers(tree).has(node.id))
+      if (v === true && owner.kind === 'template' && loopMembers(tree).has(node.id))
         fail(
           'A container repeated for each entry of a collection list can’t hide when everything inside is hidden. Set it on a container of the layout outside the list.'
         );

@@ -1166,6 +1166,23 @@ describe('the assistant and a list field', () => {
       expect(rows(now())[1]).toEqual(rows(kept)[0]);
     });
 
+    it('can write and read back the description of a picture in a new list row', async () => {
+      const { h, now } = host(studio());
+      const photo = { assetId: 'a_room', alt: 'Blue ceiling after the plaster dried' };
+      const result = await upsert(h, 'en_paint', [
+        {
+          cells: [
+            { field: 'question', value: 'What finish?' },
+            { field: 'photo', value: photo }
+          ]
+        }
+      ]);
+      expect(result.ok, text(result)).toBe(true);
+      expect(rows(now())[0].photo).toEqual(photo);
+      const part = (await read(h, { field: 'faqs' })) as { value: Shown[] };
+      expect(cell(part.value[0], 'photo')).toEqual(photo);
+    });
+
     it('keeps a picture’s own description while it is the same picture', async () => {
       const s = run(studio(), {
         type: 'entry.update',

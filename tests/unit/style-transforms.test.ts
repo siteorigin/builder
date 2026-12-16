@@ -230,11 +230,21 @@ describe('transform, origin, perspective and backface styles', () => {
     const copy = captureStyle(s, { owner: owner(s), instancePath: [], nodeId: 'n_box' })!;
     const pasted = applyOperations(s, planStylePaste(s, copy, to, 'every').operations).state;
     expect(home(pasted).nodes.n_other.styles?.base).toEqual(styles(s)?.base);
-    // A style the site had when it was copied, and has no longer.
-    const gone = set(withBoxes(), 'transform', { transforms: [{ kind: 'move', x: 'var(--so-space-gone)', y: '0px', z: '0px' }] });
-    const stale = captureStyle(gone, { owner: owner(gone), instancePath: [], nodeId: 'n_box' })!;
-    stale.vars = [...(stale.vars ?? []), '--so-space-gone'];
-    expect(planStylePaste(gone, stale, to, 'every').operations).toEqual([]);
+    // An unknown site variable cannot be saved, even on a hidden axis.
+    expect(() =>
+      set(s, 'transform', { transforms: [{ kind: 'move', x: 'var(--so-space-gone)', y: '0px', z: '0px', hidden: true }] })
+    ).toThrow(/--so-space-gone/);
+    // Copy a real site style, then remove the reference and the style from the project.
+    const created = applyOperations(s, [{ type: 'token.create', group: 'space', label: 'Inset', value: '1.5rem' }]).state;
+    const tokenId = created.tokens.custom[0].id;
+    const variable = `--so-${tokenId.replace('.', '-')}`;
+    const used = set(created, 'transform', { transforms: [{ kind: 'move', x: `var(${variable})`, y: '0px', z: '0px' }] });
+    const stale = captureStyle(used, { owner: owner(used), instancePath: [], nodeId: 'n_box' })!;
+    expect(stale.vars).toContain(variable);
+    const gone = applyOperations(set(used, 'transform', null), [{ type: 'token.remove', tokenId }]).state;
+    const plan = planStylePaste(gone, stale, to, 'every');
+    expect(plan.operations).toEqual([]);
+    expect(plan.rows.find((row) => row.property === 'transform')?.reason).toContain('has been removed');
   });
 
   it('are values the assistant tools accept', () => {

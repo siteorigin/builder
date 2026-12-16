@@ -124,7 +124,7 @@ export const DESCRIPTIONS: Record<ToolName, string> = {
   // The run's own definitions are helpToolDefinitions' (helpTools): this is the same words, for the record of every tool.
   search_builder_help: helpToolDefinitions()[0].description,
   read_project:
-    'Revision, sample page IDs and routes, shared header and footer, project components and Shopify configuration when available. Add tokens or installed components. Read one section alone for catalogue (theme index), pageIndex (all pages or filter by pageQuery), tasks, redirects, icons, siteCode (before replacing head code or CSS) or visitorText by language. Only pageIndex, redirects and tasks take offset from nextOffset.',
+    'Revision, sample page IDs and routes, shared header and footer, project components and Shopify configuration when available. Add tokens or installed components. Read one section alone for ["catalogue"] (theme index), pageIndex (all pages or filter by pageQuery), tasks, redirects, icons, siteCode (before replacing head code or CSS) or visitorText by language. Read pageLayouts, patterns or styleVariations alone for theme IDs. For those IDs, tokens, pageIndex, redirects and tasks, read one section with offset from nextOffset.',
   read_page:
     'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
@@ -249,7 +249,7 @@ export const DESCRIPTIONS: Record<ToolName, string> = {
 export const BRIEFS: Partial<Record<ToolName, string>> = {
   read_builder_help: 'How SiteOrigin Studio works. Use sharing for live sessions and reviews, exports for drafts and privacy.',
   read_project:
-    'Revision, page IDs, header, footer and components. Read catalogue, pageIndex (filter by pageQuery), icons, redirects, tasks, siteCode or visitorText alone. For pageIndex, redirects and tasks set offset to nextOffset.',
+    'Revision, page IDs, shell, components. Read ["catalogue"] alone. pageQuery filters pageIndex. Use offset=nextOffset for lists, tokens, pageIndex, redirects and tasks.',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element:
     'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',

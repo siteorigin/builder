@@ -17,7 +17,8 @@ import { testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { testLocal, listLocalModels, listedProblem, discoverLocalContext } from '@agent/local';
 import { packagesUsed, componentSources, projectTokenVars } from '../../codecheck';
-import { checkSvelteSource } from '../../codecheck-offload';
+import { checkSvelteSource, codeContractNames } from '../../codecheck-offload';
+import { sourceContract } from '../../source-contract';
 import { describeTarget, describeRoute } from '../../image-describer';
 import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { errorText } from '../../main-errors';
@@ -51,7 +52,7 @@ import {
 import { handle } from './handle';
 
 export function registerAssistantTools() {
-  handle('ai:fixCode', async (source: string, definitionId?: unknown) => {
+  handle('ai:fixCode', async (source: string, manifest?: unknown) => {
     if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
     // One fix at a time; closing the code editor cancels it (ai:cancelFix). The controller is registered
     // before anything is awaited so a cancel can never miss it.
@@ -61,10 +62,10 @@ export function registerAssistantTools() {
     try {
       // The assistant's policy allows no npm package (#1480): a fix of code that uses one, itself or through a project
       // component it imports, could only pass by dropping it, so the developer fixes it instead.
-      const used = await packagesUsed(
-        String(source),
-        controller.session ? componentSources(controller.session.state.components) : undefined
-      );
+      const session = controller.session;
+      const state = session?.state;
+      const draft = sourceContract(state, manifest);
+      const used = await packagesUsed(String(source), state ? componentSources(state.components) : undefined);
       if (abort.signal.aborted) return { ok: false, cancelled: true, message: 'Canceled' };
       if (used.length)
         return {
@@ -76,16 +77,16 @@ export function registerAssistantTools() {
       if ('error' in ad) return { ok: false, message: ad.error };
       // The repaired code is written by the assistant, so it must pass the assistant's stricter policy, and so
       // must the project components it imports.
-      const session = controller.session;
-      const check = (src: string) =>
+      const check = async (src: string) =>
         checkSvelteSource(src, {
+          ...draft.check(await codeContractNames(src)),
           strict: true,
           siteApi: true,
-          resolve: session ? componentSources(session.state.components) : undefined,
-          ...(session
+          resolve: state ? componentSources(state.components) : undefined,
+          ...(session && state
             ? {
-                tokens: projectTokenVars(session.state),
-                modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined)
+                tokens: projectTokenVars(state),
+                modules: session.draftModules(src, draft.definitionId)
               }
             : {})
         });

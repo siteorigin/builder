@@ -57,6 +57,27 @@ export function labelForOps(ops: EditOperation[], state: ProjectState): string {
   }
 }
 
+/** Native spacing takes a single length. A CSS shorthand split at the wrong point can fail repeatedly. */
+function spacingRepair(ops: EditOperation[], message: string): string | undefined {
+  if (!message.includes('is not a valid length.')) return;
+  const index = /^Operation (\d+) \(node\.setStyle\):/.exec(message);
+  const op = ops[index ? Number(index[1]) - 1 : ops.length === 1 ? 0 : -1];
+  if (op?.type !== 'node.setStyle') return;
+  let pair: string;
+  switch (op.property) {
+    case 'paddingBlock':
+    case 'paddingInline':
+      pair = `${op.property}Start and ${op.property}End`;
+      break;
+    case 'gap':
+      pair = 'rowGap and columnGap';
+      break;
+    default:
+      return;
+  }
+  return `Set ${op.property} to one length. For different values use separate node.setStyle operations for ${pair}. For a site spacing token use a single value object such as {"token":"space.lg"} with a token from this site.`;
+}
+
 /** apply_operations: a batch of operations, once none of them is one only the author or another tool may send. */
 export async function applyOperations(
   a: z.infer<(typeof TOOL_ARGS)['apply_operations']>,
@@ -226,7 +247,7 @@ export async function applyOperations(
     const dependent = refersToNewPage(ops, res.error?.message ?? '');
     const hint = dependent
       ? 'Nothing in this batch was applied, including its page.create. A new page cannot be referred to in the batch that creates it: create the page alone, then fill it in your next step with the pageId and revision that call returns.'
-      : fontsourceHint(ops, host, res.error);
+      : (spacingRepair(ops, res.error?.message ?? '') ?? fontsourceHint(ops, host, res.error));
     return applyFailure(res, hint);
   }
   // A component this batch made or changed that every placement would show the same way is said now, while the

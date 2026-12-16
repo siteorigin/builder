@@ -13,7 +13,7 @@ import { liveRedirects, resolveRedirects, traceRedirect } from '@shared/redirect
 import { validateState } from '@pipeline/validate';
 import { generateHostRedirects } from '@generator/host-redirects';
 import { parseRedirectImport } from '@shared/redirect-import';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport } from '@pipeline/redirect-import';
 import { publishedState } from '@engine/published-state';
 import { withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';

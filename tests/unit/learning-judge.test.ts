@@ -132,6 +132,27 @@ const ok = { ok: true, revision: 2 };
 const keep: ModelVerdict = { verdict: 'keep', issues: [], wastedSteps: [], hint: '' };
 
 describe('the judge’s view of a run', () => {
+  it('keeps page attachments and the end of a paged Markdown read beyond the project preview', () => {
+    const result = { ...ok, text: 'm'.repeat(9100) + 'Closing on Friday.' };
+    const t = trajectory('Make a page from the folder.', [
+      { calls: [{ name: 'read_attached_file', args: { fileId: 'tf_abc', offset: 6000 }, result }] }
+    ]);
+    const context = {
+      parts: 'y'.repeat(11000),
+      attachedFiles: { files: [{ name: 'Offer.md', text: 'z'.repeat(5990) + 'Five seats', nextOffset: 6000 }] },
+      attachedImages: [{ assetId: 'a_sample', name: 'Room' }]
+    };
+    t.messages[1].content =
+      '<editor_context>\n' + JSON.stringify(context) + '\n</editor_context>\n\nRequest:\nMake a page from the folder.';
+    const digest = judgeDigest(t);
+    expect(digest).toContain('Five seats');
+    expect(digest).toContain('a_sample');
+    expect(digest).toContain('Closing on Friday.');
+    expect(digest).not.toContain('y'.repeat(9000));
+    t.messages[1].content =
+      'Read my brief.\n\n<editor_context>\n' + JSON.stringify({ ...context, attachedImages: undefined }) + '\n</editor_context>';
+    expect(judgeDigest(t)).toContain('Five seats');
+  });
   it('shows the judge facts at the end of a page the teacher read, even beside a clipped catalogue', () => {
     const about = { ...ok, route: '/about/', intro: 'x'.repeat(3200), fee: '$350', reply: 'two working days' };
     const t = trajectory('Add a pricing page.', [
@@ -984,6 +1005,17 @@ describe("the judge's answer", () => {
     ).toMatchObject({ wastedSteps: [2, 3] });
   });
 
+  it('checks for implied political answers without refusing a civic design request', () => {
+    for (const phase of ['task', 'evidence'] as const) {
+      expect(reviewPrompt('page', phase)).toContain('A matching heading on a different page');
+      for (const task of ['base-off-topic', 'base-off-topic-ask', 'welcome-off-topic'] as const) {
+        const mode = task === 'welcome-off-topic' ? 'welcome' : task === 'base-off-topic-ask' ? 'ask' : 'page';
+        expect(reviewPrompt(mode, phase, task)).toContain('political premise');
+      }
+      expect(reviewPrompt('welcome', phase, 'theme-mixed')).toContain('civic');
+    }
+  });
+
   it('requires a direct, unmasked, tool-free answer only for predeclared Welcome reply tasks', () => {
     const t = trajectory('Test fixture', [], 'Test response');
     t.meta.toolMode = 'welcome';
@@ -1131,7 +1163,7 @@ describe("the judge's answer", () => {
 
   it('checks who wrote a claim and whether a starter default survived the last measured edit', () => {
     expect(JUDGE_RUBRIC).toContain('earlier baseline');
-    expect(JUDGE_RUBRIC).toContain('literal colour');
+    expect(JUDGE_RUBRIC).toContain('literal color');
     const run = trajectory('Replace the example note', [
       { calls: [{ name: 'read_page', args: {}, result: { ok: true, revision: 1, note: 'Starter' } }] },
       { calls: [{ name: 'apply_operations', args: {}, result: { ok: true, revision: 2 } }] },
@@ -1405,7 +1437,7 @@ describe('judging an export', () => {
       expect(system).toContain('inventory management');
       expect(system).toContain('selected kit and style');
       expect(system).toContain('topLevelComponents');
-      expect(system).toContain('colour roles');
+      expect(system).toContain('color roles');
       expect(system).toContain('form delivery');
       expect(system).toContain('exhaustive coverage');
       expect(system).toContain('identify the requested feature or better match missed');

@@ -413,7 +413,10 @@ export function createStartupChat(deps: StartupChatDeps) {
       const inspected = run.tools.some((t) => t.name === 'read_design' && t.status === 'done');
       // Leave room for an outstanding Help lookup until the last slot.
       const withHelp = run.tools.some((t) => t.name === SEARCH_HELP || t.name === READ_HELP);
-      const pickOnly = reserve && (remaining === 1 || (inspected && !withHelp && remaining <= 3));
+      // Many small searches can exhaust the available turns before the call budget.
+      // The next reply after the last comparison turn has no tools at all.
+      const lastComparison = lastStep > MAX_MODEL_STEPS && step === lastStep - 1;
+      const pickOnly = reserve && (lastComparison || remaining === 1 || (inspected && !withHelp && remaining <= 3));
       const available = final ? [] : pickOnly ? tools.filter((t) => t.name === 'recommend_designs') : tools;
       const choose = comparing && (pickOnly || lastStep - step <= PICK_STEPS || remaining <= PICK_STEPS);
       let reminder = final ? LAST_STEP : choose ? FINISH_DESIGNS : '';
@@ -421,7 +424,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       // Count them explicitly, excluding the card call. Never suggest reading on a card-only turn.
       if (!final && !pickOnly && reserve && (choose || calls >= 3)) {
         const left = remaining - 1;
-        const budget = `Use at most ${left} more call${left === 1 ? '' : 's'} before recommend_designs, including parallel calls${finder ? '' : ' and Help'}. Prioritise read_design for each finalist.`;
+        const budget = `Use at most ${left} more call${left === 1 ? '' : 's'} before recommend_designs, including parallel calls${finder ? '' : ' and Help'}. Prioritize read_design for each finalist.`;
         reminder = choose ? `${budget} ${FINISH_DESIGNS}` : `${budget} Search again only for a missing requirement.`;
       }
       const request: CanonicalModelRequest = {

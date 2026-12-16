@@ -2,6 +2,8 @@
  * Reading the project: read_project, read_page and inspect_element.
  */
 import type { z } from 'zod';
+import { siteTheme } from '@catalogue/index';
+import { THEME_SECTIONS } from './budget';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
@@ -187,6 +189,49 @@ function readCatalogue(state: ProjectState, revision: number) {
   };
 }
 
+/** Offer the same choices as the theme pickers, without their full trees, previews or styles. */
+function themeChoices(state: ProjectState, section: (typeof THEME_SECTIONS)[number], offset = 0) {
+  const cards = siteTheme(state)[section] ?? [];
+  const items: Array<{ id: string; name: string; description: string; category?: string }> = [];
+  let room = 6000;
+  for (const card of cards.slice(offset, offset + 30)) {
+    const { id, name, description } = card;
+    const item = { id, name, description, ...('category' in card ? { category: card.category } : {}) };
+    room -= JSON.stringify(item).length + 1;
+    if (room < 0 && items.length) break;
+    items.push(item);
+  }
+  const next = offset + items.length;
+  return { total: cards.length, offset, items, ...(next < cards.length ? { nextOffset: next } : {}) };
+}
+
+const presetList = (state: ProjectState) =>
+  Object.entries(sitePresets(state.tokens)).map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
+
+/** Keep whole token records, including the two values of a color. A large project can have
+ * hundreds of custom tokens and presets. Offset counts tokens first and presets after them. */
+function readTokens(state: ProjectState, offset = 0) {
+  const tokens = tokensSummary(state);
+  const presets = presetList(state);
+  const total = tokens.length + presets.length;
+  let end = Math.min(offset, total),
+    room = MAX_RESULT_CHARS - 512;
+  while (end < total) {
+    const entry = end < tokens.length ? tokens[end] : presets[end - tokens.length];
+    room -= JSON.stringify(entry).length + 1;
+    if (room < 0 && end > offset) break;
+    end++;
+  }
+  const shown = presets.slice(Math.max(0, offset - tokens.length), Math.max(0, end - tokens.length));
+  return {
+    offset,
+    tokens: tokens.slice(offset, end),
+    colorSchemeMode: colorSchemeMode(state.tokens),
+    ...(shown.length ? { stylePresets: shown } : {}),
+    ...(end < total ? { nextOffset: end } : {})
+  };
+}
+
 /** read_project: the project in brief, with the sections asked for, or one long section read on its own. */
 export function readProject(
   a: z.infer<(typeof TOOL_ARGS)['read_project']>,
@@ -201,10 +246,20 @@ export function readProject(
     return { ok: true, content: { revision: host.revision(), pageIndex: pageIndex(state, a.offset, a.pageQuery) } };
   }
   if (a.pageQuery !== undefined) return toolError('INVALID_ARGUMENT', 'To find pages send pageQuery with sections ["pageIndex"].');
+  if (a.sections?.length === 1 && a.sections[0] === 'tokens') {
+    if (a.language !== undefined || a.keys !== undefined) return toolError('INVALID_ARGUMENT', 'Read tokens with only an optional offset.');
+    return { ok: true, content: { revision: host.revision(), ...readTokens(state, a.offset) } };
+  }
+  const choices = THEME_SECTIONS.find((key) => a.sections?.includes(key));
+  if (choices) {
+    if (a.sections?.length !== 1 || a.language !== undefined || a.keys !== undefined)
+      return toolError('INVALID_ARGUMENT', `Read ${choices} on its own with only an optional offset.`);
+    return { ok: true, content: { revision: host.revision(), [choices]: themeChoices(state, choices, a.offset) } };
+  }
   if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks'))
     return toolError(
       'INVALID_ARGUMENT',
-      'offset goes on reading redirects or the to-do list or page index: send it with sections ["redirects"], ["tasks"] or ["pageIndex"].'
+      'offset continues a single section with nextOffset. Read tokens, redirects, tasks, pageIndex, pageLayouts, patterns or styleVariations on its own.'
     );
   if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects'))
     return toolError(
@@ -271,8 +326,8 @@ export function readProject(
     // Which palettes visitors get: "single", or a dark palette beside the light one ("system", "toggle").
     out.colorSchemeMode = colorSchemeMode(state.tokens);
     // The style presets an element can link with node.setStylePresets (#5388).
-    const presets = Object.entries(sitePresets(state.tokens));
-    if (presets.length) out.stylePresets = presets.map(([presetId, p]) => ({ presetId, name: p.name, styles: p.styles }));
+    const presets = presetList(state);
+    if (presets.length) out.stylePresets = presets;
   }
   if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state);
   if (a.sections?.includes('components'))

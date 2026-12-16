@@ -132,7 +132,7 @@ export const TOOL_ARGS = {
       .max(VISITOR_TEXT_KEYS.length)
       .optional()
       .describe('visitorText: only these pieces, as moreKeys lists them.'),
-    offset: z.number().int().min(0).optional().describe('pageIndex, redirects, tasks: the nextOffset a read returned.')
+    offset: z.number().int().min(0).optional().describe('Continue the same section with its nextOffset.')
   }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({

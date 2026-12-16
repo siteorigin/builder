@@ -450,6 +450,22 @@ export only after the new one is complete. Use `judged/` for training.
   refuses links and existing archive files, and checks every file against its SHA-256 digest. From the label folder,
   `shasum -a 256 -c collection.sha256` verifies the copy. Keep using the original collection for later appends.
 
+### Page folders and scope tests
+
+In the editor, choose **Attach files → Page folder**. Put one page's Markdown (`.md` or `.markdown`) at the top level. Put up to 64 supported pictures there or one level down in `images`, `photos`, `pictures` or `media`. Studio ignores hidden files and symbolic links. It never follows links in the Markdown to fetch additional files. It imports the pictures into Assets. Check the attachments before sending. Up to four pictures can have individual attachments. With more pictures the filename index ties the files to their imported asset IDs. The index consumes one text attachment. Normal message limits apply.
+
+For a recording, stage only material approved for the training provider under the training root's `.tmp/teacher-folders/<name>`. Use a short lowercase name containing letters, digits, underscores or hyphens. The writer gets the copy and filenames. The driver uses the editor's chooser and verifies the attachments. A SHA-256 digest binds the task to its exact input files. The collection holds its own copy in `teacher-folders`. A changed input needs a new task.
+
+These commands print plans. Inspect each plan before repeating with `--live`, then drive each resulting task by reference.
+
+```sh
+npm run learning:tasks -- --situations folder-page --page-folder trail-notes --fixture blank-v1 --count 1 --name folder
+npm run learning:tasks -- --situations base-off-topic,base-off-topic-ask,website-content,studio-help --topic civics --fixture business-v1 --count 1 --name civic-editor
+npm run learning:tasks -- --situations welcome-off-topic,theme-mixed --topic civics --fixture welcome --count 1 --name civic-welcome
+```
+
+The optional topic is private to the request writer. The boundary is the requested work. A standalone dispute gets a brief, polite redirect. Building an event page or formatting copy about the same place is ordinary editor work. Welcome may help choose a design for such a site. A page title by itself is insufficient evidence that a theme contains a structured collection. When page names conflict with the location of a section, ask for clarification before editing.
+
 ### Writing the requests
 
 A task's request and answers become the author's turns a student is trained on, so an open model writes them, never

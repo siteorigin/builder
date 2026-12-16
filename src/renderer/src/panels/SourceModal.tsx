@@ -563,7 +563,7 @@ export function ComponentSourceEditor({
   }, [savedSource, codeDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!src && (codeDirty || propsDirty || typing);
   // A fix the author asked the AI for: offered to look at, never saved by itself (#4118).
-  const aiFix = useAiCodeFix(code, alive, definitionId);
+  const aiFix = useAiCodeFix(code, alive, manifest);
   const toldCode = useRef(onCodeDirty);
   toldCode.current = onCodeDirty;
   useEffect(() => toldCode.current?.(codeDirty), [codeDirty]);
@@ -1280,7 +1280,8 @@ export function NewCodeComponentModal() {
   const [reveal, setReveal] = useState<{ key: string; focus: 'default' | 'remove'; at: number } | null>(null);
   const alive = useAlive();
   // A fix the author asked the AI for: offered to look at, never created by itself (#4118).
-  const aiFix = useAiCodeFix(source, alive);
+  const manifest: SourceManifest = { properties: propertiesFromRows(rows) };
+  const aiFix = useAiCodeFix(source, alive, manifest);
   const shownTab = tab === 'reference' && !developer ? 'source' : tab;
   const tabNow = useRef(shownTab);
   tabNow.current = shownTab;
@@ -1306,7 +1307,6 @@ export function NewCodeComponentModal() {
   const [typing, setTyping] = useState(false);
   const propsChanged = typing || hiddenEdits(rows) || JSON.stringify(propertiesFromRows(rows)) !== initialProps;
   // The code is checked against the properties it will be created with.
-  const manifest: SourceManifest = { properties: propertiesFromRows(rows) };
   const unsaved = sourceChanged || !!name.trim() || propsChanged;
   // Leaving the project (closing the window, quitting) asks about it too.
   useEffect(() => {

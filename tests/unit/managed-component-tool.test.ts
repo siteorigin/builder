@@ -531,6 +531,36 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(applies()).toBe(0);
   });
 
+  it('preserves an explicit decorative choice on editable and fixed pictures', async () => {
+    const { s, call } = await session();
+    const image = { assetId: null, alt: '', decorative: true };
+    const design = {
+      name: 'Pattern band',
+      properties: [{ name: 'texture', type: 'image', label: 'Texture', default: image }],
+      nodes: [
+        { id: 'root', kind: 'element', children: ['pattern', 'edge'] },
+        { id: 'pattern', kind: 'image', image: { $prop: 'texture' } },
+        { id: 'edge', kind: 'image', image }
+      ]
+    };
+    for (const focused of [true, false]) expect(accepts(toStrictSchema(managedComponentSchema(focused)), design)).toBe(true);
+    const out = await call(design);
+    expect(out.ok, JSON.stringify(out.content)).toBe(true);
+    const saved = s.state.components[out.content.definitionId];
+    expect(saved.properties.texture.default).toEqual(image);
+    expect(saved.tree!.nodes.edge).toMatchObject({ image });
+    expect(errors(s.state)).toEqual([]);
+    expect(
+      (
+        await call({
+          ...design,
+          name: 'Invalid texture',
+          properties: [{ ...design.properties[0], default: { ...image, decorative: 'yes' } }]
+        })
+      ).ok
+    ).toBe(false);
+  });
+
   it('creates a component with a list, bindings, conditions, parts, a slot and two variant axes, places it, and undoes both in one step', async () => {
     const { s, call, home } = await session();
     const entries = s.historyInfo().entries.length;

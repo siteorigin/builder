@@ -4,6 +4,7 @@ import type { ConversationOrganization } from '../../conversation-organization';
 import type { BundledModelStatus, PersonalizeRequest, PersonalizeResult } from '../../personalize';
 import type { StartupChatSendRequest, StartupChatSendResult, StartupChatState } from '../../startup-chat';
 import type { Recipient } from '../../turn-model';
+import type { SourceManifest } from '../sources';
 import type { BranchDirectionsResult, ChatContext, GeneratedFileSaveResult, RunStatus, SteerResult } from '../chat';
 import type {
   CompactedConversation,
@@ -165,6 +166,8 @@ export type BuilderAiApi = {
    * other one can't be. Null when nothing was chosen.
    */
   chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
+  /** A page's Markdown and pictures. The chooser is the only source of the folder path. */
+  choosePageFolder(): Promise<import('../../page-folder').PageFolder | { error: string } | null>;
   /**
    * Capture a region of the editor window for an AI message (#4538): the picture is taken as the window shows it now,
    * kept in the project's private chat folder under a new ID, and described by what the editor says it shows.
@@ -213,10 +216,10 @@ export type BuilderAiApi = {
    */
   steer(runId: string, text: string): Promise<SteerResult>;
   undoTurn(runId: string): Promise<{ ok: boolean; message?: string }>;
-  /** `definitionId`: the component being edited, whose code the repair replaces (absent for a new one). */
+  /** Each proposed repair is checked against the same draft fields as the code editor. */
   fixCode(
     source: string,
-    definitionId?: string
+    manifest?: SourceManifest
   ): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
   /** Cancel an in-flight fixCode request. */
   cancelFix(): Promise<void>;

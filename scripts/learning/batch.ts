@@ -42,6 +42,8 @@ export interface BatchTask {
   mode: TeacherMode;
   target: TeacherTarget;
   fixture: BatchFixture;
+  /** The exact Markdown and images prepared for a page from a folder. Never an absolute path. */
+  pageFolder?: { name: string; sha256: string };
   /** Sent in Ask mode, which changes nothing. */
   ask: boolean;
   /** The hosted student recorded with consult_frontier offered, at this budget (`siteorigin` only), or null without. */
@@ -84,7 +86,7 @@ const NOTE_MAX = 2000;
 const ANSWERS_MAX = 8;
 const TASKS_MAX = 200;
 
-const KEYS = new Set(['id', 'text', 'mode', 'target', 'fixture', 'ask', 'frontier', 'answers', 'note', 'situation']);
+const KEYS = new Set(['id', 'text', 'mode', 'target', 'fixture', 'ask', 'frontier', 'answers', 'note', 'situation', 'pageFolder']);
 
 /** Explicit opt-in for comparing the two open request writers. This never changes a lesson's teacher. */
 export function requestWriter(mode: string = DEFAULT_TEACHER_MODE): TeacherEndpointId {
@@ -127,6 +129,7 @@ export function pickWritten(
       mode: opts.mode ?? DEFAULT_TEACHER_MODE,
       fixture: t.fixture,
       situation: t.situation,
+      ...(t.pageFolder !== undefined ? { pageFolder: t.pageFolder } : {}),
       ask: t.ask,
       frontier: opts.frontier
     };
@@ -183,6 +186,24 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
     const note = typeof t.note === 'string' && t.note.trim() ? t.note.trim() : undefined;
     if (t.situation !== undefined && (typeof t.situation !== 'string' || !ID.test(t.situation)))
       return { error: `${named}'s situation is a name of letters, digits, - and _.` };
+    const folder = t.pageFolder as { name?: unknown; sha256?: unknown } | undefined;
+    let pageFolder: BatchTask['pageFolder'];
+    if (t.situation === 'folder-page' || folder !== undefined) {
+      if (
+        t.situation !== 'folder-page' ||
+        t.ask ||
+        target !== 'siteorigin' ||
+        isWelcomeFixture(fixture) ||
+        !folder ||
+        typeof folder.name !== 'string' ||
+        !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(folder.name) ||
+        typeof folder.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(folder.sha256) ||
+        Object.keys(folder).length !== 2
+      )
+        return { error: `${named} needs an editor folder-page task with a staged name and SHA-256.` };
+      pageFolder = { name: folder.name, sha256: folder.sha256 };
+    }
     tasks.push({
       id: t.id,
       // As the composer sends it: a run is found by the request it started with.
@@ -190,6 +211,7 @@ export function parseBatchTasks(json: unknown): BatchTask[] | { error: string } 
       mode: t.mode as TeacherMode,
       target,
       fixture: fixture as BatchFixture,
+      ...(pageFolder ? { pageFolder } : {}),
       ask: t.ask === true,
       frontier: (t.frontier as FrontierLevel | undefined) ?? null,
       answers: (answers as string[]).map((a) => a.trim()),
@@ -321,7 +343,7 @@ export function batchCoverage(
     if (!task) throw new Error(`No task for attempt ${run.task}.`);
     const turns = kept.get(key(run));
     if (Boolean(run.kept) !== Boolean(turns)) throw new Error(`The judged export and the attempt disagree for ${run.task}.`);
-    return { run, task, request: JSON.stringify([task.fixture, task.ask, task.text]), turns };
+    return { run, task, request: JSON.stringify([task.fixture, task.ask, task.text, task.pageFolder?.sha256]), turns };
   });
   if (rows.filter((r) => r.turns).length !== judged.length || kept.size !== judged.length)
     throw new Error('The judged export includes duplicate or untracked runs.');
@@ -358,7 +380,8 @@ export function batchCoverage(
   };
 }
 
-const sameWork = (a: BatchTask, b: BatchTask) => a.text === b.text && a.fixture === b.fixture && a.ask === b.ask;
+const sameWork = (a: BatchTask, b: BatchTask) =>
+  a.text === b.text && a.fixture === b.fixture && a.ask === b.ask && a.pageFolder?.sha256 === b.pageFolder?.sha256;
 const samePlan = (a: BatchTask, b: BatchTask) => sameWork(a, b) && a.mode === b.mode && a.frontier === b.frontier && a.note === b.note;
 
 /** A different goal ID cannot make the same paid work a new attempt. */
@@ -388,6 +411,8 @@ export function pendingTasks<T extends BatchTask>(
   for (const t of tasks) {
     const k = known.find((x) => x.id === t.id);
     if (k && k.text !== t.text) throw new Error(`Goal ${t.id} is in this collection with other words: give the new one another id.`);
+    if (k && (k.pageFolder?.sha256 !== t.pageFolder?.sha256 || k.pageFolder?.name !== t.pageFolder?.name))
+      throw new Error(`Goal ${t.id} has different page materials in this collection.`);
     if (k && (k.fixture !== t.fixture || k.ask !== t.ask || JSON.stringify(k.answers) !== JSON.stringify(t.answers)))
       throw new Error(`Goal ${t.id} has a different fixture, Ask mode or answers in this collection.`);
     if (k && (isWelcomeFixture(k.fixture) || isBaseReply(k.situation) || isBaseReply(t.situation)) && k.situation !== t.situation)
@@ -442,6 +467,7 @@ export function retryQueue(tasks: readonly BatchTask[], runs: readonly BatchRun[
       frontier,
       answers,
       ...(note ? { note } : {}),
+      ...(task.pageFolder ? { pageFolder: task.pageFolder } : {}),
       ...(situation ? { situation } : {})
     };
     // An empty or repeated hint must not block the rest of the queue or buy another identical attempt.

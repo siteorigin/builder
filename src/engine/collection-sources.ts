@@ -578,6 +578,17 @@ export function loopMembers(tree: NodeTree): ReadonlyMap<string, RepeatNode> {
   return enclosingLoops(tree);
 }
 
+/** A page group can disappear with its list or with a nested group that follows the list. */
+export function holdsRowLoop(tree: NodeTree, node: GraphNode): boolean {
+  return (
+    node.kind === 'element' &&
+    node.children.some((id) => {
+      const child = tree.nodes[id];
+      return child && (isRowLoop(child) || (child.kind === 'element' && child.collapseEmpty));
+    })
+  );
+}
+
 /**
  * Every problem with the project's connected lists, collection loops and what their elements read, and every place an
  * entry would decide where a contact form sends (destinationProblems), in every tree but a theme's designs (fixed

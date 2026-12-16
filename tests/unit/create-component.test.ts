@@ -61,6 +61,22 @@ async function composedSection() {
 }
 
 describe('Create component from a composed Section (#173)', () => {
+  it('keeps hard breaks editable when a heading becomes a property', () => {
+    for (const heading of ['Welcome', 'Welcome\nto Expo']) {
+      const state = createStarterState('blank', 'Expo', false);
+      const owner = { kind: 'page' as const, id: state.site.homePageId };
+      const start = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'heading', text: heading }]);
+      const made = applyOperations(start.state, [
+        { type: 'component.createFromNode', owner, nodeId: start.results[0].nodeId as string, name: 'Masthead' }
+      ]);
+      const id = made.results[0].definitionId as string;
+      expect(made.state.components[id].properties.heading).toMatchObject({ default: heading, multiline: heading.includes('\n') });
+      const nodeId = made.results[0].nodeId as string;
+      const changed = applyOperations(made.state, [{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value: heading }]);
+      const item = home(changed.state).nodes[nodeId] as InstanceNode;
+      expect(item.props.heading ?? made.state.components[id].properties.heading.default).toBe(heading);
+    }
+  });
   it('packages the section and its slotted content, replaces the placement, inserts intact copies and undoes in one step', async () => {
     const { s, owner, section, otherPage } = await composedSection();
     const before = structuredClone(home(s.state));

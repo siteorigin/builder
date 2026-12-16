@@ -41,6 +41,8 @@ import type { BatchRun, CollectionManifest, PlannedTask } from './learning/batch
 // The driver loads with plain Node first: Playwright serializes its page functions, which can't use tsx's helpers.
 register({ tsconfig: join(REPO_ROOT, 'tsconfig.node.json') });
 const { archiveFolder, archiveCollection, trainingStorage, inTrainingFolder } = await import('./learning/archive.ts');
+const { folderInput, plannedFolder, stagePageFolder, expectedChips } = await import('./learning/page-folder.ts');
+const { waitForPageFolder } = await import('../tests/driver/page-folder.ts');
 const { driveQueue, freeSpaceLimit, pauseForSpace, workerCount } = await import('./learning/workers.ts');
 const { batchGuardDir, batchTeacherLimits } = await import('../src/main/teacher-batch.ts');
 const { isTeachingStop } = await import('@shared/teacher-limits');
@@ -165,7 +167,7 @@ const WRITES = [
   'judge-reasoning.jsonl',
   'collection.lock'
 ];
-const FOLDERS = ['recordings', 'projects', 'work', 'candidates', 'judged'];
+const FOLDERS = ['recordings', 'projects', 'work', 'candidates', 'judged', 'teacher-folders'];
 /** The collection to add to: a folder of the runner's own, marked by its collection.json, and none of its paths a link. */
 async function collection(named: string): Promise<{ dir: string; manifest: CollectionManifest }> {
   const dir = await realpath(resolve(named)).catch(() => {
@@ -240,6 +242,16 @@ async function validatedPlan(before: BatchRun[], goals: PlannedTask[]) {
   return pending;
 }
 const planned = await validatedPlan(earlier, known);
+const materialFolders = new Map<string, Awaited<ReturnType<typeof folderInput>>>();
+for (const { pageFolder } of planned) {
+  if (!pageFolder) continue;
+  const staged = materialFolders.get(pageFolder.name);
+  if (staged && staged.sha256 !== pageFolder.sha256) throw new Error('A page folder name must identify a single set of files.');
+  if (staged) continue;
+  const page = await plannedFolder(storage.work, appendTo?.dir, pageFolder);
+  materialFolders.set(page.name, page);
+  console.log(`Page folder ${page.name}, ${page.sha256}. ${page.files.length} Markdown file(s) and ${page.pictures.length} picture(s).`);
+}
 const toolContract = toolContractDigest();
 const earlierContracts = earlier.filter((r) => r.toolContract && r.toolContract !== toolContract);
 if (earlierContracts.length)
@@ -357,6 +369,12 @@ if (appendTo) {
   const latest = await collection(out);
   if (!isDeepStrictEqual(latest.manifest, appendTo.manifest)) throw new Error('The collection budget changed. Print the plan again.');
 }
+// Keep the complete user inputs with the collection, even if the working folder is later retired.
+for (const [name, input] of materialFolders) {
+  const dest = join(out, 'teacher-folders', input.name);
+  if (!existsSync(dest)) await stagePageFolder(input, out);
+  materialFolders.set(name, await folderInput(out, name, input.sha256));
+}
 
 /** The judge's effective hints in a collection, as its training export last worked them out. */
 async function readReruns(dir: string): Promise<RerunRequest[]> {
@@ -440,10 +458,23 @@ async function teach(task: PlannedTask, slot: BatchRun): Promise<BatchRun> {
       return run;
     }
     await click('button', 'AI');
+    if (task.pageFolder) {
+      if (!session.paths || !session.page) throw new Error('No project window for page materials.');
+      const input = materialFolders.get(task.pageFolder.name)!;
+      const folder = await stagePageFolder(input, session.paths.imports);
+      await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [folder] }] });
+      await click('button', 'Attach files');
+      await click('menuitem', 'Page folder…', false);
+      // The folder action installs all chips together, after the verified import.
+      await waitForPageFolder(session.page, expectedChips(input));
+    }
     if (task.ask) {
       await click('button', 'What your next message does: Edit');
       await click('menuitemradio', 'Ask', false);
-    } else if (chooseSiteScope(task)) {
+    } else if (
+      chooseSiteScope(task) ||
+      (task.pageFolder && !(await session.page!.getByRole('button', { name: /^What the AI may change: Whole site/ }).count()))
+    ) {
       await click('button', 'What the AI may change', false);
       await click('menuitemradio', 'Whole site, from Home');
       await locate('button', 'What the AI may change: Whole site, from Home');

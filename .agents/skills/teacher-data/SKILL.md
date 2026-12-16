@@ -44,6 +44,7 @@ The writer generates `count` author requests per situation for the fixture, into
 
 | Situation            | Work                                                      | Default mode | Should consult at |
 | -------------------- | --------------------------------------------------------- | ------------ | ----------------- |
+| `folder-page`        | A page from staged Markdown and any supplied pictures     | `fast`       | `low` and `high`  |
 | `design-page`        | A new or redesigned page, its composition left open       | `fast`       | `low` and `high`  |
 | `restyle-site`       | A new look for the whole site                             | `fast`       | `low` and `high`  |
 | `redesign-section`   | One section redesigned toward a described feeling         | `fast`       | `high` only       |
@@ -100,6 +101,12 @@ messages. A judged referral is a positive example of an appropriate response. Ne
 attempt into an example of what the model should say.
 
 When archiving a collection, give `learning:tasks` the same `--archive <label>` you will use on the final batch. This also preserves the private writer traces and original task file. Use the original `.tmp/teacher-tasks/` file for task references and duplicate checks.
+
+### Supplied page folders and scope tests
+
+- Stage public, approved page materials under the active training scratch directory in `teacher-folders/<name>/`. Never browse personal files. Ask the writer for `--situations folder-page --page-folder <name>` on its own. The writer reads the Markdown and local picture names. Use the task by reference. Keep its bundle and digest intact. The batch archives the files for exact retries.
+- For civic topics, use `--topic civics` with the supported situations in [Learning mode](../../../docs/learning-mode.md#page-folders-and-scope-tests). Include both off-topic questions and genuine site work about the same topics. Inspect refusals for an unsolicited answer or political position. The judge owns every verdict.
+- Use the separate `studio-theme-data` skill for offline theme authoring. Its source reconstructions never enter a live batch as customer requests or teacher responses.
 
 ## 2. Run goals
 

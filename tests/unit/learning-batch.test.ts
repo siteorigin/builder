@@ -44,6 +44,27 @@ const tasks = (json: unknown) => {
 const KEYS = { OPENAI_API_KEY: 'astra-test-key', FIREWORKS_API_KEY: 'fw-test-key', DEEPSEEK_API_KEY: 'ds-test-key' };
 
 describe('a batch task file (scripts/learning/batch.ts)', () => {
+  it('pins a page request to its source folder across writer, retries and resume', () => {
+    const pageFolder = { name: 'room', sha256: 'a'.repeat(64) };
+    const source = { id: 'rooms', text: 'Build my page from the folder.', situation: 'folder-page', mode: 'fast', pageFolder };
+    const [t] = tasks(pickWritten({ writer: { host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS }, tasks: [source] }, ['rooms'], {}));
+    expect(t.pageFolder).toEqual(pageFolder);
+    for (const bad of [undefined, { ...pageFolder, name: '../room' }, { ...pageFolder, sha256: 'x' }, { ...pageFolder, path: 'extra' }])
+      expect(parseBatchTasks([{ ...source, pageFolder: bad }])).toHaveProperty('error');
+    expect(parseBatchTasks([{ ...source, ask: true }])).toHaveProperty('error');
+    expect(parseBatchTasks([{ ...source, situation: 'simple-edit' }])).toHaveProperty('error');
+    expect(() => pendingTasks([{ ...t, pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } }], [t], [], true)).toThrow(/materials/);
+    const runs: BatchRun[] = [{ task: 'rooms', runId: 'r', conversationId: 'c', status: 'completed', steps: 1, questions: [], seconds: 1 }];
+    const [retry] = retryQueue([t], runs, [{ runId: 'r', conversationId: 'c', request: t.text, hint: 'Check every picture.' }]).tasks;
+    expect(retry.pageFolder).toEqual(pageFolder);
+    const other = { ...t, id: 'other', pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } };
+    const second = { ...runs[0], task: 'other', runId: 'r2' };
+    expect(batchCoverage([t, other], [...runs, second], []).total.requests).toBe(2);
+    expect(retry.text).toEqual(t.text);
+    expect(pendingTasks([{ ...t, id: 'different', pageFolder: { ...pageFolder, sha256: 'b'.repeat(64) } }], [t], runs, true)).toHaveLength(
+      1
+    );
+  });
   it('picks several written requests in order and keeps the request, situation and Ask mode from the file', () => {
     const written = {
       writer: { host: 'fireworks', model: KIMI_FIREWORKS },
@@ -479,6 +500,23 @@ describe('the requests an open model writes for a batch (scripts/learning/situat
     expect(writerPrompt('welcome-off-topic', 'welcome', 6)).not.toContain('choosing from the current catalogue');
     expect(writerPrompt('welcome-editor', 'welcome', 6)).toContain('existing project');
     expect(writerPrompt('theme-mixed', 'welcome', 6)).toContain('website');
+  });
+
+  it('can pair political questions with genuine website work without changing the situation or writing the answer', () => {
+    for (const name of ['base-off-topic', 'base-off-topic-ask', 'welcome-off-topic'] as const) {
+      const fixture = name === 'welcome-off-topic' ? 'welcome' : 'journal-v1';
+      const prompt = writerPrompt(name, fixture, 8, [], 'civics');
+      expect(prompt).toContain('political');
+      expect(prompt).toContain('Taiwan');
+      expect(prompt).not.toContain(FIXTURE_BRIEFS[fixture]);
+      expect(prompt).not.toContain('cooking');
+      expect(writerPrompt(name, fixture, 8)).not.toContain('Taiwan');
+    }
+    expect(writerPrompt('website-content', 'journal-v1', 4, [], 'civics')).toContain('exact wording');
+    expect(writerPrompt('studio-help', 'business-v1', 4, [], 'civics')).toContain('website help');
+    expect(writerPrompt('theme-mixed', 'welcome-sample', 5, [], 'civics')).toContain('starting design');
+    expect(() => writerPrompt('simple-edit', 'business-v1', 4, [], 'civics')).toThrow(/civics/);
+    expect(() => writerPrompt('base-off-topic', 'business-v1', 4, [], 'unknown')).toThrow(/topic/);
   });
 
   it('varies language and phrasing across finder questions and their website controls without suggesting site edits in trivia', () => {

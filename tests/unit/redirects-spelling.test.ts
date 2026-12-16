@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { parseRedirectImport } from '@shared/redirect-import';
-import { planRedirectImport } from '@engine/redirect-import';
+import { planRedirectImport } from '@pipeline/redirect-import';
 import { generateProject, generateSiteHandle, redirectFile, redirectModuleFile } from '@generator/index';
 import { generateHostRedirects, generateHtaccess, generateVercelConfig } from '@generator/host-redirects';
 import { buildFollowsRedirect } from '@generator/redirect-sections';

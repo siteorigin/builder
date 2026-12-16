@@ -5,11 +5,13 @@
 // other one, and the model hears that exact asset ID. The model is a local OpenAI-compatible server in this process, scripted reply by reply, so nothing
 // is sent to a real provider.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { copiesMade, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { answerChoosers, copiesMade, createProject, eventually, launch, scratch, step } from './harness.mjs';
 import { MockOpenAIServer, envelopeReply } from '../unit/mock-openai-server.ts';
+import { waitForPageFolder } from '../driver/page-folder.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('ai-images');
 const server = await new MockOpenAIServer().start();
@@ -222,6 +224,77 @@ try {
   await eventually(async () => assert.equal(await message().inputValue(), ''));
   assert.equal(await composerImages().count(), 0, 'the sent image left the composer');
 
+  step('attach a page folder through Chat with Markdown and a picture matching an existing asset');
+  const folder = join(WORK, 'page');
+  mkdirSync(join(folder, 'images'), { recursive: true });
+  const markdown = '# The rooms\n\n![Studio](images/studio.jpg)\n';
+  writeFileSync(join(folder, 'page.md'), markdown);
+  writeFileSync(join(folder, '.notes.md'), 'Not part of the brief');
+  copyFileSync(photos[0], join(folder, 'images', 'studio.jpg'));
+  const attachFolder = async (path = folder) => {
+    await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [path] }]);
+    await win.getByRole('button', { name: 'Attach files', exact: true }).click();
+    await win.getByRole('menuitem', { name: /Page folder/ }).click();
+    await waitForPageFolder(win, ['page.md', 'Page pictures.json']);
+  };
+  const shownAt = posts().length;
+  await attachFolder();
+  assert.equal(posts().length, shownAt, 'choosing a folder does not send the request');
+  assert.equal(await win.locator('.composer .image-chip[data-asset-id]').count(), 1);
+  assert.equal(await win.locator('.composer .text-file-chip').count(), 2);
+  server.script(envelopeReply('finish', { message: 'Received the room brief.' }));
+  await message().fill('Read these page materials.');
+  await message().press('Enter');
+  await log().getByText('Received the room brief.', { exact: false }).first().waitFor();
+  const sources = editorContext(posts()[shownAt]);
+  assert.deepEqual(
+    sources.attachedFiles.files.map((f) => [f.name, f.text]),
+    [
+      ['page.md', markdown],
+      ['Page pictures.json', JSON.stringify([{ name: 'images/studio.jpg', assetId: first }], null, 2)]
+    ]
+  );
+  assert.deepEqual(
+    sources.attachedImages.map((i) => i.assetId),
+    [first]
+  );
+  assert.ok(!JSON.stringify(sources).includes(WORK));
+  step('a larger gallery is listed in the message, including pictures sharing an asset');
+  for (let i = 0; i < 5; i++) copyFileSync(photos[i % 2], join(folder, 'images', `view-${i}.jpg`));
+  const galleryAt = posts().length;
+  await attachFolder();
+  await win.getByRole('button', { name: 'Remove Page pictures.json from the message', exact: true }).waitFor();
+  assert.equal(await win.locator('.composer .image-chip[data-asset-id]').count(), 0);
+  assert.equal(await win.locator('.composer .text-file-chip').count(), 2);
+  server.script(envelopeReply('finish', { message: 'Received the gallery.' }));
+  await message().fill('Read the full gallery list.');
+  await message().press('Enter');
+  await log().getByText('Received the gallery.', { exact: false }).first().waitFor();
+  const gallery = editorContext(posts()[galleryAt]);
+  assert.deepEqual(JSON.parse(gallery.attachedFiles.files[1].text), [
+    { name: 'images/studio.jpg', assetId: first },
+    ...Array.from({ length: 5 }, (_, i) => ({ name: `images/view-${i}.jpg`, assetId: i % 2 ? second : first }))
+  ]);
+  assert.ok(!JSON.stringify(gallery).includes(WORK));
+  step('the batch driver completes the normal photo review and refuses an incomplete folder before sending');
+  const large = join(WORK, 'large-page');
+  mkdirSync(large);
+  writeFileSync(join(large, 'page.md'), '# Rooms');
+  await sharp(randomBytes(1024 * 1024 * 3), { raw: { width: 1024, height: 1024, channels: 3 } })
+    .png()
+    .toFile(join(large, 'room.png'));
+  const count = posts().length;
+  await attachFolder(large);
+  assert.equal(await win.locator('.composer .image-chip[data-asset-id]').count(), 1);
+  const remove = win.locator('.composer').getByRole('button', { name: /^Remove .+ from the message$/ });
+  assert.equal(await remove.count(), 3);
+  for (let i = 0; i < 3; i++) await remove.first().click();
+  const refused = join(WORK, 'incomplete-page');
+  mkdirSync(refused);
+  writeFileSync(join(refused, 'page.md'), '# Rooms');
+  writeFileSync(join(refused, 'corrupt.jpg'), 'not a picture');
+  await assert.rejects(attachFolder(refused), /could not import every picture/);
+  assert.equal(posts().length, count);
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;
   console.log('\nai-images: all checks passed');

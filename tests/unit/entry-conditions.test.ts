@@ -286,6 +286,27 @@ describe('Entry content Show control', () => {
     expect(forImage).toEqual(['set:featuredImage', 'unset:featuredImage']);
   });
 
+  it('offers the visibility switch for an archive row and the page group holding a list', () => {
+    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' });
+    const archive: OwnerRef = { kind: 'archive', id: 'posts' };
+    const tree = s.collections.posts.settings.archiveTemplate!;
+    const loop = Object.values(tree.nodes).find((n) => n.kind === 'repeat');
+    if (loop?.kind !== 'repeat') throw new Error('Expected an archive loop');
+    const add = applyOperations(s, [{ type: 'node.insert', owner: archive, parentId: loop.id, primitive: 'container' }]);
+    const id = add.results[0].nodeId as string;
+    const view = (state: ProjectState, owner: OwnerRef, node: GraphNode) =>
+      renderToStaticMarkup(createElement(Panel, { state, owner, node }));
+    const changed = run(add.state, { type: 'node.setContent', owner: archive, nodeId: id, field: 'collapseEmpty', value: true });
+    expect(collapseOn(view(changed, archive, changed.collections.posts.settings.archiveTemplate!.nodes[id]), id)).toBe('true');
+    const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const page = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }]);
+    const parentId = page.results[0].nodeId as string;
+    const outer = (state: ProjectState) => view(state, owner, state.pages[owner.id].nodes[parentId]);
+    expect(collapseOn(outer(page.state), parentId)).toBeUndefined();
+    const withList = run(page.state, { type: 'node.insert', owner, parentId, primitive: 'repeat', query: { collectionId: 'posts' } });
+    expect(collapseOn(outer(withList), parentId)).toBe('false');
+  });
+
   it('reads a collection loop row’s field the same way', () => {
     let s = blog();
     const loopR = applyOperations(s, [

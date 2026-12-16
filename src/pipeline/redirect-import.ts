@@ -19,9 +19,9 @@ import {
 import { addressKey, normalizeOldAddress, normalizeRoute } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
-import { redirectIndex } from './apply-helpers';
-import { redirectAdd } from './apply-redirects';
-import { isDraftPage } from './published-state';
+import { redirectIndex } from '@engine/apply-helpers';
+import { redirectAdd } from '@engine/apply-redirects';
+import { isDraftPage } from '@engine/published-state';
 
 /**
  * How each pasted line fares: added, added with something to know (`note`: the website leaves it out for now), added

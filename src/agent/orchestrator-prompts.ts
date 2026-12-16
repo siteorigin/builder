@@ -38,6 +38,7 @@ import { WEBSITE_GUIDANCE } from './website-tools';
 import { hasBrief, withBrief } from './brief';
 import { hasOpenTasks, withTasks } from './task-tools';
 import { PROVIDER_LABELS } from '@shared/turn-model';
+import { MAX_CHAT_IMAGES as MAX_ATTACHED_IMAGES } from '@shared/page-folder';
 import { consultInstructions } from './frontier-consult';
 import { checkLocalBaseURL } from '@shared/local';
 import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
@@ -45,7 +46,7 @@ import { shellLanguages } from '@shared/shell-languages';
 import { FOOTER_NEWSLETTER_HEADING, FOOTER_NEWSLETTER_SLOT, NEWSLETTER_FORM, declaresFooterNewsletter } from '@shared/footer-newsletter';
 
 /** The most library images and documents one request can carry. */
-export const MAX_ATTACHED_IMAGES = 4;
+export { MAX_ATTACHED_IMAGES };
 
 /**
  * The images and documents a request attaches, checked against the project: distinct asset IDs of images or
