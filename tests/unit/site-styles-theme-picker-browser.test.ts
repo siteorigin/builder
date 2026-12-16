@@ -314,7 +314,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await preview.click();
     const dialog = page.getByRole('dialog', { name: 'Preview Sister on your site' });
     await dialog.waitFor();
-    expect(await dialog.locator('.release-compare-side h3').allTextContents()).toEqual(['Now Foundation', 'If you switch Sister']);
+    expect(await dialog.locator('.release-compare-side h3').allTextContents()).toEqual(['Now, Foundation', 'If you switch, Sister']);
     // Nothing is shown yet, so nothing can be switched to from here.
     expect(await dialog.locator('[data-theme-compare-take]').getAttribute('aria-disabled')).toBe('true');
     expect(await dialog.locator('[data-theme-compare-take]').textContent()).toBe('Switch to Sister');
@@ -322,7 +322,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
     await expect.poll(() => dialog.count()).toBe(0);
     // Back where it was: the picker open on Sister, focus on the button that opened the comparison, nothing applied.
     expect(await page.locator('.ss-theme-option input:checked').getAttribute('value')).toBe('sister');
-    await expect.poll(() => preview.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('data-theme-compare')")).toBe('sister');
     expect(await evaluate('window.applied')).toEqual([]);
   });
 
