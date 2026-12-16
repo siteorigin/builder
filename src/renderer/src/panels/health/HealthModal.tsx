@@ -498,8 +498,52 @@ export function HealthModal() {
   // Opened at its sample content (from Get started, or the export dialog) once the author has gone from it to rewrite an
   // item: it carries on from there (#6367), as the summary's Resume sample content does. Run after the dialog has put
   // focus on the heading, which is where it stays when there is nowhere to carry on from.
+  // Opened there with no item to carry on from, before the checks above it are all in (#6783): each one that comes in
+  // (contact details, Search & AI readiness) grows the list above, so the heading is brought back to the top, with the
+  // start of its list below, for as long as it keeps the focus it opened with and the author hasn't scrolled.
   useEffect(() => {
-    if (atSamples) samplesResume.current?.();
+    const body = bodyRef.current;
+    if (!atSamples || samplesResume.current?.() || !body) return;
+    const heading = body.querySelector<HTMLElement>('[data-group="samples"] h3');
+    if (!heading) return;
+    let frame = 0;
+    let held = false;
+    const keep = () => {
+      // Not until the dialog has put focus there; once it has gone elsewhere, never again.
+      if (document.activeElement !== heading) return void (held && stop());
+      held = true;
+      // The dialog's own scrolling is smooth: each correction lands at once, so the next never restarts an animation.
+      heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+    };
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(keep);
+    };
+    const sizes = new ResizeObserver(later);
+    const watch = () => {
+      [body, ...body.children].forEach((el) => sizes.observe(el));
+      later();
+    };
+    // A group mounted or gone: watched too, and the heading put back.
+    const added = new MutationObserver(watch);
+    const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+    const onKey = (e: KeyboardEvent) => void (scrollKeys.has(e.key) && stop());
+    const onBlur = (e: FocusEvent) => void (e.target === heading && stop());
+    const intents = ['wheel', 'touchstart', 'pointerdown'] as const;
+    function stop() {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      added.disconnect();
+      intents.forEach((t) => body!.removeEventListener(t, stop));
+      body!.removeEventListener('keydown', onKey);
+      body!.removeEventListener('focusout', onBlur);
+    }
+    watch();
+    added.observe(body, { childList: true });
+    intents.forEach((t) => body.addEventListener(t, stop, { passive: true }));
+    body.addEventListener('keydown', onKey);
+    body.addEventListener('focusout', onBlur);
+    return stop;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // F6 goes from a sample item to the footer's Undo and back (#5886): the item it came from.
   const undoFrom = useRef<HTMLElement | null>(null);
