@@ -2204,7 +2204,17 @@ export function Editor() {
                     ) : (
                       <span className="ai-run-mark" aria-hidden="true" />
                     )}
-                    {aiRun.label}
+                    {/* Shorter words while it waits: the whole sentence is cut off in the column at its narrowest (#6769). */}
+                    {aiRun.phase === 'asking' ? (
+                      <>
+                        <span className="col-status-words" aria-hidden="true">
+                          Waiting for you
+                        </span>
+                        <span className="sr-only">{aiRun.label}</span>
+                      </>
+                    ) : (
+                      <span className="col-status-words">{aiRun.label}</span>
+                    )}
                   </span>
                 )}
                 {/* The working notes the AI reads on every request (#2897), in Site settings' Project group, and the

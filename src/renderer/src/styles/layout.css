@@ -429,6 +429,10 @@
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
+  }
+  /* The words alone give way, ending in an ellipsis: the mark keeps its shape and its outline (#6769). */
+  .col-status-words {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -531,6 +535,10 @@
   }
   .rail-ai[aria-pressed='true'] svg {
     color: inherit;
+  }
+  /* A long status gives way, never the name or the actions. */
+  .ai-column-head > :not(.col-status) {
+    flex-shrink: 0;
   }
   .ai-column-head .chat-guide-trigger {
     margin-inline-start: auto;
