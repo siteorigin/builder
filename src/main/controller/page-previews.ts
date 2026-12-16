@@ -387,7 +387,10 @@ export class PagePreviews {
       return {
         ok: false,
         reason: 'unreached',
-        message: 'This update changes none of the pages that can be compared here. Listing pages, such as a blog’s index, aren’t shown.'
+        message:
+          asked.operation.type === 'theme.apply'
+            ? 'None of the site’s pages can be compared here. Listing pages, such as a blog’s index, aren’t shown.'
+            : 'This update changes none of the pages that can be compared here. Listing pages, such as a blog’s index, aren’t shown.'
       };
     // A page that can't be shown still leaves the others to choose from.
     const notThis = (message: string): ThemeReleasePages => ({ ...failed(message), pages, pageId });

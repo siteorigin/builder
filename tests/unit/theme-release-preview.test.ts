@@ -177,16 +177,20 @@ describe('a site before and after the release it is offered (#6335)', () => {
     expect(themeReleasePageFiles(state, savedEntryTarget('c_gone', 'e_gone'))).toHaveProperty('error');
   });
 
-  it('keeps a request only when it is for an update to a release', () => {
+  it('keeps a request only when it is for an update to a release or a switch of theme', () => {
     const operation = offerOf(siteOffered(inter));
     const ask = { operation, revision: 3, pageId: null };
     expect(themeReleaseAsk(ask)).toEqual(ask);
+    // A switch to another theme is compared the same way (#6763).
+    const switching = { operation: { type: 'theme.apply', themeId: 'atelier' }, revision: 3, pageId: 'p_home' };
+    expect(themeReleaseAsk(switching)).toEqual(switching);
     for (const bad of [
       null,
       [],
       { ...ask, revision: 1.5 },
       { ...ask, pageId: 4 },
       { ...ask, operation: { type: 'theme.refresh' } },
+      { ...ask, operation: { type: 'theme.apply' } },
       { ...ask, operation: { type: 'site.update', name: 'Taken' } }
     ])
       expect(themeReleaseAsk(bad)).toBeNull();

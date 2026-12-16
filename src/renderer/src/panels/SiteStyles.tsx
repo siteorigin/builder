@@ -26,6 +26,9 @@ import { strongShade, huesDiffer } from '@shared/palette';
 import { parseColor, toHex6 } from '@shared/color';
 import { resolveCssColor } from '../lib/color';
 import { ColorSchemeControls } from './ColorSchemeControls';
+import { ThemeCompare } from './Deferred';
+import type { ThemeChange } from './health/ThemeReleaseCompare';
+import './health/ThemeReleaseCompare.css';
 import { PaletteHarmony, type PaletteScope } from './PaletteHarmony';
 import { getTheme, listThemes, recordsRelease, themePinProblem, type ThemePack, siteTheme } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
@@ -1019,30 +1022,6 @@ interface SiteLook {
   brand?: string;
   dots: string[];
   font?: string;
-  /** For the larger sample of a theme before it is used: its text on the brand colour, and the font's name. */
-  onBrand?: string;
-  fontName?: string;
-}
-
-/** The site's name set in a theme's colours and display font, on a button and its palette: the site as it would be. */
-function LookSample({ look, name }: { look: SiteLook; name: string }) {
-  return (
-    <div className="ss-theme-sample" style={{ background: look.background, color: look.text }} aria-hidden="true">
-      <span className="ss-theme-sample-name" style={{ fontFamily: look.font }}>
-        {name}
-      </span>
-      <span className="ss-theme-sample-row">
-        <span className="ss-theme-sample-button" style={{ background: look.brand, color: look.onBrand }}>
-          Button
-        </span>
-        <span className="ss-look-dots">
-          {look.dots.map((c, i) => (
-            <i key={i} style={{ background: c }} />
-          ))}
-        </span>
-      </span>
-    </div>
-  );
 }
 
 /** A tiny page in a site's colours and display font: a heading, a button and the palette. */
@@ -1064,8 +1043,8 @@ function LookSwatch({ look }: { look: SiteLook }) {
 
 /**
  * The theme card: what the site is built on, a deliberate way to move it to another installed theme, and how far it
- * has moved from its theme (`changes`). Picking a theme in the chooser only picks it, and shows it as designed and
- * with the site's own changes on it (`lookOf`); the button under the list makes the switch and says what it keeps,
+ * has moved from its theme (`changes`). Picking a theme in the chooser only picks it; one the site can switch to is
+ * previewed on the site's own pages beside its theme (#6763), and the switch, there or under the list, says what it keeps,
  * and the card then says it happened, with an Undo for that switch while it can still be undone. A project open
  * read-only gets the reason in the card instead, and nothing the project would refuse.
  */
@@ -1614,7 +1593,6 @@ function ThemeCard({
   theme,
   dev,
   look,
-  lookOf,
   changedCount,
   changes,
   changesToggle,
@@ -1625,7 +1603,6 @@ function ThemeCard({
   /** A development build: its development fixtures are offered to switch to (#3781). */
   dev: boolean;
   look: SiteLook;
-  lookOf: (themeId: string) => SiteLook;
   changedCount: number;
   /** The list of the site's changes, under the card while it is open. */
   changes: ReactNode;
@@ -1832,7 +1809,9 @@ function ThemeCard({
           id={chooserId}
           hidden={!choosing}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
+            // Escape in a dialog the picker opened (its pages compared) closes that dialog alone: React brings the key
+            // here through the portal.
+            if (e.key === 'Escape' && e.currentTarget.contains(e.target as Node)) {
               e.stopPropagation();
               close();
             }
@@ -1840,14 +1819,11 @@ function ThemeCard({
         >
           {choosing && (
             <ThemeChooser
-              st={st}
               theme={theme}
               dev={dev}
               canSwitch={canSwitch}
               chooserId={chooserId}
-              changedCount={changedCount}
               kept={kept}
-              lookOf={lookOf}
               busy={busy}
               refusal={refusal}
               onSwitch={use}
@@ -1921,14 +1897,11 @@ function catalogueCovers({ theme, release }: Extract<ProjectThemeChoice, { kind:
  * is canceled.
  */
 function ThemeChooser({
-  st,
   theme,
   dev,
   canSwitch,
   chooserId,
-  changedCount,
   kept,
-  lookOf,
   busy,
   refusal,
   onSwitch,
@@ -1936,16 +1909,13 @@ function ThemeChooser({
   onClose,
   say
 }: {
-  st: ProjectState;
   theme: ThemePack;
   dev: boolean;
   /** Whether the site can switch in place now (not open read-only): otherwise every other theme is a redesigned copy. */
   canSwitch: boolean;
   chooserId: string;
-  changedCount: number;
   /** What a switch keeps, in words. */
   kept: string;
-  lookOf: (themeId: string) => SiteLook;
   busy: boolean;
   refusal: string | null;
   onSwitch: (next: ThemePack) => Promise<boolean>;
@@ -1962,6 +1932,8 @@ function ThemeChooser({
   const [picked, setPicked] = useState(theme.id);
   // Its default kit's pages, previewed in a dialog of their own (#4990).
   const [inspecting, setInspecting] = useState(false);
+  // The site's own pages in the theme picked beside its theme, in a dialog as large as the window allows (#6763).
+  const [comparing, setComparing] = useState(false);
   // What the session said of a switch to each theme of the family, for the project as it was asked about: a verdict
   // for another opening, revision or set of themes is asked again. Null while it is being asked.
   const [verdicts, setVerdicts] = useState<
@@ -2043,6 +2015,7 @@ function ThemeChooser({
   const pick = (id: string) => {
     setPicked(id);
     setInspecting(false);
+    setComparing(false);
     onPick();
     // A click brings the picked theme's preview and its action into view, as a long list can push them below the
     // panel. Arrowing through the list leaves the scroll to the focused row, so browsing never loses its place.
@@ -2111,9 +2084,8 @@ function ThemeChooser({
     if (!(await onSwitch(to))) recheck(to.id, ask);
   };
 
-  // The picked theme's pictures: the site in its colours and fonts for a switch, and its default kit's covers (#4990),
-  // else its section thumbnail once it has loaded. Without either, the sample takes the room.
-  const nextLook = option.action === 'switch' && next ? lookOf(next.id) : null;
+  // The picked theme's pictures, before a new copy or a download: its default kit's covers (#4990), else its section
+  // thumbnail once it has loaded. One the site can switch to is shown on the site's own pages instead (#6763).
   const nextOffers = next ? installedReleaseOffers(catalogueView, next) : null;
   // Its other pages are listed apart from the catalogue's index (#5877), and read once they are looked at.
   const shownOffers = next ? nextOffers : option.choice.kind === 'available' ? option.choice.release.offers : null;
@@ -2133,6 +2105,48 @@ function ThemeChooser({
   }, [pictured]);
   const thisDownload = download?.id === option.id ? download : null;
   const verdict = checked?.verdict ?? null;
+  // A theme the site can switch to is previewed on the site's own pages, beside the theme it has now.
+  const switchable = option.action === 'switch' && !!next && verdict?.state === 'ok';
+  const comparison = useMemo<ThemeChange | null>(
+    () =>
+      next
+        ? {
+            operation: { type: 'theme.apply', themeId: next.id },
+            kind: 'switch',
+            title: `Preview ${next.name} on your site`,
+            subtitle: `Your pages in ${theme.name} and in ${next.name}, side by side`,
+            before: { label: 'Now', theme: theme.name },
+            after: { label: 'If you switch', theme: next.name },
+            action: `Switch to ${next.name}`,
+            dismiss: `Keep ${theme.name}`,
+            ready: `Only a preview: your site stays on ${theme.name} until you switch. ${kept} You can undo the switch.`,
+            taking: `Switching to ${next.name}…`
+          }
+        : null,
+    [next, theme.name, kept]
+  );
+  // While the switch is checked again for a site that changed, the comparison stays open and holds its switch: it
+  // closes only once the theme is offered as something else (a redesigned copy, once the site can't switch to it).
+  const stillSwitch = option.action === 'switch';
+  // Pages the comparison found to break with this switch, for this revision of the site: the switch is held from
+  // the picker too until they are compared again and work (#6763).
+  const brokenOf = JSON.stringify([opening, revision, option.id]);
+  // One record for each theme compared, so comparing another theme never clears what was found of this one.
+  const [brokenFound, setBrokenFound] = useState<Record<string, Record<string, string>>>({});
+  const brokenPages = brokenFound[brokenOf] ?? NO_PAGES;
+  const brokenTitles = Object.values(brokenPages);
+  const onBrokenPages = useCallback(
+    (update: (was: Record<string, string>) => Record<string, string>) =>
+      setBrokenFound((was) => {
+        const before = was[brokenOf] ?? NO_PAGES;
+        const pages = update(before);
+        return pages === before ? was : { ...was, [brokenOf]: pages };
+      }),
+    [brokenOf]
+  );
+  useEffect(() => {
+    if (!stillSwitch) setComparing(false);
+  }, [stillSwitch]);
   const notice = catalogue?.notice;
   // A theme to download from a saved copy of the catalogue (#5137): it can be looked at, and says a download needs a
   // connection, with Try again, in place of the list's own notice. One already downloading goes on as it was.
@@ -2167,11 +2181,13 @@ function ThemeChooser({
     option.action === 'current'
       ? 'Pick a theme to see it here before you change.'
       : option.action === 'switch'
-        ? verdict?.state === 'ok'
-          ? `${option.name} restyles every page: its layouts, colors and fonts. ${kept} You can undo the switch.`
-          : verdict
-            ? `Whether this site can switch to ${option.name} couldn’t be checked. ${verdict.message}`
-            : `Checking whether this site can switch to ${option.name}…`
+        ? verdict?.state === 'ok' && brokenTitles.length
+          ? `Part of ${brokenTitles.join(' and ')} doesn’t work in ${option.name}, so the switch is held. Preview it on your pages again to check, or keep ${theme.name}.`
+          : verdict?.state === 'ok'
+            ? `${option.name} restyles every page: its layouts, colors and fonts. ${kept} Nothing changes until you switch, and you can undo it.`
+            : verdict
+              ? `Whether this site can switch to ${option.name} couldn’t be checked. ${verdict.message}`
+              : `Checking whether this site can switch to ${option.name}…`
         : option.action === 'redesign'
           ? `${redesignWhy} starts a new project from one of its site kits, with your site details, collections and pictures. This project and its pages stay as they are.`
           : downloadBlocked
@@ -2209,42 +2225,8 @@ function ThemeChooser({
           );
         })}
       </fieldset>
-      {/* Where the rest of the themes are: being read, a saved copy's, or online while the catalogue can't be reached. A
-          check under way says nothing: its answer updates the list in place (#5137). */}
-      {!catalogue && (
-        <p className="ss-theme-more" role="status">
-          <Spinner decorative /> Loading themes…
-        </p>
-      )}
-      {notice && notice.kind !== 'online' && !downloadBlocked && (
-        <p className="ss-theme-more" role="status" data-notice={notice.kind}>
-          <span>{notice.message}</span>
-          {notice.canRetry && (
-            <button type="button" className="link-btn" disabled={notice.checking} onClick={retry}>
-              {notice.checking ? 'Checking…' : 'Try again'}
-            </button>
-          )}
-        </p>
-      )}
-      {option.action !== 'current' && (
-        <div
-          className="ss-theme-preview"
-          role="group"
-          aria-label={`${option.name}, before you ${option.action === 'switch' ? 'switch' : 'choose'}`}
-          data-single={nextLook && (nextShot || nextCovers) ? undefined : ''}
-        >
-          {/* Your site first: it is what the switch gives you. The pack's picture shows its layouts. */}
-          {nextLook && (
-            <figure>
-              <LookSample look={nextLook} name={st.site.name || option.name} />
-              <figcaption>
-                {changedCount ? 'With your changes' : 'Its colors and font'}
-                <span className="sr-only">
-                  : headings in {nextLook.fontName}, brand color {nextLook.brand}
-                </span>
-              </figcaption>
-            </figure>
-          )}
+      {(option.action === 'redesign' || option.action === 'download') && (
+        <div className="ss-theme-preview" role="group" aria-label={`${option.name}, before you choose`}>
           {/* Its default kit as the release drew it, with each of its pages a click away. */}
           {(nextCovers || offeredCovers) && (
             <figure>
@@ -2284,6 +2266,26 @@ function ThemeChooser({
           previews={previews}
           variation={offeredCovers.variation}
           onClose={() => setInspecting(false)}
+        />
+      )}
+      {comparing && stillSwitch && comparison && next && (
+        <ThemeCompare
+          change={comparison}
+          revision={revision}
+          workspaceKey={opening}
+          held={
+            verdict?.state === 'ok'
+              ? null
+              : verdict
+                ? `Whether this site can switch to ${next.name} couldn’t be checked. ${verdict.message}`
+                : `Checking whether this site can still switch to ${next.name}…`
+          }
+          refused={refusal}
+          brokenPages={brokenPages}
+          onBrokenPages={onBrokenPages}
+          busy={busy}
+          onTake={() => void switchTo(next)}
+          onClose={() => setComparing(false)}
         />
       )}
       {/* Said as it changes, so an answer to the check is heard without moving to the button it enables. */}
@@ -2372,26 +2374,64 @@ function ThemeChooser({
             {thisDownload ? `Downloading ${option.name}…` : `Download ${option.name}`}
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            data-theme-switch-to={option.id}
-            disabled={option.action === 'current' || verdict?.state !== 'ok'}
-            aria-disabled={busy || undefined}
-            aria-describedby={`${uid}-what`}
-            onClick={() => next && void switchTo(next)}
-          >
-            {busy ? 'Switching…' : 'Switch theme'}
-          </button>
+          <>
+            {/* Looking comes first: the switch is offered beside it, for when the preview can't be shown. */}
+            {stillSwitch && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                data-theme-compare={option.id}
+                aria-haspopup="dialog"
+                aria-describedby={`${uid}-what`}
+                // Kept, and focusable, while the comparison it opened is open and the switch is checked again, so focus
+                // comes back to it.
+                disabled={busy}
+                aria-disabled={!switchable || undefined}
+                onClick={() => switchable && setComparing(true)}
+              >
+                <Eye aria-hidden="true" />
+                Preview on your pages
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm${stillSwitch ? '' : ' btn-primary'}`}
+              data-theme-switch-to={option.id}
+              disabled={option.action === 'current' || verdict?.state !== 'ok' || brokenTitles.length > 0}
+              aria-disabled={busy || undefined}
+              aria-describedby={`${uid}-what`}
+              onClick={() => next && void switchTo(next)}
+            >
+              {busy ? 'Switching…' : 'Switch theme'}
+            </button>
+          </>
         )}
         <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onClose()}>
           {download && !download.landed ? 'Close' : 'Cancel'}
         </button>
       </div>
+      {/* Where the rest of the themes are: being read, a saved copy's, or online while the catalogue can't be reached. A
+          check under way says nothing: its answer updates the list in place (#5137). */}
+      {!catalogue && (
+        <p className="ss-theme-more" role="status">
+          <Spinner decorative /> Loading themes…
+        </p>
+      )}
+      {notice && notice.kind !== 'online' && !downloadBlocked && (
+        <p className="ss-theme-more" role="status" data-notice={notice.kind}>
+          <span>{notice.message}</span>
+          {notice.canRetry && (
+            <button type="button" className="link-btn" disabled={notice.checking} onClick={retry}>
+              {notice.checking ? 'Checking…' : 'Try again'}
+            </button>
+          )}
+        </p>
+      )}
     </>
   );
 }
 
+const NO_PAGES: Record<string, string> = {};
 const NO_USES = new Map<string, TokenUsePlaces>();
 
 /**
@@ -4456,22 +4496,6 @@ function ThemedSiteStyles() {
               brand: shownHex('color.brand') || undefined,
               dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].map(shownHex).filter(Boolean),
               font: shownStack(displayStack)
-            }}
-            lookOf={(themeId) => {
-              // The site as it would be under that theme: its styles, with the owner's changes kept on top.
-              // In the palette being edited, as the canvas shows it.
-              const t = effectiveTokens({ ...st, site: { ...st.site, themeId } }, palette);
-              const c = (id: string) => resolveColor(t, t.find((x) => x.id === id)?.value) || undefined;
-              const display = resolvedText(t, 'font.display');
-              return {
-                background: c('color.background'),
-                text: c('color.text'),
-                brand: c('color.brand'),
-                onBrand: c('color.on-brand'),
-                dots: ['color.brand', 'color.accent', 'color.inverse', 'color.surface-alt'].flatMap((id) => c(id) ?? []),
-                font: shownStack(display),
-                fontName: familyName(display)
-              };
             }}
             changedCount={changedIds.length}
             say={say}

@@ -77,6 +77,14 @@ before any theme names it.
   redesigned copy starts a new project from one of its site kits, carrying the site's details, collections and
   entries, and library over (`src/engine/redesign.ts`), and leaves the old project as it is. A catalogue theme is
   downloaded in the picker first (`installCatalogueChoice`), then offered as either.
+- A theme the site can switch to is shown on the site's own pages first (#6763): Preview on your pages, the picker's
+  primary action, opens the same side-by-side comparison as a theme update (`ThemeCompare` in
+  `src/renderer/src/panels/health/ThemeReleaseCompare.tsx`), one page at a time at a desktop's or a phone's width, with
+  the site's words, pictures and changed styles, labelled Now and If you switch. Main makes both pages from one revision,
+  the switch applied to a copy in memory (`prepareThemeReleasePages` with a `theme.apply`), so nothing of the project
+  changes until Switch to the theme is pressed; Keep closes it with the picker as it was. A page found to break in the
+  other theme holds the switch, there and in the picker, until that page is compared again at that width and works. The
+  picker's own Switch theme stays beside it for when the preview isn't running.
 
 ## The theme contract
 

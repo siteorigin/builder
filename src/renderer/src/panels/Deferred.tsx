@@ -5,7 +5,7 @@
  * own (Editor.tsx imports them where these components were imported), so the cascade is the same before and after
  * they load.
  */
-import { Columns2, Plug, Upload } from 'lucide-react';
+import { Columns2, Eye, Plug, Upload } from 'lucide-react';
 import { sourceOfCollection } from '@shared/sources';
 import { deferred, type DeferredLoad } from '../lib/deferred';
 import { setState, useStore } from '../store';
@@ -76,6 +76,12 @@ export const ExportModal = deferred(
 export const ThemeReleaseCompare = deferred(
   () => import('./health/ThemeReleaseCompare').then((m) => m.ThemeReleaseCompare),
   (p, load) => <DialogSkeleton wide title="Compare your pages" icon={<Columns2 />} load={load} onClose={p.onClose} />,
+  dialog
+);
+/** Another theme on the site's own pages beside its theme, opened from Site styles' theme picker (#6763). */
+export const ThemeCompare = deferred(
+  () => import('./health/ThemeReleaseCompare').then((m) => m.ThemeCompare),
+  (p, load) => <DialogSkeleton wide title={p.change.title} icon={<Eye />} load={load} onClose={p.onClose} />,
   dialog
 );
 /**

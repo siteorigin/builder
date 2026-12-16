@@ -449,12 +449,13 @@ export type BranchPagePreview =
   | { ok: false; reason: Exclude<BranchPreviewRefusal, 'page-missing'>; message: string; handle?: string };
 
 /**
- * The site's own pages before and after the newer release of its theme Project health offers (#6335): the update as it
- * would be taken (themeReleaseOperation), the revision it was offered at, and the page to compare (a page's ID or an
- * entry's, SavedVersionPageInfo.id). One the update changes nothing of, or null, gives Home, else the first it does.
+ * The site's own pages before and after the newer release of its theme Project health offers (#6335), or a switch to
+ * another theme Site styles offers (#6763): the update as it would be taken (themeReleaseOperation) or the switch, the
+ * revision it was offered at, and the page to compare (a page's ID or an entry's, SavedVersionPageInfo.id). One the
+ * change reaches nothing of, or null, gives Home, else the first it does.
  */
 export interface ThemeReleasePagesRequest {
-  operation: Op<'theme.refresh'>;
+  operation: Op<'theme.refresh'> | Op<'theme.apply'>;
   revision: number;
   pageId: string | null;
 }

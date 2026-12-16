@@ -302,6 +302,44 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
       .toEqual([expect.objectContaining({ operations: [{ type: 'theme.apply', themeId: 'sister' }] })]);
   });
 
+  it('offers the switch on the site’s own pages first, and leaves the site as it is when it is kept (#6763)', async () => {
+    await open([foundation, SISTER], fresh([]));
+    await choose('Sister');
+    const preview = page.locator('[data-theme-compare="sister"]');
+    // Offered as soon as Sister is picked, and usable once the session has checked the switch.
+    await expect.poll(() => preview.getAttribute('aria-disabled')).toBeNull();
+    // Looking is the primary action; the switch itself stays beside it, for when the pages can't be shown.
+    expect(await preview.getAttribute('class')).toContain('btn-primary');
+    expect(await page.locator('[data-theme-switch-to="sister"]').getAttribute('class')).not.toContain('btn-primary');
+    await preview.click();
+    const dialog = page.getByRole('dialog', { name: 'Preview Sister on your site' });
+    await dialog.waitFor();
+    expect(await dialog.locator('.release-compare-side h3').allTextContents()).toEqual(['Now Foundation', 'If you switch Sister']);
+    // Nothing is shown yet, so nothing can be switched to from here.
+    expect(await dialog.locator('[data-theme-compare-take]').getAttribute('aria-disabled')).toBe('true');
+    expect(await dialog.locator('[data-theme-compare-take]').textContent()).toBe('Switch to Sister');
+    await dialog.getByRole('button', { name: 'Keep Foundation' }).click();
+    await expect.poll(() => dialog.count()).toBe(0);
+    // Back where it was: the picker open on Sister, focus on the button that opened the comparison, nothing applied.
+    expect(await page.locator('.ss-theme-option input:checked').getAttribute('value')).toBe('sister');
+    await expect.poll(() => preview.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await evaluate('window.applied')).toEqual([]);
+  });
+
+  it('closes only the comparison on Escape, leaving the picker open (#6763)', async () => {
+    await open([foundation, SISTER], fresh([]));
+    await choose('Sister');
+    const preview = page.locator('[data-theme-compare="sister"]');
+    // Offered as soon as Sister is picked, and usable once the session has checked the switch.
+    await expect.poll(() => preview.getAttribute('aria-disabled')).toBeNull();
+    await preview.click();
+    const dialog = page.getByRole('dialog', { name: 'Preview Sister on your site' });
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await page.locator('.ss-theme-option').count()).toBeGreaterThan(0);
+  });
+
   it('offers a redesigned copy, with the reason, for a theme of the family the session would not switch to', async () => {
     await open([foundation, SISTER], fresh([]));
     await page.evaluate(
