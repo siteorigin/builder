@@ -21,6 +21,7 @@ import {
   Check,
   EyeOff,
   FileText,
+  Image as ImageIcon,
   Info,
   LayoutList,
   Lock,
@@ -36,12 +37,13 @@ import {
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
-import type { Collection, EntryDoc, ProjectState } from '@shared/types';
+import type { AssetRecord, Collection, EntryDoc, ProjectState } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { siteNoindex, type SeoFinding, type SeoSubject } from '@shared/seo';
 import { holdingMode, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { entryProtected, pageProtected } from '@shared/route-protection';
 import { commitOps, getState, setState, toast, useStore } from '../store';
+import { AssetImage } from '../components/AssetImage';
 import { copyText } from '../lib/live-host';
 import { openSiteSettings, SITE_SECTION_CONTROLS, siteSettingsGroups } from '../lib/site-settings';
 import {
@@ -448,60 +450,62 @@ function entryStatus(
 
 const plural = (n: number, word: string, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
+/** A problem with a cell's value, said at the value: what the reader sees is wrong with the words just above it. */
+interface CellNote {
+  id: SeoOverviewProblem;
+  tone: 'warn' | 'note';
+  label: string;
+}
+
 /**
- * What a title or description cell says under its words, in its tone: its own problem in a few words, else where
- * borrowed words come from. A problem is said once in a row: the one the row's name leads with is left to it, and the
- * cell says what else it has (a length), else where its words come from; the document's findings and meters say the rest.
+ * What a title or description cell says under its words: where they come from, quietly, then each problem with them,
+ * at them: missing or repeated words, and how their length reads in results. The usual needs no caption: a title made
+ * from the document's name, as every one's is until it is given one, and a description of its own. A title written for
+ * search is captioned, as the exception, and so are borrowed descriptions, unless their problem says they are borrowed.
  */
-function textNote(
-  t: SeoOverviewText,
-  field: 'title' | 'description',
-  listed: boolean,
-  lead: SeoOverviewProblem | undefined
-): { tone: 'warn' | 'note' | 'ok'; label: string } | null {
-  // A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
-  // description, an excerpt): its count is in the document's meter.
-  const source =
-    t.fallback && t.from !== 'name'
-      ? t.from === 'excerpt'
-        ? 'From the excerpt'
-        : t.from === 'written'
-          ? field === 'title'
-            ? 'Default title'
-            : 'Default description'
-          : 'From the site’s description'
-      : '';
-  const quiet = source ? { tone: 'ok' as const, label: source } : null;
+function textNotes(t: SeoOverviewText, field: 'title' | 'description', listed: boolean): { source: string; notes: CellNote[] } {
+  const inherited = field === 'description' && t.duplicates > 0 && t.from === 'site';
+  const source = inherited
+    ? ''
+    : !t.fallback
+      ? field === 'title' && t.text
+        ? 'Custom title'
+        : ''
+      : t.from === 'name'
+        ? ''
+        : t.from === 'excerpt'
+          ? 'From the excerpt'
+          : t.from === 'written'
+            ? field === 'title'
+              ? 'Default title'
+              : 'Default description'
+            : 'Site description';
   // A document search engines can't list has nothing wrong in search results yet: what it would need is a note.
   const warn = listed ? 'warn' : 'note';
-  const problem: { id: SeoOverviewProblem; tone: 'warn' | 'note'; label: string } | null =
-    t.status === 'missing'
-      ? { id: `${field}-missing`, tone: warn, label: field === 'title' ? 'No title' : 'No description' }
-      : // Left to the site's description, a document is at fault for having no words of its own, not for repeating another (#4212).
-        field === 'description' && t.duplicates > 0 && t.from === 'site'
-        ? { id: 'description-inherited', tone: warn, label: 'No description of its own' }
-        : // A document search engines don't list repeats only the ones they may list: it would compete with them once listed.
-          // Those are counted by search eligibility, not by what the host has, so they are others, never "published" ones.
-          t.duplicates > 0
-          ? {
-              id: `${field}-duplicate`,
-              tone: warn,
-              label: `Same as ${plural(t.duplicates, 'other', 'others')}`
-            }
-          : null;
-  if (problem && problem.id !== lead) return problem;
-  // A length is a note, never amber, and terse: the document's meter has the count.
-  // One that still fits in results is only long, never too long (#5702).
-  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`)
-    return { tone: 'note', label: longButFits(t) ? 'Long' : `Too ${t.status}` };
-  return quiet;
+  const notes: CellNote[] = [];
+  if (t.status === 'missing')
+    notes.push({ id: `${field}-missing`, tone: warn, label: field === 'title' ? 'No search title' : 'No description' });
+  // Left to the site's description, a document is at fault for having no words of its own, not for repeating another (#4212).
+  else if (inherited) notes.push({ id: 'description-inherited', tone: warn, label: 'No description of its own' });
+  // A document search engines don't list repeats only the ones they may list: it would compete with them once listed.
+  // Those are counted by search eligibility, not by what the host has, so they are others, never "published" ones.
+  else if (t.duplicates > 0)
+    notes.push({ id: `${field}-duplicate`, tone: warn, label: `Same as ${plural(t.duplicates, 'other', 'others')}` });
+  // A length is a note, never amber, said as what a searcher sees: words cut short, or long words that still fit (#5702).
+  if (t.status === 'short' || t.status === 'long')
+    notes.push({
+      id: `${field}-length`,
+      tone: 'note',
+      label: t.status === 'short' ? 'Too short' : longButFits(t) ? 'Long, but fits in results' : 'May be cut short in results'
+    });
+  return { source, notes };
 }
 
 /** Whether words longer than read well still fit in results on every device. */
 const longButFits = (t: SeoOverviewText) => t.status === 'long' && !t.cutOn?.length;
 
 const IMAGE_LABELS: Record<SeoImageStatus, string> = {
-  own: 'Its own',
+  own: 'Its own image',
   featured: 'Featured image',
   field: 'Picture field',
   site: 'Site image',
@@ -567,56 +571,79 @@ const problemCell = (p: SeoOverviewProblem): ProblemCell | null =>
           : null;
 
 /**
- * What a row leads with under its name: its first problem in a few words, and how many more there are, quieter. A
- * document search engines can't list leads with nothing: the Search engines column says why, and its cells' notes say
- * what it would need once they can.
+ * The problem a row is read for first, which alone is said in amber, wherever it shows: the first of its warnings in
+ * the overview's order, those no column shows leading. None for a row with only notes, or none search engines can list.
  */
-function rowSummary(r: SeoOverviewRow): {
-  tone: 'warn' | 'note';
-  label: string;
-  first: SeoOverviewProblem;
-  more: string;
-  /** The count where the Sharing image column gives way, and a missing image is named under the lead instead. */
-  moreNarrow: string;
-  cell: ProblemCell | null;
-} | null {
-  if (r.level === 'excluded') return null;
-  // The audit's own problems once per finding (two placeholder links are two warnings, as Project health counts them).
-  const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
-    AUDIT_PROBLEMS.has(p) ? (r.findings.filter((f) => auditProblem(f.code) === p).map(() => p) as SeoOverviewProblem[]) : [p]
+function rowFirst(r: SeoOverviewRow): SeoOverviewProblem | null {
+  if (r.level !== 'warning') return null;
+  return shownProblems(r).find((p) => shownAsWarning(r, p)) ?? null;
+}
+
+/**
+ * Whether a row says a problem as a warning rather than a note, as its cells do: a length never; Home hidden and what the
+ * audit warns of always; a picture gone from the library always (the audit's warning); anything else only while search
+ * engines may list the document.
+ */
+function shownAsWarning(r: SeoOverviewRow, p: SeoOverviewProblem): boolean {
+  if (p === 'title-length' || p === 'description-length') return false;
+  if (ALWAYS_WARNINGS.has(p)) return true;
+  if (p === 'image-missing' && r.findings.some((f) => f.code === IMAGE_FINDING)) return true;
+  return r.listed && WARNING_PROBLEMS.has(p);
+}
+
+/** The audit's warning of a document's own sharing image gone from the library (seo-overview.ts IMAGE_FINDING). */
+const IMAGE_FINDING = 'SEO_SOCIAL_IMAGE_MISSING';
+
+/**
+ * A row's problems in the overview's order, each the way the row shows it: the audit's own once per finding (two
+ * placeholder links are two warnings, as Project health counts them), and its warning of a sharing image gone from the
+ * library as the picture's own problem, at the picture, whether or not search engines may list the document.
+ */
+function shownProblems(r: SeoOverviewRow): SeoOverviewProblem[] {
+  const lostImage = r.findings.some((f) => f.code === IMAGE_FINDING);
+  return PROBLEM_ORDER.flatMap((p) =>
+    p === 'image-missing'
+      ? r.problems.includes(p) || lostImage
+        ? [p]
+        : []
+      : !r.problems.includes(p)
+        ? []
+        : AUDIT_PROBLEMS.has(p)
+          ? (r.findings.filter((f) => f.code !== IMAGE_FINDING && auditProblem(f.code) === p).map(() => p) as SeoOverviewProblem[])
+          : [p]
   );
+}
+
+/**
+ * What a row says under its name: the problems no column shows (nothing links to an index, a canonical URL, a page
+ * type's details, the audit's other warnings), the first in a few words and how many more, quieter. Each problem a
+ * column shows is said in its cell, at its value. A document search engines can't list says nothing here: the Search
+ * engines column says why.
+ */
+function rowLead(r: SeoOverviewRow): { tone: 'warn' | 'note'; label: string; first: SeoOverviewProblem; more: string } | null {
+  if (r.level === 'excluded') return null;
+  const problems = shownProblems(r).filter((p) => !problemCell(p));
   if (!problems.length) return null;
   const first = problems[0];
-  // What follows the first: more to fix, or notes, said as such so a note never borrows a warning's weight.
+  // An audit finding leads in its own words, as Project health says it, so the row says what to repair: a link on the
+  // page, a heading level skipped. The overview's own problems in a few words.
+  const finding = AUDIT_PROBLEMS.has(first)
+    ? r.findings.find((f) => f.code !== IMAGE_FINDING && auditProblem(f.code) === first)
+    : undefined;
+  // As the document's findings rank them: for a document search engines can't list, only what the audit warns of
+  // (#4109) is to fix.
   const rest = problems.slice(1);
-  const count = (of: SeoOverviewProblem[]) => {
-    // As the document's findings rank them: for a document search engines can't list, only Home hidden and what the audit
-    // warns of (#4109) are to fix.
-    const notes = of.filter((p) => !(ALWAYS_WARNINGS.has(p) || (r.listed && WARNING_PROBLEMS.has(p)))).length;
-    const fixes = of.length - notes;
-    // A count stays with its words when the line wraps.
-    const said = [fixes ? `${fixes}\u00a0more to\u00a0fix` : '', notes ? `${notes}\u00a0${notes === 1 ? 'note' : 'notes'}` : '']
-      .filter(Boolean)
-      .join(' and ');
-    return said ? `and ${said}` : '';
-  };
-  // A length leads with which way it is out, as its cell would have said; a picture's file gone is not one never chosen.
-  const measured = first === 'title-length' ? r.title : r.description;
-  const label =
-    first === 'title-length' || first === 'description-length'
-      ? longButFits(measured)
-        ? `Long ${first === 'title-length' ? 'search title' : 'description'}`
-        : `${first === 'title-length' ? 'Search title' : 'Description'} too ${measured.status === 'short' ? 'short' : 'long'}`
-      : first === 'image-missing' && r.image === 'gone'
-        ? 'Sharing image file missing'
-        : PROBLEM_LABELS[first];
+  const notes = rest.filter((p) => !(ALWAYS_WARNINGS.has(p) || (r.listed && WARNING_PROBLEMS.has(p)))).length;
+  const fixes = rest.length - notes;
+  // A count stays with its words when the line wraps.
+  const said = [fixes ? `${fixes}\u00a0more to\u00a0fix` : '', notes ? `${notes}\u00a0${notes === 1 ? 'note' : 'notes'}` : '']
+    .filter(Boolean)
+    .join(' and ');
   return {
-    tone: r.level === 'warning' ? 'warn' : 'note',
-    label,
+    tone: ALWAYS_WARNINGS.has(first) || (r.listed && WARNING_PROBLEMS.has(first)) ? 'warn' : 'note',
+    label: finding ? finding.message : PROBLEM_LABELS[first],
     first,
-    more: count(rest),
-    moreNarrow: count(rest.filter((p) => p !== 'image-missing')),
-    cell: problemCell(first)
+    more: said ? `and ${said}` : ''
   };
 }
 
@@ -628,18 +655,26 @@ function Status({
   tone,
   muted = false,
   children,
-  className = ''
+  className = '',
+  id,
+  spoken
 }: {
   tone: 'warn' | 'note' | 'ok' | 'quiet';
   muted?: boolean;
   children: ReactNode;
   className?: string;
+  id?: string;
+  /** Said first to a screen reader, which hears no glyph: what the words are about and how much they ask. */
+  spoken?: string;
 }) {
   const Icon = tone === 'warn' ? TriangleAlert : tone === 'note' ? Info : tone === 'ok' ? Check : EyeOff;
   return (
-    <span className={`seo-ov-status ${tone}${muted ? ' muted' : ''} ${className}`}>
+    <span id={id} className={`seo-ov-status ${tone}${muted ? ' muted' : ''} ${className}`}>
       <Icon aria-hidden="true" />
-      <span>{children}</span>
+      <span>
+        {spoken && <span className="sr-only">{spoken} </span>}
+        {children}
+      </span>
     </span>
   );
 }
@@ -654,8 +689,14 @@ function listing(
   // The whole site hidden from search engines (Site visibility) is the cause that counts, whatever the document says
   // itself: a draft or a scheduled entry would not be listed once published either. A document that also asks to be
   // left out says so under it, so turning the site's setting off holds no surprise.
-  if (siteHidden) return { tone: 'quiet', label: 'Site hidden', ...(r.noindex ? { also: 'Hidden itself too' } : {}) };
-  if (r.noindex) return { tone: r.home ? 'warn' : 'quiet', label: 'Hidden' };
+  if (siteHidden)
+    return {
+      tone: 'quiet',
+      label: 'Site hidden',
+      ...(r.noindex ? { also: r.home ? 'Home is hidden itself too' : 'Hidden itself too' } : {})
+    };
+  // Home asked to be left out takes the whole site's front door out of results: said as the problem it is.
+  if (r.noindex) return r.home ? { tone: 'warn', label: 'Home is hidden' } : { tone: 'quiet', label: 'Hidden' };
   if (r.draft) return { tone: 'quiet', label: 'After publishing' };
   // Its time alone puts nothing on the website: the first publish after it does, as the writer says.
   if (r.scheduled) return { tone: 'quiet', label: `From the first publish after ${scheduledMoment(r.publishAt, language)}` };
@@ -668,42 +709,62 @@ function TextCell({
   t,
   field,
   listed,
-  lead
+  first,
+  noteId
 }: {
   t: SeoOverviewText;
   field: 'title' | 'description';
   listed: boolean;
-  /** The problem the row's name leads with, when the row has one. */
-  lead: SeoOverviewProblem | undefined;
+  /** The problem the row is read for first (rowFirst), said in amber here when it is this cell's. */
+  first: SeoOverviewProblem | null;
+  /** The id of the cell's problems, which the row's button is described by. */
+  noteId: string;
 }) {
-  const note = textNote(t, field, listed, lead);
-  // The site's description repeated row after row says nothing the first of them didn't: a row left to it names where
-  // its words come from instead, and the words themselves are in the row's tooltip, the document's previews and what a
-  // screen reader hears of the cell.
-  const condensed = field === 'description' && t.fallback && t.from === 'site' && t.duplicates > 0 && !!t.text;
+  const { source, notes } = textNotes(t, field, listed);
   return (
     <td className="seo-ov-text">
-      {/* Clamped: the whole of it is in the row's tooltip, and in the document's previews a click away. */}
-      {condensed ? (
-        <span className="seo-ov-condensed" data-field={field}>
-          Uses the site’s description
-          <span className="sr-only">: {t.text}</span>
-        </span>
-      ) : t.text ? (
+      {/* The words as visitors get them, borrowed or not; clamped, with the whole of them in the row's tooltip and the
+          document's previews a click away. Where borrowed words come from, quietly, under them. */}
+      {t.text && (
         <span className="seo-ov-words" dir="auto" data-field={field}>
           {t.text}
         </span>
-      ) : null}
-      {note &&
-        !(condensed && note.tone === 'ok') &&
-        (note.tone === 'ok' ? (
-          <span className="seo-ov-status ok">{note.label}</span>
-        ) : (
-          <Status tone={note.tone} muted={!!lead && note.tone === 'warn'}>
-            {note.label}
-          </Status>
-        ))}
+      )}
+      {source && <span className="seo-ov-source">{source}</span>}
+      {notes.length > 0 && (
+        <span className="seo-ov-notes" id={noteId}>
+          {notes.map((n) => (
+            // A warning that isn't the row's first is named in ink, with the warning's glyph: one amber diagnosis a row.
+            <Status
+              key={n.id}
+              tone={n.tone}
+              muted={n.tone === 'warn' && n.id !== first}
+              spoken={`${field === 'title' ? 'Search title' : 'Description'}, ${n.tone === 'warn' ? 'to fix' : 'a note'}:`}
+            >
+              {n.label}
+            </Status>
+          ))}
+        </span>
+      )}
     </td>
+  );
+}
+
+/**
+ * A row's sharing picture as links show it, small: the picture itself, described as the library describes it (its
+ * checked suggestion, else its own description, else its file's name), so two pictures from the same source can be told
+ * apart without seeing them; or a frame for one the editor can't show yet.
+ */
+function SharingThumb({ asset, devUrl }: { asset: AssetRecord | undefined; devUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const shown = asset && devUrl && !failed;
+  const described = asset
+    ? (asset.altSuggestion && !asset.altSuggestionUnchecked ? asset.altSuggestion : '') || asset.description || asset.name
+    : '';
+  return (
+    <span className="seo-ov-thumb" aria-hidden={shown ? undefined : true}>
+      {shown ? <AssetImage asset={asset} devUrl={devUrl} cover alt={described} onError={() => setFailed(true)} /> : <ImageIcon />}
+    </span>
   );
 }
 
@@ -712,9 +773,7 @@ const cutShort = (e: Element | null | undefined) => !!e && (e.scrollHeight > e.c
 
 /** Whether a row shows all its words: its name and address, and the title and description its cells clamp. */
 const rowWhole = (control: HTMLElement): boolean =>
-  untruncated(control) &&
-  !control.closest('tr')?.querySelector('.seo-ov-condensed') &&
-  ![...(control.closest('tr')?.querySelectorAll<HTMLElement>('.seo-ov-words') ?? [])].some(cutShort);
+  untruncated(control) && ![...(control.closest('tr')?.querySelectorAll<HTMLElement>('.seo-ov-words') ?? [])].some(cutShort);
 
 /**
  * The SEO view's overview (#707), shown while no document is chosen: every page and post with its search title and
@@ -746,6 +805,8 @@ function SeoOverview({
 }) {
   // Every document and where it stands, from the project's SEO report (#4300): none until it is ready.
   const seo = useSeoReport();
+  // The preview's address, which a row's sharing picture is loaded from.
+  const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   // Visibility is offered as the bar's Visibility settings is: not in Content mode, nor to a guest without Site settings.
   const visibilityOffered = useStore((s) => siteSettingsGroups(s).includes('visibility'));
   const all = seo?.report.overview ?? NO_ROWS;
@@ -786,18 +847,20 @@ function SeoOverview({
   const uid = useId();
   // What the row under the pointer or the keyboard's focus cuts short, measured as its tooltip would open: the tooltip
   // says those whole, and nothing the row already shows.
-  const [cut, setCut] = useState<{ key: string; where: boolean; title: boolean; description: boolean } | null>(null);
+  const [cut, setCut] = useState<{ key: string; name: boolean; where: boolean; title: boolean; description: boolean } | null>(null);
   const measureCut = (key: string, control: HTMLElement) => {
     const row = control.closest('tr');
     const next = {
       key,
+      name: cutShort(control.querySelector('.seo-ov-name > span:not(.badge)')),
       where: cutShort(control.querySelector('.seo-ov-where')),
       title: cutShort(row?.querySelector('.seo-ov-words[data-field="title"]')),
-      // A description named by its source alone (TextCell) is always cut short: the tooltip has its words.
-      description: !!row?.querySelector('.seo-ov-condensed') || cutShort(row?.querySelector('.seo-ov-words[data-field="description"]'))
+      description: cutShort(row?.querySelector('.seo-ov-words[data-field="description"]'))
     };
     setCut((c) =>
-      c && c.key === key && c.where === next.where && c.title === next.title && c.description === next.description ? c : next
+      c && c.key === key && c.name === next.name && c.where === next.where && c.title === next.title && c.description === next.description
+        ? c
+        : next
     );
   };
   // The row the keyboard is on, and its neighbours, stay in the page wherever the table is scrolled: each row is a Tab
@@ -845,43 +908,58 @@ function SeoOverview({
     const listed = listing(r, siteNoindex(state.site), state.site.language);
     const imageMissing = r.image === 'none' || r.image === 'gone';
     // A lost sharing image is the audit's warning (#4109) whether or not search engines list the document.
-    const imageWarn = r.listed || r.findings.some((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING');
-    const summary = rowSummary(r);
+    const imageWarn = r.listed || r.findings.some((f) => f.code === IMAGE_FINDING);
+    const first = rowFirst(r);
+    const lead = rowLead(r);
     const leadId = `${uid}-lead-${i}`;
+    const titleId = `${uid}-title-${i}`;
+    const descriptionId = `${uid}-description-${i}`;
+    const imageId = `${uid}-image-${i}`;
     const whyId = `${uid}-why-${i}`;
-    const imageNoteId = `${uid}-image-${i}`;
+    const asset = r.imageId && Object.hasOwn(state.assets.assets, r.imageId) ? state.assets.assets[r.imageId] : undefined;
     // An index is named for its collection already, and an address says which collection a post is in: the
     // address alone, as the sidebar gives it, and the Index badge.
     const index = r.subject.kind === 'archive' && !r.subject.term;
     const where = r.address;
     // The row's tooltip: whole, what the row cuts short (its address, its title, its description), nothing it shows.
     const mine = cut?.key === r.key ? cut : null;
-    const whole =
+    const wholeLines = [
+      mine?.where && ltrText(where),
+      mine?.title && r.title.text && `Search title: ${r.title.text}`,
+      mine?.description && r.description.text && `Description: ${r.description.text}`
+    ].filter((l): l is string => !!l);
+    // Named only while the row cuts its name short: a name shown whole leads with the first of the words that are cut.
+    // Until the row is measured the name stands in, so the tooltip always has words to open with.
+    const tipLabel = mine && !mine.name && wholeLines.length ? wholeLines[0] : r.name;
+    const whole = (tipLabel === r.name ? wholeLines : wholeLines.slice(1)).join('\n') || undefined;
+    const imageWords = r.image === 'gone' ? 'Sharing image file missing' : 'No sharing image';
+    const imageTone = imageWarn ? 'warn' : 'note';
+    const imageMuted = imageWarn && first !== 'image-missing';
+    // The row's one Tab stop is described by its whole diagnosis, each problem at the value it is about: what no column
+    // shows, then the title's, the description's and the picture's, and why search engines can't list it.
+    const { notes: titleNotes } = textNotes(r.title, 'title', r.listed);
+    const { notes: descriptionNotes } = textNotes(r.description, 'description', r.listed);
+    const describedBy =
       [
-        mine?.where && ltrText(where),
-        mine?.title && r.title.text && `Search title: ${r.title.text}`,
-        mine?.description && r.description.text && `Description: ${r.description.text}`
+        lead && leadId,
+        titleNotes.length && titleId,
+        descriptionNotes.length && descriptionId,
+        imageMissing && imageId,
+        (!r.listed || listed.tone === 'warn' || first === 'home-hidden') && whyId
       ]
         .filter(Boolean)
-        .join('\n') || undefined;
-    // Narrow, with the Sharing image column gone, a missing image is named under the name: under the lead, which
-    // then counts it no longer, or alone for a row with no lead.
-    const imageAlone = imageMissing && !summary;
-    const imageUnder = imageMissing && !!summary && summary.cell !== 'image';
-    const imageWords = r.image === 'gone' ? 'Sharing image file missing' : 'No sharing image';
-    const describedBy = summary ? leadId : [!r.listed && whyId, imageAlone && imageNoteId].filter(Boolean).join(' ') || undefined;
+        .join(' ') || undefined;
     return (
       <tr data-row={r.key} data-seo-row={r.key} data-level={r.level} aria-rowindex={i + 2} className="seo-ov-row">
         <th scope="row">
           {/* The row's one action: its hit area covers the whole row (SeoView.css), so the row's highlight never promises more than it does. */}
           {/* Opens on its own only while the row cuts something short: the name, the address, or the words. */}
-          {/* To the right of the name, over the row's own words: never over its lead, or the rows below. */}
-          <Tooltip label={r.name} state={whole} skip={rowWhole} side="right" align="start" className="seo-ov-tip">
+          {/* Above the row, so it never covers the words it says whole, nor the problems said at them. */}
+          <Tooltip label={tipLabel} state={whole} skip={rowWhole} side="top" align="start" className="seo-ov-tip">
             <button
               className="seo-ov-open"
               // Its description is the address alone: the words are in their cells, and the tooltip is for the eye.
               {...{ 'aria-description': where }}
-              // The row's diagnosis, or for one search engines can't list, why: what its one Tab stop says.
               aria-describedby={describedBy}
               onPointerEnter={(e) => measureCut(r.key, e.currentTarget)}
               onFocus={(e) => {
@@ -903,53 +981,61 @@ function SeoOverview({
               </span>
             </button>
           </Tooltip>
-          {summary && (
+          {lead && (
             <span className="seo-ov-lead" id={leadId}>
-              <Status tone={summary.tone}>
-                {summary.label}
-                {summary.moreNarrow === summary.more ? (
-                  summary.more && <span className="seo-ov-more"> {summary.more}</span>
-                ) : (
-                  <>
-                    <span className="seo-ov-more seo-ov-if-wide"> {summary.more}</span>
-                    {summary.moreNarrow && <span className="seo-ov-more seo-ov-if-narrow"> {summary.moreNarrow}</span>}
-                  </>
-                )}
+              <Status
+                tone={lead.tone}
+                muted={lead.tone === 'warn' && lead.first !== first}
+                spoken={lead.tone === 'warn' ? 'To fix:' : 'A note:'}
+              >
+                {lead.label}
+                {lead.more && <span className="seo-ov-more"> {lead.more}</span>}
               </Status>
-              {/* Where the Sharing image column gives way to the words (a narrow view), a missing image is named
-                  here, in the lead's description: only one of the two counts above shows at a time. */}
-              {imageUnder && (
-                <span className="seo-ov-image-note">
-                  <Status tone={imageWarn ? 'warn' : 'note'} muted={r.listed}>
-                    {imageWords}
-                  </Status>
-                </span>
-              )}
             </span>
           )}
-          {imageAlone && (
-            <span className="seo-ov-image-note" id={imageNoteId}>
-              <Status tone={imageWarn ? 'warn' : 'note'}>{imageWords}</Status>
+          {/* Where the Sharing image column gives way to the words (a narrow view), a missing picture is named under
+              the name: for the eye, since the button is described by the column's own words. */}
+          {imageMissing && (
+            <span className="seo-ov-image-note" aria-hidden="true">
+              <Status tone={imageTone} muted={imageMuted}>
+                {imageWords}
+              </Status>
             </span>
           )}
         </th>
-        <TextCell t={r.title} field="title" listed={r.listed} lead={summary?.first} />
-        <TextCell t={r.description} field="description" listed={r.listed} lead={summary?.first} />
-        {/* A status cell keeps its terse state: in ink where the row's lead already counts it, and quiet where
-            the lead is it. */}
+        <TextCell t={r.title} field="title" listed={r.listed} first={first} noteId={titleId} />
+        <TextCell t={r.description} field="description" listed={r.listed} first={first} noteId={descriptionId} />
+        {/* The picture a shared link shows, and where it comes from; a missing one is the cell's problem. */}
         <td className="seo-ov-image">
-          {imageMissing && summary?.cell !== 'image' ? (
-            <Status tone={imageWarn ? 'warn' : 'note'} muted={!!summary}>
-              {IMAGE_LABELS[r.image]}
+          {imageMissing ? (
+            <Status tone={imageTone} muted={imageMuted} id={imageId} spoken={`Sharing image, ${imageWarn ? 'to fix' : 'a note'}:`}>
+              {imageWords}
             </Status>
           ) : (
-            <span className="seo-ov-status ok">{IMAGE_LABELS[r.image]}</span>
+            <>
+              <SharingThumb key={`${r.imageId}\n${devUrl}`} asset={asset} devUrl={devUrl} />
+              <span className="seo-ov-source">{IMAGE_LABELS[r.image]}</span>
+            </>
           )}
         </td>
         <td>
           <span id={whyId} className="seo-ov-why">
-            <Status tone={summary?.cell === 'engines' ? 'quiet' : listed.tone}>{listed.label}</Status>
-            {listed.also && <span className="seo-ov-status ok">{listed.also}</span>}
+            <Status
+              tone={listed.tone}
+              muted={listed.tone === 'warn' && first !== 'home-hidden'}
+              spoken={listed.tone === 'warn' ? 'To fix:' : undefined}
+            >
+              {listed.label}
+            </Status>
+            {/* Home asking to be left out itself, under the whole site's setting: its own problem, which outlasts the site's. */}
+            {listed.also &&
+              (r.home ? (
+                <Status tone="warn" muted={first !== 'home-hidden'} spoken="To fix:">
+                  {listed.also}
+                </Status>
+              ) : (
+                <span className="seo-ov-status ok">{listed.also}</span>
+              ))}
           </span>
         </td>
       </tr>
