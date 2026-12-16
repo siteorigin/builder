@@ -276,8 +276,8 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
     // A host ending the session now offers it back to copy (#1462), as the post's text, once.
     const unsent = await page.evaluate(() => (globalThis as unknown as Win).__readUnsent());
-    expect(unsent.filter((u) => u.label === 'Edit post text')).toEqual([
-      { label: 'Edit post text', text: expect.stringContaining('Late words.') }
+    expect(unsent.filter((u) => u.label === 'Edit post text (Summer plans)')).toEqual([
+      { label: 'Edit post text (Summer plans)', text: expect.stringContaining('Late words.') }
     ]);
     const preview = bar().getByRole('button', { name: /Preview/ });
     expect(await preview.isEnabled()).toBe(true);

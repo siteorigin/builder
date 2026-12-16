@@ -35,6 +35,7 @@ import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '..
 import { changeList, type ListEdit } from '../lib/list-value';
 import { getState, setState, useStore, type PendingEdit } from '../store';
 import { inSentence } from '@shared/content';
+import { entryStep } from '../lib/entry-table';
 
 /** The value an entry shows for a field: its own, else the field's default. */
 export function entryValue(entry: EntryDoc, name: string, schema: CollectionFieldSchema): unknown {
@@ -94,6 +95,9 @@ export function EntryValueFields({
   const fields = Object.entries(collection.settings.fields ?? {});
   if (!fields.length) return null;
   const half = halfFields(fields);
+  // Every field's save names the entry it changed in History.
+  const setNamed = (name: string, value: unknown, label: string, edit?: PendingEdit) =>
+    set(name, value, entryStep(label, entry.title), edit);
   // A field's value as the project holds it now (an edit that waited for the one before builds on it); undefined once
   // the entry is gone.
   const readValue = (name: string): unknown => {
@@ -121,7 +125,7 @@ export function EntryValueFields({
                     given={!!entry.values && Object.hasOwn(entry.values, name)}
                     self={entry.id}
                     readOnly={locked}
-                    set={set}
+                    set={setNamed}
                     refuse={refuse}
                     readValue={readValue}
                   />

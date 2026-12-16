@@ -302,6 +302,7 @@ import { Hideable, RevealPanel, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields, usePartialInput } from './EntryValueFields';
+import { entryStep } from '../lib/entry-table';
 import { Header, LEVEL } from './inspector/chrome';
 import { claimPostInspector, usePostInspectorHost } from '../lib/post-inspector';
 import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
@@ -1231,7 +1232,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             body: b
           }));
           const keys = steps.map(({ step }) => `post-text:${post.entryId}:${instance.current}:${step}`);
-          const label = `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`;
+          const label = entryStep(
+            `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`,
+            postAt(from.state, post)?.title
+          );
           // Waits its turn behind the post's fields saving (#3138): a live session ended meanwhile offers the text back.
           const unsent = { key: draftKey, label, text: richTextToPlain(body) };
           const outcome = commitIfUnchanged(
@@ -1454,7 +1458,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const el = root.current ?? rootEl.current;
       const now = getState().snapshot?.state;
       if (!draft.dirty || !el || !now) return null;
-      const label = `Edit ${entryNounLower(Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection)} text`;
+      const noun = entryNounLower(
+        Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection
+      );
+      const label = entryStep(`Edit ${noun} text`, postAt(now, post)?.title);
       // Read as the session ends: text that will not read as the project's is still offered, as it shows.
       let text: string;
       try {
@@ -3435,7 +3442,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             onChange={(id) => {
               // A description being written or offered was of the picture this replaces.
               featuredAi.drop();
-              void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null));
+              void update({ featuredImage: id }, entryStep('Change featured image', entry.title), id === (entry.featuredImage ?? null));
             }}
           />
         </LockedFields>

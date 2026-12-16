@@ -404,7 +404,7 @@ assert.equal(entryFile(entryId).body.filter((b) => b.type === 'image').length, 1
 await win.keyboard.press(`${MOD}+Shift+z`);
 await eventually(async () => assert.match(await body.innerText(), /See you soon\./, 'Redo brings them back'), 20000);
 const history = (await snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label);
-assert.ok(history.includes('Edit post text'), `the text edits are project history: ${history.join(', ')}`);
+assert.ok(history.includes(`Edit post text (${entryFile(entryId).title})`), `the text edits are project history: ${history.join(', ')}`);
 
 step('saved as a draft, previewed in the site');
 await barAction(/^Save draft/);
@@ -613,7 +613,8 @@ await eventually(() => assert.equal(featuredNow(), null, 'Remove clears the feat
 await eventually(async () =>
   assert.equal(await featured.locator('.insp-image-name').innerText(), 'No image chosen', 'the picker shows none')
 );
-const featuredSteps = (await snapshot()).history.entries.filter((e) => e.applied && e.label === 'Change featured image').length;
+const featuredLabel = `Change featured image (${entryFile(entryId).title})`;
+const featuredSteps = (await snapshot()).history.entries.filter((e) => e.applied && e.label === featuredLabel).length;
 assert.equal(featuredSteps, 3, 'choosing, importing and removing are each an undo step');
 // The app header's Undo: the writer's toolbar leaves it to the header.
 await win.locator('.toolbar [aria-label^="Undo"]').first().click();

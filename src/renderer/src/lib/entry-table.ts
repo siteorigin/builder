@@ -353,6 +353,14 @@ export function cellEditable(access: TableAccess, column: EntryColumn, entry: En
 }
 
 /** What changing a cell comes to: the change to send (none when the value is the same), or why none can be made. */
+/**
+ * A change to an entry as History names it: what was done, then which entry, by the title it had before the change, as
+ * page settings name their page (see pageUpdate). Without it, a list of the same field's changes can't be told apart.
+ */
+export function entryStep(label: string, title: unknown): string {
+  return `${label} (${(typeof title === 'string' && title.trim()) || 'Untitled'})`;
+}
+
 export type CellPlan =
   { ok: true; ops: EditOperation[]; label: string } | { ok: false; reason: string; gone?: boolean; conflict?: { now: unknown } };
 
@@ -390,10 +398,10 @@ export function cellPlan(
     };
   }
   const base = { type: 'entry.update' as const, collectionId, entryId };
-  const done = (change: Record<string, unknown>, same: boolean): CellPlan => ({
+  const done = (change: Record<string, unknown>, same: boolean, verb = `Change ${column.label}`): CellPlan => ({
     ok: true,
     ops: same ? [] : [{ ...base, ...change } as EditOperation],
-    label: `Change ${column.label}`
+    label: entryStep(verb, entry.title)
   });
   const text = typeof input === 'string' ? input : '';
   switch (column.kind) {
@@ -407,10 +415,8 @@ export function cellPlan(
     case 'status': {
       if (input !== 'draft' && input !== 'published') return { ok: false, reason: 'Choose Draft or Ready.' };
       const draft = input === 'draft';
-      return {
-        ...(done({ draft }, (entry.draft !== false) === draft) as Extract<CellPlan, { ok: true }>),
-        label: draft ? 'Move to drafts' : releaseAhead(entry) ? 'Schedule' : 'Add to next publish'
-      };
+      const verb = draft ? 'Move to drafts' : releaseAhead(entry) ? 'Schedule' : 'Add to next publish';
+      return done({ draft }, (entry.draft !== false) === draft, verb);
     }
     case 'date': {
       const d = text.trim();

@@ -158,7 +158,15 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     expect(sent[0]).toBe('faqs');
     expect(sent[1].map((r) => r.id).slice(0, 3)).toEqual(['i_a', 'i_b', 'i_c']);
     expect(sent[1]).toHaveLength(4);
-    expect(sent[2]).toBe('Add a question to questions');
+    expect(sent[2]).toBe('Add a question to questions (Painting)');
+  });
+
+  it('names a change to an untitled entry’s field as the lists name the entry, “Untitled”', async () => {
+    const state = site(ROWS);
+    state.collections.services.entries.en_paint.title = '  ';
+    await mount(state);
+    await page.getByRole('button', { name: 'Remove Do you travel?' }).click();
+    expect((await sets())[0][2]).toBe('Remove a question from questions (Untitled)');
   });
 
   it('scrolls a newly added row into view and focuses its first field (#4194)', async () => {
@@ -203,9 +211,9 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     await page.getByRole('button', { name: 'Remove Do you travel?' }).click();
     const [moved, removed] = await sets();
     expect(moved[1].map((r) => r.id)).toEqual(['i_b', 'i_a', 'i_c']);
-    expect(moved[2]).toBe('Move a question in questions');
+    expect(moved[2]).toBe('Move a question in questions (Painting)');
     expect(removed[1].map((r) => r.id)).toEqual(['i_a', 'i_b']);
-    expect(removed[2]).toBe('Remove a question from questions');
+    expect(removed[2]).toBe('Remove a question from questions (Painting)');
     await page.locator('#list-head-i_b').click();
     const question = page.getByLabel('Question', { exact: true }).first();
     await question.fill('How long?');
@@ -213,7 +221,7 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     const edited = (await sets()).at(-1)!;
     expect(edited[1].find((r) => r.id === 'i_b')?.question).toBe('How long?');
     expect(edited[1].find((r) => r.id === 'i_a')?.question).toBe('What does it cost?');
-    expect(edited[2]).toBe('Change a question in questions');
+    expect(edited[2]).toBe('Change a question in questions (Painting)');
   });
 
   it('builds each quick removal on the last one sent, so none is lost', async () => {
@@ -242,7 +250,7 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
       'Do you travel?',
       'Is there a warranty?'
     ]);
-    expect(saved[2]).toBe('Add a question to questions');
+    expect(saved[2]).toBe('Add a question to questions (Painting)');
   });
 
   it('offers no row to add at the most a field holds', async () => {
