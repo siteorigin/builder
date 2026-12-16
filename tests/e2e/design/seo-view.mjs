@@ -2,8 +2,9 @@
 // a page's and a post's search result, link preview and structured data with their settings, and the view read-only.
 // Opt-in only, never part of `npm run test:e2e`:
 //
-//   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/seo-view.mjs
+//   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] [DESIGN_ONLY=overview] node tests/e2e/design/seo-view.mjs
 //
+// DESIGN_ONLY=overview stops after the overview's states, for work on the overview alone.
 // Drives the real (built) app with a populated business site, seeds posts and sharing settings through the
 // same project:apply channel the editor uses, and writes `{state}--{theme}.png` at 2x. Every capture is checked on
 // screen after it settles, and a state that did not render throws instead of writing a wrong image.
@@ -120,6 +121,8 @@ const ops = [
   {
     type: 'page.update',
     pageId: about.id,
+    // A search title written for the page, beside the ones made from page names.
+    seoTitle: 'Meet the interior designers at Harbour Lane Studio',
     description:
       'Meet the designers behind Harbour Lane Studio, and how a calm, practical room comes together from first sketch to fitting.'
   }
@@ -141,13 +144,19 @@ await shot('overview-hover', `${view} .seo-ov-table`, {
 });
 await win.locator(`${view} .seo-ov-filter input`).check();
 await pause(300);
-await shot('overview-problems', `${view} .seo-ov-table`, { themes: ['light'] });
+await shot('overview-problems', `${view} .seo-ov-table`);
 await win.locator(`${view} .seo-ov-filter input`).uncheck();
 
 // Squeezed: a smaller window with the dock open leaves the table its narrowest.
 await resize(1180, 820);
 await shot('overview-narrow', `${view} .seo-ov-table`);
 await resize(1440, 900);
+if (process.env.DESIGN_ONLY === 'overview') {
+  console.log(`wrote ${written.length} captures to ${OUT}`);
+  if (errors.length) console.log('page errors:', errors.slice(0, 5));
+  await app.close();
+  process.exit(0);
+}
 
 // ---- A page: search result, link preview, structured data, and its settings ----
 await win.locator('.seo-panel .seo-open', { hasText: 'About' }).first().click();

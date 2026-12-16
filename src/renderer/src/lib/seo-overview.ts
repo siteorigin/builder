@@ -127,6 +127,8 @@ export interface SeoOverviewRow {
   title: SeoOverviewText;
   description: SeoOverviewText;
   image: SeoImageStatus;
+  /** The sharing image's asset, when the library has it as a picture: what the overview shows in its place. */
+  imageId: string | null;
   problems: SeoOverviewProblem[];
   /**
    * The audit's warnings about this document that the overview doesn't work out itself, as Project health lists them:
@@ -393,6 +395,7 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
         title,
         description,
         image,
+        imageId: meta.image?.id ?? null,
         problems,
         findings,
         level: levelOf(problems, listed)
@@ -513,6 +516,7 @@ function archiveRow(
     title,
     description,
     image,
+    imageId: meta.image?.id ?? null,
     problems,
     findings: [],
     level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)

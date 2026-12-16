@@ -701,7 +701,7 @@
     font-size: 12px;
     color: var(--text-3);
   }
-  /* The row's one diagnosis: its first problem, then how many more, quieter, in the same line of words. */
+  /* What no column shows (nothing links to an index, the audit's warnings): the first, then how many more, quieter. */
   .seo-ov-lead {
     display: block;
     margin-top: 6px;
@@ -728,13 +728,44 @@
     /* No word left alone on a title's last line ("Studio"). */
     text-wrap: pretty;
   }
-  /* A description left to the site's, said by its source rather than repeated in full (TextCell): quiet, one line. */
-  .seo-ov-condensed {
+  /* Where borrowed words or a picture come from, under them: quiet, so a column reads its own values first and its
+     defaults second. */
+  .seo-ov-source {
     display: block;
     margin-bottom: 4px;
+    font-size: 12px;
     line-height: 1.4;
-    color: var(--text-2);
-    font-style: italic;
+    color: var(--text-3);
+  }
+  /* A value's problems, at the value: under its words and their source, one to a line. */
+  .seo-ov-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* The picture a shared link shows, at the shape most platforms crop it to, framed so a pale one keeps its edge. */
+  .seo-ov-thumb {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    aspect-ratio: 1.91;
+    margin-bottom: 4px;
+    border-radius: var(--r-sm);
+    overflow: hidden;
+    background: var(--hover);
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+    color: var(--text-3);
+  }
+  .seo-ov-thumb > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .seo-ov-thumb > svg {
+    width: 16px;
+    height: 16px;
   }
   .seo-ov-status {
     display: flex;
@@ -769,10 +800,6 @@
   .seo-ov-status.warn.muted > svg {
     color: var(--text-2);
   }
-  /* The lead's count as the wide table has it, or the narrow one's, which names a missing image under it instead. */
-  .seo-ov-if-narrow {
-    display: none;
-  }
   .seo-ov-status.note {
     color: var(--text-2);
   }
@@ -787,8 +814,12 @@
     color: var(--text-3);
   }
   /* A document's own exclusion under the whole site's (listing): aligned with the words above it, past their glyph. */
-  .seo-ov-why > .seo-ov-status.ok {
+  .seo-ov-why > .seo-ov-status + .seo-ov-status.ok {
     padding-inline-start: 18px;
+  }
+  /* A status column's first line sits on the row's first line, as the name and the words beside it do. */
+  .seo-ov-why > .seo-ov-status:first-child {
+    line-height: 18px;
   }
   /* Squeezed between the sidebar and the dock: the sharing image's column goes (a missing one still leads its row), and
      the name and status columns keep room for whole words. */
@@ -811,12 +842,6 @@
     }
     .seo-ov-filter {
       margin-inline-start: auto;
-    }
-    .seo-ov-if-wide {
-      display: none;
-    }
-    .seo-ov-if-narrow {
-      display: inline;
     }
     /* Description keeps the widest text column, and a fourth line, as the image column gives it room. */
     .seo-ov-table thead th:nth-child(1) {

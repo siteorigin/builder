@@ -303,14 +303,18 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await pricingRow.waitFor();
     expect(await homeRow.getAttribute('data-level')).toBe('ok');
     expect(await homeRow.textContent()).not.toMatch(/Same as|repeated/);
-    expect(await homeRow.textContent()).toContain('From the site’s description');
+    // Home shows the site's description as its own words, captioned with where they come from.
+    expect(await homeRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('Site description');
     expect(await pricingRow.getAttribute('data-level')).toBe('warning');
-    // Said once: the audit's readiness warning for the new page (nothing links to it) leads under its name, as a problem no
-    // column shows, and the description is the one more to fix, said by its own cell.
-    expect((await pricingRow.locator('.seo-ov-lead').textContent())?.replace(/\u00a0/g, ' ')).toBe(
-      'Search & AI readiness warning and 1 more to fix'
-    );
-    expect(await pricingRow.locator('td.seo-ov-text').nth(1).textContent()).toContain('No description of its own');
+    // Each problem at its value: the audit's readiness warning (nothing links to it), which no column shows, leads under
+    // its name in the audit's own words, and the description's problem is said by its own cell, under the site's words
+    // it shows, and nowhere else.
+    const lead = (await pricingRow.locator('.seo-ov-lead').textContent())?.replace(/\u00a0/g, ' ') ?? '';
+    expect(lead).toMatch(/Pricing/);
+    expect(lead).not.toMatch(/readiness warning|more to fix/);
+    const described = pricingRow.locator('td.seo-ov-text').nth(1);
+    expect(await described.textContent()).toContain('No description of its own');
+    expect(await described.textContent()).toContain(base.site.description);
     expect(await pricingRow.textContent()).not.toMatch(/No description of its own.*No description of its own/);
     // In the sidebar, Pricing is marked and Home isn't.
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
@@ -345,7 +349,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"]');
     await servicesRow.waitFor();
     expect(await servicesRow.getAttribute('data-level')).toBe('warning');
-    expect(await servicesRow.textContent()).toContain('Canonical URL sends search engines wrong');
+    // Led under its name in Project health's own words, which say the address and what is wrong with it.
+    expect(await servicesRow.locator('.seo-ov-lead').textContent()).toContain(
+      `names ${site}/nowhere/ as its canonical URL: an address where the website has no page.`
+    );
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
     expect(await mark('page:pg_services').count()).toBe(1);
     expect(await mark('entry:posts:en_spring').count()).toBe(1);
