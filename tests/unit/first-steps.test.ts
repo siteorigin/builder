@@ -298,6 +298,9 @@ describe('Get started', () => {
     // Made by the starter's release and kept through an update to one that makes others, it is still made.
     const newer = Object.fromEntries(Object.keys(record.start.madeDark).map((id) => [id, '#202020']));
     expect(firstStepsDone(dual, record, false, newer).style).toBe(false);
+    // A dark colour set to what the other release would make is still set.
+    const mixed = applyOperations(dual, [{ type: 'token.set', tokenId: 'color.brand', value: '#202020', scheme: 'dark' }]).state;
+    expect(firstStepsDone(mixed, record, false, newer).style).toBe(true);
     // Made afresh from a light colour the author changed is still that change.
     const recolored = applyOperations(dual, [
       { type: 'token.set', tokenId: 'color.brand', value: '#7a2e8f' },

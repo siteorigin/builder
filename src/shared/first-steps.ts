@@ -98,9 +98,12 @@ function colorsOf(tokens: TokensDoc, ids: string[], ...madeDark: Record<string, 
   const own = Object.fromEntries(ids.filter((id) => Object.hasOwn(tokens.overrides, id)).map((id) => [id, tokens.overrides[id]]));
   const kept = tokens.darkOverrides && typeof tokens.darkOverrides === 'object' ? tokens.darkOverrides : {};
   // Staged dark colours were never made: on the theme's colours, only a variation stages them.
-  const made = (id: string) =>
-    !tokens.darkPending && madeDark.some((m) => Object.hasOwn(m, id) && JSON.stringify(m[id]) === JSON.stringify(kept[id]));
-  const dark = Object.fromEntries(ids.filter((id) => Object.hasOwn(kept, id) && !made(id)).map((id) => [id, kept[id]]));
+  const chosen = (m: Record<string, DarkColorValue> | null) =>
+    ids.filter((id) => Object.hasOwn(kept, id) && !(m && Object.hasOwn(m, id) && JSON.stringify(m[id]) === JSON.stringify(kept[id])));
+  // One release made the palette: the colours that differ from the release it is nearest to were chosen, never a mix of
+  // releases' colours, as a dark colour set to what another release would make is still set.
+  const differs = (tokens.darkPending ? [null] : madeDark).map(chosen).reduce((a, b) => (b.length < a.length ? b : a), chosen(null));
+  const dark = Object.fromEntries(differs.map((id) => [id, kept[id]]));
   return JSON.stringify({ own, dark });
 }
 
