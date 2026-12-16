@@ -281,11 +281,18 @@ await shot('contact-flagged', contacts, async () => (await contacts.locator('[id
 // ---- 8. Testimonials: an incomplete row (its quote is required) and one with nothing to name it by ----
 const quotes = await homeNode('testimonials.grid');
 const qs = quotes.node.props.items ?? [];
-if (qs.length < 2) throw new Error('the testimonials have too few items to seed');
+if (qs.length < 4) throw new Error('the testimonials have too few items to seed');
+// Two of the people have portraits from the sample images, so rows with and without a picture sit together.
+const portraits = Object.values((await snapshot()).assets.assets)
+  .filter((a) => a.kind === 'image')
+  .slice(0, 2);
+const withPortrait = (q, k) => (portraits[k] ? { ...q, portrait: { assetId: portraits[k].id, alt: '' } } : q);
 await setProp(quotes, 'items', [
   qs[0],
   { ...qs[1], name: '', role: '', portrait: { assetId: null, alt: '' } },
-  ...qs.slice(2),
+  withPortrait(qs[2], 0),
+  withPortrait(qs[3], 1),
+  ...qs.slice(4),
   {
     quote: 'They turned a cramped 1970s kitchen into the room the whole family now lives in, and finished a week early.',
     name: 'Aroha Te Rangi-Whitcombe, homeowner in Devonport',
@@ -333,9 +340,39 @@ await shot(
 // The incomplete row open: its fields say what is missing.
 await heads(said).nth(0).click();
 await pause(500);
-await shot('testimonials-open', said, async () => (await heads(said).nth(0).getAttribute('aria-expanded')) === 'true');
+await shot('testimonials-open', said, async () => (await heads(said).nth(0).getAttribute('aria-expanded')) === 'true', {
+  themes: BOTH
+});
 await heads(said).nth(0).click();
 await pause(300);
+// A complete row with a portrait open, low in the list: what it is and where it sits stay in view while it is edited.
+await heads(said).nth(3).click();
+await pause(500);
+await shot('testimonials-open-named', said, async () => (await heads(said).nth(3).getAttribute('aria-expanded')) === 'true');
+await heads(said).nth(3).click();
+await pause(300);
+// A move from the keyboard: focus stays on the moved row's button, the row marked in its new place.
+{
+  const seededQuotes = (await homeNode('testimonials.grid')).node.props.items;
+  await win.mouse.move(2, 990);
+  await win.keyboard.press('Shift');
+  await rows(said)
+    .nth(3)
+    .getByRole('button', { name: /^Move .* up/ })
+    .focus();
+  await win.keyboard.press('Enter');
+  await pause(900);
+  await shot('testimonials-moved-keyboard', said, () =>
+    win.evaluate(
+      () =>
+        /^Move .* up$/.test(document.activeElement?.getAttribute('aria-label') ?? '') && document.activeElement.matches(':focus-visible')
+    )
+  );
+  await win.evaluate(() => document.activeElement?.blur());
+  const q = await homeNode('testimonials.grid');
+  await apply([{ type: 'instance.setProp', owner: q.owner, nodeId: q.node.id, prop: 'items', value: seededQuotes }]);
+  await pause(400);
+}
 // A row dragged over the first: where it will land, while it is held.
 const dragged = await win.evaluate(() => {
   const list = document.querySelector('#dock-panel-inspect [data-list="items"]');
@@ -388,6 +425,7 @@ if (dragged) {
 } else console.log('skipped testimonials-dragging: the rows do not drag');
 
 // A row removed: the notice that names it, with Undo beside it. Then Undo puts it back.
+const quoteCount = await rows(said).count();
 await rows(said)
   .nth(2)
   .getByRole('button', { name: /^Remove/ })
@@ -416,21 +454,27 @@ await pause(400);
   console.log('wrote', path);
 }
 await notice.getByRole('button', { name: 'Undo' }).click();
-await until(async () => (await rows(said).count()) === 4, 'the testimonial back');
+await until(async () => (await rows(said).count()) === quoteCount, 'the testimonial back');
 await pause(400);
 
-// ---- 9. The gallery: rows named by their pictures ----
+// ---- 9. The gallery: its photographs, as one numbered sequence ----
 await select('Gallery');
 const pics = insp
   .locator('[data-list]')
-  .filter({ has: win.locator('.list-editor-item') })
+  .filter({ has: win.locator('.list-editor-seq') })
   .first();
 await pics.waitFor({ timeout: 20000 });
-await shot('gallery', pics, async () => (await pics.locator('.list-editor-thumb img').count()) > 0, { themes: BOTH });
+await shot('gallery', pics, async () => (await pics.locator('.list-editor-seq img').count()) > 0, { themes: BOTH });
 
-// ---- 10. The services cards at their limit ----
+// ---- 10. The services cards: as the starter has them, then at their limit ----
 const cards = await homeNode('features.grid');
 const cs = cards.node.props.items ?? [];
+await select('Services');
+{
+  const svc = list('items');
+  await svc.waitFor({ timeout: 20000 });
+  await shot('cards', svc, async () => (await rows(svc).count()) === cs.length, { themes: BOTH });
+}
 const max = (await snapshot()).components[cards.node.definitionId]?.properties?.items?.max;
 if (max && max <= 12) {
   await setProp(

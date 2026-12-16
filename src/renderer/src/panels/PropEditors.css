@@ -330,6 +330,8 @@
   }
   /* A top-level link that opens a submenu for visitors says so after its name, quieter than it. */
   .list-editor-sub-mark {
+    display: inline-block;
+    white-space: nowrap;
     margin-inline-start: 8px;
     font-size: 12px;
     font-weight: 400;
@@ -476,7 +478,9 @@
   /* Its Label field, just under it, holds the whole wording; the held head names the item in at most three lines, enough
      for an ordinary question in a narrow Inspector. */
   .insp .list-editor-item[data-open] > .list-editor-head .list-editor-name {
-    display: -webkit-box;
+    /* Inline, so a badge beside it stays on its line. */
+    display: -webkit-inline-box;
+    vertical-align: top;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     overflow: hidden;
@@ -561,6 +565,48 @@
     height: 13px;
     margin-top: 1.5px;
   }
+  /* The name, and beside it how the page sets the item apart (a quote set large): a badge that wraps under a long name. */
+  .list-editor-line {
+    display: flow-root;
+    min-width: 0;
+    line-height: 1.35;
+  }
+  .badge.list-editor-badge {
+    height: 17px;
+    margin-inline-start: 6px;
+    padding: 0 6px;
+    font-weight: 500;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  /* What the row says under its name: one block, heard as the row's description. */
+  .list-editor-says {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .list-editor-says:empty {
+    display: none;
+  }
+  /* In a list whose rows preview their copy (#6756), the name heads each row a step heavier than the copy under it. */
+  .list-editor[data-previews] > .list-editor-item:not([data-open], [data-moved]) .list-editor-name:not(.untitled) {
+    font-weight: 500;
+  }
+  /* The open item's place in the list, in its held head. */
+  .list-editor-place {
+    color: var(--text-2);
+  }
+  /* A row's picture or icon leads it, in one column down a list whose items show either; empty where one has none. */
+  .list-editor-thumb.list-editor-icon {
+    color: var(--text-2);
+    background: var(--panel);
+  }
+  /* No picture: the slot's outline alone, so it reads as an empty place rather than a control. */
+  .list-editor-thumb.list-editor-no-media {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
   /* A nameless row's opening words are what tell it from others like it: a step louder than the metadata. */
   .list-editor-excerpt {
     color: var(--text-2);
@@ -638,11 +684,19 @@
     flex: 1;
   }
   /* The buttons' room is on the Inspector's end, whichever way the name itself runs (it is dir="auto"). */
-  .list-editor-head[data-wide]:dir(ltr) .list-editor-name {
-    padding-right: var(--list-acts-w); /* physical: the head's end, not the name's */
+  /* The actions take room on the name's first line only: a long name's next lines run the row's whole width, as the
+     lines under it do. A float the buttons' width holds their place there, on the Inspector's end whichever way the
+     name itself runs (it is dir="auto"). */
+  .list-editor-head[data-wide] .list-editor-line::before {
+    content: '';
+    width: var(--list-acts-w);
+    height: 16px;
   }
-  .list-editor-head[data-wide]:dir(rtl) .list-editor-name {
-    padding-left: var(--list-acts-w); /* physical: the head's end, not the name's */
+  .list-editor-head[data-wide]:dir(ltr) .list-editor-line::before {
+    float: right; /* physical: the head's end, not the name's */
+  }
+  .list-editor-head[data-wide]:dir(rtl) .list-editor-line::before {
+    float: left; /* physical: the head's end, not the name's */
   }
   /* A row that can be dragged says so under the pointer; the title still opens it on a click. */
   .list-editor-head[draggable='true'],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ListItem, PageDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
+import { groupFields, listFieldText, listItemEmphasis, listItemImage, listPreviewField, listRowTitle } from '@shared/fields';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { CRAWLER_PRESET_LABELS } from '@shared/crawler-policy';
@@ -1161,5 +1161,57 @@ describe('locate', () => {
     // The flat shape results had before (#1949) is left out.
     expect(isLocatedDestination({ owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'heading' })).toBe(false);
     expect(isLocatedDestination({ kind: 'form', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', setting: 'connection' })).toBe(false);
+  });
+});
+
+describe('list row previews (#6756)', () => {
+  const quotes = {
+    titleField: 'name',
+    fields: {
+      quote: { type: 'string', label: 'Quote', default: '' },
+      name: { type: 'string', label: 'Name', default: '' },
+      role: { type: 'string', label: 'Role', default: '' },
+      source: { type: 'string', label: 'Source', default: '' },
+      featured: { type: 'boolean', label: 'Set large', default: false }
+    }
+  } as const;
+  const item = (fields: Record<string, unknown>): ListItem => ({ id: 'q', ...fields });
+
+  it('previews a field named for the copy whatever its length, never the title', () => {
+    const items = [item({ quote: 'Hire them.', name: 'Amelia Hart', role: 'Homeowner in a very long suburb name, Ashford' })];
+    expect(listPreviewField(quotes, items)).toBe('quote');
+    expect(listPreviewField(quotes, [item({ quote: '', name: 'Amelia Hart' })])).toBeUndefined();
+  });
+
+  it('falls back to the field with the most copy, skipping short labels and the fields it is told to', () => {
+    const cards = {
+      titleField: 'title',
+      fields: {
+        title: { type: 'string', label: 'Title', default: '' },
+        linkLabel: { type: 'string', label: 'Link label', default: '' },
+        blurb: { type: 'string', label: 'Blurb', default: '' },
+        notes: { type: 'string', label: 'Notes', default: '' }
+      }
+    } as const;
+    const items = [
+      item({ title: 'Planning', linkLabel: 'Read more', blurb: 'Room-by-room plans for light, flow and storage.', notes: '' }),
+      item({ title: 'Delivery', linkLabel: 'Read more', blurb: 'Trades we trust, kept to the schedule we agreed.', notes: 'x' })
+    ];
+    expect(listPreviewField(cards, items)).toBe('blurb');
+    expect(listPreviewField(cards, items, ['blurb'])).toBeUndefined();
+  });
+
+  it('never previews what sets an item apart, and says that as a badge', () => {
+    expect(listItemEmphasis(quotes, item({ featured: true }))).toBe('Large');
+    expect(listItemEmphasis(quotes, item({ featured: false }))).toBeUndefined();
+    const plans = { fields: { badge: { type: 'string', label: 'Badge', default: '' } } } as const;
+    expect(listItemEmphasis(plans, item({ badge: ' Recommended ' }))).toBe('Recommended');
+    expect(listPreviewField({ fields: plans.fields }, [item({ badge: 'Recommended for most studios and practices' })])).toBeUndefined();
+  });
+
+  it('reads rich text as its words', () => {
+    const answer = { type: 'richtext', label: 'Answer', default: [] } as const;
+    expect(listFieldText(answer, 'Two  weeks,\n\nusually.')).toBe('Two weeks, usually.');
+    expect(listFieldText(answer, undefined)).toBe('');
   });
 });
