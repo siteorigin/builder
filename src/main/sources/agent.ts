@@ -341,6 +341,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     if (adapter === 'storyblok') {
       if (config.contentType === '') delete config.contentType;
       if (config.startsWith === '') delete config.startsWith;
+      if (config.resolveRelations === '') delete config.resolveRelations;
       if (config.region === 'eu') delete config.region;
     }
     // A sheet's link is saved as the address it is read at (#4556), as Connect external source saves it.

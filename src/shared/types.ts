@@ -3118,6 +3118,11 @@ export interface SourceConfig {
   region?: StoryblokRegion;
   /** Storyblok (#5366): only the stories whose full slug starts with this ("blog/"). Absent: every story. */
   startsWith?: string;
+  /**
+   * Storyblok (#5682): the references to other stories it reads as those stories, each the block and the field holding
+   * it, comma-separated ("post.authors,post.categories"), sent as `resolve_relations`. Absent: each is the story's UUID.
+   */
+  resolveRelations?: string;
   /** Sanity. */
   projectId?: string;
   dataset?: string;

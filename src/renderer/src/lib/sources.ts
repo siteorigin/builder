@@ -108,6 +108,8 @@ export interface SourceForm {
   region: StoryblokRegion;
   /** Storyblok (#5366): the folder its stories are read from, as typed. Empty: every story. */
   startsWith: string;
+  /** Storyblok (#5682): the references it reads as the stories they name, as typed ("post.authors,post.categories"). Empty: none. */
+  resolveRelations: string;
   projectId: string;
   dataset: string;
   groq: string;
@@ -357,6 +359,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     contentType: c.contentType ?? '',
     region: c.region ?? 'eu',
     startsWith: c.startsWith ?? '',
+    resolveRelations: c.resolveRelations ?? '',
     projectId: c.projectId ?? '',
     dataset: c.dataset ?? '',
     groq: c.groq ?? '',
@@ -617,6 +620,7 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       if (f.region !== 'eu') config.region = f.region;
       set('contentType', f.contentType);
       set('startsWith', f.startsWith);
+      set('resolveRelations', f.resolveRelations);
       break;
     case 'ghost':
       set('url', f.url);

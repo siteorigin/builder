@@ -3487,29 +3487,39 @@ export function SourceDialog({
             </div>
           )}
           {form.adapter === 'storyblok' && (
-            <div className="sd-row sd-row-3">
-              <Field label="Region" controlId={`${uid}-region`} hint="Where the space was made: its API address depends on it.">
-                <select
-                  id={`${uid}-region`}
-                  className="select"
-                  value={form.region}
-                  onChange={(e) => set({ region: e.target.value as SourceForm['region'] })}
-                >
-                  {(Object.keys(STORYBLOK_REGIONS) as SourceForm['region'][]).map((r) => (
-                    <option key={r} value={r}>
-                      {STORYBLOK_REGIONS[r].label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {text(
-                'contentType',
-                'Content type (optional)',
-                'article',
-                'The technical name of the block its stories are, such as article.'
-              )}
-              {text('startsWith', 'Folder (optional)', 'blog/', 'Only the stories in this folder, by its full slug, such as blog/.')}
-            </div>
+            <>
+              <div className="sd-row sd-row-3">
+                <Field label="Region" controlId={`${uid}-region`} hint="Where the space was made: its API address depends on it.">
+                  <select
+                    id={`${uid}-region`}
+                    className="select"
+                    value={form.region}
+                    onChange={(e) => set({ region: e.target.value as SourceForm['region'] })}
+                  >
+                    {(Object.keys(STORYBLOK_REGIONS) as SourceForm['region'][]).map((r) => (
+                      <option key={r} value={r}>
+                        {STORYBLOK_REGIONS[r].label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {text(
+                  'contentType',
+                  'Content type (optional)',
+                  'article',
+                  'The technical name of the block its stories are, such as article.'
+                )}
+                {text('startsWith', 'Folder (optional)', 'blog/', 'Only the stories in this folder, by its full slug, such as blog/.')}
+              </div>
+              <div className="sd-row">
+                {text(
+                  'resolveRelations',
+                  'Stories to read in place (optional)',
+                  'post.authors,post.categories',
+                  'Fields that reference other stories, each as block.field, read as those stories: post.authors then reads content.authors.0.content.name.'
+                )}
+              </div>
+            </>
           )}
           {form.adapter === 'sanity' && (
             <>
