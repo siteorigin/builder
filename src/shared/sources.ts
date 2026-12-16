@@ -279,6 +279,35 @@ export function storyblokPrefixProblem(v: unknown): string | null {
   return null;
 }
 
+/** The longest list of relations a Storyblok source resolves (`resolveRelations`, #5682), as written. */
+export const STORYBLOK_RELATIONS_MAX = 1000;
+
+/** One relation a Storyblok story's content names: a block's technical name and its field's, as `post.authors`. */
+const STORYBLOK_RELATION = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * The relations a Storyblok source resolves (#5682), from its `resolveRelations` setting: each `block.field` in the
+ * order written, once, with the spaces around its commas left out (`post.authors, post.categories`). Null when the
+ * setting is not such a list.
+ */
+export function storyblokRelations(v: unknown): string[] | null {
+  if (typeof v !== 'string' || !v.trim() || v.trim().length > STORYBLOK_RELATIONS_MAX) return null;
+  const out: string[] = [];
+  for (const part of v.split(',')) {
+    const r = part.trim();
+    if (!STORYBLOK_RELATION.test(r)) return null;
+    if (!out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+/** What is wrong with the relations a Storyblok source resolves (`resolveRelations`), or null. */
+export function storyblokRelationsProblem(v: unknown): string | null {
+  return storyblokRelations(v)
+    ? null
+    : `the relations it resolves are not a list of a block's and a field's names, such as post.authors,post.categories, of up to ${STORYBLOK_RELATIONS_MAX} characters.`;
+}
+
 /** What each kind of source takes in its settings, which it needs, and the credential slots it signs in with. */
 export interface AdapterSpec {
   label: string;
@@ -366,10 +395,11 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     }
   },
   // Published stories of one Storyblok space (#5366), read with its Content Delivery token: a story's own details, its
-  // content's plain fields and pictures, and its rich text (#5597). Nested blocks are not read yet.
+  // content's plain fields and pictures, and its rich text (#5597), with the references to other stories its settings
+  // name read as those stories (#5682). Nested blocks are not read yet.
   storyblok: {
     label: 'Storyblok',
-    keys: ['region', 'contentType', 'startsWith'],
+    keys: ['region', 'contentType', 'startsWith', 'resolveRelations'],
     required: [],
     credentials: { token: 'required' },
     defaults: { externalId: 'uuid', title: 'name', slug: 'slug', publishedAt: 'first_published_at', updatedAt: 'published_at' }
@@ -799,6 +829,10 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     return `its region is not one of ${Object.keys(STORYBLOK_REGIONS).join(', ')}.`;
   if (config.startsWith !== undefined) {
     const p = storyblokPrefixProblem(config.startsWith);
+    if (p) return p;
+  }
+  if (config.resolveRelations !== undefined) {
+    const p = storyblokRelationsProblem(config.resolveRelations);
     if (p) return p;
   }
   if (adapter === 'directus') {
@@ -1294,9 +1328,11 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       return { host: 'api.airtable.com', where: shown(`api.airtable.com, base ${c.baseId ?? ''}, table ${c.table ?? ''}`) };
     case 'storyblok': {
       const host = new URL(storyblokOrigin(isStoryblokRegion(c.region) ? c.region : undefined)).host;
+      const relations = storyblokRelations(c.resolveRelations);
       const which = [
         c.contentType ? `content type ${c.contentType}` : '',
-        typeof c.startsWith === 'string' && c.startsWith ? `stories under ${c.startsWith}` : ''
+        typeof c.startsWith === 'string' && c.startsWith ? `stories under ${c.startsWith}` : '',
+        relations ? `resolving ${relations.join(', ')}` : ''
       ].filter(Boolean);
       return { host, where: shown(`${host}, published stories${which.length ? `, ${which.join(', ')}` : ''}`) };
     }
@@ -1327,6 +1363,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['contentType', 'its content type'],
   ['region', 'its region'],
   ['startsWith', 'which folder its stories are read from'],
+  ['resolveRelations', 'which references to other stories it reads as those stories'],
   ['projectId', 'its project'],
   ['dataset', 'its dataset'],
   ['groq', 'its GROQ query'],

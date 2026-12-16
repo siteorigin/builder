@@ -44,7 +44,7 @@ The reference posts (`../reference/`) in a Storyblok space, the source the Story
   - `empty`: a page with no stories where the space counts 12. It's refused as Storyblok stopping before its last story.
   - `field-type`: `compost-heap`'s name as an object. It's refused as having no title.
 
-The authors and categories are references to their stories, which the delivery API gives as IDs unless a request asks it to resolve them, and a sync doesn't (#5682). So the mapping reads neither.
+The authors and categories are references to their stories, which the delivery API gives as IDs unless a request asks it to resolve them. A source asks when its settings name the relations (`"resolveRelations":"post.authors,post.categories"`, #5682), and then `content.authors.0.content.name` reads the byline and `content.categories` the categories. This recording was made without it, so its mapping reads neither: recording it again with the setting in `--config` lets the mapping cover both.
 
 ## What Storyblok can't hold
 

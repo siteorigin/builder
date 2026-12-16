@@ -11,7 +11,7 @@ import { runSync } from '../../src/main/sources/run';
 import { ADAPTERS } from '../../src/main/sources/adapters';
 import type { AdapterEnv } from '../../src/main/sources/registry';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
-import { sourceDocProblem, sourceEndpoint, sourceRequestChanges } from '@shared/sources';
+import { sourceDocProblem, sourceEndpoint, sourceRequestChanges, storyblokRelations } from '@shared/sources';
 import type { SourceConfig, SourceDoc } from '@shared/types';
 import { CONNECT_SOURCE_ARGS } from '../../src/agent/source-tools';
 import { asksForSource } from '../../src/agent/tools';
@@ -338,5 +338,345 @@ describe('a Storyblok source’s settings', () => {
     expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { contentType: '', startsWith: '' } }).success).toBe(true);
     expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { region: 'mars' } }).success).toBe(false);
     expect(asksForSource('Connect Storyblok to Articles')).toBe(true);
+  });
+});
+
+describe('a Storyblok source that reads the stories its references name (#5682)', () => {
+  const person = (uuid: string, name: string) => ({
+    uuid,
+    name,
+    slug: name.toLowerCase().replace(/ /g, '-'),
+    full_slug: `authors/${name.toLowerCase().replace(/ /g, '-')}`,
+    content: { _uid: `u-${uuid}`, component: 'author', name, photo: { id: null, fieldtype: 'asset', filename: '' } }
+  });
+  const topic = (uuid: string, name: string) => ({
+    uuid,
+    name,
+    slug: name.toLowerCase().replace(/ /g, '-'),
+    full_slug: `categories/${name.toLowerCase().replace(/ /g, '-')}`,
+    content: { _uid: `u-${uuid}`, component: 'category', title: name }
+  });
+  const ANA = person('a-1', 'Ana Diaz');
+  const BEN = person('a-2', 'Ben Okafor');
+  const COMPOST = topic('c-1', 'Compost');
+  const SEEDS = topic('c-2', 'Seed saving');
+  const post = (n: number, authors: string[], categories: string[]) => ({
+    ...story(n),
+    content: {
+      _uid: `c${n}`,
+      component: 'post',
+      authors,
+      categories,
+      // A teaser block's author is resolved too; a quote's field of the same name is not one its settings name.
+      body: [
+        { _uid: `t${n}`, component: 'teaser', author: authors[0] },
+        { _uid: `q${n}`, component: 'quote', author: authors[0] }
+      ]
+    }
+  });
+  const RELATIONS = 'post.authors, post.categories,teaser.author';
+  const TAXONOMIES = { categories: { compost: 'Compost', 'seed-saving': 'Seed saving' } };
+  const byline = { author: 'content.authors.0.content.name', terms: { categories: 'content.categories' } };
+
+  it('asks for them, and reads each reference as the story the page sent, at any depth of its blocks', async () => {
+    const api = await storyblok(() => ({
+      body: {
+        stories: [post(1, ['a-1', 'a-2'], ['c-1', 'c-2']), post(2, ['a-2'], ['c-2'])],
+        cv: 1700000000,
+        rels: [ANA, BEN, COMPOST, SEEDS]
+      },
+      headers: { total: '2' }
+    }));
+    const reply = await run(api.origin, {
+      config: config({ resolveRelations: RELATIONS }),
+      mapping: byline,
+      taxonomies: TAXONOMIES,
+      mode: 'sample'
+    });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    expect(api.stories().map((u) => u.searchParams.get('resolve_relations'))).toEqual(['post.authors,post.categories,teaser.author']);
+    expect(reply.records.map((r) => [r.authors, r.terms])).toEqual([
+      [['Ana Diaz'], { categories: ['compost', 'seed-saving'] }],
+      [['Ben Okafor'], { categories: ['seed-saving'] }]
+    ]);
+    const raw = (reply as unknown as { raw: Array<{ content: Record<string, unknown> }> }).raw[0].content;
+    // A related story's empty picture is no picture, as a story's own is.
+    expect(raw.authors).toEqual([
+      { ...ANA, content: { ...ANA.content, photo: { id: null, fieldtype: 'asset', filename: null } } },
+      { ...BEN, content: { ...BEN.content, photo: { id: null, fieldtype: 'asset', filename: null } } }
+    ]);
+    expect(raw.body).toEqual([
+      { _uid: 't1', component: 'teaser', author: expect.objectContaining({ uuid: 'a-1', name: 'Ana Diaz' }) },
+      { _uid: 'q1', component: 'quote', author: 'a-1' }
+    ]);
+  });
+
+  it('reads the references as UUIDs, and asks for none, when its settings name no relations', async () => {
+    const api = await storyblok(() => ({
+      body: { stories: [post(1, ['a-1'], ['c-1'])], cv: 1700000000, rels: [ANA, COMPOST] },
+      headers: { total: '1' }
+    }));
+    const reply = await run(api.origin, { mapping: { author: 'content.authors.0' } });
+    expect(reply).toMatchObject({ ok: true });
+    expect(reply.ok && reply.records[0].authors).toEqual(['a-1']);
+    expect(api.stories()[0].searchParams.has('resolve_relations')).toBe(false);
+  });
+
+  /** The version a page is read at: a newer one than the space said it had, as a redirect leaves it. */
+  const PAGE_CV = 1700000005;
+  /** A space whose page names its related stories by UUID only, past the 50 Storyblok sends, each then read by UUID. */
+  const overflow = (lookup?: (url: URL, found: unknown[]) => { status?: number; body?: unknown; headers?: Record<string, string> }) => {
+    const people = Array.from({ length: 120 }, (_, i) => person(`p-${i}`, `Person ${i}`));
+    const known = new Map(people.map((p) => [p.uuid, p]));
+    return {
+      people,
+      answer: (url: URL) => {
+        const uuids = url.searchParams.get('by_uuids');
+        if (uuids === null)
+          return {
+            body: {
+              stories: [post(1, ['p-0', 'p-1', 'gone'], []), post(2, ['p-1'], [])],
+              cv: PAGE_CV,
+              // The reply names each once, and the post's other references too: every one is read once.
+              rel_uuids: [...people.map((p) => p.uuid), 'p-0', 'gone']
+            },
+            headers: { total: '2' }
+          };
+        const found = uuids
+          .split(',')
+          .map((u) => known.get(u))
+          .filter(Boolean);
+        return lookup ? lookup(url, found) : { body: { stories: found, cv: PAGE_CV }, headers: { total: String(found.length) } };
+      }
+    };
+  };
+
+  it('reads the stories a page names past those it sends by UUID, 50 at a time at the page’s version, leaving an unpublished one a UUID', async () => {
+    const space = overflow();
+    const api = await storyblok(space.answer);
+    const reply = await run(api.origin, {
+      config: config({ resolveRelations: 'post.authors', contentType: 'post', startsWith: 'blog/' }),
+      mode: 'sample'
+    });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    const lookups = api.stories().filter((u) => u.searchParams.has('by_uuids'));
+    expect(lookups.map((u) => u.searchParams.get('by_uuids')!.split(',').length)).toEqual([50, 50, 21]);
+    expect(lookups.flatMap((u) => u.searchParams.get('by_uuids')!.split(','))).toEqual([...space.people.map((p) => p.uuid), 'gone']);
+    for (const u of lookups)
+      expect(Object.fromEntries([...u.searchParams].filter(([k]) => k !== 'by_uuids'))).toEqual({
+        token: SECRET,
+        version: 'published',
+        cv: String(PAGE_CV),
+        page: '1',
+        per_page: '50'
+      });
+    const raw = (reply as unknown as { raw: Array<{ content: { authors: unknown[] } }> }).raw;
+    expect(raw[0].content.authors.map((a) => (typeof a === 'string' ? a : (a as { name: string }).name))).toEqual([
+      'Person 0',
+      'Person 1',
+      'gone'
+    ]);
+    expect(raw[1].content.authors).toEqual([expect.objectContaining({ uuid: 'p-1', name: 'Person 1' })]);
+    // A story read by UUID is in shape as one the page sent: its empty picture is no picture.
+    expect(raw[0].content.authors[0]).toMatchObject({ content: { photo: { filename: null } } });
+  });
+
+  it('reads each related story once for the whole read, however many pages name it, and never asks again for one not published', async () => {
+    const people = Array.from({ length: 60 }, (_, i) => person(`p-${i}`, `Person ${i}`));
+    const known = new Map(people.map((p) => [p.uuid, p]));
+    const api = await storyblok((url) => {
+      const uuids = url.searchParams.get('by_uuids');
+      if (uuids !== null) {
+        const found = uuids
+          .split(',')
+          .map((u) => known.get(u))
+          .filter(Boolean);
+        return { body: { stories: found, cv: 1700000000 }, headers: { total: String(found.length) } };
+      }
+      const page = Number(url.searchParams.get('page'));
+      const n = page === 1 ? 100 : 1;
+      const from = (page - 1) * 100;
+      return {
+        body: {
+          stories: Array.from({ length: n }, (_, i) => post(from + i + 1, [`p-${(from + i) % 60}`, 'gone'], [])),
+          cv: 1700000000,
+          rel_uuids: [...people.map((p) => p.uuid), 'gone']
+        },
+        headers: { total: '101' }
+      };
+    });
+    const reply = await run(api.origin, {
+      config: config({ resolveRelations: 'post.authors' }),
+      mapping: { author: 'content.authors.0.content.name' }
+    });
+    expect(reply).toMatchObject({ ok: true });
+    if (!reply.ok) return;
+    expect(reply.records.map((r) => r.authors?.[0])).toEqual(Array.from({ length: 101 }, (_, i) => `Person ${i % 60}`));
+    expect(
+      api
+        .stories()
+        .filter((u) => u.searchParams.has('by_uuids'))
+        .map((u) => u.searchParams.get('by_uuids')!.split(',').length)
+    ).toEqual([50, 11]);
+  });
+
+  it('refuses a read of the related stories that is not whole, of another version, or of other stories', async () => {
+    const failing = async (lookup: Parameters<typeof overflow>[0], code: string, detail: RegExp) => {
+      const api = await storyblok(overflow(lookup).answer);
+      const reply = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) });
+      expect(reply).toMatchObject({ ok: false, code });
+      expect(!reply.ok && reply.detail).toMatch(detail);
+      expect(JSON.stringify(reply)).not.toContain(SECRET);
+    };
+    await failing(
+      (_, found) => ({ body: { stories: found, cv: 1700000001 }, headers: { total: String(found.length) } }),
+      'failed',
+      /changed while/
+    );
+    await failing((_, found) => ({ body: { stories: found }, headers: { total: String(found.length) } }), 'invalid', /which version/);
+    await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV } }), 'invalid', /how many stories/);
+    await failing(
+      (_, found) => ({ body: { stories: found.slice(1), cv: PAGE_CV }, headers: { total: String(found.length) } }),
+      'failed',
+      /stopped before/
+    );
+    await failing((_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: '51' } }), 'invalid', /more stories/);
+    // The last read asks for 21 and is sent 20 (one is not published): a total of 21 says one is missing, and one past
+    // the 21 asked is more than it can have.
+    await failing(
+      (url, found) => {
+        const n = url.searchParams.get('by_uuids')!.split(',').length;
+        return { body: { stories: found, cv: PAGE_CV }, headers: { total: String(n < 50 ? n : found.length) } };
+      },
+      'failed',
+      /stopped before/
+    );
+    await failing(
+      (url, found) => {
+        const n = url.searchParams.get('by_uuids')!.split(',').length;
+        return { body: { stories: found, cv: PAGE_CV }, headers: { total: String(n < 50 ? n + 1 : found.length) } };
+      },
+      'invalid',
+      /more stories/
+    );
+    await failing(
+      (_, found) => ({ body: { stories: found, cv: PAGE_CV }, headers: { total: String(found.length - 1) } }),
+      'invalid',
+      /more stories/
+    );
+    // The version the space said it had is not the one the page was read at.
+    await failing(
+      (_, found) => ({ body: { stories: found, cv: 1700000000 }, headers: { total: String(found.length) } }),
+      'failed',
+      /changed while/
+    );
+    await failing(
+      (_, found) => ({ body: { stories: [...found.slice(1), story(9)], cv: PAGE_CV }, headers: { total: String(found.length) } }),
+      'failed',
+      /other than the ones asked for/
+    );
+    await failing(
+      (_, found) => ({ body: { stories: [found[0], ...found.slice(0, -1)], cv: PAGE_CV }, headers: { total: String(found.length) } }),
+      'failed',
+      /other than the ones asked for/
+    );
+    await failing(() => ({ body: { cv: PAGE_CV }, headers: { total: '0' } }), 'invalid', /no list of records at stories/);
+  });
+
+  it('follows the read of related stories to the version its page was read at, never a newer one', async () => {
+    const api = await storyblok((url, origin) => {
+      if (url.searchParams.has('by_uuids') && url.searchParams.get('cv') === String(PAGE_CV)) {
+        const to = new URL(url.href.replace(url.origin, origin));
+        to.searchParams.set('cv', '1700000006');
+        return { status: 301, headers: { location: to.href } };
+      }
+      return overflow((_, found) => ({ body: { stories: found, cv: 1700000006 }, headers: { total: String(found.length) } })).answer(url);
+    });
+    const reply = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) });
+    expect(reply).toMatchObject({ ok: false, code: 'failed' });
+    expect(!reply.ok && reply.detail).toMatch(/changed while/);
+  });
+
+  it('stops a read put in no mapping when the stories its references name, written out in every record, are more than a sync takes', async () => {
+    const big = { ...person('big', 'Big Author'), content: { ...person('big', 'Big Author').content, bio: '\u00e9'.repeat(100_000) } };
+    /** 200 posts on two pages, each naming the one story of 200 KB of UTF-8: past the 32 MiB only together. */
+    const api = await storyblok((url) => {
+      const from = (Number(url.searchParams.get('page')) - 1) * 100;
+      return {
+        body: { stories: Array.from({ length: 100 }, (_, i) => post(from + i + 1, ['big'], [])), cv: 1700000000, rels: [big] },
+        headers: { total: '200' }
+      };
+    });
+    // A converter's read, or one the assistant inspects, writes out each record with the story in it.
+    const inspected = await run(api.origin, { config: config({ resolveRelations: 'post.authors' }), mode: 'inspect' });
+    expect(inspected).toMatchObject({ ok: false, code: 'too-large' });
+    expect(!inspected.ok && inspected.detail).toMatch(/resolve fewer relations/);
+    expect(api.stories().filter((u) => u.searchParams.get('page') === '2')).toHaveLength(1);
+    // A mapping reads the one story where it is, however many records name it.
+    const mapped = await run(api.origin, {
+      config: config({ resolveRelations: 'post.authors' }),
+      mapping: { author: 'content.authors.0.content.name' }
+    });
+    expect(mapped).toMatchObject({ ok: true });
+    expect(mapped.ok && mapped.records.map((r) => r.authors)).toEqual(Array.from({ length: 200 }, () => ['Big Author']));
+  });
+
+  it('refuses related stories sent as something other than a list of stories', async () => {
+    for (const extra of [
+      { rels: { a: ANA } },
+      { rels: [{ name: 'x' }] },
+      { rel_uuids: 'a-1' },
+      { rel_uuids: [7] },
+      { rel_uuids: [''] },
+      { rels: null },
+      { rel_uuids: null }
+    ]) {
+      const api = await storyblok(() => ({ body: { stories: [post(1, ['a-1'], [])], cv: 1700000000, ...extra }, headers: { total: '1' } }));
+      expect(await run(api.origin, { config: config({ resolveRelations: 'post.authors' }) })).toMatchObject({ ok: false, code: 'invalid' });
+    }
+  });
+
+  it('takes the relations as block.field names, says them where it is read, and offers them to the assistant', () => {
+    const doc = (c: SourceConfig): SourceDoc =>
+      ({
+        schemaVersion: 1,
+        id: 'stories',
+        name: 'Stories',
+        adapter: 'storyblok',
+        collectionId: 'posts',
+        config: c
+      }) as unknown as SourceDoc;
+    for (const ok of ['post.authors', 'post.authors,post.categories', ' post.authors , article-2.related_posts '])
+      expect(sourceDocProblem(doc(config({ resolveRelations: ok })))).toBeNull();
+    for (const bad of [
+      '',
+      ' ',
+      'authors',
+      'post.',
+      '.authors',
+      'post.authors.name',
+      'post.*',
+      'post.authors,,post.tags',
+      'post .authors',
+      Array.from({ length: 80 }, (_, i) => `post.field_${i}`).join(',')
+    ])
+      expect(sourceDocProblem(doc(config({ resolveRelations: bad })))).toMatch(/relations it resolves/);
+    expect(storyblokRelations(' post.authors,post.authors , post.categories')).toEqual(['post.authors', 'post.categories']);
+    expect(sourceEndpoint(doc(config({ resolveRelations: 'post.authors,post.categories' }))).where).toBe(
+      'api.storyblok.com, published stories, resolving post.authors, post.categories'
+    );
+    expect(sourceRequestChanges(doc(config()), doc(config({ resolveRelations: 'post.authors' })))).toEqual([
+      'which references to other stories it reads as those stories'
+    ]);
+    const args = { collectionId: 'posts', adapter: 'storyblok', token: 'storyblok-token' };
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: 'post.authors,post.categories' } }).success).toBe(true);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: 'a.b,'.repeat(300) } }).success).toBe(false);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { resolveRelations: '' } }).success).toBe(true);
+    // Another kind of source takes no relations.
+    expect(sourceDocProblem({ ...doc(config({ resolveRelations: 'post.authors' })), adapter: 'contentful' } as SourceDoc)).toMatch(
+      /does not take \(resolveRelations\)/
+    );
   });
 });

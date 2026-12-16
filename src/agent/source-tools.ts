@@ -38,6 +38,7 @@ import {
   MAX_CONVERTER,
   sourceFingerprint,
   STORYBLOK_REGIONS,
+  STORYBLOK_RELATIONS_MAX,
   withdrawalText,
   type SourceConnectGrant,
   type SourceWriteGrant
@@ -372,6 +373,13 @@ export const CONNECT_SOURCE_ARGS = z
           .max(200)
           .optional()
           .describe('storyblok: only the stories in this folder, by full slug, such as "blog/"; "" reads every folder.'),
+        resolveRelations: z
+          .string()
+          .max(STORYBLOK_RELATIONS_MAX)
+          .optional()
+          .describe(
+            'storyblok: the fields that reference other stories, each as block.field, comma-separated, such as "post.authors,post.categories". Each reference is then read as the story it names, so content.authors.0.content.name maps a byline and content.categories files an entry under the categories by name. Left out, a source keeps the ones it had; "" reads references as UUIDs again.'
+          ),
         projectId: short.optional().describe('sanity.'),
         dataset: short.optional().describe('sanity.'),
         groq: z.string().min(1).max(20000).optional().describe('sanity: the GROQ query whose result is the list of records.'),

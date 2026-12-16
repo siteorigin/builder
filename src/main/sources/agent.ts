@@ -20,6 +20,7 @@ import {
   sourceReadSecretNames,
   sourceSecretNames,
   sourceSendingKey,
+  storyblokRelations,
   WRITE_TOKEN_SLOT
 } from '@shared/sources';
 import type {
@@ -341,6 +342,10 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     if (adapter === 'storyblok') {
       if (config.contentType === '') delete config.contentType;
       if (config.startsWith === '') delete config.startsWith;
+      if (config.resolveRelations === '') delete config.resolveRelations;
+      // Saved as it is sent, as the dialog saves it: a space after a comma is no change to what it reads.
+      const relations = storyblokRelations(config.resolveRelations);
+      if (relations) config.resolveRelations = relations.join(',');
       if (config.region === 'eu') delete config.region;
     }
     // A sheet's link is saved as the address it is read at (#4556), as Connect external source saves it.
