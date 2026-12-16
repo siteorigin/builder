@@ -14,6 +14,7 @@ import {
 import { restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from '../lib/layout';
 import type { SlotTarget } from '@shared/slot-target';
 import { focusWritingShown, focusWritingTarget } from '../lib/focus-writing';
+import { pageRoomOffered, pageRoomShown } from '../lib/page-room';
 import { notePlace } from '../lib/page-place';
 import type { LeftTab, RightTab, Modal, InspectorFocus } from './types';
 import type { State } from './state';
@@ -83,9 +84,36 @@ export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace
  */
 export function toggleSidebar() {
   const s = getState();
+  // More room for the page has the list put away (#6781): showing the sidebar gives back that list, not another.
+  if (pageRoomShown(s)) return void togglePageRoom();
   // Put away for a collection's Table view (#5308): asked for, it shows beside the table.
   if (entryTableTakesSidebar(s) && !focusWritingShown(s)) return setState(sidebarBesideTable);
   setState({ leftTab: s.leftTab && !focusWritingShown(s) ? null : (s.leftTab ?? sidebarList(s)) });
+}
+
+/**
+ * Enters More room for the page, or leaves it (#6781, lib/page-room): the sidebar's list put away and the page fitted
+ * beside the Inspector, the selection shown at the new scale; leaving gives back the list, and the zoom it replaced
+ * unless the author chose another meanwhile. Returns false when there is nothing to put away (no list shows, or the
+ * canvas is not the page in Edit).
+ */
+export function togglePageRoom(): boolean {
+  const s = getState();
+  const show = s.selection ? { showSelection: s.showSelection + 1 } : {};
+  if (pageRoomShown(s)) {
+    const room = s.pageRoom!;
+    setState({ pageRoom: null, leftTab: room.leftTab as LeftTab, ...(room.zoom !== null ? { zoom: room.zoom } : {}), ...show });
+    return true;
+  }
+  if (!pageRoomOffered(s) || !s.snapshot || !s.leftTab) return false;
+  setState({
+    pageRoom: { opening: s.snapshot.workspaceKey, leftTab: s.leftTab, zoom: s.zoom === 'fit' ? null : s.zoom },
+    leftTab: null,
+    // Fit for as long as the view lasts, never saved as the project's zoom (setZoom saves the author's own).
+    zoom: 'fit',
+    ...show
+  });
+  return true;
 }
 
 /** Shows or hides the right panel; in focus writing mode it is out of sight, so it shows (and the mode ends). */

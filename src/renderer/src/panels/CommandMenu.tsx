@@ -164,6 +164,7 @@ import { selectCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
+import { pageRoomOffered, pageRoomShown, roomListName } from '../lib/page-room';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { showCompareSelection, useCompareSelection } from '../lib/compare-pick';
 import { LucideIcon } from '../components/InsertIcon';
@@ -1290,6 +1291,22 @@ export function CommandMenu() {
               icon: <Percent />,
               run: () => void runCanvasCommand('zoom-100')
             },
+            // More room for the page (#6781): the sidebar's list put away and the page fitted beside the Inspector.
+            ...(pageRoomShown(useStore.getState()) || pageRoomOffered(useStore.getState())
+              ? [
+                  {
+                    id: 'page-room',
+                    shortcut: 'pageRoom' as const,
+                    label: pageRoomShown(useStore.getState())
+                      ? `Show ${roomListName(useStore.getState().pageRoom?.leftTab)} again`
+                      : 'More room for the page',
+                    keywords: 'canvas zoom bigger larger fit focus hide sidebar layers laptop room page legible read',
+                    group: 'View',
+                    icon: <Scan />,
+                    run: () => void runCanvasCommand('page-room')
+                  }
+                ]
+              : []),
             // The column grid over the page (#4514), Edit's alone and never Component Studio's, as Zoom's menu and its key
             // show and hide it.
             ...(mode === 'edit' && !studio

@@ -5,7 +5,7 @@
 import type { CanvasCommand } from '@shared/shortcuts';
 import { boardZoom, type BoardZoomCommand } from './board-zoom';
 import { designVariationsShown } from './design-variations';
-import { getState, setState, setZoom } from '../store';
+import { getState, setState, setZoom, togglePageRoom } from '../store';
 import { setMode } from './actions';
 import { focusedSurface } from './history';
 import { steppedZoom } from './layout';
@@ -34,12 +34,16 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
     }
     case 'zoom-fit':
       if (boardZoom(command)) return true;
-      if (s.zoom !== 'fit') setZoom('fit');
+      // Asked for while More room for the page holds another zoom to give back (#6781): Fit is the author's now.
+      if (s.zoom !== 'fit' || (s.pageRoom && s.pageRoom.zoom !== null)) setZoom('fit');
       return true;
     case 'zoom-100':
       if (boardZoom(command)) return true;
       if (s.zoom !== 1) setZoom(1);
       return true;
+    // Once per press, and only over the page in Edit with a list to put away: otherwise the key goes on.
+    case 'page-room':
+      return repeat ? !!s.pageRoom : togglePageRoom();
     case 'switch-mode':
       if (!repeat) setMode(s.mode === 'edit' ? 'preview' : 'edit');
       return true;

@@ -1,5 +1,8 @@
 import { partSource } from '../../lib/layout-parts';
-import { getState } from '../../store';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { getState, useStore } from '../../store';
+import { pageRoomShown } from '../../lib/page-room';
+import { refKey } from '@shared/types';
 import { itemStep } from '@shared/model';
 import { sidewaysReveal } from '../../lib/selection-view';
 import { moveLayers, structuralTarget } from '../../lib/actions';
@@ -57,6 +60,47 @@ export function SelectionToolbar(canvas: {
   const { firstSel, selBoxes, selRtl } = canvas.outlines;
   const { chipShown, boxSmall, selUseful, sideView } = canvas.controls;
   const { toolbarWidth, toolbarView, toolbarFrom } = canvas.strip;
+
+  // More room for the page shown or ended (#6781) gives the canvas a new width, and often the page a new scale: once the
+  // canvas's view has been measured at its new width, the selection it began with is scrolled to sideways the least that
+  // shows it whole, as Show does (the page brings it into view down the page). Used once, moving or not, and dropped as
+  // another is selected, as the author scrolls the canvas, or after a moment, so no later scroll of theirs is undone.
+  const roomOn = useStore(pageRoomShown);
+  const roomWas = useRef(roomOn);
+  const sidewaysOwed = useRef<{ until: number; viewWidth: number; key: string | null } | null>(null);
+  const selKey = selection ? refKey(selection) : null;
+  if (roomWas.current !== roomOn) {
+    roomWas.current = roomOn;
+    sidewaysOwed.current = { until: Date.now() + 1500, viewWidth: sideView.right - sideView.left, key: selKey };
+  }
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const drop = () => {
+      sidewaysOwed.current = null;
+    };
+    el.addEventListener('wheel', drop, { passive: true });
+    el.addEventListener('pointerdown', drop, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', drop);
+      el.removeEventListener('pointerdown', drop);
+    };
+  }, [scrollRef]);
+  useLayoutEffect(() => {
+    const owed = sidewaysOwed.current;
+    if (!owed) return;
+    const r = rects.selected[0];
+    if (Date.now() > owed.until || owed.key !== selKey) {
+      sidewaysOwed.current = null;
+      return;
+    }
+    // The canvas not yet measured at its new width: the view is the one it had.
+    if (!r || Math.abs(sideView.right - sideView.left - owed.viewWidth) < 1) return;
+    sidewaysOwed.current = null;
+    const el = scrollRef.current;
+    const dx = el ? sidewaysReveal(toBox(r), sideView, selRtl) : 0;
+    if (el && dx) el.scrollLeft += dx;
+  });
 
   return (
     <>

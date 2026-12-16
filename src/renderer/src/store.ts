@@ -75,6 +75,7 @@ export {
   whenThemesReady,
   sidebarList,
   toggleSidebar,
+  togglePageRoom,
   toggleRightPanel,
   toggleFocusWriting,
   leaveSeoView,

@@ -4563,6 +4563,17 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'preview.page-room',
+    area: 'preview',
+    intent: 'Give the page more room beside the Inspector on a laptop',
+    start: 'Business site open in a 1280 window, Layers and the Inspector open',
+    routes: ['command:page-room', 'item:Toolbar:More room for the page'],
+    outcome:
+      'Where the open panels leave the page under half its size, the status bar offers More room for the page; it, the Zoom menu, the command menu and ⇧⌘2 (Ctrl+Shift+2 elsewhere) put the sidebar’s list away and fit the page beside the Inspector without saving either; Show Layers, the rail, ⌘\\ or Preview give back the list and the zoom, a zoom chosen meanwhile kept, and the selection is shown again; Insert opening in a window too narrow for both panels puts the Inspector aside until it closes',
+    scenario: 'Business starter, 1280, 1366, 1152 and 1680 windows',
+    proof: [{ test: 'tests/unit/page-room.test.ts', kind: 'unit' }]
+  },
+  {
     id: 'preview.reduced-motion',
     area: 'preview',
     intent: 'See the site as a visitor who asks for reduced motion sees it',
