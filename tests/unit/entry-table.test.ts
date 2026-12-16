@@ -240,7 +240,7 @@ describe('the collection table view', () => {
     // Out of drafts and nothing else: the stored time is left as it is.
     expect(cellPlan(s, 'menu', 'en_tart', 'status', 'published')).toEqual({
       ok: true,
-      label: 'Schedule',
+      label: `Schedule (${s.collections.menu.entries.en_tart.title})`,
       ops: [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_tart', draft: false }]
     });
   });
@@ -312,6 +312,24 @@ describe('the collection table view', () => {
     expect(nextSort({ column: 'title', dir: 'desc' }, 'status')).toEqual({ column: 'status', dir: 'asc' });
   });
 
+  it('names each change by its entry, as titled before the change, so History tells a list of them apart', () => {
+    const s = site();
+    const label = (state: typeof s, entry: string, key: string, input: string) => {
+      const p = cellPlan(state, 'menu', entry, key, input);
+      if (!p.ok) throw new Error(p.reason);
+      return p.label;
+    };
+    const tart = s.collections.menu.entries.en_tart.title;
+    const soup = s.collections.menu.entries.en_soup.title;
+    expect(label(s, 'en_tart', 'field.price', '7')).toBe(`Change Price (${tart})`);
+    expect(label(s, 'en_soup', 'field.price', '7')).toBe(`Change Price (${soup})`);
+    expect(label(s, 'en_soup', 'status', 'draft')).toBe(`Move to drafts (${soup})`);
+    expect(label(s, 'en_tart', 'title', 'Another name')).toBe(`Change Title (${tart})`);
+    const untitled = structuredClone(s);
+    untitled.collections.menu.entries.en_tart.title = '  ';
+    expect(label(untitled, 'en_tart', 'field.price', '7')).toBe('Change Price (Untitled)');
+  });
+
   it('makes one entry.update per cell that the project accepts, and refuses a value it would not', () => {
     let s = site();
     const plan = (entry: string, key: string, input: string | boolean) => cellPlan(s, 'menu', entry, key, input);
@@ -335,7 +353,8 @@ describe('the collection table view', () => {
     expect(s.collections.menu.entries.en_steak.values.served).toBe('2026-07-04');
     apply('en_steak', 'title', '  Sirloin ');
     expect(s.collections.menu.entries.en_steak.title).toBe('Sirloin');
-    expect(apply('en_tart', 'status', 'published').label).toBe('Add to next publish');
+    const tart = s.collections.menu.entries.en_tart.title;
+    expect(apply('en_tart', 'status', 'published').label).toBe(`Add to next publish (${tart})`);
     expect(s.collections.menu.entries.en_tart.draft).toBe(false);
     apply('en_tart', 'date', '2026-03-02');
     expect(s.collections.menu.entries.en_tart.updatedAt).toBe('2026-03-02');
