@@ -785,7 +785,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       page.evaluate(
         `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: ${outcome ? json(outcome) : 'undefined'}, folded: false, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
       );
-    const heading = () => page.locator('.get-started-title').evaluate((t) => (t as HTMLElement).innerText);
+    const heading = () => page.evaluate<string>(`document.querySelector('.get-started-title').innerText`);
     const page = await open(business, 280, 820);
     try {
       await finish('exported');
@@ -809,11 +809,12 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       await narrow.evaluate(
         `window.store.setState((s) => { const r = s.firstSteps; return { firstSteps: { ...r, previewed: true, online: true, outcome: 'exported', folded: true, visitor: { dismissed: true }, start: { ...r.start, heading: { ...r.start.heading, value: 'Before' }, headings: ['Before'], colors: '', pages: r.start.pages.slice(1) } } }; })`
       );
-      const title = narrow.locator('.get-started-title');
-      await expect.poll(() => title.evaluate((t) => (t as HTMLElement).innerText)).toBe('Exported');
+      await expect.poll(() => narrow.evaluate<string>(`document.querySelector('.get-started-title').innerText`)).toBe('Exported');
       // What shows is what it is called, and it is whole beside the count and Hide.
       expect(await narrow.getByRole('button', { name: /^Exported/ }).count()).toBe(1);
-      expect(await title.evaluate((t) => t.scrollWidth <= t.clientWidth)).toBe(true);
+      expect(
+        await narrow.evaluate<boolean>(`(() => { const t = document.querySelector('.get-started-title'); return t.scrollWidth <= t.clientWidth; })()`)
+      ).toBe(true);
     } finally {
       await narrow.context().close();
     }
