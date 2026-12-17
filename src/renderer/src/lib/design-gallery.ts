@@ -413,9 +413,9 @@ export function rankGallery(designs: readonly Design[], matches: GalleryMatches)
 }
 
 /** The most words a search can have for a shorter one to be worked out (#6818): each is searched alone. */
-export const SHORTER_SEARCH_TERMS = 10;
-/** The most of those words that are tried together, every subset of them. */
-export const SHORTER_SEARCH_WORDS = 6;
+export const SHORTER_SEARCH_TERMS = 16;
+/** The most of those words that find designs that are tried together, every subset of them. */
+export const SHORTER_SEARCH_WORDS = 10;
 /** How many shorter searches an empty gallery offers at most. */
 export const SHORTER_SEARCH_MAX = 3;
 
@@ -441,10 +441,11 @@ export interface ShorterSearch {
 }
 
 /**
- * A word of one or two Latin letters or digits ("in", "a", "3"): found inside nearly every design's text ("in" inside
- * "plumbing"), so keeping it would only seem to narrow a search. Two characters of another script ("商店") are a word.
+ * A word of one or two Latin letters or digits ("in", "a", "3"), or of no letter or digit at all ("-"): found inside
+ * nearly every design's text ("in" inside "plumbing"), so keeping it would only seem to narrow a search. Two characters
+ * of another script ("商店") are a word.
  */
-const SLIGHT_WORD = /^[\p{Script=Latin}\p{Nd}]{1,2}$/u;
+const slightWord = (word: string) => /^[\p{Script=Latin}\p{Nd}]{1,2}$/u.test(word) || !/[\p{L}\p{N}]/u.test(word);
 
 /**
  * The searches with fewer of its words that find designs when every word together finds none (#6818): "plumbing"
@@ -470,31 +471,37 @@ export function shorterSearches(
   const closest = (m: GalleryMatches) => Math.min(...pool.map((d) => m.ranks.get(d.key) ?? Infinity));
   const candidates = terms
     .map((t, i) => ({ i, rank: closest(matched[i]) }))
-    .filter(({ i, rank }) => !SLIGHT_WORD.test(terms[i].word) && rank !== Infinity)
+    .filter(({ i, rank }) => !slightWord(terms[i].word) && rank !== Infinity)
     .sort((a, b) => a.rank - b.rank || a.i - b.i)
     .slice(0, SHORTER_SEARCH_WORDS)
     .map(({ i }) => i)
     .sort((a, b) => a - b);
   const n = candidates.length;
   const full = (1 << n) - 1;
-  // Which candidates each design holds, and how closely: bit j for candidates[j].
-  const held = pool.map((d) => candidates.map((i) => matched[i].ranks.get(d.key)));
+  // Which candidates each design holds, and how closely: bit j for candidates[j]. Designs that hold them alike are
+  // counted together, so trying every set of words reads each way of holding them once, not every design.
+  const groups = new Map<string, { mask: number; ranks: number[]; count: number }>();
+  for (const d of pool) {
+    const ranks = candidates.map((i) => matched[i].ranks.get(d.key) ?? -1);
+    const mask = ranks.reduce((m, r, j) => (r >= 0 ? m | (1 << j) : m), 0);
+    if (!mask) continue;
+    const key = ranks.join(',');
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { mask, ranks, count: 1 });
+  }
   for (let size = Math.min(n, terms.length - 1); size > 0; size--) {
     const found: { kept: number; rank: number; count: number }[] = [];
     for (let kept = full; kept > 0; kept--) {
       if (popCount(kept) !== size) continue;
       let count = 0;
       let rank = Infinity;
-      for (const ranks of held) {
-        // How closely the design holds these words: as closely as it holds the one it holds least closely (searchDesigns).
+      for (const group of groups.values()) {
+        if ((group.mask & kept) !== kept) continue;
+        // How closely the designs hold these words: as closely as they hold the one they hold least closely (searchDesigns).
         let worst = 0;
-        for (let j = 0; j < n && worst >= 0; j++) {
-          if (!(kept & (1 << j))) continue;
-          const r = ranks[j];
-          worst = r === undefined ? -1 : Math.max(worst, r);
-        }
-        if (worst < 0) continue;
-        count++;
+        for (let j = 0; j < n; j++) if (kept & (1 << j)) worst = Math.max(worst, group.ranks[j]);
+        count += group.count;
         rank = Math.min(rank, worst);
       }
       if (count) found.push({ kept, rank, count });

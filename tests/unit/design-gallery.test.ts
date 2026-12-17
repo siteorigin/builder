@@ -859,13 +859,15 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
     // "a" finds nearly every design, Photographer among them, and is never offered for that.
     expect(await shown('a')).toContain('Photographer');
     expect(await honest('a qqqa')).toEqual([]);
+    // Nor is a word of no letter or digit, found in any design's punctuation.
+    expect(await honest('qqqa -')).toEqual([]);
     // "in" is found inside nearly every design's text, so it is never kept: not on its own, and not beside a word
     // that finds designs, where it would only seem to narrow them.
     expect(await honest('in qqqa')).toEqual([]);
     expect(await honest('photographer in qqqa')).toEqual([{ query: 'photographer', dropped: ['in', 'qqqa'], count: 1 }]);
   });
 
-  it('tries the words that find designs together, up to six, and offers nothing past ten words', async () => {
+  it('tries the words that find designs together, wherever they are, and offers nothing past sixteen words', async () => {
     expect(await honest('photographer qqqa qqqb qqqc qqqd qqqe qqqf')).toEqual([
       { query: 'photographer', dropped: ['qqqa', 'qqqb', 'qqqc', 'qqqd', 'qqqe', 'qqqf'], count: 1 }
     ]);
@@ -875,9 +877,15 @@ describe('a shorter search when every word together finds nothing (#6818)', () =
     expect(await honest('wedding home story travel rsvp personal qqqa')).toEqual([
       { query: 'wedding home story travel rsvp personal', dropped: ['qqqa'], count: 1 }
     ]);
-    const eleven = 'photographer qqqa qqqb qqqc qqqd qqqe qqqf qqqg qqqh qqqi qqqj';
-    expect(searchTerms(eleven)).toHaveLength(SHORTER_SEARCH_TERMS + 1);
-    expect(await offered(eleven)).toEqual([]);
+    // Seven words that each find designs: tried together too, and the search their designs share is offered.
+    expect(await shown('wedding home story travel rsvp personal meadow')).toEqual(['Wedding']);
+    expect(await honest('wedding home story travel rsvp personal meadow qqqa')).toEqual([
+      { query: 'wedding home story travel rsvp personal meadow', dropped: ['qqqa'], count: 1 }
+    ]);
+    const many = (n: number) => ['photographer', ...Array.from({ length: n - 1 }, (_, i) => `qqq${String.fromCharCode(97 + i)}`)].join(' ');
+    expect((await honest(many(SHORTER_SEARCH_TERMS))).map((s) => s.query)).toEqual(['photographer']);
+    expect(searchTerms(many(SHORTER_SEARCH_TERMS + 1))).toHaveLength(SHORTER_SEARCH_TERMS + 1);
+    expect(await offered(many(SHORTER_SEARCH_TERMS + 1))).toEqual([]);
   });
 
   it('offers nothing from a partial answer, and keeps a short word of another script', async () => {

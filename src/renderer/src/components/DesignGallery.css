@@ -1096,8 +1096,10 @@
     gap: 8px;
   }
   .np-empty-hint {
+    max-width: 100%;
     margin: 0;
     font-size: 13px;
+    overflow-wrap: anywhere;
   }
   /* A long search offered wraps inside the gallery rather than running past it. */
   .np-empty-shorter .btn {
