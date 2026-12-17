@@ -6,7 +6,7 @@ import { braceEnd, tagAttrs, type TagAttr } from '@shared/component-tag';
 import { withEnclosingParts } from '@shared/code-part-nesting';
 import { responsiveScopesAt } from '@shared/responsive-scopes';
 import { hasConditionalDefaults, placementDefault, propRuleState, UNKNOWN } from '@shared/prop-rules';
-import { formPlacing } from '@engine/form-destinations';
+import { FORM_ROUTING_PROPS, formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
   ListItem,
@@ -92,6 +92,7 @@ import {
   childLists,
   displayName,
   findParent,
+  itemLinkPairs,
   pageShell,
   shellFor,
   shellVersions,
@@ -106,7 +107,14 @@ import { hasFeedEntries } from '@shared/rss-files';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
-import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
+import {
+  FORM_OWN_PROPS,
+  formFieldSettingsHidden,
+  isFormContract,
+  namesFormFields,
+  netlifyFormName,
+  offersFormChoices
+} from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
 import { keptPanels, optionalTabGates, resolveAudio, resolveLink, resolveVideo, stateActionWorks } from './index';
 import { codeTakesBlocks } from '@shared/component-props';
@@ -2586,7 +2594,9 @@ function markerPaths(shipped: ComponentDefinition): string[] {
  * theme's only while the section renders exactly as the app ships it (bundledRendering, as its copy is, #3805), and
  * with the gates its release declares (`shownWhen`, docs/themes.md).
  */
-function markedText(def: ComponentDefinition): { paths: Set<string>; gate: (path: string, c: GateContext) => boolean } | undefined {
+type MarkedText = { paths: Set<string>; gate: (path: string, c: GateContext) => boolean; shipped: ComponentDefinition };
+
+function markedText(def: ComponentDefinition): MarkedText | undefined {
   if (def.owner !== 'theme' || def.kind !== 'code') return undefined;
   const foundation = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '');
   // Of Foundation's, the release it renders exactly as when it does, a kept one included (#5352).
@@ -2613,8 +2623,25 @@ function markedText(def: ComponentDefinition): { paths: Set<string>; gate: (path
         return !!path && !('problem' in codeTextField(def.properties, path));
       })
     ),
-    gate: (path, c) => !Object.hasOwn(gates, path) || gates[path](c)
+    gate: (path, c) => !Object.hasOwn(gates, path) || gates[path](c),
+    shipped
   };
+}
+
+/**
+ * The words a theme's form shows beyond the ones every form has (shippedCodeShows): what its markup marks of
+ * properties of its own, such as Rondo's other ways to write beside the form (a heading, a row for each address, a
+ * note, #6814). Never the form's own properties, which the form's rules decide, nor its delivery settings or the
+ * keys its answers are sent under.
+ */
+function formOwnText(def: ComponentDefinition): MarkedText | undefined {
+  const marked = markedText(def);
+  if (!marked) return undefined;
+  const ruled = [...FORM_OWN_PROPS, ...FORM_ROUTING_PROPS, 'fallbackLabel', 'fallbackLink'];
+  // Nor a label that would name one of those as its link (`redirectLabel` for `redirect`, as known() pairs them).
+  const out = new Set([...ruled, ...ruled.map(labelKeyFor)]);
+  const paths = new Set([...marked.paths].filter((p) => !out.has(p.split('.')[0])));
+  return paths.size ? { ...marked, paths } : undefined;
 }
 
 /**
@@ -3153,7 +3180,8 @@ export function renderedContentKnown(
       const which = shippedCode(state, def);
       const shows = which ? shippedCodeShows(state, which, props) : undefined;
       // Any other bundled theme's section: the text its markup marks, which the canvas types over, is its words too.
-      const marked = shows ? undefined : markedText(def);
+      // A form's words of its own beside those (formOwnText) are read from its markup as any bundled theme's are.
+      const marked = shows ? (isFormContract(which) ? formOwnText(def) : undefined) : markedText(def);
       // The placement's own field each property is: directly, or through the binding a design hands it.
       const fieldOf = (key: string): PlacementField | undefined => (inDef ? placementField(n.props[key], scope) : { prop: key });
       // A form's fields handed in by a design are edited on that design's list, where their submission keys are not kept.
@@ -3309,7 +3337,7 @@ export function renderedContentKnown(
           for (const f of Object.keys(schema.fields)) {
             const source = whole ? { prop: whole.prop, field: f } : undefined;
             const markup = known(schema.fields, value as Record<string, unknown>, f, key);
-            if (shows && !shows.has(key) && !shows.has(`${key}.${f}`)) guard(source);
+            if (shows && !shows.has(key) && !shows.has(`${key}.${f}`) && markup !== 'shown') guard(source);
             else if (markup !== 'hidden')
               take(
                 schema.fields,
@@ -3328,12 +3356,15 @@ export function renderedContentKnown(
           // site leaves out here (a button with nowhere to go) are not listed either, but are no setting.
           const markup = known(def.properties, props, key);
           const rows = fromRows(key);
-          if (shows && !shows.has(key)) guard(field);
+          if (shows && !shows.has(key) && markup !== 'shown') guard(field);
           else if (markup !== 'hidden')
             take(def.properties, props, key, rows ? undefined : field, `${placement}|${key}`, !shows && markup !== 'shown', rows);
           continue;
         }
         const rows = fromRows(key);
+        // A row's destination shows where its markup links the row's shown words to it (`<SoLink link={item.link}>`
+        // around `item.value`): a form's rows of its own (formOwnText), whose links no label names.
+        const pairs = shows && marked ? itemLinkPairs(marked.shipped, key) : [];
         for (const item of Array.isArray(props[key]) ? (props[key] as Array<Record<string, unknown>>) : []) {
           if (!item || typeof item !== 'object') continue;
           // A computed list's rows are pages, not items of the placement: their words are not its fields.
@@ -3346,8 +3377,10 @@ export function renderedContentKnown(
               : [];
           for (const f of Object.keys(schema.fields)) {
             const source = !rows && field && !field.itemId && itemId ? { prop: field.prop, itemId, field: f } : undefined;
-            const markup = known(schema.fields, item, f, key);
-            if ((shows && !shows.has(`${key}.${f}`)) || unused.includes(f)) guard(source);
+            const markup =
+              known(schema.fields, item, f, key) ??
+              (pairs.some((p) => p.link === f && known(schema.fields, item, p.text, key) === 'shown') ? 'shown' : undefined);
+            if ((shows && !shows.has(`${key}.${f}`) && markup !== 'shown') || unused.includes(f)) guard(source);
             else if (markup !== 'hidden')
               take(
                 schema.fields,

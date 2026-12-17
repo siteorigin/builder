@@ -378,7 +378,7 @@ export interface NewsletterRegistry {
 }
 
 /** The forms' own properties, which no newsletter setting may take: its provider's ID in front keeps it from most. */
-const FORM_OWN_PROPS: ReadonlySet<string> = new Set([
+export const FORM_OWN_PROPS: ReadonlySet<string> = new Set([
   'provider',
   'endpoint',
   'accessKey',
