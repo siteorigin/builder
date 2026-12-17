@@ -535,9 +535,11 @@ export function PersonalizeCard() {
   // the author has rewritten is never offered on its own.
   const nothingLeft = siteDraftable && !starterWordsLeft(state);
   const openingOffered = openingLeft(state);
+  // The whole site, unless only the home page's opening is left of the starter's words: then the brief is the opening's.
+  const wholeSite = siteDraftable && !(nothingLeft && openingOffered);
   const problem =
     shownPhase.kind === 'brief'
-      ? (briefProblem(shownPhase, ready) ?? (nothingLeft ? (openingOffered ? OPENING_ONLY : ALL_YOURS) : undefined))
+      ? (briefProblem(shownPhase, ready) ?? (nothingLeft ? (wholeSite ? ALL_YOURS : OPENING_ONLY) : undefined))
       : undefined;
   // Answers changed from the brief's are the author's: the first change takes the card up, so it stays while they write
   // (whatever happens to the site meanwhile), and a blur keeps them. Answers left as the brief gave them are not kept,
@@ -559,7 +561,7 @@ export function PersonalizeCard() {
   const unanswered = !doing.trim() || !next.trim();
   const working = phase.kind === 'drafting' || phase.kind === 'saving' ? workingText(phase, progress) : '';
   // The whole site, when its starter's parts are known; the home page's opening, when it has one a draft can write.
-  const primary: PersonalizeScope = siteDraftable ? 'site' : 'hero';
+  const primary: PersonalizeScope = wholeSite ? 'site' : 'hero';
   const contactField = (label: string, value: string, set: (v: string) => void, type: 'email' | 'tel' | 'text', auto: string) => (
     <label className="personalize-question">
       <span>{label}</span>
@@ -594,7 +596,7 @@ export function PersonalizeCard() {
       </div>
       <div className="personalize-body">
         <p className="personalize-lead">
-          {siteDraftable
+          {wholeSite
             ? `A few questions about ${state.site.name}, and the AI model on this computer rewrites the starter’s sample words across your site. Sections you have changed stay as they are. Nothing is sent online.`
             : `Two questions about ${state.site.name}, and the AI model on this computer writes your home page’s opening. Nothing is sent online.`}
         </p>
@@ -623,7 +625,8 @@ export function PersonalizeCard() {
             onBlur={keepTyped}
           />
         </label>
-        {siteDraftable && (
+        {/* Set by a whole-site draft alone: an opening drafted on its own never takes them. */}
+        {wholeSite && (
           <details className="personalize-contact" open={contactOpen} onToggle={(e) => setContactOpen(e.currentTarget.open)}>
             <summary>Contact details (optional)</summary>
             <p className="personalize-note">Set in Site details for the whole site. The AI never sees them.</p>
@@ -677,7 +680,7 @@ export function PersonalizeCard() {
               key="draft"
               type="submit"
               className="btn btn-sm btn-primary"
-              aria-disabled={busy || !ready || unanswered || nothingLeft || undefined}
+              aria-disabled={busy || !ready || unanswered || (wholeSite && nothingLeft) || undefined}
             >
               {primary === 'site' ? 'Personalize my site' : 'Draft my home page'}
             </button>

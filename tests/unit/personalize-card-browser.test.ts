@@ -928,6 +928,37 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
         expect((await t()).requests).toHaveLength(0);
       });
 
+      it('opens on the home page’s opening alone when only it is left of the starter’s words', async () => {
+        const edited = structuredClone(site);
+        const target = personalizeTarget(edited)!;
+        const heroKey = `section:${target.pageId}:${target.nodeId}`;
+        // Every other part changed since, and the opening names sample clients, which a whole-site draft leaves alone.
+        edited.manifest.starterParts = Object.fromEntries(
+          Object.entries(site.manifest.starterParts!).map(([k, v]) => [k, k === heroKey ? v : 'sha256:changed'])
+        );
+        const heroDef = edited.components[(edited.pages[target.pageId].nodes[target.nodeId] as InstanceNode).definitionId];
+        heroDef.properties.clients = {
+          type: 'list',
+          label: 'Clients',
+          itemLabel: 'Client',
+          fields: { name: { type: 'string', label: 'Name', default: '' } },
+          default: [{ id: 'c1', name: 'Sample Client' }]
+        } as (typeof heroDef.properties)[string];
+        await show(null, edited);
+        await model({ state: 'ready' });
+        expect(await reopenable()).toBe(true);
+        await reopen();
+        await expect.poll(() => brief().count()).toBe(1);
+        await expect.poll(() => line('Only your home page’s opening still has the starter’s words.')).toBe(1);
+        // Contact details are set by a whole-site draft alone: not asked for here.
+        expect(await page.getByText('Contact details (optional)').count()).toBe(0);
+        expect(await page.getByRole('button', { name: 'Personalize my site' }).count()).toBe(0);
+        await fill();
+        await draftButton().click();
+        await expect.poll(async () => (await t()).requests.length).toBe(1);
+        expect((await t()).requests[0].scope).toBeUndefined();
+      });
+
       it('is not offered for a site with nothing of the starter’s left, and drafts nothing if asked anyway', async () => {
         const edited = structuredClone(site);
         // Every part the kit made has been changed since.
