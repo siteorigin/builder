@@ -28,7 +28,6 @@ import {
   ListChecks,
   LoaderCircle,
   MessageSquare,
-  MessageSquarePlus,
   RotateCcw,
   Send,
   StickyNote,
@@ -91,6 +90,7 @@ import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { MentionMarks, MentionMenu } from '../panels/chat/Mentions';
 import { ImageChips } from './ChatImages';
+import { CommentSparkle } from './CommentSparkle';
 import { ScreenshotChips } from './ScreenshotChips';
 import { Tooltip } from './Tooltip';
 import { useMenu } from './ui';
@@ -761,7 +761,7 @@ export function CommentPinBar() {
   return (
     <div className="preview-pill comment-pin-bar" role="toolbar" aria-label="Comment pins">
       <span className="pill-note">
-        <MessageSquarePlus aria-hidden="true" />{' '}
+        <CommentSparkle aria-hidden="true" />{' '}
         <span className="comment-pin-count" role="status">
           {all.length
             ? `${plural(all.length, 'pin', 'pins')}${elsewhere ? `, ${elsewhere} at another width` : ''}`
@@ -807,7 +807,7 @@ export function CommentPinBar() {
         side="top"
       >
         <button type="button" aria-disabled={!sendable.length || undefined} onClick={() => sendable.length && sendPins()}>
-          <Send aria-hidden="true" /> Send {sendable.length} to AI
+          <Send aria-hidden="true" /> {sendable.length ? `Send ${sendable.length} to AI` : 'Send to AI'}
         </button>
       </Tooltip>
       <Tooltip label="Leave Comment pin mode" side="top" state="Your pins stay on the page">

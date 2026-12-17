@@ -40,7 +40,7 @@
     gap: 6px;
     padding: 8px 16px;
     border-bottom: 1px solid var(--border);
-    /* The editor's chrome surface, as its toolbar is: the ringed trays below are drawn for it. */
+    /* The editor's chrome surface, as its toolbar is: the trays below are drawn for it. */
     background: var(--panel);
     color: var(--text);
   }

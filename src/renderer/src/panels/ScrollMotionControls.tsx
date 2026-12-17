@@ -331,7 +331,6 @@ export function MotionField({ state, owner, node }: { state: ProjectState; owner
         info={MODE_INFO}
         hint={modeHint}
         full
-        ringed
         value={mode}
         onChange={choose}
         options={[

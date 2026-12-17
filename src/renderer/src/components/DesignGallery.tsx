@@ -1901,7 +1901,6 @@ export function DesignPreview({
                 options={devices}
                 onChange={setDevice}
                 describedBy={devicesNote ? `${uid}-devices-note` : undefined}
-                ringed
               />
               {devicesNote && (
                 <span id={`${uid}-devices-note`} className="sr-only">

@@ -24,8 +24,8 @@
  * edge and --disabled-ink, whatever its variant, so it never keeps an action's colour. Ghost and icon buttons,
  * which have no face at rest, take --disabled-ink alone on no fill: a tile on them is what pressed, hover and an
  * open menu look like, so an unavailable one never takes one. A segmented control's chosen option is marked by its
- * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988), except on a
- * ringed tray (Segmented's `ringed`, the toolbar's), whose lighter tray lets the ring clear 3:1; a pressed toggle,
+ * raised face and its weight within the group's single 3:1 edge, with no ring of its own (#2988, #6809). Its glyph
+ * stays an outline in --text, beside the others' in --text-2. A pressed toggle,
  * which has no group around it, takes the raised face with the --border-control ring. An invalid field takes a red
  * edge plus an error line that starts with the alert glyph.
  * --disabled-ink is the one text token under 4.5:1, by design: inactive controls are exempt (WCAG 1.4.3), so it
@@ -154,12 +154,11 @@
     --track: rgb(28 39 66 / 0.08);
     /* A segmented control (primitives.css .segmented): its tray, opaque so it reads the same on any surface, and the
        chosen option's face. The tray's border is the control's 3:1 edge; the face stands out of the tray by its step
-       alone, with no ring of its own, so the tray sits as dark as it can while --disabled-ink holds 3:1 on it. The
-       toolbar's trays ring the chosen option (Toolbar.css) and sit a step lighter, so the --border-control ring holds 3:1
-       against them (3.02:1): a darker tray, or a lighter --border-control, breaks it. */
-    --seg-tray: #dfe3ea;
-    --seg-tray-ringed: #e4e8ee;
+       alone (1.42:1), with no ring of its own. An unavailable option's ink is a step darker than --disabled-ink there, to
+       hold 3:1 on the tray (3.46:1). */
+    --seg-tray: #d3d9e3;
     --seg-face: #ffffff;
+    --seg-disabled-ink: #667188;
     --plum: #6a45c8;
     --plum-soft: rgb(106 69 200 / 0.1);
     --shadow-sm: 0 1px 2px rgb(28 39 66 / 0.07);
@@ -272,11 +271,10 @@
     --mark-dot: rgb(28 39 66 / 0.62);
     /* Darker than the panel, so the raised selected option stands up out of it rather than sinking in. */
     --track: rgb(0 0 0 / 0.28);
-    /* Sunk further than --track, and a face a step above --raised, so the chosen option stands clear of its tray. */
+    /* Sunk further than --track, and a face two steps above --raised: the chosen option stands clear of its tray by
+       3:1 on every surface, with --text at 4.7:1 on it. */
     --seg-tray: rgb(0 0 0 / 0.4);
-    /* The ring already holds 4:1 against the dark tray. */
-    --seg-tray-ringed: var(--seg-tray);
-    --seg-face: #434c60;
+    --seg-face: #5d697f;
     --plum: #bca9f7;
     --plum-soft: rgb(188 169 247 / 0.14);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);

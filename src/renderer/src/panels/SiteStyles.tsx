@@ -4824,7 +4824,6 @@ function ThemedSiteStyles() {
                     </span>
                     <Segmented
                       label="Show sizes on"
-                      ringed
                       value={sampleAt}
                       onChange={(v) => setSampleWidth(v)}
                       options={[

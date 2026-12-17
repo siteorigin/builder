@@ -586,7 +586,6 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
             <div ref={filterRef}>
               <Segmented
                 radio
-                ringed
                 label="Show images"
                 value={filter}
                 onChange={choose}

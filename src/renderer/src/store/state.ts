@@ -441,7 +441,7 @@ export interface State {
    */
   previewPanels: PreviewPanels | null;
   /**
-   * More room for the page (#6781, lib/page-room): the sidebar's list and the zoom it put away to fit the page beside the
+   * Hide sidebar and fit page (#6781, lib/page-room): the sidebar's list and the zoom it put away to fit the page beside the
    * Inspector, while it shows. Never saved.
    */
   pageRoom: PageRoom | null;

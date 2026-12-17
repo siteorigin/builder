@@ -14,6 +14,31 @@
     padding-block: 0;
     padding-inline: 6px 8px;
   }
+  /* Its word in place of the glyph where the bar has room (#6809), drawn as Share's is beside it. */
+  .toolbar .notes-btn.named {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    gap: 6px;
+    padding-block: 0;
+    padding-inline: 8px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  /* The count is a chip of its own beside the word, so "Notes" and "3" never read as one. */
+  .toolbar .notes-btn.named.counted {
+    padding-inline-end: 6px;
+  }
+  .notes-btn.named .notes-count-total {
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding-inline: 4px;
+    border-radius: var(--r-xs);
+    background: var(--active);
+    font-size: 11px;
+  }
   .notes-btn .notes-count-total {
     font-size: 12px;
     font-weight: 600;
@@ -33,6 +58,14 @@
     border-radius: 50%;
     background: var(--text-2);
     box-shadow: 0 0 0 1.5px var(--bar-bg);
+  }
+  /* High Contrast drops the fill and the halo: the dot in the button's own ink, cut out of the glyph. */
+  @media (forced-colors: active) {
+    .notes-btn .notes-dot {
+      forced-color-adjust: none;
+      background: ButtonText;
+      box-shadow: 0 0 0 1.5px ButtonFace;
+    }
   }
 
   /* The popover is a small app of its own, built from the editor's own two materials: the panel ground (--panel) it

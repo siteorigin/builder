@@ -457,7 +457,6 @@ export function PaletteHarmony({
           <ChoiceField
             label="Replace"
             full
-            ringed
             value={scope}
             options={[
               {

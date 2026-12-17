@@ -8,7 +8,7 @@ import { useTransitionAnnouncement } from '../lib/announce';
 import { LEFT_TABS } from './LeftTabs';
 
 /**
- * More room for the page in the status bar (#6781), beside the selection's path: offered where the open panels leave the
+ * Hide sidebar and fit page in the status bar (#6781), beside the selection's path: offered where the open panels leave the
  * page under a legible scale at Fit (lib/page-room pageRoomHelps; at 100% the page is cut off there instead), and while
  * it is on, the way back to the list it put away. The path beside it keeps the selection's branch in view while the list
  * is away. It also says, once, when Insert has put the Inspector aside for the page.
@@ -61,7 +61,7 @@ export function PageRoomStatus() {
           state={
             shown
               ? `Shows ${list} again.${scale !== null ? ` The page is at ${scale}% meanwhile.` : ''}`
-              : `${scale !== null ? `The page is at ${scale}%. ` : ''}Puts ${list} away and fits the page${beside ? ' beside the Inspector' : ''}.`
+              : `${scale !== null ? `The page is at ${scale}%. ` : ''}Hides ${list} and fits the page${beside ? ' beside the Inspector' : ''}.`
           }
         >
           <button className={`page-room${shown ? ' on' : ''}`} onClick={press}>
@@ -72,7 +72,7 @@ export function PageRoomStatus() {
             ) : (
               <Scan aria-hidden="true" />
             )}
-            {shown ? `Show ${list}` : 'More room for the page'}
+            {shown ? `Show ${list}` : 'Hide sidebar and fit page'}
           </button>
         </Tooltip>
       )}

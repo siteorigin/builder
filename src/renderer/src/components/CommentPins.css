@@ -4,7 +4,7 @@
    RegionCapture.css hides the frame's overlays and the foot while one is taken, and the editor goes with them here. */
 @layer components {
   /* The Comment pins button beside Edit and Preview, drawn as Notes & tasks is (NotesPopover.css): the page's pin count
-     beside its glyph while the bar has room, a dot in its corner when it has not. */
+     beside its glyph while the bar has room, a dot in its bottom corner when it has not, clear of the glyph's star. */
   .toolbar .comment-pins-btn {
     position: relative;
   }
@@ -29,13 +29,25 @@
   }
   .comment-pins-btn .comment-pins-dot {
     position: absolute;
-    top: 4px;
+    bottom: 5px;
     inset-inline-end: 4px;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--text-2);
     box-shadow: 0 0 0 1.5px var(--bar-bg);
+  }
+  /* High Contrast drops the fill and the halo: the dot in the button's own ink, cut out of the glyph. */
+  @media (forced-colors: active) {
+    .comment-pins-btn .comment-pins-dot {
+      forced-color-adjust: none;
+      background: ButtonText;
+      box-shadow: 0 0 0 1.5px ButtonFace;
+    }
+    .comment-pins-btn[aria-pressed='true'] .comment-pins-dot {
+      background: SelectedItemText;
+      box-shadow: 0 0 0 1.5px SelectedItem;
+    }
   }
 
   .comment-pin-layer {

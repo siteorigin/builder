@@ -26,7 +26,6 @@ import {
   LoaderCircle,
   LogOut,
   Monitor,
-  MessageSquarePlus,
   Moon,
   MousePointer2,
   Newspaper,
@@ -71,12 +70,12 @@ import {
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { recentMenuEntries, type RecentChoice } from '@shared/recent-places';
 import { AppMark } from '../components/AppMark';
+import { CommentSparkle } from '../components/CommentSparkle';
 import { WideMonitor } from '../components/WideMonitor';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
 import { useRoutingReviewShown, useRoutingReviewSubject } from '../components/FormRoutingHost';
 import { openAddPage, selectPage, setMode } from '../lib/actions';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
-import { pageRoomOffered, pageRoomShown, roomListName } from '../lib/page-room';
 import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
@@ -96,6 +95,8 @@ import {
   toolbarTier,
   TOOLBAR_DETAIL_ROOM,
   TOOLBAR_GRID_ROOM,
+  TOOLBAR_NOTES_LABEL_MIN,
+  TOOLBAR_NOTES_LABEL_ROOM,
   TOOLBAR_PUBLISH_STATE_ROOM,
   TOOLBAR_SHARE_LABEL_ROOM
 } from '../lib/layout';
@@ -186,11 +187,6 @@ export function Toolbar() {
   const boardOpen = useStore((s) => !!s.definitionMode?.studio?.board && !componentPreviewShown(s));
   // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
   const fitScale = useStore((s) => s.fitScale);
-  // More room for the page (#6781): on, or offered with the list it would put away.
-  const roomShown = useStore(pageRoomShown);
-  const roomOffered = useStore(pageRoomOffered);
-  const roomList = useStore((s) => roomListName(s.pageRoom?.leftTab ?? s.leftTab));
-  const roomBeside = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const previewScheme = useStore((s) => s.previewScheme);
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   // The column grid over the page (#4514): Edit's alone, so its toggle beside Zoom is pressed only there.
@@ -329,8 +325,8 @@ export function Toolbar() {
     setWidthDraft(String(useStore.getState().viewport));
   }, [covered]);
   const isMac = api.platform === 'darwin';
-  // In a narrow window Share's word goes first, then the Edit and Preview glyphs (their words stay: which mode the
-  // canvas is in comes first), then Preview colors moves into Zoom's menu, and narrower still (the editor
+  // In a narrow window Share's word goes first, then the glyph of the mode not chosen (the words, and the chosen
+  // one's glyph, stay: which mode the canvas is in comes first), then Preview colors moves into Zoom's menu, and narrower still (the editor
   // zoomed in) the controls wrap onto rows under the names (Toolbar.css), so the page switcher, the preview controls,
   // Undo, Redo and Publish (or, for a guest, Leave session) always fit. A live session's wider controls step down
   // sooner (#1342). Any session at all counts, starting and ending too, so the toolbar keeps one tier through a session
@@ -346,6 +342,11 @@ export function Toolbar() {
   const roomForShare = toolbarTier(windowWidth - TOOLBAR_SHARE_LABEL_ROOM[session], chrome, session) === 'full';
   // Notes & tasks' count and the Edit and Preview glyphs, only where the names are whole beside them (#2890).
   const roomForDetail = toolbarTier(windowWidth - TOOLBAR_DETAIL_ROOM[session], chrome, session) === 'full';
+  // Notes says its word from a 1280px window, and in a session where it has the room (#6809); narrower, it is its glyph.
+  const roomForNotes =
+    session === 'local'
+      ? windowWidth >= TOOLBAR_NOTES_LABEL_MIN
+      : toolbarTier(windowWidth - TOOLBAR_NOTES_LABEL_ROOM[session], chrome, session) === 'full';
   // The column grid's toggle takes its room only once the full toolbar's names are whole beside it (TOOLBAR_GRID_ROOM);
   // narrower, the grid is Zoom's menu row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
   const gridButton = toolbarTier(windowWidth - TOOLBAR_GRID_ROOM[session], chrome, session) === 'full';
@@ -853,23 +854,7 @@ export function Toolbar() {
       ...(z === 1 && { shortcut: canvasKeys('zoom-100') }),
       disabled: boardOpen,
       onSelect: () => setZoom(z)
-    })),
-    // The page fitted where the sidebar was, for as long as it is on (#6781): its row says what it puts away.
-    { separator: true },
-    {
-      id: 'page-room',
-      label: 'More room for the page',
-      checked: roomShown,
-      toggle: true,
-      shortcut: canvasKeys('page-room'),
-      disabled: !roomShown && !roomOffered,
-      description: roomShown
-        ? `${roomList} is put away. Turn this off to show it again.`
-        : roomOffered
-          ? `Puts ${roomList} away and fits the page${roomBeside ? ' beside the Inspector' : ''}.`
-          : 'For the page in Edit, with a sidebar list open.',
-      onSelect: () => void runCanvasCommand('page-room')
-    }
+    }))
   ];
   // How the page is shown, one group: as a visitor who asks for reduced motion sees it (#3491), the author's view only
   // and never saved, and at Desktop, Tablet and Phone beside the canvas (#5380), in Edit and Preview alike.
@@ -1200,6 +1185,7 @@ export function Toolbar() {
       inert={siteHeld || undefined}
       className={`toolbar drag${isMac ? ' mac' : ''}`}
       data-tier={tier}
+      data-tight={roomForDetail ? undefined : ''}
       onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}
     >
       <div className="toolbar-start">
@@ -1523,7 +1509,7 @@ export function Toolbar() {
             )}
             {gridSettingsOpen && !covered && <ColumnGridPopover />}
             <div className="toolbar-divider" role="presentation" />
-            {/* Words at every width (which mode the canvas is in comes first); their glyphs only while there is room. */}
+            {/* Words at every width (which mode the canvas is in comes first); both glyphs while there is room, the chosen one's below that. */}
             <Segmented
               radio
               label="Mode"
@@ -1532,7 +1518,9 @@ export function Toolbar() {
               options={[
                 {
                   value: 'edit',
-                  icon: roomForDetail ? <MousePointer2 aria-hidden="true" /> : undefined,
+                  // With less room the chosen mode alone keeps its glyph: one more cue that says which it is (#6809).
+                  // One of the two always has it, so choosing never changes the tray's width.
+                  icon: roomForDetail || mode === 'edit' ? <MousePointer2 aria-hidden="true" /> : undefined,
                   label: 'Edit',
                   name: 'Edit',
                   tip: 'Click things on the page to select and change them',
@@ -1541,7 +1529,7 @@ export function Toolbar() {
                 },
                 {
                   value: 'preview',
-                  icon: roomForDetail ? <Eye aria-hidden="true" /> : undefined,
+                  icon: roomForDetail || mode === 'preview' ? <Eye aria-hidden="true" /> : undefined,
                   label: 'Preview',
                   name: 'Preview',
                   tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would',
@@ -1555,17 +1543,21 @@ export function Toolbar() {
               <Tooltip
                 label={pinsOn ? 'Leave Comment pin mode' : 'Comment pins'}
                 state={
-                  pinCount ? `${pinCount === 1 ? '1 pin' : `${pinCount} pins`} on this page` : 'Click the page to pin comments for the AI'
+                  pinCount
+                    ? `${pinCount === 1 ? '1 pin' : `${pinCount} pins`} on this page, with comments for the AI`
+                    : 'Click the page to pin comments for the AI'
                 }
               >
                 <button
                   type="button"
                   className={`icon-btn comment-pins-btn${pinCount > 0 && roomForDetail ? ' counted' : ''}`}
                   aria-pressed={pinsOn}
-                  aria-label="Comment pins"
+                  aria-label={pinCount ? `Comment pins, ${pinCount === 1 ? '1 pin' : `${pinCount} pins`} on this page` : 'Comment pins'}
+                  // The tooltip's count is in the name already.
+                  aria-description={pinCount ? 'Comments for the AI' : undefined}
                   onClick={toggleCommentMode}
                 >
-                  <MessageSquarePlus aria-hidden="true" />
+                  <CommentSparkle aria-hidden="true" />
                   {pinCount > 0 && roomForDetail && <span className="comment-pins-total">{pinCount}</span>}
                   {pinCount > 0 && !roomForDetail && <span className="comment-pins-dot" aria-hidden="true" />}
                 </button>
@@ -1600,7 +1592,7 @@ export function Toolbar() {
           </button>
         </Tooltip>
         {/* The project's notes and private to-do list (#770, #2890), a small app of its own hung from beside Redo. */}
-        <NotesControl compact={!roomForDetail} />
+        <NotesControl compact={!roomForDetail && !roomForNotes} named={roomForNotes} />
         {/* Nothing follows it while the author views the editor as another role: Share and Publish wait for Author view. */}
         {(remoteShell || !viewing) && <div className="toolbar-divider" role="presentation" />}
         {remoteShell ? (

@@ -84,7 +84,7 @@ export const sidebarList = (s: Pick<State, 'workspace'>): LeftTab => s.workspace
  */
 export function toggleSidebar() {
   const s = getState();
-  // More room for the page has the list put away (#6781): showing the sidebar gives back that list, not another.
+  // Hide sidebar and fit page has the list put away (#6781): showing the sidebar gives back that list, not another.
   if (pageRoomShown(s)) return void togglePageRoom();
   // Put away for a collection's Table view (#5308): asked for, it shows beside the table.
   if (entryTableTakesSidebar(s) && !focusWritingShown(s)) return setState(sidebarBesideTable);
@@ -92,7 +92,7 @@ export function toggleSidebar() {
 }
 
 /**
- * Enters More room for the page, or leaves it (#6781, lib/page-room): the sidebar's list put away and the page fitted
+ * Enters Hide sidebar and fit page, or leaves it (#6781, lib/page-room): the sidebar's list put away and the page fitted
  * beside the Inspector, the selection shown at the new scale; leaving gives back the list, and the zoom it replaced
  * unless the author chose another meanwhile. Returns false when there is nothing to put away (no list shows, or the
  * canvas is not the page in Edit).

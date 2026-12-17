@@ -1,7 +1,8 @@
 /**
  * A segmented control has one border, its tray's (#2988): the chosen option is marked by its face and weight, with no
  * ring of its own, and its face still stands clear of the tray on every surface the control sits on, in light and
- * dark. Forced colours mark it with the system's selected colours. The real stylesheets, in a real browser.
+ * dark. A tray of screen sizes or of Edit and Preview keeps the chosen glyph an outline (#6809), and
+ * one narrowed to a single size takes the accent, still with no ring. Forced colours mark it with the system's selected colours. The real stylesheets, in a real browser.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,7 +33,7 @@ const STATES = { on: '', off: ' disabled', explained: ' aria-disabled="true"' };
 
 const tray = ({ kind, group, role, on }: (typeof KINDS)[number], state: keyof typeof STATES) => {
   const option = (label: string, chosen: boolean) =>
-    `<button${role ? ` role="${role}"` : ''} ${on}="${chosen}"${STATES[state]}${chosen ? ' data-chosen' : ''}>${label}</button>`;
+    `<button${role ? ` role="${role}"` : ''} ${on}="${chosen}"${STATES[state]}${chosen ? ' data-chosen' : ''}>${label}<i data-count style="color: var(--text-2)">3</i></button>`;
   return `<div class="segmented" role="${group}" data-kind="${kind}" data-state="${state}">${option('One', false)}${option('Two', true)}${option('Three', false)}</div>`;
 };
 
@@ -44,7 +45,20 @@ const BODY =
       `</section>`
   ).join('') +
   // What the chosen option is drawn with, resolved by the browser for comparison.
-  `<div id="ref-lift" style="box-shadow: var(--shadow-sm); color: var(--disabled-ink)"></div>` +
+  `<div class="segmented"><div id="ref-lift" style="box-shadow: var(--shadow-sm); color: var(--disabled-ink)"></div></div>` +
+  // The toolbar's and the Inspector's size trays: outlined glyphs, and the same narrowed to one size.
+  ['plain', 'narrowed']
+    .map(
+      (c) =>
+        `<div class="segmented ${c}" data-glyphs="${c}" role="radiogroup">${[false, true]
+          .map(
+            (on) =>
+              `<button role="radio" aria-checked="${on}"><svg class="lucide lucide-smartphone" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect width="14" height="20" x="5" y="2"/><path d="M12 18h.01"/></svg></button>`
+          )
+          .join('')}</div>`
+    )
+    .join('') +
+  `<div class="segmented cards" id="card" role="radiogroup"><button role="radio" aria-checked="true"><span class="seg-card-head">One</span><span class="seg-card-detail">Why</span></button></div>` +
   `<div id="ref-selected" style="forced-color-adjust: none; background: SelectedItem; color: SelectedItemText"></div>`;
 
 /** Resolves any computed colour (rgb, color(), oklab, …) to sRGB 0–255 by painting it. */
@@ -73,6 +87,7 @@ const MEASURE = `(() => {
         where: section.dataset.surface + ' ' + tray.dataset.kind + ' ' + tray.dataset.state,
         state: tray.dataset.state,
         trayEdge: parseFloat(t.borderTopWidth),
+        edgeStep: ratio(rgba(t.borderTopColor), trayFill),
         ringed: s.boxShadow.includes('inset') || parseFloat(s.borderTopWidth) > 0 || s.outlineStyle !== 'none',
         lifted: s.boxShadow === lift.boxShadow,
         weight: Number(s.fontWeight),
@@ -81,7 +96,8 @@ const MEASURE = `(() => {
         faceAbove: lum(face) > lum(trayFill),
         faceStep: ratio(face, trayFill),
         ink: ratio(over(rgba(s.color), face), face),
-        offInk: s.color === lift.color
+        offInk: s.color === lift.color,
+        countInk: ratio(over(rgba(getComputedStyle(chosen.querySelector('[data-count]')).color), face), face)
       };
     });
   });
@@ -97,6 +113,7 @@ const FORCED = `(() => {
       where: tray.dataset.kind + ' ' + tray.dataset.state,
       state: tray.dataset.state,
       selected: s.backgroundColor === ref.backgroundColor && s.color === ref.color,
+      count: getComputedStyle(tray.querySelector('[data-chosen] [data-count]')).color === s.color,
       shadow: s.boxShadow,
       apart: s.backgroundColor !== other.backgroundColor || parseFloat(s.borderTopWidth) > parseFloat(other.borderTopWidth),
       edge: parseFloat(s.borderTopWidth)
@@ -104,10 +121,39 @@ const FORCED = `(() => {
   });
 })()`;
 
+/** The size trays' chosen and unchosen glyphs: the body's fill and stroke, and the button's face and ring. */
+const GLYPHS = `(() => {
+  ${COLOUR}
+  return [...document.querySelectorAll('[data-glyphs]')].map((tray) => {
+    const [other, chosen] = [...tray.querySelectorAll('button')].map((b) => {
+      const parts = [...b.querySelector('svg').children].map((el) => getComputedStyle(el));
+      const s = getComputedStyle(b);
+      return { fills: parts.map((c) => c.fill), strokes: parts.map((c) => c.stroke), face: s.backgroundColor, color: s.color, shadow: s.boxShadow };
+    });
+    const same = (a, b) => { const x = rgba(a), y = rgba(b); return Math.max(Math.abs(x.r - y.r), Math.abs(x.g - y.g), Math.abs(x.b - y.b)) <= 1; };
+    return {
+      tray: tray.dataset.glyphs,
+      fills: [...other.fills, ...chosen.fills],
+      inked: chosen.strokes.every((c) => same(c, chosen.color)),
+      contrast: ratio(rgba(chosen.strokes[0]), rgba(chosen.face)),
+      ring: chosen.shadow.includes('inset')
+    };
+  });
+})()`;
+
+interface Glyphs {
+  tray: string;
+  fills: string[];
+  inked: boolean;
+  contrast: number;
+  ring: boolean;
+}
+
 interface Chosen {
   where: string;
   state: keyof typeof STATES;
   trayEdge: number;
+  edgeStep: number;
   ringed: boolean;
   lifted: boolean;
   weight: number;
@@ -117,12 +163,14 @@ interface Chosen {
   faceStep: number;
   ink: number;
   offInk: boolean;
+  countInk: number;
 }
 
 interface Forced {
   where: string;
   state: keyof typeof STATES;
   selected: boolean;
+  count: boolean;
   shadow: string;
   apart: boolean;
   edge: number;
@@ -155,17 +203,48 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       const available = o.state === 'on';
       // The tray's border is the control's one edge.
       expect(o.trayEdge, o.where).toBe(1);
+      if (available) expect(o.edgeStep, o.where).toBeGreaterThanOrEqual(3);
       expect(o.ringed, o.where).toBe(false);
       expect(o.othersBare, o.where).toBe(true);
       expect(o.weight, o.where).toBeGreaterThan(o.otherWeight);
-      // The face stands up out of the tray: lighter than it, by a step that reads at a glance. Available, it is lifted;
+      // The face stands up out of the tray: lighter than it, by a step that reads at a glance (about 3:1 in dark, where
+      // the face has the room; light's is white already). Available, it is lifted;
       // unavailable, it lies flat and keeps its words in the unavailable ink.
       expect(o.faceAbove, o.where).toBe(true);
-      expect(o.faceStep, o.where).toBeGreaterThanOrEqual(available ? 1.25 : 1.2);
+      expect(o.faceStep, o.where).toBeGreaterThanOrEqual(!available ? 1.2 : appearance === 'dark' ? 3 : 1.4);
       expect(o.lifted, o.where).toBe(available);
       expect(o.offInk, o.where).toBe(!available);
       expect(o.ink, o.where).toBeGreaterThanOrEqual(available ? 4.5 : 3);
+      // A count in the quiet ink takes the chosen one's on the face, so it holds there too (a tab's and a radio's).
+      if (available && !o.where.includes('pressed')) expect(o.countInk, o.where).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it.each(['light', 'dark', 'forced'] as const)(
+    'keeps a size tray’s chosen glyph an outline in the option’s ink, with no ring, in %s',
+    async (look) => {
+      await page.emulateMedia({ forcedColors: look === 'forced' ? 'active' : 'none' });
+      await open(look === 'dark' ? 'dark' : 'light');
+      const trays = (await page.evaluate(GLYPHS)) as Glyphs[];
+      expect(trays.map((t) => t.tray)).toEqual(['plain', 'narrowed']);
+      for (const t of trays) {
+        expect(new Set(t.fills), t.tray).toEqual(new Set(['none']));
+        expect(t.inked, t.tray).toBe(true);
+        expect(t.contrast, t.tray).toBeGreaterThanOrEqual(3);
+        expect(t.ring, t.tray).toBe(false);
+      }
+    }
+  );
+
+  it('draws a chosen card’s words in the system’s selected colours in forced colours', async () => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await open('light');
+    const card = await page.evaluate<string[][]>(`(() => {
+      const ref = getComputedStyle(document.getElementById('ref-selected'));
+      const of = (s) => getComputedStyle(document.querySelector('#card ' + s));
+      return [[of('button').backgroundColor, of('.seg-card-head').color, of('.seg-card-detail').color], [ref.backgroundColor, ref.color, ref.color]];
+    })()`);
+    expect(card[0]).toEqual(card[1]);
   });
 
   it('takes the system’s selected colours in forced colours, and a GrayText edge when unavailable', async () => {
@@ -177,6 +256,8 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
       expect(o.apart, o.where).toBe(true);
       if (o.state === 'on') {
         expect(o.selected, o.where).toBe(true);
+        // A count beside the words is drawn in the selected ink with them.
+        expect(o.count, o.where).toBe(true);
         expect(o.shadow, o.where).toBe('none');
       } else expect(o.edge, o.where).toBe(1);
     }

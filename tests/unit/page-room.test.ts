@@ -1,5 +1,5 @@
 /**
- * On a laptop the sidebar and the Inspector together leave the page too small to judge (#6781). More room for the page
+ * On a laptop the sidebar and the Inspector together leave the page too small to judge (#6781). Hide sidebar and fit page
  * puts the sidebar's list away as a view and fits the page beside the Inspector, giving back the list and the zoom as it
  * ends; Insert in a cramped window puts the Inspector aside until it closes. Neither changes the author's saved layout.
  */
@@ -87,7 +87,7 @@ beforeEach(() => {
   saved.length = 0;
 });
 
-describe('More room for the page', () => {
+describe('Hide sidebar and fit page', () => {
   it('puts the list away at Fit, saves neither, and gives back the list and the zoom', () => {
     expect(store.togglePageRoom()).toBe(true);
     expect(panels()).toEqual({ leftTab: null, dockOpen: true, zoom: 'fit' });
@@ -227,7 +227,7 @@ describe('Insert in a cramped window', () => {
     expect(store.getState().dockOpen).toBe(true);
   });
 
-  it('gives Insert back from More room for the page with the Inspector the author brought back', () => {
+  it('gives Insert back from Hide sidebar and fit page with the Inspector the author brought back', () => {
     store.setState({ leftTab: 'insert' });
     store.setState({ dockOpen: true });
     expect(store.togglePageRoom()).toBe(true);

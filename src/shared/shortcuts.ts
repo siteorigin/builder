@@ -99,9 +99,9 @@ export const CANVAS_SHORTCUTS: Record<CanvasCommand, { binding: string; name: st
   'zoom-out': { binding: 'Mod+Shift+8', name: 'Zoom out' },
   'zoom-fit': { binding: 'Mod+Shift+1', name: 'Fit to window' },
   'zoom-100': { binding: 'Mod+Shift+0', name: 'Zoom to 100%' },
-  // More room for the page (#6781): the sidebar's list put away and the page fitted beside the Inspector, as Figma's
+  // Hide sidebar and fit page (#6781): the sidebar's list put away and the page fitted beside the Inspector, as Figma's
   // and Penpot's 2 frames the selection.
-  'page-room': { binding: 'Mod+Shift+2', name: 'More room for the page' },
+  'page-room': { binding: 'Mod+Shift+2', name: 'Hide sidebar and fit page' },
   'switch-mode': { binding: 'Mod+Shift+P', name: 'switching between Edit and Preview' },
   // The column grid over the page (#4514).
   'column-grid': { binding: 'Mod+Shift+7', name: 'showing or hiding the column grid' }

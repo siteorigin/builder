@@ -756,7 +756,7 @@ export function IntegrationFields({
             }}
           />
         </label>
-        <Segmented ringed label="Filter integrations by category" value={filter} options={FILTERS} onChange={narrow} />
+        <Segmented label="Filter integrations by category" value={filter} options={FILTERS} onChange={narrow} />
       </div>
       <p className="sr-only" role="status">
         {narrowed ? `${found || 'No'} ${found === 1 ? 'service matches' : 'services match'}.` : ''}
@@ -890,7 +890,6 @@ export function IntegrationFields({
                   <ChoiceField
                     key={field.key}
                     full
-                    ringed
                     label={fieldLabel(field)}
                     info={field.info}
                     error={shown}
@@ -968,7 +967,6 @@ export function IntegrationFields({
                 <ChoiceField
                   key={field.key}
                   full
-                  ringed
                   label={fieldLabel(field)}
                   info={field.info}
                   value={field.text(typed[field.key] ?? '')}

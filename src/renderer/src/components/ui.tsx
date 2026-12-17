@@ -1665,7 +1665,6 @@ export function Segmented<T extends string>({
   onRefused,
   reselect,
   narrowed,
-  ringed,
   locked
 }: {
   value: T | null;
@@ -1681,9 +1680,6 @@ export function Segmented<T extends string>({
   /** The chosen option is a narrowed choice and takes the accent, as one size or one state chosen in the Inspector's
    *  Style does: the toolbar's preview size while that size alone is styled. */
   narrowed?: boolean;
-  /** The chosen face carries the 3:1 control ring, on the lighter tray it clears against: the toolbar's preview sizes'
-   *  look, for a tray that mirrors them (the Inspector's Edit styles for). */
-  ringed?: boolean;
   label?: string;
   /** A radio group: the default, said for readers of the call. */ radio?: boolean;
   tabs?: boolean;
@@ -1726,7 +1722,7 @@ export function Segmented<T extends string>({
   };
   return (
     <div
-      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}${narrowed ? ' narrowed' : ''}${ringed ? ' ringed' : ''}`}
+      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}${narrowed ? ' narrowed' : ''}`}
       role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
@@ -1814,8 +1810,7 @@ export function ChoiceField<T extends string>({
   value,
   options,
   onChange,
-  full,
-  ringed
+  full
 }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -1825,8 +1820,6 @@ export function ChoiceField<T extends string>({
   options: Array<SegmentedOption<T>>;
   onChange: (v: T) => void;
   full?: boolean;
-  /** Segmented's ringed choice: one with consequences, its chosen value told apart by more than its fill. */
-  ringed?: boolean;
 }) {
   const id = useId();
   // Inside LockedFields (a project open read-only) the choice is read, never changed, as a field's text is.
@@ -1850,7 +1843,6 @@ export function ChoiceField<T extends string>({
       <Segmented
         radio
         full={full}
-        ringed={ringed}
         labelledBy={`${id}-label`}
         describedBy={describedBy}
         value={value}

@@ -242,7 +242,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('shows how many notes are open, lists them, and pins a new one where the editor is', async () => {
     await open();
-    // What is open, in words; the button shows the total beside its glyph.
+    // What is open, in words; the button shows the total beside its word or glyph.
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 note open');
     expect(await page.textContent('.notes-btn .notes-count-total')).toBe('1');
     await page.click('.notes-btn');
