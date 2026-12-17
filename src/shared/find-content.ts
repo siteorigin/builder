@@ -2988,6 +2988,7 @@ export function callLinksLeft(
 /** Why a label that shows a changed call link's old number is left for the author to change (callLabelsLeft). */
 const LABEL_SHARED = 'These words may label other links too. Open it to change the number it shows.';
 const LABEL_NUMBERS = 'These words show more than one phone number. Open it to change the right one.';
+const LABEL_JOINED = 'The number runs on past the link’s own words. Open it to change the number it shows.';
 
 /**
  * The words that label a call link, by how the site pairs them (#6815): its own linked run of rich text, the text of
@@ -3050,9 +3051,9 @@ function labelOf(
  * that one, has a reason (`blocked`) and no `to`: the author changes it in the inspector.
  *
  * Words the search lists itself (`listed`, each by partKey and range), or ones a chosen match changes, are the author's
- * choice and left out where they cover the old number, as are labels that show no number, another one, or one the new
- * destination already dials. A label the project would refuse to take the new number (a design's length limit) is held
- * with the project's reason, so it never stops the rest of the batch.
+ * choice and left out where they cover the old number, as are labels that show no number, another one, or the very
+ * digits the new destination dials. What the project would refuse of them (a design's length limit) the worker finds
+ * when it plans the batch (plan-replace.worker-query.ts).
  */
 export function callLabelsLeft(
   state: ProjectState,
@@ -3108,24 +3109,26 @@ export function callLabelsLeft(
     for (const label of labelOf(state, field, part, words.get(labelledWith(field)) ?? [])) {
       const { run } = label;
       const numbers = shown(label.part.text, run);
-      // The old number as the words show it, unless the new destination dials it as written too.
+      // The old number as the words show it, unless they show the very digits the new destination dials. A number written
+      // for home may read as both ("(207) 946-0142" for +12079460142 and +442079460142): it is still the old one's.
       const old = numbers.filter((n) => {
         const c = numberOf(n);
-        return !!c && sameContact(c, was) && !sameContact(c, now);
+        return !!c && sameContact(c, was) && contactKey(c) !== contactKey(now);
       });
       if (!old.length) continue;
       const key = partKey({ field: label.field, part: label.part.path });
       if (taken.some(([k, a, b]) => k === key && a < old[0].end && b > old[0].start)) continue;
       const m = matchAt(label.field, label.part, old[0].start, old[0].end);
-      const why = !label.sure ? LABEL_SHARED : numbers.length > 1 ? LABEL_NUMBERS : undefined;
+      // In rich text, digits just outside the link (a "+1 " before it) may be read as part of the number.
+      const joined =
+        !!run &&
+        numbersInText(label.part.text, 5).some((n) => n.start < m.end && n.end > m.start && (n.start < run.start || n.end > run.end));
+      const why = !label.sure ? LABEL_SHARED : numbers.length > 1 ? LABEL_NUMBERS : joined ? LABEL_JOINED : undefined;
       // The new words must read as the number the link will dial, as the project's check reads them: in rich text, its run.
       const grown = run && { start: run.start, end: run.end + next.target.length - (m.end - m.start) };
       const reads = shown(spliceText(label.part.text, [{ start: m.start, end: m.end, to: next.target }], ''), grown).map(numberOf);
       const held = m.blocked ?? why ?? (reads.length !== 1 || !reads[0] || !sameContact(reads[0], now) ? LABEL_NUMBERS : undefined);
-      const offered: ContentMatch = { ...m, to: next.target };
-      // Tried alone on a copy of the project, so a label it refuses never stops the rest of the batch.
-      const reason = held ?? planReplace(state, [offered], '').error;
-      const row: ContentMatch = reason ? { ...m, blocked: reason } : offered;
+      const row: ContentMatch = held ? { ...m, blocked: held } : { ...m, to: next.target };
       // Two destinations changed to different numbers can't both be shown by one label.
       const had = out.get(m.id);
       if (had && had.to !== row.to) clash.add(m.id);

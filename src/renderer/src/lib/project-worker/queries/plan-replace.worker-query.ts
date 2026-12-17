@@ -12,14 +12,38 @@ export default answers(
     const calls = guestMatches(state, callLinksLeft(state, chosen, replacement, plan, new Set(listed)), role, grant);
     yield;
     // The labels of the chosen call links that would still show the old number (#6815): changed with them unless left out.
-    const labels = guestMatches(state, callLabelsLeft(state, chosen, replacement, plan, listedWords), role, grant);
-    const also = [
-      ...calls.filter((m) => !m.blocked && m.to !== undefined && wanted.includes(callKey(state, m))),
-      ...labels.filter((m) => !m.blocked && m.to !== undefined && !labelsOff.includes(callKey(state, m)))
-    ];
-    if (also.length) {
+    let labels = guestMatches(state, callLabelsLeft(state, chosen, replacement, plan, listedWords), role, grant);
+    const base = plan;
+    const also = calls.filter((m) => !m.blocked && m.to !== undefined && wanted.includes(callKey(state, m)));
+    let shown = labels.filter((m) => !m.blocked && m.to !== undefined && !labelsOff.includes(callKey(state, m)));
+    if (also.length || shown.length) {
       yield;
-      plan = planReplace(state, [...chosen, ...also], replacement);
+      plan = planReplace(state, [...chosen, ...also, ...shown], replacement);
+    }
+    // A label the project refuses (a design's length limit) is held with its reason, so it never stops the rest.
+    if (plan.error && shown.length && !base.error) {
+      const said = new Map<string, string>();
+      for (const m of shown) {
+        yield;
+        const error = planReplace(state, [...chosen, ...also, m], replacement).error;
+        if (error) said.set(m.id, error);
+      }
+      shown = shown.filter((m) => !said.has(m.id));
+      yield;
+      plan = planReplace(state, [...chosen, ...also, ...shown], replacement);
+      // Each fits alone but not all together: every one is left to the inspector.
+      if (plan.error) {
+        for (const m of shown) said.set(m.id, plan.error);
+        yield;
+        plan = planReplace(state, [...chosen, ...also], replacement);
+      }
+      labels = labels.map((m) => {
+        const error = said.get(m.id);
+        if (!error) return m;
+        const { to: _to, ...held } = m;
+        void _to;
+        return { ...held, blocked: error };
+      });
     }
     const refused = new Set<string>();
     let remainderOk = false;

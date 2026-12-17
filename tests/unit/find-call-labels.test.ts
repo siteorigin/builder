@@ -145,6 +145,8 @@ describe('the labels a replaced call link leaves behind', () => {
     expect(left(s, chosen, '2025550142')).toEqual([]);
     // Only its last digits: those dial another number than the words show.
     expect(rows(left(s, chosen, '5550142'))).toEqual([['n_call', '(202) 555-0142', '5550142']]);
+    // Another country's number ending the same way: the words, written for home, still show the old one.
+    expect(rows(left(s, chosen, '+442025550142'))).toEqual([['n_call', '(202) 555-0142', '+442025550142']]);
   });
 
   it('lists nothing for words without the old number, or a link that still dials it', () => {
@@ -222,31 +224,10 @@ describe('the labels a replaced call link leaves behind', () => {
     ]);
   });
 
-  it('holds a label the project refuses to make longer, and still changes the link', () => {
-    const s = site();
-    const footer = footerOf(s);
-    const def = (s.components[footer.definitionId] = structuredClone(s.components[footer.definitionId]));
-    const list = def.properties.contact as Extract<PropSchema, { type: 'list' }>;
-    (list.fields.label as { maxLength?: number }).maxLength = 14;
-    footer.props.contact = [{ id: 'i_one', label: 'Call 555-0142', link: tel('+12025550142') }] as ListItem[];
-    const chosen = links(s, '+12025550142');
-    const labels = left(s, chosen);
-    expect(labels.map((m) => [m.match, m.to, m.blocked])).toEqual([['555-0142', undefined, expect.stringContaining('14')]]);
-    const plan = planReplace(s, [...chosen, ...labels], NEW);
-    expect(plan.error).toBeUndefined();
-    expect((footerOf(applyOperations(s, plan.operations).state).props.contact as ListItem[])[0]).toMatchObject({
-      label: 'Call 555-0142',
-      link: tel(NEW)
-    });
-  });
-
-  it('offers a rich text link’s number when other words of its paragraph are listed, or a digit stands beside it', () => {
+  it('offers a rich text link’s number when other words of its paragraph are listed', () => {
     const s = site([
       rich('n_rich', [
-        {
-          type: 'p',
-          spans: [{ text: 'Line 2 ' }, { text: OLD, link: tel(DIAL) }, { text: ` or quote ${DIAL}` }]
-        }
+        { type: 'p', spans: [{ text: 'Ring ' }, { text: OLD, link: tel(DIAL) }, { text: ` or quote ${DIAL}` }] }
       ] as unknown as RichText)
     ]);
     const found = findContent(s, DIAL);
@@ -259,10 +240,33 @@ describe('the labels a replaced call link leaves behind', () => {
       contentFields(after).find((f) => f.nodeId === 'n_rich')!.value as Array<{ spans: Array<{ text: string; link?: LinkValue }> }>
     )[0].spans;
     expect(spans.map((x) => [x.text, x.link?.target])).toEqual([
-      ['Line 2 ', undefined],
+      ['Ring ', undefined],
       [NEW, NEW],
       [` or quote ${NEW}`, undefined]
     ]);
+    // Words that cover the number itself are the author's choice.
+    const covering = [{ ...found[0], kind: 'text' as const, part: labels[0].part, start: labels[0].start + 2, end: labels[0].end + 3 }];
+    expect(
+      left(
+        s,
+        found.filter((m) => m.kind === 'link'),
+        NEW,
+        covering
+      )
+    ).toEqual([]);
+  });
+
+  it('holds a rich text link’s number that digits beside the link may be part of', () => {
+    for (const before of ['Line 2 ', 'Call +1 ']) {
+      const s = site([
+        rich('n_rich', [
+          { type: 'p', spans: [{ text: before }, { text: '(207) 946-0142', link: tel('+12079460142') }] }
+        ] as unknown as RichText)
+      ]);
+      expect(left(s, links(s, '+12079460142')).map((m) => [m.match, m.to, m.blocked])).toEqual([
+        ['(207) 946-0142', undefined, expect.stringContaining('runs on past the link')]
+      ]);
+    }
   });
 
   it('changes only the linked run of rich text whose destination changed, keeping its formatting', () => {
@@ -322,14 +326,37 @@ describe('reviewing them in the project worker', () => {
   };
 
   it('changes a label with its link unless it is left out, and keeps listing it either way', () => {
-    const s = site([button('n_call', `Call ${OLD}`, DIAL)]);
+    const s = site([button('n_call', `Call ${OLD}`, DIAL), button('n_two', `Ring ${OLD}`, DIAL)]);
     const paired = review(s, {});
-    expect(rows(paired.labels)).toEqual([['n_call', OLD, NEW]]);
-    expect(node(applyOperations(s, paired.plan.operations).state, 'n_call')).toMatchObject({ label: `Call ${NEW}`, link: tel(NEW) });
+    expect(rows(paired.labels)).toEqual([
+      ['n_call', OLD, NEW],
+      ['n_two', OLD, NEW]
+    ]);
+    const both = applyOperations(s, paired.plan.operations).state;
+    expect(node(both, 'n_call')).toMatchObject({ label: `Call ${NEW}`, link: tel(NEW) });
+    expect(node(both, 'n_two')).toMatchObject({ label: `Ring ${NEW}`, link: tel(NEW) });
 
-    const linkOnly = review(s, { labelsOff: paired.labels.map((m) => callKey(s, m)) });
-    expect(linkOnly.labels).toEqual(paired.labels);
-    expect(node(applyOperations(s, linkOnly.plan.operations).state, 'n_call')).toMatchObject({ label: `Call ${OLD}`, link: tel(NEW) });
+    const oneOut = review(s, { labelsOff: [callKey(s, paired.labels[0])] });
+    expect(oneOut.labels).toEqual(paired.labels);
+    const after = applyOperations(s, oneOut.plan.operations).state;
+    expect(node(after, 'n_call')).toMatchObject({ label: `Call ${OLD}`, link: tel(NEW) });
+    expect(node(after, 'n_two')).toMatchObject({ label: `Ring ${NEW}`, link: tel(NEW) });
+  });
+
+  it('holds a label the project refuses to make longer, and still changes the link', () => {
+    const s = site();
+    const footer = footerOf(s);
+    const def = (s.components[footer.definitionId] = structuredClone(s.components[footer.definitionId]));
+    const list = def.properties.contact as Extract<PropSchema, { type: 'list' }>;
+    (list.fields.label as { maxLength?: number }).maxLength = 14;
+    footer.props.contact = [{ id: 'i_one', label: 'Call 555-0142', link: tel('+12025550142') }] as ListItem[];
+    const asked = review(s, { chosen: links(s, '+12025550142') });
+    expect(asked.labels.map((m) => [m.match, m.to, m.blocked])).toEqual([['555-0142', undefined, expect.stringContaining('14')]]);
+    expect(asked.plan.error).toBeUndefined();
+    expect((footerOf(applyOperations(s, asked.plan.operations).state).props.contact as ListItem[])[0]).toMatchObject({
+      label: 'Call 555-0142',
+      link: tel(NEW)
+    });
   });
 
   it('holds a label a guest’s role does not change', () => {
