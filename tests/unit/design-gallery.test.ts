@@ -8,7 +8,7 @@ import { searchDesigns, searchProjectDesigns } from '@catalogue/design-search';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
+import type { CatalogueCover, CatalogueKit, CatalogueOffers } from '@catalogue/catalogue-index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { startersFor } from '@catalogue/starter-options';
 import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
@@ -436,7 +436,7 @@ describe('New project gallery', () => {
     const release = harbor.releases[0];
     const [gallery, cafe] = release.offers.siteKits;
     // The broad match comes first in catalogue order; the tagged design comes last.
-    const siteKits = [
+    const siteKits: CatalogueKit[] = [
       { ...gallery, id: 'hotel', name: 'Hotel', tags: [], siteTypes: ['hospitality'] },
       { ...cafe, id: 'bistro', name: 'Bistro', tags: ['restaurant'], siteTypes: ['hospitality'] }
     ];
