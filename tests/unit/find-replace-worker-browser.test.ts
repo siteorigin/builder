@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { callLinksLeft, findContent, planReplace } from '@shared/find-content';
+import { callLabelsLeft, callLinksLeft, findContent, planReplace } from '@shared/find-content';
 import { inlineProjectWorker } from './fixtures/inline-project-worker';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -254,5 +254,65 @@ describe.skipIf(!browserInstalled)('Find and replace searching in the project wo
     await still.getByRole('button', { name: 'Find +15550100142' }).click();
     await expect.poll(() => page.locator('[data-match]').count()).toBe(1);
     expect(await page.locator('[data-match]').innerText()).toContain('+15550100142');
+  });
+
+  it('changes the labels of the call links it replaces with them, unless one is left out (#6815)', async () => {
+    const base = createStarterState('business', 'Acme Kilns', false);
+    const home = base.pages[base.site.homePageId];
+    for (const id of ['n_call_one', 'n_call_two']) {
+      home.nodes[id] = {
+        id,
+        kind: 'link',
+        label: 'Call (555) 010-0177',
+        link: { type: 'tel', target: '+15550100177' },
+        appearance: 'primary'
+      };
+      home.rootIds.push(id);
+    }
+    const chosen = findContent(base, '+15550100177');
+    expect(chosen.map((m) => m.kind)).toEqual(['link', 'link']);
+    const [first] = callLabelsLeft(base, chosen, '+442079460177', planReplace(base, chosen, '+442079460177'));
+    const replaced = applyOperations(base, planReplace(base, [...chosen, first], '+442079460177').operations).state;
+    await open(base, replaced, '+15550100177');
+    await page.getByRole('button', { name: 'Replace…' }).click();
+    await page.getByLabel('Replace with').fill('+442079460177');
+    const labels = page.getByTestId('find-labels');
+    await labels.waitFor();
+    expect(await labels.locator('li').count()).toBe(2);
+    // Each is chosen with its link: the button keeps saying what it dials.
+    const boxes = labels.locator('li').getByRole('checkbox');
+    expect(await boxes.first().isChecked()).toBe(true);
+    await expect.poll(() => replaceButton().innerText()).toBe('Replace 2 matches and 2 labels');
+    expect(await labels.locator('li').first().innerText()).toContain('+442079460177');
+    await boxes.nth(1).uncheck();
+    await expect.poll(() => replaceButton().innerText()).toBe('Replace 2 matches and 1 label');
+    await expect.poll(() => replaceButton().isEnabled()).toBe(true);
+
+    await page.evaluate(() => {
+      const w = globalThis as unknown as {
+        project: { changed: unknown };
+        __store: { getState(): { snapshot: object }; setState(patch: object): void };
+        __answer: () => Promise<object>;
+      };
+      w.__answer = async () => {
+        w.__store.setState({
+          snapshot: { ...w.__store.getState().snapshot, revision: 2, state: w.project.changed, history: { entries: [] } }
+        });
+        return { ok: true, revision: 2, entryId: 'h1' };
+      };
+    });
+    await replaceButton().click();
+    const [{ batch }] = await expect.poll(applied).toHaveLength(1).then(applied);
+    const sent = applyOperations(base, (batch as { operations: Parameters<typeof applyOperations>[1] }).operations).state;
+    expect(
+      ['n_call_one', 'n_call_two'].map((id) => {
+        const n = sent.pages[home.id].nodes[id] as { label?: string; link?: { target: string } };
+        return [n.label, n.link?.target];
+      })
+    ).toEqual([
+      ['Call +442079460177', '+442079460177'],
+      ['Call (555) 010-0177', '+442079460177']
+    ]);
+    await expect.poll(() => page.locator('.find-result').innerText()).toContain('1 label still shows the old number.');
   });
 });
