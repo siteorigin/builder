@@ -307,6 +307,7 @@ describe('reviewing them in the project worker', () => {
       chosen: links(state),
       replacement: NEW,
       listed: [],
+      listedWords: [],
       calls: [],
       labelsOff: [],
       role: null,
