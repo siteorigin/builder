@@ -903,14 +903,12 @@ export function DesignVariations() {
           </select>
           <Segmented
             label="Width"
-            ringed
             value={width}
             options={VARIATION_WIDTHS.map((w) => ({ value: w.value, label: w.label, tip: `Every artboard ${w.width} px wide` }))}
             onChange={setWidth}
           />
           <Segmented
             label="Backdrop"
-            ringed
             value={backdrop}
             options={[
               { value: 'light', label: 'Light', tip: 'Artboards on a light stage' },

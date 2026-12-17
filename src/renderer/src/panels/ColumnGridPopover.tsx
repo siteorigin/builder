@@ -327,7 +327,6 @@ export function ColumnGridPopover() {
           <div className="column-grid-count">
             <Segmented
               full
-              ringed
               labelledBy={`${id}-columns-label`}
               value={preset}
               onChange={choosePreset}

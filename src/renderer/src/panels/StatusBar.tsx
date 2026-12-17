@@ -407,7 +407,7 @@ export function StatusBar() {
         <span className="grow" aria-hidden="true" />
       )}
       <HeldStyle />
-      {/* More room for the page (#6781), beside the path that keeps the selection's branch in view while the list is away. */}
+      {/* Hide sidebar and fit page (#6781), beside the path that keeps the selection's branch in view while the list is away. */}
       <PageRoomStatus />
       {/* The note this project was handed over with (#5930): read again where the client is, without a settings path to
           remember. A live session's guest has the host's project, whose note is the host's. */}

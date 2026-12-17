@@ -1291,7 +1291,7 @@ export function CommandMenu() {
               icon: <Percent />,
               run: () => void runCanvasCommand('zoom-100')
             },
-            // More room for the page (#6781): the sidebar's list put away and the page fitted beside the Inspector.
+            // Hide sidebar and fit page (#6781): the sidebar's list put away and the page fitted beside the Inspector.
             ...(pageRoomShown(useStore.getState()) || pageRoomOffered(useStore.getState())
               ? [
                   {
@@ -1299,8 +1299,8 @@ export function CommandMenu() {
                     shortcut: 'pageRoom' as const,
                     label: pageRoomShown(useStore.getState())
                       ? `Show ${roomListName(useStore.getState().pageRoom?.leftTab)} again`
-                      : 'More room for the page',
-                    keywords: 'canvas zoom bigger larger fit focus hide sidebar layers laptop room page legible read',
+                      : 'Hide sidebar and fit page',
+                    keywords: 'canvas zoom bigger larger more room focus layers laptop legible read',
                     group: 'View',
                     icon: <Scan />,
                     run: () => void runCanvasCommand('page-room')

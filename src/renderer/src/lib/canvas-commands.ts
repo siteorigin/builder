@@ -34,7 +34,7 @@ export function runCanvasCommand(command: CanvasCommand, repeat = false): boolea
     }
     case 'zoom-fit':
       if (boardZoom(command)) return true;
-      // Asked for while More room for the page holds another zoom to give back (#6781): Fit is the author's now.
+      // Asked for while Hide sidebar and fit page holds another zoom to give back (#6781): Fit is the author's now.
       if (s.zoom !== 'fit' || (s.pageRoom && s.pageRoom.zoom !== null)) setZoom('fit');
       return true;
     case 'zoom-100':

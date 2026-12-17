@@ -202,7 +202,6 @@ export function EntranceOptions({
           label="Direction"
           info={FROM_INFO}
           full
-          ringed
           value={fromValue}
           onChange={(v) => set('appearFrom', v)}
           options={[
@@ -229,7 +228,6 @@ export function EntranceOptions({
           label="Delay (steps)"
           info={DELAY_INFO}
           full
-          ringed
           value={delayValue}
           onChange={(v) => set('appearDelay', v)}
           options={[

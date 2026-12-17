@@ -164,7 +164,7 @@ async function inView(what, least = 0.95) {
   if (seen.across < least || seen.down < Math.min(least, 0.5)) throw new Error(`${what} is not in view: ${JSON.stringify(seen)}`);
 }
 
-/** More room for the page, from its key, as a person would. */
+/** Hide sidebar and fit page, from its key, as a person would. */
 async function pageRoomKey() {
   await win.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+Digit2' : 'Control+Shift+Digit2');
   await pause(1200);
@@ -210,11 +210,11 @@ await setZoom('100%');
 await blur();
 await shot('d-paragraph-100-1280', '.toolbar .zoom-btn');
 
-// More room for the page, from its key, at 100%: Layers put away, the page fitted beside the Inspector.
+// Hide sidebar and fit page, from its key, at 100%: Layers put away, the page fitted beside the Inspector.
 await pageRoomKey();
 const room = await metrics();
 if (room.sidebar !== 0 || !room.zoom.startsWith('6'))
-  throw new Error(`More room did not fit the page beside the Inspector: ${JSON.stringify(room)}`);
+  throw new Error(`Hide sidebar and fit page did not fit the page beside the Inspector: ${JSON.stringify(room)}`);
 await picked('Supporting text');
 await inView('the paragraph');
 await shot('h-room-paragraph-1280', '.status-bar .page-room.on', ['light', 'dark']);
@@ -227,13 +227,6 @@ await clickPreview(win, frame.locator('section').first().locator('img').first())
 await pause(800);
 await picked('Image');
 await shot('j-room-image-1280', '.status-bar .page-room.on');
-// Zoom's menu says the view is on.
-await win.locator('.toolbar .zoom-btn').click();
-await win.locator('[role="menu"]').first().waitFor();
-await pause(400);
-await shot('k-room-zoom-menu-1280', '[role="menu"] [role="menuitemcheckbox"][aria-checked="true"]');
-await win.keyboard.press('Escape');
-await pause(300);
 
 // Show Layers from the status bar, the photo picked: Layers and 100% come back, and the canvas pans to the photo.
 await win.locator('.status-bar .page-room.on').click();
@@ -312,7 +305,7 @@ await size(1680, 1050);
 await pickLayer('Supporting text');
 await blur();
 await shot('g-paragraph-fit-1680', '.toolbar .zoom-btn');
-if (await win.locator('.status-bar .page-room').count()) throw new Error('More room is offered on a roomy desktop');
+if (await win.locator('.status-bar .page-room').count()) throw new Error('Hide sidebar and fit page is offered on a roomy desktop');
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

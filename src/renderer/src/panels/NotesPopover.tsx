@@ -100,10 +100,11 @@ const NO_NOTE: NoteDraft = { text: '', sending: false, wholePage: null };
  * Notes & tasks in the toolbar, right of Redo (#770, #2890, #2962): the shown project's pinned notes and (for the
  * project's host) its private to-do list, a small app of its own that hangs below the toolbar. Tasks and Notes are two
  * views of it; the tasks stand in three lanes (Up next for AI, To do, Done), and those lined up for the AI go to the AI
- * panel's message box together. Its button counts what is open. In a remote shell a guest sees only the host's Notes,
+ * panel's message box together. Its button counts what is open, and says Notes in place of its glyph where the bar has
+ * room (`named`, #6809). In a remote shell a guest sees only the host's Notes,
  * never the host's private tasks.
  */
-export function NotesControl({ compact = false }: { compact?: boolean }) {
+export function NotesControl({ compact = false, named = false }: { compact?: boolean; named?: boolean }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const notes = useStore((s) => s.notes);
@@ -252,7 +253,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   const untaskedNoteCount = remote ? openNoteCount : shownNotes.filter((n) => taskedTexts.get(n.id) !== n.text).length;
   const count = remote ? openNoteCount : untaskedNoteCount + openTaskCount;
   const heading = remote ? 'Notes' : 'Notes & tasks';
-  // What is open, in words: "3 tasks to do, 2 notes open"; the button shows the total beside its glyph.
+  // What is open, in words: "3 tasks to do, 2 notes open"; the button shows the total beside its word or glyph.
   const counts = [
     !remote && openTaskCount > 0 && `${countOf(openTaskCount, 'task')} to do`,
     untaskedNoteCount > 0 && `${countOf(untaskedNoteCount, 'note')} open`
@@ -267,7 +268,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
         <button
           ref={trigger}
           type="button"
-          className={`icon-btn notes-btn${count > 0 && !compact ? ' counted' : ''}`}
+          className={`icon-btn notes-btn${named ? ' named' : ''}${count > 0 && !compact ? ' counted' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -278,7 +279,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
             setState({ notesOpen: true, notesFocusRequest: opening ? { opening, target: view === 'notes' ? 'notes' : 'new-task' } : null });
           }}
         >
-          <Glyph aria-hidden="true" />
+          {named ? <span className="notes-word">Notes</span> : <Glyph aria-hidden="true" />}
           {/* The total while there is room; a narrow toolbar keeps the glyph and a dot, the words in the tooltip. */}
           {count > 0 &&
             (compact ? (

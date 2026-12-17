@@ -789,6 +789,9 @@
     border: 1px solid var(--border-control);
     background: var(--seg-tray);
   }
+  :where(:root:not([data-appearance='dark'])) .settings-presets-track {
+    border-color: var(--border-control-tinted);
+  }
   .settings-presets-track button {
     height: 24px;
     padding: 0 8px;
@@ -803,16 +806,9 @@
     color: var(--text);
   }
   .settings-presets-track button[aria-pressed='true'] {
-    background: var(--raised);
+    background: var(--seg-face);
     color: var(--text);
     font-weight: 600;
-    box-shadow:
-      inset 0 0 0 1px var(--border-control),
-      var(--shadow-sm);
-  }
-  /* In dark a segmented choice stands on --seg-face, a step above --raised (tokens.css). */
-  :where(:root[data-appearance='dark']) .settings-presets-track button[aria-pressed='true'] {
-    background: var(--seg-face);
     box-shadow: var(--shadow-sm);
   }
   /* A tint darkens what is behind a box's controls: in dark their edge steps with it to keep 3:1 (primitives.css

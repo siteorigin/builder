@@ -284,31 +284,6 @@
       color 120ms,
       box-shadow 120ms;
   }
-  /* A chosen preview width or mode takes its raised face and the 3:1 control ring, at every width and in both groups.
-     The face alone sits under 3:1 against its tray; the ring holds it, on a tray a step lighter in light so the ring
-     clears 3:1 against it (--seg-tray-ringed, tokens.css). Elsewhere a chosen segment keeps the plain face. One
-     cue for both groups: never a bar under the glyph, which is a partial edge on a rounded control and read as a
-     second stand under the monitor. */
-  .toolbar .segmented {
-    background: var(--seg-tray-ringed);
-  }
-  .toolbar .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--border-control);
-  }
-  /* The preview size that is also the one size being styled takes the Inspector's narrowed accent (primitives.css
-     .segmented.narrowed), its ring in place of the control ring, so the bar says that changes go to that size alone. */
-  .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--accent);
-  }
-  .editor.defining .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--plum);
-  }
   /* With the accent, a pencil on the preset styled alone (or after the width field's unit): the cue that does not rest
      on hue and holds while the Style section is out of view. On the preset it crosses the device's top corner as a
      pen crosses the square in an edit glyph, cut out of the device's outline by a halo in the face's colour (a second
@@ -325,10 +300,10 @@
   }
   .toolbar .segmented .narrowed-pencil.halo {
     stroke-width: 8;
-    color: color-mix(in srgb, var(--accent) 12%, var(--raised));
-  }
-  .editor.defining .toolbar .segmented .narrowed-pencil.halo {
-    color: color-mix(in srgb, var(--plum) 12%, var(--raised));
+    /* Past the glyph's own box at the tip, or the cut ends square there; never past the option's corner. */
+    overflow: visible;
+    clip-path: inset(0 0 -4px -4px);
+    color: var(--seg-chosen);
   }
   .width-field .narrowed-pencil {
     flex: none;
@@ -1027,9 +1002,18 @@
     stroke-width: 2.29;
   }
   /* Edit and Preview keep their words at every width: which mode the canvas is in is the first thing the bar answers.
-     Below the full tier their glyphs give way instead, and the words take a little less padding. */
-  .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] button {
-    padding: 0 8px;
+     With less room the one not chosen gives up its glyph instead (#6809). What the chosen one's takes comes from the
+     tray's padding and the rule before it, whose place is kept by the 12px of air there, so the names lose nothing. */
+  .toolbar[data-tight] .segmented[aria-label='Mode'] button {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .toolbar[data-tight] .segmented[aria-label='Mode'] svg {
+    width: 12px;
+    height: 12px;
+  }
+  .toolbar[data-tight] .toolbar-center > .toolbar-divider {
+    display: none;
   }
   .toolbar .export-btn {
     height: 28px;
@@ -1170,9 +1154,6 @@
   .toolbar :is(button, label, .segmented, .save-state, .toolbar-project, .toolbar-page) {
     -webkit-app-region: no-drag;
   }
-  /* High Contrast: the chosen preset in the system's selected colours (primitives.css), and the one styled alone a
-     ring of its ink inside the face, as the Inspector's; its pencil's halo the face's colour; the narrowed width field
-     a Highlight edge. After the rules they replace, and as specific as the definition-mode ones. */
   /* In light the frameless controls take the bar's 10% under the pointer, over the shared 8% press (primitives.css), so a
      press steps darker again, to 14%: a click is seen. Pressed toggles and open triggers keep their own face. */
   :where(:root:not([data-appearance='dark']))
@@ -1188,20 +1169,10 @@
     ):active:not(:disabled, [aria-disabled='true'], [aria-pressed='true'], [aria-expanded='true']) {
     background: color-mix(in srgb, var(--text) 14%, transparent);
   }
+  /* High Contrast: the narrowed width field takes a Highlight edge, and its pencil the text's colour. The chosen preset
+     and the pencil over it take the system's selected colours with every chosen option (primitives.css). After the
+     rules they replace, and as specific as the definition-mode ones. */
   @media (forced-colors: active) {
-    .toolbar .segmented button:is([aria-checked='true'], [aria-pressed='true']):not(:disabled, [aria-disabled='true']) {
-      box-shadow: none;
-    }
-    .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']),
-    .editor.defining .toolbar .segmented.narrowed button[aria-checked='true']:not(:disabled, [aria-disabled='true']) {
-      box-shadow:
-        inset 0 0 0 2px SelectedItem,
-        inset 0 0 0 3px SelectedItemText;
-    }
-    .toolbar .segmented .narrowed-pencil.halo,
-    .editor.defining .toolbar .segmented .narrowed-pencil.halo {
-      color: SelectedItem;
-    }
     .width-field.narrowed,
     .editor.defining .width-field.narrowed {
       border-color: Highlight;

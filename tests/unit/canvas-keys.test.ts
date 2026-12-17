@@ -102,7 +102,7 @@ describe('the canvas’s keys', () => {
     expect(shortcutConflict('Mod+Shift+P', 'darwin')).toBe('It’s already the shortcut for switching between Edit and Preview.');
     expect(shortcutConflict('Mod+Shift+7', 'linux')).toBe('It’s already the shortcut for showing or hiding the column grid.');
     // The keys beside them are still free.
-    expect(shortcutConflict('Mod+Shift+2', 'darwin')).toBe('It’s already the shortcut for More room for the page.');
+    expect(shortcutConflict('Mod+Shift+2', 'darwin')).toBe('It’s already the shortcut for Hide sidebar and fit page.');
     expect(shortcutConflict('Mod+P', 'darwin')).toBeNull();
   });
 });
@@ -327,7 +327,7 @@ describe('the canvas’s keys in the reference and on controls', () => {
       { action: 'Zoom in or out', keys: ['⇧⌘9', '⇧⌘8'], join: 'or' },
       { action: 'Fit to window', keys: ['⇧⌘1'], join: 'or' },
       { action: 'Zoom to 100%', keys: ['⇧⌘0'], join: 'or' },
-      { action: 'More room for the page', keys: ['⇧⌘2'], join: 'or' },
+      { action: 'Hide sidebar and fit page', keys: ['⇧⌘2'], join: 'or' },
       { action: 'Switch between Edit and Preview', keys: ['⇧⌘P'], join: 'or' },
       { action: 'Show or hide the column grid', keys: ['⇧⌘7'], join: 'or' }
     ]);

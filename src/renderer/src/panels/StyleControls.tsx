@@ -644,7 +644,7 @@ export function ScopePicker({
         <Segmented
           label="Edit styles for"
           value={range ? null : (scope as ResponsiveScope)}
-          ringed
+          solid
           narrowed={!range && scope !== 'base'}
           describedBy={status && !range ? noteId : undefined}
           onChange={choose}

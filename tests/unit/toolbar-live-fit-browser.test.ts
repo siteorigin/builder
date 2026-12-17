@@ -12,7 +12,14 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { hoverTip } from './app-tip';
-import { TOOLBAR_DETAIL_ROOM, TOOLBAR_FULL_MIN, TOOLBAR_GRID_ROOM, TOOLBAR_PUBLISH_STATE_ROOM } from '../../src/renderer/src/lib/layout';
+import {
+  TOOLBAR_DETAIL_ROOM,
+  TOOLBAR_FULL_MIN,
+  TOOLBAR_GRID_ROOM,
+  TOOLBAR_NOTES_LABEL_MIN,
+  TOOLBAR_NOTES_LABEL_ROOM,
+  TOOLBAR_PUBLISH_STATE_ROOM
+} from '../../src/renderer/src/lib/layout';
 import { MENU_BUTTON_ROOM } from '@shared/window-chrome';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -97,7 +104,7 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   // A website with a dark palette too: the toolbar also shows Preview colors.
   const dual = { ...single, tokens: { ...single.tokens, colorSchemeMode: 'toggle' } };
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-  // Open notes: the toolbar's Notes & tasks counts them, the total beside its glyph on the full toolbar.
+  // Open notes: the toolbar's Notes & tasks counts them, the total beside its word or glyph on the full toolbar.
   const note = (id: string, text: string) => ({
     id,
     text,
@@ -384,8 +391,8 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       for (const width of widths(TOOLBAR_FULL_MIN.local)) await fitsAt(width, TOOLBAR_FULL_MIN.local, {}, palettes);
     }
     expect((await fit(1440)).tier).toBe('full');
-    // The Mode group reads Edit and Preview at every width: in full with their glyphs (#2887), and below it the words
-    // alone, since which mode the canvas is in is the first thing the bar answers.
+    // The Mode group reads Edit and Preview at every width: in full with their glyphs (#2887), and below it the chosen
+    // one's alone (#6809), since which mode the canvas is in is the first thing the bar answers.
     const preview = () => page!.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'Preview', exact: true });
     expect(await preview().innerText()).toBe('Preview');
     expect(await preview().locator('svg').count()).toBe(1);
@@ -393,6 +400,16 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(compact.tier).toBe('compact');
     expect(await preview().innerText()).toBe('Preview');
     expect(await preview().locator('svg').count()).toBe(0);
+    const tray = () => page!.getByRole('radiogroup', { name: 'Mode', exact: true }).boundingBox();
+    const before = (await tray())!;
+    await page!.evaluate("window.__store.setState({ mode: 'preview' })");
+    await expect.poll(() => preview().locator('svg').count()).toBe(1);
+    expect(await page!.getByRole('radiogroup', { name: 'Mode', exact: true }).locator('svg').count()).toBe(1);
+    // Choosing the other mode never changes the tray's width.
+    expect(Math.abs((await tray())!.width - before.width)).toBeLessThanOrEqual(0.5);
+    // The chosen glyph takes nothing from the names: the project's still shows at the smallest window.
+    await fit(1100);
+    if (macFonts) expect(await page!.locator('.toolbar-project .site').isVisible()).toBe(true);
   });
 
   // A project and page named to about 20 characters each, in a website with a dark palette too.
@@ -436,15 +453,47 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
     expect(await page!.locator('.toolbar .notes-btn').getAttribute('aria-label')).toBe('Notes & tasks, 2 notes open');
     expect(await page!.locator('.toolbar .notes-btn .notes-count-total').innerText()).toBe('2');
     expect(await detail()).toEqual([true, false, 2]);
-    // A host's 1440px gives the Share pill the room: a dot, and the mode's words alone; with a little more, both again.
+    // A host's 1440px gives the Share pill the room: a dot, and the chosen mode's glyph alone; with a little more, both again.
     await fit(1440, host());
-    expect(await detail()).toEqual([false, true, 0]);
+    expect(await detail()).toEqual([false, true, 1]);
     await fit(1440 + TOOLBAR_DETAIL_ROOM.hosting, host());
     expect(await detail()).toEqual([true, false, 2]);
     // Compact, it is a dot for every session.
     for (const session of [{}, host(), guest('collaborator')]) {
       await fit(1100, session);
-      expect(await detail()).toEqual([false, true, 0]);
+      expect(await detail()).toEqual([false, true, 1]);
+    }
+  });
+
+  it('says Notes in place of its glyph from 1280px in a local project, and once a session has the room (#6809)', async () => {
+    const notesButton = () =>
+      page!.evaluate<{ word: string; glyph: boolean; count: string; name: string }>(
+        `(() => { const b = document.querySelector('.toolbar .notes-btn'); return { word: b.querySelector('.notes-word')?.textContent ?? '', glyph: !!b.querySelector(':scope > svg'), count: b.querySelector('.notes-count-total')?.textContent ?? '', name: b.getAttribute('aria-label') }; })()`
+      );
+    for (const width of [1280, 1440]) {
+      expect(fits(await fit(width, { project: long }, 'dual'))).toEqual(fitted(width));
+      expect(await notesButton(), `${width}px`).toEqual({ word: 'Notes', glyph: false, count: '2', name: 'Notes & tasks, 2 notes open' });
+    }
+    // Narrow, its glyph and a dot.
+    for (const width of [1160, 1100]) {
+      await fit(width);
+      const b = await notesButton();
+      expect([b.word, b.glyph, b.name], `${width}px`).toEqual(['', true, 'Notes & tasks, 2 notes open']);
+    }
+    // The window's own width decides it, whatever its chrome takes: Windows's menu and caption buttons leave the bar
+    // compact at 1280px, and it says Notes there too.
+    const sessions: [string, number, Session, string][] = [
+      ['macOS', TOOLBAR_NOTES_LABEL_MIN, {}, 'darwin'],
+      ['Windows', TOOLBAR_NOTES_LABEL_MIN, {}, 'win32'],
+      ['Linux', TOOLBAR_NOTES_LABEL_MIN, {}, 'linux'],
+      ['hosting', TOOLBAR_FULL_MIN.hosting + TOOLBAR_NOTES_LABEL_ROOM.hosting, host(), 'darwin'],
+      ['guest', TOOLBAR_FULL_MIN.guest + TOOLBAR_NOTES_LABEL_ROOM.guest, guest('collaborator'), 'darwin']
+    ];
+    for (const [kind, from, session, platform] of sessions) {
+      await fit(from - 1, session, 'dual', platform);
+      expect((await notesButton()).word, `${kind} ${from - 1}px`).toBe('');
+      expect(fits(await fit(from, session, 'dual', platform)), kind).toEqual(fitted(from));
+      expect(await notesButton(), `${kind} ${from}px`).toMatchObject({ word: 'Notes', glyph: false, count: '2' });
     }
   });
 

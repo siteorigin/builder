@@ -298,7 +298,7 @@
   .status-bar > button.dev-themes:hover {
     background: var(--amber-soft);
   }
-  /* More room for the page (#6781): the list's own glyph while it is put away, sized as the bar's others. */
+  /* Hide sidebar and fit page (#6781): the list's own glyph while it is put away, sized as the bar's others. */
   .status-bar > button.page-room .page-room-icon {
     display: inline-flex;
   }

@@ -206,10 +206,10 @@ export const TOOLBAR_COMPACT_MIN: Readonly<Record<ToolbarSession, number>> = {
 /**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN to say the live site's state in words (#2649); with less, and
  * in the narrower tiers, the state is its icon, with the words on hover. The author's own full toolbar starts where the
- * project and page names have already shortened, so its words wait until the names are whole again (1380px).
+ * project and page names have already shortened, so its words wait until the names are whole again (1404px).
  */
 export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>> = {
-  local: 220,
+  local: 244,
   hosting: 56,
   guest: 56
 };
@@ -219,7 +219,7 @@ export const TOOLBAR_PUBLISH_STATE_ROOM: Readonly<Record<ToolbarSession, number>
  * session's Share always says its state.
  */
 export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> = {
-  local: 150,
+  local: 174,
   hosting: 0,
   guest: 0
 };
@@ -235,16 +235,27 @@ export const TOOLBAR_DETAIL_ROOM: Readonly<Record<ToolbarSession, number>> = {
   guest: 0
 };
 /**
+ * The window from which a project with no session says Notes in place of its glyph (#6809), about 24px more than the
+ * glyph. It is the window's own width whatever the platform's chrome takes of it, so a 1280px laptop says it on Windows,
+ * where the bar is still compact there, as it does on macOS.
+ */
+export const TOOLBAR_NOTES_LABEL_MIN = 1280;
+/** The same in a live session: the room it needs beyond TOOLBAR_FULL_MIN, once the session's other words are in. */
+export const TOOLBAR_NOTES_LABEL_ROOM: Readonly<Record<Exclude<ToolbarSession, 'local'>, number>> = {
+  hosting: 80,
+  guest: 24
+};
+/**
  * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for the column grid's toggle (#4514) beside Zoom: one split
  * control 48px wide, the toggle and the chevron that opens its settings (#4895) in one tray, and a gap, after every other detail has its room, so a
- * project and a page name of about 20 characters stay whole beside it (from 1490px locally, 1590px hosting and 1610px
+ * project and a page name of about 20 characters stay whole beside it (from 1490px locally, 1590px hosting and 1634px
  * as a guest, with a dark palette's Preview colors too). With less, the grid is Zoom's menu row alone, and Zoom's
  * trigger notes it.
  */
 export const TOOLBAR_GRID_ROOM: Readonly<Record<ToolbarSession, number>> = {
   local: 330,
   hosting: 150,
-  guest: 130
+  guest: 154
 };
 /**
  * Where macOS's traffic lights end, in CSS pixels from the window's left edge, until the window reports them (#3384):

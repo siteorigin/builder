@@ -61,7 +61,7 @@ export function SelectionToolbar(canvas: {
   const { chipShown, boxSmall, selUseful, sideView } = canvas.controls;
   const { toolbarWidth, toolbarView, toolbarFrom } = canvas.strip;
 
-  // More room for the page shown or ended (#6781) gives the canvas a new width, and often the page a new scale: once the
+  // Hide sidebar and fit page shown or ended (#6781) gives the canvas a new width, and often the page a new scale: once the
   // canvas's view has been measured at its new width, the selection it began with is scrolled to sideways the least that
   // shows it whole, as Show does (the page brings it into view down the page). Used once, moving or not, and dropped as
   // another is selected, as the author scrolls the canvas, or after a moment, so no later scroll of theirs is undone.

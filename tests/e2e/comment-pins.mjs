@@ -34,7 +34,7 @@ try {
   await win.reload();
   await win.waitForSelector('.welcome');
 
-  const toggle = () => win.getByRole('button', { name: 'Comment pins', exact: true });
+  const toggle = () => win.getByRole('button', { name: /^Comment pins(, \d+ pins? on this page)?$/ });
   const bar = () => win.getByRole('toolbar', { name: 'Comment pins' });
   const markers = () => win.locator('.comment-pin');
   const editor = () => win.locator('.comment-pin-editor');

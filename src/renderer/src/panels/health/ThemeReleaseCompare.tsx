@@ -572,6 +572,7 @@ export function ThemeCompare({
           )}
           <span className="grow" />
           <Segmented<Size>
+            solid
             label="Page width"
             value={size}
             options={[

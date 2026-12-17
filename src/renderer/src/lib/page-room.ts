@@ -1,11 +1,11 @@
 /**
- * More room for the page (#6781): on a laptop, the sidebar and the Inspector together leave the page drawn too small to
+ * Hide sidebar and fit page (#6781): on a laptop, the sidebar and the Inspector together leave the page drawn too small to
  * judge its type (46% at 1280px). This view puts the sidebar's list away and fits the page beside the Inspector, which
  * stays, with the selection, its branch (the Inspector's "Part of" and Parts, the status bar's path) and the scale the
  * same as it moves. It is only a view over the panels, like site Preview's (lib/preview-panels): the list it put away
  * and the zoom it replaced come back as it ends, and the author's saved layout never changes.
  *
- * It ends as it began (its key, Zoom's menu, the status bar's Show button), and as the author asks for a sidebar list
+ * It ends as it began (its key, the Command menu, the status bar's Show button), and as the author asks for a sidebar list
  * (the rail, ⌘\, a jump to Insert), which then shows instead. A zoom chosen meanwhile is the author's and stays. Preview,
  * a workspace over the canvas or Component Studio ends it with the list given back, so they put away and give back what
  * the author had. Another project starts without it.
@@ -33,7 +33,7 @@ const PASTEBOARD = 56;
 /**
  * The scale the page is legible at beside the panels: under it, a 20px paragraph reads at less than 10px, smaller than
  * the editor's own text, and the panels are costing the page more than they give. Insert gives way to it, and the
- * status bar offers More room for the page under it.
+ * status bar offers Hide sidebar and fit page under it.
  */
 export const LEGIBLE_FIT = 0.5;
 
@@ -68,7 +68,7 @@ const pageCanvasEditing = (s: Omit<PageRoomState, 'pageRoom' | 'leftTab'> & { le
   !s.designVariations &&
   !s.componentPreview;
 
-/** Whether More room for the page can be entered now: a sidebar list beside the page canvas in Edit. */
+/** Whether Hide sidebar and fit page can be entered now: a sidebar list beside the page canvas in Edit. */
 export const pageRoomOffered = (s: PageRoomState): boolean =>
   !s.pageRoom && !!s.leftTab && !workspaceFor(s.leftTab) && !s.insertTookDock && pageCanvasEditing(s);
 
@@ -77,7 +77,7 @@ export const pageRoomShown = (s: Pick<PageRoomState, 'pageRoom' | 'snapshot'>): 
   !!s.pageRoom && s.pageRoom.opening === s.snapshot?.workspaceKey;
 
 /**
- * The update `p` made to `before`, with More room for the page ended or kept. `layout`: a move the window's room makes,
+ * The update `p` made to `before`, with Hide sidebar and fit page ended or kept. `layout`: a move the window's room makes,
  * which is no choice of the author's. An update that names `pageRoom` itself (entering or leaving it) is left alone.
  */
 export function pageRoomFollows<P extends object>(before: PageRoomState & { zoom: Zoom }, p: P, layout: boolean): P {
@@ -214,7 +214,7 @@ export function insertRoomFollows<P extends object>(
     return { ...p, insertTookDock: false, dockOpen: true };
   }
   if (o.layout || !('leftTab' in q) || leftTab !== 'insert' || before.leftTab === 'insert') return p;
-  // Insert given back as More room for the page ends: shown again as the author left it, the Inspector included.
+  // Insert given back as Hide sidebar and fit page ends: shown again as the author left it, the Inspector included.
   if ('pageRoom' in q && before.pageRoom?.leftTab === 'insert') return p;
   // Preview giving back the panels it put away: Insert returns as it was.
   if (before.previewPanels) return p;

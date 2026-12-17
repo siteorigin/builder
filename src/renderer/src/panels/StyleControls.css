@@ -47,7 +47,7 @@
   .style-scope + .field {
     margin-top: 10px;
   }
-  /* The sizes are the app's segmented control (primitives.css .segmented, #2988) in the toolbar's ringed look, All
+  /* The sizes are the app's segmented control (primitives.css .segmented, #2988) drawn as the toolbar's, All
      sizes in words and the three screen sizes as the toolbar draws them; one size chosen takes the narrowed accent
      there. The two menus follow at the row's end, flush with the property values' column. */
   .style-scope-row > .segmented {
@@ -131,22 +131,28 @@
   :where(.editor.defining) .style-scope-dot {
     background: var(--plum);
   }
-  /* A badge's cutout: a 1.5px halo in the colour of what it sits on, so a dot over a chosen option's ring corner reads
-     as a dot on the ring, never as a swollen corner. --dot-halo follows the surface under it. */
+  /* A chosen option's dark face is light enough to need a paler plum (forced colours draw the dot in its control's own
+     ink, below). */
+  @media (forced-colors: none) {
+    :where(:root[data-appearance='dark'] .editor.defining) .segmented:not(.narrowed) button[aria-checked='true'] .style-scope-dot {
+      background: color-mix(in srgb, var(--plum) 72%, var(--text));
+    }
+  }
+  /* A badge's cutout: a 1.5px halo in the colour of what it sits on, so a dot over a chosen option's glyph reads
+     as a dot of its own. --dot-halo follows the surface under it. */
   .style-scope-row .style-scope-dot {
     box-shadow: 0 0 0 1.5px var(--dot-halo, var(--panel));
   }
   .style-scope-row > .segmented {
-    --dot-halo: var(--seg-tray-ringed);
+    --dot-halo: var(--seg-tray);
   }
   .style-scope-row > .segmented button[aria-checked='true'] {
-    --dot-halo: var(--raised);
+    --dot-halo: var(--seg-chosen);
   }
-  .style-scope-row > .segmented.narrowed button[aria-checked='true'],
   .style-scope-menu.on {
     --dot-halo: color-mix(in srgb, var(--accent) 12%, var(--raised));
   }
-  .editor.defining :is(.style-scope-row > .segmented.narrowed button[aria-checked='true'], .style-scope-menu.on) {
+  .editor.defining .style-scope-menu.on {
     --dot-halo: color-mix(in srgb, var(--plum) 12%, var(--raised));
   }
   .style-scope-menu {

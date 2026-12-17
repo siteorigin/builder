@@ -598,7 +598,7 @@ export const setState = (p: Partial<State>) => {
   // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
   // the window's room makes, nor a write that says what becomes of the mode itself.
   if (before.focusWriting && !('focusWriting' in p) && !layoutDriven && asksForPanel(p)) p = { ...p, focusWriting: null };
-  // More room for the page (#6781) ends as a list is asked for, or as the canvas stops being the page in Edit: settled
+  // Hide sidebar and fit page (#6781) ends as a list is asked for, or as the canvas stops being the page in Edit: settled
   // before the panels are, so Preview puts away (and later gives back) the list it gives back.
   p = pageRoomFollows(before, p, layoutDriven);
   p = withWorkspace(p);

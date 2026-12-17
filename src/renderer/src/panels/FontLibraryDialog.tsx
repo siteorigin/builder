@@ -794,7 +794,6 @@ export function FontLibraryDialog({
           radio
           value={compareRole}
           onChange={setCompareRole}
-          ringed
           label="Compare on"
           options={[
             { value: 'headline', label: 'Headline', disabled: busy },
@@ -1266,7 +1265,6 @@ export function FontLibraryDialog({
         <div className="font-library-tools">
           <Segmented<Source>
             radio
-            ringed
             value={source}
             onChange={switchSource}
             label="Where fonts come from"
@@ -1328,7 +1326,6 @@ export function FontLibraryDialog({
         <div className="font-library-filters">
           <Segmented<CategoryFilter>
             radio
-            ringed
             value={category}
             onChange={(c) => {
               setCategory(c);

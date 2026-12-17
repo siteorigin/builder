@@ -3259,8 +3259,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <Segmented
           radio
           full
-          // Widened, the bar is a toolbar row, and its tray is drawn as the toolbar's are: the chosen face ringed.
-          ringed={wide}
           label="Filter images"
           value={mode}
           onChange={setFilter}
