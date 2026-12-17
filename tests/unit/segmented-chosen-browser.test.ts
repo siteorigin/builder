@@ -246,9 +246,14 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
     }
   });
 
-  it.each(['light', 'dark', 'forced'] as const)('cuts a glyph’s mark out in the face it is on, in %s', async (look) => {
-    await page.emulateMedia({ forcedColors: look === 'forced' ? 'active' : 'none' });
-    await open(look === 'dark' ? 'dark' : 'light');
+  it.each([
+    ['light', 'none'],
+    ['dark', 'none'],
+    ['light', 'active'],
+    ['dark', 'active']
+  ] as const)('cuts a glyph’s mark out in the face it is on, in %s with forced colours %s', async (appearance, forcedColors) => {
+    await page.emulateMedia({ forcedColors });
+    await open(appearance);
     const cuts = await page.evaluate<Record<string, boolean>>(`(() => {
       ${COLOUR}
       return Object.fromEntries([...document.querySelectorAll('[data-cut]')].map((tray) => {

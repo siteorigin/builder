@@ -1439,6 +1439,7 @@
       box-shadow: none;
     }
     .segmented button:is([aria-checked='true'], [aria-selected='true'], [aria-pressed='true']):is(:disabled, [aria-disabled='true']) {
+      --seg-chosen: ButtonFace;
       border: 1px solid GrayText;
     }
     /* The narrowed face is more specific than the rules above: the system's colours win over its tint and ink too. */
