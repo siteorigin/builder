@@ -34,14 +34,7 @@ import { placementHiddenProps } from '@engine/unused-props';
 import { placementRuleFields } from '@shared/prop-rules';
 import { footerLogoNote, logoUndescribed } from '@shared/header-logo';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
-import {
-  isMapContract,
-  mapFieldNotes,
-  MAP_PLACE_PROPS,
-  pastedMapProps,
-  showsWithGoogle,
-  type MapPlaceProp
-} from '@shared/map';
+import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, showsWithGoogle, type MapPlaceProp } from '@shared/map';
 import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes, calendlyLink, calcomLink } from '@shared/embed';
 import { CalendlyOptions } from './calendly-options';
 import { CalcomOptions } from './calcom-options';
@@ -1043,11 +1036,7 @@ export function InstanceInspector({
         )}
         {/* A media section just inserted has a step to take, said calmly (#6771); an address that failed is a problem. */}
         {video && (video.url?.error || videoEmpty) && (
-          <Problem
-            onGo={() => goToField('url')}
-            go={videoEmpty ? 'Add a video' : 'Go to video'}
-            tone={videoEmpty ? 'todo' : 'danger'}
-          >
+          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add a video' : 'Go to video'} tone={videoEmpty ? 'todo' : 'danger'}>
             {videoEmpty ? (
               <>
                 <strong>Add a video to finish this {noun}.</strong>
@@ -1084,11 +1073,7 @@ export function InstanceInspector({
           </Problem>
         )}
         {embed && (embed.url?.error || embedEmpty) && (
-          <Problem
-            onGo={() => goToField('url')}
-            go={embedEmpty ? 'Add an address' : 'Go to address'}
-            tone={embedEmpty ? 'todo' : 'danger'}
-          >
+          <Problem onGo={() => goToField('url')} go={embedEmpty ? 'Add an address' : 'Go to address'} tone={embedEmpty ? 'todo' : 'danger'}>
             {embedEmpty ? (
               <>
                 <strong>Add an address to finish this {noun}.</strong>

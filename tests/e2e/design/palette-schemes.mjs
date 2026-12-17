@@ -113,7 +113,10 @@ const choosePalette = async (name) => {
 };
 // Each mood is a card that draws the site in it (#6762): chosen by its name, which the card is labelled by.
 const chooseMood = async (name) => {
-  await win.locator(`${HARMONY} [data-mood="${name.toLowerCase().replace(/ /g, '-')}"]`).first().click();
+  await win
+    .locator(`${HARMONY} [data-mood="${name.toLowerCase().replace(/ /g, '-')}"]`)
+    .first()
+    .click();
   await pause(400);
 };
 

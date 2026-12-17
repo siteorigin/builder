@@ -178,7 +178,7 @@ ${mediaCueMarkup(
     action: {
       expr: "!hasSettings ? 'Add the place' : noCoordinates ? 'Add coordinates' : fixField === 'address' ? 'Fix the place' : (fixMissing ? 'Add the ' : 'Fix the ') + fixField"
     },
-    prop: { expr: "fixField" },
+    prop: { expr: 'fixField' },
     problem: 'hasSettings'
   },
   2

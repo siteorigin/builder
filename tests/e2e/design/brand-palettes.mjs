@@ -95,8 +95,7 @@ const apply = async (operations, label) => {
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
   await pause(900);
 };
-const radio = (within, label) =>
-  win.locator(`${within} [role="radio"]`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
+const radio = (within, label) => win.locator(`${within} [role="radio"]`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
 const chooseIn = async (within, label) => {
   const option = radio(within, label);
   await option.waitFor();
@@ -107,7 +106,11 @@ const chooseIn = async (within, label) => {
 const chooseMood = async (mood, name) => {
   const card = win.locator(`${HARMONY} [data-mood="${mood}"]`);
   if (await card.count()) await card.first().click();
-  else await win.locator(`${HARMONY} :is(button, [role="radio"])`, { hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click();
+  else
+    await win
+      .locator(`${HARMONY} :is(button, [role="radio"])`, { hasText: new RegExp(`^\\s*${name}\\s*$`) })
+      .first()
+      .click();
   await pause(500);
 };
 const openFold = async () => {
@@ -140,7 +143,8 @@ await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], '
 await shot('dark-page', HARMONY, { themes: ['light'] });
 // ---- A mid-tone brand no page carries as it is: the brand moved, and why (only when the theme makes it move) ----
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#747474' }], 'Design capture: mid-tone brand');
-if (await win.locator(`${HARMONY} .ss-harmony-adjusted`).count()) await shot('adjusted', `${HARMONY} .ss-harmony-adjusted`, { themes: ['light'] });
+if (await win.locator(`${HARMONY} .ss-harmony-adjusted`).count())
+  await shot('adjusted', `${HARMONY} .ss-harmony-adjusted`, { themes: ['light'] });
 else console.log('adjusted: this theme carries #747474 as it is; no adjusted state to capture');
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#1f5a4c' }], 'Design capture: brand again');
 

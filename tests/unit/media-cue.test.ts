@@ -33,12 +33,18 @@ describe('mediaCueMarkup', () => {
       problem: 'bad'
     });
     expect(out).toContain('<div data-so-media-cue="map" data-so-media-problem={bad ? \'\' : undefined}>');
-    expect(out).toContain("<button type=\"button\" data-so-media-action={field} data-so-media-control={bad ? 'replace' : 'open'}>{bad ? 'Fix it' : 'Add it'}</button>");
+    expect(out).toContain(
+      "<button type=\"button\" data-so-media-action={field} data-so-media-control={bad ? 'replace' : 'open'}>{bad ? 'Fix it' : 'Add it'}</button>"
+    );
     expect(out).toContain("{bad ? 'Visitors see nothing here until it’s fixed.' : 'Visitors won’t see this box.'}");
   });
 
   it('is one line for code it is written into, with the attributes it is given', () => {
-    const out = mediaCueMarkup({ kind: 'slides', label: 'Slides', text: 'Choose.', action: 'Choose images', prop: 'slides' }, null, 'class="x"');
+    const out = mediaCueMarkup(
+      { kind: 'slides', label: 'Slides', text: 'Choose.', action: 'Choose images', prop: 'slides' },
+      null,
+      'class="x"'
+    );
     expect(out).not.toContain('\n');
     expect(out.startsWith('<div class="x" data-so-media-cue="slides">')).toBe(true);
   });

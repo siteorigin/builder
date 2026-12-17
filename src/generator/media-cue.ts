@@ -26,7 +26,8 @@ const ICONS: Record<MediaCueKind, string> = {
   // One slide in front, the ones either side of it peeking out.
   slides: '<rect x="6.5" y="5" width="11" height="14" rx="1.8" /><path d="M3 7v10M21 7v10" />',
   // Pictures in a grid.
-  images: '<rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="8" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" />'
+  images:
+    '<rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="8" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /><rect x="13" y="13" width="8" height="8" rx="1.5" />'
 };
 
 /** Svelte text: a quoted string literal, or (`{ expr }`) an expression of the component's. */

@@ -164,49 +164,49 @@ export function HealthNav({
         const items = present === null ? g.items : g.items.filter((i) => present.split(' ').includes(i.key));
         if (!items.length && !g.empty) return null;
         return (
-        <div key={g.title} className="health-nav-group" role="group" aria-labelledby={`${id}-${gi}`}>
-          <p className="health-nav-title" id={`${id}-${gi}`}>
-            {g.title}
-          </p>
-          {items.length ? (
-            <ul>
-              {items.map((item) => (
-                <li key={item.key}>
-                  <a
-                    href={`#${sectionId(item.key)}`}
-                    className={`health-nav-item${item.tone ? ` ${item.tone}` : ''}`}
-                    aria-current={current === item.key ? 'location' : undefined}
-                    onClick={(e) => {
-                      // The list scrolls itself, and focus goes on to the section's heading.
-                      e.preventDefault();
-                      went.current = item.key;
-                      arrived.current = false;
-                      setCurrent(item.key);
-                      onGo(item.key);
-                      // A list already in place never scrolls, so never ends a scroll: it is at rest after a moment.
-                      const list = scroller.current;
-                      const at = list?.scrollTop;
-                      setTimeout(() => {
-                        if (list && list.scrollTop === at) arrived.current = true;
-                      }, 200);
-                    }}
-                  >
-                    {item.icon}
-                    <span className="health-nav-label">{item.label}</span>
-                    {!!item.count && <span className="health-count">{item.count}</span>}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            g.empty && (
-              <p className="health-nav-empty">
-                <CircleCheck aria-hidden="true" />
-                {g.empty}
-              </p>
-            )
-          )}
-        </div>
+          <div key={g.title} className="health-nav-group" role="group" aria-labelledby={`${id}-${gi}`}>
+            <p className="health-nav-title" id={`${id}-${gi}`}>
+              {g.title}
+            </p>
+            {items.length ? (
+              <ul>
+                {items.map((item) => (
+                  <li key={item.key}>
+                    <a
+                      href={`#${sectionId(item.key)}`}
+                      className={`health-nav-item${item.tone ? ` ${item.tone}` : ''}`}
+                      aria-current={current === item.key ? 'location' : undefined}
+                      onClick={(e) => {
+                        // The list scrolls itself, and focus goes on to the section's heading.
+                        e.preventDefault();
+                        went.current = item.key;
+                        arrived.current = false;
+                        setCurrent(item.key);
+                        onGo(item.key);
+                        // A list already in place never scrolls, so never ends a scroll: it is at rest after a moment.
+                        const list = scroller.current;
+                        const at = list?.scrollTop;
+                        setTimeout(() => {
+                          if (list && list.scrollTop === at) arrived.current = true;
+                        }, 200);
+                      }}
+                    >
+                      {item.icon}
+                      <span className="health-nav-label">{item.label}</span>
+                      {!!item.count && <span className="health-count">{item.count}</span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              g.empty && (
+                <p className="health-nav-empty">
+                  <CircleCheck aria-hidden="true" />
+                  {g.empty}
+                </p>
+              )
+            )}
+          </div>
         );
       })}
     </nav>

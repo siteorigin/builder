@@ -23,7 +23,7 @@ const ENTRY = [
   "import { registerPacks } from '@catalogue/index';",
   'registerPacks([window.__theme]);',
   'const state = window.__project;',
-  "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state } });",
+  "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state }, ...window.__view });",
   'window.sets = [];',
   'function Host() {',
   '  const [styles, setStyles] = useState(window.__styles);',
@@ -31,7 +31,7 @@ const ENTRY = [
   '    window.sets.push([prop, value]);',
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  };',
-  "  return h(StyleControls, { styles, inherited: undefined, allowed: ['layout', 'gridTemplateAreas', 'gridArea'], gridChild: true, gridAreas: ['hero', 'side'], tokens: window.__theme.tokens, onSet });",
+  "  return h(StyleControls, { styles, inherited: undefined, allowed: ['layout', 'gridTemplateAreas', 'gridArea'], gridChild: true, gridAreas: ['hero', 'side'], gridParent: window.__gridParent, tokens: window.__theme.tokens, onSet });",
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -99,7 +99,7 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
   afterAll(async () => {
     await browser?.close();
   }, 60_000);
-  const open = async (styles: object) => {
+  const open = async (styles: object, gridParent: object | null = null, view: object = {}) => {
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -108,7 +108,7 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__styles = ${JSON.stringify(styles)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__styles = ${JSON.stringify(styles)}; window.__gridParent = ${JSON.stringify(gridParent)}; window.__view = ${JSON.stringify(view)};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -247,5 +247,23 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
     // Choosing Auto writes it.
     await pick.selectOption('auto');
     await expect.poll(() => sets()).toContainEqual(['gridArea', 'auto']);
+  });
+
+  const shape = { layout: 'grid', gridTemplateAreas: '"hero side"' };
+  it.each<[says: string, styles: object, view: object]>([
+    ['Click again to take it out of hero', { base: { gridArea: 'hero' } }, { viewport: 1280, styleScope: 'base' }],
+    ['Click again to set it back to Auto here', { base: { gridArea: 'hero' } }, { viewport: 1280, styleScope: 'desktop' }],
+    [
+      'Tablet places it in hero by a rule of its own. Clicking sets All sizes to hero too',
+      { tablet: { gridArea: 'hero' } },
+      { viewport: 800, styleScope: 'base' }
+    ]
+  ])('says what clicking the chosen area of the grid map does: %s (#6810)', async (says, styles, view) => {
+    await open(styles, { name: 'Grid', ref: null, sizes: { tablet: shape, desktop: shape }, occupants: {} }, view);
+    const hint = page.locator('.grid-place-where');
+    await page.getByRole('button', { name: /^Place in hero/ }).hover();
+    await expect.poll(() => hint.textContent()).toBe(says);
+    await page.getByRole('button', { name: /^Place in side/ }).hover();
+    await expect.poll(() => hint.textContent()).toBe('Place it in side');
   });
 });

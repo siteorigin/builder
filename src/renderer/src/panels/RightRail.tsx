@@ -81,7 +81,7 @@ export function RightRail() {
         key={id}
         label={b.label}
         shortcut={shortcut}
-        state={[live?.label, on && 'Press again to hide'].filter(Boolean).join('. ') || undefined}
+        state={[live?.label, on && 'Click again to hide'].filter(Boolean).join('. ') || undefined}
         side="left"
         offset={RAIL_TIP_OFFSET}
       >

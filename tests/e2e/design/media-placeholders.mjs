@@ -30,7 +30,12 @@ async function setTheme(theme) {
   await pause(250);
 }
 
-const frame = await createProject(win, { name: 'Fieldwork Interiors', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Fieldwork Interiors',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1500);
 await openInspector(win);
 const snapshot = async () => (await win.evaluate(() => window.builder.project.snapshot())).state;
@@ -44,7 +49,9 @@ const apply = async (operations, label) => {
 };
 const placedOf = async (componentId) => {
   const s = await snapshot();
-  return Object.values(s.pages[home].nodes).filter((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId);
+  return Object.values(s.pages[home].nodes).filter(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  );
 };
 const section = (id) => frame.locator(`[data-so-node="${id}"]`).first();
 
@@ -54,8 +61,20 @@ async function shot(state, { id, check = '#dock-panel-inspect', themes = ['light
     await setTheme(theme);
     await win.mouse.move(700, 6);
     await pause(400);
-    if (id && !(await section(id).isVisible().catch(() => false))) throw new Error(`state "${state}": section ${id} is not on the canvas; refusing to write`);
-    if (!(await win.locator(check).first().isVisible().catch(() => false)))
+    if (
+      id &&
+      !(await section(id)
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`state "${state}": section ${id} is not on the canvas; refusing to write`);
+    if (
+      !(await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `media-${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -93,7 +112,10 @@ const KINDS = [
 ];
 const ids = {};
 for (const [key, name, componentId] of KINDS) {
-  await media.locator('.insert-tile.section', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).first().click();
+  await media
+    .locator('.insert-tile.section', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) })
+    .first()
+    .click();
   await eventually(async () => {
     if ((await placedOf(componentId)).length !== 1) throw new Error(`no ${name} on Home yet`);
   }, 20000);
@@ -130,7 +152,10 @@ await win.locator('.toolbar [role="radio"][aria-label="Desktop"]').click();
 await pause(2000);
 
 // ---- Incomplete: an address it can't use ----
-await apply([{ type: 'instance.setProp', owner, nodeId: ids.video, prop: 'url', value: 'https://example.com/our-studio-tour' }], 'Video address');
+await apply(
+  [{ type: 'instance.setProp', owner, nodeId: ids.video, prop: 'url', value: 'https://example.com/our-studio-tour' }],
+  'Video address'
+);
 await apply([{ type: 'instance.setProp', owner, nodeId: ids.map, prop: 'address', value: '14 Harbour Lane, Bristol' }], 'Map address');
 await pause(2500);
 await select(ids.video);
@@ -157,7 +182,9 @@ await apply(
       owner,
       nodeId: ids.carousel,
       prop: 'slides',
-      value: photos.slice(0, 4).map((a, i) => ({ id: `s${i + 1}`, image: { assetId: a.id, alt: `Project ${i + 1}` }, caption: `Project ${i + 1}` }))
+      value: photos
+        .slice(0, 4)
+        .map((a, i) => ({ id: `s${i + 1}`, image: { assetId: a.id, alt: `Project ${i + 1}` }, caption: `Project ${i + 1}` }))
     }
   ],
   'Finish media'

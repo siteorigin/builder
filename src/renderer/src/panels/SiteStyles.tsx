@@ -250,10 +250,9 @@ const openColor = (id: string, at: keyof typeof PICK_AT | null) =>
 function siteLine(name: string, description: string | undefined): string {
   const first = description?.trim().split(/(?<=[.!?])\s/)[0] ?? '';
   // "Fieldwork Interiors is an independent interior design studio…" reads "Independent interior design studio…".
-  const rest = (name && first.toLowerCase().startsWith(name.toLowerCase()) ? first.slice(name.length).replace(/^\s*(is|are)\s+/i, '') : first).replace(
-    /^(a|an|the)\s+/i,
-    ''
-  );
+  const rest = (
+    name && first.toLowerCase().startsWith(name.toLowerCase()) ? first.slice(name.length).replace(/^\s*(is|are)\s+/i, '') : first
+  ).replace(/^(a|an|the)\s+/i, '');
   return rest ? rest[0].toUpperCase() + rest.slice(1) : 'A line of your page text.';
 }
 

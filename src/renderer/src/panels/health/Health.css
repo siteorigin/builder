@@ -567,7 +567,9 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .health-row {
-      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+      transition:
+        background-color 0.2s ease,
+        box-shadow 0.2s ease;
     }
   }
   /* What comes after the next step: quieter than the item it starts with. */

@@ -502,7 +502,11 @@ const beforeBackground = await pageBackground();
 const atRest = await settled();
 const chips = async () =>
   Object.fromEntries(await proposedColors.getByRole('listitem').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
-const drawnPage = () => harmony.locator('.ss-harmony-pair .ss-specimen').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+const drawnPage = () =>
+  harmony
+    .locator('.ss-harmony-pair .ss-specimen')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
 assert.equal(
   await harmony.getByRole('radio', { name: 'Neutral', exact: true }).getAttribute('aria-checked'),
   'true',
